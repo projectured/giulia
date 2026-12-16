@@ -392,6 +392,7 @@ the owner does.
   function or in a function that calls it. A crash and a test that never ends also give a report.
 - [ ] **Step 6: the server.** The server of section 6, with its two holders, takes the place of the server
   in Julia.
+  [The bound database](the-program-is-a-bound-database.md) comes before this step, because this step writes the store again.
   *Done when* the commands of the first plan give the same answers as before, no Julia process runs,
   and a fault in one compile process or in one test stops nothing else.
 - [ ] **Step 7: its own cycle.** An agent changes the compiler with `giulia set`, and the server takes
