@@ -275,8 +275,7 @@ If a limit does not hold, the report names the cause. The owner then decides how
 
 ## 11. Not in this plan
 
-- **Macros.** The discussion gave their direction: a macro is a step that makes plain definitions from the written
-  program, as a projection does. They get a plan of their own, which stands on this one.
+- **Macros.** They have [a plan of their own](the-macros-are-a-program-of-their-own.md), which stands on this one.
 - **Abstract types and the other features of the editor.** A function with many methods is already a thing here, so
   they fit into this form.
 - **The converter from the Julia sources of the editor.** It can give each thing its number, because a text with
