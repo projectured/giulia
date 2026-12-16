@@ -133,8 +133,10 @@ from that program, and reads only what agents wrote in the main program.
   circle, and the compiler gets a plain program. The result of a macro call has a record, as each answer of decision 5.
 - **Rejected:** macros in the program that uses them. Each macro must then state for which functions it makes methods.
   Without this, a macro that calls a function must wait for each macro that can add a method to it.
-- **Cost:** a function that a macro and the main program use is in both programs. In projectured, this is at most 376 of
-  the 2,742 lines that its macros run.
+- **One database:** it holds both programs and the code that macros make. A function that both programs use is one thing,
+  and each version of it is stored once.
+- **Cost:** after a fix of such a function, the macro program lists the old version until an agent takes the new one. In
+  projectured, this concerns at most 36 of the 197 functions that its macros run.
 
 ## 12. A merge uses each last common program
 

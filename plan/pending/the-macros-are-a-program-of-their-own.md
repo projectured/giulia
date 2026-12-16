@@ -27,6 +27,7 @@ This plan answers one question:
 | 6 | A macro call contains only ordinary code, and a new name comes only from an ordinary part. | the owner, 2026-12-16 |
 | 7 | A made part keeps a link to the written part that it comes from. A limit of the depth stops a macro that never ends. | the owner, 2026-12-16 |
 | 8 | A program lists only the versions that agents wrote. A made version is found by what it was made from. | the owner, 2026-12-16, for the bound database |
+| 9 | The macro program, the main program and the code that macros make are in one database. | the owner, 2026-12-17 |
 
 All other choices in this plan are proposals of the assistant.
 
@@ -77,6 +78,17 @@ No program lists the function `wrap` that the macro made. It is found by what it
 
 ## 4. The macro program
 
+**There is one database.** A program is a list of versions in it, and the macro program is a second list. The example has
+this in the database:
+
+| In the database | Who made it | Who lists it |
+|---|---|---|
+| the macro `wrap_at` with `<` | an agent | the macro program |
+| the call `@wrap_at 100 function wrap end` | an agent | the main program |
+| `advance` | an agent | the main program |
+| the function `wrap` with `position < 100` | the macro | no program; it is found by the call and the macro functions that made it |
+| the machine code of `wrap` | the compiler | no program; it is found by the code that it was made from |
+
 - **It is a normal program.** It has things, versions, tests, merges and machine code, as each other one. It can also
   have functions that are not macros, such as `get_defined_function`.
 - **A circle is not possible.** A program can name only a program that exists already, and a program never changes. So
@@ -89,11 +101,26 @@ No program lists the function `wrap` that the macro made. It is found by what it
   new macro is in use at once, in this branch only.
 - **The merge goes up the chain.** It merges the two macro programs first, with the normal rules. The merged main
   program names the result.
-- **In git, it is the folder `macro/`** of the same commit. So a commit still holds all that its program needs.
+- **In git, it is the folder `macro/`** of the same commit. So a commit still holds all that its program needs. A thing
+  that both programs list has the same number in both places. The code that a macro made is never in git.
+
+**A function that both programs use is one thing.** Each version of it is stored once, and equal machine code is stored
+once too. Both programs can list the same version, or two different ones:
+
+| | The macro program lists | The main program lists |
+|---|---|---|
+| at the start | `get_document` version 1 | `get_document` version 1 |
+| after a fix in the main program | version 1 | version 2 |
+| after `giulia take agent-a/macro get_document` | version 2 | version 2 |
+
+The macro program takes the fix only when an agent asks for it, because the main program names an exact version of its
+macro program. The answer to the fix says that the macro program lists another version. A function can call a thing that
+the macro program does not list. This is then an error that names the thing, and the agent takes it too.
 
 | Command | What it does |
 |---|---|
 | `giulia set agent-a/macro` | puts definitions into the macro program, and makes it when there is none |
+| `giulia take agent-a/macro <thing>...` | lets the macro program list the version that the program above it lists |
 | `giulia show agent-a wrap` | prints what the agent wrote, so the call |
 | `giulia plain agent-a wrap` | prints the code that the compiler gets, and which macro made each part |
 | `giulia test agent-a` | as today, and it also gives the results of the tests of the macro program |
@@ -151,7 +178,9 @@ macro program ────┘
 ```
 
 **The macro step ends before the compiler starts.** This is possible because no macro reads a made thing or a type. The
-compiler gets an edit of a plain program, as today. It does not know that macros exist. After an edit, the macro step does this:
+compiler gets an edit of a plain program, as today. It does not know that macros exist. The plain program is no list of its
+own in the database. It is the written definitions of the main program, with the made ones that fit them. After an edit,
+the macro step does this:
 
 1. It finds the calls that the edit reaches: a new call, a call whose macro functions changed, and a call that read a
    changed thing.
@@ -211,7 +240,7 @@ have false hits.
 |---|---|---|
 | code of the 32 macros | 513 lines | |
 | functions that they run | 197, with 2,742 lines | The macro program has about 3,300 lines. |
-| of these, functions that other code uses too | at most 36, with 376 lines | These must be in both programs. This is the price of decision 2. |
+| of these, functions that other code uses too | at most 36, with 376 lines | Both programs list these things. Each version is stored once. |
 | macros whose code uses a macro of projectured | 0 of 32 | One macro program is enough. The chain has no second one. |
 | things of the editor that made code names | about 110 | The rule for a name in a `quote` (section 6) is necessary. |
 | macros that read other definitions | 4 of 32 | See below. |
@@ -231,7 +260,7 @@ have false hits.
 - **The language** gets `macro`, `quote … end`, `$` in a `quote`, the macro call, and the type `Code`. The syntax is that
   of Julia.
 - **The store.** A program has one more part: the macro program that it names, or none. The results of macro calls
-  are kept with their records, as the results of tests.
+  are kept in the same database with their records, as the results of tests.
 - **The server** does the macro step before the check. The compiler does not change.
 - **`collect`** also keeps each program that a kept program names.
 - **Stock Julia** can not run the main program, because the macro does not work on the trees of Julia. The comparison
@@ -253,8 +282,9 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Done when* text with macros gives the same tree and the same bytes again for 10,000 random programs, and each rule of
   section 5 has a test.
 - [ ] **Step 3: the macro program.** A program names its macro program. The path `/macro` works in each command, and in
-  `merge`, `save`, `load` and `collect`.
-  *Done when* the six programs of section 3 come from the real commands, and two stores exchange them through git.
+  `merge`, `save`, `load` and `collect`. The command `take` is new.
+  *Done when* the six programs of section 3 come from the real commands, two stores exchange them through git, and the
+  table of `get_document` in section 4 holds with one stored copy of each version.
 - [ ] **Step 4: the macro step.** The calls run in copies of a process, with their records.
   *Done when* the real commands give the table of section 7.
 - [ ] **Step 5: the errors.** The links, the limits, and the command `plain`.
@@ -294,15 +324,15 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **A macro that reads types.** Decision 5 does not permit it.
 - **A macro with a syntax of its own.** Decision 6 does not permit it. About 700 of the 3,500 uses in projectured need a
   new form for this reason, such as those of `@gestures`.
-- **One macro program for two projects,** and code that two programs share. Both need a design for libraries.
+- **One macro program for two projects.** This needs a design for libraries.
 
 ## 14. Risks
 
 - **An edit of a macro with many calls.** `@document` has 613 uses, and each one makes about 15 methods. If an edit
   changes each result, about 9,200 methods compile. With 1 ms for each, this is 9 s of processor time. In the 30 days
   before this plan, no commit of projectured changed `@document`.
-- **The same function in two programs.** A fix in one of them does not reach the other. In projectured this concerns at
-  most 376 lines.
+- **An old version in the macro program.** After a fix of a function that both programs use, the macro program lists the
+  old version until an agent takes the new one. In projectured, this concerns at most 36 functions.
 - **A macro that needs a made field.** `@document` adds the fields `selection` and `mouse_target`, which no agent wrote.
   No other macro can see them. `@content_view` leaves out both today, and step 1 checks each macro.
 - **The form of the store is a promise.** When it changes, each macro program that reads trees must change too.
