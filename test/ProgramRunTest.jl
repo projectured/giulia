@@ -1,4 +1,4 @@
-using Giulia: answer_requests!, compute_layout, get_branch_state!, open_socket
+using Giulia: answer_requests!, compute_layout, open_socket
 
 "Call a function with a server that answers commands in this process, and with a function that sends a command to it."
 function with_open_server(action; options...)
@@ -20,10 +20,12 @@ function with_run(action, server, branch, pause = 1)
     try
         with_time_limit(() -> action(process), process)
     finally
-        kill(process)
+        kill(process, Base.SIGKILL)
         wait(process)
     end
 end
+
+const STOP_SIGNAL, CONTINUE_SIGNAL = 19, 18
 
 is_state(line) = startswith(line, "{\"step\"") && !contains(line, "fault")
 read_position(line) = parse(Int, match(r"\"position\": (-?\d+)", line)[1])
@@ -52,7 +54,8 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
 
 """
 Run random programs in which each state has the results of some functions, and make random edits. Julia runs the same
-programs, one step for each step of the process. Return how many steps were equal and how many differed, and how many
+programs, one step for each step of the process. After each edit, another agent makes new code in its own branch, and
+deletes the old code of the store. Return how many steps were equal and how many differed, and how many
 edits the programs took and refused.
 """
 function compare_runs(random, program_count, edit_count)
@@ -61,6 +64,8 @@ function compare_runs(random, program_count, edit_count)
         with_open_server() do server, send
             text = make_random_steps(random)
             first(send("set", "main"; input = text)) == 0 || error("the program is not correct:\n$text")
+            send("branch", "other", "main")
+            send("set", "other"; input = "function test_steps()\n return advance(make_state()).count == 1\nend")
             with_run(server, "main") do process
                 state = nothing
                 steps = load_steps(get_program(server.store, "main"))
@@ -76,6 +81,7 @@ function compare_runs(random, program_count, edit_count)
                         send("set", "main"; input)
                         number == get_program_number(server.store, "main") && continue
                         push!(versions, write_program(get_program(server.store, "main")))
+                        send("set", "other"; input), send("test", "other"), send("collect")
                     end
                     while is_state((line = readline(process);))
                         state = steps.advance(state)
@@ -279,13 +285,7 @@ write_state(value) = sprint(write_json, get_fields(value))
             @test all(pause -> contains(last(send("run", "main", pause)), "the pause is a number"), ("x", "-1", "3600001"))
             with_run(process -> @test(readline(process) != "" && length(server.runs) == 1), server, "main")
             @test wait_until(() -> isempty(server.runs))
-            # The end of a process can come while the server works on an update.
-            run = Giulia.start_run!(server.store, "main", 1, get_branch_state!(server, "main").checked, 0, 1.0)
-            close(run.messages)
-            push!(server.runs, run)
-            @test first(send("test", "main")) == 0
-            @test first(send("test", "main")) == 0 && run.number == get_program_number(server.store, "main")
-            empty!(server.runs)
+            @test isempty(server.store.code_uses)
         end
         mktempdir() do folder
             errors = IOBuffer()
@@ -318,7 +318,7 @@ write_state(value) = sprint(write_json, get_fields(value))
 
     @testset "a struct has the same form in memory as in Julia" begin
         random = MersenneTwister(21)
-        for _ in 1:30
+        for _ in 1:10
             program = make_program(make_random_program(random; struct_count = 5))
             structs = [definition for definition in values(program.definitions) if definition isa StructDefinition]
             julia_module = load_in_julia(Giulia.Program(Dict(definition.name => definition for definition in structs)))

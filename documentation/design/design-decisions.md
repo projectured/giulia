@@ -339,6 +339,44 @@ name with other letters, or `in` as a name.
 - **Open:** operators such as `÷`, which the editor uses.
 - **Shown by:** [ReaderComparisonTest.jl](../../bridge/test/ReaderComparisonTest.jl).
 
+## 31. Each request has a task of its own, and one lock guards the store
+
+**Built. A proposal.** One server process answers all agents. A request holds the lock only while it reads or writes
+the store. It does not hold it while it checks a program, makes machine code or runs tests. These three use all
+processors. Two requests that need the same code at the same time make it once.
+
+- **Why:** the agents share the checks and the code in memory, and the work of one agent does not hold another one.
+- **Rejected:** a server process for each agent. Each one needs about 280 MB, and it learns again what another one
+  knows. A lock for each branch, because the database has one writer, and the work under the lock is short.
+- **Limit:** two requests that test the same new program at the same time both run its tests.
+- **Shown by:** [ManyAgentsTest.jl](../../test/ManyAgentsTest.jl), and the measures in section 9.7 of
+  [the first plan](../../plan/pending/the-smallest-language-runs-the-whole-cycle.md).
+
+## 32. Machine code goes only when no process can call it
+
+**Built. A proposal.** The server writes down which code each test run and each program that runs can call. A program
+answers each change of its table. Only after this answer, the server gives the old code free. A new server waits until
+the programs of the old one ended. New code goes into the places that are free.
+
+- **Why:** a program that calls code which is not there any more does something wrong without a message.
+- **Rejected:** to wait for some time, because a step can take longer, and a process can be stopped. To keep all code
+  while a program runs, because a program can run for days. To move the code together, because each program that runs
+  has the addresses in its table.
+- **Shown by:** [CollectTest.jl](../../test/CollectTest.jl), which stops a program in the middle of a step, deletes
+  the old code and writes new code into its place.
+
+## 33. The store keeps no history
+
+**Built. A proposal** for what `collect` keeps. That versions which nobody uses are deleted is a decision of the
+owner. `giulia collect` keeps the newest program of each branch, and the programs from which a merge of two branches
+can start. It joins the programs between them. An agent that needs an old version makes a branch for it.
+
+- **Why:** this is the least that gives the same answer to each command as before.
+- **Rejected:** to keep the last programs, or those of the last days. Such a number is a guess, and a branch says
+  exactly what somebody still needs.
+- **Cost:** an agent that brings back an old text compiles and tests it again.
+- **Shown by:** [CollectTest.jl](../../test/CollectTest.jl), which compares with a store that keeps all.
+
 ## Open decisions
 
 | Question | Used now |

@@ -45,17 +45,20 @@ struct TestResult
     used_slots::Set{String}
 end
 
+"The signature of a test: no argument, and a `Bool` as its result."
+const TEST_SIGNATURE = SignatureInput([], "Bool", [])
+
 """
-Run tests of a checked program, and return a result for each test. `offsets` gives the place of the
-code of each function that the tests reach, as `compile_functions!` returns it. `time_limit` is in
-seconds of processor time, for each test. `copy_count` is the number of tests that run at the same
-time.
+Run tests, and return a result for each test. `code` is the code of each function that the tests reach and of
+`TEST_SIGNATURE`, as `use_code!` returns it. `time_limit` is in seconds of processor time, for each test.
+`copy_count` is the number of tests that run at the same time.
 """
-function run_tests(runtime_path::String, store::Store, program::Program, offsets::Dict{String,Int}, tests::Vector{String};
+function run_tests(runtime_path::String, store::Store, code::CodeUse, tests::Vector{String};
                    time_limit::Real = 1.0, copy_count::Int = Sys.CPU_THREADS)
-    slot_numbers = SlotNumbers(slot => get_slot_number!(store, slot) for slot in keys(offsets))
+    (; offsets) = code
+    slot_numbers = @lock store.lock SlotNumbers(slot => get_slot_number!(store, slot) for slot in keys(offsets))
     slots = Dict(number => slot for (slot, number) in slot_numbers)
-    header = [maximum(values(slot_numbers); init = 0), length(offsets), length(tests), compile_signature!(store, program, String[], "Bool"),
+    header = [maximum(values(slot_numbers); init = 0), length(offsets), length(tests), only(code.callers),
               round(Int, time_limit * 1_000_000), copy_count]
     entries = [number for (slot, offset) in offsets for number in (slot_numbers[slot], offset)]
     numbers = run_process(`$runtime_path run-tests $(store.code_path)`, [header; entries; [slot_numbers[test] for test in tests]])

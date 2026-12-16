@@ -35,24 +35,25 @@ include("ReaderBridge.jl")
 include_only("Checker.jl", :Program, :make_program, :Check, :StructCheck, :FunctionCheck, :is_valid)
 include("CheckerBridge.jl")
 include_only("CompileInput.jl", :find_reached_slots, :collect_structs!)
-include_only("LlvmText.jl", :find_struct)
+include_only("LlvmText.jl", :find_struct, :SignatureInput, :make_signature_input)
 include_all("Llvm.jl")
 include_all("CodeBlock.jl")
 include_all("Database.jl")
 include_all("Store.jl")
 include_all("Merge.jl")
 include_only("CheckedProgram.jl", :find_obstacles, :find_error_slot, :find_callers)
-include_only("Code.jl", :find_code, :add_code!, :remove_damaged_code!)
 include("CodeBridge.jl")
+include_only("Code.jl", :find_code, :add_code!, :round_to_alignment, :find_free_places, :remove_damaged_code!, :use_code!, :release_code!, :start_works)
 include_all("TestRun.jl")
 include_all("TestResults.jl")
 include_all("Json.jl")
 include_all("ProgramRun.jl")
+include_all("Collect.jl")
 include_all("Server.jl")
 include_all("Commands.jl")
 
 export read_definitions, make_program, check_program, compute_keys, get_slot, is_valid, is_test
-export open_store, close_store!, create_branch!, get_program, set_definitions!, delete_definition!, merge_branch!, compile_functions!
+export open_store, close_store!, create_branch!, get_program, set_definitions!, delete_definition!, merge_branch!, use_code!, release_code!
 export make_checked_program, build_runtime, run_tests, run_server
 
 # Julia compiles the server when it builds the package, and not again in each process.

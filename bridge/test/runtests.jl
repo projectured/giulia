@@ -1,6 +1,6 @@
 # The tests of the prototype, unchanged, with the new compiler, and then the tests of the new compiler alone.
 using Giulia
-using Giulia: NewCompiler, compile_signature!
+using Giulia: NewCompiler
 using Random: MersenneTwister, shuffle
 using Test
 

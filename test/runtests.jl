@@ -3,7 +3,8 @@ Base.Experimental.@compiler_options optimize = 0
 
 using Giulia
 using Giulia: Changes, CodeError, FunctionCheck, FunctionDefinition, MergeException, ReadException, StoreException,
-              StructDefinition, check_slot!, compile_signature!, find_ancestors, find_reached_slots, get_program_number, get_slot_number!
+              StructDefinition, check_slot!, find_ancestors, find_reached_slots, get_program_number, get_slot_number!,
+              make_signature_input
 using Random: MersenneTwister, shuffle
 using Test
 
@@ -25,4 +26,6 @@ include("RandomProgram.jl")
     include("TestRunTest.jl")
     include("ServerTest.jl")
     include("ProgramRunTest.jl")
+    include("CollectTest.jl")
+    include("ManyAgentsTest.jl")
 end

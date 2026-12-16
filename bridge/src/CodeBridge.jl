@@ -12,18 +12,20 @@ struct CheckedProgram
     questions::Questions
 end
 
+const EMPTY_PROGRAM = CheckedProgram(Program(Dict()), Dict(), Dict(), Dict(), Questions())
+
 """
 Check a program and compute its keys. `previous` is a program that is checked already, such as the one before an edit. Its
 answers hold again when all that they read is the same.
 """
-function make_checked_program(program::Program, previous::Union{CheckedProgram,Nothing} = nothing)
-    questions = previous === nothing ? Questions() : previous.questions
+make_checked_program(program::Program, previous::CheckedProgram = EMPTY_PROGRAM) = @lock COMPILER_LOCK begin
+    questions = previous === EMPTY_PROGRAM ? Questions() : previous.questions
     change_definitions!(questions, program.definitions)
     NewCompiler.update_program!(questions.program)
     checked = CheckedProgram(program, Dict(), Dict(), Dict(), questions)
     for (slot, definition) in program.definitions
         record = checked.records[slot] = get_answer_question(questions, slot).reads
-        if previous !== nothing && get(previous.records, slot, nothing) === record && haskey(previous.keys, slot) &&
+        if get(previous.records, slot, nothing) === record && haskey(previous.keys, slot) &&
            previous.program.definitions[slot].text == definition.text
             checked.checks[slot] = previous.checks[slot]
             checked.keys[slot] = previous.keys[slot]
@@ -49,62 +51,38 @@ end
 compute_function_key(questions::Questions, slot::String) = ((text, slots) = get_llvm_text(questions, slot); compute_key(string(text, join(slots, '\n'))))
 
 "The key of each valid function of a program."
-function compute_keys(program::Program, checks::Dict{String,Check})
+compute_keys(program::Program, checks::Dict{String,Check}) = @lock COMPILER_LOCK begin
     is_last = isassigned(LAST_CHECKS) && first(LAST_CHECKS[]) === checks
     questions = is_last ? last(LAST_CHECKS[]) : make_checked_program(program).questions
-    return Dict(slot => compute_function_key(questions, slot) for (slot, check) in checks if check isa FunctionCheck && is_valid(check))
+    Dict(slot => compute_function_key(questions, slot) for (slot, check) in checks if check isa FunctionCheck && is_valid(check))
 end
 
 const SlotNumbers = Dict{String,Int}
 
-"""
-Make sure that the store has the machine code of functions of a checked program. Return the offset of each function in the code
-file, and the slots of those that the compiler made now.
-"""
-function compile_functions!(store::Store, checked::CheckedProgram, slots)
-    offsets, compiled = Dict{String,Int}(), String[]
-    change_definitions!(checked.questions, checked.program.definitions)
-    NewCompiler.update_program!(checked.questions.program)
-    change_store!(store) do
-        for slot in slots
-            key = checked.keys[slot]
-            offset = find_code(store, key)
-            if offset === nothing
-                text, names = get_llvm_text(checked.questions, slot)
-                text = NewCompiler.fill_slot_numbers(text, [get_slot_number!(store, name) for name in names])
-                offset = add_code!(store, key, make_code_block(compile_llvm_text(text)))
-                push!(compiled, slot)
-            end
-            offsets[slot] = offset
+function make_compile_work(store::Store, checked::CheckedProgram, key::String, slot::String)
+    text, names = @lock COMPILER_LOCK begin
+        # Another program of the chain can have the questions now.
+        if checked.questions.definitions != checked.program.definitions
+            change_definitions!(checked.questions, checked.program.definitions)
+            NewCompiler.update_program!(checked.questions.program)
         end
+        text, names = get_llvm_text(checked.questions, slot)
+        NewCompiler.fill_slot_numbers(text, [get_slot_number!(store, name) for name in names]), names
     end
-    return offsets, compiled
+    return CompileWork(key, () -> text, Base.Event(), nothing)
 end
 
-"""
-Make sure that the store has the code that calls a function of a signature from outside. Return its offset in the code file.
-"""
-function compile_signature!(store::Store, program::Program, argument_types::Vector{String}, result_type::String)
+make_compile_work(::Store, ::CheckedProgram, key::String, signature::SignatureInput) =
+    (text = get_llvm_text(signature); CompileWork(key, () -> text, Base.Event(), nothing))
+
+"The text for LLVM of the code that calls a function of a signature from outside."
+get_llvm_text(signature::SignatureInput) = @lock COMPILER_LOCK begin
     questions = Questions()
-    change_definitions!(questions, filter(((_, definition),) -> definition isa StructDefinition, program.definitions))
-    signature = NewCompiler.get_number!(questions.program.names, join([result_type; argument_types], '\n'))
-    text = NewCompiler.ask(questions.program, NewCompiler.ASK_CALLER, signature)
-    key = compute_key(text)
-    return change_store!(store) do
-        @something find_code(store, key) add_code!(store, key, make_code_block(compile_llvm_text(text)))
-    end
+    change_definitions!(questions, Dict{String,Definition}(definition.name => definition for definition in signature.structs))
+    number = NewCompiler.get_number!(questions.program.names, join([signature.result_type; signature.argument_types], '\n'))
+    NewCompiler.ask(questions.program, NewCompiler.ASK_CALLER, number)
 end
 
-"The structs that the types of a signature reach, sorted by name. A program that runs compares those of its state."
-struct SignatureInput
-    structs::Vector{StructDefinition}
-end
-
-function make_signature_input(program::Program, argument_types::Vector{String}, result_type::String)
-    structs = Dict{String,StructDefinition}()
-    foreach(type -> collect_structs!(structs, program, type), [argument_types; result_type])
-    return SignatureInput(sort!(collect(values(structs)); by = definition -> definition.name))
-end
-
+# A program that runs compares the key of its state, so the key holds the names of the fields too.
 describe_struct(definition::StructDefinition) = join([definition.name; ["$(field.name)::$(field.type)" for field in definition.fields]], ' ')
-compute_key(input::SignatureInput) = compute_key(join(map(describe_struct, input.structs), '\n'))
+compute_key(signature::SignatureInput) = compute_key(join([get_llvm_text(signature); map(describe_struct, signature.structs)], '\n'))

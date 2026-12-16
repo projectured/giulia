@@ -33,7 +33,7 @@ function merge_branch!(store::Store, source::String, target::String; resolutions
         bases = [get_program(store, number) for number in find_bases(source_ancestors, target_ancestors)]
         target_program = get_program(store, target_number)
         merged = merge_programs(bases, get_program(store, source_number), target_program, resolutions)
-        program = add_program!(store, target_number, source_number, find_changes(target_program, merged))
+        program = add_program!(store, [target_number, source_number], find_changes(target_program, merged))
         move_branch!(store, target, program)
         return program
     end
@@ -42,12 +42,15 @@ end
 "The programs that a program was made from, and the program: each number with the numbers it was made from."
 function find_ancestors(store::Store, number::Int)
     rows = run_query!(store.database, """
-        WITH RECURSIVE ancestors(number, parent, merged) AS (
-            SELECT number, parent, merged FROM programs WHERE number = ? UNION
-            SELECT programs.number, programs.parent, programs.merged
-            FROM ancestors JOIN programs ON programs.number IN (ancestors.parent, ancestors.merged))
-        SELECT number, parent, merged FROM ancestors""", number)
-    return Dict{Int,Vector{Int}}(number => Int[origin for origin in (parent, merged) if origin !== nothing] for (number, parent, merged) in rows)
+        WITH RECURSIVE ancestors(number) AS (
+            SELECT ? UNION SELECT origins.origin FROM ancestors JOIN origins ON origins.program = ancestors.number)
+        SELECT ancestors.number, origins.origin FROM ancestors LEFT JOIN origins ON origins.program = ancestors.number""", number)
+    ancestors = Dict{Int,Vector{Int}}()
+    for (ancestor, origin) in rows
+        origins = get!(() -> Int[], ancestors, ancestor)
+        origin === nothing || push!(origins, origin)
+    end
+    return ancestors
 end
 
 # The programs that both sides were made from, without those that another one of them was made from.

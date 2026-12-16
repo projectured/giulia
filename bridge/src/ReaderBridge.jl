@@ -2,6 +2,9 @@
 
 using .NewCompiler: Node, TextTable
 
+# The marks of the functions of the compiler are in one place, so one task at a time runs the compiler.
+const COMPILER_LOCK = ReentrantLock()
+
 """
 A text is not a set of definitions of the language. The lines are those of the text.
 """
@@ -17,7 +20,7 @@ Read the definitions of a text, in the order of the text. Throw a `ReadException
 anything else.
 """
 function read_definitions(text::String)
-    reading = NewCompiler.read_definitions(text, NewCompiler.make_names())
+    reading = @lock COMPILER_LOCK NewCompiler.read_definitions(text, NewCompiler.make_names())
     isempty(reading.error_lines) || throw(ReadException(map(CodeError, reading.error_lines, reading.error_messages)))
     return Definition[convert_definition(reading.names, definition, String(codeunits(text)[definition.first:definition.last]))
                       for definition in reading.definitions]

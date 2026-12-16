@@ -12,6 +12,10 @@ struct BranchState
     results::Dict{String,TestResult}
 end
 
+const EMPTY_STATE = BranchState(0, EMPTY_PROGRAM, Dict())
+
+# Each request has a task of its own. A task holds the lock of the store while it uses the store, `branches`, `runs` or
+# the results of a branch. It does not hold the lock while it checks a program, makes machine code or runs tests.
 struct Server
     store::Store
     time_limit::Float64                    # seconds of processor time for a test, and for a step of a program
@@ -36,19 +40,25 @@ close_server!(server::Server) = close_store!(server.store)
 The state of a branch as the store has it now.
 """
 function get_branch_state!(server::Server, branch::String)
-    number = get_program_number(server.store, branch)
-    known = get(server.branches, branch, nothing)
-    known !== nothing && known.number == number && return known
-    return server.branches[branch] = make_branch_state(server.store, number, known)
+    known, number, program = @lock server.store.lock begin
+        number = get_program_number(server.store, branch)
+        # The state of any branch saves time, because most definitions are the same.
+        known = get(() -> isempty(server.branches) ? EMPTY_STATE : first(values(server.branches)), server.branches, branch)
+        known.number == number && return server.branches[branch] = known
+        known, number, get_program(server.store, number, known.number, known.checked.program)
+    end
+    return make_branch_state!(server, branch, known, number, program)
 end
 
-make_branch_state(store::Store, number::Int, ::Nothing) = BranchState(number, make_checked_program(get_program(store, number)), Dict())
-
-# A result holds again when each function that ran has the same key.
-function make_branch_state(store::Store, number::Int, known::BranchState)
-    checked = make_checked_program(get_program(store, number, known.number, known.checked.program), known.checked)
+"Check a program of a branch, and keep its state. `known` is another state, which saves time."
+function make_branch_state!(server::Server, branch::String, known::BranchState, number::Int, program::Program)
+    checked = make_checked_program(program, known.checked)
+    # A result holds again when each function that ran has the same key.
     changed_slots = Set(slot for (slot, key) in known.checked.keys if get(checked.keys, slot, nothing) != key)
-    return BranchState(number, checked, filter(((_, result),) -> isdisjoint(result.used_slots, changed_slots), known.results))
+    @lock server.store.lock begin
+        results = filter(((_, result),) -> isdisjoint(result.used_slots, changed_slots), known.results)
+        return server.branches[branch] = BranchState(number, checked, results)
+    end
 end
 
 "What a request for the tests of a branch gave. `obstacles` holds the tests that can not run."
@@ -68,40 +78,52 @@ function run_branch_tests!(server::Server, branch::String)
     tests = sort!([slot for (slot, definition) in checked.program.definitions if is_test(definition)])
     obstacles = filter(((slot, _),) -> is_test(checked.program.definitions[slot]), find_obstacles(checked.checks))
     filter!(test -> !haskey(obstacles, test), tests)
-    for test in tests
-        haskey(results, test) && continue
-        result = find_result(store, checked, server.runtime_version, test)
-        result === nothing || (results[test] = result)
+    known_results = @lock store.lock begin
+        for test in tests
+            haskey(results, test) && continue
+            result = find_result(store, checked, server.runtime_version, test)
+            result === nothing || (results[test] = result)
+        end
+        copy(results)
     end
-    waiting = filter(test -> !haskey(results, test), tests)
-    offsets, compiled = compile_functions!(store, checked, find_reached_slots(checked.checks, waiting))
-    new_results = isempty(waiting) ? TestResult[] : run_tests(server.runtime_path, store, checked.program, offsets, waiting; server.time_limit)
-    add_results!(store, checked, server.runtime_version, new_results)
-    foreach(result -> result.outcome in KEPT_OUTCOMES && (results[result.test] = result), new_results)
-    all_results = merge(results, Dict(result.test => result for result in new_results))
-    return TestReport([all_results[test] for test in tests], obstacles, sort!(compiled), waiting)
+    waiting = filter(test -> !haskey(known_results, test), tests)
+    isempty(waiting) && return TestReport([known_results[test] for test in tests], obstacles, [], [])
+    code = use_code!(store, checked, find_reached_slots(checked.checks, waiting), [TEST_SIGNATURE])
+    new_results = try
+        run_tests(server.runtime_path, store, code, waiting; server.time_limit)
+    finally
+        release_code!(store, code)
+    end
+    @lock store.lock begin
+        add_results!(store, checked, server.runtime_version, new_results)
+        foreach(result -> result.outcome in KEPT_OUTCOMES && (results[result.test] = result), new_results)
+    end
+    foreach(result -> known_results[result.test] = result, new_results)
+    return TestReport([known_results[test] for test in tests], obstacles, sort!(code.compiled), waiting)
 end
 
 """
-Send the new program of its branch to each program that runs and does not have it.
+The message with the newest program of its branch for a program that runs, or `nothing` when it has this program.
 """
-function update_runs!(server::Server)
-    for run in copy(server.runs)
-        number = get_program_number(server.store, run.branch)
-        number == run.number && continue
-        try
-            update_run!(server.store, run, number, get_branch_state!(server, run.branch).checked)
-        catch exception
-            exception isa InterruptException && rethrow()
-            report_fault!(server, "an update of a program gave a fault in the server", exception)
-            refuse_update!(run, server.store, describe_fault(exception))
-        end
+function update_run!(server::Server, run::ProgramRun)
+    (; store) = server
+    number = @lock store.lock get_program_number(store, run.branch)
+    number == run.number && return nothing
+    run.number = number
+    try
+        state = get_branch_state!(server, run.branch)
+        run.number = state.number
+        return make_update!(store, run, state.checked)
+    catch exception
+        exception isa InterruptException && rethrow()
+        report_fault!(server, "an update of a program gave a fault in the server", exception)
+        return make_refusal(store, run, describe_fault(exception))
     end
 end
 
 "Report a fault in the log of the server. What the server learned before it can be wrong, and the store has it all."
 function report_fault!(server::Server, message::String, exception)
-    empty!(server.branches)
+    @lock server.store.lock empty!(server.branches)
     @error message exception = (exception, catch_backtrace())
 end
 
@@ -126,18 +148,19 @@ function open_socket(server::Server)
     return listener
 end
 
+# A request runs on all threads, also while another one makes much machine code, because this work gives its threads
+# away after each function. A program that runs needs little time, and it has the thread for short work.
 function answer_requests!(server::Server, listener::PipeServer)
     while isopen(listener)
         connection = accept(listener)
-        try
+        errormonitor(Threads.@spawn :interactive try
             answer_connection!(server, connection)
         catch exception
             exception isa InterruptException && rethrow()
             @warn "a client got no answer" exception
+        finally
             close(connection)
-        end
-        # The agent has its answer, and does not wait for the programs that run.
-        update_runs!(server)
+        end)
     end
 end
 
@@ -148,31 +171,18 @@ function answer_connection!(server::Server, connection::IO)
     size, argument_count = read(connection, Int), read(connection, Int)
     request = IOBuffer(read(connection, size))
     arguments = [String(readuntil(request, 0x00)) for _ in 1:argument_count]
-    answer = answer_request!(server, arguments, read(request, String))
+    input = read(request, String)
+    answer = fetch(Threads.@spawn answer_request!(server, arguments, input))
     if answer isa ProgramRun
-        write(connection, 'r')
-        connect_run!(server, answer, connection)
+        (; store) = server
+        try
+            serve_run!(() -> update_run!(server, answer), store, answer, connection)
+        finally
+            @lock store.lock filter!(!=(answer), server.runs)
+        end
     else
         write(connection, answer.is_good ? '0' : '1', answer.text)
-        close(connection)
     end
-end
-
-# Two tasks serve a run, so a program that never reads its messages does not hold the server.
-function connect_run!(server::Server, run::ProgramRun, connection::IO)
-    push!(server.runs, run)
-    ignore_end(action) = try
-        action()
-    catch exception
-        exception isa Base.IOError || rethrow()                  # the process ended before it read each message
-    end
-    errormonitor(@async ignore_end(() -> foreach(message -> write(connection, message), run.messages)))
-    errormonitor(@async begin
-        ignore_end(() -> eof(connection))                        # the process sends nothing, so this waits for its end
-        filter!(!=(run), server.runs)
-        close(run.messages)
-        close(connection)
-    end)
 end
 
 function (@main)(arguments)

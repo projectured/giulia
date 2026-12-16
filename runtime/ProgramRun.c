@@ -15,6 +15,7 @@
 #include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/socket.h>
 #include <time.h>
 
 typedef struct {
@@ -67,6 +68,8 @@ static bool take_message(void) {
     read_from_server(&message, sizeof message);
     grow_table(&program, message.slot_count);
     read_entries(&program, server, message.entry_count);
+    // The server can now use the place of the old code again. When it stopped, the next read tells this.
+    send(server, "", 1, MSG_NOSIGNAL);
     char *line = allocate(message.line_size, 1);
     read_from_server(line, message.line_size);
     fwrite(line, 1, message.line_size, stdout);

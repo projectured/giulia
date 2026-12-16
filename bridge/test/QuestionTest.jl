@@ -37,7 +37,8 @@ function run_change!(change, server)
 end
 
 function run_tests!(server, known)
-    known === nothing || (server.branches["main"] = Giulia.make_branch_state(server.store, get_program_number(server.store, "main"), known))
+    number = get_program_number(server.store, "main")
+    known === nothing || Giulia.make_branch_state!(server, "main", known, number, get_program(server.store, number))
     report = run_branch_tests!(server, "main")
     (; definitions, program) = server.branches["main"].checked.questions
     questions = [program.questions[number] for number in program.computed]

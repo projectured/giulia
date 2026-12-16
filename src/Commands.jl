@@ -19,6 +19,7 @@ const USAGE = """
       giulia branch <new branch> <branch>       make a branch from another one
       giulia set <branch>                       put the definitions of the input into a branch
       giulia delete <branch> <slot>             remove a definition, such as 'wrap(Int)'
+      giulia delete-branch <branch>             remove a branch; its own edits are lost
       giulia show <branch> [<slot>]             print the program, or one definition and what uses it
       giulia test <branch>                      give the result of each test
       giulia run <branch> [<milliseconds>]      run the program until this command ends, and print each state and
@@ -27,6 +28,8 @@ const USAGE = """
                                                 bring the edits of one branch into another one; for a slot that
                                                 both changed, the input after `-` has the definition that holds,
                                                 and a slot in the command is removed
+      giulia collect                            delete each old definition, code and result that no branch and no
+                                                program that runs needs
     """
 
 """
@@ -50,8 +53,11 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
     command, parameters = isempty(arguments) ? ("", String[]) : (arguments[1], arguments[2:end])
     if command == "branch" && length(parameters) == 2
         return answer_branch!(server, parameters...)
+    elseif command == "delete-branch" && length(parameters) == 1
+        return answer_branch_end!(server, parameters[1])
     elseif command == "set" && length(parameters) == 1
-        return answer_edit!(program -> set_definitions!(server.store, parameters[1], input, program), server, parameters[1])
+        changes = make_changes(input)
+        return answer_edit!(program -> edit_branch!(server.store, parameters[1], changes, program), server, parameters[1])
     elseif command == "delete" && length(parameters) == 2
         return answer_edit!(program -> delete_definition!(server.store, parameters[1], parameters[2], program), server, parameters[1])
     elseif command == "show" && length(parameters) == 1
@@ -63,46 +69,88 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
     elseif command == "run" && length(parameters) in (1, 2)
         pause = tryparse(Int, get(parameters, 2, "100"))
         pause in 0:MAXIMUM_PAUSE || throw(RequestException("the pause is a number of milliseconds from 0 to $MAXIMUM_PAUSE"))
-        state = get_branch_state!(server, parameters[1])
-        return start_run!(server.store, parameters[1], state.number, state.checked, pause, server.time_limit)
+        return answer_run!(server, parameters[1], pause)
     elseif command == "merge" && length(parameters) >= 2
         return answer_merge!(server, parameters[1], parameters[2], parameters[3:end], input)
+    elseif command == "collect" && isempty(parameters)
+        return answer_collect!(server)
     end
     return Answer(false, USAGE)
 end
 
 function answer_branch!(server::Server, name::String, source::String)
-    create_branch!(server.store, name, source)
-    state = server.branches[name] = get_branch_state!(server, source)
-    return make_answer(true, (; branch = name, program = state.number))
+    @lock server.store.lock begin
+        create_branch!(server.store, name, source)
+        state = server.branches[name] = get_branch_state!(server, source)
+        return make_answer(true, (; branch = name, program = state.number))
+    end
+end
+
+function answer_branch_end!(server::Server, name::String)
+    @lock server.store.lock begin
+        any(run -> run.branch == name, server.runs) && throw(RequestException("a program runs with the branch $name"))
+        delete_branch!(server.store, name)
+        delete!(server.branches, name)
+        return make_answer(true, (; deleted = name))
+    end
+end
+
+function answer_collect!(server::Server)
+    @lock server.store.lock begin
+        checked_programs = [get_branch_state!(server, branch).checked for branch in get_branches(server.store)]
+        return make_answer(true, collect_garbage!(server.store, checked_programs, server.runtime_version))
+    end
+end
+
+"Start a program. `answer_connection!` serves it and takes it out of `server.runs`."
+function answer_run!(server::Server, branch::String, pause::Int)
+    (; number, checked) = get_branch_state!(server, branch)
+    run = start_run!(server.store, branch, number, checked, pause, server.time_limit)
+    @lock server.store.lock if branch in get_branches(server.store)
+        push!(server.runs, run)
+        return run
+    end
+    foreach(code -> release_code!(server.store, code), run.uses)
+    throw(RequestException("the branch $branch was deleted"))
 end
 
 "Edit a branch with a function that gets its program. Answer with what changed and what is wrong now."
 function answer_edit!(edit::Function, server::Server, branch::String)
-    before = get_branch_state!(server, branch).checked
-    edit(before.program)
-    state = get_branch_state!(server, branch)
-    after = state.checked
+    (; store) = server
+    get_branch_state!(server, branch)                  # a long check of the program comes before the lock
+    old_state, number, program = @lock store.lock begin
+        old_state = get_branch_state!(server, branch)
+        number = edit(old_state.checked.program)
+        foreach(run -> run.branch == branch && notify(run.news), server.runs)
+        old_state, number, get_program(store, number, old_state.number, old_state.checked.program)
+    end
+    state = number == old_state.number ? old_state : make_branch_state!(server, branch, old_state, number, program)
+    before, after = old_state.checked, state.checked
     slots = sort!([slot for slot in union(keys(before.program.definitions), keys(after.program.definitions))
                    if get(before.program.definitions, slot, nothing) !== get(after.program.definitions, slot, nothing)])
-    errors = sort!([(; slot, error.line, error.message) for (slot, check) in after.checks for error in check.errors])
-    blocked_count = length(find_obstacles(after.checks)) - count(check -> check isa FunctionCheck && !isempty(check.errors), values(after.checks))
-    return make_answer(true, (; program = state.number, changes = [describe_change(before, after, slot) for slot in slots], errors, blocked_count))
+    error_slots = [slot for (slot, check) in after.checks if !isempty(check.errors)]
+    errors = sort!([(; slot, error.line, error.message) for slot in error_slots for error in after.checks[slot].errors])
+    blocked_count = length(find_obstacles(after.checks)) - count(slot -> after.checks[slot] isa FunctionCheck, error_slots)
+    return make_answer(true, (; program = state.number, changes = describe_changes(before, after, slots), errors, blocked_count))
 end
 
-# The callers matter when the result type changed, because their types can change too.
-function describe_change(before::CheckedProgram, after::CheckedProgram, slot::String)
-    old_check, new_check = get(before.checks, slot, nothing), get(after.checks, slot, nothing)
-    change = old_check === nothing ? "added" : new_check === nothing ? "removed" : "changed"
-    (old_check isa StructCheck || new_check isa StructCheck) && return (; slot, change)
-    result = (; old = get_result_type(old_check), new = get_result_type(new_check))
-    result.old == result.new && return (; slot, change, result)
-    callers = filter!(caller -> haskey(after.checks, caller), union!(find_callers(before.checks, slot), find_callers(after.checks, slot)))
-    return (; slot, change, result, callers = sort!(callers))
+"What an edit changed in some slots. The callers matter when the result type changed, because their types can change too."
+function describe_changes(before::CheckedProgram, after::CheckedProgram, slots::Vector{String})
+    results = Dict(slot => (; old = get_result_type(get(before.checks, slot, nothing)), new = get_result_type(get(after.checks, slot, nothing))) for slot in slots)
+    new_result_slots = filter(slot -> results[slot].old != results[slot].new, slots)
+    old_callers, new_callers = find_callers(before.checks, new_result_slots), find_callers(after.checks, new_result_slots)
+    return map(slots) do slot
+        change = !haskey(before.checks, slot) ? "added" : !haskey(after.checks, slot) ? "removed" : "changed"
+        get(after.checks, slot, get(before.checks, slot, nothing)) isa StructCheck && return (; slot, change)
+        result = results[slot]
+        result.old == result.new && return (; slot, change, result)
+        callers = filter(caller -> haskey(after.checks, caller), union(old_callers[slot], new_callers[slot]))
+        return (; slot, change, result, callers = sort!(collect(callers)))
+    end
 end
 
-get_result_type(::Nothing) = nothing
 get_result_type(check::FunctionCheck) = check.result_type
+get_result_type(::Union{StructCheck,Nothing}) = nothing
 
 function answer_definition!(server::Server, branch::String, slot::String)
     (; program, checks) = get_branch_state!(server, branch).checked
@@ -110,7 +158,7 @@ function answer_definition!(server::Server, branch::String, slot::String)
     check, text = checks[slot], program.definitions[slot].text
     errors = [(; error.line, error.message) for error in check.errors]
     check isa StructCheck && return make_answer(true, (; slot, text, errors, check.blocked_by))
-    return make_answer(true, (; slot, text, result = check.result_type, callers = find_callers(checks, slot), errors, check.blocked_by))
+    return make_answer(true, (; slot, text, result = check.result_type, callers = sort!(collect(only(values(find_callers(checks, [slot]))))), errors, check.blocked_by))
 end
 
 function answer_tests!(server::Server, branch::String)
@@ -125,9 +173,7 @@ end
 
 function answer_merge!(server::Server, source::String, target::String, options::Vector{String}, input::String)
     resolutions = Changes(slot => nothing for slot in options if slot != "-")
-    if "-" in options
-        foreach(definition -> resolutions[get_slot(definition)] = definition, read_definitions(input))
-    end
+    "-" in options && merge!(resolutions, make_changes(input))
     return answer_edit!(_ -> merge_branch!(server.store, source, target; resolutions), server, target)
 end
 

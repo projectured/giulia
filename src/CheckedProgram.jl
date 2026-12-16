@@ -116,6 +116,12 @@ function find_error_slot(checks::Dict{String,Check}, slot::String)
     return slot
 end
 
-"The functions that call the function in a slot."
-find_callers(checks::Dict{String,Check}, slot::String) =
-    sort!(String[caller for (caller, check) in checks if check isa FunctionCheck && slot in values(check.called_slots)])
+"For each of some slots, the functions that call the function in it."
+function find_callers(checks::Dict{String,Check}, slots::Vector{String})
+    callers = Dict(slot => Set{String}() for slot in slots)
+    isempty(callers) && return callers
+    for (caller, check) in checks
+        check isa FunctionCheck && foreach(slot -> haskey(callers, slot) && push!(callers[slot], caller), values(check.called_slots))
+    end
+    return callers
+end

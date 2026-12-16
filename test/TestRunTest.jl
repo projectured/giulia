@@ -1,13 +1,22 @@
 const RUNTIME_PATH = build_runtime(joinpath(mktempdir(), "giulia"))
 
+"Make the code that some tests reach, and run the tests."
+function compile_and_run_tests(runtime_path, store, checked, tests; options...)
+    code = use_code!(store, checked, find_reached_slots(checked.checks, tests), [Giulia.TEST_SIGNATURE])
+    try
+        return run_tests(runtime_path, store, code, tests; options...)
+    finally
+        release_code!(store, code)
+    end
+end
+
 "Compile and run tests of the branch `main` after an edit, or all of them. Return the results by test."
 function run_branch_tests(store, text; tests = nothing, runtime_path = RUNTIME_PATH, options...)
     set_definitions!(store, "main", text)
     program = get_program(store, "main")
     checked = make_checked_program(program)
     tests = @something tests [slot for (slot, definition) in program.definitions if is_test(definition)]
-    offsets, _ = compile_functions!(store, checked, find_reached_slots(checked.checks, tests))
-    return Dict(result.test => result for result in run_tests(runtime_path, store, program, offsets, tests; options...))
+    return Dict(result.test => result for result in compile_and_run_tests(runtime_path, store, checked, tests; options...))
 end
 
 "Make a program that starts the run process after some commands of the shell."

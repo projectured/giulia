@@ -21,13 +21,14 @@ agent ── giulia run ──> a program that runs  <── each change of its 
 
 | Process | What it does |
 | --- | --- |
-| server | One for each store. It holds the compiler, and it is the only process that opens the store. It answers one request at a time. |
+| server | One for each store. It holds the compiler, and it is the only process that opens the store. It answers many requests at the same time. |
 | client | `giulia <command>`. It finds the socket beside its own file, so each store has its own command. |
 | run process | `giulia run-tests`, which the server starts for each request that must run a test. It maps the code file and fills a program table. |
 | copy | One for each test, made with `fork`. |
 | program that runs | `giulia run <branch>`. The process of the command runs the program itself. The server sends it each change of the branch. |
 
-The server starts with `julia --project=<giulia> -m Giulia <folder of the store>`. It builds `giulia` with the C
+The server starts with `julia --threads=auto --project=<giulia> -m Giulia <folder of the store>`. Without `--threads=auto`,
+it uses one processor for the checks and the machine code. It builds `giulia` with the C
 compiler of the machine and puts it into the folder of the store. A command that has the hash of the same sources
 stays.
 
@@ -38,10 +39,12 @@ stays.
 | `giulia branch <new branch> <branch>` | makes a branch from another one |
 | `giulia set <branch>` | puts the definitions of the input into a branch |
 | `giulia delete <branch> <slot>` | removes a definition |
+| `giulia delete-branch <branch>` | removes a branch, when no program runs with it |
 | `giulia show <branch> [<slot>]` | prints the program as a text, or one definition with its result type and its callers |
 | `giulia test <branch>` | gives the result of each test, and says what compiled and what ran |
 | `giulia run <branch> [<milliseconds>]` | runs the program until the command ends, and prints each state and each edit that it takes |
 | `giulia merge <from> <into> [<slot>...] [-]` | brings the edits of one branch into another one |
+| `giulia collect` | deletes what no branch and no process needs |
 
 An answer is JSON, but a whole program and the help are text. The exit code is 0 when the request is good and each
 test passes, 1 when something is wrong in the request or in the program, and 100 when there is no answer.
@@ -69,7 +72,7 @@ text ── Reader ──> definitions ── Store ──> a new program, and t
 | [LlvmText.jl](../../src/LlvmText.jl) | writes the LLVM text of a function |
 | [Llvm.jl](../../src/Llvm.jl) | makes an object file from the text, with the LLVM library of Julia |
 | [CodeBlock.jl](../../src/CodeBlock.jl) | takes the code and its constants out of the object file, as one block without an address |
-| [Code.jl](../../src/Code.jl) | puts each block into the code file, one time for each key |
+| [Code.jl](../../src/Code.jl) | makes the code that the store does not have, on all processors, and puts each block into the code file, one time for each key |
 | [Database.jl](../../src/Database.jl) | a thin layer over the SQLite library |
 | [Store.jl](../../src/Store.jl) | definitions, programs and branches |
 | [Merge.jl](../../src/Merge.jl) | brings the edits of one branch into another one |
@@ -77,6 +80,7 @@ text ── Reader ──> definitions ── Store ──> a new program, and t
 | [TestRun.jl](../../src/TestRun.jl) | starts the run process and reads its answers |
 | [TestResults.jl](../../src/TestResults.jl) | keeps the results of tests in the store |
 | [ProgramRun.jl](../../src/ProgramRun.jl) | what a program that runs gets at its start and after an edit |
+| [Collect.jl](../../src/Collect.jl) | deletes what nobody needs |
 | [Server.jl](../../src/Server.jl) | the state of each branch in memory, and the socket |
 | [Commands.jl](../../src/Commands.jl) | the answer to each command |
 | [Json.jl](../../src/Json.jl) | writes an answer as JSON |
@@ -126,7 +130,8 @@ Each answer has a record: the questions that it read, with their answers. `ask` 
 
 The folder [bridge/](../../bridge/) is a Julia package with the same name as the prototype. It puts the new compiler
 below the store and the server of the prototype, so the same tests run with both compilers. In the language, each
-function will mark its slot. Julia does not do this, so the package adds the marks when it loads the files.
+function will mark its slot. Julia does not do this, so the package adds the marks when it loads the files. These marks
+are in one place, so the new compiler does the work of one task at a time.
 
 ## The language
 
@@ -158,7 +163,8 @@ process at a time can open it.
 | --- | --- |
 | `slots` | the number of a slot, such as `wrap(Int)`. It is the same in each program and never changes. |
 | `definitions` | the text of one version, under the hash of the text |
-| `programs` | a program, with its parent, and with the second program of a merge |
+| `programs` | a program, with its parent |
+| `origins` | a program, and one program that it was made from: its parent, or the second program of a merge |
 | `changes` | what a program changes against its parent: a slot and its new definition, or none |
 | `branches` | a name, and the program that it points to |
 | `code` | a key, and the place, the size and the hash of its block in the code file |
@@ -166,7 +172,40 @@ process at a time can open it.
 | `results` | one such set, a hash of the keys in these slots and of the run process, and the outcome |
 
 When the store opens, it removes each block whose bytes do not have their hash. The compiler makes such a
-block again.
+block again. The store has a number for its form. A server refuses a store with another number, because there is no
+way yet to change an old store into the new form.
+
+## Many agents
+
+Each request has a task of its own. A task holds the one lock of the server while it reads or writes the store or the
+states of the branches. An edit of a program with 10,000 functions holds it for 0.15 ms. A task does not hold the lock
+during the three long works:
+
+- **The check of a program** starts from the state of the branch before the edit.
+- **The machine code** is made by one task for each processor. Such a task lets others work after each function, so a
+  large compile does not hold a small one. When another request already makes a piece of code, a request waits for it.
+- **The tests** run in processes of their own.
+
+Two agents can edit one branch. Each edit then starts from the program that the branch has at that moment.
+
+## What `collect` deletes
+
+| What | What stays |
+| --- | --- |
+| programs | the program of each branch, and each program from which a merge of two branches can start. The changes of a program that goes are joined with those of the next one. |
+| definitions | the texts of these programs |
+| machine code | the code of each function in the program of a branch, and all code that a process can call |
+| results | each result that holds for a test of a branch |
+
+The number of a slot and the number of a program are never used for another one.
+
+A process can call the code of its program table. The server keeps a list of these uses. A test run gives its code
+free at its end. A program that runs answers each message with one byte after it took the new entries of its table.
+Then the server gives the code of the old table free. The code file keeps its size, and new code goes into the
+first free place that is large enough.
+
+When a server stops, its programs stop too, but each one ends its step first. So each process holds a shared
+lock of the code file (`flock`), and a new server waits up to 5 s until nobody has one.
 
 ## The machine code
 
@@ -211,7 +250,7 @@ of JSON for each of these events:
 {"step": 2, "fault": "stack_full"}                           it waits for an edit, and then it does step 2 again
 ```
 
-After each request, the server compares the newest program of the branch with the one that each program that runs
+After an edit, the server compares the newest program of the branch with the one that the program that runs
 has. When they differ, it compiles what `advance` reaches and sends the entries of the table that changed, with the
 line to print. So the agent that edits does not wait for the programs. A program takes also an edit whose tests fail.
 To give it only good code, let it follow a branch of its own, and merge into this branch after the tests pass.
@@ -231,7 +270,10 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
   Julia.
 - **Comparison without kept answers:** after random edits and merges, the kept checks, keys and test results must be
   equal to new ones.
-- **Programs that run:** after random edits, each state is the one that Julia computes from the state before it.
+- **Programs that run:** after random edits, each state is the one that Julia computes from the state before it, while
+  another agent deletes old code and makes new code.
+- **Many agents:** 16 agents at the same time get the answers that each one gets alone.
+- **A store that deletes:** after random edits, merges and `collect`, the answers are those of a store that keeps all.
 - **The table of costs:** the real commands give each row of section 5 of the first plan.
 - **The new compiler:** `bridge/` runs all tests again with it, and then its own: the files use only the language, the
   reader agrees with the parser of Julia, and after random edits each answer and each record is equal to a new one.
@@ -241,8 +283,8 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
 
 - It runs on Linux with an x86-64 processor only.
 - The server visits each function of a program after an edit: 6 ms for 10,000 functions.
-- The server answers one request at a time, so a test that never ends holds each other agent for 1 s.
-- One thread makes all machine code, and each request waits for it, also when it is for a program that runs.
+- `collect` holds the lock until its end. With 15,000 functions in 18 branches, this takes 0.4 s.
+- Two requests that test the same new program at the same time both run its tests.
 - A program that runs shows its state only as text, and it has no input.
-- Nothing is deleted from the store.
+- Nobody calls `collect` but an agent, and the code file does not become smaller.
 - The parser is an internal part of Julia, so a new version of Julia can change it.

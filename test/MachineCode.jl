@@ -11,6 +11,20 @@ struct RunningProgram
     table::Ptr{Cvoid}
 end
 
+"Make the code of the functions in some slots. Return their offsets, and the slots whose code was made now."
+function compile_functions!(store, checked, slots)
+    code = use_code!(store, checked, slots)
+    release_code!(store, code)
+    return code.offsets, code.compiled
+end
+
+"The offset of the code that calls a function of a signature from outside."
+function compile_signature!(store, program, argument_types, result_type)
+    code = use_code!(store, make_checked_program(program), [], [make_signature_input(program, argument_types, result_type)])
+    release_code!(store, code)
+    return only(code.callers)
+end
+
 "Compile the functions in some slots, map the code file, and fill a program table."
 function start_program(store, program, slots)
     checked = make_checked_program(program)

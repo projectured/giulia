@@ -67,7 +67,7 @@ end
 """
 Check each definition of a program, with no answer from before.
 """
-function check_program(program::Program)
+check_program(program::Program) = @lock COMPILER_LOCK begin
     questions = Questions()
     change_definitions!(questions, program.definitions)
     NewCompiler.update_program!(questions.program)
@@ -80,7 +80,7 @@ end
 const LAST_CHECKS = Ref{Tuple{Any,Questions}}()
 
 "Check the definition in one slot, with the answers that `checks` has already."
-function check_slot!(checks::Dict{String,Check}, program::Program, slot::String)
+check_slot!(checks::Dict{String,Check}, program::Program, slot::String) = @lock COMPILER_LOCK begin
     if !isassigned(LAST_CHECKS) || first(LAST_CHECKS[]) !== checks
         LAST_CHECKS[] = (checks, Questions())
         change_definitions!(last(LAST_CHECKS[]), program.definitions)
