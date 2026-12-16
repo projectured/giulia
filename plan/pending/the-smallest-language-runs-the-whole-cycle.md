@@ -548,6 +548,9 @@ Open:
   The first `test` of a program with 10,000 functions takes 0.7 s with all processors, and 9.7 s with one.
 
 - **The tests** take 23 s, and those of step 6 took 15 to 19 s. The new ones start real servers.
+- **The new compiler** of [the second plan](the-compiler-compiles-itself.md) passes all these tests too. It marks which of
+  its functions run, and these marks are in one place. So it does the work of one task at a time, and only LLVM uses all
+  processors. The server of step 6 of that plan must give each task its own marks.
 - **Open:** two requests that test the same new program at the same time both run its tests. Nobody calls `collect` but
   an agent.
 

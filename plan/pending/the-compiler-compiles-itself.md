@@ -1,8 +1,9 @@
 # The compiler compiles itself
 
 > **Status (2026-12-16):** approved by the owner. Changed on the same day, after the owner agreed to five
-> points: holders, the report of a fault, parts from Julia, C libraries, and documents. Step 1 is done (section
-> 8.1), and step 2 is in work. Both started before the prototype was complete, on the word of the owner.
+> points: holders, the report of a fault, parts from Julia, C libraries, and documents. Steps 1 and 2 are done
+> (sections 8.1 and 8.2). Both started before the prototype was complete, on the word of the owner. Step 3 is
+> next.
 
 ## 1. The goal
 
@@ -187,7 +188,8 @@ holds the program in memory as numbers, so the time of the store comes on top.
 ## 4. The language grows
 
 The list holds what a compiler needs, and no more. If the compiler needs a feature that is not in
-this list, the work stops and the report names the feature.
+this list, the work stops and the report names the feature. Step 2 found three small parts that the first list
+missed, and the table marks them. The compiler in `compiler/` uses nothing else: a test checks each file.
 
 | Part | New in the language |
 |---|---|
@@ -199,6 +201,7 @@ this list, the work stops and the report names the feature.
 | texts | a literal, `codeunit`, `ncodeunits`, `String(copy(bytes))` |
 | numbers | a change of the type that is written, such as `Int(x)` and `UInt8(x)` |
 | errors | `error(text)` ends the run; the report of section 7 says where |
+| paths (step 2) | a call as a statement, such as `push!(values, 1)`; a function that gives no value, with a plain `return` to leave it; `while true` without a `break`, after which no path continues |
 | the outside | `ccall` with a literal name and a library that is a `const`; numbers, pointers, arrays and texts as arguments |
 
 The rule "the same result as in stock Julia" holds for each part. These cases need care, and each one
@@ -373,11 +376,12 @@ the owner does.
   body reach. If one normal edit reaches all callers of a function, the plan stops for a decision of
   the owner. The compiler must not stand on a design that fails at the editor.
   *Done 2026-12-16*, see section 8.1.
-- [ ] **Step 2: the new compiler for the old language.** The reader, the checker, the text for LLVM and
+- [x] **Step 2: the new compiler for the old language.** The reader, the checker, the text for LLVM and
   `ask`, in the subset of section 4. Julia runs it. It has its own reader, because the parser of Julia
   is not in the subset.
   *Done when* the tests of the prototype pass with the new compiler, it gives the 14 rows of section 3,
   and its reader agrees with the parser of Julia on 10,000 random programs.
+  *Done 2026-12-16*, see section 8.2.
 - [ ] **Step 3: the new language.** Each part of section 4 with its machine code, the region, the
   blocks with constants, the C functions, and the copy of small functions into their callers.
   *Done when* each part gives the result of stock Julia, also in the cases that end the run, and the
@@ -392,6 +396,7 @@ the owner does.
   function or in a function that calls it. A crash and a test that never ends also give a report.
 - [ ] **Step 6: the server.** The server of section 6, with its two holders, takes the place of the server
   in Julia.
+  [The bound database](the-program-is-a-bound-database.md) comes before this step, because this step writes the store again.
   *Done when* the commands of the first plan give the same answers as before, no Julia process runs,
   and a fault in one compile process or in one test stops nothing else.
 - [ ] **Step 7: its own cycle.** An agent changes the compiler with `giulia set`, and the server takes
@@ -485,6 +490,68 @@ that agreed again later.
   its calls are slower. A measure of the speed must decide it. The compiler of this plan has no abstract type, so
   it does not need the answer.
 - **A generic function with many types** costs one compile for each type when its text names other types.
+
+### 8.2 What step 2 gave
+
+**The code.** [compiler/](../../compiler/) has the new compiler: 216 functions and 16 structs in 3,442 lines. The same
+parts of the prototype have 1,153 lines, but the parser of Julia is not in this count. The package in
+[bridge/](../../bridge/) runs the new compiler in Julia, below the store and the server of the prototype. It goes away
+in step 6.
+
+**The three conditions hold:**
+
+- **The tests of the prototype pass with the new compiler,** 49,706 checks with those of step 6 of the first plan. One
+  line of one test went away. It asked that a new name of a field gives a function another key, when the function does
+  not name this field. The new key is the text for LLVM, which has no names, so the machine code is equal and stays.
+- **The 14 rows of section 3** hold in a test with the real store, the real machine code and real runs of the tests. For
+  rows 13 and 14, the test gives two functions of the compiler another text while the program is in memory.
+- **The reader agrees with the parser of Julia** on 10,000 random programs: both accept each one, with equal trees.
+
+**More comparisons of the reader.** They used 7,500,000 texts with one to three random changes, from the whole
+syntax of Julia, and 2,520 texts with 120 short pieces at 21 places. They found faults that the random programs did
+not show. The last two were `else if` in one line, and a body that starts with `(` in the line of the signature.
+After these two were correct, 3,000,000 of the texts and all short pieces showed no text that only the new reader
+accepts. In these 3,000,000 texts, both readers accepted 446,580 with equal trees. In one text the parser of Julia
+itself stopped with an error, for `.:=`. The new reader is stricter than the prototype in three points, all
+proposals:
+
+- A name has only the letters of ASCII. 962 of 1,493,253 names and operators of projectured have others, nearly all of them
+  operators such as `÷`. In omnet-julia it is 2,148 of 869,019.
+- `in`, `isa` and `where` are no names, because they are operators in Julia.
+- A keyword after `::` is no type, and the name of a struct has no parentheses. Julia accepts both and means something
+  else.
+
+**A kept answer is the one of a new computation.** 50,000 random edits, where each fifth one changed a function of the
+compiler and not the program. After each edit, each answer and the list of what it read were equal to those of an empty
+start. Seven faults in copies of the compiler each made this test fail: for example no marks, a kept answer from a
+circle, and a compiler function that leaves no mark. Two of them were not found at first, because the test changed the
+compiler too rarely. The test is now stricter.
+
+**What the work changed in the design:**
+
+- **An answer is a text with a number,** and equal texts have one number. So a comparison is exact, and nothing depends
+  on a hash.
+- **A long chain of calls needs no deep stack.** The questions for a result type and for a function do not call each
+  other. A computation that misses an answer stops, and a loop computes the missing answer first.
+- **The record holds only the functions that made the answer.** At first it also held the functions that found another
+  answer on the way, and only when this answer was not there yet. The record was then too large and different each time. The
+  comparison of the records showed this, and no comparison of the answers could.
+- **An error names a node of the tree,** and not a line. So an answer holds no place in a text, and the line comes from
+  the text when an agent asks.
+- **The text for LLVM has no names and no numbers of slots.** The store puts the numbers in. So a new name of an argument
+  compiles nothing (row 10), and the key of the machine code is the hash of this text.
+
+**The times,** in a program with 10,000 small functions, three runs of each compiler while other work used the machine:
+
+| | New compiler in Julia | Prototype |
+|---|---|---|
+| first time: read, check, and the text for LLVM or the key | 0.83 to 0.92 s | 1.26 to 1.60 s |
+| one edit of one function, only the compiler, median of 100 edits | 0.05 to 0.07 ms | 6 ms for the visit of all functions (section 9.5 of the first plan) |
+
+The limit of measure 2 is 10 ms. All questions, answers and records of these functions take 42 MB in Julia. Measure 3
+allows 40 MB for the whole server, so step 6 must keep a part of them only in the store.
+
+**The tests** of the new compiler take 12 s, after the 22 to 40 s of those of the prototype.
 
 ## 9. The proof and the measures
 

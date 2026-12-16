@@ -36,5 +36,9 @@ A programming language, a compiler and an environment for programs that agents w
 
 ## Tests
 
-`julia --project -e 'using Pkg; Pkg.test()'` runs all tests. `julia test/DocumentationTest.jl` runs the check of
-the documents alone, and needs no package.
+`julia --project -e 'using Pkg; Pkg.test()'` runs all tests. `julia --project=bridge -e 'using Pkg; Pkg.test()'`
+runs them with the new compiler, and then the tests of the new compiler. A change of `src/` or `test/` needs both.
+`julia test/DocumentationTest.jl` runs the check of the documents alone, and needs no package.
+
+The files in `compiler/` use only the part of Julia that the language will have. A test checks this. If the compiler needs
+a feature more, stop and name it.

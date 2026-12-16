@@ -56,8 +56,9 @@ and the hash of the object is the key.
 
 ## 5. The compiler records what it reads
 
-**Planned**, in [the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md). **A
-proposal, after a question of the owner.** The compiler is a set of questions. Each one gets its facts
+**Built in [compiler/](../../compiler/), and planned for the server**, in
+[the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md). **A proposal, after a
+question of the owner.** The compiler is a set of questions. Each one gets its facts
 through one function, which writes down what was read. An answer fits a program when each recorded question
 has the same answer there.
 
@@ -65,12 +66,12 @@ has the same answer there.
   edit of the compiler itself. A function without global state has no other way to read a fact.
 - **Rejected:** the live cells of projectured. A cell has one current value in the memory of one process, and
   here many versions need answers at the same time.
-- **Shown by:** [count-questions.jl](../../probe/count-questions.jl). It gives the table of costs of the first
-  plan without a written rule.
+- **Shown by:** [QuestionTest.jl](../../bridge/test/QuestionTest.jl). It gives the table of costs without a written
+  rule. After 50,000 random edits of a program and of the compiler, each answer and each record was equal to a new one.
 
 ## 6. After an edit, mark first and then go up
 
-**Planned**, in the same plan. **A proposal.** The system marks all that reads the edit. Then it computes from
+**Built in [compiler/](../../compiler/), and planned for the server. A proposal.** The system marks all that reads the edit. Then it computes from
 the edit upwards and stops at equal answers. It checks a marked question before it uses the old answer.
 
 - **Why:** the time follows the edit, and not the size of the program.
@@ -112,7 +113,7 @@ depends only on its arguments. Only then is the result of a test that calls it k
 
 ## 10. The compiler is written in Giulia, and Julia runs it first
 
-**Planned**, in the same plan. **The owner.** The compiler is in the subset that it compiles, so stock Julia
+**In part**, in the same plan. **The owner.** Julia runs the new compiler. It can not compile itself yet. The compiler is in the subset that it compiles, so stock Julia
 can run it. It compiles itself, and the result must compile the same source to the same bytes.
 
 - **Why:** the system gets its own cycle, and the way through Julia stays as a check.
@@ -284,7 +285,61 @@ this and waits for an edit that changes its code. Then it does the same step aga
   half of its work, so this decision must then be made again.
 - **Shown by:** [ProgramRunTest.jl](../../test/ProgramRunTest.jl).
 
-## 26. Each request has a task of its own, and one lock guards the store
+## 26. An answer is a text, and equal answers have one number
+
+**Built in [compiler/](../../compiler/). A proposal.** A table gives each different text a number. A record holds the
+numbers of the questions and of their answers.
+
+- **Why:** two answers are equal exactly when their numbers are equal. A record is a list of numbers, and a comparison
+  costs the same for each answer.
+- **Rejected:** a hash for each answer, which is larger, and which is equal for two answers by a small chance.
+- **Cost:** an answer must be written as a text and read again.
+
+## 27. A question that waits stops, and a loop continues
+
+**Built in [compiler/](../../compiler/). A proposal.** The type of a function can depend on the next function, and so
+on. When such an answer is missing, the computation stops. A loop computes the missing answer, and then starts the
+computation again.
+
+- **Why:** a chain of 10,000 calls needs no deep stack. The loop also sees a circle: the missing question waits already.
+- **Rejected:** a question that calls the next one. A long chain then needs as many calls in the compiler.
+- **Cost:** a function starts again for each callee that has no answer yet. After an edit, most answers are there.
+- **Shown by:** [CheckerTest.jl](../../test/CheckerTest.jl), with a chain of 10,000 functions and with circles.
+
+## 28. A record holds the compiler functions that made the answer, and no others
+
+**Built in [compiler/](../../compiler/). A proposal.** Each function of the compiler leaves a mark when it runs. The
+functions that find another answer on the way do not belong to the record of the first one.
+
+- **Why:** the record is then the same each time. An edit of one function of the compiler computes only the answers that
+  used it.
+- **Rejected:** all functions that ran. The record then depended on which answers were there before.
+- **Shown by:** [QuestionTest.jl](../../bridge/test/QuestionTest.jl), which compares the records too.
+
+## 29. The text for LLVM is the key of the machine code
+
+**Built in [compiler/](../../compiler/). A proposal, and it replaces decision 4 when the server uses the new compiler.**
+The text has no names of the program and no numbers of slots. The key is the hash of the text, of the slots that it
+calls, of the version of LLVM, and of the kind of processor.
+
+- **Why:** LLVM gets nothing else, so the key can not forget a fact. A new name of an argument or of a field makes no new
+  machine code.
+- **Rejected:** the key of decision 4, which holds names, and the version of the whole compiler.
+- **Cost:** the system must write the text before it knows that the code is there.
+
+## 30. Names have only ASCII letters, and the reader is our own
+
+**Built in [compiler/](../../compiler/). A proposal.** The reader is written in the language. It accepts a part of
+Julia, and it rejects a text when Julia rejects it. It is stricter than the parser of Julia in a few points, such as a
+name with other letters, or `in` as a name.
+
+- **Why:** the compiler can not use the parser of Julia when no Julia process runs. A rule for the letters of all
+  languages needs large tables, and the sources of projectured use other letters nearly only for operators.
+- **Rejected:** a copy of the parser of Julia. It uses many features that the language does not have.
+- **Open:** operators such as `÷`, which the editor uses.
+- **Shown by:** [ReaderComparisonTest.jl](../../bridge/test/ReaderComparisonTest.jl).
+
+## 31. Each request has a task of its own, and one lock guards the store
 
 **Built. A proposal.** One server process answers all agents. A request holds the lock only while it reads or writes
 the store. It does not hold it while it checks a program, makes machine code or runs tests. These three use all
@@ -297,7 +352,7 @@ processors. Two requests that need the same code at the same time make it once.
 - **Shown by:** [ManyAgentsTest.jl](../../test/ManyAgentsTest.jl), and the measures in section 9.7 of
   [the first plan](../../plan/pending/the-smallest-language-runs-the-whole-cycle.md).
 
-## 27. Machine code goes only when no process can call it
+## 32. Machine code goes only when no process can call it
 
 **Built. A proposal.** The server writes down which code each test run and each program that runs can call. A program
 answers each change of its table. Only after this answer, the server gives the old code free. A new server waits until
@@ -310,7 +365,7 @@ the programs of the old one ended. New code goes into the places that are free.
 - **Shown by:** [CollectTest.jl](../../test/CollectTest.jl), which stops a program in the middle of a step, deletes
   the old code and writes new code into its place.
 
-## 28. The store keeps no history
+## 33. The store keeps no history
 
 **Built. A proposal** for what `collect` keeps. That versions which nobody uses are deleted is a decision of the
 owner. `giulia collect` keeps the newest program of each branch, and the programs from which a merge of two branches

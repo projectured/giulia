@@ -91,6 +91,48 @@ text ── Reader ──> definitions ── Store ──> a new program, and t
 | [TestRun.c](../../runtime/TestRun.c) | runs each test in a copy of the process |
 | [ProgramRun.c](../../runtime/ProgramRun.c) | runs a program, and takes its edits between two steps |
 
+## The new compiler
+
+The folder [compiler/](../../compiler/) holds a second compiler for the same language. It is written in the language that
+it will compile, so it uses only the parts of Julia that section 4 of
+[its plan](../../plan/pending/the-compiler-compiles-itself.md) lists. The server does not use it yet.
+
+It answers questions about one program. A question has a kind and a name, and its answer is a text:
+
+```
+ASK_SOURCE ──> ASK_TREE ──> ASK_LAYOUT ──┐
+                   │                     ├──> ASK_FUNCTION <──> ASK_RESULT_TYPE
+                   └─────────────────────┘         │
+ASK_METHODS ───────────────────────────────────────┘
+```
+
+| Kind | Answer |
+| --- | --- |
+| `ASK_SOURCE`, `ASK_METHODS` | the text in a slot; the slots with a name. Both are inputs. |
+| `ASK_TREE` | the definition in a slot, without comments and places |
+| `ASK_LAYOUT` | the fields of a struct and its type in LLVM, or its errors |
+| `ASK_FUNCTION` | the result type, the called slots and the text for LLVM of a function, or its errors |
+| `ASK_RESULT_TYPE` | only the type that a function gives |
+| `ASK_CALLER` | the text for LLVM of the code that calls a function of a signature from outside |
+| `ASK_COMPILER_PART`, `ASK_COMPILER_PARTS` | the version of one function of the compiler, which is an input; the versions of a set of them |
+
+Each answer has a record: the questions that it read, with their answers. `ask` writes it. After an edit,
+`update_program!` marks what the edit can reach, and computes again only an answer whose record does not fit.
+
+| File | What it does |
+| --- | --- |
+| [Text.jl](../../compiler/Text.jl), [TextTable.jl](../../compiler/TextTable.jl) | texts as bytes; a table that gives each text a number |
+| [FixedNames.jl](../../compiler/FixedNames.jl), [JuliaNames.jl](../../compiler/JuliaNames.jl) | the names that the compiler knows; the names that Julia has already |
+| [Token.jl](../../compiler/Token.jl), [Node.jl](../../compiler/Node.jl), [Parser.jl](../../compiler/Parser.jl) | a text to tokens; a tree and its text; tokens to trees |
+| [Reader.jl](../../compiler/Reader.jl) | the rules of one definition alone, and the place of each comment |
+| [Question.jl](../../compiler/Question.jl), [Field.jl](../../compiler/Field.jl) | the questions, the records, and the way of an edit; the parts of an answer |
+| [Layout.jl](../../compiler/Layout.jl), [Checker.jl](../../compiler/Checker.jl), [LlvmText.jl](../../compiler/LlvmText.jl) | the answers about structs, types and code |
+
+The folder [bridge/](../../bridge/) is a Julia package with the same name as the prototype. It puts the new compiler
+below the store and the server of the prototype, so the same tests run with both compilers. In the language, each
+function will mark its slot. Julia does not do this, so the package adds the marks when it loads the files. These marks
+are in one place, so the new compiler does the work of one task at a time.
+
 ## The language
 
 A program has `struct` and `function` definitions. The types are `Int`, `Bool` and structs that can not
@@ -233,6 +275,8 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
 - **Many agents:** 16 agents at the same time get the answers that each one gets alone.
 - **A store that deletes:** after random edits, merges and `collect`, the answers are those of a store that keeps all.
 - **The table of costs:** the real commands give each row of section 5 of the first plan.
+- **The new compiler:** `bridge/` runs all tests again with it, and then its own: the files use only the language, the
+  reader agrees with the parser of Julia, and after random edits each answer and each record is equal to a new one.
 - **The documents:** [DocumentationTest.jl](../../test/DocumentationTest.jl) checks the header and the links.
 
 ## Limits of today
