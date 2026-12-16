@@ -1,8 +1,9 @@
 # Runs a program of the language in stock Julia, so that a test can compare the two.
 
-"Define a program in a new module of Julia. A struct comes after the structs that it holds."
-function load_in_julia(program)
+"Define a program in a new module of Julia. A struct comes after the structs that it holds. To interpret saves the time of the compiler."
+function load_in_julia(program; is_interpreted = false)
     julia_module = Module(:Program)
+    is_interpreted && Core.eval(julia_module, :(Base.Experimental.@compiler_options compile = min optimize = 0 infer = false))
     loaded = Set{String}()
     function load(definition)
         get_slot(definition) in loaded && return

@@ -12,6 +12,8 @@ struct RequestException <: Exception
     message::String
 end
 
+const MAXIMUM_PAUSE = 3_600_000
+
 const USAGE = """
     usage:
       giulia branch <new branch> <branch>       make a branch from another one
@@ -19,6 +21,8 @@ const USAGE = """
       giulia delete <branch> <slot>             remove a definition, such as 'wrap(Int)'
       giulia show <branch> [<slot>]             print the program, or one definition and what uses it
       giulia test <branch>                      give the result of each test
+      giulia run <branch> [<milliseconds>]      run the program until this command ends, and print each state and
+                                                each edit that it takes; the time is the pause between two steps
       giulia merge <from> <into> [<slot>...] [-]
                                                 bring the edits of one branch into another one; for a slot that
                                                 both changed, the input after `-` has the definition that holds,
@@ -26,7 +30,7 @@ const USAGE = """
     """
 
 """
-Answer one request. A request that fails changes nothing.
+Answer one request, with an `Answer` or with a `ProgramRun` for the command `run`. A request that fails changes nothing.
 """
 function answer_request!(server::Server, arguments::Vector{String}, input::String)
     try
@@ -35,12 +39,10 @@ function answer_request!(server::Server, arguments::Vector{String}, input::Strin
         exception isa ReadException && return make_answer(false, (; errors = [(; error.line, error.message) for error in exception.errors]))
         exception isa MergeException && return make_answer(false, (; conflicts = [
             (; conflict.slot, from = get_text(conflict.source), into = get_text(conflict.target)) for conflict in exception.conflicts]))
-        exception isa Union{StoreException,RequestException} && return make_answer(false, (; error = exception.message))
+        exception isa Union{StoreException,RequestException,RefusedException} && return make_answer(false, (; error = exception.message))
         exception isa InterruptException && rethrow()
-        # What the server learned before the fault can be wrong, and the store has it all.
-        empty!(server.branches)
-        @error "a request gave a fault in the server" arguments exception = (exception, catch_backtrace())
-        return make_answer(false, (; error = string("a fault in the server: ", sprint(showerror, exception))))
+        report_fault!(server, "a request gave a fault in the server: $(join(arguments, ' '))", exception)
+        return make_answer(false, (; error = describe_fault(exception)))
     end
 end
 
@@ -58,6 +60,11 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
         return answer_definition!(server, parameters...)
     elseif command == "test" && length(parameters) == 1
         return answer_tests!(server, parameters[1])
+    elseif command == "run" && length(parameters) in (1, 2)
+        pause = tryparse(Int, get(parameters, 2, "100"))
+        pause in 0:MAXIMUM_PAUSE || throw(RequestException("the pause is a number of milliseconds from 0 to $MAXIMUM_PAUSE"))
+        state = get_branch_state!(server, parameters[1])
+        return start_run!(server.store, parameters[1], state.number, state.checked, pause, server.time_limit)
     elseif command == "merge" && length(parameters) >= 2
         return answer_merge!(server, parameters[1], parameters[2], parameters[3:end], input)
     end

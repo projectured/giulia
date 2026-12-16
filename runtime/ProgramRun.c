@@ -1,0 +1,129 @@
+// Runs a program: `make_state` gives the first state, and `advance` gives each next one. The process prints
+// one line of JSON for each state, and one for each new program of the branch. It takes a new program
+// between two calls of `advance`, so one call never sees two versions.
+//
+// When `advance` stops at a limit, the state before the call is still there. The process then waits for
+// an edit that changes the code, and calls `advance` with this state again.
+//
+// The server sends 64-bit numbers and texts:
+//   at the start: the header, the place of each value in a state, and the text of a state
+//   then for each program: the message header, a slot and an offset for each entry that changes, and the line to print
+
+#include "Runtime.h"
+#include <errno.h>
+#include <inttypes.h>
+#include <poll.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+
+typedef struct {
+    int64_t make_slot, make_caller;     // `make_state`, and the offset of the code for its signature
+    int64_t advance_slot, advance_caller;
+    int64_t pause;                      // in milliseconds, from the start of one call to the start of the next
+    int64_t time_limit;                 // in microseconds of processor time, for each call
+    int64_t state_size, value_count, text_size;
+} RunHeader;
+
+typedef struct {
+    int64_t slot_count, entry_count, line_size;
+} MessageHeader;
+
+static int server;
+static RunHeader header;
+static Program program;
+static int64_t *places;
+static char *state_text;                // JSON, with the byte 1 in the place of an Int, and the byte 2 for a Bool
+
+static void read_from_server(void *bytes, size_t size) {
+    if (!read_bytes(server, bytes, size)) fail("the server stopped, so the program stops too");
+}
+
+static void end_line(void) {
+    if (putchar('\n') == EOF || fflush(stdout) == EOF) fail("cannot write");
+}
+
+static void print_state(int64_t step, const char *state) {
+    printf("{\"step\": %" PRId64 ", \"state\": ", step);
+    const int64_t *place = places;
+    for (int64_t index = 0; index < header.text_size; index++) {
+        char character = state_text[index];
+        if (character == 1) printf("%" PRId64, *(const int64_t *)(state + *place++));
+        else if (character == 2) fputs(state[*place++] ? "true" : "false", stdout);
+        else putchar(character);
+    }
+    putchar('}');
+    end_line();
+}
+
+static void print_fault(int64_t step, enum Outcome outcome) {
+    printf("{\"step\": %" PRId64 ", \"fault\": \"%s\"}", step, outcome == STACK_FULL ? "stack_full" : "time_over");
+    end_line();
+}
+
+// Takes a new program of the branch. Gives whether it changes code of the program that runs.
+static bool take_message(void) {
+    MessageHeader message;
+    read_from_server(&message, sizeof message);
+    grow_table(&program, message.slot_count);
+    read_entries(&program, server, message.entry_count);
+    char *line = allocate(message.line_size, 1);
+    read_from_server(line, message.line_size);
+    fwrite(line, 1, message.line_size, stdout);
+    end_line();
+    free(line);
+    return message.entry_count > 0;
+}
+
+static int64_t get_time(void) {
+    struct timespec time;
+    clock_gettime(CLOCK_MONOTONIC, &time);
+    return time.tv_sec * 1000 + time.tv_nsec / 1000000;
+}
+
+// Takes each message until the time of the next call. After a fault, this is the time of a change.
+static void wait_for_call(int64_t time, bool has_fault) {
+    for (;;) {
+        int64_t rest = time - get_time();
+        struct pollfd source = {.fd = server, .events = POLLIN};
+        int count = poll(&source, 1, has_fault ? -1 : rest > 0 ? rest : 0);
+        if (count < 0 && errno != EINTR) fail("cannot wait for the server");
+        if (count == 0) return;
+        if (count > 0 && take_message()) has_fault = false;
+    }
+}
+
+_Noreturn void run_program(int connection, const char *code_path) {
+    server = connection;
+    read_from_server(&header, sizeof header);
+    places = allocate(header.value_count, sizeof *places);
+    read_from_server(places, header.value_count * sizeof *places);
+    state_text = allocate(header.text_size, 1);
+    read_from_server(state_text, header.text_size);
+    program = open_program(code_path, 0);
+    take_message();
+    prepare_calls();
+
+    char *state = allocate(header.state_size, 1), *next_state = allocate(header.state_size, 1);
+    enum Outcome outcome = call_function(&program, header.make_caller, header.make_slot, state, NULL, header.time_limit);
+    if (outcome != COMPLETE) {
+        print_fault(0, outcome);        // there is no state to wait with
+        exit(1);
+    }
+    print_state(0, state);
+    int64_t time = get_time();
+    for (int64_t step = 1;;) {
+        time += header.pause;
+        wait_for_call(time, outcome != COMPLETE);
+        time = get_time();
+        outcome = call_function(&program, header.advance_caller, header.advance_slot, next_state, state, header.time_limit);
+        if (outcome != COMPLETE) {
+            print_fault(step, outcome);
+            continue;
+        }
+        char *old_state = state;
+        state = next_state;
+        next_state = old_state;
+        print_state(step++, state);
+    }
+}

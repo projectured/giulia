@@ -20,7 +20,7 @@ projectured editor and a simulation IDE that is built on it.
 | --- | --- | --- |
 | [GR-EDIT-COSTS-ITS-REACH](#gr-edit-costs-its-reach) | An edit costs only what it reaches | in part |
 | [GR-CORRECT-REUSE](#gr-correct-reuse) | A kept result equals a new one | in part |
-| [GR-LIVE-UPDATE](#gr-live-update) | A running program takes an edit | planned |
+| [GR-LIVE-UPDATE](#gr-live-update) | A running program takes an edit | in part |
 | [GR-FAULT-REPORT](#gr-fault-report) | An agent learns where a fault is | planned |
 | [GR-OWN-CYCLE](#gr-own-cycle) | The system is developed in itself | planned |
 | [GR-MANY-AGENTS](#gr-many-agents) | Agents do not disturb each other | in part |
@@ -51,7 +51,8 @@ a system with an empty store and against stock Julia.
 ### GR-LIVE-UPDATE
 
 A program that runs takes a new version of a function, and keeps its data. When the new version does not fit
-the data, the program continues with its old code and reports this.
+the data, the program continues with its old code and reports this. This is built for the language of today. Data
+that can change is planned. How a program brings its state to a new struct is open.
 
 ### GR-FAULT-REPORT
 
@@ -85,7 +86,7 @@ are, or on their load. Today tests run at the same time, and one thread makes th
 ### GR-LOCAL-CRASH
 
 A test or a program that crashes, or that never ends, changes nothing for the others. The agent learns what
-happened. This is built for tests.
+happened. This is built for tests and for programs that run.
 
 ## The language
 

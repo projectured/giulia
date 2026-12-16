@@ -1,3 +1,6 @@
+# Julia needs more time to optimize the code of the tests than this code needs to run.
+Base.Experimental.@compiler_options optimize = 0
+
 using Giulia
 using Giulia: Changes, CodeError, FunctionCheck, FunctionDefinition, MergeException, ReadException, StoreException,
               StructDefinition, check_slot!, compile_signature!, find_ancestors, find_reached_slots, get_program_number, get_slot_number!
@@ -21,4 +24,5 @@ include("RandomProgram.jl")
     include("CodeTest.jl")
     include("TestRunTest.jl")
     include("ServerTest.jl")
+    include("ProgramRunTest.jl")
 end

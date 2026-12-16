@@ -1,9 +1,10 @@
 using Giulia: answer_request!, close_server!, open_server, run_branch_tests!, write_json, write_program
 
 "Call a function with the server of a new store, and remove the store after it."
-function with_server(action)
+function with_server(action; options...)
     mktempdir() do folder
-        server = open_server(folder)
+        cp(RUNTIME_PATH, joinpath(folder, "giulia"))          # the server does not build it again
+        server = open_server(folder; options...)
         try
             action(server)
         finally
@@ -12,19 +13,32 @@ function with_server(action)
     end
 end
 
+"Call a function, and stop a process when it takes too long. A test that waits for an answer that never comes must end."
+function with_time_limit(action, process)
+    limit = Timer(_ -> kill(process), 30)
+    try
+        return action()
+    finally
+        close(limit)
+    end
+end
+
+"Send a command to the server of the store in a folder. Return the exit code and the answer."
+function send_command(folder, arguments...; input = "")
+    answer = IOBuffer()
+    client = run(pipeline(`$(joinpath(folder, "giulia")) $(collect(arguments))`; stdin = IOBuffer(input), stdout = answer); wait = false)
+    with_time_limit(() -> wait(client), client)
+    client.termsignal == 0 || error("the command $(join(arguments, ' ')) got no answer in time")
+    return client.exitcode, String(take!(answer))
+end
+
 "Start a server in a process of its own, and call a function with a function that sends a command to it."
 function with_server_process(action, folder)
     julia = `$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) -m Giulia $folder`
     process = open(pipeline(julia; stderr))
-    function send(arguments...; input = "")
-        answer = IOBuffer()
-        client = run(pipeline(`$(joinpath(folder, "giulia")) $(collect(arguments))`; stdin = IOBuffer(input), stdout = answer); wait = false)
-        wait(client)
-        return client.exitcode, String(take!(answer))
-    end
     try
         startswith(readline(process), "The server is ready.") || error("the server did not start")
-        action(send)
+        action((arguments...; options...) -> send_command(folder, arguments...; options...))
     finally
         kill(process, Base.SIGKILL)
         wait(process)
@@ -244,7 +258,7 @@ end
         with_server() do server
             answer_request!(server, ["set", "main"], EXAMPLE)
             mv(server.runtime_path, server.runtime_path * ".away")
-            answer = @test_logs (:error, "a request gave a fault in the server") answer_request!(server, ["test", "main"], "")
+            answer = @test_logs (:error, "a request gave a fault in the server: test main") answer_request!(server, ["test", "main"], "")
             @test !answer.is_good && startswith(answer.text, """{"error": "a fault in the server: """)
             mv(server.runtime_path * ".away", server.runtime_path)
             @test answer_request!(server, ["test", "main"], "").is_good

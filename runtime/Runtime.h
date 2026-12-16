@@ -1,17 +1,19 @@
-// The executable `giulia`. It sends the command of an agent to the server. The server also starts it as
-// the run process, which holds one program and runs its code. A program is the code file in shared
-// memory and a program table of its own.
+// The executable `giulia`. It sends the command of an agent to the server. For `giulia run`, it then runs
+// the program itself. The server also starts it as the run process of tests. Both hold one program: the code
+// file in shared memory, and a program table of their own.
 //
 // The entry of the slot `n` is the address at `table + 8n`, and the mark of the slot is the byte at
 // `table - n`. A function writes 1 into its mark when it starts. The marks lie in pages of their own,
 // directly before the table.
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 typedef struct {
+    int code_file;
     const char *code;
-    int64_t code_size;
+    int64_t code_size;                  // what the process knows; the file can be larger now
     char **table;
     int64_t slot_count;
     char *marks;                        // the first page of the marks
@@ -21,15 +23,23 @@ typedef struct {
 // Calls a function of one signature from outside of the language.
 typedef void SignatureCode(char **table, const char *function, void *result, const void *arguments);
 
+// How a call ended. A test passes when its call is complete and gives `true`.
+enum Outcome { COMPLETE, PASSED = COMPLETE, FAILED, STACK_FULL, TIME_OVER, CRASHED };
+
 Program open_program(const char *code_path, int64_t slot_count);
-void set_entry(Program *program, int64_t slot, int64_t offset);
-const char *get_code(const Program *program, int64_t offset);
+void grow_table(Program *program, int64_t slot_count);
+void read_entries(Program *program, int file, int64_t entry_count);
+const char *get_code(Program *program, int64_t offset);
+
+void prepare_calls(void);
+enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
 
 void run_tests(const char *code_path);
 int run_client(int argument_count, char **arguments);
+_Noreturn void run_program(int connection, const char *code_path);
 
-void read_numbers(int64_t *numbers, size_t count);
-void write_numbers(const int64_t *numbers, size_t count);
+bool read_bytes(int file, void *bytes, size_t size);
+void write_bytes(int file, const void *bytes, size_t size);
 void *allocate(size_t count, size_t size);
 void *reallocate(void *memory, size_t size);
 void *map_memory(size_t size, int protection, int flags);

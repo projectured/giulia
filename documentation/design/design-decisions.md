@@ -249,6 +249,41 @@ method of the function gives this type.
 - **Shown by:** [count-hard-features.jl](../../probe/count-hard-features.jl) and
   [count-editor-methods.jl](../../probe/count-editor-methods.jl).
 
+## 23. The command `giulia run` is the process that runs the program
+
+**Built. A proposal.** The server sends the changes of the program table to this process, and the process takes them
+between two calls of `advance`.
+
+- **Why:** an agent stops the program and reads its output as with each other command, and a crash ends only this
+  command. From the start of an edit of one function to its new code in the program, 1.3 ms pass.
+- **Rejected:** a process that the server starts. The agent then needs more commands, to read, to list and to stop
+  the programs.
+- **Cost:** the program stops when the server stops, because nobody then protects its code.
+- **Shown by:** [ProgramRunTest.jl](../../test/ProgramRunTest.jl).
+
+## 24. A program refuses an edit that changes a struct in its state
+
+**Built. A proposal.** The names, the fields and the types of each struct in the state must be the same. The program
+continues with its old code, and it takes a later edit that brings the old struct back.
+
+- **Why:** a step would read the values of the old state with the meaning of the new struct.
+- **Rejected:** a check of the places in memory only. Two fields that change their places have the same memory, so
+  the program would take a speed for a position.
+- **Open:** a function that makes a new state from an old one. The agent must start the program again today.
+- **Shown by:** [ProgramRunTest.jl](../../test/ProgramRunTest.jl).
+
+## 25. A step that breaks a limit does not end the program
+
+**Built. A proposal.** A step that calls too deep or uses more than 1 s of processor time stops. The program prints
+this and waits for an edit that changes its code. Then it does the same step again.
+
+- **Why:** a function changes no data, so the state before the step is still correct. An agent repairs the function,
+  and the program continues.
+- **Rejected:** the end of the program, which loses the state.
+- **Limit:** this stands on data that can not change. With data that can change, a step that stops can leave
+  half of its work, so this decision must then be made again.
+- **Shown by:** [ProgramRunTest.jl](../../test/ProgramRunTest.jl).
+
 ## Open decisions
 
 | Question | Used now |
