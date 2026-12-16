@@ -121,13 +121,20 @@ can run it. It compiles itself, and the result must compile the same source to t
 
 ## 11. No global state, and no macros for now
 
-**Built for both. Global state: the owner, as a probable rule. Macros: open.** A function reads its arguments
-and calls functions. Constants are planned.
+**Built for both. Global state: the owner, as a probable rule.** A function reads its arguments and calls functions.
+Constants are planned. **Macros are planned**, in
+[the-macros-are-a-program-of-their-own.md](../../plan/pending/the-macros-are-a-program-of-their-own.md). **The owner**
+decided their form: the macros are a program of their own, and each main program names its version. A macro runs code
+from that program, and reads only what agents wrote in the main program.
 
 - **Why:** a record of what was read is complete only when there is no hidden place to read from. A macro
   runs code in the compiler and makes definitions that nobody wrote.
-- **Open:** the owner comes back to macros. Decision 5 allows a limited form, because an expansion can be a
-  question with a record.
+- **Why a program of their own:** no macro can then need the result of a macro of the same program. So there is no
+  circle, and the compiler gets a plain program. The result of a macro call has a record, as each answer of decision 5.
+- **Rejected:** macros in the program that uses them. Each macro must then state for which functions it makes methods.
+  Without this, a macro that calls a function must wait for each macro that can add a method to it.
+- **Cost:** a function that a macro and the main program use is in both programs. In projectured, this is at most 376 of
+  the 2,742 lines that its macros run.
 
 ## 12. A merge uses each last common program
 
@@ -384,5 +391,4 @@ can start. It joins the programs between them. An agent that needs an old versio
 | Who writes the result type of a function? | The compiler finds it. An agent can write it. |
 | Is a function compiled for its declared types, or for the exact types of each call? | Not in the language yet. A measure of the speed must decide. |
 | Must an accepted program give the result of stock Julia? | Yes |
-| Do macros come back, with limits? | No macros |
 | Which name has the project in public? | `giulia`, which is close to the name of another tool for agents |
