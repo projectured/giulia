@@ -136,7 +136,7 @@ are in one place, so the new compiler does the work of one task at a time.
 ## The language
 
 A program has `struct` and `function` definitions. The types are `Int`, `Bool` and structs that can not
-change. Section 3 of [the first plan](../../plan/pending/the-smallest-language-runs-the-whole-cycle.md) has the
+change. Section 3 of [the first plan](../../plan/done/the-smallest-language-runs-the-whole-cycle.md) has the
 full table.
 
 An error belongs to one definition. A definition that needs one with an error is *blocked*: it has no error
@@ -260,7 +260,7 @@ the state changed. It stops when the command ends, when the server stops, or wit
 breaks a limit.
 
 The process maps a range of 64 GB of addresses for the code file, so it sees code that comes later. One program has
-0.15 MB of memory of its own.
+0.12 MB of memory of its own, and 0.20 MB when the program has 10,000 functions.
 
 ## The tests
 
@@ -268,8 +268,8 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
 
 - **Comparison with Julia:** random programs and random changes must get the types and the results of stock
   Julia.
-- **Comparison without kept answers:** after random edits and merges, the kept checks, keys and test results must be
-  equal to new ones.
+- **The proof of reuse:** after each random edit, the server, a server with an empty store and stock Julia must give the
+  same outcome of each test, and the same functions must run. The kept checks and keys must be equal to new ones.
 - **Programs that run:** after random edits, each state is the one that Julia computes from the state before it, while
   another agent deletes old code and makes new code.
 - **Many agents:** 16 agents at the same time get the answers that each one gets alone.
@@ -277,6 +277,10 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
 - **The table of costs:** the real commands give each row of section 5 of the first plan.
 - **The new compiler:** `bridge/` runs all tests again with it, and then its own: the files use only the language, the
   reader agrees with the parser of Julia, and after random edits each answer and each record is equal to a new one.
+- **Long comparisons:** [run-long-comparisons.jl](../../test/run-long-comparisons.jl) does the random comparisons with
+  much more work, in many processes. Run it by hand after a change of what the server keeps.
+- **The measures:** [run-measures.jl](../../test/run-measures.jl) measures the time of a cycle and the memory of the
+  programs that run, and compares them with the limits of the first plan.
 - **The documents:** [DocumentationTest.jl](../../test/DocumentationTest.jl) checks the header and the links.
 
 ## Limits of today

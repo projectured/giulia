@@ -350,7 +350,7 @@ processors. Two requests that need the same code at the same time make it once.
   knows. A lock for each branch, because the database has one writer, and the work under the lock is short.
 - **Limit:** two requests that test the same new program at the same time both run its tests.
 - **Shown by:** [ManyAgentsTest.jl](../../test/ManyAgentsTest.jl), and the measures in section 9.7 of
-  [the first plan](../../plan/pending/the-smallest-language-runs-the-whole-cycle.md).
+  [the first plan](../../plan/done/the-smallest-language-runs-the-whole-cycle.md).
 
 ## 32. Machine code goes only when no process can call it
 

@@ -56,24 +56,29 @@ function make_tested_program(random)
     program = make_program(make_random_program(random; function_count = 12))
     julia_module = load_in_julia(program)
     parts = [definition.text for (_, definition) in sort!(collect(program.definitions); by = first)]
+    for (index, (slot, type)) in enumerate(sort!(collect(find_result_types(program)))), call_index in 1:3
+        test = make_test(random, program, julia_module, "test_$(index)_$call_index", slot, type)
+        test === nothing || push!(parts, test)
+    end
+    return join(parts, "\n")
+end
+
+"A test of one call of a function with random values, or `nothing` when its result has no `Int` and no `Bool`."
+function make_test(random, program, julia_module, name, slot, type)
     function make_value(type)
         type == "Int" && return string(rand(random, (-1, 0, 1, 2, 100)))
         type == "Bool" && return string(rand(random, Bool))
         return "$type($(join((make_value(field.type) for field in program.definitions[type].fields), ", ")))"
     end
-    for (index, (slot, type)) in enumerate(sort!(collect(find_result_types(program)))), call_index in 1:3
-        definition = program.definitions[slot]
-        call = "$(definition.name)($(join((make_value(argument.type) for argument in definition.arguments), ", ")))"
-        while !(type in ("Int", "Bool"))
-            fields = program.definitions[type].fields
-            isempty(fields) && break
-            field = rand(random, fields)
-            call, type = "$call.$(field.name)", field.type
-        end
-        type in ("Int", "Bool") || continue
-        push!(parts, "function test_$(index)_$call_index()\n return $call == $(Core.eval(julia_module, Meta.parse(call)))\nend")
+    definition = program.definitions[slot]
+    call = "$(definition.name)($(join((make_value(argument.type) for argument in definition.arguments), ", ")))"
+    while !(type in ("Int", "Bool"))
+        fields = program.definitions[type].fields
+        isempty(fields) && return nothing
+        field = rand(random, fields)
+        call, type = "$call.$(field.name)", field.type
     end
-    return join(parts, "\n")
+    return "function $name()\n return $call == $(Core.eval(julia_module, Meta.parse(call)))\nend"
 end
 
 "Change a number, a `Bool` or an operator in a definition."
@@ -85,56 +90,6 @@ function make_edit(random, definition)
     position = rand(random, positions)
     tokens[position] = rand(random, choices[findfirst(choice -> tokens[position] in choice, choices)])
     return join(tokens)
-end
-
-"""
-Make random edits and merges in three branches. After each one, compare the results of the tests with
-those of a store that keeps no result. `expected_store` is this store, which keeps the machine code. Without it,
-each comparison has an empty store, which takes much longer. Return what the server did, and how many results an
-edit changed.
-"""
-function compare_test_runs(server, random, edit_count, expected_store = nothing)
-    branches = ["main", "agent-a", "agent-b"]
-    set_definitions!(server.store, "main", make_tested_program(random))
-    foreach(branch -> create_branch!(server.store, branch, "main"), branches[2:end])
-    counts = (; differences = Ref(0), kept = Ref(0), ran = Ref(0), changed = Ref(0))
-    old_results = Dict(branch => Dict() for branch in branches)
-    get_parts(results) = Dict(result.test => (result.outcome, result.used_slots) for result in results)
-    for _ in 1:edit_count
-        branch = rand(random, branches)
-        definitions = get_program(server.store, branch).definitions
-        if rand(random) < 0.2
-            source = rand(random, branches)
-            conflicts = try
-                merge_branch!(server.store, source, branch)
-                Giulia.MergeConflict[]
-            catch exception
-                exception isa MergeException || rethrow()
-                exception.conflicts
-            end
-            isempty(conflicts) || merge_branch!(server.store, source, branch; resolutions = Changes(conflict.slot => conflict.source for conflict in conflicts))
-        else
-            edited = definitions[rand(random, sort!([slot for (slot, definition) in definitions if definition isa FunctionDefinition]))]
-            set_definitions!(server.store, branch, make_edit(random, edited))
-        end
-        report = run_branch_tests!(server, branch)
-        program = get_program(server.store, branch)
-        expected = expected_store === nothing ? with_store(store -> run_all_tests(store, program)) : run_all_tests(expected_store, program)
-        counts.differences[] += get_parts(report.results) != get_parts(expected)
-        counts.ran[] += length(report.ran)
-        counts.kept[] += length(report.results) - length(report.ran)
-        new_results = get_parts(report.results)
-        counts.changed[] += count(((test, parts),) -> haskey(old_results[branch], test) && old_results[branch][test] != parts, new_results)
-        old_results[branch] = new_results
-    end
-    return map(getindex, counts)
-end
-
-function run_all_tests(store, program)
-    checked = make_checked_program(program)
-    obstacles = Giulia.find_obstacles(checked.checks)
-    tests = [slot for (slot, definition) in program.definitions if is_test(definition) && !haskey(obstacles, slot)]
-    return compile_and_run_tests(RUNTIME_PATH, store, checked, tests)
 end
 
 @testset "server" begin
@@ -248,13 +203,6 @@ end
             failing = "function test_stack()\n return false\nend"
             @test occursin("\"ran\": [\"test_stack()\"]", test(failing).text) && occursin("\"ran\": []", test(failing).text)
         end
-    end
-
-    @testset "random edits give the results of a store without results" begin
-        counts = with_store(store -> with_server(server -> compare_test_runs(server, MersenneTwister(10), 150, store)))
-        @test counts.differences == 0
-        @test counts.kept > counts.ran
-        @test counts.changed > 50
     end
 
     @testset "a fault in the server is an answer, and the server then starts from the store" begin
