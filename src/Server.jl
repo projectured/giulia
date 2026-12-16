@@ -44,7 +44,7 @@ function get_branch_state!(server::Server, branch::String)
         number = get_program_number(server.store, branch)
         # The state of any branch saves time, because most definitions are the same.
         known = get(() -> isempty(server.branches) ? EMPTY_STATE : first(values(server.branches)), server.branches, branch)
-        known.number == number && return server.branches[branch] = known
+        known.number == number && !has_new_library(known.checked) && return server.branches[branch] = known
         known, number, get_program(server.store, number, known.number, known.checked.program)
     end
     return make_branch_state!(server, branch, known, number, program)

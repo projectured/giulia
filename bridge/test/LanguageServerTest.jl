@@ -43,6 +43,13 @@ const C_PROGRAM = """
     end
     """
 
+"Build a library of C with a function that gives a number."
+function build_library(path, number)
+    write("$path.c", "int get_number(void) { return $number; }")
+    run(`cc -shared -fPIC -o $path.new $path.c`)
+    mv("$path.new", path; force = true)
+end
+
 @testset "the new language through the server" begin
     @testset "an edit of a small function compiles its callers, and an edit of a large one does not" begin
         with_server() do server
@@ -72,6 +79,33 @@ const C_PROGRAM = """
             ask("set", "main"; input = "const LIBC_abs_is_pure = false")
             ask("test", "main")
             @test read_tests(ask("test", "main")).ran == Set(["test_absolute()", "test_parent()"])
+        end
+    end
+
+    @testset "a new version of a library runs the tests that used it, and no other test" begin
+        with_server() do server
+            ask(arguments...; input = "") = answer_request!(server, collect(String, arguments), input).text
+            library = joinpath(dirname(server.runtime_path), "libnumber.so")
+            ask("set", "main"; input = """
+                const NUMBER = "$library"
+                const NUMBER_get_number_is_pure = true
+                function test_number()
+                    return ccall((:get_number, NUMBER), Int32, ()) == Int32(1)
+                end
+                function test_other()
+                    return true
+                end
+                """)
+            answer = read_tests(ask("test", "main"))                                                      # there is no library
+            @test contains(answer.problems, "\"test\": \"test_number()\", \"outcome\": \"stopped\"")
+            build_library(library, 1)
+            answer = read_tests(ask("test", "main"))
+            @test (answer.problems, answer.ran) == ("[]", Set(["test_number()"]))
+            @test read_tests(ask("test", "main")).ran == Set()
+            build_library(library, 2)
+            answer = read_tests(ask("test", "main"))
+            @test contains(answer.problems, "\"test\": \"test_number()\", \"outcome\": \"failed\"")
+            @test (answer.compiled, answer.ran) == (Set(["ccall((:get_number, NUMBER))"]), Set(["test_number()"]))
         end
     end
 
@@ -137,6 +171,31 @@ const C_PROGRAM = """
                 send("set", "other-$(type[1])"; input = "mutable struct M\n x::Int\nend\nfunction make_state()\n return $value\nend\nfunction advance(state::$type)\n return state\nend")
                 code, answer = send("run", "other-$(type[1])")
                 @test code == 1 && contains(answer, "state")
+            end
+        end
+    end
+
+    @testset "a program that runs takes another library" begin
+        with_open_server() do server, send
+            libraries = [joinpath(dirname(server.runtime_path), "lib$number.so") for number in 1:2]
+            foreach(number -> build_library(libraries[number], number), 1:2)
+            text = """
+                const NUMBER = "$(libraries[1])"
+                function make_state()
+                    return 0
+                end
+                function advance(state::Int)
+                    return Int(ccall((:get_number, NUMBER), Int32, ()))
+                end
+                """
+            send("set", "main"; input = text)
+            with_run(server, "main", 5) do process
+                foreach(_ -> readline(process), 1:2)
+                @test readline(process) == """{"step": 1, "state": 1}"""
+                send("set", "main"; input = "const NUMBER = \"$(libraries[2])\"")
+                while is_state((line = readline(process);)) end
+                @test contains(line, "\"changed\": [\"ccall((:get_number, NUMBER))\"]")
+                @test endswith(readline(process), "\"state\": 2}")
             end
         end
     end

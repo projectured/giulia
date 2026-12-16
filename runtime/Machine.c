@@ -106,13 +106,19 @@ static Text *make_text(char **table, const Array *bytes) {
     return text;
 }
 
-// Each slot of a C function whose address is known holds this address here.
-static void **c_functions;
+// The address of the C function of a slot, when it is known. `library` is the text with the name of the library in the code of the
+// slot. Another code of the slot, which an edit gave to a program that runs, has its text at another place.
+typedef struct {
+    const char *library;
+    void *address;
+} CFunction;
+
+static CFunction *c_functions;
 static int64_t c_function_count;
 
-// The process keeps each library that it opened.
+// The process keeps each library that it opened, so a program that runs takes no new version of a library.
 static void *find_c_function(char **table, int64_t slot, const char *library, const char *name) {
-    if (slot < c_function_count && c_functions[slot]) return c_functions[slot];
+    if (slot < c_function_count && c_functions[slot].library == library) return c_functions[slot].address;
     void *handle = dlopen(library, RTLD_LAZY);
     void *address = handle ? dlsym(handle, name) : NULL;
     if (!address) stop(table, FAULT_C_FUNCTION, 0, 0);
@@ -121,7 +127,8 @@ static void *find_c_function(char **table, int64_t slot, const char *library, co
         memset(c_functions + c_function_count, 0, (2 * slot + 1 - c_function_count) * sizeof *c_functions);
         c_function_count = 2 * slot + 1;
     }
-    return c_functions[slot] = address;
+    c_functions[slot] = (CFunction){library, address};
+    return address;
 }
 
 // Copies of the process keep what this function does. The region uses only the pages that a run writes.

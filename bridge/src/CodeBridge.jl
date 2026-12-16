@@ -2,7 +2,8 @@
 
 """
 A program with the check of each definition and the key of each valid function. `records` holds what the last answer about each
-definition read: for a function, the answer with its code, which also read the answer with its check. The programs of one chain of edits share `questions`, which has the last of them.
+definition read: for a function, the answer with its code, which also read the answer with its check. The programs of one chain of
+edits share `questions`, which has the last of them.
 """
 struct CheckedProgram
     program::Program
@@ -81,6 +82,16 @@ depends_only_on_arguments(checked::CheckedProgram, slot::String) = !is_c_slot(sl
     NewCompiler.is_c_function_pure(program, NewCompiler.get_number!(program.names, slot))
 end
 
+"Whether a library of C has another version than at the check of the program. An agent can build a library and change no definition."
+function has_new_library(checked::CheckedProgram)
+    slots = filter(is_c_slot, keys(checked.checks))
+    isempty(slots) && return false
+    @lock COMPILER_LOCK begin
+        questions = use_questions!(checked)
+        return any(slot -> compute_function_key(questions, slot) != checked.keys[slot], slots)
+    end
+end
+
 compute_function_key(questions::Questions, slot::String) = ((text, slots) = get_llvm_text(questions, slot); compute_key(string(text, join(slots, '\n'))))
 
 "The key of each valid function of a program."
@@ -93,7 +104,7 @@ end
 "The questions of a program. Another program of its chain can have them now, so they get its definitions again."
 function use_questions!(checked::CheckedProgram)
     (; questions, program) = checked
-    if questions.definitions != program.definitions
+    if questions.source !== program.definitions
         change_definitions!(questions, program.definitions)
         NewCompiler.update_program!(questions.program)
     end

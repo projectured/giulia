@@ -1,9 +1,10 @@
 # Gives the answers of the new compiler in the data types of the prototype.
 
-"The questions of the new compiler about a program, with the definitions that it has now."
-struct Questions
-    program::NewCompiler.Program
-    definitions::Dict{String,Definition}
+"The questions of the new compiler about a program, with the definitions that it has now. `source` is the table that gave them."
+mutable struct Questions
+    const program::NewCompiler.Program
+    const definitions::Dict{String,Definition}
+    source::Dict{String,Definition}
 end
 
 # The variable `GIULIA_SETTINGS` of the environment has the settings of the compiler, such as `copy limit=0`. A `,` is between two.
@@ -13,7 +14,7 @@ function Questions()
         name, value = split(setting, '=')
         NewCompiler.set_input!(program, NewCompiler.ASK_SETTING, NewCompiler.get_number!(program.names, String(name)), String(value))
     end
-    return Questions(program, Dict())
+    return Questions(program, Dict(), Dict())
 end
 
 "Change the program of the questions into another one."
@@ -30,6 +31,8 @@ function change_definitions!(questions::Questions, definitions::Dict{String,Defi
         change(slot, definition.text)
         questions.definitions[slot] = definition
     end
+    questions.source = definitions
+    return nothing
 end
 
 function get_question(questions::Questions, kind::Int, slot::String)

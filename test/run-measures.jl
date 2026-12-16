@@ -3,6 +3,8 @@
 # when a limit does not hold. Other work on the machine makes the times longer.
 #
 #   julia --project test/run-measures.jl [<functions>]
+#
+# `--project=bridge` measures the compiler that is written in its own language.
 
 const PROJECT = dirname(Base.active_project())
 
@@ -116,14 +118,16 @@ println("load of the machine: ", round(Sys.loadavg()[1]; digits = 1), " of ", Sy
 time, _, compiled, ran = measure_cycles(EXAMPLE)
 report("1. from the edit to its results, the example", round(time; digits = 1), 50, "ms")
 println("   compiled: ", join(compiled, ", "), "; tests that ran: ", join(ran, ", "))
-compiled == ["wrap(Int)"] || push!(FAILURES, "the example compiles other functions")
+# The compiler that is written in its own language copies a small function into its callers.
+const EDITED = basename(PROJECT) == "bridge" ? ["advance(State)", "test_wrap()", "wrap(Int)"] : ["wrap(Int)"]
+compiled == EDITED || push!(FAILURES, "the example compiles other functions")
 programs = make_large_programs()
 for (name, program) in programs
     local time, first_test, large_compiled, large_ran = measure_cycles(program)
     report("2. the same with $FUNCTION_COUNT functions, $name", round(time; digits = 1), 100, "ms")
     is_same = (compiled, ran) == (large_compiled, large_ran)
     is_same || push!(FAILURES, "the same edit does other work in a large program")
-    println("   ", is_same ? "the same function compiles and the same tests run" : "compiled: $large_compiled, ran: $large_ran",
+    println("   ", is_same ? "the same functions compile and the same tests run" : "compiled: $large_compiled, ran: $large_ran",
             "; the first test took ", round(first_test; digits = 2), " s")
 end
 for (name, program) in ["the example" => EXAMPLE, "$FUNCTION_COUNT functions" => last(first(programs))]

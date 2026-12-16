@@ -1,13 +1,12 @@
 # Puts the text for LLVM of a function together, with the small functions that it calls.
 #
 # A call through the program table costs time, and a compiler has many small functions. So a function holds a copy of each small
-# function that it calls. The copy marks the slot of the small function, as the function itself does. A large function is called
-# through the table, so a change of it reaches no caller.
+# function that it calls. The copy marks the slot of the small function, as the function itself does. The copy itself calls each
+# function through the table, so a change of a small function reaches only the functions that call it. A large function is always
+# called through the table, so a change of it reaches no caller.
 
 # A function is small when its tree has at most this many nodes. The setting `copy limit` changes the number.
 const COPY_LIMIT = 20
-# How many functions one function copies at most, with those that the copies call.
-const COPY_COUNT = 10
 
 # The answer about a small function, or "".
 function compute_copy(program::Program, slot::Int)
@@ -56,10 +55,11 @@ function compute_code(program::Program, slot::Int)
     end
     writer = ModuleWriter(program, [slot], [""], Int[], UInt8[], UInt8[])
     add_function!(writer, answer, 1, "define ", " #0 ")
+    last_copy = length(writer.slots)         # the copies add the functions that they call after these
     place = 2
     while place <= length(writer.slots)
         copy_text = ""
-        if place <= COPY_COUNT + 1
+        if place <= last_copy
             copy_text = ask(program, ASK_COPY, writer.slots[place])
         end
         if program.needed != 0

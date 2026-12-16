@@ -128,3 +128,6 @@ end
 
 "Whether what the function in a slot does depends only on its arguments. The language has no function that does not."
 depends_only_on_arguments(::CheckedProgram, ::String) = true
+
+"Whether a library of C has another version than at the check of the program. The language has no calls of C."
+has_new_library(::CheckedProgram) = false
