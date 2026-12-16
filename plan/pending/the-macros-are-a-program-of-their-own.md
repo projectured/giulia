@@ -1,7 +1,6 @@
 # The macros are a program of their own
 
-> **Status (2026-12-16):** the owner decided the main points and asked for this plan. Its other choices are
-> proposals that the owner did not approve yet. No step started. It stands on
+> **Status (2026-12-17):** approved by the owner, who decided its main points on 2026-12-16. No step started. It stands on
 > [the bound database](the-program-is-a-bound-database.md). Step 1 can start at any time. The other steps start after
 > step 6 of [the compiler that compiles itself](the-compiler-compiles-itself.md), so the server and the store are
 > written one time.
@@ -29,7 +28,7 @@ This plan answers one question:
 | 8 | A program lists only the versions that agents wrote. A made version is found by what it was made from. | the owner, 2026-12-16, for the bound database |
 | 9 | The macro program, the main program and the code that macros make are in one database. | the owner, 2026-12-17 |
 
-All other choices in this plan are proposals of the assistant.
+All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
 
 **What the decisions replaced.** For some hours, the design had one program with the macros in it. A macro could use
 what another macro made, and a circle was an error. Each macro then had to state for which functions it makes
