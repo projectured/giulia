@@ -1,7 +1,8 @@
-# Makes the machine code of functions and puts it into the code file, one time for each key.
+# Makes machine code and puts it into the code file, one time for each key. Many agents can ask for
+# code at the same time. A task that makes code does not hold the lock of the store.
 
 """
-The place of the machine code of a function in the code file, or `nothing`.
+The place of the machine code with a key in the code file, or `nothing`.
 """
 function find_code(store::Store, key::String)
     offset = get(store.code_offsets, key, nothing)
@@ -10,15 +11,32 @@ function find_code(store::Store, key::String)
     return isempty(rows) ? nothing : store.code_offsets[key] = only(only(rows))::Int
 end
 
-"Put a block at the end of the code file. Return its offset."
+"Put a block into the first place of the code file that is large enough. Return its offset."
 function add_code!(store::Store, key::String, block::Vector{UInt8})
-    last_end = only(only(run_query!(store.database, "SELECT MAX(offset + size) FROM code")))
-    offset = BLOCK_ALIGNMENT * cld(something(last_end, 0), BLOCK_ALIGNMENT)
+    isempty(store.free_places) && append!(store.free_places, find_free_places(store))
+    size = round_to_alignment(length(block))
+    index = findfirst(place -> length(place) >= size, store.free_places)::Int
+    place = store.free_places[index]
+    offset = first(place)
+    length(place) == size ? deleteat!(store.free_places, index) : (store.free_places[index] = offset+size:last(place))
     seek(store.code_file, offset)
     write(store.code_file, block)
     flush(store.code_file)
     run_query!(store.database, "INSERT INTO code VALUES (?, ?, ?, ?)", key, offset, length(block), bytes2hex(sha256(block)))
-    return offset
+    return store.code_offsets[key] = offset
+end
+
+round_to_alignment(size::Int) = BLOCK_ALIGNMENT * cld(size, BLOCK_ALIGNMENT)
+
+"The parts of the code file without code, in their order. The last one goes on behind the end of the file."
+function find_free_places(store::Store)
+    places = UnitRange{Int}[]
+    start = 0
+    for (offset, size) in run_query!(store.database, "SELECT offset, size FROM code ORDER BY offset")
+        start < offset && push!(places, start:offset-1)
+        start = offset + round_to_alignment(size)
+    end
+    return push!(places, start:typemax(Int)÷2)
 end
 
 # After a loss of power, the database can know code that did not reach the code file. The compiler
@@ -31,36 +49,75 @@ function remove_damaged_code!(store::Store)
 end
 
 """
-Make sure that the store has the machine code of functions of a checked program. Return the offset of
-each function in the code file, and the slots of those that the compiler made now.
+Get the machine code of the functions in some slots of a checked program, and of the code that calls the functions of
+some signatures from outside. Make what the store does not have, or wait for another task that makes it now. The
+caller must call `release_code!` with the result.
 """
-function compile_functions!(store::Store, checked::CheckedProgram, slots)
-    offsets = Dict{String,Int}()
-    compiled = String[]
-    change_store!(store) do
-        for slot in slots
-            key = checked.keys[slot]
-            offset = find_code(store, key)
-            if offset === nothing
-                input = make_compile_input(checked.program, checked.checks, slot)
-                slot_numbers = SlotNumbers(name => get_slot_number!(store, name) for name in (slot, values(input.called_slots)...))
-                offset = add_code!(store, key, make_code_block(compile_llvm_text(write_llvm_function(input, slot_numbers))))
-                push!(compiled, slot)
+function use_code!(store::Store, checked::CheckedProgram, slots, signatures::Vector{SignatureInput} = SignatureInput[])
+    sources = Pair{String,Union{String,SignatureInput}}[]          # each key with a slot or a signature
+    foreach(slot -> push!(sources, checked.keys[slot] => slot), slots)
+    foreach(signature -> push!(sources, compute_key(signature) => signature), signatures)
+    use = CodeUse(Set(first.(sources)), Dict(), [], [])
+    get_target()                       # an error of LLVM itself comes here, before another task waits for this one
+    own_works, awaited_works = CompileWork[], CompileWork[]
+    try
+        @lock store.lock begin
+            push!(store.code_uses, use)
+            for (key, source) in sources
+                find_code(store, key) === nothing || continue
+                work = get!(store.compile_works, key) do
+                    source isa String && push!(use.compiled, source)
+                    push!(own_works, make_compile_work(store, checked, key, source))[end]
+                end
+                push!(awaited_works, work)
             end
-            offsets[slot] = offset
         end
+        start_works(own_works)
+        foreach(work -> wait(work.done), awaited_works)
+        foreach(work -> work.result isa Exception && throw(work.result), awaited_works)
+        change_store!(store) do
+            foreach(work -> find_code(store, work.key) === nothing && add_code!(store, work.key, work.result), awaited_works)
+            for (key, source) in sources
+                offset = find_code(store, key)::Int
+                source isa String ? (use.offsets[source] = offset) : push!(use.callers, offset)
+            end
+        end
+        return use
+    catch
+        release_code!(store, use)
+        rethrow()
+    finally
+        @lock store.lock foreach(work -> delete!(store.compile_works, work.key), own_works)
     end
-    return offsets, compiled
 end
 
-"""
-Make sure that the store has the code that calls a function of a signature from outside. Return its
-offset in the code file.
-"""
-function compile_signature!(store::Store, program::Program, argument_types::Vector{String}, result_type::String)
-    input = make_signature_input(program, argument_types, result_type)
-    key = compute_key(input)
-    return change_store!(store) do
-        @something find_code(store, key) add_code!(store, key, make_code_block(compile_llvm_text(write_llvm_signature(input))))
+release_code!(store::Store, use::CodeUse) = @lock store.lock delete!(store.code_uses, use)
+
+function make_compile_work(store::Store, checked::CheckedProgram, key::String, slot::String)
+    names = (slot, values((checked.checks[slot]::FunctionCheck).called_slots)...)
+    slot_numbers = SlotNumbers(name => get_slot_number!(store, name) for name in names)
+    write_text() = write_llvm_function(make_compile_input(checked.program, checked.checks, slot), slot_numbers)
+    return CompileWork(key, write_text, Base.Event(), nothing)
+end
+
+make_compile_work(::Store, ::CheckedProgram, key::String, signature::SignatureInput) =
+    CompileWork(key, () -> write_llvm_signature(signature), Base.Event(), nothing)
+
+"Make the code on all threads. The works of other agents get their turn after each function."
+function start_works(works::Vector{CompileWork})
+    next_index = Threads.Atomic{Int}(1)
+    for _ in 1:min(length(works), Threads.nthreads(:default))
+        errormonitor(Threads.@spawn with_target_machine() do machine
+            while (index = Threads.atomic_add!(next_index, 1)) <= length(works)
+                work = works[index]
+                work.result = try
+                    make_code_block(compile_llvm_text(work.write_text(), machine))
+                catch exception
+                    exception
+                end
+                notify(work.done)
+                yield()
+            end
+        end)
     end
 end

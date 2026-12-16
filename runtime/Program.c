@@ -2,6 +2,7 @@
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -30,6 +31,8 @@ Program open_program(const char *code_path, int64_t slot_count) {
     if (slot_count < 0) fail("the number of slots is negative");
     Program program = {.code_file = open(code_path, O_RDONLY | O_CLOEXEC)};
     if (program.code_file < 0) fail("cannot open the code file");
+    // A new server waits for this lock before it writes into the place of old code.
+    if (flock(program.code_file, LOCK_SH) < 0) fail("cannot lock the code file");
     program.code = mmap(NULL, CODE_SPACE, PROT_READ | PROT_EXEC, MAP_SHARED, program.code_file, 0);
     if (program.code == MAP_FAILED) fail("cannot map the code file");
     make_table(&program, slot_count);

@@ -15,7 +15,7 @@ end
 
 "Call a function, and stop a process when it takes too long. A test that waits for an answer that never comes must end."
 function with_time_limit(action, process)
-    limit = Timer(_ -> kill(process), 30)
+    limit = Timer(_ -> kill(process, Base.SIGKILL), 30)
     try
         return action()
     finally
@@ -34,7 +34,7 @@ end
 
 "Start a server in a process of its own, and call a function with a function that sends a command to it."
 function with_server_process(action, folder)
-    julia = `$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) -m Giulia $folder`
+    julia = `$(Base.julia_cmd()) --startup-file=no --threads=4 --project=$(Base.active_project()) -m Giulia $folder`
     process = open(pipeline(julia; stderr))
     try
         startswith(readline(process), "The server is ready.") || error("the server did not start")
@@ -134,8 +134,7 @@ function run_all_tests(store, program)
     checked = make_checked_program(program)
     obstacles = Giulia.find_obstacles(checked.checks)
     tests = [slot for (slot, definition) in program.definitions if is_test(definition) && !haskey(obstacles, slot)]
-    offsets, _ = compile_functions!(store, checked, find_reached_slots(checked.checks, tests))
-    return run_tests(RUNTIME_PATH, store, program, offsets, tests)
+    return compile_and_run_tests(RUNTIME_PATH, store, checked, tests)
 end
 
 @testset "server" begin
@@ -230,6 +229,10 @@ end
             @test ask("set", "main"; input = "x = 1\nfunction f()\nend") ==
                 (false, """{"errors": [{"line": 1, "message": "`x = 1`: the top level holds only `struct` and `function`"}, """ *
                         """{"line": 2, "message": "a path through f ends without `return`"}]}""")
+            # An edit gives a function another type, and it adds a caller.
+            caller = "function use_number()\n return number() + 1\nend\n"
+            @test first(ask("set", "main"; input = "function number()\n return 1\nend"))
+            @test contains(last(ask("set", "main"; input = caller * "function number()\n return true\nend")), """"callers": ["use_number()"]""")
             @test ask("test", "nobody") == (false, """{"error": "there is no branch nobody"}""")
             @test ask("tset", "main") == ask() == ask("set") == (false, chomp(Giulia.USAGE))
         end

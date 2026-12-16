@@ -23,13 +23,13 @@ projectured editor and a simulation IDE that is built on it.
 | [GR-LIVE-UPDATE](#gr-live-update) | A running program takes an edit | in part |
 | [GR-FAULT-REPORT](#gr-fault-report) | An agent learns where a fault is | planned |
 | [GR-OWN-CYCLE](#gr-own-cycle) | The system is developed in itself | planned |
-| [GR-MANY-AGENTS](#gr-many-agents) | Agents do not disturb each other | in part |
+| [GR-MANY-AGENTS](#gr-many-agents) | Agents do not disturb each other | built |
 | [GR-SHARED-MEMORY](#gr-shared-memory) | Processes share what is equal | in part |
 | [GR-ALL-PROCESSORS](#gr-all-processors) | Work uses each processor that is free | in part |
 | [GR-LOCAL-CRASH](#gr-local-crash) | A crash ends one task | in part |
 | [GR-AGENTS-WRITE](#gr-agents-write) | Agents write the code, and people read it | in part |
 | [GR-ONLY-DEFINITIONS](#gr-only-definitions) | A program is a set of definitions | built |
-| [GR-VERSIONS](#gr-versions) | A definition never changes | in part |
+| [GR-VERSIONS](#gr-versions) | A definition never changes | built |
 | [GR-JULIA-SYNTAX](#gr-julia-syntax) | The syntax is a subset of Julia | built |
 | [GR-FAST-CODE](#gr-fast-code) | Machine code from LLVM, as fast as Julia | in part |
 | [GR-C-LIBRARIES](#gr-c-libraries) | A program uses C and C++ libraries | planned |
@@ -70,8 +70,8 @@ the system itself.
 ### GR-MANY-AGENTS
 
 Each agent works on its own version of a program. An edit of one agent changes nothing for another one. A
-merge brings two versions together, and reports each place that both changed. Today the server answers one request
-at a time.
+merge brings two versions together, and reports each place that both changed. A long work for one agent does not
+hold another one.
 
 ### GR-SHARED-MEMORY
 
@@ -81,7 +81,8 @@ share equal code and equal data. One more process needs only the memory that it 
 ### GR-ALL-PROCESSORS
 
 Work that can be divided runs on all processors that are free. The result does not depend on how many there
-are, or on their load. Today tests run at the same time, and one thread makes the machine code.
+are, or on their load. This is built for tests, for the machine code and for the checks of different agents. The check
+of one program uses one processor.
 
 ### GR-LOCAL-CRASH
 
@@ -102,8 +103,8 @@ Text is a view of them, and git can hold this text.
 
 ### GR-VERSIONS
 
-A definition never changes. An edit adds a new version. The system deletes a version that nobody uses; this
-part is planned.
+A definition never changes. An edit adds a new version. The system deletes a version that nobody uses, when an agent
+sends the command `collect`.
 
 ### GR-JULIA-SYNTAX
 

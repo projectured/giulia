@@ -1,19 +1,21 @@
 # The programs that run. A program runs in the process of the command `giulia run`, which
 # `runtime/ProgramRun.c` describes. The server sends it the code at the start, and then one message for
-# each new program of its branch.
+# each new program of its branch. The process answers each message with one byte.
 
 """
-A program that runs, as the server knows it. `offsets` is what its program table holds: the place of the code of
-each function that `advance` can reach. `state_key` is the key of the code that calls `advance`. This key holds
-the name, the fields and the types of each struct in the state, so an equal key means an equal state.
+A program that runs, as the server knows it. `uses` holds the code that its process can call: that of its program
+table, and during an update also that of the table before. `state_key` is the key of the code that calls `advance`.
+This key holds the name, the fields and the types of each struct in the state, so an equal key means an equal state.
 """
 mutable struct ProgramRun
     const branch::String
     const state_type::String
     const state_key::String
-    const messages::Channel{Vector{UInt8}}
+    const start::Vector{UInt8}                 # the answer to the command, with the first message
+    const uses::Vector{CodeUse}
+    const taken::Channel{Nothing}              # an item for each message that the process took, until its end
+    const news::Base.Event                     # the branch has a new program, or the process ended
     number::Int
-    offsets::Dict{String,Int}
 end
 
 "A program can not start, or it can not take an edit."
@@ -24,50 +26,47 @@ end
 """
 Start a run of a checked program, which is the program of `branch` with the number `number`. `pause` is the time
 between two calls of `advance`, in milliseconds. `time_limit` is in seconds of processor time, for each call.
-The first message of the run holds all that its process needs.
 """
 function start_run!(store::Store, branch::String, number::Int, checked::CheckedProgram, pause::Int, time_limit::Float64)
-    (; program) = checked
     first_slot = "make_state()"
     state_type = find_result_type(checked, find_obstacles(checked.checks), first_slot)
     advance_slot = find_advance_slot(checked, state_type)
-    offsets, _ = compile_functions!(store, checked, find_reached_slots(checked.checks, [first_slot, advance_slot]))
-    callers = [compile_signature!(store, program, types, state_type) for types in (String[], [state_type])]
-    structs = make_signature_input(program, String[], state_type).structs
+    advance_signature, first_signature = make_signature_input(checked.program, [state_type], state_type), make_signature_input(checked.program, String[], state_type)
+    code = use_code!(store, checked, find_reached_slots(checked.checks, [first_slot, advance_slot]), [advance_signature, first_signature])
+    (; structs) = advance_signature
     places, text = Int[], IOBuffer()
     write_state_text!(text, places, structs, state_type, 0)
-    message = IOBuffer()
-    write(message, get_slot_number!(store, first_slot), callers[1], get_slot_number!(store, advance_slot), callers[2],
-          pause, round(Int, time_limit * 1_000_000), compute_layout(structs, state_type).size, length(places), text.size, places, take!(text))
-    write_message(message, store, offsets, (; program = number, changed = sort!(collect(keys(offsets)))))
-    messages = Channel{Vector{UInt8}}(Inf)
-    put!(messages, take!(message))
-    return ProgramRun(branch, state_type, compute_state_key(program, state_type), messages, number, offsets)
+    start = IOBuffer()
+    write(start, 'r')                          # the answer to the command
+    @lock store.lock write(start, get_slot_number!(store, first_slot), code.callers[2], get_slot_number!(store, advance_slot), code.callers[1])
+    write(start, pause, round(Int, time_limit * 1_000_000), compute_layout(structs, state_type).size, length(places), text.size, places, take!(text))
+    write_message(start, store, code.offsets, (; program = number, changed = sort!(collect(keys(code.offsets)))))
+    return ProgramRun(branch, state_type, compute_key(advance_signature), take!(start), [code], Channel{Nothing}(1), Base.Event(true), number)
 end
 
 """
-Send a new program of its branch to a program that runs. The program refuses it when its state does not fit.
+Make the message that gives a program that runs a new program of its branch. The program refuses it when its state
+does not fit. The code that the message needs is then the last one in `run.uses`.
 """
-function update_run!(store::Store, run::ProgramRun, number::Int, checked::CheckedProgram)
-    run.number = number
+function make_update!(store::Store, run::ProgramRun, checked::CheckedProgram)
     try
         advance_slot = find_advance_slot(checked, run.state_type)
-        compute_state_key(checked.program, run.state_type) == run.state_key ||
+        signature = make_signature_input(checked.program, [run.state_type], run.state_type)
+        compute_key(signature) == run.state_key ||
             throw(RefusedException("$(run.state_type), or a struct in it, changed; the program runs with the old one"))
-        offsets, _ = compile_functions!(store, checked, find_reached_slots(checked.checks, [advance_slot]))
-        changed = filter(((slot, offset),) -> get(run.offsets, slot, nothing) != offset, offsets)
-        send_message!(run, store, changed, (; program = number, changed = sort!(collect(keys(changed)))))
-        run.offsets = offsets
+        code = use_code!(store, checked, find_reached_slots(checked.checks, [advance_slot]), [signature])
+        old_offsets = last(run.uses).offsets
+        changed = filter(((slot, offset),) -> get(old_offsets, slot, nothing) != offset, code.offsets)
+        message = make_message(store, changed, (; program = run.number, changed = sort!(collect(keys(changed)))))
+        push!(run.uses, code)
+        return message
     catch exception
         exception isa RefusedException || rethrow()
-        refuse_update!(run, store, exception.message)
+        return make_refusal(store, run, exception.message)
     end
 end
 
-refuse_update!(run::ProgramRun, store::Store, reason::String) =
-    send_message!(run, store, Dict{String,Int}(), (; program = run.number, refused = reason))
-
-compute_state_key(program::Program, type::String) = compute_key(make_signature_input(program, [type], type))
+make_refusal(store::Store, run::ProgramRun, reason::String) = make_message(store, Dict{String,Int}(), (; program = run.number, refused = reason))
 
 function find_result_type(checked::CheckedProgram, obstacles::Dict{String,String}, slot::String)
     haskey(checked.program.definitions, slot) || throw(RefusedException("the program has no $slot"))
@@ -83,19 +82,58 @@ function find_advance_slot(checked::CheckedProgram, state_type::String)
     return slot
 end
 
-function send_message!(run::ProgramRun, store::Store, entries::Dict{String,Int}, line::NamedTuple)
+function make_message(store::Store, entries::Dict{String,Int}, line::NamedTuple)
     message = IOBuffer()
     write_message(message, store, entries, line)
-    isopen(run.messages) && put!(run.messages, take!(message))   # the process can end at any time
-    return nothing
+    return take!(message)
 end
 
 function write_message(io::IO, store::Store, entries::Dict{String,Int}, line::NamedTuple)
-    slot_numbers = [get_slot_number!(store, slot) for slot in keys(entries)]
+    slot_numbers = @lock store.lock [get_slot_number!(store, slot) for slot in keys(entries)]
     text = sprint(write_json, line)
     write(io, maximum(slot_numbers; init = 0), length(entries), ncodeunits(text))
     foreach((number, offset) -> write(io, number, offset), slot_numbers, values(entries))
     write(io, text)
+end
+
+"""
+Serve a program that runs until its process ends. `update` makes the message for the newest program of its branch, or
+`nothing` when the process has this program.
+"""
+function serve_run!(update::Function, store::Store, run::ProgramRun, connection::IO)
+    errormonitor(Threads.@spawn :interactive listen_to_run(run, connection))
+    try
+        message = run.start
+        while isopen(run.taken)
+            if message !== nothing
+                write(connection, message)
+                take!(run.taken)
+                # The process has the new table, so it can not call the code of the table before.
+                length(run.uses) > 1 && release_code!(store, popfirst!(run.uses))
+            end
+            message = update()
+            message === nothing && wait(run.news)
+        end
+    catch exception
+        exception isa Union{Base.IOError,InvalidStateException} || rethrow()           # the process ended
+    finally
+        foreach(use -> release_code!(store, use), run.uses)
+    end
+end
+
+# The process sends one byte for each message that it took.
+function listen_to_run(run::ProgramRun, connection::IO)
+    try
+        while !eof(connection)
+            read(connection, UInt8)
+            put!(run.taken, nothing)
+        end
+    catch exception
+        exception isa Union{Base.IOError,InvalidStateException} || rethrow()
+    finally
+        close(run.taken)
+        notify(run.news)
+    end
 end
 
 """

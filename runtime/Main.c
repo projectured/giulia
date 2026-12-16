@@ -11,9 +11,9 @@ bool read_bytes(int file, void *bytes, size_t size) {
     while (size > 0) {
         ssize_t count = read(file, bytes, size);
         if (count < 0 && errno == EINTR) continue;
-        if (count < 0) fail("cannot read");
-        if (count == 0) {
-            errno = 0;                  // the end is no error of the system
+        if (count < 0 && errno != ECONNRESET) fail("cannot read");
+        if (count <= 0) {
+            errno = 0;                  // the end of the other process is no error of the system
             return false;
         }
         bytes = (char *)bytes + count;

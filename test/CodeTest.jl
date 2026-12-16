@@ -93,7 +93,7 @@ end
     end
 
     @testset "a block holds no address" begin
-        compile(text) = Giulia.make_code_block(Giulia.compile_llvm_text(text))
+        compile(text) = Giulia.make_code_block(Giulia.with_target_machine(machine -> Giulia.compile_llvm_text(text, machine)))
         head = "define i64 @function(ptr %table, i64 %x) nounwind {\n"
         @test !isempty(compile(head * " %y = add i64 %x, 1\n ret i64 %y\n}"))
         for text in ("@value = external global i64\n" * head * " %y = load i64, ptr @value\n ret i64 %y\n}",

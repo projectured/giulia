@@ -1,7 +1,7 @@
 # The smallest language runs the whole cycle
 
-> **Status (2026-12-16):** approved by the owner. Steps 1 to 6 are done. Steps 1 to 5 are on `main`,
-> and step 6 is on the branch `prototype` in the worktree `giulia-prototype`. Step 7 is next.
+> **Status (2026-12-16):** approved by the owner. Steps 1 to 7 are done. Steps 1 to 6 are on `main`,
+> and step 7 is on the branch `prototype` in the worktree `giulia-prototype`. Step 8 is next.
 
 ## 1. The goal
 
@@ -255,6 +255,7 @@ call this slot". The compiler calls the LLVM library of Julia directly, with no 
 | `giulia test agent-a` | gives the result of each test, and says what compiled and what ran |
 | `giulia merge agent-a main` | brings the edits of one branch into another one; `-` after it reads definitions from the input, and a slot after it is removed |
 | `giulia run agent-a [100]` | runs the program, which follows the branch from then on; the number is the pause between two steps in milliseconds |
+| `giulia delete-branch agent-a` | removes a branch, when no program runs with it |
 | `giulia collect` | deletes what no branch and no running program uses |
 
 An answer is data in JSON, so that an agent reads it without a guess. For example, an edit that
@@ -303,9 +304,10 @@ The number of steps is fixed. Each step ends with its tests green and one commit
   *Done when* a program at position 60 takes the edit of row 3 and gives 0 at the next step, and the
   program refuses row 9 and continues.
   *Done 2026-12-16*, see section 9.6.
-- [ ] **Step 7: many agents.** Agents work at the same time. The command `collect`.
+- [x] **Step 7: many agents.** Agents work at the same time. The command `collect`.
   *Done when* 16 clients edit 16 branches at the same time, each branch gives the results that it
   gives alone, and `collect` leaves the code of each running program in place.
+  *Done 2026-12-16*, see section 9.7.
 - [ ] **Step 8: the proof and the measures.** Section 10, with a report in this plan.
 
 ### 9.1 What step 1 gave
@@ -506,6 +508,48 @@ Open:
     the next request for 0.7 s.
   - `collect` must know the code that each program uses. The server has this in `ProgramRun`. A program stops when
     its server stops, but this takes until the end of its step, and a new server can start before.
+
+### 9.7 What step 7 gave
+
+- **One server process, and a task for each request.** One lock guards the store. An edit in a program of 10,000
+  functions holds it for 0.15 ms. The check of a program, the machine code and the tests run without it.
+- **The machine code is made on all processors.** LLVM gives the same bytes with each number of threads. Two requests
+  that need the same code at the same time make it once. The probe [compile-threads.jl](../../probe/compile-threads.jl)
+  made the code of 3,005 functions on a machine with 32 hardware threads, while other work used it: 4.1 s with one
+  thread, 1.0 s with 4, 0.52 s with 8, and 0.19 s with 32.
+- **A fault in the speed of step 5 is gone.** The answer to an edit of many functions looked at each function for each
+  changed one. The first edit with 10,000 functions took 5 to 7 s, and now it takes 0.6 to 0.9 s.
+- **`collect` keeps no history.** It keeps the program of each branch and the programs from which a merge can start.
+  This needs a way to end a branch, so the command `delete-branch` is new. It was not in the plan.
+- **The code of a process that runs is safe.** A program that runs answers each change of its table, and only then its
+  old code can go. New code goes into the free places, so the code file does not grow: after 6,400 edits by 16 agents,
+  with a `collect` after each 800, it had 51 kB as after the first 800, and the server had 280 MB as before.
+- **A new server waits for the programs of the old one.** Each process has a shared lock of the code file.
+- **The store has another form,** with the table `origins`. A server refuses a store of step 6 and says why.
+- **The comparisons.** None of them found a difference:
+  - 60 rounds in which 16 agents work at the same time, with `collect` all the time. The 23,040 answers are those that
+    each agent gets alone.
+  - 60 programs that run while another agent deletes old code and makes new code. All 64,394 steps are those of Julia.
+  - 18,000 random commands, sent also to a server that never deletes. The first server deleted 7,412 programs. Merges
+    had 615 conflicts, the same in both.
+- **The tests can fail.** They found 28 of 29 faults in copies of the code: for example code that goes before the
+  program answered, a missing lock, a merge base that `collect` deletes, and places in the code file that overlap. Two
+  were not found at first and have tests now. The last one, a missing lock of the results of one branch in memory,
+  needs two requests in the same microseconds.
+- **The times of a cycle,** which is `set` of one function and then `test`, with other work on the machine:
+
+  | | the example | 10,000 functions |
+  |---|---|---|
+  | one agent, median of 50 | 4.8 ms | 19 ms |
+  | 16 agents at the same time, median of 320 | 12 ms | 30 ms |
+  | one agent, while another one compiles 20,000 functions in 1.2 s, median | 21 to 28 ms | not measured |
+  | `collect` after 400 edits, 18 branches | 0.05 s | 0.42 s |
+
+  The first `test` of a program with 10,000 functions takes 0.7 s with all processors, and 9.7 s with one.
+
+- **The tests** take 23 s, and those of step 6 took 15 to 19 s. The new ones start real servers.
+- **Open:** two requests that test the same new program at the same time both run its tests. Nobody calls `collect` but
+  an agent.
 
 ## 10. The proof and the measures
 
