@@ -1,0 +1,314 @@
+# The smallest language runs the whole cycle
+
+> **Status (2026-12-16):** written, not approved. No step started.
+
+## 1. The goal
+
+Giulia is a programming language, a compiler and an environment for programs that agents write and
+people only read. The long-term goal is that it runs the projectured editor and the omnet IDE.
+
+This plan builds the first prototype. It answers one question:
+
+**Can many agents edit, compile, test and update one program, so that each edit costs only what it
+reaches, and so that the agents share the rest?**
+
+The prototype uses the smallest language that can show this. The language grows later, one feature
+at a time, and the same measures run again after each feature.
+
+## 2. What is decided
+
+| | Decision | Source |
+|---|---|---|
+| 1 | Agents read and write code. People only read it. | the owner, 2026-12-16 |
+| 2 | The top level holds only definitions. | the owner, 2026-12-16 |
+| 3 | A definition never changes. An edit adds a new version. Versions that nobody uses are deleted. | the owner, 2026-12-16 |
+| 4 | Code can live in a database in place of text files. | the owner, 2026-12-16 |
+| 5 | The syntax is a subset of Julia. | the owner, 2026-12-16 |
+| 6 | The compiler is in Julia, LLVM makes the machine code, the store is on disk, and a process takes updates while it runs. | a proposal of the assistant; the owner asked for this plan, 2026-12-16 |
+| 7 | A process runs one version of each function. | the owner, 2026-12-10, in the work on CompilerServer.jl |
+
+Two points are open. The prototype takes the first answer of each, and this does not decide them:
+
+- **Types.** The agent writes the types of the arguments. The compiler finds the type of the result
+  and stores it. The alternative is that the agent writes both.
+- **Meaning.** Each program that Giulia accepts gives the same result in stock Julia. Giulia can
+  reject a Julia program, but it never gives it another meaning. The alternative is that only the
+  syntax is equal.
+
+All other choices in this plan are proposals of the assistant.
+
+## 3. The language
+
+| Part | In the language |
+|---|---|
+| definitions | `struct` with typed fields; `function` with typed arguments |
+| types | `Int`, `Bool`, and structs, which can not change |
+| statements | `name = value`, `if` with `elseif` and `else`, `return` |
+| expressions | a number, `true`, `false`, a name, a call, `value.field`, `+ - *` and `<` on `Int`, `==` on two `Int` or two `Bool` |
+| a test | a function without arguments whose name starts with `test_` and whose result is `Bool` |
+| a program that runs | `make_state()` gives the first state; the system calls `advance(state)` again and again |
+
+Functions can share a name when their argument types differ. The compiler selects the method from
+the exact types. No type is abstract, so each call is known before the program runs.
+
+The compiler rejects what is outside this table. It also rejects these programs, so that the meaning
+stays that of Julia:
+
+- A path through a function that ends without `return`.
+- A variable that has two types, or that a path reads before it has a value.
+- A value of another type where a type is written. Julia converts `true` to `1` for a field
+  `::Int`; Giulia rejects it.
+- A function that calls itself, directly or through others, when none of these functions has a
+  written result type.
+- A struct that holds itself.
+- An integer that does not fit into 64 bits.
+
+An error belongs to one definition, not to the program. The functions that do not reach it still
+compile, and their tests still run.
+
+### The example
+
+Each step uses this program:
+
+```julia
+struct State
+    position::Int
+    speed::Int
+end
+
+function make_state()
+    return State(0, 2)
+end
+
+function wrap(position::Int)
+    if position < 100
+        return position
+    else
+        return 0
+    end
+end
+
+function advance(state::State)
+    return State(wrap(state.position + state.speed), state.speed)
+end
+
+function test_make_state()
+    return make_state().speed == 2
+end
+
+function test_wrap()
+    return wrap(100) == 0
+end
+
+function test_advance()
+    return advance(State(5, 2)).position == 7
+end
+
+function test_second_step()
+    return advance(make_state()).speed == 2
+end
+```
+
+## 4. What the store holds
+
+| Thing | What it is | Example |
+|---|---|---|
+| slot | the place of one definition in a program: a struct name, or a function name with its argument types. Each slot has a number that never changes. | `wrap(Int)` is slot 1 |
+| definition | the text of one version, with its comments. Its name is the hash of the text. | `wrap` with `100`; `wrap` with `50` |
+| program | one definition for each slot, stored as the difference from its parent program | the program above with `wrap` at `50` |
+| branch | a name that points to the newest program of one agent | `main`, `agent-a` |
+| code | the machine code of one function, stored one time under its key | 15 bytes for `wrap` |
+| result | a test, the keys of the functions that ran, and the outcome | `test_wrap`: passed, with the keys of `test_wrap` and `wrap` |
+
+An edit adds definitions and one program, and moves one branch. It changes nothing else, so it can
+not disturb another agent.
+
+## 5. The rule of reuse
+
+**The key of a function is a hash of:**
+
+1. its own content, without comments and spaces;
+2. the layout of each struct that it names: the fields, their types, and the layouts inside them;
+3. for each call in it, the slot, and the type of the result with its layout;
+4. the version of the compiler and the kind of the processor.
+
+**Code** is compiled only when the store has no code with the key.
+
+**A test** runs only when the store has no fitting result. A result fits when each function that ran
+for it still has the same key in the program of now.
+
+Points 2 and 3 say "layout", not "name". The first form of the rule, in the discussion before this
+plan, used only the name of the result type. A probe showed the fault: `test_second_step` handles a
+`State`, but its text does not name it. After a new field in `State`, the first rule kept the old
+code of that function. The corrected rule compiles it again.
+
+### The cost of each edit
+
+The probe [count-edits.jl](../../probe/count-edits.jl) gave this table on 2026-12-16. It counts in
+Julia and makes no machine code. Each edit starts from the example, and all rows share one store.
+**The prototype must give exactly this table.**
+
+| | Edit | Compiles | Tests that run |
+|---|---|---|---|
+| 1 | first time | all 7 functions | all 4 |
+| 2 | a comment | nothing | none |
+| 3 | agent A: `100` becomes `50` in `wrap` | `wrap` | `test_wrap`, `test_advance`, `test_second_step` |
+| 4 | agent B: `State(0, 2)` becomes `State(10, 2)` in `make_state` | `make_state` | `test_make_state`, `test_second_step` |
+| 5 | merge of A and B | nothing | `test_second_step`, because only it uses both edits |
+| 6 | agent A undoes the edit | nothing | none |
+| 7 | a fault: `100` becomes `5` | `wrap` | as row 3; `test_advance` fails |
+| 8 | a new function without a caller | nothing | none |
+| 9 | a new field in `State` | `make_state`, `advance`, `test_make_state`, `test_advance`, `test_second_step` | `test_make_state`, `test_advance`, `test_second_step` |
+
+## 6. The machine code
+
+Each running program has a **program table**: one address for each slot. Each function gets the table
+as a hidden first argument, and it calls another function through its slot:
+
+```
+advance:   mark slot 2 as used
+           load the address in slot 1 (wrap) and call it
+```
+
+This gives three things:
+
+- **One copy for all.** The code holds no address, so its bytes are the same for each program. All
+  code is in one file. Each process maps the file as shared memory, and the machine holds it once.
+- **An update is one write.** A new `wrap` changes one entry of the table. No caller changes.
+- **The record of a test is free of guesses.** Each function marks its slot when it starts. After
+  the test, the marks show what ran.
+
+The probe [code-chain.jl](../../probe/code-chain.jl) showed on 2026-12-16 that this chain works with
+the LLVM library that Julia already loads. `wrap` is 15 bytes and `advance` is 18 bytes, with no
+address in them. One compile took 0.8 to 0.9 ms (median of 500). After a change of one table entry,
+the next call of `advance` used the new `wrap` and kept the state.
+
+The price is one load and one mark for each call, and no copy of a small function into its caller. A
+release build that removes this price is not part of the prototype. Step 8 measures the price.
+
+## 7. The processes
+
+| Process | Language | What it does |
+|---|---|---|
+| server, one for each machine | Julia | holds the compiler and is the only writer of the store |
+| run process, one for each running program, and one for each test request | C | maps the code file, holds its own program table, runs the code |
+| client | C, the same executable as the run process | sends one command of an agent to the server and prints the answer |
+
+The run process is in C for two reasons. A Julia process has much memory of its own, which would hide
+the number that we want to measure. Also, it must start fast.
+
+A run process runs each test in a copy of itself (`fork`) with a time limit. So a test that crashes
+or never ends fails alone.
+
+The server stores the definitions, programs, branches and results in one SQLite database, and the
+code in one file beside it. SQLite gives safe writes and fast questions, such as "which functions
+call this slot". The compiler calls the LLVM library of Julia directly, with no other package.
+
+### An update of a running program
+
+1. The server sends the changed table entries of the new program to the run process.
+2. The run process writes them between two calls of `advance`, all at once.
+3. Between two calls, the state is the only value in memory. So only its layout matters. If the
+   layout of the state changed, the run process refuses the update, continues with its old code, and
+   reports this.
+
+## 8. The commands of an agent
+
+| Command | What it does |
+|---|---|
+| `giulia branch agent-a main` | makes a branch from another one |
+| `giulia set agent-a` | reads definitions from the input and stores them as one edit |
+| `giulia delete agent-a 'wrap(Int)'` | removes a definition from the branch |
+| `giulia show agent-a ['wrap(Int)']` | prints the program as Julia text, or one definition with its result type and its callers |
+| `giulia test agent-a` | gives the result of each test, and says what compiled and what ran |
+| `giulia merge agent-a main` | brings the edits of one branch into another one |
+| `giulia run agent-a` | runs the program, which follows the branch from then on |
+| `giulia collect` | deletes what no branch and no running program uses |
+
+An answer is data in JSON, so that an agent reads it without a guess. For example, an edit that
+changes a result type:
+
+```json
+{"slot": "wrap(Int)", "result": {"old": "Int", "new": "Bool"}, "callers": ["advance(State)", "test_wrap()"],
+ "errors": [{"slot": "advance(State)", "line": 2, "message": "field position needs Int, wrap(Int) gives Bool"},
+            {"slot": "test_wrap()", "line": 2, "message": "== needs two Int or two Bool, it gets Bool and Int"}]}
+```
+
+A merge compares both branches with the program that they share. If only one branch changed a slot,
+its version wins. If both changed it, the merge stops and lists the slot with both versions.
+
+## 9. The steps
+
+The number of steps is fixed. Each step ends with its tests green and one commit.
+
+- [ ] **Step 1: read and check.** The compiler parses the text with the parser of Julia, rejects what
+  section 3 excludes, and finds each result type.
+  *Done when* each rule of section 3 has a test, and the example gives the correct result types.
+- [ ] **Step 2: the store.** Definitions, programs, branches, keys, merge.
+  *Done when* the keys give the "compiles" column of section 5, and a merge finds a conflict.
+- [ ] **Step 3: the machine code.** LLVM code for each function, the code file, the slots.
+  *Done when* each function of the example gives the result of Julia, and the compiler refuses code
+  that holds an address.
+- [ ] **Step 4: the run process.** It runs tests in copies, with marks and a time limit.
+  *Done when* a test that passes, one that fails, one that crashes and one that never ends each give
+  the correct answer.
+- [ ] **Step 5: the cycle of one agent.** The server, the client and the commands `branch`, `set`,
+  `delete`, `show`, `test` and `merge`.
+  *Done when* the commands give exactly the table of section 5.
+- [ ] **Step 6: the update.** The command `run`, which follows a branch.
+  *Done when* a program at position 60 takes the edit of row 3 and gives 0 at the next step, and the
+  program refuses row 9 and continues.
+- [ ] **Step 7: many agents.** Agents work at the same time. The command `collect`.
+  *Done when* 16 clients edit 16 branches at the same time, each branch gives the results that it
+  gives alone, and `collect` leaves the code of each running program in place.
+- [ ] **Step 8: the proof and the measures.** Section 10, with a report in this plan.
+
+## 10. The proof and the measures
+
+**The proof.** A generator makes random programs and random edits. After each edit, three outcomes
+must be equal:
+
+1. the test results of the incremental system;
+2. the test results of a system with an empty store;
+3. the test results of stock Julia.
+
+The run uses 10,000 edits. One difference stops the plan until its cause is known. This check is the
+most important one, because kept code that is wrong is the main danger of such a system.
+
+**The measures.** The limits are proposals of the assistant. Nobody measured them.
+
+| | Measure | Limit |
+|---|---|---|
+| 1 | time from the edit of row 3 to its test results, with the server open, median of 100 | 50 ms |
+| 2 | the same in a program with 10,000 functions | 100 ms, and the same functions compile |
+| 3 | memory that one more run process has alone, in the program with 10,000 functions | 1 MB |
+| 4 | copies of the machine code in memory with 16 run processes | 1 |
+| 5 | time for a call through the table with its mark, against a direct call | no limit, a report |
+
+If a limit does not hold, the report names the cause. The owner then decides how to continue.
+
+## 11. What comes after the prototype
+
+These features are not in the prototype, and the editor needs each of them. Each one puts a new
+question to the rule of reuse:
+
+| Feature | The question |
+|---|---|
+| abstract types, and methods that the program selects when it runs | Which callers does a new method reach? |
+| type parameters | What is the key of a function that exists for many types? |
+| strings and arrays, with garbage collection of memory | Can programs share data as they share code? |
+| data that can change | What happens to the data in memory when its struct changes? |
+| functions as values | What does the caller know about the function that it gets? |
+| calls of C libraries | What does a test record about the world outside? |
+| macros that a project defines, such as `@document` | Is a macro a definition with a key, or does the language replace it? |
+
+With loops, strings, arrays and data that can change, the compiler can be written in Giulia itself.
+Then the system is developed with its own cycle.
+
+## 12. Open points
+
+- **The public name.** `giulia` is the name of this private project. A search on 2026-12-16 found no
+  programming language with this name. It found `thatsme/giulia` on GitHub, an active tool for code
+  analysis by AI agents, which is a close field. Also, the name sounds like "Julia", and search
+  engines answer with Julia. The name needs a decision before the project becomes public.
+- **The licence.** The project has none yet. It needs one before it becomes public.
