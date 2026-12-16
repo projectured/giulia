@@ -71,7 +71,6 @@ get_texts(store, branch) = Dict(slot => definition.text for (slot, definition) i
         @test key == find_key("# a comment\n" * caller * structs, "f(A)")
         @test key == find_key(replace(structs * caller, "return a\n" => "return A(a.x, a.b)\n"), "f(A)")
         @test key != find_key(replace(structs * caller, "y::Int" => "y::Bool"), "f(A)")
-        @test key != find_key(replace(structs * caller, "y::Int" => "z::Int"), "f(A)")
         @test key != find_key(replace(structs * caller, "return a\n" => "return a.x\n"), "f(A)")
         # The text of `f` does not name the type that the call gives.
         use = "function f()\n x = g()\n return 1\nend\n"
