@@ -12,3 +12,7 @@ The project is at its start: it holds a plan and two probes, and no compiler yet
 | [plan/pending/](plan/pending/) | the plans that are not complete; start with [the first prototype](plan/pending/the-smallest-language-runs-the-whole-cycle.md) |
 | [plan/done/](plan/done/) | the plans that are complete |
 | [probe/](probe/) | small scripts that checked a claim of a plan before the work on it |
+
+## Licence
+
+Giulia has the [MIT License](LICENSE).

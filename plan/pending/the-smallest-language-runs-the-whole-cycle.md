@@ -311,4 +311,4 @@ Then the system is developed with its own cycle.
   programming language with this name. It found `thatsme/giulia` on GitHub, an active tool for code
   analysis by AI agents, which is a close field. Also, the name sounds like "Julia", and search
   engines answer with Julia. The name needs a decision before the project becomes public.
-- **The licence.** The project has none yet. It needs one before it becomes public.
+- **The licence.** Decided by the owner on 2026-12-16: the MIT License.
