@@ -5,12 +5,14 @@ only read. The syntax is a subset of Julia. A program is a set of definitions in
 set of text files. An edit adds a new version of a definition, and the system compiles, tests and
 updates only what the edit reaches.
 
-The project is at its start: it holds a plan and two probes, and no compiler yet.
+The project is at its start: the compiler reads and checks a program, and it makes no machine code yet.
 
 | Folder | What it holds |
 | --- | --- |
 | [plan/pending/](plan/pending/) | the plans that are not complete; start with [the first prototype](plan/pending/the-smallest-language-runs-the-whole-cycle.md) |
 | [plan/done/](plan/done/) | the plans that are complete |
+| [src/](src/) | the compiler, a Julia package |
+| [test/](test/) | its tests: `julia --project -e 'using Pkg; Pkg.test()'` |
 | [probe/](probe/) | small scripts that checked a claim of a plan before the work on it |
 
 ## Licence

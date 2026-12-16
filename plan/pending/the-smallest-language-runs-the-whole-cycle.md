@@ -1,6 +1,7 @@
 # The smallest language runs the whole cycle
 
-> **Status (2026-12-16):** written, not approved. No step started.
+> **Status (2026-12-16):** approved by the owner. Step 1 is done, on the branch `prototype` in the
+> worktree `giulia-prototype`.
 
 ## 1. The goal
 
@@ -24,7 +25,7 @@ at a time, and the same measures run again after each feature.
 | 3 | A definition never changes. An edit adds a new version. Versions that nobody uses are deleted. | the owner, 2026-12-16 |
 | 4 | Code can live in a database in place of text files. | the owner, 2026-12-16 |
 | 5 | The syntax is a subset of Julia. | the owner, 2026-12-16 |
-| 6 | The compiler is in Julia, LLVM makes the machine code, the store is on disk, and a process takes updates while it runs. | a proposal of the assistant; the owner asked for this plan, 2026-12-16 |
+| 6 | The compiler is in Julia, LLVM makes the machine code, the store is on disk, and a process takes updates while it runs. | a proposal of the assistant; the owner approved the plan, 2026-12-16 |
 | 7 | A process runs one version of each function. | the owner, 2026-12-10, in the work on CompilerServer.jl |
 
 Two points are open. The prototype takes the first answer of each, and this does not decide them:
@@ -62,9 +63,27 @@ stays that of Julia:
   written result type.
 - A struct that holds itself.
 - An integer that does not fit into 64 bits.
+- A function whose returns have different types, and a test whose result is not `Bool`.
+- A statement that can never run, because each path before it returns.
+- A name that Julia treats in a special way: `ccall`, `cglobal`, and names of underscores only. A
+  function also can not have the name `eval`, `include` or a type of Julia.
+- A call of a name that is a variable in the same function.
 
-An error belongs to one definition, not to the program. The functions that do not reach it still
-compile, and their tests still run.
+The last three rules came with step 1. A probe defined a function, a struct, a variable and an
+argument with each of the 3,902 names that Base and Core know. Only the names of the rule behaved in
+another way. For example, `function Int32(x::Int)` in a module changes the type `Int32` of Julia.
+
+There are two kinds of errors:
+
+- **An error in the text.** The text shows it alone, such as a loop or a path without `return`. The
+  whole text is refused, with each error and its line, and the program does not change.
+- **An error in the program.** It depends on other definitions, such as a wrong type or a missing
+  function. It belongs to one definition. The functions that do not reach it still compile, and
+  their tests still run. A definition that needs the types of one with an error is *blocked* by it:
+  it names that definition and has no error of its own.
+
+Two details that follow from the table: `-5` is a number, but `-x` is not in the language, so an agent
+writes `0 - x`. A struct can have no fields.
 
 ### The example
 
@@ -114,7 +133,7 @@ end
 | Thing | What it is | Example |
 |---|---|---|
 | slot | the place of one definition in a program: a struct name, or a function name with its argument types. Each slot has a number that never changes. | `wrap(Int)` is slot 1 |
-| definition | the text of one version, with its comments. Its name is the hash of the text. | `wrap` with `100`; `wrap` with `50` |
+| definition | the text of one version, with its comments: those above it, and the one that ends its last line. Its name is the hash of the text. | `wrap` with `100`; `wrap` with `50` |
 | program | one definition for each slot, stored as the difference from its parent program | the program above with `wrap` at `50` |
 | branch | a name that points to the newest program of one agent | `main`, `agent-a` |
 | code | the machine code of one function, stored one time under its key | 15 bytes for `wrap` |
@@ -231,7 +250,7 @@ changes a result type:
 ```json
 {"slot": "wrap(Int)", "result": {"old": "Int", "new": "Bool"}, "callers": ["advance(State)", "test_wrap()"],
  "errors": [{"slot": "advance(State)", "line": 2, "message": "field position needs Int, wrap(Int) gives Bool"},
-            {"slot": "test_wrap()", "line": 2, "message": "== needs two Int or two Bool, it gets Bool and Int"}]}
+            {"slot": "test_wrap()", "line": 2, "message": "`==` needs two Int or two Bool, it gets Bool and Int"}]}
 ```
 
 A merge compares both branches with the program that they share. If only one branch changed a slot,
@@ -241,9 +260,10 @@ its version wins. If both changed it, the merge stops and lists the slot with bo
 
 The number of steps is fixed. Each step ends with its tests green and one commit.
 
-- [ ] **Step 1: read and check.** The compiler parses the text with the parser of Julia, rejects what
+- [x] **Step 1: read and check.** The compiler parses the text with the parser of Julia, rejects what
   section 3 excludes, and finds each result type.
   *Done when* each rule of section 3 has a test, and the example gives the correct result types.
+  *Done 2026-12-16*, see section 9.1.
 - [ ] **Step 2: the store.** Definitions, programs, branches, keys, merge.
   *Done when* the keys give the "compiles" column of section 5, and a merge finds a conflict.
 - [ ] **Step 3: the machine code.** LLVM code for each function, the code file, the slots.
@@ -262,6 +282,29 @@ The number of steps is fixed. Each step ends with its tests green and one commit
   *Done when* 16 clients edit 16 branches at the same time, each branch gives the results that it
   gives alone, and `collect` leaves the code of each running program in place.
 - [ ] **Step 8: the proof and the measures.** Section 10, with a report in this plan.
+
+### 9.1 What step 1 gave
+
+- **The code.** [Reader.jl](../../src/Reader.jl) makes definitions from a text.
+  [Checker.jl](../../src/Checker.jl) finds the types. The parser is the one in `Base` of Julia
+  (`Base.JuliaSyntax`), so the package needs no other package. It is an internal part of Julia, so a
+  new version of Julia can change it.
+- **The check of one function reads only what the key of section 5 holds:** its definition, the
+  structs, the signature of each function that it calls, and their result types. So step 2 can store
+  its answer.
+- **The answer does not depend on the order of the checks.** After the first call without a result
+  type, a function asks for no other result type. Without this rule, the functions that get the
+  error of a circle of calls would depend on which function comes first. 2,000 random programs, each
+  in 3 random orders, gave the expected answers.
+- **The comparison with Julia.** Each accepted program must get the types that Julia finds.
+  200,000 random changes of the example gave 8,904 accepted programs, with no difference. The tests
+  hold 4,000 of these changes. The comparison ran on our build of Julia, 1.14.0-beta2, not on an
+  official one. It compares types only; the results of the functions come with step 3.
+- **The reader does not break.** 195,278 pieces of real Julia code, from Julia and from projectured,
+  gave definitions or errors of the language, and no other exception.
+- **The times,** in a program with 10,000 functions: the read of one function takes 25 to 33 µs and
+  its check 2.2 to 2.4 µs. The read of the whole text takes 0.8 to 1.0 s, and the check of all
+  functions 0.15 s when the checker itself is compiled.
 
 ## 10. The proof and the measures
 
