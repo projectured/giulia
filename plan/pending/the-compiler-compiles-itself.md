@@ -1,6 +1,6 @@
 # The compiler compiles itself
 
-> **Status (2026-12-16):** written, not approved. No step started. It starts after
+> **Status (2026-12-16):** approved by the owner. No step started. It starts after
 > [the first prototype](the-smallest-language-runs-the-whole-cycle.md) is complete.
 
 ## 1. The goal
