@@ -9,13 +9,16 @@ include("JuliaComparison.jl")
 include("MachineCode.jl")
 include("RandomProgram.jl")
 
-@testset "Giulia" begin
+# `verbose` prints the time of each file, so that a slow test is seen.
+@testset verbose = true "Giulia" begin
     include("DocumentationTest.jl")
     include("ReaderTest.jl")
     include("CheckerTest.jl")
+    include("CheckedProgramTest.jl")
     include("MutationTest.jl")
     include("StoreTest.jl")
     include("MergeTest.jl")
     include("CodeTest.jl")
     include("TestRunTest.jl")
+    include("ServerTest.jl")
 end

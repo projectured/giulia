@@ -83,8 +83,9 @@ end
 
 # A function that calls an unchecked function waits for it on a stack. A function that calls one
 # that already waits closes a circle. A function waits only for its first call without an answer,
-# so it is on at most one circle, whatever the order of the checks is.
-function check_slot!(checks::Dict{String,Check}, program::Program, slot::String)
+# so it is on at most one circle, whatever the order of the checks is. `order` gets each function
+# with an answer, after the functions that gave a result type for it.
+function check_slot!(checks::Dict{String,Check}, program::Program, slot::String, order::Vector{String} = String[])
     definition = program.definitions[slot]
     definition isa StructDefinition && return check_struct!(checks, program, definition)
     haskey(checks, slot) && return checks[slot]
@@ -93,6 +94,7 @@ function check_slot!(checks::Dict{String,Check}, program::Program, slot::String)
         outcome = check_function(program, checks, program.definitions[last(slots)])
         if outcome isa FunctionCheck
             checks[last(slots)] = outcome
+            push!(order, last(slots))
             delete!(positions, pop!(slots))
             isempty(pending) || pop!(pending)
         elseif !haskey(positions, outcome.slot)

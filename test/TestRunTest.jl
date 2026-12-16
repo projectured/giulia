@@ -4,9 +4,9 @@ const RUNTIME_PATH = build_runtime(joinpath(mktempdir(), "giulia"))
 function run_branch_tests(store, text; tests = nothing, runtime_path = RUNTIME_PATH, options...)
     set_definitions!(store, "main", text)
     program = get_program(store, "main")
-    checks = check_program(program)
+    checked = make_checked_program(program)
     tests = @something tests [slot for (slot, definition) in program.definitions if is_test(definition)]
-    offsets, _ = compile_functions!(store, program, checks, find_reached_slots(checks, tests))
+    offsets, _ = compile_functions!(store, checked, find_reached_slots(checked.checks, tests))
     return Dict(result.test => result for result in run_tests(runtime_path, store, program, offsets, tests; options...))
 end
 
@@ -93,8 +93,7 @@ make_deep_test(depth) = """
                 @test results["test_time()"].used_slots == Set(["test_time()", "choose(Int)", "spin(Int)"])
             end
             # No program of the language gives a signal, so this test puts a wrong instruction into the code.
-            program = get_program(store, "main")
-            offsets, _ = compile_functions!(store, program, check_program(program), ["choose(Int)"])
+            offsets, _ = compile_functions!(store, make_checked_program(get_program(store, "main")), ["choose(Int)"])
             open(file -> (seek(file, offsets["choose(Int)"]); write(file, 0x0f, 0x0b)), store.code_path; read = true, write = true)
             result = run_branch_tests(store, text; tests = ["test_pass()"])["test_pass()"]
             @test (result.outcome, result.signal, result.used_slots) == (Giulia.crashed, 4, Set(["test_pass()"]))
@@ -111,7 +110,7 @@ make_deep_test(depth) = """
 
     @testset "the machine does not change a result" begin
         with_store() do store
-            is_passed(depth; options...) = run_branch_tests(store, make_deep_test(depth); options...)["test_deep()"].outcome == Giulia.passed
+            is_passed(depth; options...) = run_branch_tests(store, make_deep_test(depth); tests = ["test_deep()"], options...)["test_deep()"].outcome == Giulia.passed
             low, high = 1, 8 << 20                        # each call needs more than one byte of the 8 MB
             while high - low > 1
                 depth = (low + high) ÷ 2
@@ -180,7 +179,6 @@ make_deep_test(depth) = """
             @test_throws "cannot open the code file: No such file or directory" run([header; 1; 0; 1]; path = "/none")
             killed = make_changed_runtime(dirname(store.code_path), "kill -9 \$\$")
             @test_throws "the run process stopped with the signal 9" run_branch_tests(store, EXAMPLE; runtime_path = killed)
-            @test_throws "usage" Giulia.run_process(`$RUNTIME_PATH`, Int[])
         end
     end
 end

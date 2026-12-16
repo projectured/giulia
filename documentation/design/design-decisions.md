@@ -145,6 +145,52 @@ the C call rules of a processor. Inference, the selection of methods and the mem
 
 - **Why:** the incremental design differs in these three parts, and nowhere else.
 
+## 14. A test result depends only on the code
+
+**Built. A proposal.** The time limit of a test counts processor time, and each test has a stack of one size that
+the run process makes. The store keeps a result under the keys of the functions that ran, and it keeps only
+`passed` and `failed`.
+
+- **Why:** a kept result is used in other programs and at other times. So the load and the settings of the machine
+  must not be in it.
+- **Rejected:** a limit in clock time, which makes a test fail when other agents use the machine. The stack of the
+  process, whose size is a setting. A kept `stack_full`: the function that could not start has no mark, so the
+  record of the test would not name it.
+- **Shown by:** [TestRunTest.jl](../../test/TestRunTest.jl). A test reaches the same depth with each setting, and
+  20 tests that share one processor pass. [ServerTest.jl](../../test/ServerTest.jl) makes random edits and merges.
+  10,000 of them kept 222,970 results, and all were equal to those of an empty store.
+
+## 15. A test runs in a copy of a process in C
+
+**Built. A proposal.** A small program in C maps the code file, fills the table, and makes a copy of itself for each
+test.
+
+- **Why:** a test that crashes or never ends stops alone. Four tests take 0.5 ms with the start of the process.
+- **Rejected:** a test in the process of the server, because a crash would end it. A Julia process for the tests,
+  because its own memory hides what we measure.
+
+## 16. After an edit, the server visits each function and keeps most checks
+
+**Built, until decision 5 takes its place. A proposal.** The visit goes in the order of the last check. A function
+keeps its check only after it compared each answer that the check read with the new one.
+
+- **Why:** the rule is small, and it gives the result of a new check in each case. Two functions that begin to call
+  each other can not both keep an old answer, because one of them has a new text and asks for the other.
+- **Rejected:** a check of each function after each edit, which takes about 190 ms with the keys for 10,000
+  functions. The visit takes 6 ms.
+- **Cost:** the time still grows with the program.
+- **Shown by:** [CheckedProgramTest.jl](../../test/CheckedProgramTest.jl). 200,000 random edits kept 1.5 million
+  checks, and all were equal to new ones.
+
+## 17. The command lies in the folder of its store
+
+**Built. A proposal.** The server puts `giulia` into the folder of the store, and the command finds the server
+through its own place.
+
+- **Why:** no setting can be wrong, and one machine can have more than one store.
+- **Rejected:** a variable of the environment or a file of settings. An agent that forgets it would edit another
+  store.
+
 ## 18. A small function is copied into its callers
 
 **Planned**, in [the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md). **A

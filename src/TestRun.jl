@@ -18,6 +18,9 @@ function build_runtime(path::String)
     return path
 end
 
+"The hash of the sources of the run process. The result of a test depends on it, as on the size of the stack."
+compute_runtime_version() = bytes2hex(sha256(string((read(path, String) for path in readdir(RUNTIME_FOLDER; join = true))...)))
+
 """
 What a test gave. `stack_full` is a program that calls too deep. A program of the language has no
 other way to crash, so `crashed` is a fault of the compiler. The numbers are those of `Outcome` in
