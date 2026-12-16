@@ -77,7 +77,7 @@ end
 
 """
 A function. `result_type` is the written one, or `nothing`. The expressions have the indexes
-1 to `expression_count`.
+1 to `expression_count`. `used_names` holds each name of a type or of a function in the text.
 """
 struct FunctionDefinition <: Definition
     name::String
@@ -85,6 +85,7 @@ struct FunctionDefinition <: Definition
     result_type::Union{String,Nothing}
     body::Vector{Statement}
     expression_count::Int
+    used_names::Set{String}
     line::Int
     text::String
 end

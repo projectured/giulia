@@ -24,6 +24,7 @@ mutable struct Reader
     first_line::Int                  # the line of the text where the definition starts
     local_names::Set{String}         # the arguments, and each name that the function gives a value
     expression_count::Int
+    used_names::Set{String}
 end
 
 get_text_line(node::SyntaxNode) = JuliaSyntax.source_location(node)[1]
@@ -44,11 +45,11 @@ when the text holds anything else.
 A definition keeps its comments: those above it, and the one that ends its last line.
 """
 function read_definitions(text::String)
-    reader = Reader(CodeError[], 1, Set{String}(), 0)
+    reader = Reader(CodeError[], 1, Set{String}(), 0, Set{String}())
     nodes = collect_definition_nodes(parse_text(text))
     definitions = Definition[]
     slots = Set{String}()
-    for (node, range) in zip(nodes, find_definition_ranges(text, nodes))
+    for (node, range) in zip(nodes, find_definition_ranges!(reader, text, nodes))
         reader.first_line = count(==(UInt8('\n')), view(codeunits(text), 1:first(range)-1)) + 1
         definition = read_definition!(reader, node, String(codeunits(text)[range]))
         definition === nothing && continue
@@ -84,7 +85,7 @@ end
 # The bytes of each definition with its comments. Between two definitions are only spaces, `;` and
 # comments. A comment before the end of the line belongs to the definition before it, and each
 # other comment to the definition after it.
-function find_definition_ranges(text::String, nodes::Vector{SyntaxNode})
+function find_definition_ranges!(reader::Reader, text::String, nodes::Vector{SyntaxNode})
     isempty(nodes) && return UnitRange{Int}[]
     starts = [first(JuliaSyntax.byte_range(node)) for node in nodes]
     ends = [last(JuliaSyntax.byte_range(node)) for node in nodes]
@@ -96,8 +97,12 @@ function find_definition_ranges(text::String, nodes::Vector{SyntaxNode})
             if kind(token) == K"NewlineWs"
                 is_before_line_end = false
             elseif kind(token) == K"Comment"
-                if is_before_line_end || gap == length(nodes)
+                if is_before_line_end
                     ends[gap] = offset + last(token.range)
+                elseif gap == length(nodes)
+                    line = count(==(UInt8('\n')), view(codeunits(text), 1:offset+first(token.range))) + 1
+                    push!(reader.errors, CodeError(line, "no definition is below this comment; write a comment above its definition"))
+                    break
                 else
                     starts[gap+1] = offset + first(token.range)
                     break
@@ -151,15 +156,17 @@ function read_function!(reader::Reader, node::SyntaxNode, text::String)
     arguments = read_typed_names!(reader, children(signature)[2:end], "argument")
     reader.local_names = union!(Set(argument.name for argument in arguments), collect_assigned_names(node[2]))
     reader.expression_count = 0
+    reader.used_names = Set(argument.type for argument in arguments)
     result_type = nothing
     if result_node !== nothing
         result_type = read_type!(reader, result_node)
+        push!(reader.used_names, result_type)
         # Julia reads the result type inside the function, so a variable with its name hides it.
         result_type in reader.local_names && add_error!(reader, result_node, "$result_type is a variable here")
     end
     body, can_continue = read_block!(reader, node[2], Set(argument.name for argument in arguments))
     can_continue && add_error!(reader, node, "a path through $name ends without `return`")
-    return FunctionDefinition(name, arguments, result_type, body, reader.expression_count, get_line(reader, node), text)
+    return FunctionDefinition(name, arguments, result_type, body, reader.expression_count, reader.used_names, get_line(reader, node), text)
 end
 
 function read_typed_names!(reader::Reader, nodes, role::String)
@@ -314,7 +321,7 @@ function read_call!(reader::Reader, node::SyntaxNode, assigned::Set{String})
            JuliaSyntax.is_postfix_op_call(node) || !Base.isidentifier(name)
         add_syntax_error!(reader, node, "the operators are `+`, `-`, `*`, `<` and `==`")
     else
-        read_name!(reader, name_node)
+        push!(reader.used_names, read_name!(reader, name_node))
         name in reader.local_names && add_error!(reader, node, "$name is a variable here, so it can not be called")
         return CallExpression(name, arguments, take_index!(reader), line)
     end

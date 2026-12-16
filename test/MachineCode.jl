@@ -13,9 +13,9 @@ end
 
 "Compile the functions in some slots, map the code file, and fill a program table."
 function start_program(store, program, slots)
-    checks = check_program(program)
-    offsets, compiled = compile_functions!(store, program, checks, slots)
-    foreach(slot -> compile_signature!(store, program, get_argument_types(program, slot), checks[slot].result_type), slots)
+    checked = make_checked_program(program)
+    offsets, compiled = compile_functions!(store, checked, slots)
+    foreach(slot -> compile_signature!(store, program, get_argument_types(program, slot), checked.checks[slot].result_type), slots)
     code_size = filesize(store.code_path)
     code = open(store.code_path) do file
         @ccall mmap(C_NULL::Ptr{Cvoid}, code_size::Csize_t, PROTECTION_READ_RUN::Cint, MAP_SHARED::Cint, fd(file)::Cint, 0::Int64)::Ptr{Cvoid}

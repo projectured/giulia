@@ -25,8 +25,8 @@ projectured editor and a simulation IDE that is built on it.
 | [GR-OWN-CYCLE](#gr-own-cycle) | The system is developed in itself | planned |
 | [GR-MANY-AGENTS](#gr-many-agents) | Agents do not disturb each other | in part |
 | [GR-SHARED-MEMORY](#gr-shared-memory) | Processes share what is equal | in part |
-| [GR-ALL-PROCESSORS](#gr-all-processors) | Work uses each processor that is free | planned |
-| [GR-LOCAL-CRASH](#gr-local-crash) | A crash ends one task | planned |
+| [GR-ALL-PROCESSORS](#gr-all-processors) | Work uses each processor that is free | in part |
+| [GR-LOCAL-CRASH](#gr-local-crash) | A crash ends one task | in part |
 | [GR-AGENTS-WRITE](#gr-agents-write) | Agents write the code, and people read it | in part |
 | [GR-ONLY-DEFINITIONS](#gr-only-definitions) | A program is a set of definitions | built |
 | [GR-VERSIONS](#gr-versions) | A definition never changes | in part |
@@ -39,8 +39,8 @@ projectured editor and a simulation IDE that is built on it.
 ### GR-EDIT-COSTS-ITS-REACH
 
 After an edit, the system compiles, tests and updates only what depends on the change. The size of the
-program does not decide the time. Today the compiler makes machine code only for changed functions, and it
-still checks each function of the program.
+program does not decide the time. Today the server compiles only changed functions and runs only the tests that an
+edit reaches. It still visits each function of the program, but it checks again only what the edit can reach.
 
 ### GR-CORRECT-REUSE
 
@@ -69,7 +69,8 @@ the system itself.
 ### GR-MANY-AGENTS
 
 Each agent works on its own version of a program. An edit of one agent changes nothing for another one. A
-merge brings two versions together, and reports each place that both changed.
+merge brings two versions together, and reports each place that both changed. Today the server answers one request
+at a time.
 
 ### GR-SHARED-MEMORY
 
@@ -79,12 +80,12 @@ share equal code and equal data. One more process needs only the memory that it 
 ### GR-ALL-PROCESSORS
 
 Work that can be divided runs on all processors that are free. The result does not depend on how many there
-are, or on their load.
+are, or on their load. Today tests run at the same time, and one thread makes the machine code.
 
 ### GR-LOCAL-CRASH
 
 A test or a program that crashes, or that never ends, changes nothing for the others. The agent learns what
-happened.
+happened. This is built for tests.
 
 ## The language
 

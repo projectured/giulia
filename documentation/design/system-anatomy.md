@@ -5,9 +5,41 @@
 This document says what Giulia is made of today and how an edit goes through it. It describes only what is on
 the branch `main`.
 
-The system is a Julia package. It reads a program, keeps it in a store on disk, checks its types, and makes
-machine code for it. No part runs the machine code for an agent yet; the tests call it directly. There is no
-server and no command.
+The system has two parts. A Julia package holds the compiler, the store and the server. A small program in C,
+`giulia`, sends the commands of an agent to the server, and it also runs the tests. An agent can edit a program,
+test it and merge branches. No part runs a whole program yet.
+
+## The processes
+
+```
+agent ── giulia set, test, … ──> socket ──> server (Julia) ── request ──> run process (C) ── fork ──> one test
+                                              │     <── answers and marks ──┘
+                                            store: store.sqlite and the code file
+```
+
+| Process | What it does |
+| --- | --- |
+| server | One for each store. It holds the compiler, and it is the only process that opens the store. It answers one request at a time. |
+| client | `giulia <command>`. It finds the socket beside its own file, so each store has its own command. |
+| run process | `giulia run-tests`, which the server starts for each request that must run a test. It maps the code file and fills a program table. |
+| copy | One for each test, made with `fork`. |
+
+The server starts with `julia --project=<giulia> -m Giulia <folder of the store>`. It builds `giulia` with the C
+compiler of the machine and puts it into the folder of the store.
+
+## The commands
+
+| Command | What it does |
+| --- | --- |
+| `giulia branch <new branch> <branch>` | makes a branch from another one |
+| `giulia set <branch>` | puts the definitions of the input into a branch |
+| `giulia delete <branch> <slot>` | removes a definition |
+| `giulia show <branch> [<slot>]` | prints the program as a text, or one definition with its result type and its callers |
+| `giulia test <branch>` | gives the result of each test, and says what compiled and what ran |
+| `giulia merge <from> <into> [<slot>...] [-]` | brings the edits of one branch into another one |
+
+An answer is JSON, but a whole program and the help are text. The exit code is 0 when the request is good and each
+test passes, 1 when something is wrong in the request or in the program, and 100 when there is no answer.
 
 ## The way of an edit
 
@@ -19,6 +51,8 @@ text ── Reader ──> definitions ── Store ──> a new program, and t
                                           CompileInput ──> the key
                                                │  the store has no code with this key
                                             LlvmText ──> Llvm ──> CodeBlock ──> the code file
+                                                                                    │
+                                          TestResults ── no kept result ──> TestRun ──> the result
 ```
 
 | File | What it does |
@@ -34,6 +68,16 @@ text ── Reader ──> definitions ── Store ──> a new program, and t
 | [Database.jl](../../src/Database.jl) | a thin layer over the SQLite library |
 | [Store.jl](../../src/Store.jl) | definitions, programs and branches |
 | [Merge.jl](../../src/Merge.jl) | brings the edits of one branch into another one |
+| [CheckedProgram.jl](../../src/CheckedProgram.jl) | the checks and the keys of a whole program, and how an edit keeps most of them |
+| [TestRun.jl](../../src/TestRun.jl) | starts the run process and reads its answers |
+| [TestResults.jl](../../src/TestResults.jl) | keeps the results of tests in the store |
+| [Server.jl](../../src/Server.jl) | the state of each branch in memory, and the socket |
+| [Commands.jl](../../src/Commands.jl) | the answer to each command |
+| [Json.jl](../../src/Json.jl) | writes an answer as JSON |
+| [Main.c](../../runtime/Main.c) | the start of `giulia`, and small helpers |
+| [Client.c](../../runtime/Client.c) | sends a command and prints the answer |
+| [Program.c](../../runtime/Program.c) | maps the code file and holds the program table |
+| [TestRun.c](../../runtime/TestRun.c) | runs each test in a copy of the process |
 
 ## The language
 
@@ -44,9 +88,22 @@ full table.
 An error belongs to one definition. A definition that needs one with an error is *blocked*: it has no error
 of its own, and it can not run.
 
+## The check after an edit
+
+The server keeps the checked program of each branch. After an edit it visits each function of the new program, in
+the order of the last check, callees first. A function keeps its check and its key when four things are true:
+
+- its check is valid, and its text is the same;
+- each name in its text means the same as before;
+- each function that it calls has the same result type as before;
+- no struct of these types changed.
+
+Each other function is checked as in a new program.
+
 ## The store
 
-The store is a folder with a SQLite database and the code file. One process at a time writes it.
+The store is a folder with a SQLite database, the code file, the command `giulia` and the socket of the server. One
+process at a time can open it.
 
 | Table | What a row is |
 | --- | --- |
@@ -56,6 +113,8 @@ The store is a folder with a SQLite database and the code file. One process at a
 | `changes` | what a program changes against its parent: a slot and its new definition, or none |
 | `branches` | a name, and the program that it points to |
 | `code` | a key, and the place, the size and the hash of its block in the code file |
+| `test_runs` | the key of a test, and one set of slots that ran for it |
+| `results` | one such set, a hash of the keys in these slots and of the run process, and the outcome |
 
 When the store opens, it removes each block whose bytes do not have their hash. The compiler makes such a
 block again.
@@ -71,17 +130,39 @@ Each function gets the address of the **program table** as a hidden first argume
 A block starts at a multiple of 64 bytes in the code file. Other programs reach a function through a small
 piece of code for its signature, which reads the arguments from memory and writes the result there.
 
+## The run of a test
+
+The run process makes a copy of itself for each test, and some copies run at the same time. A test has five
+outcomes:
+
+| Outcome | What happened |
+| --- | --- |
+| `passed`, `failed` | The test gave `true` or `false`. |
+| `stack_full` | The program calls too deep. Each test has a stack of 8 MB. |
+| `time_over` | The test used more than 1 s of processor time. |
+| `crashed` | The test ended with a signal. A program of the language has no way to do this, so the fault is in the compiler or in the machine. |
+
+The marks lie in memory that the copy shares with the run process, so they are known after each outcome.
+
+The store keeps the outcomes `passed` and `failed`. A kept result holds in each program in which the slots that ran
+have the same keys. The other outcomes can come from the machine, so these tests run each time.
+
 ## The tests
 
-`julia --project -e 'using Pkg; Pkg.test()'` runs them. Three kinds are special:
+`julia --project -e 'using Pkg; Pkg.test()'` runs them and prints the time of each file. Some kinds are special:
 
 - **Comparison with Julia:** random programs and random changes must get the types and the results of stock
   Julia.
-- **The table of costs:** each row of section 5 of the first plan compiles the expected functions.
+- **Comparison without kept answers:** after random edits and merges, the kept checks, keys and test results must be
+  equal to new ones.
+- **The table of costs:** the real commands give each row of section 5 of the first plan.
 - **The documents:** [DocumentationTest.jl](../../test/DocumentationTest.jl) checks the header and the links.
 
 ## Limits of today
 
 - It runs on Linux with an x86-64 processor only.
-- The check looks at all functions of a program after each edit.
+- The server visits each function of a program after an edit: 6 ms for 10,000 functions.
+- The server answers one request at a time, so a test that never ends holds each other agent for 1 s.
+- One thread makes all machine code.
+- Nothing is deleted from the store.
 - The parser is an internal part of Julia, so a new version of Julia can change it.

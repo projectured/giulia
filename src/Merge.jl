@@ -22,7 +22,7 @@ When only one branch changed a slot, its definition holds. When both changed it,
 gives the definition; without one, the merge throws a `MergeException` and changes nothing.
 """
 function merge_branch!(store::Store, source::String, target::String; resolutions::Changes = Changes())
-    return run_transaction!(store.database) do
+    return change_store!(store) do
         source_number, target_number = get_program_number(store, source), get_program_number(store, target)
         source_ancestors, target_ancestors = find_ancestors(store, source_number), find_ancestors(store, target_number)
         haskey(target_ancestors, source_number) && return target_number

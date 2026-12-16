@@ -1,7 +1,7 @@
 # The smallest language runs the whole cycle
 
-> **Status (2026-12-16):** approved by the owner. Steps 1 to 4 are done. Steps 1 to 3 are on `main`,
-> and step 4 is on the branch `prototype` in the worktree `giulia-prototype`. Step 5 is next.
+> **Status (2026-12-16):** approved by the owner. Steps 1 to 5 are done. Steps 1 to 4 are on `main`,
+> and step 5 is on the branch `prototype` in the worktree `giulia-prototype`. Step 6 is next.
 
 ## 1. The goal
 
@@ -254,7 +254,7 @@ call this slot". The compiler calls the LLVM library of Julia directly, with no 
 | `giulia delete agent-a 'wrap(Int)'` | removes a definition from the branch |
 | `giulia show agent-a ['wrap(Int)']` | prints the program as Julia text, or one definition with its result type and its callers |
 | `giulia test agent-a` | gives the result of each test, and says what compiled and what ran |
-| `giulia merge agent-a main` | brings the edits of one branch into another one |
+| `giulia merge agent-a main` | brings the edits of one branch into another one; `-` after it reads definitions from the input, and a slot after it is removed |
 | `giulia run agent-a` | runs the program, which follows the branch from then on |
 | `giulia collect` | deletes what no branch and no running program uses |
 
@@ -262,10 +262,16 @@ An answer is data in JSON, so that an agent reads it without a guess. For exampl
 changes a result type:
 
 ```json
-{"slot": "wrap(Int)", "result": {"old": "Int", "new": "Bool"}, "callers": ["advance(State)", "test_wrap()"],
+{"program": 3,
+ "changes": [{"slot": "wrap(Int)", "change": "changed", "result": {"old": "Int", "new": "Bool"},
+              "callers": ["advance(State)", "test_wrap()"]}],
  "errors": [{"slot": "advance(State)", "line": 2, "message": "field position needs Int, wrap(Int) gives Bool"},
-            {"slot": "test_wrap()", "line": 2, "message": "`==` needs two Int or two Bool, it gets Bool and Int"}]}
+            {"slot": "test_wrap()", "line": 2, "message": "`==` needs two Int or two Bool, it gets Bool and Int"}],
+ "blocked_count": 2}
 ```
+
+`errors` holds each error of the branch, and `blocked_count` is the number of functions that can not run
+because of them.
 
 A merge compares both branches with the program that they share. If only one branch changed a slot,
 its version wins. If both changed it, the merge stops and lists the slot with both versions. The agent
@@ -290,9 +296,10 @@ The number of steps is fixed. Each step ends with its tests green and one commit
   *Done when* a test that passes, one that fails, one that crashes and one that never ends each give
   the correct answer.
   *Done 2026-12-16*, see section 9.4.
-- [ ] **Step 5: the cycle of one agent.** The server, the client and the commands `branch`, `set`,
+- [x] **Step 5: the cycle of one agent.** The server, the client and the commands `branch`, `set`,
   `delete`, `show`, `test` and `merge`.
   *Done when* the commands give exactly the table of section 5.
+  *Done 2026-12-16*, see section 9.5.
 - [ ] **Step 6: the update.** The command `run`, which follows a branch.
   *Done when* a program at position 60 takes the edit of row 3 and gives 0 at the next step, and the
   program refuses row 9 and continues.
@@ -413,6 +420,59 @@ So *crashed* tells the agent that the fault is in the compiler or in the machine
   - The compiler must send only the functions that the tests reach. The same three tests take 0.7 ms with 6
     functions in the request, and 30 ms with 10,000. The time goes into the questions to the
     database for the slot numbers.
+
+### 9.5 What step 5 gave
+
+- **The table.** A test starts a real server and sends the real commands. They give each of the nine rows of
+  section 5, and the row 7 fails as it must.
+- **The server keeps the program of each branch in memory,** with the check and the key of each
+  function and the results of its tests. The store has all of this too, so a new server gives the same
+  answers. After a fault in the server, it forgets its memory and reads the store again.
+- **After an edit, the server visits each function, but it checks again only what the edit can reach.** A
+  function keeps its check and its key when its text is the same, no name in its text changed its
+  meaning, each function that it calls has the same result type, and no struct of these types changed.
+  The visit goes in the order of the last check, callees first. So two functions that begin to call each
+  other can not both keep an old answer. This is another way than the one of
+  [check-from-edit.jl](../../probe/check-from-edit.jl). It is shorter, but its time grows with the
+  program: 6 ms for 10,000 functions.
+- **200,000 random edits** of small programs kept 1.5 million checks, and all were equal to new ones. The
+  tests hold 5,000 of these edits. Copies of the code without one of the seven conditions each gave a
+  difference.
+- **A test keeps its result** when each function that ran has the same key. The store finds the result by
+  the slots that ran and a hash of their keys. It keeps only *passed* and *failed*. Section 9.4 also
+  named *stack full*, but the function that could not start has no mark, so the record would miss it.
+- **10,000 random edits and merges** in 20 programs with three branches each kept 222,970 test results and
+  ran 10,671 tests. An empty store gave the same outcomes and the same functions that ran, each time.
+  3,754 results changed after an edit. The tests hold 150 of these edits.
+- **The command lies in the folder of the store,** and it finds the server through its own place. So no
+  setting is necessary.
+- **`show` gives a text that `set` reads to the same program.** For this, a comment below the last
+  definition is an error now, because it belongs to no definition.
+- **The start of the server** took 4.4 s, because Julia compiled the server in each new process. Now Julia
+  compiles it with the package, and the start takes 0.3 s.
+- **The tests take 10 to 14 s.** They took 47 s before the owner asked for shorter ones on 2026-12-16. The long
+  comparisons now run by hand, and step 8 makes a script for them.
+- **The tests of Julia do not help yet.** The owner proposed to use simple programs from them. The
+  reader accepts 299 of the 8,783 functions and structs in the two test folders of Julia 1.14. Most of these
+  are structs, and the functions are as small as `return 1`. The others need short functions `f(x) = …`,
+  type parameters, loops, texts or arrays. The next plan adds most of these, and then this count must be
+  made again.
+
+The times are medians of 100 edits of `wrap`, through the real commands, while other work used about a
+quarter of the processors:
+
+| Program | `set` | `test` | Both | Limit of section 10 |
+|---|---|---|---|---|
+| the example | 0.5 ms | 2.6 ms | 3.2 ms | 50 ms |
+| 10,000 functions, none calls `wrap` | 7.9 ms | 3.7 ms | 11.6 ms | 100 ms |
+| 10,000 functions, all others reach `wrap` | 11.2 ms | 4.5 ms | 15.5 ms | 100 ms |
+
+Open:
+
+- The server uses 189 MB of memory for the example and 283 to 304 MB for 10,000 functions. Most of it is
+  Julia and LLVM. The next plan replaces this server.
+- The server answers one request at a time. Step 7 changes this.
+- One thread makes the machine code: the first compile of 2,000 functions takes 2.1 s.
 
 ## 10. The proof and the measures
 

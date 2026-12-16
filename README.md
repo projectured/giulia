@@ -5,8 +5,19 @@ only read. The syntax is a subset of Julia. A program is a set of definitions in
 set of text files. An edit adds a new version of a definition, and the system compiles, tests and
 updates only what the edit reaches.
 
-The project is at its start: the compiler makes machine code for a program in the store, and a small
-process runs the tests of the program. There is no server and no command yet.
+The project is at its start. The language has structs, functions, `if`, `Int` and `Bool`, and nothing more. An agent
+can already edit, compile, test and merge a program:
+
+```
+julia --project -m Giulia store &            # the server; it puts the command `giulia` into the folder `store`
+
+store/giulia branch agent-a main
+store/giulia set agent-a < program.jl        # {"program": 2, "changes": [...], "errors": [], "blocked_count": 0}
+store/giulia test agent-a                    # {"passed": 4, "problems": [], "blocked": [], "compiled": [...], "ran": [...]}
+store/giulia merge agent-a main
+```
+
+It needs Linux on an x86-64 processor, Julia 1.14 and a C compiler with the name `cc`.
 
 | Folder | What it holds |
 | --- | --- |
@@ -14,7 +25,7 @@ process runs the tests of the program. There is no server and no command yet.
 | [plan/pending/](plan/pending/) | the plans that are not complete; start with [the first prototype](plan/pending/the-smallest-language-runs-the-whole-cycle.md) |
 | [plan/done/](plan/done/) | the plans that are complete |
 | [src/](src/) | the compiler, a Julia package |
-| [runtime/](runtime/) | the process that runs the code, in C; the compiler builds it with `cc` |
+| [runtime/](runtime/) | the command `giulia` in C, which is also the process that runs the code |
 | [test/](test/) | the tests of both: `julia --project -e 'using Pkg; Pkg.test()'` |
 | [probe/](probe/) | small scripts that checked a claim of a plan before the work on it |
 

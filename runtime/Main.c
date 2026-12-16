@@ -20,6 +20,12 @@ void *allocate(size_t count, size_t size) {
     return memory;
 }
 
+void *reallocate(void *memory, size_t size) {
+    memory = realloc(memory, size);
+    if (!memory) fail("cannot get memory");
+    return memory;
+}
+
 void *map_memory(size_t size, int protection, int flags) {
     void *memory = mmap(NULL, size, protection, flags | MAP_ANONYMOUS, -1, 0);
     if (memory == MAP_FAILED) fail("cannot get memory");
@@ -41,11 +47,10 @@ static void reset_signals(void) {
 }
 
 int main(int argument_count, char **arguments) {
-    reset_signals();
     if (argument_count == 3 && strcmp(arguments[1], "run-tests") == 0) {
+        reset_signals();
         run_tests(arguments[2]);
         return 0;
     }
-    fputs("usage: giulia run-tests <code file>\n", stderr);
-    return 100;
+    return run_client(argument_count - 1, arguments + 1);
 }

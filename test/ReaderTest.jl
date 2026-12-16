@@ -161,16 +161,16 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
             # é
             return 1
         end ; # after f
-        # the end
         """
         definitions = read_definitions(text)
         @test [definition.text for definition in definitions] == [
             "# the head of the text\n\n# about A, é\nstruct A end", "struct B end # about B",
-            "#= a comment\non two lines =#\nfunction f() # in f\n    # é\n    return 1\nend ; # after f\n# the end"]
+            "#= a comment\non two lines =#\nfunction f() # in f\n    # é\n    return 1\nend ; # after f"]
         @test [definition.line for definition in definitions] == [4, 1, 3]
         @test definitions[3].body[1].line == 5
         for definition in definitions
             @test only(read_definitions(definition.text)).text == definition.text
         end
+        @test is_rejected(text * "\n# the end\n", 13, "no definition is below this comment")
     end
 end

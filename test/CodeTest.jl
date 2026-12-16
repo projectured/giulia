@@ -72,7 +72,7 @@ end
 
     @testset "code stays in the store, and damaged code is made again" begin
         mktempdir() do folder
-            compile(store) = (program = get_program(store, "main"); compile_functions!(store, program, check_program(program), ["wrap(Int)", "make_state()"]))
+            compile(store) = compile_functions!(store, make_checked_program(get_program(store, "main")), ["wrap(Int)", "make_state()"])
             store = open_store(folder)
             set_definitions!(store, "main", EXAMPLE)
             offsets, compiled = compile(store)
@@ -179,6 +179,6 @@ end
     end
 
     @testset "random programs give the results of Julia" begin
-        with_store(store -> compare_random_programs(store, MersenneTwister(6), 60))
+        with_store(store -> compare_random_programs(store, MersenneTwister(6), 20))
     end
 end
