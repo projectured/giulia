@@ -1,0 +1,186 @@
+const RUNTIME_PATH = build_runtime(joinpath(mktempdir(), "giulia"))
+
+"Compile and run tests of the branch `main` after an edit, or all of them. Return the results by test."
+function run_branch_tests(store, text; tests = nothing, runtime_path = RUNTIME_PATH, options...)
+    set_definitions!(store, "main", text)
+    program = get_program(store, "main")
+    checks = check_program(program)
+    tests = @something tests [slot for (slot, definition) in program.definitions if is_test(definition)]
+    offsets, _ = compile_functions!(store, program, checks, find_reached_slots(checks, tests))
+    return Dict(result.test => result for result in run_tests(runtime_path, store, program, offsets, tests; options...))
+end
+
+"Make a program that starts the run process after some commands of the shell."
+function make_changed_runtime(folder, commands)
+    path = joinpath(folder, "changed-runtime")
+    write(path, "#!/bin/bash\n$commands\nexec $RUNTIME_PATH \"\$@\"\n")
+    chmod(path, 0o700)
+    return path
+end
+
+get_outcomes(results) = Dict(test => result.outcome for (test, result) in results)
+
+"A test that calls itself `depth` times. Each call waits for the next one, so the stack grows."
+make_deep_test(depth) = """
+    function count_calls(x::Int)::Int
+     if x == 0
+      return 0
+     end
+     return count_calls(x - 1) + 1
+    end
+    function test_deep()
+     return count_calls($depth) == $depth
+    end
+    """
+
+@testset "run process" begin
+    @testset "the tests of the example, and the functions that ran for each" begin
+        with_store() do store
+            results = run_branch_tests(store, EXAMPLE)
+            @test Dict(test => result.used_slots for (test, result) in results) == Dict(
+                "test_make_state()" => Set(["test_make_state()", "make_state()"]),
+                "test_wrap()" => Set(["test_wrap()", "wrap(Int)"]),
+                "test_advance()" => Set(["test_advance()", "advance(State)", "wrap(Int)"]),
+                "test_second_step()" => Set(["test_second_step()", "make_state()", "advance(State)", "wrap(Int)"]))
+            @test all(==(Giulia.passed), values(get_outcomes(results)))
+            results = run_branch_tests(store, replace(EXAMPLE, "< 100" => "< 5"))
+            @test get_outcomes(results) == Dict("test_make_state()" => Giulia.passed, "test_wrap()" => Giulia.passed,
+                                                "test_advance()" => Giulia.failed, "test_second_step()" => Giulia.passed)
+            @test isempty(run_branch_tests(store, EXAMPLE; tests = String[]))
+        end
+    end
+
+    @testset "each outcome, and the marks of a test that did not end" begin
+        text = """
+            function spin(x::Int)::Int
+             return spin(x + 1)
+            end
+            function first(x::Int)::Int
+             return second(x) + 1
+            end
+            function second(x::Int)::Int
+             return first(x) + 1
+            end
+            function unused(x::Int)
+             return x
+            end
+            function choose(x::Int)
+             if x < 0
+              return unused(x)
+             end
+             return x
+            end
+            function test_pass()
+             return choose(1) == 1
+            end
+            function test_fail()
+             return choose(1) == 2
+            end
+            function test_stack()
+             return first(1) == 1
+            end
+            function test_time()
+             return spin(choose(1)) == 1
+            end
+            """
+        expected = Dict("test_pass()" => Giulia.passed, "test_fail()" => Giulia.failed, "test_stack()" => Giulia.stack_full, "test_time()" => Giulia.time_over)
+        with_store() do store
+            for copy_count in (1, 2, 64)
+                results = run_branch_tests(store, text; time_limit = 0.1, copy_count)
+                @test get_outcomes(results) == expected
+                @test results["test_pass()"].used_slots == Set(["test_pass()", "choose(Int)"])
+                @test results["test_stack()"].used_slots == Set(["test_stack()", "first(Int)", "second(Int)"])
+                @test results["test_time()"].used_slots == Set(["test_time()", "choose(Int)", "spin(Int)"])
+            end
+            # No program of the language gives a signal, so this test puts a wrong instruction into the code.
+            program = get_program(store, "main")
+            offsets, _ = compile_functions!(store, program, check_program(program), ["choose(Int)"])
+            open(file -> (seek(file, offsets["choose(Int)"]); write(file, 0x0f, 0x0b)), store.code_path; read = true, write = true)
+            result = run_branch_tests(store, text; tests = ["test_pass()"])["test_pass()"]
+            @test (result.outcome, result.signal, result.used_slots) == (Giulia.crashed, 4, Set(["test_pass()"]))
+        end
+    end
+
+    @testset "many tests, more than the copies" begin
+        text = join("function test_$i()\n return $i * $i == $(i % 7 == 0 ? 0 : i * i)\nend\n" for i in 1:300)
+        results = with_store(store -> run_branch_tests(store, text; copy_count = 5))
+        @test length(results) == 300
+        @test all(i -> results["test_$i()"].outcome == (i % 7 == 0 ? Giulia.failed : Giulia.passed), 1:300)
+        @test all(i -> results["test_$i()"].used_slots == Set(["test_$i()"]), 1:300)
+    end
+
+    @testset "the machine does not change a result" begin
+        with_store() do store
+            is_passed(depth; options...) = run_branch_tests(store, make_deep_test(depth); options...)["test_deep()"].outcome == Giulia.passed
+            low, high = 1, 8 << 20                        # each call needs more than one byte of the 8 MB
+            while high - low > 1
+                depth = (low + high) ÷ 2
+                is_passed(depth) ? (low = depth) : (high = depth)
+            end
+            @test low > 100_000
+            spin = "function spin(x::Int)::Int\n return spin(x + 1)\nend\nfunction test_spin()\n return spin(1) == 1\nend\n"
+            for commands in ("ulimit -s 256", "ulimit -s unlimited", "export LARGE=\$(printf '%100000s')", "trap '' PROF SEGV CHLD")
+                runtime_path = make_changed_runtime(dirname(store.code_path), commands)
+                @test is_passed(low; runtime_path) && !is_passed(high; runtime_path)
+                @test run_branch_tests(store, spin; runtime_path, time_limit = 0.05, tests = ["test_spin()"])["test_spin()"].outcome == Giulia.time_over
+            end
+        end
+    end
+
+    @testset "a busy machine does not use the time of a test" begin
+        # 20 tests share one processor, so each one waits much longer than it runs.
+        text = "function add(x::Int)::Int\n if x < 2\n  return x\n end\n return add(x - 1) + add(x - 2)\nend\n" *
+               join("function test_$i()\n return add(34) == 5702887\nend\n" for i in 1:20)
+        with_store() do store
+            runtime_path = make_changed_runtime(dirname(store.code_path), "taskset -pc 0 \$\$ > /dev/null")
+            time = @elapsed results = run_branch_tests(store, text; runtime_path, time_limit = 0.15, copy_count = 20)
+            @test all(==(Giulia.passed), values(get_outcomes(results)))
+            @test time > 0.2
+        end
+    end
+
+    @testset "a large frame can not jump over the end of the stack" begin
+        # Each struct holds two of the one before it, so `Large9` has 8 kB. A page has 4 kB.
+        structs = join(("struct Large$i\n first::$(i == 0 ? "Int" : "Large$(i - 1)")\n second::$(i == 0 ? "Int" : "Large$(i - 1)")\nend\n" for i in 0:9))
+        text = structs * """
+            function fill(x::Int)
+             return $(foldl((value, i) -> "Large$i($value, $value)", 0:9; init = "x"))
+            end
+            function change(large::Large9, x::Int)
+             return Large9(large.second, fill(x).first)
+            end
+            function descend(large::Large9, x::Int)::Int
+             next = change(large, x)
+             return descend(next, x + 1) + next$(".first"^10) + large$(".second"^10)
+            end
+            function descend_after(count::Int)::Int
+             if count == 0
+              return descend(fill(1), 1)
+             end
+             return descend_after(count - 1) + 1
+            end
+            """
+        # The small calls before the large ones move the place where the stack becomes full.
+        tests = join("function test_large_$i()\n return descend_after($(8i)) == 1\nend\n" for i in 1:100)
+        results = with_store(store -> run_branch_tests(store, text * tests))
+        @test count(result -> result.outcome == Giulia.stack_full, values(results)) == 100
+        @test all(((test, result),) -> result.used_slots == Set([test, "descend_after(Int)", "fill(Int)", "change(Large9, Int)", "descend(Large9, Int)"]), results)
+    end
+
+    @testset "a wrong request is an error, and not a result" begin
+        with_store() do store
+            run_branch_tests(store, EXAMPLE)
+            run(numbers; path = store.code_path) = Giulia.run_process(`$RUNTIME_PATH run-tests $path`, numbers)
+            header = [2, 1, 1, 0, 1000, 1]
+            for (request, message) in ([header; 1; 0] => "the request is not complete", [header; 3; 0; 1] => "a slot is outside the table",
+                                       [header; 1; 1 << 40; 1] => "an offset is outside the code file", [header; 1; 0; 2] => "a test has no code",
+                                       [2, 1, 1, 0, 0, 1] => "the request has no limit", [2, 1 << 62, 1, 0, 1000, 1] => "cannot get memory")
+                @test_throws message run(request)
+            end
+            @test_throws "cannot open the code file: No such file or directory" run([header; 1; 0; 1]; path = "/none")
+            killed = make_changed_runtime(dirname(store.code_path), "kill -9 \$\$")
+            @test_throws "the run process stopped with the signal 9" run_branch_tests(store, EXAMPLE; runtime_path = killed)
+            @test_throws "usage" Giulia.run_process(`$RUNTIME_PATH`, Int[])
+        end
+    end
+end
