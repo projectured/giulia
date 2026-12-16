@@ -1,0 +1,137 @@
+# Measures the limits of the prototype with a real server and the real commands: the time from an edit to the results of
+# its tests, the memory of one more program that runs, and the copies of the machine code in memory. The exit code is 1
+# when a limit does not hold. Other work on the machine makes the times longer.
+#
+#   julia --project test/run-measures.jl [<functions>]
+
+const PROJECT = dirname(Base.active_project())
+
+include("Example.jl")
+
+const FUNCTION_COUNT = parse(Int, get(ARGS, 1, "10000"))
+const CYCLE_COUNT, PROGRAM_COUNT, PAGE_SIZE = 100, 16, 4096
+
+"Start a server in a new folder, call the function with the folder, and stop the server."
+function with_server_process(action)
+    folder = mktempdir()
+    server = open(pipeline(`$(Base.julia_cmd()) --startup-file=no --threads=auto --project=$PROJECT -m Giulia $folder`; stderr))
+    try
+        readline(server)
+        return action(folder, server)
+    finally
+        kill(server, Base.SIGKILL)
+        wait(server)
+    end
+end
+
+function run_command(folder, arguments...; input = "")
+    answer = IOBuffer()
+    # The exit code of `test` is 1 when a test fails, and some edits make a test fail.
+    run(pipeline(ignorestatus(`$(joinpath(folder, "giulia")) $(collect(arguments))`); stdin = IOBuffer(input), stdout = answer))
+    return String(take!(answer))
+end
+
+get_median(values) = sort(values)[cld(length(values), 2)]
+
+"The edit of row 3 in section 5 of the plan, with another limit each time."
+make_edit(limit) = "function wrap(position::Int)\n    if position < $limit\n        return position\n    else\n        return 0\n    end\nend\n"
+
+"The slots in one list of the answer of `test`."
+find_slots(answer, list) = sort!([match[1] for match in eachmatch(r"\"([^\"]*)\"", match(Regex("\"$list\": \\[([^\\]]*)\\]"), answer)[1])])
+
+"""
+Programs with the example in them, and functions until they have `FUNCTION_COUNT`. In the first one, `advance` reaches each
+function. In the second one, each more function also reaches `wrap`. In the third one, no more function has to do with
+`wrap`, and a tenth of them are tests.
+"""
+function make_large_programs()
+    count = FUNCTION_COUNT - 8                                       # the example has 8 functions, and the first one more
+    calls(index) = join((" + work_$next(x)" for next in (2index, 2index + 1) if next <= count))
+    tree = join("function work_$index(x::Int)\n    return x + $index$(calls(index))\nend\n" for index in 1:count)
+    advance = "State(wrap(state.position + state.speed), state.speed)"
+    @assert occursin(advance, EXAMPLE)
+    reaching = replace(EXAMPLE, advance => "State(wrap(state.position + state.speed + 0 * work_1(1)), state.speed)") * tree
+    callers = EXAMPLE * join("function work_$index(x::Int)\n    return $(index < 10 ? "wrap" : "work_$(index ÷ 10)")(x) + $index\nend\n" for index in 1:count)
+    test_count = count ÷ 10
+    strangers = EXAMPLE * join("function work_$index(x::Int)\n    return x + $index\nend\n" for index in 1:count-test_count) *
+                join("function test_work_$index()\n    return work_$index(1) == $(index + 1)\nend\n" for index in 1:test_count)
+    return ["`advance` reaches all" => reaching, "all others reach `wrap`" => callers, "no other reaches `wrap`" => strangers]
+end
+
+"Make the edit many times. Return the median time of `set` with `test`, and what was compiled and what ran."
+function measure_cycles(program)
+    with_server_process() do folder, _
+        run_command(folder, "set", "main"; input = program)
+        first_test = @elapsed run_command(folder, "test", "main")
+        local answer
+        times = map(1:20+CYCLE_COUNT) do index
+            @elapsed begin
+                run_command(folder, "set", "main"; input = make_edit(1000 + index))
+                answer = run_command(folder, "test", "main")
+            end
+        end
+        return 1000get_median(times[21:end]), first_test, find_slots(answer, "compiled"), find_slots(answer, "ran")
+    end
+end
+
+"The numbers in kB of each mapping of a process whose line in `smaps` ends with a text."
+function read_mapping_sizes(process, ending)
+    sizes, is_inside = Dict{String,Int}(), false
+    for line in eachline("/proc/$(getpid(process))/smaps")
+        if occursin(r"^[0-9a-f]+-[0-9a-f]+ ", line)
+            is_inside = endswith(line, ending)
+        elseif is_inside && endswith(line, " kB")
+            name, size = split(line, ':')
+            sizes[name] = get(sizes, name, 0) + parse(Int, split(size)[1])
+        end
+    end
+    return sizes
+end
+
+"Run the program in many processes. Return the memory that each one has alone, and the memory of the code in all of them."
+function measure_memory(program)
+    with_server_process() do folder, _
+        run_command(folder, "set", "main"; input = program)
+        programs = [open(`$(joinpath(folder, "giulia")) run main 20`) for _ in 1:PROGRAM_COUNT]
+        try
+            foreach(process -> foreach(_ -> readline(process), 1:5), programs)
+            private = [sum(size for (name, size) in read_mapping_sizes(process, "") if startswith(name, "Private_")) for process in programs]
+            code = [read_mapping_sizes(process, joinpath(folder, "code")) for process in programs]
+            return private, code, filesize(joinpath(folder, "code"))
+        finally
+            foreach(kill, programs)
+            foreach(wait, programs)
+        end
+    end
+end
+
+const FAILURES = String[]
+
+function report(name, value, limit, unit)
+    value <= limit || push!(FAILURES, name)
+    println(rpad(name, 78), lpad(value, 8), " ", rpad(unit, 7), "limit ", limit, value <= limit ? "" : ", which does not hold")
+end
+
+println("load of the machine: ", round(Sys.loadavg()[1]; digits = 1), " of ", Sys.CPU_THREADS, " hardware threads")
+time, _, compiled, ran = measure_cycles(EXAMPLE)
+report("1. from the edit to its results, the example", round(time; digits = 1), 50, "ms")
+println("   compiled: ", join(compiled, ", "), "; tests that ran: ", join(ran, ", "))
+compiled == ["wrap(Int)"] || push!(FAILURES, "the example compiles other functions")
+programs = make_large_programs()
+for (name, program) in programs
+    local time, first_test, large_compiled, large_ran = measure_cycles(program)
+    report("2. the same with $FUNCTION_COUNT functions, $name", round(time; digits = 1), 100, "ms")
+    is_same = (compiled, ran) == (large_compiled, large_ran)
+    is_same || push!(FAILURES, "the same edit does other work in a large program")
+    println("   ", is_same ? "the same function compiles and the same tests run" : "compiled: $large_compiled, ran: $large_ran",
+            "; the first test took ", round(first_test; digits = 2), " s")
+end
+for (name, program) in ["the example" => EXAMPLE, "$FUNCTION_COUNT functions" => last(first(programs))]
+    private, code, file_size = measure_memory(program)
+    report("3. memory that one of $PROGRAM_COUNT programs has alone, $name", maximum(private), 1024, "kB")
+    program === EXAMPLE && continue                                  # its code has one page, which is too small for the next numbers
+    touched, shares = maximum(sizes -> sizes["Rss"], code), sum(sizes -> sizes["Pss"], code)
+    report("4. copies of the machine code in their memory, $name", round(shares / touched; digits = 2), 1, "")
+    println("   the code file has ", cld(file_size, 1024), " kB, and each program touches ", touched, " kB of it")
+end
+isempty(FAILURES) || (println("does not hold: ", join(FAILURES, "; ")); exit(1))

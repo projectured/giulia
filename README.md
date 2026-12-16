@@ -19,13 +19,16 @@ store/giulia run main                        # a line for each state, and for ea
 store/giulia collect                         # deletes what no branch and no program that runs needs
 ```
 
+After an edit of one function, the results of its tests come in 4 ms, and in 12 to 53 ms in a program of 10,000 functions.
+10,000 random edits gave the same results as a new compile and as stock Julia.
+
 It needs Linux on an x86-64 processor, Julia 1.14 and a C compiler with the name `cc`.
 
 | Folder | What it holds |
 | --- | --- |
 | [documentation/](documentation/README.md) | why Giulia exists, what it must do, how it is built, and why not otherwise |
-| [plan/pending/](plan/pending/) | the plans that are not complete; start with [the first prototype](plan/pending/the-smallest-language-runs-the-whole-cycle.md) |
-| [plan/done/](plan/done/) | the plans that are complete |
+| [plan/pending/](plan/pending/) | the plans that are not complete; start with [the plan of the compiler](plan/pending/the-compiler-compiles-itself.md) |
+| [plan/done/](plan/done/) | the plans that are complete, such as [the first prototype](plan/done/the-smallest-language-runs-the-whole-cycle.md), with its measures |
 | [src/](src/) | the compiler of today with the store and the server, a Julia package |
 | [compiler/](compiler/) | the new compiler, written in the language itself |
 | [bridge/](bridge/) | a Julia package that runs the new compiler with the store, the server and the tests |

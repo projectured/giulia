@@ -1,7 +1,7 @@
 # The smallest language runs the whole cycle
 
-> **Status (2026-12-16):** approved by the owner. Steps 1 to 7 are done. Steps 1 to 6 are on `main`,
-> and step 7 is on the branch `prototype` in the worktree `giulia-prototype`. Step 8 is next.
+> **Status (2026-12-16):** approved by the owner, and complete. All eight steps are done. The proof found no
+> difference, and each limit of section 10 holds.
 
 ## 1. The goal
 
@@ -308,7 +308,8 @@ The number of steps is fixed. Each step ends with its tests green and one commit
   *Done when* 16 clients edit 16 branches at the same time, each branch gives the results that it
   gives alone, and `collect` leaves the code of each running program in place.
   *Done 2026-12-16*, see section 9.7.
-- [ ] **Step 8: the proof and the measures.** Section 10, with a report in this plan.
+- [x] **Step 8: the proof and the measures.** Section 10, with a report in this plan.
+  *Done 2026-12-16*, see section 9.8.
 
 ### 9.1 What step 1 gave
 
@@ -548,11 +549,75 @@ Open:
   The first `test` of a program with 10,000 functions takes 0.7 s with all processors, and 9.7 s with one.
 
 - **The tests** take 23 s, and those of step 6 took 15 to 19 s. The new ones start real servers.
-- **The new compiler** of [the second plan](the-compiler-compiles-itself.md) passes all these tests too. It marks which of
+- **The new compiler** of [the second plan](../pending/the-compiler-compiles-itself.md) passes all these tests too. It marks which of
   its functions run, and these marks are in one place. So it does the work of one task at a time, and only LLVM uses all
   processors. The server of step 6 of that plan must give each task its own marks.
 - **Open:** two requests that test the same new program at the same time both run its tests. Nobody calls `collect` but
   an agent.
+
+### 9.8 What step 8 gave
+
+**The answer to the question of section 1 is yes, for this small language.** 16 agents can edit, compile, test and
+update programs at the same time, each edit costs only what it reaches, and the agents share the rest.
+
+**The proof.** After each of 10,000 random edits, the three systems gave the same outcome for each test, and the same
+functions ran. [ProofTest.jl](../../test/ProofTest.jl) does this:
+
+- Each of the 100 rounds starts with a random program and has three branches. The edits change bodies, types of
+  arguments and results, fields of structs and comments. They add and delete definitions, take old texts back, and make
+  errors. Merges with conflicts, `collect` and new starts of the server come between them.
+- The second system is a server with an empty store for each edit. The third one is stock Julia, which also records the
+  functions that ran.
+
+| What happened in the 10,000 edits | Count |
+|---|---|
+| outcomes that the three systems gave | 285,403 |
+| of these: passed, failed, no end | 193,525, 91,029, 849 |
+| outcomes that the server kept, and tests that it ran | 234,889, 50,514 |
+| outcomes that an edit changed | 10,290 |
+| tests that an error blocked | 57,524 |
+| functions that the server compiled | 25,849 |
+| merges, and new starts of the server | 1,581, 206 |
+| **differences** | **0** |
+
+- **2,000 more edits with the new compiler** of [the second plan](../pending/the-compiler-compiles-itself.md) gave no
+  difference too.
+- **A test that has no end** is compared only by this fact. Where it stops depends on the stack and on the time, and
+  these are not the same in Julia.
+- **The proof can fail.** 17 copies of the code each had one fault, for example a key that forgets a type, a check that
+  an edit does not reach, a function without its mark, and `<=` in place of `<` in the machine code. 500 edits found 14
+  of them. Two of the other three change nothing, because the key has the same fact in another place. The last one needs a
+  struct that gets the name of a function, and these edits do not make one. Another test finds this fault:
+  [CheckedProgramTest.jl](../../test/CheckedProgramTest.jl).
+- **It does not prove everything.** The edits come from a generator, so a fault in a case that it never makes stays
+  hidden. The programs are small: about 12 functions and 34 tests.
+
+**The measures.** [run-measures.jl](../../test/run-measures.jl) uses a real server and the real commands, on a machine
+with 32 hardware threads, while other work used about half of them. The table of section 10 has the results.
+
+- **Measure 2** has three programs of 10,000 functions. In each one, the edit compiles only `wrap` and runs the same
+  three tests as in the example. The slowest one takes 53 ms, because two of the three tests run all 10,000 functions.
+- **Measures 3 and 4** use 16 processes of `giulia run`. The code file of the program has 625 kB, and it is in memory
+  one time. A process has 0.12 MB alone for the example and 0.20 MB for 10,000 functions. The table and the marks need 9
+  bytes for each function.
+- **Measure 5** comes from [table-call.jl](../../probe/table-call.jl). It gives the time for one call with the work of
+  the function, in ns, the best of 15 runs:
+
+  | | one function that calls itself | with three small functions | a chain of 10,000 functions |
+  |---|---|---|---|
+  | through the table, with marks (the prototype) | 0.93 | 0.85 | 16.0 |
+  | through the table, no marks | 0.94 | 0.85 | 15.8 |
+  | direct, with marks | 0.90 | 0.84 | 14.1 |
+  | direct, no marks | 0.90 | 0.83 | 12.9 |
+  | direct, and LLVM can join the functions | 0.57 | 0.19 | 0.0 |
+  | Julia | 0.93 | 0.31 | 0.07 |
+
+  In code that runs often, the table and the mark together cost 0.02 to 0.03 ns for a call. When each call goes to
+  another function, they cost 3 ns. The large loss is another one: LLVM can not copy a small function into its callers.
+  Then the second program takes 2.7 times the time of Julia. The second plan changes this.
+
+**The tests** take 23 to 25 s, as after step 7. The long comparisons have a script now:
+[run-long-comparisons.jl](../../test/run-long-comparisons.jl). It needs 2 minutes for the 10,000 edits of the proof with 6 processes.
 
 ## 10. The proof and the measures
 
@@ -568,13 +633,13 @@ most important one, because kept code that is wrong is the main danger of such a
 
 **The measures.** The limits are proposals of the assistant. Nobody measured them.
 
-| | Measure | Limit |
-|---|---|---|
-| 1 | time from the edit of row 3 to its test results, with the server open, median of 100 | 50 ms |
-| 2 | the same in a program with 10,000 functions | 100 ms, and the same functions compile |
-| 3 | memory that one more run process has alone, in the program with 10,000 functions | 1 MB |
-| 4 | copies of the machine code in memory with 16 run processes | 1 |
-| 5 | time for a call through the table with its mark, against a direct call | no limit, a report |
+| | Measure | Limit | Result of step 8 |
+|---|---|---|---|
+| 1 | time from the edit of row 3 to its test results, with the server open, median of 100 | 50 ms | 4.1 ms |
+| 2 | the same in a program with 10,000 functions | 100 ms, and the same functions compile | 12 to 53 ms, and only `wrap` compiles |
+| 3 | memory that one more run process has alone, in the program with 10,000 functions | 1 MB | 0.2 MB |
+| 4 | copies of the machine code in memory with 16 run processes | 1 | 1 |
+| 5 | time for a call through the table with its mark, against a direct call | no limit, a report | 0.93 ns against 0.90 ns in code that runs often; 16 ns against 13 ns when each call goes to another one of 10,000 functions |
 
 If a limit does not hold, the report names the cause. The owner then decides how to continue.
 

@@ -9,36 +9,43 @@ end
 
 mutable struct ProgramGenerator
     const random::MersenneTwister
-    const struct_fields::Vector{Pair{String,Vector{String}}}  # each struct with the types of its fields x1, x2, ...
+    const structs::Vector{Pair{String,Vector{Pair{String,String}}}}  # each struct with the names and the types of its fields
     const functions::Vector{RandomFunction}
     call_count::Int                                           # the calls that the function can still hold
 end
 
-choose_type(generator) = rand(generator.random) < 0.7 || isempty(generator.struct_fields) ?
-                         rand(generator.random, ("Int", "Int", "Bool")) : first(rand(generator.random, generator.struct_fields))
+choose_type(generator) = rand(generator.random) < 0.7 || isempty(generator.structs) ?
+                         rand(generator.random, ("Int", "Int", "Bool")) : first(rand(generator.random, generator.structs))
 
 "A random program as a text. Functions with one name differ in the types of their arguments."
 function make_random_program(random; struct_count = rand(random, 0:4), function_count = rand(random, 2:10))
     generator = ProgramGenerator(random, [], [], 0)
     parts = String[]
     for index in 1:struct_count
-        types = [choose_type(generator) for _ in 1:rand(random, 0:5)]
-        push!(generator.struct_fields, "S$index" => types)
-        push!(parts, "struct S$index\n$(join("    x$position::$type\n" for (position, type) in enumerate(types)))end\n")
+        fields = ["x$position" => choose_type(generator) for position in 1:rand(random, 0:5)]
+        push!(generator.structs, "S$index" => fields)
+        push!(parts, write_struct("S$index", fields))
     end
     for _ in 1:function_count
         name, argument_types = "f$(rand(random, 1:5))", [choose_type(generator) for _ in 1:rand(random, 0:4)]
         any(other -> other.name == name && other.argument_types == argument_types, generator.functions) && continue
         result_type = choose_type(generator)
-        generator.call_count = 3
-        variables = Dict("a$index" => type for (index, type) in enumerate(argument_types))
-        body, _ = make_block(generator, variables, result_type, 1, true)
-        written = rand(random) < 0.2 ? "::$result_type" : ""
-        arguments = join(("a$index::$type" for (index, type) in enumerate(argument_types)), ", ")
-        push!(parts, "function $name($arguments)$written\n$(body)end\n")
+        push!(parts, make_function(generator, name, argument_types, result_type))
         push!(generator.functions, RandomFunction(name, argument_types, result_type))
     end
     return join(shuffle(random, parts), "\n")
+end
+
+write_struct(name, fields) = "struct $name\n$(join("    $field::$type\n" for (field, type) in fields))end\n"
+
+"The text of a random function with a name, with the types of its arguments and with a result type."
+function make_function(generator, name, argument_types, result_type)
+    generator.call_count = 3
+    variables = Dict("a$index" => type for (index, type) in enumerate(argument_types))
+    body, _ = make_block(generator, variables, result_type, 1, true)
+    written = rand(generator.random) < 0.2 ? "::$result_type" : ""
+    arguments = join(("a$index::$type" for (index, type) in enumerate(argument_types)), ", ")
+    return "function $name($arguments)$written\n$(body)end\n"
 end
 
 """
@@ -77,8 +84,8 @@ function make_expression(generator, variables, type, depth)
     choices = Function[]
     names = sort!([name for (name, other) in variables if other == type])
     isempty(names) || push!(choices, () -> rand(random, names), () -> rand(random, names))
-    fields = sort!(["$name.x$position" for (name, other) in variables for (owner, types) in generator.struct_fields if owner == other
-                    for (position, field_type) in enumerate(types) if field_type == type])
+    fields = sort!(["$name.$field" for (name, other) in variables for (owner, owner_fields) in generator.structs if owner == other
+                    for (field, field_type) in owner_fields if field_type == type])
     isempty(fields) || push!(choices, () -> rand(random, fields), () -> rand(random, fields))
     if depth > 0
         functions = filter(other -> other.result_type == type, generator.functions)
@@ -102,8 +109,8 @@ function make_expression(generator, variables, type, depth)
     elseif type == "Bool"
         push!(choices, () -> string(rand(random, Bool)))
     elseif isempty(choices) || rand(random) < 0.4
-        types = last(generator.struct_fields[findfirst(==(type) ∘ first, generator.struct_fields)])
-        return "$type($(join((make_expression(generator, variables, field, max(depth - 1, 0)) for field in types), ", ")))"
+        struct_fields = last(generator.structs[findfirst(==(type) ∘ first, generator.structs)])
+        return "$type($(join((make_expression(generator, variables, field_type, max(depth - 1, 0)) for (_, field_type) in struct_fields), ", ")))"
     end
     return rand(random, choices)()
 end
