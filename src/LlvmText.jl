@@ -44,12 +44,14 @@ end
 function get_llvm_type(structs::Vector{StructDefinition}, type::String)
     type == "Int" && return "i64"
     type == "Bool" && return "i1"
-    definition = structs[findfirst(definition -> definition.name == type, structs)]
+    definition = find_struct(structs, type)
     return string("{ ", join((get_llvm_type(structs, field.type) for field in definition.fields), ", "), " }")
 end
 
+find_struct(structs::Vector{StructDefinition}, name::String) = structs[findfirst(definition -> definition.name == name, structs)]
+
 has_data(structs::Vector{StructDefinition}, type::String) =
-    type in BUILTIN_TYPES || any(field -> has_data(structs, field.type), structs[findfirst(definition -> definition.name == type, structs)].fields)
+    type in BUILTIN_TYPES || any(field -> has_data(structs, field.type), find_struct(structs, type).fields)
 
 "The type that a function returns. LLVM 20 to 23 crash when a call gives a struct without data."
 get_llvm_result_type(structs::Vector{StructDefinition}, type::String) = has_data(structs, type) ? get_llvm_type(structs, type) : "void"
@@ -134,8 +136,7 @@ end
 function write_expression!(writer::LlvmWriter, expression::FieldExpression)
     object = write_expression!(writer, expression.object)
     type = writer.input.expression_types[expression.object.index]
-    definition = writer.input.structs[findfirst(definition -> definition.name == type, writer.input.structs)]
-    position = findfirst(field -> field.name == expression.field, definition.fields)
+    position = findfirst(field -> field.name == expression.field, find_struct(writer.input.structs, type).fields)
     return add_value!(writer, "extractvalue $(get_type(writer, expression.object)) $object, $(position - 1)")
 end
 

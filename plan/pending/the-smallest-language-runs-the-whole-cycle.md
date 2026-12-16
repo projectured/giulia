@@ -1,7 +1,7 @@
 # The smallest language runs the whole cycle
 
-> **Status (2026-12-16):** approved by the owner. Steps 1 to 5 are done. Steps 1 to 4 are on `main`,
-> and step 5 is on the branch `prototype` in the worktree `giulia-prototype`. Step 6 is next.
+> **Status (2026-12-16):** approved by the owner. Steps 1 to 6 are done. Steps 1 to 5 are on `main`,
+> and step 6 is on the branch `prototype` in the worktree `giulia-prototype`. Step 7 is next.
 
 ## 1. The goal
 
@@ -224,8 +224,8 @@ release build that removes this price is not part of the prototype. Step 8 measu
 | Process | Language | What it does |
 |---|---|---|
 | server, one for each machine | Julia | holds the compiler and is the only writer of the store |
-| run process, one for each running program, and one for each test request | C | maps the code file, holds its own program table, runs the code |
-| client | C, the same executable as the run process | sends one command of an agent to the server and prints the answer |
+| run process, one for each test request | C | maps the code file, holds its own program table, runs the code |
+| client | C, the same executable as the run process | sends one command of an agent to the server and prints the answer. For `giulia run`, it is also the run process of the program |
 
 The run process is in C for two reasons. A Julia process has much memory of its own, which would hide
 the number that we want to measure. Also, it must start fast.
@@ -241,9 +241,8 @@ call this slot". The compiler calls the LLVM library of Julia directly, with no 
 
 1. The server sends the changed table entries of the new program to the run process.
 2. The run process writes them between two calls of `advance`, all at once.
-3. Between two calls, the state is the only value in memory. So only its layout matters. If the
-   layout of the state changed, the run process refuses the update, continues with its old code, and
-   reports this.
+3. Between two calls, the state is the only value in memory. So only its structs matter. If a struct in
+   the state changed, the program refuses the update, continues with its old code, and reports this.
 
 ## 8. The commands of an agent
 
@@ -255,7 +254,7 @@ call this slot". The compiler calls the LLVM library of Julia directly, with no 
 | `giulia show agent-a ['wrap(Int)']` | prints the program as Julia text, or one definition with its result type and its callers |
 | `giulia test agent-a` | gives the result of each test, and says what compiled and what ran |
 | `giulia merge agent-a main` | brings the edits of one branch into another one; `-` after it reads definitions from the input, and a slot after it is removed |
-| `giulia run agent-a` | runs the program, which follows the branch from then on |
+| `giulia run agent-a [100]` | runs the program, which follows the branch from then on; the number is the pause between two steps in milliseconds |
 | `giulia collect` | deletes what no branch and no running program uses |
 
 An answer is data in JSON, so that an agent reads it without a guess. For example, an edit that
@@ -300,9 +299,10 @@ The number of steps is fixed. Each step ends with its tests green and one commit
   `delete`, `show`, `test` and `merge`.
   *Done when* the commands give exactly the table of section 5.
   *Done 2026-12-16*, see section 9.5.
-- [ ] **Step 6: the update.** The command `run`, which follows a branch.
+- [x] **Step 6: the update.** The command `run`, which follows a branch.
   *Done when* a program at position 60 takes the edit of row 3 and gives 0 at the next step, and the
   program refuses row 9 and continues.
+  *Done 2026-12-16*, see section 9.6.
 - [ ] **Step 7: many agents.** Agents work at the same time. The command `collect`.
   *Done when* 16 clients edit 16 branches at the same time, each branch gives the results that it
   gives alone, and `collect` leaves the code of each running program in place.
@@ -473,6 +473,39 @@ Open:
   Julia and LLVM. The next plan replaces this server.
 - The server answers one request at a time. Step 7 changes this.
 - One thread makes the machine code: the first compile of 2,000 functions takes 2.1 s.
+
+### 9.6 What step 6 gave
+
+- **The process of the command runs the program.** The plan had a run process that the server starts. But the client
+  is the same executable, so it can do this work itself. An agent then stops a program, reads its output and
+  sees its crash as with each other command. [ProgramRun.c](../../runtime/ProgramRun.c) runs the steps, and
+  [ProgramRun.jl](../../src/ProgramRun.jl) makes what the server sends.
+- **The check of the state is stricter than the plan.** The plan compared the layout in memory. Two fields that
+  change their places have the same layout, and the program would then take a speed for a position. Now the names,
+  the fields and the types of each struct in the state must be the same.
+- **A step that calls too deep or never ends does not end the program.** The state before the step is still correct,
+  because a function changes no data. The program waits for an edit that changes its code, and does the same
+  step again. This was not in the plan.
+- **One rule for a test and a step.** [Call.c](../../runtime/Call.c) has the stack and the time limit for both.
+- **An edit of one agent changes no program that follows another branch.** A test runs two programs at the same time.
+- **The comparison with Julia.** Random programs ran while random edits came. The programs took 4,504 edits and
+  refused 6,828, as they must. All 211,594 steps were equal to those of Julia. The tests hold two of these programs
+  with 40 edits each.
+- **The tests can fail.** Fourteen of fifteen faults in copies of the code make a test fail or never end: for example no check of
+  the state, an old record of what the table holds, and a table that loses its entries when it grows. Two of
+  them were not found at first, and the tests are now stricter. The last one, a timer that stays after a call, has
+  no effect that a test can see.
+- **The times,** with a program of three functions, while other work used the machine. They are medians of 100 edits:
+  - From the start of `set` to the new code in the program: 1.3 to 1.4 ms.
+  - The program has 0.15 MB of memory of its own. Measure 3 of section 10 allows 1 MB.
+  - At full speed it does a million steps per second, with a line for each.
+- **The tests** take 15 to 19 s. Those of step 5 took 18 s at about the same load of the machine. The test code now runs
+  without the optimizer of Julia, which saves 8 s. The C program is built again only when its sources changed.
+- **Open for step 7:**
+  - The server makes the code for a program that runs after it answered the edit. An edit of 300 functions then holds
+    the next request for 0.7 s.
+  - `collect` must know the code that each program uses. The server has this in `ProgramRun`. A program stops when
+    its server stops, but this takes until the end of its step, and a new server can start before.
 
 ## 10. The proof and the measures
 

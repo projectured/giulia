@@ -1,21 +1,39 @@
 #include "Runtime.h"
 #include <errno.h>
-#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <unistd.h>
 
-void read_numbers(int64_t *numbers, size_t count) {
-    if (fread(numbers, sizeof *numbers, count, stdin) != count) fail("the request is not complete");
+// Reads exactly `size` bytes. Gives false when the file ends before.
+bool read_bytes(int file, void *bytes, size_t size) {
+    while (size > 0) {
+        ssize_t count = read(file, bytes, size);
+        if (count < 0 && errno == EINTR) continue;
+        if (count < 0) fail("cannot read");
+        if (count == 0) {
+            errno = 0;                  // the end is no error of the system
+            return false;
+        }
+        bytes = (char *)bytes + count;
+        size -= count;
+    }
+    return true;
 }
 
-void write_numbers(const int64_t *numbers, size_t count) {
-    if (fwrite(numbers, sizeof *numbers, count, stdout) != count || fflush(stdout) != 0) fail("cannot write an answer");
+void write_bytes(int file, const void *bytes, size_t size) {
+    while (size > 0) {
+        ssize_t count = write(file, bytes, size);
+        if (count < 0 && errno == EINTR) continue;
+        if (count < 0) fail("cannot write");
+        bytes = (const char *)bytes + count;
+        size -= count;
+    }
 }
 
 void *allocate(size_t count, size_t size) {
-    void *memory = calloc(count ? count : 1, size);
+    void *memory = calloc(count ? count : 1, size ? size : 1);
     if (!memory) fail("cannot get memory");
     return memory;
 }
@@ -37,20 +55,11 @@ _Noreturn void fail(const char *message) {
     _Exit(100);
 }
 
-// The process that starts this one can ignore or block a signal, and this one gets the same setting.
-// A test could then run over its time limit.
-static void reset_signals(void) {
-    sigset_t none;
-    sigemptyset(&none);
-    sigprocmask(SIG_SETMASK, &none, NULL);
-    for (int number = 1; number < 32; number++) signal(number, SIG_DFL);
-}
-
 int main(int argument_count, char **arguments) {
     if (argument_count == 3 && strcmp(arguments[1], "run-tests") == 0) {
-        reset_signals();
         run_tests(arguments[2]);
         return 0;
     }
+    if (argument_count == 2 && strcmp(arguments[1], "runtime-version") == 0) return puts(RUNTIME_VERSION) == EOF;
     return run_client(argument_count - 1, arguments + 1);
 }

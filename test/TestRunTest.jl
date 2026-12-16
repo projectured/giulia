@@ -34,6 +34,18 @@ make_deep_test(depth) = """
     """
 
 @testset "run process" begin
+    @testset "the file stays when its sources are the same" begin
+        mktempdir() do folder
+            path = cp(RUNTIME_PATH, joinpath(folder, "giulia"))
+            number = stat(path).inode
+            @test build_runtime(path) == path && stat(path).inode == number
+            for other in ("#!/bin/sh\necho another version\n", "#!/bin/sh\nexit 1\n")
+                write(path, other)
+                @test readchomp(`$(build_runtime(path)) runtime-version`) == Giulia.compute_runtime_version()
+            end
+        end
+    end
+
     @testset "the tests of the example, and the functions that ran for each" begin
         with_store() do store
             results = run_branch_tests(store, EXAMPLE)

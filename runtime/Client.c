@@ -1,10 +1,9 @@
 // Sends one command of an agent to the server of the store, and prints the answer. The executable
-// lies in the folder of the store, and so does the socket of the server.
+// lies in the folder of the store, and so does the socket of the server. The first byte of an answer is
+// `0` for a good request, `1` for another one, and `r` when this process must run a program.
 
 #include "Runtime.h"
 #include <errno.h>
-#include <stdbool.h>
-#include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -30,22 +29,23 @@ static void read_all(Buffer *buffer, int file) {
     }
 }
 
-static void write_all(int file, const char *bytes, size_t size) {
-    while (size > 0) {
-        ssize_t count = write(file, bytes, size);
-        if (count < 0 && errno == EINTR) continue;
-        if (count < 0) fail("cannot write");
-        bytes += count;
-        size -= count;
-    }
+// The path of a file in the folder of the store, which is the folder of this executable.
+static char *make_store_path(const char *name) {
+    char path[4096];
+    ssize_t size = readlink("/proc/self/exe", path, sizeof path);
+    char *end = size > 0 ? memrchr(path, '/', size) : NULL;
+    if (!end) fail("cannot find the folder of the store");
+    size_t folder_size = end + 1 - path, name_size = strlen(name) + 1;
+    char *result = memcpy(allocate(folder_size + name_size, 1), path, folder_size);
+    memcpy(result + folder_size, name, name_size);
+    return result;
 }
 
 static int connect_to_server(void) {
     struct sockaddr_un address = {.sun_family = AF_UNIX};
-    ssize_t size = readlink("/proc/self/exe", address.sun_path, sizeof address.sun_path);
-    char *end = size > 0 ? memrchr(address.sun_path, '/', size) : NULL;
-    if (!end || end + sizeof "/socket" > address.sun_path + sizeof address.sun_path) fail("the path of the store is too long");
-    strcpy(end, "/socket");
+    const char *path = make_store_path("socket");
+    if (strlen(path) >= sizeof address.sun_path) fail("the path of the store is too long");
+    strcpy(address.sun_path, path);
     int connection = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (connection < 0) fail("cannot make a socket");
     if (connect(connection, (struct sockaddr *)&address, sizeof address) < 0) fail("no server has this store open");
@@ -65,11 +65,13 @@ int run_client(int argument_count, char **arguments) {
     if (has_input) read_all(&request, STDIN_FILENO);
     int connection = connect_to_server();
     int64_t header[2] = {request.size, argument_count};
-    write_all(connection, (char *)header, sizeof header);
-    write_all(connection, request.bytes, request.size);
+    write_bytes(connection, header, sizeof header);
+    write_bytes(connection, request.bytes, request.size);
+    char kind;
+    if (!read_bytes(connection, &kind, 1)) fail("the server gave no answer");
+    if (kind == 'r') run_program(connection, make_store_path("code"));
     Buffer answer = {0};
     read_all(&answer, connection);
-    if (answer.size == 0) fail("the server gave no answer");
-    write_all(STDOUT_FILENO, answer.bytes + 1, answer.size - 1);
-    return answer.bytes[0] == '0' ? 0 : 1;
+    write_bytes(STDOUT_FILENO, answer.bytes, answer.size);
+    return kind == '0' ? 0 : 1;
 }

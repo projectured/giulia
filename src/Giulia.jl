@@ -5,7 +5,8 @@ The compiler of Giulia, a small language whose syntax is a subset of Julia.
 expression and the result type of each function, for a set of definitions. `compute_keys` gives
 each function the key of its machine code. A `Store` holds the definitions, the programs, the branches
 and the machine code on disk. `compile_functions!` makes the code that the store does not have, and
-`run_tests` runs tests in a process of their own. `run_server` answers the commands of agents, which
+`run_tests` runs tests in a process of their own. `start_run!` starts a program that takes each edit while it
+runs. `run_server` answers the commands of agents, which
 `answer_request!` describes.
 """
 module Giulia
@@ -24,8 +25,9 @@ include("CheckedProgram.jl")
 include("Code.jl")
 include("TestRun.jl")
 include("TestResults.jl")
-include("Server.jl")
 include("Json.jl")
+include("ProgramRun.jl")
+include("Server.jl")
 include("Commands.jl")
 
 export read_definitions, make_program, check_program, compute_keys, get_slot, is_valid, is_test
