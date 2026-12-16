@@ -1,7 +1,7 @@
 # The program is a bound database
 
-> **Status (2026-12-16):** proposal, not approved. The owner decided its main points in a discussion about the
-> port of the projectured editor, and asked for this plan. No step started. It comes before step 6 of
+> **Status (2026-12-16):** approved by the owner. The owner decided its main points in a discussion about the
+> port of the projectured editor. No step started. It comes before step 6 of
 > [the compiler that compiles itself](the-compiler-compiles-itself.md), which writes the server and the store
 > again. Steps 2 to 5 of that plan do not change.
 
@@ -33,7 +33,7 @@ This plan answers one question:
 | 6 | Git does the version control. The text is a form of the database in several files: git can handle it, people can see it, and the number of a thing is in it in a way that does not disturb. | the owner, 2026-12-16 |
 | 7 | The database does each merge. | the owner, 2026-12-16 |
 
-All other choices in this plan are proposals of the assistant.
+All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
 
 ## 3. The data
 
