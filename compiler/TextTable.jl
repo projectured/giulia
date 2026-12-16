@@ -50,7 +50,12 @@ function get_number!(table::TextTable, text::String)
         push!(table.texts, text)
         table.places[place] = length(table.texts)
         if 2 * length(table.texts) > length(table.places)
-            table.places = make_zeros(4 * length(table.places))
+            # The table grows at any time, so it calls no function that would be in the record of only some answers.
+            size = 4 * length(table.places)
+            table.places = Int[]
+            for place in 1:size
+                push!(table.places, 0)
+            end
             for number in 1:length(table.texts)
                 table.places[find_place(table, table.texts[number])] = number
             end

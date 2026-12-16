@@ -26,26 +26,32 @@ function get_signature(expression::Expr)
     return string(signature.args[1], "(", join((argument.args[2] for argument in signature.args[2:end]), ", "), ")")
 end
 
-"Put a mark at the start of a function."
-function add_mark(expression)
-    expression isa Expr || return expression
-    if expression.head !== :function
+"Put the mark of a function at its start."
+add_mark(expression::Expr, index::Int) =
+    Expr(:function, expression.args[1], Expr(:block, :(@inbounds PART_MARKS[$index] = 0x01), expression.args[2].args...))
+
+"Define what an expression of a file of the compiler says."
+function define_part(expression)
+    expression isa Expr || return
+    if expression.head === :function
+        push!(PART_MARKS, 0x00)
+        push!(PART_NAMES, get_signature(expression))
+        push!(PART_TEXTS, string(remove_lines(expression)))
+        expression = add_mark(expression, length(PART_MARKS))
+    else
         push!(OTHER_TEXTS, string(remove_lines(expression)))
-        return expression
     end
-    push!(PART_MARKS, 0x00)
-    push!(PART_NAMES, get_signature(expression))
-    push!(PART_TEXTS, string(remove_lines(expression)))
-    return Expr(:function, expression.args[1], Expr(:block, :(@inbounds PART_MARKS[$(length(PART_MARKS))] = 0x01), expression.args[2].args...))
+    Core.eval(@__MODULE__, expression)
 end
 
 for file in FILES
     path = joinpath(FOLDER, file * ".jl")
     include_dependency(path)
-    foreach(expression -> Core.eval(@__MODULE__, add_mark(expression)), Meta.parseall(read(path, String); filename = path).args)
+    foreach(define_part, Meta.parseall(read(path, String); filename = path).args)
 end
 
-const PART_VERSIONS = [bytes2hex(sha256(string(text, "\n", join(OTHER_TEXTS, "\n")))) for text in PART_TEXTS]
+compute_part_version(text::String) = bytes2hex(sha256(string(text, "\n", join(OTHER_TEXTS, "\n"))))
+const PART_VERSIONS = map(compute_part_version, PART_TEXTS)
 
 """
 Make the questions about an empty program, with the functions of this compiler as inputs.

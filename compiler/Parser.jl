@@ -284,6 +284,9 @@ function parse_branch!(parser::Parser)::Node
         push!(else_block.children, parse_branch!(parser))
     elseif is_keyword(next, NAME_ELSE)
         take_token!(parser)
+        if is_keyword(get_token(parser), NAME_IF)
+            fail!(parser, "use `elseif` instead of `else if`")
+        end
         else_block = parse_block!(parser)
     end
     return finish_node(parser, start, NODE_IF, 0, [condition, then_block, else_block])

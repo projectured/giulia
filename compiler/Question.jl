@@ -92,13 +92,19 @@ function ask(program::Program, kind::Int, name::Int)
         end
     end
     if question.state != STATE_VALID
-        if is_in_chain(kind)
-            if program.needed == 0
-                program.needed = number
-            end
+        # The functions that find the other answer do not belong to the record of the open question.
+        marks = copy(program.part_marks)
+        if !is_in_chain(kind)
+            try_answer!(program, number)
+        elseif program.needed == 0
+            program.needed = number
+        end
+        for index in 1:length(marks)
+            program.part_marks[index] = marks[index]
+        end
+        if question.state != STATE_VALID
             return ""
         end
-        try_answer!(program, number)
     end
     return get_text(program.answers, question.answer)
 end
@@ -201,14 +207,10 @@ end
 function compute_record!(program::Program, number::Int)::Record
     question = program.questions[number]
     push!(program.open_reads, Int[])
-    marks = copy(program.part_marks)
     clear_marks!(program)
     answer = get_number!(program.answers, compute_text(program, question.kind, question.name))
     if length(program.part_marks) > 0 && question.kind != ASK_COMPILER_PARTS
         ask(program, ASK_COMPILER_PARTS, find_marked_parts!(program))
-    end
-    for index in 1:length(marks)
-        program.part_marks[index] = marks[index]
     end
     reads = Int[]
     for read in pop!(program.open_reads)
