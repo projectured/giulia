@@ -1,5 +1,6 @@
 using Giulia
-using Giulia: CodeError, FunctionCheck, FunctionDefinition, ReadException, StructDefinition, check_slot!
+using Giulia: Changes, CodeError, FunctionCheck, FunctionDefinition, MergeException, ReadException, StoreException,
+              StructDefinition, check_slot!, find_ancestors, find_reached_slots, get_program_number, get_slot_number!
 using Random: MersenneTwister, shuffle
 using Test
 
@@ -10,4 +11,6 @@ include("JuliaComparison.jl")
     include("ReaderTest.jl")
     include("CheckerTest.jl")
     include("MutationTest.jl")
+    include("StoreTest.jl")
+    include("MergeTest.jl")
 end

@@ -1,7 +1,7 @@
 # The smallest language runs the whole cycle
 
-> **Status (2026-12-16):** approved by the owner. Step 1 is done, on the branch `prototype` in the
-> worktree `giulia-prototype`.
+> **Status (2026-12-16):** approved by the owner. Steps 1 and 2 are done, on the branch `prototype` in
+> the worktree `giulia-prototype`.
 
 ## 1. The goal
 
@@ -147,18 +147,24 @@ not disturb another agent.
 **The key of a function is a hash of:**
 
 1. its own content, without comments and spaces;
-2. the layout of each struct that it names: the fields, their types, and the layouts inside them;
-3. for each call in it, the slot, and the type of the result with its layout;
-4. the version of the compiler and the kind of the processor.
+2. the type of its result and of each expression in it;
+3. the slot of each call in it;
+4. the content of each struct that one of these types is or holds;
+5. the compiler, which is the hash of its source files and the versions of Julia and LLVM, and the
+   kind of the processor.
+
+The compiler puts the points 1 to 4 into one object. The key is the hash of the object, and the
+object is the only input of the step that makes machine code. So the key can not forget a fact that
+the machine code depends on.
 
 **Code** is compiled only when the store has no code with the key.
 
 **A test** runs only when the store has no fitting result. A result fits when each function that ran
 for it still has the same key in the program of now.
 
-Points 2 and 3 say "layout", not "name". The first form of the rule, in the discussion before this
-plan, used only the name of the result type. A probe showed the fault: `test_second_step` handles a
-`State`, but its text does not name it. After a new field in `State`, the first rule kept the old
+Point 4 says "content", not "name". The first form of the rule, in the discussion before this plan,
+used only the name of the result type of a call. A probe showed the fault: `test_second_step` handles
+a `State`, but its text does not name it. After a new field in `State`, the first rule kept the old
 code of that function. The corrected rule compiles it again.
 
 ### The cost of each edit
@@ -254,7 +260,8 @@ changes a result type:
 ```
 
 A merge compares both branches with the program that they share. If only one branch changed a slot,
-its version wins. If both changed it, the merge stops and lists the slot with both versions.
+its version wins. If both changed it, the merge stops and lists the slot with both versions. The agent
+then repeats the merge and gives the definition that holds for each of these slots.
 
 ## 9. The steps
 
@@ -264,8 +271,9 @@ The number of steps is fixed. Each step ends with its tests green and one commit
   section 3 excludes, and finds each result type.
   *Done when* each rule of section 3 has a test, and the example gives the correct result types.
   *Done 2026-12-16*, see section 9.1.
-- [ ] **Step 2: the store.** Definitions, programs, branches, keys, merge.
+- [x] **Step 2: the store.** Definitions, programs, branches, keys, merge.
   *Done when* the keys give the "compiles" column of section 5, and a merge finds a conflict.
+  *Done 2026-12-16*, see section 9.2.
 - [ ] **Step 3: the machine code.** LLVM code for each function, the code file, the slots.
   *Done when* each function of the example gives the result of Julia, and the compiler refuses code
   that holds an address.
@@ -305,6 +313,32 @@ The number of steps is fixed. Each step ends with its tests green and one commit
 - **The times,** in a program with 10,000 functions: the read of one function takes 25 to 33 µs and
   its check 2.2 to 2.4 µs. The read of the whole text takes 0.8 to 1.0 s, and the check of all
   functions 0.15 s when the checker itself is compiled.
+
+### 9.2 What step 2 gave
+
+- **The code.** [CompileInput.jl](../../src/CompileInput.jl) makes the object of section 5 and its key.
+  [Store.jl](../../src/Store.jl) holds the definitions, the programs and the branches, and
+  [Merge.jl](../../src/Merge.jl) merges two branches. [Database.jl](../../src/Database.jl) is a thin
+  layer over the SQLite library, which comes from the package `SQLite_jll`.
+- **The nine rows of section 5.** A test makes each edit through the store, with one set of known keys
+  for all rows. The compiled functions are those that the tests of the branch reach and whose key is
+  not known. All nine rows give the "compiles" column.
+- **A slot has one number in the whole store,** so the same machine code fits each program of the
+  store.
+- **Two programs can share more than one last common program,** after merges in both directions. A
+  side did not change a slot only when the slot is equal in all of them. With this rule a merge can
+  ask for a resolution that a person would not need, but it does not drop an edit. A merge with only
+  one common program dropped a resolution without a message, and a test shows this case.
+- **The tests can fail.** Four faults in copies of the code each made a test fail: a key without the
+  structs, a key without the types of the expressions, a merge with one common program, and a merge
+  that does not record its second program.
+- **The times,** in a program with 10,000 functions: one edit takes 7 to 8 ms, also after 1,000 more
+  edits. A merge takes 37 ms. To open the store and read the program takes 355 ms.
+- **Open for step 5:** the check of all 10,000 functions takes 97 ms and all keys take 92 ms. The limit
+  of measure 2 is 100 ms for the whole cycle. So the server must keep the answers of the functions
+  that an edit does not reach. One trap is known: two functions that begin to call each other can
+  each keep an old result type, because each one finds the other unchanged. The check must find this
+  circle.
 
 ## 10. The proof and the measures
 
