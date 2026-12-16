@@ -1,9 +1,8 @@
 # The compiler compiles itself
 
 > **Status (2026-12-16):** approved by the owner. Changed on the same day, after the owner agreed to five
-> points: holders, the report of a fault, parts from Julia, C libraries, and documents. Step 1 is done, on the
-> branch `hard-features`. It started before the prototype was complete, on the word of the owner. Its result
-> needs one decision of the owner (section 8.1), and it changed section 4, section 5 and step 3.
+> points: holders, the report of a fault, parts from Julia, C libraries, and documents. Step 1 is done (section
+> 8.1), and step 2 is in work. Both started before the prototype was complete, on the word of the owner.
 
 ## 1. The goal
 
@@ -42,6 +41,7 @@ It serves the goals of the project in this way:
 | 9 | The design documents stay up to date, in the structure of the projectured documentation. | the owner, 2026-12-16 |
 | 10 | A probe with a measure decides a hard question. If the answer is still not clear, the owner decides. | the owner, 2026-12-16 |
 | 11 | The code of Giulia must be as fast as that of Julia: "bootstrapping the compiler only works if it's on par with the Julia execution speed". Section 5 has the way and section 9 the limit. | the owner, 2026-12-16; the way and the limit are proposals |
+| 12 | The compiler finds the type of a call that selects its method when the program runs. A promise of one type for all methods of a function is possible, and not necessary. | the owner, 2026-12-16, who agreed to this proposal |
 
 The decisions of the first plan stay, and also its two open points. All other choices in this plan are
 proposals of the assistant.
@@ -470,9 +470,9 @@ methods of 441 functions do not agree. These 1,261 functions have 9,597 methods 
 most about 5 % of the new methods had this effect. This count takes the code of today, and it misses a function
 that agreed again later.
 
-**The decision for the owner.** Two ways:
+**The decision.** There were two ways, and the owner chose the first one on 2026-12-16:
 
-1. **The compiler finds the type, and a promise is possible** (the proposal). An edit of this kind reaches the
+1. **The compiler finds the type, and a promise is possible.** An edit of this kind reaches the
    callers one time, and the answer to the agent names them. Where an agent wrote a promise, such as "each method
    of `width` gives an `Int`", the new method gets the error and no caller is reached.
 2. **A promise is necessary.** Without it, the result of such a call has the type `Any`. Then no edit of this kind

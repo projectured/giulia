@@ -189,12 +189,25 @@ Data that can change, and a struct of more than two words, is behind a pointer.
 - **Shown by:** [count-hard-features.jl](../../probe/count-hard-features.jl) and
   [count-editor-edits.jl](../../probe/count-editor-edits.jl).
 
+## 22. The compiler finds the type of an open call, and a promise is possible
+
+**Planned for the language of the editor. The owner**, who agreed to it. A call is open when the program selects its
+method. Its type is the one that all methods give, or `Any` when they differ. An agent can write a promise: each
+method of the function gives this type.
+
+- **Why:** it needs no extra text in the code. With a promise, a method that breaks it gets the error, and no
+  caller is reached.
+- **Rejected:** a promise that is necessary. Agents would write about 570 of them for the editor.
+- **Cost:** without a promise, the first method that gives another type reaches all callers of open calls. At most
+  about 5 % of the new methods of projectured had this effect.
+- **Shown by:** [count-hard-features.jl](../../probe/count-hard-features.jl) and
+  [count-editor-methods.jl](../../probe/count-editor-methods.jl).
+
 ## Open decisions
 
 | Question | Used now |
 | --- | --- |
 | Who writes the result type of a function? | The compiler finds it. An agent can write it. |
-| Must a function with many methods promise one result type? | Not in the language yet. Proposed: the compiler finds the type, and a promise is possible. |
 | Is a function compiled for its declared types, or for the exact types of each call? | Not in the language yet. A measure of the speed must decide. |
 | Must an accepted program give the result of stock Julia? | Yes |
 | Do macros come back, with limits? | No macros |
