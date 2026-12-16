@@ -1,0 +1,40 @@
+# Giulia
+
+A programming language, a compiler and an environment for programs that agents write and people only read.
+
+## Before you work
+
+1. Read [documentation/README.md](documentation/README.md), the map of the documents. Then read
+   [requirements.md](documentation/requirement/requirements.md),
+   [design-decisions.md](documentation/design/design-decisions.md) and
+   [system-anatomy.md](documentation/design/system-anatomy.md).
+2. Read the plan in [plan/pending/](plan/pending/) that you work on.
+
+## Rules
+
+- **Keep the documents up to date, in the same commit as the change.** A new decision gets an entry in
+  `design-decisions.md`, with the way that was rejected and what shows the claim. A new or changed part gets
+  its description in `system-anatomy.md`. A new or changed requirement, and a new state of one, goes into
+  `requirements.md`.
+- **Measure a hard decision.** Write a small probe in `probe/`, and put the result into the plan and into the
+  decision. If the answer is still not clear, ask the owner.
+- **Name the source of a decision.** Write "the owner" only for what the owner said or agreed to. Each other
+  choice is a proposal.
+- **A kept result must equal a new one.** A change that keeps a new kind of result needs a test with random
+  edits, against an empty store or stock Julia.
+- **A number says what it measures:** the program, the count of runs, and the median or the range.
+- **Code from Julia or from another project** keeps its notice. Check the licence of each file first, and name
+  the file and its version in `THIRD-PARTY.md`.
+- **Source and documents describe what is.** How it came to be goes into the plan and the commit message.
+
+## Language and names
+
+- Write prose in plain technical English: short sentences, the active voice, one word for one thing.
+- A function name starts with a verb, a predicate with `is_` or `has_`, and a function that changes something
+  ends with `!`. Do not shorten words. The full rules are the
+  [naming rules of projectured](https://github.com/projectured/projectured-julia/blob/main/documentation/rule/naming-rules.md).
+
+## Tests
+
+`julia --project -e 'using Pkg; Pkg.test()'` runs all tests. `julia test/DocumentationTest.jl` runs the check of
+the documents alone, and needs no package.

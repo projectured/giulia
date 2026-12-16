@@ -10,6 +10,7 @@ include("MachineCode.jl")
 include("RandomProgram.jl")
 
 @testset "Giulia" begin
+    include("DocumentationTest.jl")
     include("ReaderTest.jl")
     include("CheckerTest.jl")
     include("MutationTest.jl")

@@ -1,0 +1,155 @@
+# Design decisions
+
+> **Kind:** decision · **For:** developer · **Status:** current · **Stands on:** [requirements.md](../requirement/requirements.md)
+
+This document says why Giulia is built in this way, and which other way was rejected. Each decision names its
+state, who decided it, and the probe or the test that shows its claim.
+
+A decision is `built`, or `planned` with a link to its plan. "The owner" stands only where the owner gave
+the decision or agreed to it. Each other decision is a proposal of an agent, in a plan that the owner
+approved.
+
+## 1. A subset of Julia, with the same result
+
+**Built. The syntax: the owner. The same result: a proposal, open.** Giulia takes the syntax of Julia. It can
+reject a Julia program, but a program that it accepts gives the result that stock Julia gives.
+
+- **Why:** agents write Julia well, existing code can move one function at a time, and stock Julia checks the
+  compiler. The comparison found two faults that the example did not show.
+- **Rejected:** a new syntax, because agents have no examples of it. Equal syntax with another meaning,
+  because an agent then makes errors that nobody sees.
+- **Cost:** the language can not correct a rule of Julia. It can only forbid its use.
+
+## 2. The program is in a database
+
+**Built. The owner.** A store holds definitions, programs and branches. A program is the difference from its
+parent. An edit adds rows and moves one branch.
+
+- **Why:** an edit of one agent can not change what another agent uses, and each version stays until nobody
+  needs it.
+- **Rejected:** text files with a folder for each agent. The system would have to find out from the files
+  what changed.
+
+## 3. A call goes through a table
+
+**Built. A proposal.** Each definition has a slot with a number that never changes. The machine code of a
+function calls another one through the program table, at the number of its slot. The code holds no address.
+
+- **Why:** the same bytes serve each program, so all processes share one file of code. An update writes one
+  entry.
+- **Rejected:** a direct call. The code then depends on the place of each callee, so each version needs its
+  own copy.
+- **Cost:** one load and one mark for each call, and no copy of a small function into its caller. Nobody
+  measured this cost yet.
+- **Shown by:** [code-chain.jl](../../probe/code-chain.jl), and [code-block.jl](../../probe/code-block.jl) for
+  constants and jump tables.
+
+## 4. The key of machine code is the hash of its only input
+
+**Built. A proposal.** One object holds the content of a function, its types, the slots that it calls, the
+structs that it handles, and the version of the compiler. The step that makes machine code gets nothing else,
+and the hash of the object is the key.
+
+- **Why:** the key can not forget a fact that the code depends on.
+- **Rejected:** a key from a written list of dependencies. The first such list forgot the layout of a
+  result.
+
+## 5. The compiler records what it reads
+
+**Planned**, in [the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md). **A
+proposal, after a question of the owner.** The compiler is a set of questions. Each one gets its facts
+through one function, which writes down what was read. An answer fits a program when each recorded question
+has the same answer there.
+
+- **Why:** decision 4 makes machine code safe. This decision does the same for types, for tests, and for an
+  edit of the compiler itself. A function without global state has no other way to read a fact.
+- **Rejected:** the live cells of projectured. A cell has one current value in the memory of one process, and
+  here many versions need answers at the same time.
+- **Shown by:** [count-questions.jl](../../probe/count-questions.jl). It gives the table of costs of the first
+  plan without a written rule.
+
+## 6. After an edit, mark first and then go up
+
+**Planned**, in the same plan. **A proposal.** The system marks all that reads the edit. Then it computes from
+the edit upwards and stops at equal answers. It checks a marked question before it uses the old answer.
+
+- **Why:** the time follows the edit, and not the size of the program.
+- **Rejected:** a check from the tests down, which needs 45 to 128 ms with 10,000 functions. The way up
+  without marks, which gave a wrong answer in 12,625 of 200,000 random edits.
+- **Shown by:** [check-from-edit.jl](../../probe/check-from-edit.jl).
+
+## 7. A holder exists for what it prepared
+
+**Planned**, in the same plan. **The owner**, who asked for the idea and agreed to this form. A holder is a
+process that loaded libraries, or made a state, and then waits. A task is a copy of a holder. One holder
+serves all versions that its preparation fits.
+
+- **Why:** a copy shares all memory that it does not write, it starts in less than 1 ms, and its crash ends
+  only itself.
+- **Rejected:** a holder for each version, as in CompilerServer.jl. The code and the tables are in files, so a
+  new process of any version needs 0.1 MB of its own.
+- **Shown by:** [start-process.c](../../probe/start-process.c).
+
+## 8. The fault report runs the test again
+
+**Planned**, in the same plan. **The owner**, who agreed to it. After a test fails, the system runs it again
+with code that writes down each call, and compares it with the last version that passed. There is no
+debugger and no table of line numbers. A place in the code is the text of an expression.
+
+- **Why:** an agent needs values and not a place to stop. Normal code pays nothing.
+- **Rejected:** debug information in the machine code. It answers where the program is, and not which value
+  is wrong.
+- **Limit:** a test that reads a clock or calls C can do something else in the second run.
+
+## 9. A library is a definition
+
+**Planned**, in the same plan. **The owner**, who agreed to it. A C library has a name and the hash of its
+file, and the hash is part of each record that used the library. An agent can declare that a C function
+depends only on its arguments. Only then is the result of a test that calls it kept.
+
+- **Why:** a new version of a library repeats the work that used it, and nothing else.
+- **Rejected:** no kept result for each test that calls C. Most tests of an editor would then run each time.
+
+## 10. The compiler is written in Giulia, and Julia runs it first
+
+**Planned**, in the same plan. **The owner.** The compiler is in the subset that it compiles, so stock Julia
+can run it. It compiles itself, and the result must compile the same source to the same bytes.
+
+- **Why:** the system gets its own cycle, and the way through Julia stays as a check.
+- **Rejected:** Rust or C++. Then no edit of the compiler has the cycle of Giulia.
+
+## 11. No global state, and no macros for now
+
+**Built for both. Global state: the owner, as a probable rule. Macros: open.** A function reads its arguments
+and calls functions. Constants are planned.
+
+- **Why:** a record of what was read is complete only when there is no hidden place to read from. A macro
+  runs code in the compiler and makes definitions that nobody wrote.
+- **Open:** the owner comes back to macros. Decision 5 allows a limited form, because an expansion can be a
+  question with a record.
+
+## 12. A merge uses each last common program
+
+**Built. A proposal.** Two programs can have more than one last common program, after merges in both
+directions. A side did not change a slot only when the slot is equal in all of them.
+
+- **Why:** with only one common program, a merge dropped a resolution without a message. A test shows this
+  case.
+- **Cost:** a merge can ask for a resolution that is not necessary.
+
+## 13. Algorithms from Julia, where they are stable
+
+**Planned. The owner allowed copies; the choice is a proposal.** What is hard and does not change comes from
+Julia, with its tests and its notice: rules of names and operators, the print of numbers, Unicode, sorting,
+the C call rules of a processor. Inference, the selection of methods and the memory are our own.
+
+- **Why:** the incremental design differs in these three parts, and nowhere else.
+
+## Open decisions
+
+| Question | Used now |
+| --- | --- |
+| Who writes the result type of a function? | The compiler finds it. An agent can write it. |
+| Must an accepted program give the result of stock Julia? | Yes |
+| Do macros come back, with limits? | No macros |
+| Which name has the project in public? | `giulia`, which is close to the name of another tool for agents |

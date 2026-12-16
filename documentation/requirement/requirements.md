@@ -1,0 +1,118 @@
+# Requirements
+
+> **Kind:** what · **For:** developer · **Status:** current · **Stands on:** the goals that the owner gave on 2026-12-16
+
+This document says what Giulia must do, as a person or an agent sees it from outside. Each requirement has
+a permanent name, who gave it, and what is true today.
+
+Giulia exists for one reason: many agents develop large programs on one machine, and the time and the
+memory of their cycle of edit, compile and test limit the work. The long-term goal is that Giulia runs the
+projectured editor and a simulation IDE that is built on it.
+
+## How to read a requirement
+
+- Most requirements give a direction: less time, less memory, more reuse. The plans hold the limits.
+- One requirement is a rule: [GR-CORRECT-REUSE](#gr-correct-reuse). No other requirement is traded against it.
+- The state is `built`, `in part` or `planned`. A plan names the requirements that it serves.
+- Each requirement comes from the goals of the owner of 2026-12-16, unless its text names another source.
+
+| Requirement | What it says | State |
+| --- | --- | --- |
+| [GR-EDIT-COSTS-ITS-REACH](#gr-edit-costs-its-reach) | An edit costs only what it reaches | in part |
+| [GR-CORRECT-REUSE](#gr-correct-reuse) | A kept result equals a new one | in part |
+| [GR-LIVE-UPDATE](#gr-live-update) | A running program takes an edit | planned |
+| [GR-FAULT-REPORT](#gr-fault-report) | An agent learns where a fault is | planned |
+| [GR-OWN-CYCLE](#gr-own-cycle) | The system is developed in itself | planned |
+| [GR-MANY-AGENTS](#gr-many-agents) | Agents do not disturb each other | in part |
+| [GR-SHARED-MEMORY](#gr-shared-memory) | Processes share what is equal | in part |
+| [GR-ALL-PROCESSORS](#gr-all-processors) | Work uses each processor that is free | planned |
+| [GR-LOCAL-CRASH](#gr-local-crash) | A crash ends one task | planned |
+| [GR-AGENTS-WRITE](#gr-agents-write) | Agents write the code, and people read it | in part |
+| [GR-ONLY-DEFINITIONS](#gr-only-definitions) | A program is a set of definitions | built |
+| [GR-VERSIONS](#gr-versions) | A definition never changes | in part |
+| [GR-JULIA-SYNTAX](#gr-julia-syntax) | The syntax is a subset of Julia | built |
+| [GR-FAST-CODE](#gr-fast-code) | Machine code from LLVM | built |
+| [GR-C-LIBRARIES](#gr-c-libraries) | A program uses C and C++ libraries | planned |
+
+## The cycle
+
+### GR-EDIT-COSTS-ITS-REACH
+
+After an edit, the system compiles, tests and updates only what depends on the change. The size of the
+program does not decide the time. Today the compiler makes machine code only for changed functions, and it
+still checks each function of the program.
+
+### GR-CORRECT-REUSE
+
+A result that the system keeps is equal to the result that it would compute now. This holds for types,
+machine code and test results. A plan that keeps a new kind of result proves this with random edits, against
+a system with an empty store and against stock Julia.
+
+### GR-LIVE-UPDATE
+
+A program that runs takes a new version of a function, and keeps its data. When the new version does not fit
+the data, the program continues with its old code and reports this.
+
+### GR-FAULT-REPORT
+
+No person uses a debugger. When a test fails, the system gives the agent what it needs to find the cause:
+which call gave another value than before, with its arguments. The agent does not need to change the code to
+see a value.
+
+### GR-OWN-CYCLE
+
+The compiler and the server are programs of Giulia, so that each gain of the cycle also speeds up the work on
+the system itself.
+
+## Many agents on one machine
+
+### GR-MANY-AGENTS
+
+Each agent works on its own version of a program. An edit of one agent changes nothing for another one. A
+merge brings two versions together, and reports each place that both changed.
+
+### GR-SHARED-MEMORY
+
+Memory is the limited resource, and the disk is cheap. Processes of different agents, versions and tasks
+share equal code and equal data. One more process needs only the memory that it writes.
+
+### GR-ALL-PROCESSORS
+
+Work that can be divided runs on all processors that are free. The result does not depend on how many there
+are, or on their load.
+
+### GR-LOCAL-CRASH
+
+A test or a program that crashes, or that never ends, changes nothing for the others. The agent learns what
+happened.
+
+## The language
+
+### GR-AGENTS-WRITE
+
+Agents read and write the code. People only read it. So an answer of the system is data, an error names its
+definition, and the language needs no comfort for a person who types.
+
+### GR-ONLY-DEFINITIONS
+
+The top level of a program holds only definitions, and no code that runs. The definitions are in a database.
+Text is a view of them, and git can hold this text.
+
+### GR-VERSIONS
+
+A definition never changes. An edit adds a new version. The system deletes a version that nobody uses; this
+part is planned.
+
+### GR-JULIA-SYNTAX
+
+Each program of Giulia has the syntax of Julia. Whether it also gives the same result as in stock Julia is an
+open decision; see [design-decisions.md](../design/design-decisions.md#1-a-subset-of-julia-with-the-same-result).
+
+### GR-FAST-CODE
+
+LLVM makes the machine code, so a program runs with the speed of compiled code.
+
+### GR-C-LIBRARIES
+
+A program can call external C and C++ libraries, as Julia can. The owner named this as important on
+2026-12-16.

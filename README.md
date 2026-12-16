@@ -10,6 +10,7 @@ process yet that runs it.
 
 | Folder | What it holds |
 | --- | --- |
+| [documentation/](documentation/README.md) | why Giulia exists, what it must do, how it is built, and why not otherwise |
 | [plan/pending/](plan/pending/) | the plans that are not complete; start with [the first prototype](plan/pending/the-smallest-language-runs-the-whole-cycle.md) |
 | [plan/done/](plan/done/) | the plans that are complete |
 | [src/](src/) | the compiler, a Julia package |

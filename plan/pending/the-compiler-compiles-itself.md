@@ -1,6 +1,8 @@
 # The compiler compiles itself
 
-> **Status (2026-12-16):** approved by the owner. No step started. It starts after
+> **Status (2026-12-16):** approved by the owner. Changed on the same day, after the owner agreed to five
+> points: holders, the report of a fault, parts from Julia, C libraries, and documents. No step started.
+> It starts after
 > [the first prototype](the-smallest-language-runs-the-whole-cycle.md) is complete.
 
 ## 1. The goal
@@ -33,6 +35,13 @@ It serves the goals of the project in this way:
 | 3 | Macros are not in this plan. The owner comes back to them later: "maybe we will make it work with some limitations". | the owner, 2026-12-16 |
 | 4 | The language has no global state. The owner said "probably"; this plan needs the rule, because section 3 stands on it. | the owner, 2026-12-16 |
 
+| 5 | Processes share as much memory as possible, in the way of the holders of CompilerServer.jl but not exactly like them. Section 6 has the form. | the owner, 2026-12-16, who agreed to this form |
+| 6 | No person uses a debugger. The agent finds the fault, and the system supports this. Line numbers are not necessary when there is a better way. Section 7 has the way. | the owner, 2026-12-16, who agreed to this way |
+| 7 | Algorithms of Julia can be copied or used as a model. | the owner, 2026-12-16 |
+| 8 | Giulia can use external C and C++ libraries, as Julia can. | the owner, 2026-12-16 |
+| 9 | The design documents stay up to date, in the structure of the projectured documentation. | the owner, 2026-12-16 |
+| 10 | A probe with a measure decides a hard question. If the answer is still not clear, the owner decides. | the owner, 2026-12-16 |
+
 The decisions of the first plan stay, and also its two open points. All other choices in this plan are
 proposals of the assistant.
 
@@ -44,9 +53,15 @@ of a live cell.**
 
 ### The problem
 
-The prototype has a written rule for the key of a function. A person or an agent must keep the rule
-equal to what the compiler reads. If the rule forgets one thing, the system keeps wrong code and gives
-no error. This fault already occurred once: the first form of the rule forgot the layout of a result.
+The prototype makes the key of a function from one object, and this object is the only input of the step
+that makes machine code. So the machine code is safe. Two problems remain before that step:
+
+- **Which functions must the compiler look at again?** The check of all functions and all keys takes about
+  190 ms in a program with 10,000 functions (section 9.2 of the first plan). So the system must know what
+  an edit reaches. A written rule for this can forget a dependency, and then wrong code stays with no
+  error. This fault already occurred once: the first form of the key forgot the layout of a result.
+- **Each change of the compiler gives each function a new key.** So an agent that changes the compiler
+  compiles everything again.
 
 ### The design
 
@@ -136,17 +151,37 @@ Two facts from the probe change the design:
 
 - **A question that reads too much costs time, but is never wrong.** In the first form of the probe,
   a caller read the whole definition of `wrap` to learn that it is a function. So row 3 analysed the
-  callers again. The small question `kind` corrected this. The measure of section 8 finds such cases.
+  callers again. The small question `kind` corrected this. Measure 7 of section 9 finds such cases.
 - **The check must start at the edit, not at the tests.** The probe checks each record of the
   program, from the top. In a program with 10,000 functions this took 45 to 128 ms for each edit, in
-  three runs on a machine with other work. So the store keeps the readers of each question, and the check goes from the changed definition up. It
-  stops at each equal answer.
+  three runs on a machine with other work.
 
-### A function that calls itself
+### The check after an edit
 
-A question that is open and is asked again has no answer. The function then needs a written result
-type, as in the first plan. The answer is an error, and the store does not keep an answer from such a
-circle.
+The store keeps the readers of each question. After an edit, the system does two things:
+
+1. It marks each question that reads the edit, directly or through others.
+2. It computes the changed questions again and goes up. At an equal answer it stops. A question that is
+   marked is checked before its old answer is used. Each answer that changes sends its readers to the
+   list, also when it changes in the middle of such a check.
+
+A question that is open and is asked again is a circle of calls. The function then needs a written result
+type, as in the first plan. The answer is an error, and the store does not keep an answer from a circle.
+
+The marks are necessary. Without them, two functions that begin to call each other can both keep an old
+result type, because each one finds the other unchanged. Section 9.2 of the first plan names this trap.
+The probe [check-from-edit.jl](../../probe/check-from-edit.jl) made 200,000 random edits of one to three
+functions in a program with 12 functions, and compared each result with a computation of the whole
+program:
+
+| Way | Edits with a wrong answer |
+|---|---|
+| no marks | 12,625 |
+| marks, but an answer that changes in a check does not call its readers | 18,312 |
+| the way above | 0 |
+
+In a program with 10,000 functions that all call the changed one, the way above needs 0.03 ms. The probe
+holds the program in memory as numbers, so the time of the store comes on top.
 
 ## 4. The language grows
 
@@ -162,8 +197,8 @@ this list, the work stops and the report names the feature.
 | arrays | `T[]`, `[a, b]`, `v[i]`, `length`, `push!`, `pop!`, `copy` |
 | texts | a literal, `codeunit`, `ncodeunits`, `String(copy(bytes))` |
 | numbers | a change of the type that is written, such as `Int(x)` and `UInt8(x)` |
-| errors | `error(text)` ends the run |
-| the outside | `ccall` with a literal name |
+| errors | `error(text)` ends the run; the report of section 7 says where |
+| the outside | `ccall` with a literal name and a library that is a `const`; numbers, pointers, arrays and texts as arguments |
 
 The rule "the same result as in stock Julia" holds for each part. These cases need care, and each one
 gets a test:
@@ -173,6 +208,13 @@ gets a test:
 - Julia makes a new variable in each pass of a loop, when the first assignment is in the loop. The
   compiler rejects a read of such a variable after the loop.
 - `String(bytes)` empties the array in Julia. So the language accepts only `String(copy(bytes))`.
+
+**Parts from Julia.** Julia has the MIT License too, so its code can be copied. A part that is hard and
+stable comes from Julia, such as the rules for names and operators in the reader. The inference, the
+selection of methods and the memory are our own, because the incremental design differs there. The tests of
+Julia for a copied part come with it, because the language promises the same results. Each copied part
+names its file and its version in `THIRD-PARTY.md`, and keeps its notice. Some files of Julia have another
+licence, so each file is checked first.
 
 Not in the language: macros, global state, closures, abstract types, type parameters of the program,
 `try`, tasks, and `Dict`. The order of a `Dict` is a detail of Julia. The compiler has its own table
@@ -190,8 +232,16 @@ from a text to a number, as a normal struct with functions.
   of jumps gave correct results at two places.
 - **C functions.** A C function has an entry in the program table, as each other function. The run
   process writes its address there at the start.
-- **Tests that call C.** The store does not keep their results, because it can not see what C read.
-  They run each time that the agent asks. The report counts them.
+- **C libraries.** A library is a definition: its name, and the hash of its file. A record that used the
+  library holds this hash, so a new version of the library repeats only the work that used it. The files
+  can be those that the packages of Julia use. A C++ library needs a small layer in C, as in Julia.
+- **Tests that call C.** The store can not see what C read. So an agent can declare that a C function
+  depends only on its arguments. The result of a test is kept when all C functions that ran have this
+  declaration. Each other test runs each time that the agent asks, and the report counts it. Step 3
+  decides the form of the declaration, which must also be valid Julia. The proof of section 9 runs
+  kept tests again, so it finds a wrong declaration.
+- **Not in this plan:** structs that C takes by value, and C code that calls a function of Giulia. The
+  window of the editor needs both.
 
 ## 6. The server is a Giulia program
 
@@ -199,12 +249,40 @@ from a text to a number, as a normal struct with functions.
   answers it, and gives the next state. So the server takes an update of its own code between two
   requests, and no request is lost.
 - **Many processors.** An answer depends only on its record, so each process can compute it. The
-  server starts copies of itself (`fork`) and gives each one a part of the questions. The copies share
-  the memory of the server and the LLVM library. Only the server writes the store.
-- **A fault of the compiler** ends one copy. The server reports the question that failed, and
+  server gives parts of the work to compile processes. Only the server writes the store.
+- **A fault of the compiler** ends one compile process. The server reports the question that failed, and
   continues.
 - **The run process stays in C.** It maps the code, writes the tables, starts the copies and frees the
   regions.
+
+### The holders
+
+A **holder** is a process that prepared something and then only waits. A task is a copy (`fork`) of a
+holder, so it shares all memory that it does not write. A task that crashes ends alone.
+
+CompilerServer.jl has a holder for each version of a program, because a loaded Julia program lives in the
+memory of one process. Giulia does not need this, because the code and the program tables are in files. The
+probe [start-process.c](../../probe/start-process.c) measured it with a program of 40,000 functions. Each
+value is the median of 100 starts, or of 30 for a new process that loads libraries, from three runs:
+
+| Start of a process | Time | Memory of its own |
+|---|---|---|
+| a new process, for any version | 0.3 ms | 0.1 MB |
+| a copy of a holder that has the same version | 0.2 ms | below 0.1 MB |
+| a new process that loads LLVM | 2.7 to 3.4 ms | 3.3 MB |
+| a copy of a holder with LLVM | 0.2 to 0.3 ms | below 0.1 MB |
+| a new process that loads SDL, Pango and Cairo, and measures a text | 14 to 17 ms | 10 MB |
+| a copy of a holder with these libraries | 0.4 to 0.5 ms | 0.2 MB |
+
+So a holder exists for what it prepared, and not for a version:
+
+- **This plan has two holders:** one without a library, for tests and programs, and one with LLVM, for
+  compile processes. Each copy maps the table of its own version.
+- **The editor later needs two more kinds:** one with its libraries, and one with a prepared state, such as
+  an editor with its fonts, its theme and a document. A prepared state has a record, as each answer. So
+  the holder fits each version in which the functions that made the state are equal.
+- **A holder has one thread,** because a copy of a process keeps only the thread that made the copy.
+- **A holder has nothing that is not on disk,** so the server can make it again after a crash.
 
 ### A new compiler becomes the server
 
@@ -213,7 +291,7 @@ branch, and its tests run there. The branch `server` moves only when three thing
 
 1. each test of the compiler passes;
 2. the new compiler compiles itself, and its result compiles itself to the same bytes;
-3. the proof of section 8 passes with 200 random edits.
+3. the proof of section 9 passes with 200 random edits.
 
 The old compiler stays in the store. The way back is to move the branch back.
 
@@ -223,9 +301,35 @@ Git holds the text of the compiler, so that a person can read each change, and s
 start from nothing. `giulia show main` writes the text, and `giulia set main` reads it. No new command
 is necessary.
 
-## 7. The steps
+## 7. The report of a fault
 
-The number of steps is fixed. Each step ends with its tests green and one commit.
+An agent needs to know where a wrong value comes from. A debugger and line numbers answer this for a person
+who reads along. An agent needs the answer as data, without more edits and runs.
+
+**The system runs the test again.** For this run, it compiles the functions with extra code that writes
+down each call. The program has no global state, so the second run does the same as the first. It runs the
+last program in which the test passed in the same way, and finds the first call that differs:
+
+```json
+{"test": "test_advance()", "outcome": "failed",
+ "first_difference": {"call": "wrap(7)", "before": 7, "now": 0,
+                      "caller": "advance(State(5, 2))", "expression": "wrap(state.position + state.speed)"}}
+```
+
+- **Normal code pays nothing.** The code with the extra work is one more question, so the system makes it
+  only after a fault, and only for the functions that ran.
+- **The place is an expression.** It is the text of the expression and its number in the definition. The
+  machine code holds no table of lines, and the store needs none.
+- **A crash** ends the second run at the same call. The report then names the last call that started.
+- **A test with no program that passed** gets the calls that lead to its result, from the last one back.
+- **The limit:** a test that reads a clock, or calls C without the declaration of section 5, can do
+  something else in the second run. The report says this.
+
+## 8. The steps
+
+The number of steps is fixed. Each step ends with its tests green, the documents of `documentation/` up to
+date, and one commit. A hard question gets a probe with a measure first. If the measure does not decide it,
+the owner does.
 
 - [ ] **Step 1: the cost of the hard features.** The probe of section 3 gets the features that the
   editor needs and this plan does not add: a method that the program selects when it runs, type
@@ -246,16 +350,21 @@ The number of steps is fixed. Each step ends with its tests green and one commit
   (result 1). Result 1 compiles the same source (result 2).
   *Done when* both results have the same bytes for each function, and result 1 passes each test of the
   compiler.
-- [ ] **Step 5: the server.** The server of section 6 takes the place of the server in Julia.
+- [ ] **Step 5: the report of a fault.** The command `giulia explain agent-a 'test_advance()'`. The step
+  begins with a probe, which finds how to compare arrays and long runs at a low cost.
+  *Done when* 100 random faults in the compiler give a report, and the first difference is in the changed
+  function or in a function that calls it. A crash and a test that never ends also give a report.
+- [ ] **Step 6: the server.** The server of section 6, with its two holders, takes the place of the server
+  in Julia.
   *Done when* the commands of the first plan give the same answers as before, no Julia process runs,
-  and a fault in one copy stops nothing else.
-- [ ] **Step 6: its own cycle.** An agent changes the compiler with `giulia set`, and the server takes
+  and a fault in one compile process or in one test stops nothing else.
+- [ ] **Step 7: its own cycle.** An agent changes the compiler with `giulia set`, and the server takes
   the update.
   *Done when* rows 13 and 14 of section 3 hold for an edit of the real compiler, 8 agents change the
   compiler in 8 branches at the same time, and a compiler with a fault can not become the server.
-- [ ] **Step 7: the proof and the measures.** Section 8, with a report in this plan.
+- [ ] **Step 8: the proof and the measures.** Section 9, with a report in this plan.
 
-## 8. The proof and the measures
+## 9. The proof and the measures
 
 **The proof.** The generator of the first plan gets the new language. It makes 10,000 random edits,
 and 200 random edits of the compiler itself. After each edit, the system computes all answers again
@@ -273,27 +382,32 @@ to those of stock Julia. One difference stops the plan until its cause is known.
 | 5 | compile of the compiler by itself, against the same compiler in Julia after its first run | a report |
 | 6 | growth of the store for each edit of the compiler, mean of 200 | a report |
 | 7 | questions that were computed again with an equal answer, for each question | a report, which finds questions that read too much |
+| 8 | memory that one more test process has alone, and one more compile process before its work | 0.5 MB |
+| 9 | time from a test that failed to its report, without the time of the two runs | 100 ms |
 
 If a limit does not hold, the report names the cause. The owner then decides how to continue.
 
-## 9. What comes after
+## 10. What comes after
 
 1. **The reactive cells of the editor**, 1,820 lines of projectured. They add abstract types with a
    method that the program selects when it runs, closures, type parameters, exceptions and a garbage
-   collector. Step 1 of this plan prepares their design.
+   collector. Step 1 of this plan prepares their design. The window adds the rest of the C calls and the
+   holders with libraries and with a prepared state.
 2. **The macros.** The owner decides between no macros and macros with limits. The design of section 3
    allows a limited form: the expansion is a question, so it has a record. The count of 2026-12-16
    found about 800 uses of `@document` and about 1,150 uses of `@computation` in the editor and the
    IDE.
 3. **The kernel of the editor**, then the platform with a window, then the omnet IDE.
 
-## 10. Risks
+## 11. Risks
 
 - **The compiler is not like the editor.** It has no closures and no methods that the program selects
   when it runs. In the editor and the IDE, about 23 % of the typed struct fields have the type `Any`
   (count of 2026-12-16). Step 1 looks at this case before the compiler exists.
 - **A fault that hides.** A compiler with a fault can compile itself to equal bytes and still be
   wrong. So the proof also compares with stock Julia, and the way through Julia stays in the tests.
+- **The second run can differ.** The report of section 7 needs a test that does the same again. Step 5
+  counts the tests of the compiler that do not.
 - **Calls through the table.** The compiler makes many small calls. Measure 5 shows the price. A copy
   of a small function into its caller is not in this plan. With section 3 it is safe to add, because
   the caller then reads the body of the callee, and the record shows it.
