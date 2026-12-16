@@ -22,6 +22,7 @@ typedef struct {
     int64_t slot_count, entry_count, c_function_count, call_count;
     int64_t caller_offset;              // the code that calls a function with a text that gives a text
     int64_t time_limit;                 // in microseconds of processor time
+    int64_t memory_limit;               // in bytes
 } RequestHeader;
 
 static RequestHeader header;
@@ -92,7 +93,7 @@ void run_functions(const char *code_path) {
         free(library);
         free(name);
     }
-    prepare_calls();
+    prepare_calls(header.memory_limit);
     for (int64_t index = 0; index < header.call_count; index++) {
         int64_t slot = read_number();
         Text *argument = read_text();

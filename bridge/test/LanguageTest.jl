@@ -1,0 +1,92 @@
+# Compares each part of the language with stock Julia, also where a run ends with an error.
+
+const TEXT_FUNCTIONS = read(joinpath(NewCompiler.FOLDER, "Text.jl"), String)
+const LANGUAGE_PROGRAM = TEXT_FUNCTIONS * read(joinpath(@__DIR__, "LanguageProgram.jl"), String)
+
+# The functions that get an argument, with the arguments. Each other one gets an empty text.
+const LANGUAGE_ARGUMENTS = Dict(
+    "fail_index" => ["1", "3", "4", "0", "-1", "9223372036854775807"],
+    "fail_new_element" => ["1", "2", "3", "0"],
+    "fail_byte" => ["1", "3", "4", "0", "-1"],
+    "fail_empty_array" => ["0", "1", "2"],
+    "fail_error" => ["", "a reason", "héllo\n"],
+    "fail_in_order" => string.(1:9))
+
+@testset "the language" begin
+    names = [String(m.captures[1]) for m in eachmatch(r"^function ((?:run|fail)_\w+)\(text::String\)"m, LANGUAGE_PROGRAM)]
+    calls = [name => argument for name in names for argument in get(LANGUAGE_ARGUMENTS, name, [""])]
+    for copy_limit in (NewCompiler.COPY_LIMIT, 0)
+        @test find_differences(LANGUAGE_PROGRAM, calls; copy_limit) == []
+    end
+end
+
+# The limits of each type of a number, as texts in the language.
+const LIMIT_VALUES = Dict(
+    "Int" => ["0", "1", "-1", "2", "-3", "7", "100", "9223372036854775807", "(-9223372036854775807 - 1)", "2147483648", "-2147483649", "255", "256"],
+    "Int32" => "Int32(" .* ["0", "1", "-1", "2", "-3", "7", "100", "2147483647", "-2147483648", "255", "256"] .* ")",
+    "UInt8" => "UInt8(" .* ["0", "1", "2", "3", "7", "100", "127", "128", "255"] .* ")",
+    "UInt32" => "UInt32(" .* ["0", "1", "2", "3", "7", "100", "255", "256", "2147483648", "4294967295"] .* ")",
+    "UInt64" => [("UInt64(" .* ["0", "1", "2", "3", "7", "100", "255", "256", "4294967296", "9223372036854775807"] .* ")"); "(UInt64(0) - UInt64(1))"; "(UInt64(1) << 63)"])
+const SHIFT_DISTANCES = [-9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
+const OPERATORS_OF_NUMBERS = ["+", "-", "*", "<", "<=", ">", ">=", "==", "!=", "&", "|"]
+
+"A program that gives the result of each operator for each two values of a type, and its calls. An operation that can fail is one call."
+function make_number_program()
+    parts, calls = String[], Pair{String,String}[]
+    for (type, values) in LIMIT_VALUES
+        push!(parts, "function get_$type()\nreturn [$(join(values, ", "))]\nend\n")
+        operations = [[operator => "left $operator right" for operator in OPERATORS_OF_NUMBERS]; "xor" => "xor(left, right)"]
+        lines = ["append_text!(bytes, describe($text))\nappend_byte!(bytes, 32)\n" for (_, text) in operations]
+        push!(parts, "function run_$type(text::String)\nbytes = UInt8[]\nfor left in get_$type()\nfor right in get_$type()\n$(join(lines))end\nend\nreturn make_text(bytes)\nend\n")
+        push!(calls, "run_$type" => "")
+        shifts = ["append_text!(bytes, describe(left $operator distance))\nappend_byte!(bytes, 32)\n" for operator in ("<<", ">>>")]
+        push!(parts, "function shift_$type(text::String)\nbytes = UInt8[]\nfor left in get_$type()\nfor distance in [$(join(SHIFT_DISTANCES, ", "))]\n$(join(shifts))end\nend\nreturn make_text(bytes)\nend\n")
+        push!(calls, "shift_$type" => "")
+        for operation in ("div", "rem")
+            push!(parts, "function $(operation)_$type(text::String)\nreturn describe($operation(get_$type()[Int(codeunit(text, 1))], get_$type()[Int(codeunit(text, 2))]))\nend\n")
+            append!(calls, ["$(operation)_$type" => String(UInt8[left, right]) for left in eachindex(values) for right in eachindex(values)])
+        end
+        for other in keys(LIMIT_VALUES)
+            push!(parts, "function convert_$(type)_$other(text::String)\nreturn describe($other(get_$type()[Int(codeunit(text, 1))]))\nend\n")
+            append!(calls, ["convert_$(type)_$other" => String(UInt8[index]) for index in eachindex(values)])
+        end
+    end
+    return LANGUAGE_PROGRAM * join(parts), calls
+end
+
+@testset "numbers" begin
+    program, calls = make_number_program()
+    @test find_differences(program, calls) == []
+end
+
+@testset "the limits of a run" begin
+    program = compile_program(TEXT_FUNCTIONS * """
+        struct Large
+            x1::Int
+            x2::Int
+            x3::Int
+            x4::Int
+        end
+        function run_without_end(text::String)
+            while true
+            end
+        end
+        function use_memory(text::String)
+            values = Large[]
+            while true
+                push!(values, Large(1, 2, 3, 4))
+            end
+        end
+        function use_memory_once(text::String)
+            values = Large[]
+            for index in 1:1000
+                push!(values, Large(index, 2, 3, 4))
+            end
+            return make_number_text(values[1000].x1)
+        end
+        """)
+    (endless, large, small) = run_calls(program, ["run_without_end" => "", "use_memory" => "", "use_memory_once" => ""]; time_limit = 0.1, memory_limit = 2^20)
+    @test endless.outcome == Giulia.time_over && endless.used_slots == Set(["run_without_end(String)"])
+    @test (large.outcome, large.text) == (Giulia.stopped, "the run used 1048576 bytes of memory")
+    @test (small.outcome, small.text) == (Giulia.passed, "1000")
+end

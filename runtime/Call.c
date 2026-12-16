@@ -59,8 +59,8 @@ _Noreturn void stop_run(void) {
 }
 
 // Copies of the process keep what this function does.
-void prepare_calls(void) {
-    prepare_memory();
+void prepare_calls(size_t memory_size) {
+    prepare_memory(memory_size);
     stack = map_memory(STACK_LIMIT_SIZE + STACK_SIZE, PROT_NONE, MAP_PRIVATE | MAP_NORESERVE);
     if (mprotect(stack + STACK_LIMIT_SIZE, STACK_SIZE, PROT_READ | PROT_WRITE) < 0) fail("cannot make a stack");
     // The handler needs a stack of its own, because the stack of the function can be full.

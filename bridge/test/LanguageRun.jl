@@ -1,7 +1,7 @@
 # Compiles programs in the new language with the new compiler, and runs them in the run process. A program has functions that get a
 # text and give a text, so the tests compare these texts with those of stock Julia.
 
-using Giulia: compile_llvm_text, make_code_block, build_runtime
+using Giulia: compile_llvm_text, make_code_block, build_runtime, with_target_machine
 
 "A compiled program. The run process gets the code file and the numbers."
 struct CompiledProgram
@@ -67,7 +67,7 @@ function compile_program(text::String; settings...)
         function add_block!(llvm_text)
             write(file, zeros(UInt8, mod(-position(file), 64)))
             offset = position(file)
-            write(file, make_code_block(compile_llvm_text(llvm_text)))
+            write(file, make_code_block(with_target_machine(machine -> compile_llvm_text(llvm_text, machine))))
             return offset
         end
         for slot in filter(endswith(')'), get_slots(program))
@@ -87,12 +87,13 @@ end
 """
 Call functions of a program that get a text and give a text. `calls` holds names of functions with their arguments.
 """
-function run_calls(program::CompiledProgram, calls; time_limit = 10.0)
+function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_limit = 2^30)
     request = IOBuffer()
     write_number(number) = write(request, Int64(number))
     write_text(text) = (write_number(ncodeunits(text)); write(request, text))
     c_slots = filter(startswith("ccall("), collect(keys(program.slot_numbers)))
-    foreach(write_number, (length(program.slot_numbers), length(program.offsets), length(c_slots), length(calls), program.caller_offset, round(Int, 1e6 * time_limit)))
+    foreach(write_number, (length(program.slot_numbers), length(program.offsets), length(c_slots), length(calls), program.caller_offset,
+                           round(Int, 1e6 * time_limit), memory_limit))
     for (slot, offset) in program.offsets
         write_number(get!(() -> length(program.slot_numbers) + 1, program.slot_numbers, slot))
         write_number(offset)

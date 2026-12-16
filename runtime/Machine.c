@@ -10,8 +10,6 @@
 #include <string.h>
 #include <sys/mman.h>
 
-// The same for each run, so that a run does not depend on the machine. The region uses only the pages that the run writes.
-static const size_t MEMORY_SIZE = (size_t)4 << 30;
 // After a run, the process keeps this much memory for the next one.
 static const size_t KEPT_SIZE = 16 << 20;
 
@@ -35,6 +33,7 @@ enum Fault { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_E
 
 static Machine machine;
 static char *region;
+static size_t region_size;
 static char fault_text[200];
 static const char *fault;               // why the last run ended, and the number of its bytes
 static int64_t fault_size;
@@ -59,7 +58,7 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
     case FAULT_DIVISION: set_fault(sprintf(fault_text, "a division by zero, or the smallest number divided by -1")); break;
     case FAULT_NUMBER: set_fault(sprintf(fault_text, "the number %" PRId64 " does not fit into the type", first)); break;
     case FAULT_EMPTY_ARRAY: set_fault(sprintf(fault_text, "`pop!` of an array without elements")); break;
-    case FAULT_MEMORY: set_fault(sprintf(fault_text, "the run used %zu bytes of memory", MEMORY_SIZE)); break;
+    case FAULT_MEMORY: set_fault(sprintf(fault_text, "the run used %zu bytes of memory", region_size)); break;
     }
     stop_run();
 }
@@ -103,10 +102,11 @@ static Text *make_text(char **table, const Array *bytes) {
     return text;
 }
 
-// Copies of the process keep what this function does.
-void prepare_memory(void) {
-    region = map_memory(MEMORY_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
-    machine = (Machine){region, region + MEMORY_SIZE, stop, allocate_memory, grow_array, copy_array, make_text, memcmp};
+// Copies of the process keep what this function does. The region uses only the pages that a run writes.
+void prepare_memory(size_t size) {
+    region_size = size;
+    region = map_memory(size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
+    machine = (Machine){region, region + size, stop, allocate_memory, grow_array, copy_array, make_text, memcmp};
 }
 
 // Gives the machine to a program, with its whole region free.

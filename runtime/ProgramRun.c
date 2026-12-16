@@ -105,7 +105,7 @@ _Noreturn void run_program(int connection, const char *code_path) {
     read_from_server(state_text, header.text_size);
     program = open_program(code_path, 0);
     take_message();
-    prepare_calls();
+    prepare_calls(MEMORY_LIMIT);
 
     char *state = allocate(header.state_size, 1), *next_state = allocate(header.state_size, 1);
     enum Outcome outcome = call_function(&program, header.make_caller, header.make_slot, state, NULL, header.time_limit);

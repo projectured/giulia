@@ -34,17 +34,20 @@ typedef void SignatureCode(char **table, const char *function, void *result, con
 // with `error` or with an index outside of an array.
 enum Outcome { COMPLETE, PASSED = COMPLETE, FAILED, STACK_FULL, TIME_OVER, STOPPED, CRASHED };
 
+// The memory that one run can use. It is the same on each machine, so that a run does not depend on the machine.
+#define MEMORY_LIMIT ((size_t)4 << 30)
+
 Program open_program(const char *code_path, int64_t slot_count);
 void grow_table(Program *program, int64_t slot_count);
 void read_entries(Program *program, int file, int64_t entry_count);
 const char *get_code(Program *program, int64_t offset);
 
-void prepare_calls(void);
+void prepare_calls(size_t memory_size);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
 
 _Noreturn void stop_run(void);
 
-void prepare_memory(void);
+void prepare_memory(size_t size);
 void start_run(Program *program);
 const char *get_fault(int64_t *size);
 

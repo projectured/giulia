@@ -76,7 +76,7 @@ void run_tests(const char *code_path) {
     int64_t *tests = allocate(header.test_count, sizeof *tests);
     if (!read_bytes(STDIN_FILENO, tests, header.test_count * sizeof *tests)) fail("the request is not complete");
 
-    prepare_calls();
+    prepare_calls(MEMORY_LIMIT);
     TestCopy *copies = allocate(header.copy_count, sizeof *copies);
     for (int64_t index = 0; index < header.copy_count; index++)
         copies[index].marks = map_memory(program.marks_size, PROT_READ | PROT_WRITE, MAP_SHARED);
