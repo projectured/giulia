@@ -5,7 +5,7 @@
 # through the table, so a change of it reaches no caller.
 
 # A function is small when its tree has at most this many nodes. The setting `copy limit` changes the number.
-const COPY_LIMIT = 40
+const COPY_LIMIT = 20
 # How many functions one function copies at most, with those that the copies call.
 const COPY_COUNT = 40
 
