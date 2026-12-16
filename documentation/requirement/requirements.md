@@ -31,7 +31,7 @@ projectured editor and a simulation IDE that is built on it.
 | [GR-ONLY-DEFINITIONS](#gr-only-definitions) | A program is a set of definitions | built |
 | [GR-VERSIONS](#gr-versions) | A definition never changes | in part |
 | [GR-JULIA-SYNTAX](#gr-julia-syntax) | The syntax is a subset of Julia | built |
-| [GR-FAST-CODE](#gr-fast-code) | Machine code from LLVM | built |
+| [GR-FAST-CODE](#gr-fast-code) | Machine code from LLVM, as fast as Julia | in part |
 | [GR-C-LIBRARIES](#gr-c-libraries) | A program uses C and C++ libraries | planned |
 
 ## The cycle
@@ -110,7 +110,10 @@ open decision; see [design-decisions.md](../design/design-decisions.md#1-a-subse
 
 ### GR-FAST-CODE
 
-LLVM makes the machine code, so a program runs with the speed of compiled code.
+LLVM makes the machine code, and a program is as fast as the same program in Julia. The owner named this on
+2026-12-16 as a condition for the compiler in Giulia. Today the calls through the program table make code with many
+small functions 2.1 to 2.2 times slower than Julia; see
+[design-decisions.md](../design/design-decisions.md#18-a-small-function-is-copied-into-its-callers).
 
 ### GR-C-LIBRARIES
 

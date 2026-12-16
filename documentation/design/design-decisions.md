@@ -39,10 +39,10 @@ function calls another one through the program table, at the number of its slot.
   entry.
 - **Rejected:** a direct call. The code then depends on the place of each callee, so each version needs its
   own copy.
-- **Cost:** one load and one mark for each call, and no copy of a small function into its caller. Nobody
-  measured this cost yet.
-- **Shown by:** [code-chain.jl](../../probe/code-chain.jl), and [code-block.jl](../../probe/code-block.jl) for
-  constants and jump tables.
+- **Cost:** code like that of a compiler takes 2.1 to 2.2 times the time of Julia. Decision 18 removes most of
+  this.
+- **Shown by:** [code-chain.jl](../../probe/code-chain.jl), [code-block.jl](../../probe/code-block.jl) for
+  constants and jump tables, and [call-speed.jl](../../probe/call-speed.jl) for the cost.
 
 ## 4. The key of machine code is the hash of its only input
 
@@ -145,11 +145,57 @@ the C call rules of a processor. Inference, the selection of methods and the mem
 
 - **Why:** the incremental design differs in these three parts, and nowhere else.
 
+## 18. A small function is copied into its callers
+
+**Planned**, in [the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md). **A
+proposal**, for the speed that the owner asked for. The caller asks for the body of a small function, so the
+record of the caller holds it. All other calls go through the table.
+
+- **Why:** it brings the code from 2.1 to 2.2 times the time of Julia to 1.1 to 1.2 times.
+- **Rejected for now:** two kinds of code, a quick one after an edit and a fast one later. It keeps each edit
+  local, but the proof must then cover both.
+- **Cost:** a new body of a small function reaches its callers.
+- **Shown by:** [call-speed.jl](../../probe/call-speed.jl).
+
+## 19. A slot is named by what the caller knows
+
+**Planned for the language of the editor. A proposal.** A call of `width` with an `Item` goes to the slot "`width`
+for an `Item`". What is behind the slot is one method, or the code that selects one when the program runs.
+
+- **Why:** a new method changes a slot, and no caller.
+- **Rejected:** a caller that reads the list of the methods, as the first form of the probe did. One new method
+  then reached each caller and each test.
+- **Shown by:** [count-hard-features.jl](../../probe/count-hard-features.jl).
+
+## 20. A closure is named by its place
+
+**Planned for the language of the editor. A proposal.** The type of a closure is its function and its number there,
+with the types that it captures. Its value holds the slot of its code.
+
+- **Why:** a new body of a closure changes one function. The code of a function that takes closures is the same
+  for all closures that give one type.
+- **Rejected:** a type that holds the text of the closure. The function that takes it was then compiled again
+  after each edit.
+- **Shown by:** [count-hard-features.jl](../../probe/count-hard-features.jl).
+
+## 21. The use of a field reads only this field
+
+**Planned for the language of the editor. A proposal.** A function that uses a field reads its place and its type.
+Data that can change, and a struct of more than two words, is behind a pointer.
+
+- **Why:** a new field at the end reaches only the functions that make the value. In 400 commits of projectured,
+  111 new fields were at the end and 24 at another place.
+- **Rejected:** a read of the whole struct, which reached each function that used any field.
+- **Shown by:** [count-hard-features.jl](../../probe/count-hard-features.jl) and
+  [count-editor-edits.jl](../../probe/count-editor-edits.jl).
+
 ## Open decisions
 
 | Question | Used now |
 | --- | --- |
 | Who writes the result type of a function? | The compiler finds it. An agent can write it. |
+| Must a function with many methods promise one result type? | Not in the language yet. Proposed: the compiler finds the type, and a promise is possible. |
+| Is a function compiled for its declared types, or for the exact types of each call? | Not in the language yet. A measure of the speed must decide. |
 | Must an accepted program give the result of stock Julia? | Yes |
 | Do macros come back, with limits? | No macros |
 | Which name has the project in public? | `giulia`, which is close to the name of another tool for agents |

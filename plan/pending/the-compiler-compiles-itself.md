@@ -1,9 +1,9 @@
 # The compiler compiles itself
 
 > **Status (2026-12-16):** approved by the owner. Changed on the same day, after the owner agreed to five
-> points: holders, the report of a fault, parts from Julia, C libraries, and documents. No step started.
-> It starts after
-> [the first prototype](the-smallest-language-runs-the-whole-cycle.md) is complete.
+> points: holders, the report of a fault, parts from Julia, C libraries, and documents. Step 1 is done, on the
+> branch `hard-features`. It started before the prototype was complete, on the word of the owner. Its result
+> needs one decision of the owner (section 8.1), and it changed section 4, section 5 and step 3.
 
 ## 1. The goal
 
@@ -41,6 +41,7 @@ It serves the goals of the project in this way:
 | 8 | Giulia can use external C and C++ libraries, as Julia can. | the owner, 2026-12-16 |
 | 9 | The design documents stay up to date, in the structure of the projectured documentation. | the owner, 2026-12-16 |
 | 10 | A probe with a measure decides a hard question. If the answer is still not clear, the owner decides. | the owner, 2026-12-16 |
+| 11 | The code of Giulia must be as fast as that of Julia: "bootstrapping the compiler only works if it's on par with the Julia execution speed". Section 5 has the way and section 9 the limit. | the owner, 2026-12-16; the way and the limit are proposals |
 
 The decisions of the first plan stay, and also its two open points. All other choices in this plan are
 proposals of the assistant.
@@ -243,6 +244,40 @@ from a text to a number, as a normal struct with functions.
 - **Not in this plan:** structs that C takes by value, and C code that calls a function of Giulia. The
   window of the editor needs both.
 
+### The speed of the code
+
+The probe [call-speed.c](../../probe/call-speed.c) has a small reader and checker, with the many small
+functions that a compiler has. [call-speed.jl](../../probe/call-speed.jl) runs the same program in Julia, and in
+C with each way to call. All of them check each index. A text of 2.85 MB gave, for the best of 15 runs, in three
+repeats:
+
+| The code | Time | Against Julia |
+|---|---|---|
+| Julia 1.14.0-beta2, our build | 10.5 to 11.3 ms | 1 |
+| C with direct calls | 9.8 to 10.3 ms | 0.90 to 0.93 |
+| each call through the table, with marks: the prototype | 23.5 to 24.3 ms | 2.1 to 2.2 |
+| the same, but small functions are copied into their callers | 12.1 to 12.3 ms | 1.1 to 1.2 |
+| each call through the table, without marks | 23.8 to 24.5 ms | 2.1 to 2.3 |
+
+So the code of the prototype would be two times slower than Julia. The marks cost nothing that this probe can
+see. The reason is the calls of small functions. So the compiler copies a small function into its callers:
+
+- **The copy is safe.** The caller asks the question `body_to_copy(slot)`. For a small function the answer is
+  its body, and for each other function it is "no copy". So the record of the caller holds the body, and an edit
+  of a large function still reaches no caller.
+- **The copy marks the slot of the small function,** so the record of a test stays complete.
+- **The price:** a new body of a small function reaches its callers. In the last 400 commits of the editor, 466 of
+  2,187 new bodies were in small functions. Such a function has 7 calls in the median and 229 at 90 %, counted by
+  name ([count-editor-edits.jl](../../probe/count-editor-edits.jl)). One function needs about 1 ms in LLVM, and
+  the functions compile at the same time on all processors.
+- **If measure 1 fails for such an edit,** the next way is two kinds of code: at once the code with all calls
+  through the table, and later the fast code, which replaces it with one write into the table. It is not in this
+  plan, because the proof must then cover two kinds of code.
+
+For one edit, our own code is the smaller part of the time. In the prototype, one changed function takes 1.0 ms
+from its key to its code, and LLVM takes 0.8 to 0.9 ms of a compile. LLVM has the same speed in both systems. The
+speed of our own code counts for a whole program, for the tests of the compiler, and for the editor.
+
 ## 6. The server is a Giulia program
 
 - **One loop.** The server is a running program of the prototype: `advance` waits for one request,
@@ -331,19 +366,20 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 date, and one commit. A hard question gets a probe with a measure first. If the measure does not decide it,
 the owner does.
 
-- [ ] **Step 1: the cost of the hard features.** The probe of section 3 gets the features that the
+- [x] **Step 1: the cost of the hard features.** The probe of section 3 gets the features that the
   editor needs and this plan does not add: a method that the program selects when it runs, type
   parameters, closures, and a struct that can change. This step makes no compiler.
   *Done when* a table as in section 3 shows, for each feature, what a new method, a new type and a new
   body reach. If one normal edit reaches all callers of a function, the plan stops for a decision of
   the owner. The compiler must not stand on a design that fails at the editor.
+  *Done 2026-12-16*, see section 8.1.
 - [ ] **Step 2: the new compiler for the old language.** The reader, the checker, the text for LLVM and
   `ask`, in the subset of section 4. Julia runs it. It has its own reader, because the parser of Julia
   is not in the subset.
   *Done when* the tests of the prototype pass with the new compiler, it gives the 14 rows of section 3,
   and its reader agrees with the parser of Julia on 10,000 random programs.
 - [ ] **Step 3: the new language.** Each part of section 4 with its machine code, the region, the
-  blocks with constants, and the C functions.
+  blocks with constants, the C functions, and the copy of small functions into their callers.
   *Done when* each part gives the result of stock Julia, also in the cases that end the run, and the
   compiler accepts its own source.
 - [ ] **Step 4: the compiler compiles itself.** Julia runs the compiler, which compiles its own source
@@ -364,6 +400,92 @@ the owner does.
   compiler in 8 branches at the same time, and a compiler with a fault can not become the server.
 - [ ] **Step 8: the proof and the measures.** Section 9, with a report in this plan.
 
+### 8.1 What step 1 gave
+
+The probe [count-hard-features.jl](../../probe/count-hard-features.jl) has a program with 100 callers of each
+thing. An interpreter runs its tests. After each of the 18 edits, the kept outcomes are equal to those of an empty
+store and to those of Julia. These are chosen edits and not random ones, so the proof of section 9 is still
+necessary for each feature. The check can fail: in two copies of the probe, the record of a test missed one kind
+of fact, and both stopped with a wrong outcome. The probe compares three designs:
+
+- **wide:** the questions that come first to mind. A caller reads the list of methods, the type of a closure
+  holds its text, and the use of a field reads the whole struct.
+- **exact:** a caller reads only what it needs. Each function is compiled for the exact types of each call, as in
+  Julia.
+- **declared:** as exact, but a function is compiled one time for its declared types. Only a type parameter gives
+  one code for each type.
+
+Each cell has the functions that the compiler looks at again / that LLVM compiles / the tests that run:
+
+| Edit | wide | exact | declared |
+|---|---|---|---|
+| a method gets a new body | 1 / 1 / 400 | 1 / 1 / 400 | 1 / 1 / 400 |
+| a new type with its method and a test | 304 / 102 / 401 | 3 / 2 / 1 | 2 / 1 / 1 |
+| a new type that goes through 100 functions, with 100 tests | 502 / 300 / 500 | 201 / 200 / 100 | 101 / 100 / 100 |
+| a new type without a method | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
+| a second method for a function that had one | 100 / 0 / 100 | 0 / 0 / 0 | 1 / 0 / 0 |
+| a method for a type that a general method served | 101 / 2 / 100 | 1 / 1 / 100 | 1 / 1 / 100 |
+| **a new method gives another type than the others** | 402 / 201 / 400 | **201 / 201 / 100** | **402 / 402 / 300** |
+| the same, when the function promises its type | 302 / 101 / 400 | 1 / 1 / 0 | 1 / 1 / 0 |
+| a new method, when the methods already differ in their type | 100 / 0 / 100 | 0 / 0 / 0 | 1 / 1 / 0 |
+| a generic function with 100 types gets a new body | 100 / 1 / 100 | 100 / 1 / 100 | 100 / 1 / 100 |
+| the same, when it calls another generic function | 100 / 100 / 100 | 100 / 100 / 100 | 100 / 100 / 100 |
+| a generic function gets a new type | 3 / 2 / 1 | 3 / 2 / 1 | 3 / 2 / 1 |
+| a closure gets a new body | 4 / 3 / 1 | 2 / 1 / 1 | 2 / 1 / 1 |
+| a new closure before two others | 7 / 5 / 1 | 7 / 2 / 1 | 7 / 2 / 1 |
+| the function that takes 200 closures gets a new body | 200 / 200 / 100 | 200 / 1 / 100 | 200 / 1 / 100 |
+| data that can change gets a new field at the end | 101 / 1 / 100 | 1 / 1 / 100 | 1 / 1 / 100 |
+| the same field at the start | 101 / 101 / 100 | 101 / 101 / 100 | 101 / 101 / 100 |
+| a struct of three words gets a new field at the end | 101 / 1 / 100 | 1 / 1 / 100 | 1 / 1 / 100 |
+
+A test that runs a changed function must run again, so 400 in the first row is correct.
+
+**The rules that the table shows,** all proposals for the language of the editor:
+
+- **A slot is named by what the caller knows:** the function and the types at the call. The server decides what
+  is behind the slot: one method, or the code that selects one. So a new method changes a slot and no caller.
+- **The record of a test holds each selection** that the program made, as "`width` for a `Label` is this
+  method". So a new method for another type repeats no test.
+- **A closure is named by its place** in its function, and its value holds the slot of its code. Then the code of
+  a function that takes closures is the same for all closures that give one type.
+- **The use of a field reads the place and the type of this field.** Data that can change, and a struct of more
+  than two words, is behind a pointer. So a new field at the end reaches only what makes the value.
+
+**What is normal in the editor?** [count-editor-edits.jl](../../probe/count-editor-edits.jl) read the last 400
+commits of projectured that change its sources, from 2026-11-11 to 2026-12-16, with 8,159 changed definitions.
+[count-editor-methods.jl](../../probe/count-editor-methods.jl) read the 18,125 methods of its loaded packages.
+
+| Edit | How often | What it reaches |
+|---|---|---|
+| a new body | 2,187 | one function; for a small one also its callers (section 5) |
+| a new method of a function with other methods | 1,330 | one function, with the one exception below |
+| a new type | 188 | nothing that exists |
+| a new field at the end | 111 | what makes the value |
+| a new field at another place | 24 | all functions that use a later field |
+
+**The exception: a new method that gives another type than the others.** It reaches all callers that do not know
+the exact type. This can occur about one time for each function, because after it the methods differ already. In
+the editor, the methods of 571 of 1,261 functions with many methods give one type, or one type and `nothing`. The
+methods of 441 functions do not agree. These 1,261 functions have 9,597 methods after their first ones, so at
+most about 5 % of the new methods had this effect. This count takes the code of today, and it misses a function
+that agreed again later.
+
+**The decision for the owner.** Two ways:
+
+1. **The compiler finds the type, and a promise is possible** (the proposal). An edit of this kind reaches the
+   callers one time, and the answer to the agent names them. Where an agent wrote a promise, such as "each method
+   of `width` gives an `Int`", the new method gets the error and no caller is reached.
+2. **A promise is necessary.** Without it, the result of such a call has the type `Any`. Then no edit of this kind
+   reaches a caller, but agents must write about 571 promises for the editor, or its code gets slower.
+
+**What stays open for the plan of the editor:**
+
+- **exact or declared types?** Both stay local. Julia has code for 65,840 lists of types for 15,214 methods of the
+  editor, with a median of 1 and a largest count of 6,252. One code for each method needs less work and memory, but
+  its calls are slower. A measure of the speed must decide it. The compiler of this plan has no abstract type, so
+  it does not need the answer.
+- **A generic function with many types** costs one compile for each type when its text names other types.
+
 ## 9. The proof and the measures
 
 **The proof.** The generator of the first plan gets the new language. It makes 10,000 random edits,
@@ -375,11 +497,11 @@ to those of stock Julia. One difference stops the plan until its cause is known.
 
 | | Measure | Limit |
 |---|---|---|
-| 1 | time from an edit of one compiler function to its test results, without the time of the tests, median of 100 | 50 ms |
+| 1 | time from an edit of one compiler function to its test results, without the time of the tests, median of 100; the same for 100 edits of small functions | 50 ms |
 | 2 | time to check the records after one edit, in a program with 10,000 functions | 10 ms |
 | 3 | memory that the server has alone between two requests | 40 MB |
 | 4 | first compile of the whole compiler with an empty store, with 16 processes against 1 | 8 times faster |
-| 5 | compile of the compiler by itself, against the same compiler in Julia after its first run | a report |
+| 5 | compile of the compiler by itself, without the time in LLVM, against the same compiler in Julia after its first run | 1.2 times the time of Julia |
 | 6 | growth of the store for each edit of the compiler, mean of 200 | a report |
 | 7 | questions that were computed again with an equal answer, for each question | a report, which finds questions that read too much |
 | 8 | memory that one more test process has alone, and one more compile process before its work | 0.5 MB |
@@ -408,6 +530,5 @@ If a limit does not hold, the report names the cause. The owner then decides how
   wrong. So the proof also compares with stock Julia, and the way through Julia stays in the tests.
 - **The second run can differ.** The report of section 7 needs a test that does the same again. Step 5
   counts the tests of the compiler that do not.
-- **Calls through the table.** The compiler makes many small calls. Measure 5 shows the price. A copy
-  of a small function into its caller is not in this plan. With section 3 it is safe to add, because
-  the caller then reads the body of the callee, and the record shows it.
+- **The speed.** The probe of section 5 is a small program. The real compiler also makes texts and arrays, which
+  the probe does not. Measure 5 shows the result for the real one.
