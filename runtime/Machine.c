@@ -5,8 +5,10 @@
 // end of the run. Then the whole region is free.
 
 #include "Runtime.h"
+#include <dlfcn.h>
 #include <inttypes.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 
@@ -26,15 +28,16 @@ typedef struct {
     Array *(*copy)(char **table, const Array *array, int64_t size);
     Text *(*make_text)(char **table, const Array *bytes);
     int (*compare)(const void *bytes, const void *other, size_t count);
+    void *(*find_c_function)(char **table, int64_t slot, const char *library, const char *name);
 } Machine;
 
 // `compiler/LlvmHelper.jl` has the same numbers for the first five.
-enum Fault { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_MEMORY };
+enum Fault { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_MEMORY, FAULT_C_FUNCTION };
 
 static Machine machine;
 static char *region;
 static size_t region_size;
-static char fault_text[200];
+static char fault_text[400];
 static const char *fault;               // why the last run ended, and the number of its bytes
 static int64_t fault_size;
 
@@ -59,6 +62,7 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
     case FAULT_NUMBER: set_fault(sprintf(fault_text, "the number %" PRId64 " does not fit into the type", first)); break;
     case FAULT_EMPTY_ARRAY: set_fault(sprintf(fault_text, "`pop!` of an array without elements")); break;
     case FAULT_MEMORY: set_fault(sprintf(fault_text, "the run used %zu bytes of memory", region_size)); break;
+    case FAULT_C_FUNCTION: set_fault(snprintf(fault_text, sizeof fault_text, "%s", dlerror())); break;
     }
     stop_run();
 }
@@ -102,11 +106,29 @@ static Text *make_text(char **table, const Array *bytes) {
     return text;
 }
 
+// Each slot of a C function whose address is known holds this address here.
+static void **c_functions;
+static int64_t c_function_count;
+
+// The process keeps each library that it opened.
+static void *find_c_function(char **table, int64_t slot, const char *library, const char *name) {
+    if (slot < c_function_count && c_functions[slot]) return c_functions[slot];
+    void *handle = dlopen(library, RTLD_LAZY);
+    void *address = handle ? dlsym(handle, name) : NULL;
+    if (!address) stop(table, FAULT_C_FUNCTION, 0, 0);
+    if (slot >= c_function_count) {
+        c_functions = reallocate(c_functions, (2 * slot + 1) * sizeof *c_functions);
+        memset(c_functions + c_function_count, 0, (2 * slot + 1 - c_function_count) * sizeof *c_functions);
+        c_function_count = 2 * slot + 1;
+    }
+    return c_functions[slot] = address;
+}
+
 // Copies of the process keep what this function does. The region uses only the pages that a run writes.
 void prepare_memory(size_t size) {
     region_size = size;
     region = map_memory(size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
-    machine = (Machine){region, region + size, stop, allocate_memory, grow_array, copy_array, make_text, memcmp};
+    machine = (Machine){region, region + size, stop, allocate_memory, grow_array, copy_array, make_text, memcmp, find_c_function};
 }
 
 // Gives the machine to a program, with its whole region free.

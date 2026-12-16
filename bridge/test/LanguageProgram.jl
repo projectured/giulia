@@ -6,6 +6,7 @@ const NEGATIVE = -7
 const IS_ON = true
 const GREETING = "héllo \"you\" \$name \\ \t end\r\n"
 const EMPTY_TEXT = ""
+const LIBC = "libc.so.6"
 
 struct Nothing_In_It
 end
@@ -518,4 +519,40 @@ end
 
 function fail_deep_calls(text::String)
     return describe(go_deep_without_end(1))
+end
+
+# ------------------------------------------------------------------------------------------------------------------- C functions
+
+function get_c_length(text::String)
+    return ccall((:strlen, LIBC), Int, (Ptr{UInt8},), text)
+end
+
+function run_c_functions(text::String)
+    bytes = [UInt8(1), UInt8(2), UInt8(3), UInt8(4)]
+    start = ccall((:memset, LIBC), Ptr{UInt8}, (Ptr{UInt8}, Int32, Int), bytes, Int32(65), 3)
+    same = ccall((:memchr, LIBC), Ptr{UInt8}, (Ptr{UInt8}, Int32, Int), bytes, Int32(4), 4)
+    nowhere = ccall((:memchr, LIBC), Ptr{UInt8}, (Ptr{UInt8}, Int32, Int), bytes, Int32(5), 4)
+    numbers = [1, 2]
+    ccall((:memcpy, LIBC), Cvoid, (Ptr{UInt8}, Ptr{UInt8}, UInt64), numbers, [-5, 6], UInt64(8))
+    negative = ccall((:abs, LIBC), Int32, (Int32,), Int32(-5)) - Int32(9)
+    upper = ccall((:toupper, LIBC), Int32, (Int32,), Int32(104))
+    quotient = ccall((:labs, LIBC), Int, (Int,), -9223372036854775807)
+    order = ccall((:strcmp, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}), "abc", "abd") < Int32(0)
+    address = ccall((:strchr, LIBC), Ptr{UInt8}, (Ptr{UInt8}, Int32), GREETING, Int32(34))
+    return join_texts([make_text(bytes), describe(Int(same) - Int(start)), describe(Int(nowhere)), describe(numbers), describe(negative), describe(upper),
+                       describe(quotient), describe(order), describe(get_c_length(GREETING)), describe(get_c_length("")), describe(get_c_length(address)),
+                       describe(address == nowhere), describe(nowhere == nowhere)], ",")
+end
+
+function get_c_length(address::Ptr{UInt8})
+    return ccall((:strlen, LIBC), UInt32, (Ptr{UInt8},), address)
+end
+
+function run_c_calls_in_loops(text::String)
+    sum = 0
+    for word in ["a", "bcd", "", text]
+        sum = sum * 10 + get_c_length(word)
+        ccall((:srand, LIBC), Cvoid, (UInt32,), UInt32(sum))
+    end
+    return describe(sum)
 end

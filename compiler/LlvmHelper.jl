@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 8 addresses:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 9 addresses:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -8,6 +8,7 @@
 #   6      copy(table, array, size)                      gives a new array with the same elements
 #   7      make_text(table, array)                       gives a text with the bytes of an array
 #   8      compare(bytes, other_bytes, count)            gives 0 when the bytes are equal
+#   9      find_c_function(table, slot, library, name)   gives the address of a C function, or ends the run
 # `runtime/Machine.c` has these functions.
 
 # Functions of the C library must not be called, because the code can hold no address. A function with a large frame touches

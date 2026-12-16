@@ -90,3 +90,85 @@ end
     @test (large.outcome, large.text) == (Giulia.stopped, "the run used 1048576 bytes of memory")
     @test (small.outcome, small.text) == (Giulia.passed, "1000")
 end
+
+# C leaves the bits above a small value undefined, so each side must set those that it needs.
+const C_PROGRAM = """
+    #include <stdbool.h>
+    #include <stdint.h>
+    uint8_t add_small(uint8_t first, uint8_t second) { return first + second; }
+    bool is_larger(uint8_t first, uint8_t second) { return first > second; }
+    int32_t choose(bool flag, int32_t first, uint32_t second) { return flag ? first : (int32_t)second; }
+    uint64_t shift(uint64_t number, uint8_t distance) { return number << distance; }
+    int64_t sum(int64_t a, int64_t b, int64_t c, int64_t d, int64_t e, int64_t f, int64_t g, uint8_t h) { return a - b + c - d + e - f + g - h; }
+    """
+
+@testset "C functions" begin
+    folder = mktempdir()
+    write(joinpath(folder, "small.c"), C_PROGRAM)
+    library = joinpath(folder, "small.so")
+    run(`cc -O2 -shared -fPIC -o $library $(joinpath(folder, "small.c"))`)
+    program = TEXT_FUNCTIONS * """
+        const SMALL = "$library"
+        const NO_LIBRARY = "libnothing.so"
+        const SMALL_shift_is_pure = true
+        const SMALL_sum_is_pure = false
+        function run_types(text::String)
+            byte = codeunit(text, 1)
+            sum = ccall((:add_small, SMALL), UInt8, (UInt8, UInt8), byte * UInt8(2), byte)
+            is_larger = ccall((:is_larger, SMALL), Bool, (UInt8, UInt8), sum + UInt8(200), UInt8(100))
+            number = ccall((:choose, SMALL), Int32, (Bool, Int32, UInt32), is_larger, Int32(-5), UInt32(4294967290))
+            other = ccall((:choose, SMALL), Int32, (Bool, Int32, UInt32), !is_larger, Int32(-5), UInt32(4294967290))
+            shifted = ccall((:shift, SMALL), UInt64, (UInt64, UInt8), UInt64(3), UInt8(40))
+            many = ccall((:sum, SMALL), Int, (Int, Int, Int, Int, Int, Int, Int, UInt8), 1, 20, 300, 4000, 50000, 600000, 7000000, byte)
+            if is_larger
+                many = many + 1
+            end
+            return join_texts([make_number_text(Int(sum)), make_number_text(Int(number)), make_number_text(Int(other)), make_number_text(Int(shifted)),
+                               make_number_text(many)], ",")
+        end
+        function fail_library(text::String)
+            if text == "library"
+                ccall((:strlen, NO_LIBRARY), Int, (Ptr{UInt8},), text)
+            elseif text == "function"
+                ccall((:nothing, SMALL), Int, (Ptr{UInt8},), text)
+            end
+            return text
+        end
+        """
+    calls = ["run_types" => "d", "run_types" => "e", "run_types" => "\x01", "fail_library" => ""]
+    @test find_differences(program, calls) == []
+    results = run_calls(compile_program(program), ["run_types" => "d", "fail_library" => "library", "fail_library" => "function"])
+    @test issubset(["ccall((:add_small, SMALL))", "ccall((:sum, SMALL))"], results[1].used_slots)
+    @test results[2].outcome == results[3].outcome == Giulia.stopped
+    @test startswith(results[2].text, "libnothing.so: cannot open") && contains(results[3].text, "undefined symbol: nothing")
+
+    questions = ask_about(program)
+    is_pure(slot) = NewCompiler.is_c_function_pure(questions, NewCompiler.get_number!(questions.names, slot))
+    @test [is_pure("ccall((:$name, SMALL))") for name in ("shift", "sum", "choose")] == [true, false, false]
+    # A new version of a library changes the code in the slots of its functions, and no function of the program.
+    slots = ["ccall((:sum, SMALL))", "ccall((:strlen, NO_LIBRARY))", "run_types(String)"]
+    get_codes() = [get_answer(questions, NewCompiler.ASK_CODE, slot) for slot in slots]
+    codes = get_codes()
+    NewCompiler.set_input!(questions, NewCompiler.ASK_LIBRARY, NewCompiler.get_number!(questions.names, library), "another version")
+    NewCompiler.update_program!(questions)
+    @test (get_codes() .== codes) == [false, true, true]
+end
+
+include("RandomLanguageProgram.jl")
+const TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS)
+
+"Compare random programs with stock Julia. Return the seed of each program that differs, with the calls."
+function find_random_differences(seeds)
+    differences = []
+    for seed in seeds
+        text, runs = make_language_program(MersenneTwister(seed))
+        found = find_differences(text, [run => argument for run in runs for argument in ("", "héllo")]; known_text = TEXT_FUNCTIONS, known = TEXT_MODULE,
+                                 is_interpreted = true, time_limit = 0.02)
+        isempty(found) || push!(differences, seed => found)
+    end
+    return differences
+end
+
+@testset "random programs" begin
+    @test find_random_differences(1:20) == []
+end

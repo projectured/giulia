@@ -3,23 +3,19 @@
 // The request holds 64-bit numbers and texts. A text is the number of its bytes and then the bytes.
 //   the header
 //   for each entry: a slot and an offset
-//   for each C function: a slot, the library as a text, and the name as a text
 //   for each call: the slot of the function, and the argument as a text
 // The answer for each call: the outcome, the signal, the number of marks, the marked slots, and a text. The text is the result, or
 // why the run ended.
 
 #include "Runtime.h"
-#include <dlfcn.h>
 #include <signal.h>
-#include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <sys/prctl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 typedef struct {
-    int64_t slot_count, entry_count, c_function_count, call_count;
+    int64_t slot_count, entry_count, call_count;
     int64_t caller_offset;              // the code that calls a function with a text that gives a text
     int64_t time_limit;                 // in microseconds of processor time
     int64_t memory_limit;               // in bytes
@@ -71,28 +67,11 @@ _Noreturn static void run_copy(int64_t slot, const Text *argument) {
     _exit(0);
 }
 
-// The address of a C function. The process keeps the library.
-static void *find_c_function(const char *library, const char *name) {
-    void *handle = dlopen(library, RTLD_NOW);
-    void *address = handle ? dlsym(handle, name) : NULL;
-    if (address) return address;
-    fprintf(stderr, "%s\n", dlerror());
-    fail("cannot find a C function");
-}
-
 void run_functions(const char *code_path) {
     signal(SIGCHLD, SIG_DFL);
     read_request(&header, sizeof header);
     program = open_program(code_path, header.slot_count);
     read_entries(&program, STDIN_FILENO, header.entry_count);
-    for (int64_t index = 0; index < header.c_function_count; index++) {
-        int64_t slot = read_number();
-        Text *library = read_text(), *name = read_text();
-        if (slot < 1 || slot > program.slot_count) fail("a slot is outside the table");
-        program.table[slot] = find_c_function(library->bytes, name->bytes);
-        free(library);
-        free(name);
-    }
     prepare_calls(header.memory_limit);
     for (int64_t index = 0; index < header.call_count; index++) {
         int64_t slot = read_number();

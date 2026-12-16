@@ -1,0 +1,309 @@
+# Makes random programs that use each part of the language. The programs are correct, and most of their runs end without an error.
+# Each function calls only functions before it, and each loop counts its passes, so each run ends.
+
+const NUMBER_TYPES = ["Int", "UInt8", "Int32", "UInt32", "UInt64"]
+
+struct LanguageStruct
+    name::String
+    is_mutable::Bool
+    field_types::Vector{String}
+end
+
+struct LanguageFunction
+    name::String
+    argument_types::Vector{String}
+    result_type::String                      # "" for a function that gives no value
+end
+
+mutable struct LanguageGenerator
+    const random::MersenneTwister
+    const structs::Vector{LanguageStruct}
+    const constants::Dict{String,String}     # the type of each constant
+    const functions::Vector{LanguageFunction}
+    const types::Vector{String}              # the types that the program uses
+    call_count::Int                          # the calls that the function can still hold
+    count::Int                               # gives each variable of a loop a name of its own
+end
+
+is_array(type) = startswith(type, "Vector{")
+get_element(type) = type[8:end-1]
+find_struct_of(generator, type) = (index = findfirst(other -> other.name == type, generator.structs); index === nothing ? nothing : generator.structs[index])
+has_chance(generator, part) = rand(generator.random) < part
+choose(generator, values) = rand(generator.random, values)
+
+"A random program as a text, without the functions of `Text.jl`, and the names of its functions that get a text and give a text."
+function make_language_program(random; struct_count = rand(random, 0:4), function_count = rand(random, 2:8))
+    types = [NUMBER_TYPES; "Int"; "Int"; "Bool"; "Bool"; "String"; "Vector{Int}"; "Vector{UInt8}"; "Vector{String}"; "Vector{Vector{Int32}}"]
+    generator = LanguageGenerator(random, [], Dict(), [], types, 0, 0)
+    parts = String[]
+    for index in 1:struct_count
+        name, is_mutable = "S$index", rand(random) < 0.5
+        field_types = [choose(generator, types) for _ in 1:rand(random, 0:4)]
+        rand(random) < 0.3 && push!(field_types, "Vector{$name}")
+        push!(generator.structs, LanguageStruct(name, is_mutable, field_types))
+        push!(types, name, name, "Vector{$name}")
+        push!(parts, "$(is_mutable ? "mutable " : "")struct $name\n$(join("    x$place::$type\n" for (place, type) in enumerate(field_types)))end\n")
+    end
+    for (index, type) in enumerate(("Int", "Int", "Bool", "String"))
+        generator.constants["C$index"] = type
+        push!(parts, "const C$index = $(make_literal(generator, type))\n")
+    end
+    for index in 1:function_count
+        push!(parts, make_function(generator, "f$(choose(generator, 1:5))", index))
+    end
+    runs = ["run_$index" for index in 1:3]
+    append!(parts, (make_run(generator, name) for name in runs))
+    foreach(type -> is_array(type) && push!(types, get_element(type)), types)          # it also comes to the types that it adds
+    return join(parts, "\n") * join(make_description(generator, type) for type in unique(types)), runs
+end
+
+function make_function(generator, name, index)
+    argument_types = [choose(generator, generator.types) for _ in 1:choose(generator, 0:3)]
+    any(other -> other.name == name && other.argument_types == argument_types, generator.functions) && (name = "g$index")
+    result_type = has_chance(generator, 0.15) ? "" : choose(generator, generator.types)
+    generator.call_count = 3
+    variables = Dict("a$place" => type for (place, type) in enumerate(argument_types))
+    body, _ = make_statements(generator, variables, result_type, 1, true, false)
+    # A function that always ends with an error has no result, except a written one.
+    written = result_type != "" && (has_chance(generator, 0.3) || !occursin("return ", body)) ? "::$result_type" : ""
+    arguments = join(("a$place::$type" for (place, type) in enumerate(argument_types)), ", ")
+    push!(generator.functions, LanguageFunction(name, argument_types, result_type))
+    return "function $name($arguments)$written\n$(body)end\n"
+end
+
+"A function that calls another one and describes its result, and also its arguments, because the call can change them."
+function make_run(generator, name)
+    callee = choose(generator, generator.functions)
+    lines, parts, variables = String[], String[], Dict{String,String}("text" => "String")
+    generator.call_count = 3
+    for (place, type) in enumerate(callee.argument_types)
+        push!(lines, "b$place = $(make_value(generator, variables, type, 3))")
+        variables["b$place"] = type
+        push!(parts, "describe(b$place, 4)")
+    end
+    call = "$(callee.name)($(join(("b$place" for place in eachindex(callee.argument_types)), ", ")))"
+    push!(lines, callee.result_type == "" ? call : "result = $call")
+    callee.result_type == "" || pushfirst!(parts, "describe(result, 4)")
+    return "function $name(text::String)\n    $(join(lines, "\n    "))\n    return join_texts([$(join([parts; "text"], ", "))], \"; \")\nend\n"
+end
+
+"A function that gives a text for a value of a type. The depth ends the way through a struct that holds itself."
+function make_description(generator, type)
+    start = "function describe(value::$type, depth::Int)::String\n"
+    body = if type == "String"
+        "return combine_texts([\"<\", value, \">\"])\n"
+    elseif type == "Bool"
+        "if value\nreturn \"yes\"\nend\nreturn \"no\"\n"
+    elseif type == "UInt64"
+        "return combine_texts([make_number_text(Int(value >>> 1)), \":\", make_number_text(Int(value & UInt64(1)))])\n"
+    elseif type in NUMBER_TYPES
+        "return make_number_text(Int(value))\n"
+    elseif is_array(type)
+        """
+        if depth == 0
+            return "..."
+        end
+        texts = String[]
+        for element in value
+            push!(texts, describe(element, depth - 1))
+        end
+        return combine_texts(["[", join_texts(texts, " "), "]"])
+        """
+    else
+        fields = find_struct_of(generator, type).field_types
+        isempty(fields) ? "return \"$type()\"\n" :
+            "if depth == 0\nreturn \"...\"\nend\nreturn combine_texts([\"$type(\", join_texts([$(join(("describe(value.x$place, depth - 1)" for place in eachindex(fields)), ", "))], \", \"), \")\"])\n"
+    end
+    return start * body * "end\n"
+end
+
+"""
+The text of some statements, and whether a path reaches their end. `variables` holds the variables with a value, and then those at
+the end of the block.
+"""
+function make_statements(generator, variables, result_type, depth, must_return, is_in_loop)
+    indent = "    "^depth
+    lines = String[]
+    for _ in 1:choose(generator, 0:(depth == 1 ? 6 : 3))
+        kind = choose(generator, 1:20)
+        if kind <= 4 && depth < 4
+            text, continues = make_if(generator, variables, result_type, depth, is_in_loop)
+            push!(lines, text)
+            continues || return join(lines), false
+        elseif kind <= 7 && depth < 4
+            push!(lines, make_loop(generator, variables, result_type, depth))
+        elseif kind == 8 && is_in_loop
+            push!(lines, "$indent$(choose(generator, ("break", "continue")))\n")
+            return join(lines), false
+        elseif kind <= 12
+            change = make_change(generator, variables)
+            change == "" || push!(lines, "$indent$change\n")
+        elseif kind == 13 && generator.call_count > 0 && !isempty(generator.functions)
+            push!(lines, "$indent$(make_call(generator, variables, choose(generator, generator.functions), 2))\n")
+        elseif kind == 14 && has_chance(generator, 0.1)
+            push!(lines, "$(indent)error($(make_value(generator, variables, "String", 1)))\n")
+            return join(lines), false
+        else
+            # The name of a variable tells its type, so it has one type on each path.
+            type = choose(generator, generator.types)
+            tag = filter(isletter, type) * string(count(==('{'), type), filter(isdigit, type))
+            names = sort!([name for (name, other) in variables if other == type && !startswith(name, 'i')])
+            name = !isempty(names) && has_chance(generator, 0.4) ? choose(generator, names) : "v$(choose(generator, 1:2))_$tag"
+            get(variables, name, type) == type || continue           # a loop has a variable with this name and another type
+            push!(lines, "$indent$name = $(make_value(generator, variables, type, 3))\n")
+            variables[name] = type
+        end
+    end
+    must_return || return join(lines), true
+    push!(lines, result_type == "" ? (depth > 1 || has_chance(generator, 0.5) ? "$(indent)return\n" : "") : "$(indent)return $(make_value(generator, variables, result_type, 3))\n")
+    return join(lines), false
+end
+
+function make_if(generator, variables, result_type, depth, is_in_loop)
+    indent = "    "^depth
+    lines, ends = String[], Dict{String,String}[]
+    branch_count = choose(generator, 1:3)
+    for index in 1:branch_count
+        # The condition of an `elseif` runs only when the ones before it are false, and no condition gives a variable a value.
+        push!(lines, "$indent$(index == 1 ? "if" : "elseif") $(make_value(generator, variables, "Bool", 3))\n")
+        branch_variables = copy(variables)
+        text, continues = make_statements(generator, branch_variables, result_type, depth + 1, has_chance(generator, 0.2), is_in_loop)
+        push!(lines, text)
+        continues && push!(ends, branch_variables)
+    end
+    if has_chance(generator, 0.5)
+        branch_variables = copy(variables)
+        text, continues = make_statements(generator, branch_variables, result_type, depth + 1, has_chance(generator, 0.2), is_in_loop)
+        push!(lines, "$(indent)else\n", text)
+        continues && push!(ends, branch_variables)
+    else
+        push!(ends, copy(variables))
+    end
+    push!(lines, "$(indent)end\n")
+    isempty(ends) && return join(lines), false
+    merge!(variables, Dict(name => type for (name, type) in first(ends) if all(other -> haskey(other, name), ends)))
+    return join(lines), true
+end
+
+"A loop with at most 6 passes. The variables that get their first value in it have no value after it."
+function make_loop(generator, variables, result_type, depth)
+    indent = "    "^depth
+    generator.count += 1
+    counter = "i$(generator.count)_count"
+    loop_variables = copy(variables)
+    kind = choose(generator, 1:4)
+    if kind == 1
+        head = "while $(make_value(generator, variables, "Bool", 2))"
+    elseif kind == 2
+        head = "while true"
+    else
+        name = has_chance(generator, 0.2) && !isempty(variables) ? choose(generator, sort!(collect(keys(variables)))) : "i$(generator.count)"
+        if kind == 3
+            type = "Int"
+            head = "for $name in $(choose(generator, (1, 1, 1, 0, -3))):$(choose(generator, (3, 5, make_value(generator, variables, "Int", 1))))"
+        else
+            array_type = choose(generator, filter(is_array, generator.types))
+            type = get_element(array_type)
+            head = "for $name in $(make_value(generator, variables, array_type, 2))"
+        end
+        loop_variables[name] = type
+    end
+    body, continues = make_statements(generator, loop_variables, result_type, depth + 1, false, true)
+    count = "$indent    $counter = $counter + 1\n$indent    if $counter > 6\n$indent        break\n$indent    end\n"
+    return "$indent$counter = 0\n$indent$head\n$count$body$(indent)end\n"
+end
+
+"A statement that changes an array or a struct, or an empty text when no variable holds one."
+function make_change(generator, variables)
+    places = sort!([(name, type) for (name, type) in variables if is_array(type) || (other = find_struct_of(generator, type)) !== nothing && other.is_mutable && !isempty(other.field_types)])
+    isempty(places) && return ""
+    name, type = choose(generator, places)
+    if !is_array(type)
+        field_types = find_struct_of(generator, type).field_types
+        place = choose(generator, eachindex(field_types))
+        return "$name.x$place = $(make_value(generator, variables, field_types[place], 2))"
+    end
+    kind = choose(generator, 1:6)
+    kind <= 3 && return "push!($name, $(make_value(generator, variables, get_element(type), 2)))"
+    kind == 4 && return "if length($name) > 0\npop!($name)\nend"
+    return "$name[$(make_index(generator, variables, name, 1))] = $(make_value(generator, variables, get_element(type), 2))"
+end
+
+"An index that most often is in the array or in the text."
+function make_index(generator, variables, array, depth)
+    has_chance(generator, 0.1) && return make_value(generator, variables, "Int", depth)
+    has_chance(generator, 0.3) && return "length($array)"
+    return "rem(($(make_value(generator, variables, "Int", depth))) & 65535, length($array)) + 1"
+end
+
+function make_call(generator, variables, callee, depth)
+    generator.call_count -= 1
+    return "$(callee.name)($(join((make_value(generator, variables, argument, depth - 1) for argument in callee.argument_types), ", ")))"
+end
+
+function make_literal(generator, type)
+    type == "Bool" && return string(choose(generator, (true, false)))
+    type == "String" && return repr(choose(generator, ("", "a", "ab", "b", "héllo \$ \"", "line\n\t\\")))
+    return string(choose(generator, (0, 1, 2, 3, 5, 100, -1, -7, 255, typemax(Int), typemin(Int) + 1, rand(generator.random, Int))))
+end
+
+"The smallest values of a type, for the end of the depth."
+function make_smallest_value(generator, variables, type)
+    type in ("Int", "Bool", "String") && return make_literal(generator, type)
+    type in NUMBER_TYPES && return "$type($(choose(generator, (0, 1, 2, 7, 127, 200))))"
+    is_array(type) && return "$(get_element(type))[]"
+    return "$type($(join((make_smallest_value(generator, variables, field) for field in find_struct_of(generator, type).field_types), ", ")))"
+end
+
+"A value of a type, as a text in the language."
+function make_value(generator, variables, type, depth)
+    choices = Function[]
+    part(part_type) = make_value(generator, variables, part_type, depth - 1)
+    names = sort!([name for (name, other) in variables if other == type])
+    isempty(names) || append!(choices, fill(() -> choose(generator, names), 3))
+    constants = sort!([name for (name, other) in generator.constants if other == type])
+    isempty(constants) || push!(choices, () -> choose(generator, constants))
+    fields = sort!(["$name.x$place" for (name, other) in variables for owner in (find_struct_of(generator, other),) if owner !== nothing
+                    for (place, field_type) in enumerate(owner.field_types) if field_type == type])
+    isempty(fields) || append!(choices, fill(() -> choose(generator, fields), 2))
+    arrays = sort!([name for (name, other) in variables if other == "Vector{$type}"])
+    isempty(arrays) || depth == 0 || append!(choices, fill(() -> (array = choose(generator, arrays); "$array[$(make_index(generator, variables, array, depth - 1))]"), 2))
+    (depth == 0 || isempty(choices) && has_chance(generator, 0.1)) && return isempty(choices) ? make_smallest_value(generator, variables, type) : choose(generator, choices)()
+    functions = filter(other -> other.result_type == type, generator.functions)
+    generator.call_count > 0 && !isempty(functions) && append!(choices, fill(() -> make_call(generator, variables, choose(generator, functions), depth), 3))
+    if type in NUMBER_TYPES
+        append!(choices, fill(() -> "($(part(type)) $(choose(generator, ("+", "-", "*", "&", "|"))) $(part(type)))", 3))
+        push!(choices, () -> "xor($(part(type)), $(part(type)))", () -> "($(part(type)) $(choose(generator, ("<<", ">>>"))) $(choose(generator, (0, 1, 3, 8, 40, -2, part("Int")))))",
+              () -> "$(choose(generator, ("div", "rem")))($(part(type)), $(type == "Int" ? choose(generator, (2, 3, 10, -1)) : "$type($(choose(generator, (2, 3, 10))))"))",
+              () -> make_conversion(generator, type, part))
+        has_chance(generator, 0.05) && push!(choices, () -> "$(choose(generator, ("div", "rem")))($(part(type)), $(part(type)))")
+    end
+    if type == "Int"
+        array = choose(generator, filter(is_array, generator.types))
+        push!(choices, () -> make_literal(generator, type), () -> "length($(part(array)))", () -> "ncodeunits($(part("String")))")
+    elseif type == "Bool"
+        for _ in 1:3
+            push!(choices, () -> "($(part("Bool")) $(choose(generator, ("&&", "||", "&", "|", "==", "!="))) $(part("Bool")))", () -> "!$(part("Bool"))",
+                  () -> (number = choose(generator, NUMBER_TYPES); "($(part(number)) $(choose(generator, ("<", "<=", ">", ">=", "==", "!="))) $(part(number)))"))
+        end
+        push!(choices, () -> "($(part("String")) $(choose(generator, ("==", "!="))) $(part("String")))", () -> "is_before($(part("String")), $(part("String")))")
+    elseif type == "String"
+        push!(choices, () -> make_literal(generator, type), () -> "make_number_text($(part("Int")))", () -> "combine_texts([$(part("String")), $(part("String"))])",
+              () -> "String(copy($(part("Vector{UInt8}"))))")
+    elseif is_array(type)
+        element = get_element(type)
+        append!(choices, fill(() -> "[$(join((part(element) for _ in 1:choose(generator, 1:3)), ", "))]", 3))
+        push!(choices, () -> "$element[]", () -> "copy($(part(type)))")
+    elseif !(type in NUMBER_TYPES)
+        append!(choices, fill(() -> "$type($(join(map(part, find_struct_of(generator, type).field_types), ", ")))", 2))
+    end
+    return choose(generator, choices)()
+end
+
+"A change of a number into another type. Most often, the number fits."
+function make_conversion(generator, type, part)
+    from = choose(generator, [NUMBER_TYPES; "Bool"])
+    (from == "Bool" || has_chance(generator, 0.05)) && return "$type($(part(from)))"
+    from == "UInt8" && return has_chance(generator, 0.5) ? "$type($(part(from)))" : "$type(codeunit(combine_texts([$(part("String")), \"z\"]), 1))"
+    return "$type($(part(from)) & $(from == "Int" ? 127 : "$from(127)"))"
+end

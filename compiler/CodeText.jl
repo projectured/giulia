@@ -43,6 +43,9 @@ end
 
 # The answer is a text with the slots whose numbers the code needs, and the text for LLVM. It is "" for a function that is not valid.
 function compute_code(program::Program, slot::Int)
+    if is_c_slot(program.names, slot)
+        return write_code(program, [slot], write_c_function(program, slot))
+    end
     text = ask(program, ASK_FUNCTION, slot)
     if program.needed != 0 || text == ""
         return ""
@@ -69,7 +72,7 @@ function compute_code(program::Program, slot::Int)
         place = place + 1
     end
     add_helpers!(writer)
-    return write_module(writer)
+    return write_code(program, writer.slots, combine_texts([make_text(writer.constants), make_text(writer.bytes)]))
 end
 
 # Add a function to the module. Its slots get the numbers that they have there.
@@ -120,13 +123,16 @@ function add_helpers!(writer::ModuleWriter)
     append_text!(writer.bytes, LLVM_ATTRIBUTES)
 end
 
-function write_module(writer::ModuleWriter)
-    bytes = UInt8[]
-    append_number_field!(bytes, length(writer.slots))
-    for slot in writer.slots
-        append_name_field!(bytes, writer.program, slot)
+function write_code(program::Program, slots::Vector{Int}, text::String)
+    if text == ""
+        return ""
     end
-    append_field!(bytes, combine_texts([make_text(writer.constants), make_text(writer.bytes)]))
+    bytes = UInt8[]
+    append_number_field!(bytes, length(slots))
+    for slot in slots
+        append_name_field!(bytes, program, slot)
+    end
+    append_field!(bytes, text)
     return make_text(bytes)
 end
 

@@ -33,7 +33,11 @@ function ask_about(text::String; settings...)
     return program
 end
 
-get_answer(program, kind, slot) = NewCompiler.ask(program, kind, NewCompiler.get_number!(program.names, slot))
+function get_answer(program, kind, slot)
+    name = NewCompiler.get_number!(program.names, slot)
+    NewCompiler.find_answer!(program, NewCompiler.get_question!(program, kind, name))
+    return NewCompiler.ask(program, kind, name)
+end
 
 "The slots of the definitions of a program."
 get_slots(program) = [program.names.texts[question.name] for question in program.questions
@@ -54,6 +58,10 @@ function find_errors(program)
     return errors
 end
 
+# The blocks of code by their texts for LLVM, because many programs have the same functions.
+const CODE_BLOCKS = Dict{String,Vector{UInt8}}()
+make_block(llvm_text) = get!(() -> make_code_block(with_target_machine(machine -> compile_llvm_text(llvm_text, machine))), CODE_BLOCKS, llvm_text)
+
 function compile_program(text::String; settings...)
     program = ask_about(text; settings...)
     errors = find_errors(program)
@@ -67,13 +75,15 @@ function compile_program(text::String; settings...)
         function add_block!(llvm_text)
             write(file, zeros(UInt8, mod(-position(file), 64)))
             offset = position(file)
-            write(file, make_code_block(with_target_machine(machine -> compile_llvm_text(llvm_text, machine))))
+            write(file, make_block(llvm_text))
             return offset
         end
-        for slot in filter(endswith(')'), get_slots(program))
+        slots = filter(endswith(')'), get_slots(program))
+        for slot in slots
             code = NewCompiler.read_code(program, get_answer(program, NewCompiler.ASK_CODE, slot))
             numbers = [number_slot!(program.names.texts[name]) for name in code.slots]
             offsets[slot] = add_block!(NewCompiler.fill_slot_numbers(code.text, numbers))
+            append!(slots, filter(name -> startswith(name, "ccall(") && !(name in slots), keys(slot_numbers)))         # the loop also comes to them
         end
         caller_offset = add_block!(get_answer(program, NewCompiler.ASK_CALLER, "String\nString"))
     end
@@ -91,18 +101,11 @@ function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_li
     request = IOBuffer()
     write_number(number) = write(request, Int64(number))
     write_text(text) = (write_number(ncodeunits(text)); write(request, text))
-    c_slots = filter(startswith("ccall("), collect(keys(program.slot_numbers)))
-    foreach(write_number, (length(program.slot_numbers), length(program.offsets), length(c_slots), length(calls), program.caller_offset,
+    foreach(write_number, (length(program.slot_numbers), length(program.offsets), length(calls), program.caller_offset,
                            round(Int, 1e6 * time_limit), memory_limit))
     for (slot, offset) in program.offsets
         write_number(get!(() -> length(program.slot_numbers) + 1, program.slot_numbers, slot))
         write_number(offset)
-    end
-    for slot in c_slots
-        name, library = match(r"^ccall\(\(:(.*?), \"(.*)\"\)\)$", slot).captures
-        write_number(program.slot_numbers[slot])
-        write_text(library)
-        write_text(name)
     end
     for (name, argument) in calls
         write_number(program.slot_numbers["$name(String)"])
@@ -134,8 +137,15 @@ function run_in_julia(program_module::Module, name, argument)
     end
 end
 
-function define_in_julia(text::String)
+"Define a program in a new module of Julia. `known` is a module whose functions the program can call. To interpret saves the time of the compiler."
+function define_in_julia(text::String; known = nothing, is_interpreted = false)
     program_module = Module(:Program)
+    is_interpreted && Core.eval(program_module, :(Base.Experimental.@compiler_options compile = min optimize = 0 infer = false))
+    if known !== nothing
+        for name in filter(name -> getglobal(known, name) isa Function && !startswith(string(name), '#') && !(name in (:eval, :include)), names(known; all = true))
+            Core.eval(program_module, :(const $name = $(getglobal(known, name))))
+        end
+    end
     foreach(expression -> Core.eval(program_module, expression), Meta.parseall(text).args)
     return program_module
 end
@@ -144,10 +154,15 @@ end
 is_same((outcome, text), result::CallResult) =
     outcome == result.outcome && (outcome == Giulia.passed ? text == result.text : startswith(result.text, text))
 
-"Compile a program and compare each call with stock Julia. Return the calls that differ."
-function find_differences(text::String, calls; settings...)
-    results = run_calls(compile_program(text; settings...), calls)
-    program_module = define_in_julia(text)
-    expected = [run_in_julia(program_module, name, argument) for (name, argument) in calls]
-    return [(call, one, other) for (call, one, other) in zip(calls, expected, results) if !is_same(one, other)]
+"""
+Compile a program and compare each call with stock Julia. Return the calls that differ. `known` holds the functions of `known_text`,
+which belongs to the program. A call that reaches a limit of its run is not compared, because Julia has no such limits.
+"""
+function find_differences(text::String, calls; known_text = "", known = nothing, is_interpreted = false, time_limit = 10.0, settings...)
+    results = run_calls(compile_program(known_text * text; settings...), calls; time_limit)
+    program_module = define_in_julia(text; known, is_interpreted)
+    return [(call, expected, result) for (call, result) in zip(calls, results) if !has_reached_limit(result)
+            for expected in (run_in_julia(program_module, call...),) if !is_same(expected, result)]
 end
+
+has_reached_limit(result::CallResult) = result.outcome == Giulia.time_over || startswith(result.text, "the run used ")

@@ -363,22 +363,23 @@ function write_text!(writer::LlvmWriter, node::Node)
     type = combine_texts(["{ i64, [", size, " x i8] }"])
     append_text!(writer.constants, combine_texts([name, " = private unnamed_addr constant ", type, " { i64 ", make_number_text(ncodeunits(text)),
         ", [", size, " x i8] c\""]))
-    for index in 1:ncodeunits(text)
-        append_constant_byte!(writer.constants, get_byte(text, index))
-    end
+    append_constant_bytes!(writer.constants, text)
     append_text!(writer.constants, "\\00\" }, align 8\n")
     return name
 end
 
 # Each byte that is no letter or digit is `\` and two digits with the base 16.
-function append_constant_byte!(bytes::Vector{UInt8}, byte::Int)
-    if is_name_start(byte) || is_digit(byte)
-        append_byte!(bytes, byte)
-    else
-        digits = "0123456789ABCDEF"
-        append_byte!(bytes, 92)
-        append_byte!(bytes, get_byte(digits, div(byte, 16) + 1))
-        append_byte!(bytes, get_byte(digits, rem(byte, 16) + 1))
+function append_constant_bytes!(bytes::Vector{UInt8}, text::String)
+    digits = "0123456789ABCDEF"
+    for index in 1:ncodeunits(text)
+        byte = get_byte(text, index)
+        if is_name_start(byte) || is_digit(byte)
+            append_byte!(bytes, byte)
+        else
+            append_byte!(bytes, 92)
+            append_byte!(bytes, get_byte(digits, div(byte, 16) + 1))
+            append_byte!(bytes, get_byte(digits, rem(byte, 16) + 1))
+        end
     end
 end
 
@@ -457,13 +458,13 @@ function write_call!(writer::LlvmWriter, node::Node)
         append_text!(call, argument)
     end
     append_text!(call, ")")
-    return add_call_line!(writer, node, "", make_text(call))
+    return add_call_line!(writer, node, make_text(call))
 end
 
 # Write a call. A function that gives no bytes has the type `void` in LLVM.
-function add_call_line!(writer::LlvmWriter, node::Node, attribute::String, call::String)
+function add_call_line!(writer::LlvmWriter, node::Node, call::String)
     if has_data(writer.checker, node.type)
-        return add_value!(writer, ["call ", attribute, get_value_type(writer, node), call])
+        return add_value!(writer, ["call ", get_value_type(writer, node), call])
     end
     add_line!(writer, ["call void", call])
     return "zeroinitializer"
@@ -493,46 +494,29 @@ end
 function write_caller(checker::FunctionChecker, body::Node, index::Int)
     node = find_call(body, index)
     number = combine_texts(["\$", make_number_text(index)])
-    types = String[]
-    bytes = UInt8[]
+    entry = combine_texts(["  %e = getelementptr ptr, ptr %table, i64 ", number, "\n  %f = load ptr, ptr %e\n"])
     result = get_result_type(checker, node.type)
-    attribute = ""
     if node.kind == NODE_C_CALL
-        for type in node.children[3].children
-            push!(types, combine_texts([get_plain_llvm_type(type.name), get_c_attribute(type.name)]))
-        end
-        attribute = get_c_attribute(node.children[2].name)
-    else
-        for argument in node.children
-            push!(types, get_llvm_type!(checker, argument.type))
-        end
+        return write_c_caller(node, result, number, entry)
     end
-    append_text!(bytes, combine_texts([write_signature(result, number, types), " alwaysinline #0 {\n"]))
-    append_text!(bytes, combine_texts(["  %e = getelementptr ptr, ptr %table, i64 ", number, "\n  %f = load ptr, ptr %e\n"]))
-    if node.kind == NODE_C_CALL
-        # A C function can not mark its slot itself.
-        append_text!(bytes, combine_texts(["  %m = getelementptr i8, ptr %table, i64 -", number, "\n  store i8 1, ptr %m\n"]))
+    types = String[]
+    for argument in node.children
+        push!(types, get_llvm_type!(checker, argument.type))
     end
     call = UInt8[]
-    append_text!(call, " %f(")
-    if node.kind == NODE_C_CALL
-        for place in 1:length(types)
-            if place > 1
-                append_text!(call, ", ")
-            end
-            append_text!(call, combine_texts([types[place], " %a", make_number_text(place)]))
-        end
-    else
-        append_text!(call, "ptr %table")
-        append_arguments!(call, types)
-    end
-    append_text!(call, ")\n")
+    append_text!(call, combine_texts([result, " %f(ptr %table"]))
+    append_arguments!(call, types)
+    append_text!(call, ")")
+    return write_caller_function(result, number, types, entry, make_text(call))
+end
+
+# A function that only calls another one.
+function write_caller_function(result::String, number::String, types::Vector{String}, entry::String, call::String)
+    signature = combine_texts([write_signature(result, number, types), " alwaysinline #0 {\n", entry])
     if result == "void"
-        append_text!(bytes, combine_texts(["  call void", make_text(call), "  ret void\n}\n"]))
-    else
-        append_text!(bytes, combine_texts(["  %r = call", attribute, " ", result, make_text(call), "  ret ", result, " %r\n}\n"]))
+        return combine_texts([signature, "  call ", call, "\n  ret void\n}\n"])
     end
-    return make_text(bytes)
+    return combine_texts([signature, "  %r = call ", call, "\n  ret ", result, " %r\n}\n"])
 end
 
 # The first call in a tree that goes to the slot `index` of `called_slots`.
@@ -555,32 +539,6 @@ function get_c_attribute(type::Int)
         return " zeroext"
     end
     return ""
-end
-
-function write_c_call!(writer::LlvmWriter, node::Node)
-    types = node.children[3].children
-    call = UInt8[]
-    append_text!(call, combine_texts([" @f\$", make_number_text(node.target), "(ptr %table"]))
-    for index in 1:length(types)
-        argument = node.children[index + 3]
-        value = write_value!(writer, argument)
-        if types[index].name == NAME_POINTER
-            value = write_c_address!(writer, argument, value)
-        end
-        append_text!(call, combine_texts([", ", get_plain_llvm_type(types[index].name), get_c_attribute(types[index].name), " ", value]))
-    end
-    append_text!(call, ")")
-    return add_call_line!(writer, node, "", make_text(call))
-end
-
-# The address that C gets for a text or an array: that of the first byte.
-function write_c_address!(writer::LlvmWriter, node::Node, value::String)
-    if node.type == NAME_STRING
-        return add_value!(writer, ["getelementptr i8, ptr ", value, ", i64 8"])
-    elseif node.type == NAME_POINTER
-        return value
-    end
-    return add_value!(writer, ["load ptr, ptr ", value])
 end
 
 # Put the numbers of the slots into the text of a function. The first number is that of the function itself.

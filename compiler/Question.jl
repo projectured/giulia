@@ -8,15 +8,16 @@ const ASK_SOURCE = 1                         # an input: the text of the definit
 const ASK_METHODS = 2                        # an input: the slots of the functions with a name, one in each line
 const ASK_COMPILER_PART = 3                  # an input: the version of a function of the compiler
 const ASK_SETTING = 4                        # an input: the value of a setting, or "" when the compiler decides
-const ASK_COMPILER_PARTS = 5                 # the versions of some functions of the compiler
-const ASK_TREE = 6                           # the tree of the definition in a slot, without comments and places
-const ASK_LAYOUT = 7                         # the fields of a struct
-const ASK_RESULT_TYPE = 8                    # the type that the function in a slot gives
-const ASK_FUNCTION = 9                       # the types, the calls, the errors and the text for LLVM of the function in a slot
-const ASK_COPY = 10                          # the answer about a small function, which its callers copy, or "" for each other one
-const ASK_CODE = 11                          # the whole text for LLVM of the function in a slot, with the functions that it copies
-const ASK_CALLER = 12                        # the text for LLVM of the code that calls a function of a signature from outside
-const KIND_COUNT = 12
+const ASK_LIBRARY = 5                        # an input: the version of the library with a file name, such as the hash of the file, or ""
+const ASK_COMPILER_PARTS = 6                 # the versions of some functions of the compiler
+const ASK_TREE = 7                           # the tree of the definition in a slot, without comments and places
+const ASK_LAYOUT = 8                         # the fields of a struct
+const ASK_RESULT_TYPE = 9                    # the type that the function in a slot gives
+const ASK_FUNCTION = 10                      # the types, the calls, the errors and the text for LLVM of the function in a slot
+const ASK_COPY = 11                          # the answer about a small function, which its callers copy, or "" for each other one
+const ASK_CODE = 12                          # the whole text for LLVM of the function in a slot, with the functions that it copies
+const ASK_CALLER = 13                        # the text for LLVM of the code that calls a function of a signature from outside
+const KIND_COUNT = 13
 
 const STATE_NEW = 1                          # no answer for this program is known
 const STATE_MARKED = 2                       # the answer is from before an edit that the question can reach
@@ -68,7 +69,7 @@ function is_in_chain(kind::Int)
 end
 
 function is_input(kind::Int)
-    return kind <= ASK_SETTING
+    return kind <= ASK_LIBRARY
 end
 
 function get_question!(program::Program, kind::Int, name::Int)
