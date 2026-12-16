@@ -156,7 +156,7 @@ end
                 (true, """{"program": 3, "changes": [{"slot": "wrap(Int)", "change": "changed", "result": {"old": "Int", "new": "Bool"}, """ *
                        """"callers": ["advance(State)", "test_wrap()"]}], """ *
                        """"errors": [{"slot": "advance(State)", "line": 2, "message": "field position needs Int, wrap(Int) gives Bool"}, """ *
-                       """{"slot": "test_wrap()", "line": 2, "message": "`==` needs two Int or two Bool, it gets Bool and Int"}], "blocked_count": 2}""")
+                       """{"slot": "test_wrap()", "line": 2, "message": "`==` needs $EQUAL_TYPES, it gets Bool and Int"}], "blocked_count": 2}""")
             @test ask("test", "agent-a") ==
                 (false, """{"passed": 1, "problems": [], "blocked": [{"test": "test_advance()", "error_in": "advance(State)"}, """ *
                         """{"test": "test_second_step()", "error_in": "advance(State)"}, {"test": "test_wrap()", "error_in": "test_wrap()"}], """ *
@@ -181,9 +181,9 @@ end
             @test first(ask("merge", "agent-a", "main", "wrap(Int)"))
             @test ask("show", "main", "wrap(Int)") == (false, """{"error": "the branch main has no wrap(Int)"}""")
 
-            @test ask("set", "main"; input = "x = 1\nfunction f()\nend") ==
-                (false, """{"errors": [{"line": 1, "message": "`x = 1`: the top level holds only `struct` and `function`"}, """ *
-                        """{"line": 2, "message": "a path through f ends without `return`"}]}""")
+            @test ask("set", "main"; input = "x = 1\ny = 2") ==
+                (false, """{"errors": [{"line": 1, "message": "`x = 1`: the top level holds only $TOP_LEVEL_FORMS"}, """ *
+                        """{"line": 2, "message": "`y = 2`: the top level holds only $TOP_LEVEL_FORMS"}]}""")
             # An edit gives a function another type, and it adds a caller.
             caller = "function use_number()\n return number() + 1\nend\n"
             @test first(ask("set", "main"; input = "function number()\n return 1\nend"))
@@ -196,7 +196,7 @@ end
     @testset "a test that ends in another way runs each time" begin
         with_server() do server
             test(text) = (answer_request!(server, ["set", "main"], text); answer_request!(server, ["test", "main"], ""))
-            text = "function f(x::Int)::Int\n return f(x + 1) + 1\nend\nfunction test_stack()\n return f(1) == 1\nend\n"
+            text = "function f(x::Int)::Int\n return 0 - f(x + 1)\nend\nfunction test_stack()\n return f(1) == 1\nend\n"
             expected = """{"passed": 0, "problems": [{"test": "test_stack()", "outcome": "stack_full", "signal": 0, "used": ["f(Int)", "test_stack()"]}], "blocked": [], """
             @test test(text).text == expected * """"compiled": ["f(Int)", "test_stack()"], "ran": ["test_stack()"]}\n"""
             @test test(text).text == expected * """"compiled": [], "ran": ["test_stack()"]}\n"""

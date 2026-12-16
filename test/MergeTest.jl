@@ -6,7 +6,7 @@ edit!(store, branch, values...) =
 
 "The number that each function of a branch returns."
 get_values(store, branch) =
-    Dict(Symbol(definition.name) => definition.body[1].value.value for definition in values(get_program(store, branch).definitions))
+    Dict(Symbol(definition.name) => parse(Int, match(r"return (-?\d+)", definition.text)[1]) for definition in values(get_program(store, branch).definitions))
 
 find_conflicts(action) =
     try

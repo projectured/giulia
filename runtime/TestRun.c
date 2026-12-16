@@ -2,7 +2,8 @@
 //
 // The request and the answers are 64-bit numbers:
 //   request: the header, then a slot and an offset for each entry, then the slot of each test
-//   answer, one for each test when it ends: slot, outcome, signal, number of marks, marked slots
+//   answer, one for each test when it ends: slot, outcome, signal, size of the reason, number of marks, marked slots, and then the
+//   reason why the test stopped, as bytes that fill whole numbers
 
 #include "Runtime.h"
 #include <errno.h>
@@ -20,11 +21,15 @@ typedef struct {
     int64_t copy_count;                 // the number of tests that run at the same time
 } RequestHeader;
 
-// A copy of this process that runs one test. `process` is 0 when no test runs in this place.
+enum { REASON_LIMIT = 1024 };           // a longer reason loses its end
+
+// A copy of this process that runs one test. `process` is 0 when no test runs in this place. The copy and this process share the
+// memory of the marks and of the reason.
 typedef struct {
     pid_t process;
     int64_t slot;
-    char *marks;                        // memory that this process and the copy share
+    char *marks;
+    struct { int64_t size; char bytes[REASON_LIMIT]; } *reason;
 } TestCopy;
 
 static RequestHeader header;
@@ -37,6 +42,11 @@ _Noreturn static void run_copy(const TestCopy *copy) {
         fail("cannot move the marks");
     unsigned char result = 0;
     enum Outcome outcome = call_function(&program, header.caller_offset, copy->slot, &result, NULL, header.time_limit);
+    if (outcome == STOPPED) {
+        const char *fault = get_fault(&copy->reason->size);
+        if (copy->reason->size > REASON_LIMIT) copy->reason->size = REASON_LIMIT;
+        memcpy(copy->reason->bytes, fault, copy->reason->size);
+    }
     _exit(outcome == COMPLETE && !result ? FAILED : outcome);
 }
 
@@ -49,6 +59,7 @@ static TestCopy *find_copy(TestCopy *copies, pid_t process) {
 static void start_test(TestCopy *copy, int64_t slot) {
     if (slot < 1 || slot > program.slot_count || !program.table[slot]) fail("a test has no code");
     memset(copy->marks, 0, program.marks_size);
+    memset(copy->reason, 0, sizeof *copy->reason);
     copy->slot = slot;
     copy->process = fork();
     if (copy->process < 0) fail("cannot make a copy of the process");
@@ -61,10 +72,12 @@ static void write_answer(const TestCopy *copy, int status, int64_t *answer) {
     answer[0] = copy->slot;
     answer[1] = signal ? CRASHED : WEXITSTATUS(status);
     answer[2] = signal;
-    answer[3] = 0;
+    answer[3] = copy->reason->size;
+    answer[4] = 0;
     for (int64_t slot = 1; slot <= program.slot_count; slot++)
-        if (copy->marks[program.marks_size - slot]) answer[4 + answer[3]++] = slot;
-    write_bytes(STDOUT_FILENO, answer, (4 + answer[3]) * sizeof *answer);
+        if (copy->marks[program.marks_size - slot]) answer[5 + answer[4]++] = slot;
+    write_bytes(STDOUT_FILENO, answer, (5 + answer[4]) * sizeof *answer);
+    write_bytes(STDOUT_FILENO, copy->reason->bytes, (copy->reason->size + 7) / 8 * 8);
 }
 
 void run_tests(const char *code_path) {
@@ -78,9 +91,11 @@ void run_tests(const char *code_path) {
 
     prepare_calls(MEMORY_LIMIT);
     TestCopy *copies = allocate(header.copy_count, sizeof *copies);
-    for (int64_t index = 0; index < header.copy_count; index++)
+    for (int64_t index = 0; index < header.copy_count; index++) {
         copies[index].marks = map_memory(program.marks_size, PROT_READ | PROT_WRITE, MAP_SHARED);
-    int64_t *answer = allocate(4 + header.slot_count, sizeof *answer);
+        copies[index].reason = map_memory(sizeof *copies[index].reason, PROT_READ | PROT_WRITE, MAP_SHARED);
+    }
+    int64_t *answer = allocate(5 + header.slot_count, sizeof *answer);
 
     for (int64_t started = 0, ended = 0; ended < header.test_count;) {
         TestCopy *free_copy = find_copy(copies, 0);

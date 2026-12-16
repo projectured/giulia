@@ -70,7 +70,15 @@ abstract type Definition end
 
 struct StructDefinition <: Definition
     name::String
+    is_mutable::Bool
     fields::Vector{TypedName}
+    line::Int
+    text::String
+end
+
+"A constant. Its value is in the text."
+struct ConstantDefinition <: Definition
+    name::String
     line::Int
     text::String
 end
@@ -104,9 +112,9 @@ const OPERATORS = ("+", "-", "*", "<", "==")
 make_slot(name::String, types) = string(name, "(", join(types, ", "), ")")
 
 """
-The place of a definition in a program: `State` for a struct, `wrap(Int)` for a function.
+The place of a definition in a program: `State` for a struct, `LIMIT` for a constant, `wrap(Int)` for a function.
 """
-get_slot(definition::StructDefinition) = definition.name
+get_slot(definition::Union{StructDefinition,ConstantDefinition}) = definition.name
 get_slot(definition::FunctionDefinition) = make_slot(definition.name, [argument.type for argument in definition.arguments])
 
 "Whether a definition is a test: a function without arguments whose name starts with `test_`."

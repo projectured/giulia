@@ -7,7 +7,7 @@
 # A function is small when its tree has at most this many nodes. The setting `copy limit` changes the number.
 const COPY_LIMIT = 20
 # How many functions one function copies at most, with those that the copies call.
-const COPY_COUNT = 40
+const COPY_COUNT = 10
 
 # The answer about a small function, or "".
 function compute_copy(program::Program, slot::Int)

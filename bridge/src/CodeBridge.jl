@@ -1,8 +1,8 @@
 # The keys and the machine code of a program that the new compiler checked.
 
 """
-A program with the check of each definition and the key of each valid function. `records` holds what the answer about each
-definition read. The programs of one chain of edits share `questions`, which has the last of them.
+A program with the check of each definition and the key of each valid function. `records` holds what the last answer about each
+definition read: for a function, the answer with its code, which also read the answer with its check. The programs of one chain of edits share `questions`, which has the last of them.
 """
 struct CheckedProgram
     program::Program
@@ -24,7 +24,8 @@ make_checked_program(program::Program, previous::CheckedProgram = EMPTY_PROGRAM)
     NewCompiler.update_program!(questions.program)
     checked = CheckedProgram(program, Dict(), Dict(), Dict(), questions)
     for (slot, definition) in program.definitions
-        record = checked.records[slot] = get_answer_question(questions, slot).reads
+        kind = definition isa FunctionDefinition ? NewCompiler.ASK_CODE : NewCompiler.ASK_LAYOUT
+        record = checked.records[slot] = get_question(questions, kind, slot).reads
         if get(previous.records, slot, nothing) === record && haskey(previous.keys, slot) &&
            previous.program.definitions[slot].text == definition.text
             checked.checks[slot] = previous.checks[slot]
@@ -34,6 +35,7 @@ make_checked_program(program::Program, previous::CheckedProgram = EMPTY_PROGRAM)
             check isa FunctionCheck && is_valid(check) && (checked.keys[slot] = compute_function_key(questions, slot))
         end
     end
+    foreach(slot -> checked.keys[slot] = compute_function_key(questions, slot), add_c_functions!(checked.checks))
     return checked
 end
 
@@ -44,8 +46,39 @@ compute_key(text::String) = bytes2hex(sha256(join((BLOCK_VERSION, get_processor(
 
 "The text for LLVM of the function in a slot, and the slots whose numbers it needs."
 function get_llvm_text(questions::Questions, slot::String)
-    answer = NewCompiler.read_function_answer(questions.program, get_answer_text(questions, slot))
-    return answer.llvm_text, [slot; [questions.program.names.texts[name] for name in answer.called_slots]]
+    (; program) = questions
+    is_c_slot(slot) && update_library!(questions, slot)
+    number = NewCompiler.get_question!(program, NewCompiler.ASK_CODE, NewCompiler.get_number!(program.names, slot))
+    NewCompiler.find_answer!(program, number)
+    code = NewCompiler.read_code(program, program.answers.texts[program.questions[number].answer])
+    return code.text, [program.names.texts[name] for name in code.slots]
+end
+
+# Give the compiler the version of the library of a C function. It is the hash of the file that the system finds now.
+function update_library!(questions::Questions, slot::String)
+    (; program) = questions
+    library = NewCompiler.ask_tree(program, NewCompiler.get_number!(program.names, NewCompiler.get_c_library(program.names, NewCompiler.get_number!(program.names, slot))))
+    NewCompiler.is_library_constant(library) || return
+    name = only(library.children).name
+    NewCompiler.set_input!(program, NewCompiler.ASK_LIBRARY, name, compute_library_version(program.names.texts[name]))
+    NewCompiler.update_program!(program)
+end
+
+const LIBRARY_VERSIONS = Dict{Tuple{String,Float64,Int},String}()
+
+"The hash of the file of a library, or an empty text when the system finds none."
+function compute_library_version(name::String)
+    path = Libdl.find_library(name)
+    path = path == "" ? "" : Libdl.dlpath(path)
+    path == "" && return ""
+    status = stat(path)
+    return get!(() -> bytes2hex(open(sha256, path)), LIBRARY_VERSIONS, (path, status.mtime, status.size))
+end
+
+"A result of a test holds again when each C function that ran depends only on its arguments. The program declares this."
+depends_only_on_arguments(checked::CheckedProgram, slot::String) = !is_c_slot(slot) || @lock COMPILER_LOCK begin
+    (; program) = use_questions!(checked)
+    NewCompiler.is_c_function_pure(program, NewCompiler.get_number!(program.names, slot))
 end
 
 compute_function_key(questions::Questions, slot::String) = ((text, slots) = get_llvm_text(questions, slot); compute_key(string(text, join(slots, '\n'))))
@@ -57,16 +90,21 @@ compute_keys(program::Program, checks::Dict{String,Check}) = @lock COMPILER_LOCK
     Dict(slot => compute_function_key(questions, slot) for (slot, check) in checks if check isa FunctionCheck && is_valid(check))
 end
 
+"The questions of a program. Another program of its chain can have them now, so they get its definitions again."
+function use_questions!(checked::CheckedProgram)
+    (; questions, program) = checked
+    if questions.definitions != program.definitions
+        change_definitions!(questions, program.definitions)
+        NewCompiler.update_program!(questions.program)
+    end
+    return questions
+end
+
 const SlotNumbers = Dict{String,Int}
 
 function make_compile_work(store::Store, checked::CheckedProgram, key::String, slot::String)
     text, names = @lock COMPILER_LOCK begin
-        # Another program of the chain can have the questions now.
-        if checked.questions.definitions != checked.program.definitions
-            change_definitions!(checked.questions, checked.program.definitions)
-            NewCompiler.update_program!(checked.questions.program)
-        end
-        text, names = get_llvm_text(checked.questions, slot)
+        text, names = get_llvm_text(use_questions!(checked), slot)
         NewCompiler.fill_slot_numbers(text, [get_slot_number!(store, name) for name in names]), names
     end
     return CompileWork(key, () -> text, Base.Event(), nothing)

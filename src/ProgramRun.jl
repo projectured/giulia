@@ -30,6 +30,7 @@ between two calls of `advance`, in milliseconds. `time_limit` is in seconds of p
 function start_run!(store::Store, branch::String, number::Int, checked::CheckedProgram, pause::Int, time_limit::Float64)
     first_slot = "make_state()"
     state_type = find_result_type(checked, find_obstacles(checked.checks), first_slot)
+    check_state_type(checked.program, state_type)
     advance_slot = find_advance_slot(checked, state_type)
     advance_signature, first_signature = make_signature_input(checked.program, [state_type], state_type), make_signature_input(checked.program, String[], state_type)
     code = use_code!(store, checked, find_reached_slots(checked.checks, [first_slot, advance_slot]), [advance_signature, first_signature])
@@ -73,6 +74,15 @@ function find_result_type(checked::CheckedProgram, obstacles::Dict{String,String
     error_slot = get(obstacles, slot, nothing)
     error_slot === nothing && return (checked.checks[slot]::FunctionCheck).result_type::String
     throw(RefusedException(error_slot == slot ? "$slot has an error" : "$slot can not run, because $error_slot has an error"))
+end
+
+# The memory of a call is free after the call, so a state holds only numbers and `Bool` values.
+function check_state_type(program::Program, type::String)
+    type in STATE_TYPES && return
+    definition = get(program.definitions, type, nothing)
+    definition isa StructDefinition && !definition.is_mutable ||
+        throw(RefusedException("a state holds only numbers, Bool values and structs of them that can not change, so it can not hold $type"))
+    foreach(field -> check_state_type(program, field.type), definition.fields)
 end
 
 function find_advance_slot(checked::CheckedProgram, state_type::String)
@@ -136,13 +146,17 @@ function listen_to_run(run::ProgramRun, connection::IO)
     end
 end
 
+# The types in a state, and their sizes in memory.
+const STATE_TYPES = ("Int", "Bool", "UInt8", "Int32", "UInt32", "UInt64")
+const STATE_SIZES = (8, 1, 1, 4, 4, 8)
+
 """
 The size and the alignment of a type in memory, and the offset of each field, in bytes. LLVM puts a struct into
 memory in the same way.
 """
 function compute_layout(structs::Vector{StructDefinition}, type::String)
-    type == "Int" && return (; size = 8, alignment = 8, offsets = Int[])
-    type == "Bool" && return (; size = 1, alignment = 1, offsets = Int[])
+    index = findfirst(==(type), STATE_TYPES)
+    index === nothing || return (; size = STATE_SIZES[index], alignment = STATE_SIZES[index], offsets = Int[])
     size, alignment, offsets = 0, 1, Int[]
     for field in find_struct(structs, type).fields
         layout = compute_layout(structs, field.type)
@@ -153,12 +167,12 @@ function compute_layout(structs::Vector{StructDefinition}, type::String)
     return (; size = cld(size, alignment) * alignment, alignment, offsets)
 end
 
-# The text is JSON, with the byte 1 in the place of each `Int` and the byte 2 for each `Bool`. JSON
-# has no such bytes. `places` gets the place of each of these values in memory.
+# The text is JSON, with a byte from 1 to 6 in the place of each value: the place of its type in `STATE_TYPES`.
+# JSON has no such bytes. `places` gets the place of each of these values in memory.
 function write_state_text!(io::IO, places::Vector{Int}, structs::Vector{StructDefinition}, type::String, place::Int)
-    if type in BUILTIN_TYPES
+    if type in STATE_TYPES
         push!(places, place)
-        write(io, type == "Int" ? 0x01 : 0x02)
+        write(io, UInt8(findfirst(==(type), STATE_TYPES)))
         return
     end
     print(io, '{')

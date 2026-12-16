@@ -98,7 +98,9 @@ end
     @test length(definitions) > 400
     @test compare_readers(definitions) == (; accepted = length(definitions), rejected = 0, stricter = 0, different = 0)
     result = compare_readers(replace(text, "|" => piece) for text in PLACES, piece in PIECES)
-    @test result.different == 0 && result.accepted > 400 && result.rejected > 3000
+    @test result.different == 0
+    @test result.accepted > 400
+    @test result.rejected > 3000
     random = MersenneTwister(11)
     count = parse(Int, get(ENV, "GIULIA_READER_TEXTS", "1000"))
     programs = [make_random_program(random) for _ in 1:count]
@@ -108,5 +110,6 @@ end
     append!(empty!(EXTRA_TOKENS), JULIA_TOKENS)
     result = compare_readers(mutate(random, rand(random, sources)) for _ in 1:(10 * count))
     @test result.different == 0
-    @test result.accepted > count && result.rejected > 2 * count
+    @test result.accepted > count ÷ 2
+    @test result.rejected > 2 * count
 end

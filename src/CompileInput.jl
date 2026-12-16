@@ -34,8 +34,8 @@ function make_compile_input(program::Program, checks::Dict{String,Check}, slot::
 end
 
 function collect_structs!(structs::Dict{String,StructDefinition}, program::Program, type::String)
-    (type in BUILTIN_TYPES || haskey(structs, type)) && return
-    definition = program.definitions[type]::StructDefinition
+    definition = get(program.definitions, type, nothing)
+    definition isa StructDefinition && !haskey(structs, type) || return
     structs[type] = definition
     foreach(field -> collect_structs!(structs, program, field.type), definition.fields)
 end

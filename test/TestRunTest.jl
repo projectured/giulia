@@ -29,16 +29,16 @@ end
 
 get_outcomes(results) = Dict(test => result.outcome for (test, result) in results)
 
-"A test that calls itself `depth` times. Each call waits for the next one, so the stack grows."
+"A test that calls itself `depth` times. Each call waits for the next one, and LLVM can make no loop from it, so the stack grows."
 make_deep_test(depth) = """
     function count_calls(x::Int)::Int
      if x == 0
-      return 0
+      return 1
      end
-     return count_calls(x - 1) + 1
+     return 0 - count_calls(x - 1)
     end
     function test_deep()
-     return count_calls($depth) == $depth
+     return count_calls($depth) < 2
     end
     """
 

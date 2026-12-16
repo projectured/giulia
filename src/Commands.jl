@@ -164,11 +164,16 @@ end
 function answer_tests!(server::Server, branch::String)
     report = run_branch_tests!(server, branch)
     passed_count = count(result -> result.outcome == passed, report.results)
-    problems = [(; result.test, outcome = string(result.outcome), result.signal, used = sort!(collect(result.used_slots)))
-                for result in report.results if result.outcome != passed]
+    problems = [describe_problem(result) for result in report.results if result.outcome != passed]
     blocked = [(; test, error_in = report.obstacles[test]) for test in sort!(collect(keys(report.obstacles)))]
     return make_answer(isempty(problems) && isempty(blocked),
                        (; passed = passed_count, problems, blocked, report.compiled, report.ran))
+end
+
+function describe_problem(result::TestResult)
+    outcome, used = string(result.outcome), sort!(collect(result.used_slots))
+    result.outcome == stopped && return (; result.test, outcome, result.reason, used)
+    return (; result.test, outcome, result.signal, used)
 end
 
 function answer_merge!(server::Server, source::String, target::String, options::Vector{String}, input::String)
@@ -178,15 +183,16 @@ function answer_merge!(server::Server, source::String, target::String, options::
 end
 
 """
-The text of a program, which `read_definitions` reads to the same definitions. It is also a program of Julia: a
-struct comes after those that it holds. The functions come after the structs, and the tests are last.
+The text of a program, which `read_definitions` reads to the same definitions. It is also a program of Julia: the
+constants are first, a struct comes after those that it holds, the functions come after the structs, and the tests are last.
 """
 function write_program(program::Program)
     definitions = [program.definitions[slot] for slot in sort!(collect(keys(program.definitions)))]
     structs = StructDefinition[]
     foreach(definition -> definition isa StructDefinition && add_struct!(structs, program, definition), definitions)
     functions = filter(definition -> definition isa FunctionDefinition, definitions)
-    parts = [structs; filter(!is_test, functions); filter(is_test, functions)]
+    constants = filter(definition -> definition isa ConstantDefinition, definitions)
+    parts = [constants; structs; filter(!is_test, functions); filter(is_test, functions)]
     return join((definition.text * "\n" for definition in parts), '\n')
 end
 
@@ -194,8 +200,11 @@ function add_struct!(structs::Vector{StructDefinition}, program::Program, defini
     (definition in structs || definition.name in visited) && return
     push!(visited, definition.name)
     for field in definition.fields
-        held = get(program.definitions, field.type, nothing)
+        held = get(program.definitions, get_innermost_type(field.type), nothing)
         held === nothing || add_struct!(structs, program, held, visited)
     end
     push!(structs, definition)
 end
+
+"The type of the elements of an array, also of an array of arrays. Each other type stays."
+get_innermost_type(type::String) = startswith(type, "Vector{") ? get_innermost_type(type[8:end-1]) : type

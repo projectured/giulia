@@ -138,7 +138,7 @@ function read_struct!(reader::Reader, node::SyntaxNode, text::String)
     name = read_name!(reader, name_node)
     name in BUILTIN_TYPES && add_error!(reader, name_node, "$name is a type of the language")
     fields = read_typed_names!(reader, children(block), "field")
-    return StructDefinition(name, fields, get_line(reader, node), text)
+    return StructDefinition(name, false, fields, get_line(reader, node), text)
 end
 
 function read_function!(reader::Reader, node::SyntaxNode, text::String)

@@ -8,6 +8,13 @@ using Giulia: Changes, CodeError, FunctionCheck, FunctionDefinition, MergeExcept
 using Random: MersenneTwister, shuffle
 using Test
 
+# The folder with the tests of the reader and of the checker. The bridge has its own, because its language is larger.
+isdefined(@__MODULE__, :LANGUAGE_TESTS) || const LANGUAGE_TESTS = @__DIR__
+
+# The words of two messages that name what the language has. The larger language has more.
+const EQUAL_TYPES, TOP_LEVEL_FORMS = LANGUAGE_TESTS == (@__DIR__) ? ("two Int or two Bool", "`struct` and `function`") :
+                                                                    ("two numbers, two Bool or two texts", "`struct`, `function` and `const`")
+
 include("Example.jl")
 include("JuliaComparison.jl")
 include("MachineCode.jl")
@@ -16,8 +23,8 @@ include("RandomProgram.jl")
 # `verbose` prints the time of each file, so that a slow test is seen.
 @testset verbose = true "Giulia" begin
     include("DocumentationTest.jl")
-    include("ReaderTest.jl")
-    include("CheckerTest.jl")
+    include(joinpath(LANGUAGE_TESTS, "ReaderTest.jl"))
+    include(joinpath(LANGUAGE_TESTS, "CheckerTest.jl"))
     include("CheckedProgramTest.jl")
     include("MutationTest.jl")
     include("StoreTest.jl")

@@ -125,3 +125,6 @@ function find_callers(checks::Dict{String,Check}, slots::Vector{String})
     end
     return callers
 end
+
+"Whether what the function in a slot does depends only on its arguments. The language has no function that does not."
+depends_only_on_arguments(::CheckedProgram, ::String) = true

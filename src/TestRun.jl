@@ -28,21 +28,22 @@ compute_runtime_version() =
     bytes2hex(sha256(string(C_COMPILER, (read(path, String) for path in readdir(RUNTIME_FOLDER; join = true))...)))
 
 """
-What a test gave. `stack_full` is a program that calls too deep. A program of the language has no
-other way to crash, so `crashed` is a fault of the compiler. The numbers are those of `Outcome` in
-`runtime/TestRun.c`.
+What a test gave. `stack_full` is a program that calls too deep. `stopped` is a program that ended its run, such as
+with `error` or with an index outside of an array. `crashed` is a fault of the compiler or of a C function. The numbers
+are those of `Outcome` in `runtime/Runtime.h`.
 """
 @enum TestOutcome passed failed stack_full time_over stopped crashed
 
 """
 The result of a test. `signal` is the signal of a crash, or 0. `used_slots` holds the function in each
-slot that ran for the test, also when the test did not end.
+slot that ran for the test, also when the test did not end. `reason` says why a test stopped.
 """
 struct TestResult
     test::String
     outcome::TestOutcome
     signal::Int
     used_slots::Set{String}
+    reason::String
 end
 
 "The signature of a test: no argument, and a `Bool` as its result."
@@ -65,10 +66,12 @@ function run_tests(runtime_path::String, store::Store, code::CodeUse, tests::Vec
     results = Dict{String,TestResult}()
     position = 1
     while position <= length(numbers)
-        test, outcome, signal, count = numbers[position:position+3]
-        used_slots = Set(slots[number] for number in numbers[position+4:position+3+count])
-        results[slots[test]] = TestResult(slots[test], TestOutcome(outcome), signal, used_slots)
-        position += 4 + count
+        test, outcome, signal, size, count = numbers[position:position+4]
+        used_slots = Set(slots[number] for number in numbers[position+5:position+4+count])
+        position += 5 + count
+        reason = String(reinterpret(UInt8, numbers[position:position+cld(size, 8)-1])[1:size])
+        results[slots[test]] = TestResult(slots[test], TestOutcome(outcome), signal, used_slots, reason)
+        position += cld(size, 8)
     end
     return [results[test] for test in tests]
 end

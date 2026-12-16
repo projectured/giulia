@@ -96,7 +96,7 @@ function run_branch_tests!(server::Server, branch::String)
     end
     @lock store.lock begin
         add_results!(store, checked, server.runtime_version, new_results)
-        foreach(result -> result.outcome in KEPT_OUTCOMES && (results[result.test] = result), new_results)
+        foreach(result -> is_kept(checked, result) && (results[result.test] = result), new_results)
     end
     foreach(result -> known_results[result.test] = result, new_results)
     return TestReport([known_results[test] for test in tests], obstacles, sort!(code.compiled), waiting)

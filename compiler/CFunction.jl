@@ -33,8 +33,8 @@ function get_c_library(names::TextTable, slot::Int)
     return get_text_part(text, find_c_comma(text) + 2, ncodeunits(text) - 2)
 end
 
-# The text for LLVM of the function that gives the address of a C function. The version of the library is in the text, so a new version
-# gives the slot another key.
+# The text for LLVM of the function that gives the address of a C function. The text has the version of the library and what the program
+# declares about the function. So when one of them changes, the slot gets another key, and no result of a test with the old key holds.
 function write_c_function(program::Program, slot::Int)
     library = ask_tree(program, get_number!(program.names, get_c_library(program.names, slot)))
     if !is_library_constant(library)
@@ -45,6 +45,9 @@ function write_c_function(program::Program, slot::Int)
     version = ask(program, ASK_LIBRARY, value.name)
     bytes = UInt8[]
     append_text!(bytes, combine_texts(["; the version of the library is ", version, "\n"]))
+    if is_c_function_pure(program, slot)
+        append_text!(bytes, "; the result depends only on the arguments\n")
+    end
     append_c_text!(bytes, "@library", file_name)
     append_c_text!(bytes, "@name", get_c_name(program.names, slot))
     append_text!(bytes, combine_texts(["define ptr @f\$0(ptr %table) #0 {\n  %k = getelementptr i8, ptr %table, i64 -\$0\n  store i8 1, ptr %k\n",

@@ -1,0 +1,236 @@
+# The types and the messages of the checker. `find_julia_result_types` gives the types that Julia finds.
+
+"The errors and the blocks of a program, by slot: `(line, message)` for an error, a slot for a block."
+function find_check_errors(text)
+    errors = Dict{String,Any}()
+    for (slot, check) in check_program(make_program(text))
+        is_valid(check) && continue
+        errors[slot] = isempty(check.errors) ? check.blocked_by : [(error.line, error.message) for error in check.errors]
+    end
+    return errors
+end
+
+find_result_types(program) =
+    Dict(slot => check.result_type for (slot, check) in check_program(program) if check isa FunctionCheck)
+
+const STATE = "struct State\n position::Int\n speed::Int\nend\n"
+
+@testset "checker" begin
+    @testset "the example has the types that Julia finds" begin
+        program = make_program(EXAMPLE)
+        @test all(is_valid, values(check_program(program)))
+        @test find_result_types(program) == Dict(
+            "make_state()" => "State", "wrap(Int)" => "Int", "advance(State)" => "State", "test_make_state()" => "Bool",
+            "test_wrap()" => "Bool", "test_advance()" => "Bool", "test_second_step()" => "Bool")
+        @test find_result_types(program) == find_julia_result_types(program)
+    end
+
+    @testset "each call has its slot" begin
+        check = check_program(make_program(EXAMPLE))["advance(State)"]
+        @test collect(values(check.called_slots)) == ["wrap(Int)"]
+    end
+
+    @testset "functions share a name, and the types select the method" begin
+        program = make_program(STATE * """
+            function size(value::Int)
+                return value
+            end
+            function size(value::Bool)
+                return value
+            end
+            function size(value::State)
+                return State(value.speed, size(value.position))
+            end
+            function f()
+                return size(size(State(size(1), 2)).speed) < 3
+            end
+            """)
+        @test find_result_types(program) == Dict("size(Int)" => "Int", "size(Bool)" => "Bool", "size(State)" => "State", "f()" => "Bool")
+        @test find_result_types(program) == find_julia_result_types(program)
+        @test find_check_errors("function f(x::Int)\n return 1\nend\nfunction f(x::Int, y::Int)\n return 1\nend\nfunction g()\n return f(true)\nend") ==
+              Dict("g()" => [(2, "there is no f(Bool); f exists as f(Int), f(Int, Int)")])
+        @test find_check_errors("function g()\n return f(true)\nend") == Dict("g()" => [(2, "there is no function or struct f")])
+    end
+
+    @testset "the types of arrays, texts and numbers" begin
+        program = make_program("""
+            const LIBC = "libc.so.6"
+            const SIZES = 3
+            const NAME = "a name"
+            mutable struct Tree
+                name::String
+                children::Vector{Tree}
+            end
+            function make_tree()
+                return Tree(NAME, [Tree("", Tree[])])
+            end
+            function get_children()
+                return make_tree().children
+            end
+            function get_child(index::Int)
+                return get_children()[index]
+            end
+            function get_byte()
+                return codeunit(get_child(SIZES).name, 1) << 2
+            end
+            function find_lists()
+                lists = [[UInt32(1)], UInt32[]]
+                for list in lists
+                    for number in copy(list)
+                        push!(list, div(number, UInt32(2)))
+                    end
+                end
+                return lists
+            end
+            function take(numbers::Vector{Bool})
+                return pop!(numbers) && length(numbers) >= ncodeunits(NAME) || !(NAME == "b")
+            end
+            function join(bytes::Vector{UInt8})
+                return String(copy(bytes))
+            end
+            function get_address()
+                return ccall((:malloc, LIBC), Ptr{UInt8}, (Int,), 3)
+            end
+            function get_number()
+                return xor(UInt64(Int32(5)), UInt64(get_address()))
+            end
+            """)
+        types = find_result_types(program)
+        @test types == Dict("make_tree()" => "Tree", "get_children()" => "Vector{Tree}", "get_child(Int)" => "Tree", "get_byte()" => "UInt8",
+                            "find_lists()" => "Vector{Vector{UInt32}}", "take(Vector{Bool})" => "Bool", "join(Vector{UInt8})" => "String",
+                            "get_address()" => "Ptr{UInt8}", "get_number()" => "UInt64", "ccall((:malloc, LIBC))" => nothing)
+        delete!(types, "ccall((:malloc, LIBC))")
+        @test types == find_julia_result_types(program)
+    end
+
+    @testset "a function that gives no value" begin
+        procedure = "function put(list::Vector{Int}, x::Int)\n if x < 1\n return\n end\n push!(list, x)\nend\n"
+        @test isempty(find_check_errors(procedure * "function f()\n put([1], 2)\nend"))
+        @test find_check_errors(procedure * "function f()\n x = put([1], 2)\nend") == Dict("f()" => [(2, "put(Vector{Int}, Int) gives no value")])
+    end
+
+    @testset "a variable has one type" begin
+        @test find_check_errors("function f()\n x = 1\n x = true\n return x\nend") == Dict("f()" => [(3, "x is Int, the value gives Bool")])
+        @test find_check_errors("function f(x::Int)\n x = x < 1\n return x\nend") == Dict("f(Int)" => [(2, "x is Int, the value gives Bool")])
+        @test find_check_errors("function f()\n v = [1]\n v = [true]\nend") == Dict("f()" => [(3, "v is Vector{Int}, the value gives Vector{Bool}")])
+        # A variable of a loop is another one than a variable after the loop.
+        @test isempty(find_check_errors("function f()\n for i in 1:2\n x = i\n end\n x = true\n for x in [\"a\"]\n y = x\n end\n return x\nend"))
+        @test find_check_errors("function f(x::Bool)\n if x\n y = 1\n else\n y = x\n end\n return y\nend") == Dict("f(Bool)" => [(5, "y is Int, x gives Bool")])
+    end
+
+    @testset "a value has the type that is written" begin
+        # Julia converts `true` to `1` in the first three programs.
+        @test find_check_errors(STATE * "function f()\n return State(true, 1)\nend") == Dict("f()" => [(2, "field position needs Int, the value gives Bool")])
+        @test find_check_errors("function f()::Int\n return true\nend") == Dict("f()" => [(2, "the result of f() is Int, the value gives Bool")])
+        @test find_check_errors("function f()\n return 1 == true\nend") == Dict("f()" => [(2, "`==` needs two numbers, two Bool or two texts, it gets Int and Bool")])
+        @test find_check_errors("function f()\n return true + 1\nend") == Dict("f()" => [(2, "`+` needs two numbers of one type, it gets Bool and Int")])
+        @test find_check_errors("function f(x::Int)\n if x\n return 1\n end\n return 2\nend") == Dict("f(Int)" => [(2, "`if` needs Bool, x gives Int")])
+        @test find_check_errors(STATE * "function f(x::State)\n return x == x\nend") == Dict("f(State)" => [(2, "`==` needs two numbers, two Bool or two texts, it gets State and State")])
+        @test find_check_errors(STATE * "function f()\n return State(1)\nend") == Dict("f()" => [(2, "State has 2 fields, it gets 1 values")])
+        @test find_check_errors(STATE * "function f(x::State)\n return x.y + x.speed.z\nend") ==
+              Dict("f(State)" => [(2, "State has no field y"), (2, "Int has no field z")])
+        @test find_check_errors("function f(x::Bool)\n if x\n return 1\n end\n return x\nend") == Dict("f(Bool)" => [(5, "the result of f(Bool) is Int, x gives Bool")])
+        for (statement, message) in (
+                "v[1] = true" => "the element is Int, the value gives Bool", "y = v[true]" => "an index needs Int, the value gives Bool",
+                "x[1] = 2" => "an index needs an array, x gives Int", "push!(v, true)" => "this array needs Int, the value gives Bool",
+                "w = [1, true]" => "this array needs Int, the value gives Bool", "for y in x\n end" => "`for` needs an array, x gives Int",
+                "for y in 1:true\n end" => "`for` needs Int, the value gives Bool", "while x\n end" => "`while` needs Bool, x gives Int",
+                "y = x && true" => "`&&` needs Bool, x gives Int", "y = x + UInt8(1)" => "`+` needs two numbers of one type, it gets Int and UInt8",
+                "y = \"a\" < \"b\"" => "`<` needs two numbers of one type, it gets String and String",
+                "y = v == v" => "`==` needs two numbers, two Bool or two texts, it gets Vector{Int} and Vector{Int}",
+                "y = \"a\" << 1" => "`<<` needs a number, it gets String", "y = x << UInt8(1)" => "`<<` needs Int, UInt8 gives UInt8",
+                "y = Int(\"1\")" => "Int needs a number, the value gives String", "y = String(copy(v))" => "String needs Vector{UInt8}, copy gives Vector{Int}",
+                "error(1)" => "error needs String, the value gives Int", "y = codeunit(v, 1)" => "codeunit needs String, v gives Vector{Int}",
+                "y = State(1, 2).x" => "State has no field x", "s.speed = 2" => "State is no `mutable struct`, so its fields can not change",
+                "y = NOTHING" => "there is no variable or constant NOTHING", "y = A[]" => "there is no type A",
+                "ccall((:strlen, NAME), Int, (Ptr{UInt8},), \"\")" => "there is no constant NAME with the name of a library",
+                "ccall((:strlen, NUMBER), Int, (Ptr{UInt8},), \"\")" => "there is no constant NUMBER with the name of a library",
+                "ccall((:abs, LIBC), Int32, (Int32,), x)" => "C needs Int32, x gives Int",
+                "ccall((:strlen, LIBC), Int, (Ptr{UInt8},), [\"\"])" => "C needs Ptr{UInt8}, the value gives Vector{String}")
+            text = STATE * "const NUMBER = 1\nconst LIBC = \"libc.so.6\"\nfunction f(v::Vector{Int}, x::Int, s::State)\n $statement\nend"
+            @test find_check_errors(text) == Dict("f(Vector{Int}, Int, State)" => [(2, message)])
+        end
+    end
+
+    @testset "a test gives a Bool" begin
+        @test find_check_errors("function test_f()\n return 1\nend") == Dict("test_f()" => [(1, "a test gives a Bool, test_f() gives Int")])
+        @test isempty(find_check_errors("function test_f(x::Int)\n return 1\nend"))
+    end
+
+    @testset "a type exists, and a struct does not hold itself" begin
+        @test find_check_errors("function f(x::A)::B\n return x\nend") == Dict("f(A)" => [(1, "there is no type A"), (1, "there is no type B")])
+        @test find_check_errors("struct A\n x::Int\n b::B\nend") == Dict("A" => [(3, "there is no type B")])
+        @test find_check_errors("struct A\n a::A\nend") == Dict("A" => [(1, "A holds itself")])
+        @test find_check_errors("struct A\n b::B\nend\nstruct B\n a::A\nend\nstruct C\n a::A\nend\nstruct D\n x::Int\nend\nfunction f(c::C)\n return 1\nend") ==
+              Dict("A" => [(1, "A holds itself")], "B" => [(1, "B holds itself")], "C" => "A", "f(C)" => "C")
+        @test find_check_errors("struct A\n list::Vector{B}\nend\nstruct B\n list::Vector{A}\nend") == Dict("A" => [(1, "A holds itself")], "B" => [(1, "B holds itself")])
+        @test isempty(find_check_errors("struct A\n list::Vector{Vector{A}}\nend"))
+        @test find_check_errors("const f = 1\nfunction f()\n return 1\nend") == Dict("f()" => [(1, "f is also the name of a constant")])
+        @test find_check_errors(STATE * "function State(x::Int)\n return 1\nend") == Dict("State(Int)" => [(1, "State is also the name of a struct")])
+    end
+
+    @testset "a function that calls itself has a written result type" begin
+        @test find_check_errors("function f(x::Int)\n if x < 2\n return 1\n end\n return x * f(x - 1)\nend") ==
+              Dict("f(Int)" => [(5, "f(Int) calls itself and has no written result type")])
+        circle = "function f(x::Int)\n return g(x)\nend\nfunction g(x::Int)\n return h(x)\nend\nfunction h(x::Int)\n return f(x)\nend\nfunction k()\n return g(1)\nend"
+        @test find_check_errors(circle) == Dict(
+            "f(Int)" => [(2, "f(Int) calls itself through g(Int), h(Int), and none of them has a written result type")],
+            "g(Int)" => [(2, "g(Int) calls itself through h(Int), f(Int), and none of them has a written result type")],
+            "h(Int)" => [(2, "h(Int) calls itself through f(Int), g(Int), and none of them has a written result type")],
+            "k()" => "g(Int)")
+        program = make_program("function f(x::Int)\n if x < 2\n return 1\n end\n return x * g(x - 1)\nend\nfunction g(x::Int)::Int\n return f(x)\nend")
+        @test find_result_types(program) == Dict("f(Int)" => "Int", "g(Int)" => "Int") == find_julia_result_types(program)
+    end
+
+    @testset "an error belongs to one definition" begin
+        # The answers of the plan for an edit that makes `wrap` give a Bool.
+        edited = replace(EXAMPLE, "return position\n" => "return true\n", "return 0\n" => "return false\n")
+        @test find_check_errors(edited) == Dict(
+            "advance(State)" => [(2, "field position needs Int, wrap(Int) gives Bool")],
+            "test_wrap()" => [(2, "`==` needs two numbers, two Bool or two texts, it gets Bool and Int")],
+            "test_advance()" => "advance(State)", "test_second_step()" => "advance(State)")
+        @test find_result_types(make_program(edited))["test_make_state()"] == "Bool"
+        # A written result type lets the callers of a function with an error be checked.
+        @test find_check_errors("function f()::Int\n return true\nend\nfunction g()\n return f()\nend") == Dict("f()" => [(2, "the result of f() is Int, the value gives Bool")])
+    end
+
+    @testset "the answers do not depend on the order of the checks" begin
+        random = MersenneTwister(1)
+        unknown_count = 0
+        for _ in 1:2000
+            callees = [rand(random, 1:8, rand(random, 0:3)) for _ in 1:8]
+            written = [rand(random) < 0.1 for _ in 1:8]
+            text = join("function f$i()$(written[i] ? "::Int" : "")\n return $(join(["0"; ["f$j()" for j in callees[i]]], " + "))\nend\n" for i in 1:8)
+            program = make_program(text)
+            # The result types by a search that repeats until nothing changes.
+            known = copy(written)
+            while true
+                found = [known[i] || all(j -> known[j], callees[i]) for i in 1:8]
+                found == known && break
+                known = found
+            end
+            # A function without a result waits for its first callee without one.
+            next(i) = callees[i][findfirst(j -> !known[j], callees[i])]
+            is_on_circle(i) = any(count -> foldl((j, _) -> next(j), 1:count; init = i) == i, 1:8)
+            for _ in 1:3
+                checks = Dict{String,Giulia.Check}()
+                foreach(i -> check_slot!(checks, program, "f$i()"), shuffle(random, 1:8))
+                for i in 1:8
+                    check = checks["f$i()"]
+                    expected = all(j -> known[j], callees[i]) ? ("Int", 0, nothing) :
+                               !known[i] && is_on_circle(i) ? (nothing, 1, nothing) : (nothing, 0, "f$(next(i))()")
+                    unknown_count += !known[i]
+                    @test (check.result_type, length(check.errors), check.blocked_by) == expected
+                end
+            end
+        end
+        @test unknown_count > 1000
+    end
+
+    @testset "a long chain of calls" begin
+        text = join("function f$i()\n return f$(i + 1)()\nend\n" for i in 1:10_000) * "function f10001()\n return 1\nend\n"
+        program = make_program(text)
+        @test check_program(program)["f1()"].result_type == "Int"
+        @test @elapsed(check_program(program)) < 2
+    end
+end

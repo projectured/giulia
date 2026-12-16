@@ -230,7 +230,7 @@ write_state(value) = sprint(write_json, get_fields(value))
                 set_wrap("8")
                 @test read_fault() == """{"program": 3, "changed": ["wrap(Int)"]}"""
                 foreach(fault -> begin
-                        set_wrap(fault == "stack_full" ? "wrap(x + 1) + 1" : "wrap(x + 1)")
+                        set_wrap(fault == "stack_full" ? "0 - wrap(x + 1)" : "wrap(x + 1)")
                         @test contains(read_fault(), "\"changed\": [\"wrap(Int)\"]")
                         line = read_fault()
                         @test contains(line, "\"fault\": \"$fault\"")

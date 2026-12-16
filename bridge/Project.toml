@@ -3,11 +3,13 @@ uuid = "56516737-9cc8-46c5-8037-519e9944ba30"
 version = "0.1.0"
 
 [deps]
+Libdl = "8f399da3-3557-5675-b5ff-fb832c97cbdb"
 SHA = "ea8e919c-243c-51af-8825-aaa63cd721ce"
 SQLite_jll = "76ed43ae-9a5d-5a62-8c75-30186b810ce8"
 Sockets = "6462fe0b-24de-5631-8697-dd941f90decc"
 
 [compat]
+Libdl = "1.11"
 Random = "1.11"
 SHA = "1"
 SQLite_jll = "3"

@@ -29,6 +29,7 @@ end
 include_all(file) = include(joinpath(PROTOTYPE, file))
 
 using SHA: sha256
+using Libdl: Libdl
 
 include_all("Definition.jl")
 include("ReaderBridge.jl")

@@ -34,7 +34,7 @@ static int server;
 static RunHeader header;
 static Program program;
 static int64_t *places;
-static char *state_text;                // JSON, with the byte 1 in the place of an Int, and the byte 2 for a Bool
+static char *state_text;                // JSON, with the byte of its type in the place of each value
 
 static void read_from_server(void *bytes, size_t size) {
     if (!read_bytes(server, bytes, size)) fail("the server stopped, so the program stops too");
@@ -44,21 +44,44 @@ static void end_line(void) {
     if (putchar('\n') == EOF || fflush(stdout) == EOF) fail("cannot write");
 }
 
+// The bytes are those of `STATE_TYPES` in `src/ProgramRun.jl`.
+enum StateType { TYPE_INT = 1, TYPE_BOOL, TYPE_UINT8, TYPE_INT32, TYPE_UINT32, TYPE_UINT64 };
+
 static void print_state(int64_t step, const char *state) {
     printf("{\"step\": %" PRId64 ", \"state\": ", step);
     const int64_t *place = places;
     for (int64_t index = 0; index < header.text_size; index++) {
         char character = state_text[index];
-        if (character == 1) printf("%" PRId64, *(const int64_t *)(state + *place++));
-        else if (character == 2) fputs(state[*place++] ? "true" : "false", stdout);
-        else putchar(character);
+        const char *value = character < TYPE_INT || character > TYPE_UINT64 ? NULL : state + *place++;
+        switch (character) {
+        case TYPE_INT: printf("%" PRId64, *(const int64_t *)value); break;
+        case TYPE_BOOL: fputs(*value ? "true" : "false", stdout); break;
+        case TYPE_UINT8: printf("%" PRIu8, *(const uint8_t *)value); break;
+        case TYPE_INT32: printf("%" PRId32, *(const int32_t *)value); break;
+        case TYPE_UINT32: printf("%" PRIu32, *(const uint32_t *)value); break;
+        case TYPE_UINT64: printf("%" PRIu64, *(const uint64_t *)value); break;
+        default: putchar(character);
+        }
     }
     putchar('}');
     end_line();
 }
 
 static void print_fault(int64_t step, enum Outcome outcome) {
-    printf("{\"step\": %" PRId64 ", \"fault\": \"%s\"}", step, outcome == STACK_FULL ? "stack_full" : "time_over");
+    const char *name = outcome == STACK_FULL ? "stack_full" : outcome == TIME_OVER ? "time_over" : "stopped";
+    printf("{\"step\": %" PRId64 ", \"fault\": \"%s\"", step, name);
+    if (outcome == STOPPED) {
+        int64_t size;
+        const char *text = get_fault(&size);
+        fputs(", \"reason\": \"", stdout);
+        for (int64_t index = 0; index < size; index++) {
+            if (text[index] == '"' || text[index] == '\\') printf("\\%c", text[index]);
+            else if ((unsigned char)text[index] < ' ') printf("\\u%04x", text[index]);
+            else putchar(text[index]);
+        }
+        putchar('"');
+    }
+    putchar('}');
     end_line();
 }
 

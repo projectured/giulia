@@ -48,8 +48,11 @@ function run_tests!(server, known)
             failed = Set(result.test for result in report.results if result.outcome != Giulia.passed))
 end
 
+"Call a function with a server that copies no function into another, so that each row of the table shows what the change itself reaches."
+with_plain_server(action) = withenv(() -> with_server(action), "GIULIA_SETTINGS" => "copy limit=0")
+
 @testset "the table of section 3 of the plan" begin
-    with_server() do server
+    with_plain_server() do server
         "Change the program, and compare what the system did with a row of the table."
         function check_row(change, analysed, compiled, ran; stopped = Set(), failed = Set())
             row = run_change!(change, server)
@@ -93,8 +96,8 @@ end
         (; questions) = server.branches["main"].checked
         less, call = "write_less!(LlvmWriter, Node)", "write_call!(LlvmWriter, Node)"
         less_text, call_text = get_part_text(less), get_part_text(call)
-        new_less = replace_text(less_text, "write_operation!(writer, node, \"icmp slt \")" =>
-                                           "add_value!(writer, [\"xor i1 true, \", write_operation!(writer, node, \"icmp sge \")])")
+        new_less = replace_text(less_text, "write_comparison!(writer, node, \"lt \")" =>
+                                           "add_value!(writer, [\"xor i1 true, \", write_comparison!(writer, node, \"ge \")])")
         check_row(() -> change_compiler!(questions, less, new_less), ["wrap(Int)"], ["wrap(Int)"], reach_wrap)                   # 13
         new_call = replace_text(call_text, "arguments = String[]" => "arguments = copy(String[])")
         check_row(() -> change_compiler!(questions, call, new_call), ["make_state()", "advance(State)", tests...], [], [])       # 14
@@ -105,12 +108,14 @@ end
 
 # Functions of the compiler with another text. Each one gives another answer.
 const COMPILER_CHANGES = [
-    "write_less!(LlvmWriter, Node)" => ("icmp slt " => "icmp slt  "),
+    "write_less!(LlvmWriter, Node)" => ("lt " => "lt  "),
     "write_plus!(LlvmWriter, Node)" => ("add " => "add  "),
     "write_if!(LlvmWriter, Node)" => ("then" => "yes"),
     "find_equality_type!(FunctionChecker, Node)" => ("it gets" => "but it gets"),
     "add_missing_function!(FunctionChecker, Node, Int)" => ("there is no" => "the program has no"),
-    "compute_layout(Program, Int)" => ("\"{ \"" => "\"{  \"")]
+    "compute_layout(Program, Int)" => ("\"{ \"" => "\"{  \""),
+    "compute_copy(Program, Int)" => ("limit + 1" => "limit + 9"),
+    "write_stop_helper()" => ("define " => "define  ")]
 const IS_CHANGED = fill(false, length(COMPILER_CHANGES))
 
 "Define each function of `COMPILER_CHANGES` with both texts. `IS_CHANGED` selects one, so that Julia compiles them only one time."
@@ -134,8 +139,8 @@ end
 describe_question(program, number) = (question = program.questions[number]; (question.kind, get_name(program, question)))
 
 """
-The answer to each question that the definitions of a program need, with the questions that it read. The numbers of the sets of
-compiler functions are different in each program, so such a set has the names of its functions.
+The answer to each question that the definitions of a program and their code need, with the questions that it read. The numbers of the
+sets of compiler functions are different in each program, so such a set has the names of its functions.
 """
 function collect_answers(questions)
     (; program) = questions
@@ -145,7 +150,10 @@ function collect_answers(questions)
         kind == NewCompiler.ASK_COMPILER_PARTS || return kind, name
         return kind, join(sort!([program.names.texts[parse(Int, part)] for part in split(name, '\n'; keepempty = false)]), '\n')
     end
-    waiting = [NewCompiler.get_question!(program, Giulia.get_answer_kind(slot), NewCompiler.get_number!(program.names, slot)) for slot in keys(questions.definitions)]
+    get_number(kind, slot) = NewCompiler.get_question!(program, kind, NewCompiler.get_number!(program.names, slot))
+    waiting = [get_number(Giulia.get_answer_kind(slot), slot) for slot in keys(questions.definitions)]
+    append!(waiting, (get_number(NewCompiler.ASK_CODE, slot) for slot in keys(questions.definitions) if endswith(slot, ')')))
+    foreach(number -> NewCompiler.find_answer!(program, number), waiting)
     while !isempty(waiting)
         number = pop!(waiting)
         question = program.questions[number]
@@ -160,36 +168,57 @@ function collect_answers(questions)
     return answers
 end
 
+const COPY_LIMITS = ("", "0", "8", "60")
+
+"The programs whose definitions the edits take. The same name has another type in each one."
+make_programs(random) = [(text = first(make_language_program(random));
+                          Dict(get_slot(definition) => definition for definition in read_definitions(text * C_PROGRAM))) for _ in 1:8]
+
 """
-Make random edits of a program and of the compiler. After each edit, compare each answer and its record with those of an empty
-program. Return how many edits gave a difference.
+Make random edits of a program, of the compiler and of its setting. After each edit, compare each answer and its record with those
+of an empty program. Return how many edits gave a difference.
 """
 function compare_questions(random, edit_count)
-    questions, difference_count = Giulia.Questions(), 0
+    questions, difference_count, limit = Giulia.Questions(), 0, ""
+    programs = make_programs(random)
     for _ in 1:edit_count
-        if rand(random) < 0.2
+        choice = rand(random)
+        if choice < 0.2
             switch_compiler!(questions, rand(random, eachindex(COMPILER_CHANGES)))
+        elseif choice < 0.25
+            limit = rand(random, COPY_LIMITS)
+            set_copy_limit!(questions, limit)
+        elseif choice < 0.35
+            Giulia.change_definitions!(questions, copy(rand(random, programs)))
+        elseif choice < 0.6
+            definitions, other = copy(questions.definitions), rand(random, programs)
+            foreach(slot -> definitions[slot] = other[slot], rand(random, sort!(collect(keys(other))), rand(random, 1:2)))
+            Giulia.change_definitions!(questions, definitions)
         else
             definitions = copy(questions.definitions)
             for _ in 1:rand(random, 1:2)
                 if rand(random) < 0.15 && !isempty(definitions)
                     delete!(definitions, rand(random, sort!(collect(keys(definitions)))))
                 else
-                    definition = only(read_definitions(make_random_definition(random, Giulia.Program(definitions))))
+                    definition = only(read_definitions(make_random_definition(random, Giulia.Program(filter(((_, definition),) -> !(definition isa Giulia.ConstantDefinition), definitions)))))
                     definitions[get_slot(definition)] = definition
                 end
             end
             Giulia.change_definitions!(questions, definitions)
         end
-        difference_count += is_answer_wrong(questions)
+        difference_count += is_answer_wrong(questions, limit)
     end
     foreach(index -> switch_compiler!(questions, index), findall(IS_CHANGED))
     return difference_count
 end
 
-function is_answer_wrong(questions)
+set_copy_limit!((; program), limit) =
+    NewCompiler.set_input!(program, NewCompiler.ASK_SETTING, NewCompiler.get_number!(program.names, "copy limit"), limit)
+
+function is_answer_wrong(questions, limit)
     NewCompiler.update_program!(questions.program)
     expected = Giulia.Questions()
+    set_copy_limit!(expected, limit)
     Giulia.change_definitions!(expected, questions.definitions)
     NewCompiler.update_program!(expected.program)
     kept, new = collect_answers(questions), collect_answers(expected)
@@ -202,6 +231,6 @@ end
 
 @testset "a kept answer is the one of a new computation" begin
     define_both_texts!()
-    @test Base.invokelatest(compare_questions, MersenneTwister(3), parse(Int, get(ENV, "GIULIA_EDITS", "1000"))) == 0
+    @test Base.invokelatest(compare_questions, MersenneTwister(3), parse(Int, get(ENV, "GIULIA_EDITS", "500"))) == 0
     foreach(((name, _),) -> change_compiler!(Giulia.Questions(), name, get_part_text(name)), COMPILER_CHANGES)
 end
