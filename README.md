@@ -5,7 +5,8 @@ only read. The syntax is a subset of Julia. A program is a set of definitions in
 set of text files. An edit adds a new version of a definition, and the system compiles, tests and
 updates only what the edit reaches.
 
-The project is at its start: the compiler reads and checks a program, and it makes no machine code yet.
+The project is at its start: the compiler makes machine code for a program in the store, and there is no
+process yet that runs it.
 
 | Folder | What it holds |
 | --- | --- |

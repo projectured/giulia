@@ -1,7 +1,7 @@
 "Call a function with a new store, and remove the store after it."
 function with_store(action)
     mktempdir() do folder
-        store = open_store(joinpath(folder, "store.sqlite"))
+        store = open_store(folder)
         try
             action(store)
         finally
@@ -119,15 +119,14 @@ get_texts(store, branch) = Dict(slot => definition.text for (slot, definition) i
 
     @testset "a store stays on disk" begin
         mktempdir() do folder
-            path = joinpath(folder, "store.sqlite")
-            store = open_store(path)
+            store = open_store(folder)
             text = replace(EXAMPLE, "struct State\n" => "# the state, é\nstruct State\n")
             set_definitions!(store, "main", text)
             texts = get_texts(store, "main")
             numbers = Dict(slot => get_slot_number!(store, slot) for slot in keys(texts))
             @test allunique(values(numbers))
             close_store!(store)
-            store = open_store(path)
+            store = open_store(folder)
             @test get_texts(store, "main") == texts == Dict(get_slot(definition) => definition.text for definition in read_definitions(text))
             @test all(slot -> get_slot_number!(store, slot) == numbers[slot], keys(texts))
             close_store!(store)

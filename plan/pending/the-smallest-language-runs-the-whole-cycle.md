@@ -1,7 +1,7 @@
 # The smallest language runs the whole cycle
 
-> **Status (2026-12-16):** approved by the owner. Steps 1 and 2 are done, on the branch `prototype` in
-> the worktree `giulia-prototype`.
+> **Status (2026-12-16):** approved by the owner. Steps 1 to 3 are done, on the branch `prototype` in
+> the worktree `giulia-prototype`. Step 4 is next.
 
 ## 1. The goal
 
@@ -203,6 +203,14 @@ This gives three things:
 - **The record of a test is free of guesses.** Each function marks its slot when it starts. After
   the test, the marks show what ran.
 
+LLVM can put constants and jump tables beside the code of a function. The compiler stores them with the
+code as one block, in which each distance is fixed. It refuses code that needs an address or something
+outside its block.
+
+A process that is not written in Giulia calls a function through a small piece of code for its
+signature. This code reads the arguments from memory and writes the result into memory. All functions
+with the same types share it, so all tests use one.
+
 The probe [code-chain.jl](../../probe/code-chain.jl) showed on 2026-12-16 that this chain works with
 the LLVM library that Julia already loads. `wrap` is 15 bytes and `advance` is 18 bytes, with no
 address in them. One compile took 0.8 to 0.9 ms (median of 500). After a change of one table entry,
@@ -274,9 +282,10 @@ The number of steps is fixed. Each step ends with its tests green and one commit
 - [x] **Step 2: the store.** Definitions, programs, branches, keys, merge.
   *Done when* the keys give the "compiles" column of section 5, and a merge finds a conflict.
   *Done 2026-12-16*, see section 9.2.
-- [ ] **Step 3: the machine code.** LLVM code for each function, the code file, the slots.
+- [x] **Step 3: the machine code.** LLVM code for each function, the code file, the slots.
   *Done when* each function of the example gives the result of Julia, and the compiler refuses code
   that holds an address.
+  *Done 2026-12-16*, see section 9.3.
 - [ ] **Step 4: the run process.** It runs tests in copies, with marks and a time limit.
   *Done when* a test that passes, one that fails, one that crashes and one that never ends each give
   the correct answer.
@@ -339,6 +348,30 @@ The number of steps is fixed. Each step ends with its tests green and one commit
   that an edit does not reach. One trap is known: two functions that begin to call each other can
   each keep an old result type, because each one finds the other unchanged. The check must find this
   circle.
+
+### 9.3 What step 3 gave
+
+- **The code.** [LlvmText.jl](../../src/LlvmText.jl) writes the LLVM text of a function.
+  [Llvm.jl](../../src/Llvm.jl) compiles it with the LLVM library of Julia.
+  [CodeBlock.jl](../../src/CodeBlock.jl) takes the block out of the object file, and
+  [Code.jl](../../src/Code.jl) puts it into the code file, one time for each key.
+- **The comparison with Julia.** A generator makes random programs with structs, nested `if`,
+  methods and calls. 9,600 programs gave the types of Julia, and each function gave the result of
+  Julia for five random calls. The tests hold 60 of these programs, and step 8 uses the generator.
+- **Two faults that only this comparison found.** The example of section 3 did not show them.
+  - The LLVM text did not state the layout of memory. The optimizer and the code generator then used
+    different places for the fields of a struct with a `Bool` in it.
+  - LLVM crashed for a call whose result is a struct without data. The released versions 20, 21 and
+    23 crash too. Such a function now returns nothing in the machine code.
+- **Damaged code.** A loss of power can lose code that the database already knows. So the store keeps
+  the hash of each block. When the store opens, it removes each block whose bytes differ, and the
+  compiler makes it again.
+- **The times.** One changed function takes 1.0 ms, from its key to its code in the store (median of
+  500). The first compile of 10,002 functions takes 18.7 s with one thread, and their code file has
+  1,250 kB. The functions of the example take 12 to 35 bytes each.
+- **Open for step 5:** `compile_functions!` takes 183 ms for 10,002 functions when the store has all the
+  code. So the server must ask only for the functions that an edit reaches, as section 9.2 says. The
+  first compile can use more threads, because each function is compiled alone.
 
 ## 10. The proof and the measures
 

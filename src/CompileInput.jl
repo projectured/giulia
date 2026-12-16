@@ -45,9 +45,16 @@ const COMPILER_VERSION = bytes2hex(sha256(string(
     VERSION, Base.libllvm_version, (read(joinpath(@__DIR__, file), String) for file in sort!(readdir(@__DIR__)))...)))
 
 """
-The key of a function: equal keys mean equal machine code.
+The key of an input: equal keys mean equal machine code.
 """
-compute_key(input::CompileInput) = bytes2hex(sha256(sprint(write_compile_input, input; sizehint = 1024)))
+function compute_key(input)
+    text = IOBuffer(; sizehint = 1024)
+    print(text, COMPILER_VERSION, ' ')
+    join(text, get_processor(), ' ')
+    print(text, '\n')
+    write_compile_input(text, input)
+    return bytes2hex(sha256(take!(text)))
+end
 
 "The key of each valid function of a checked program, by slot."
 compute_keys(program::Program, checks::Dict{String,Check}) =
@@ -55,7 +62,6 @@ compute_keys(program::Program, checks::Dict{String,Check}) =
                         for (slot, check) in checks if check isa FunctionCheck && is_valid(check))
 
 function write_compile_input(io::IO, input::CompileInput)
-    print(io, COMPILER_VERSION, ' ', Sys.CPU_NAME, '\n')
     write_content(io, input.definition)
     print(io, '\n', input.result_type)
     for (index, type) in enumerate(input.expression_types)

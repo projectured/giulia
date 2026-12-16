@@ -1,5 +1,6 @@
-# The store holds the definitions, the programs and the branches. A definition and a program never
-# change. An edit adds definitions and one program, and it moves one branch.
+# The store holds the definitions, the programs, the branches and the machine code. A definition, a
+# program and a block of code never change. An edit adds definitions and one program, and it moves
+# one branch.
 
 struct StoreException <: Exception
     message::String
@@ -8,10 +9,13 @@ end
 Base.showerror(io::IO, exception::StoreException) = print(io, "StoreException: ", exception.message)
 
 """
-A store on disk. One process at a time can write it.
+A store in a folder on disk. One process at a time can write it. The machine code is in a file of its
+own, so that each process can map this file as shared memory.
 """
 struct Store
     database::Database
+    code_path::String
+    code_file::IOStream
     definitions::Dict{String,Definition}          # the definitions that this process read, by hash
 end
 
@@ -26,16 +30,20 @@ const STORE_TABLES = """
     CREATE TABLE IF NOT EXISTS programs (number INTEGER PRIMARY KEY AUTOINCREMENT, parent INTEGER, merged INTEGER);
     CREATE TABLE IF NOT EXISTS changes (program INTEGER, slot INTEGER, definition TEXT, PRIMARY KEY (program, slot)) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS branches (name TEXT PRIMARY KEY, program INTEGER NOT NULL) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS code (key TEXT PRIMARY KEY, offset INTEGER NOT NULL, size INTEGER NOT NULL, hash TEXT NOT NULL) WITHOUT ROWID;
     """
 
 """
-Open the store in a file, and make it when the file does not exist. A new store has the branch
-`main` with an empty program.
+Open the store in a folder, and make it when it does not exist. A new store has the branch `main`
+with an empty program.
 """
-function open_store(path::String)
-    database = open_database(path)
+function open_store(folder::String)
+    mkpath(folder)
+    database = open_database(joinpath(folder, "store.sqlite"))
     run_commands!(database, STORE_TABLES)
-    store = Store(database, Dict())
+    code_path = joinpath(folder, "code")
+    store = Store(database, code_path, open(code_path; read = true, write = true, create = true), Dict())
+    remove_damaged_code!(store)
     run_transaction!(database) do
         if isempty(run_query!(database, "SELECT 1 FROM programs LIMIT 1"))
             run_query!(database, "INSERT INTO branches VALUES ('main', ?)", add_program!(store, nothing, nothing, Dict()))
@@ -44,7 +52,10 @@ function open_store(path::String)
     return store
 end
 
-close_store!(store::Store) = close_database!(store.database)
+function close_store!(store::Store)
+    close(store.code_file)
+    close_database!(store.database)
+end
 
 "The number of a slot. It never changes, and it is the same in each program."
 function get_slot_number!(store::Store, slot::String)
