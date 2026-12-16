@@ -25,9 +25,11 @@ It needs Linux on an x86-64 processor, Julia 1.14 and a C compiler with the name
 | [documentation/](documentation/README.md) | why Giulia exists, what it must do, how it is built, and why not otherwise |
 | [plan/pending/](plan/pending/) | the plans that are not complete; start with [the first prototype](plan/pending/the-smallest-language-runs-the-whole-cycle.md) |
 | [plan/done/](plan/done/) | the plans that are complete |
-| [src/](src/) | the compiler, a Julia package |
+| [src/](src/) | the compiler of today with the store and the server, a Julia package |
+| [compiler/](compiler/) | the new compiler, written in the language itself |
+| [bridge/](bridge/) | a Julia package that runs the new compiler with the store, the server and the tests |
 | [runtime/](runtime/) | the command `giulia` in C, which is also the process that runs the code |
-| [test/](test/) | the tests of both: `julia --project -e 'using Pkg; Pkg.test()'` |
+| [test/](test/) | the tests: `julia --project -e 'using Pkg; Pkg.test()'`, and with the new compiler `julia --project=bridge -e 'using Pkg; Pkg.test()'` |
 | [probe/](probe/) | small scripts that checked a claim of a plan before the work on it |
 
 ## Licence

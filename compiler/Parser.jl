@@ -710,7 +710,8 @@ function parse_function!(parser::Parser)::Node
             type_start = get_token(parser)
             result_type = parse_suffixes!(parser, type_start, parse_value!(parser))
         end
-        if !is_sign(get_token(parser), NAME_WHERE)
+        # A parenthesis in the same line continues the signature in Julia.
+        if !is_sign(get_token(parser), NAME_WHERE) && !is_sign(get_token(parser), NAME_LEFT_PARENTHESIS)
             block = parse_block!(parser)
             take_end!(parser, start)
             return finish_node(parser, start, NODE_FUNCTION, name.name, [arguments, result_type, block])

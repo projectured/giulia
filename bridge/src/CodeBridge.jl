@@ -94,3 +94,17 @@ function compile_signature!(store::Store, program::Program, argument_types::Vect
         @something find_code(store, key) add_code!(store, key, make_code_block(compile_llvm_text(text)))
     end
 end
+
+"The structs that the types of a signature reach, sorted by name. A program that runs compares those of its state."
+struct SignatureInput
+    structs::Vector{StructDefinition}
+end
+
+function make_signature_input(program::Program, argument_types::Vector{String}, result_type::String)
+    structs = Dict{String,StructDefinition}()
+    foreach(type -> collect_structs!(structs, program, type), [argument_types; result_type])
+    return SignatureInput(sort!(collect(values(structs)); by = definition -> definition.name))
+end
+
+describe_struct(definition::StructDefinition) = join([definition.name; ["$(field.name)::$(field.type)" for field in definition.fields]], ' ')
+compute_key(input::SignatureInput) = compute_key(join(map(describe_struct, input.structs), '\n'))
