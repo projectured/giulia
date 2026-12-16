@@ -50,8 +50,17 @@ static void stop_function(int number, siginfo_t *information, void *context) {
     setcontext(&call.caller);
 }
 
+// Ends the run from inside of the function.
+_Noreturn void stop_run(void) {
+    set_time_limit(0);
+    call.outcome = STOPPED;
+    setcontext(&call.caller);
+    fail("cannot leave a function");
+}
+
 // Copies of the process keep what this function does.
 void prepare_calls(void) {
+    prepare_memory();
     stack = map_memory(STACK_LIMIT_SIZE + STACK_SIZE, PROT_NONE, MAP_PRIVATE | MAP_NORESERVE);
     if (mprotect(stack + STACK_LIMIT_SIZE, STACK_SIZE, PROT_READ | PROT_WRITE) < 0) fail("cannot make a stack");
     // The handler needs a stack of its own, because the stack of the function can be full.
@@ -76,6 +85,7 @@ enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot
     call.arguments = arguments;
     call.time_limit = time_limit;
     call.outcome = COMPLETE;
+    start_run(program);
     ucontext_t function;
     getcontext(&function);
     function.uc_stack = (stack_t){.ss_sp = stack + STACK_LIMIT_SIZE, .ss_size = STACK_SIZE};

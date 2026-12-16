@@ -24,6 +24,7 @@ end
 
 const SECTION_PROGRAM, SECTION_SYMBOLS, SECTION_RELOCATIONS = 1, 2, 4
 const FLAG_WRITE, FLAG_MEMORY = 1, 2
+const SYMBOL_GLOBAL = 1
 const RELOCATION_PC32, RELOCATION_PLT32 = 2, 4            # both hold a distance from their own place
 const BLOCK_ALIGNMENT = 64
 
@@ -43,13 +44,14 @@ function read_sections(object::Vector{UInt8})
 end
 
 """
-Make the block of the only function in an object file. The function starts at the first byte.
+Make the block of the function that an object file gives to others. This function starts at the first byte, and its helpers come
+after it.
 """
 function make_code_block(object::Vector{UInt8})
     sections = read_sections(object)
     block = UInt8[]
-    is_code(section) = section.name == ".text"
-    for section in sort(sections; by = !is_code)
+    function_section = find_function_section(object, sections)
+    for section in sort(sections; by = section -> section !== function_section)
         (section.flags & FLAG_MEMORY == 0 || isempty(section.range) || section.name == ".eh_frame") && continue
         section.type == SECTION_PROGRAM && section.flags & FLAG_WRITE == 0 || throw(CodeBlockException("the code needs the section $(section.name)"))
         section.alignment <= BLOCK_ALIGNMENT || throw(CodeBlockException("the section $(section.name) needs the alignment $(section.alignment)"))
@@ -62,6 +64,19 @@ function make_code_block(object::Vector{UInt8})
         section.type == SECTION_RELOCATIONS && resolve_references!(block, object, sections, section)
     end
     return block
+end
+
+# LLVM puts a function that it expects to run only a few times, such as one that always ends with an error, into another section.
+function find_function_section(object::Vector{UInt8}, sections::Vector{ObjectSection})
+    symbols = sections[findfirst(section -> section.type == SECTION_SYMBOLS, sections)].range
+    for symbol in first(symbols)-1:24:last(symbols)-1
+        owner = read_number(UInt16, object, symbol + 6)
+        if object[symbol+5] >> 4 == SYMBOL_GLOBAL && 0 < owner < length(sections)
+            read_number(UInt64, object, symbol + 8) == 0 || throw(CodeBlockException("the function is not at the start of its section"))
+            return sections[owner+1]
+        end
+    end
+    throw(CodeBlockException("there is no function"))
 end
 
 # Each entry says: write the distance from this place to a symbol.

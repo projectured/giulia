@@ -4,7 +4,8 @@
 //
 // The entry of the slot `n` is the address at `table + 8n`, and the mark of the slot is the byte at
 // `table - n`. A function writes 1 into its mark when it starts. The marks lie in pages of their own,
-// directly before the table.
+// directly before the table. The first slot is 1, and the entry of the slot 0 holds the machine of
+// `Machine.c`.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -20,11 +21,18 @@ typedef struct {
     size_t marks_size;
 } Program;
 
+// A text of the language. A zero byte is after the bytes.
+typedef struct {
+    int64_t count;
+    char bytes[];
+} Text;
+
 // Calls a function of one signature from outside of the language.
 typedef void SignatureCode(char **table, const char *function, void *result, const void *arguments);
 
-// How a call ended. A test passes when its call is complete and gives `true`.
-enum Outcome { COMPLETE, PASSED = COMPLETE, FAILED, STACK_FULL, TIME_OVER, CRASHED };
+// How a call ended. A test passes when its call is complete and gives `true`. `STOPPED` is a program that ended its run, such as
+// with `error` or with an index outside of an array.
+enum Outcome { COMPLETE, PASSED = COMPLETE, FAILED, STACK_FULL, TIME_OVER, STOPPED, CRASHED };
 
 Program open_program(const char *code_path, int64_t slot_count);
 void grow_table(Program *program, int64_t slot_count);
@@ -34,7 +42,14 @@ const char *get_code(Program *program, int64_t offset);
 void prepare_calls(void);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
 
+_Noreturn void stop_run(void);
+
+void prepare_memory(void);
+void start_run(Program *program);
+const char *get_fault(int64_t *size);
+
 void run_tests(const char *code_path);
+void run_functions(const char *code_path);
 int run_client(int argument_count, char **arguments);
 _Noreturn void run_program(int connection, const char *code_path);
 

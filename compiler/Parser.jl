@@ -4,9 +4,12 @@
 
 const NOT_IN_LANGUAGE = "this is not in the language"
 const IF_GIVES_NO_VALUE = "an `if` is a statement and gives no value"
-const NO_TEXT_VALUES = "the language has no text values"
-const OPERATORS_ARE = "the operators are `+`, `-`, `*`, `<` and `==`"
-const TOP_LEVEL_HOLDS = "the top level holds only `struct` and `function`"
+const OPERATORS_ARE = "the operators are `+`, `-`, `*`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `&&`, `||`, `!`, `&`, `|`, `<<` and `>>>`"
+const TOP_LEVEL_HOLDS = "the top level holds only `struct`, `function` and `const`"
+const CONSTANT_FORM = "write a constant as `const NAME = value`, where the value is an integer, `true`, `false` or a text"
+const LOOP_FORM = "write a loop as `for name in first:last`, as `for name in values`, or with `while`"
+const C_CALL_FORM = "write a call of C as `ccall((:name, LIBRARY), Result, (Type,), value)`, where LIBRARY is a constant"
+const TEXT_FORM = "a text has the form `\"…\"`, with `\\n`, `\\t`, `\\r`, `\\\\`, `\\\"` and `\\\$` as the only signs that start with `\\`"
 const FUNCTION_FORM = "write a function as `function name(argument::Type)`, with an optional `::Type` after it"
 
 mutable struct Parser
@@ -15,6 +18,7 @@ mutable struct Parser
     tokens::Vector{Token}
     place::Int                               # the next token
     parentheses::Int                         # how many are open; in them, a new line is a space
+    is_in_brackets::Bool                     # directly in `[…]`, where a space ends a value before an operator such as the one of `[a -b]`
     is_in_question::Bool                     # between `?` and `:`, where `:` is not an operator
     has_fault::Bool                          # after a fault, the parser stands at the end of the text
     fault_place::Int
@@ -23,7 +27,7 @@ mutable struct Parser
 end
 
 function make_parser(text::String, names::TextTable, tokens::Vector{Token})
-    return Parser(text, names, tokens, 1, 0, false, false, 0, 0, "")
+    return Parser(text, names, tokens, 1, 0, false, false, false, 0, 0, "")
 end
 
 # The next token. The end of the text stays the next token.
@@ -229,9 +233,16 @@ function parse_statement!(parser::Parser)::Node
             return parse_if!(parser)
         elseif start.name == NAME_RETURN
             return parse_return!(parser)
-        elseif start.name == NAME_FOR || start.name == NAME_WHILE
-            skip_block!(parser)
-            return finish_other(parser, start, "the language has no loops")
+        elseif start.name == NAME_WHILE
+            return parse_while!(parser)
+        elseif start.name == NAME_FOR
+            return parse_for!(parser)
+        elseif start.name == NAME_BREAK
+            take_token!(parser)
+            return finish_node(parser, start, NODE_BREAK, 0, Node[])
+        elseif start.name == NAME_CONTINUE
+            take_token!(parser)
+            return finish_node(parser, start, NODE_CONTINUE, 0, Node[])
         elseif is_statement_keyword(start.name)
             skip_statement!(parser)
             return finish_other(parser, start, NOT_IN_LANGUAGE)
@@ -249,8 +260,7 @@ end
 
 # Whether a keyword starts a statement that has no `end`.
 function is_statement_keyword(name::Int)
-    return name == NAME_BREAK || name == NAME_CONTINUE || name == NAME_CONST || name == NAME_GLOBAL || name == NAME_LOCAL ||
-           name == NAME_IMPORT || name == NAME_USING || name == NAME_EXPORT
+    return name == NAME_CONST || name == NAME_GLOBAL || name == NAME_LOCAL || name == NAME_IMPORT || name == NAME_USING || name == NAME_EXPORT
 end
 
 function parse_return!(parser::Parser)::Node
@@ -277,7 +287,7 @@ function parse_branch!(parser::Parser)::Node
         fail!(parser, "the condition is missing")
     end
     condition = parse_operation!(parser, RANK_PAIR)
-    then_block = parse_block!(parser)
+    then_block = parse_body!(parser)
     next = get_token(parser)
     else_block = finish_node(parser, next, NODE_BLOCK, 0, Node[])
     if is_keyword(next, NAME_ELSEIF)
@@ -290,6 +300,48 @@ function parse_branch!(parser::Parser)::Node
         else_block = parse_block!(parser)
     end
     return finish_node(parser, start, NODE_IF, 0, [condition, then_block, else_block])
+end
+
+# The block after the head of a construct. A bracket in the same line is no start of a statement in Julia.
+function parse_body!(parser::Parser)::Node
+    if get_bracket_step(get_token(parser)) == 1
+        return fail!(parser, "a new line is missing before this bracket")
+    end
+    return parse_block!(parser)
+end
+
+function parse_while!(parser::Parser)::Node
+    start = take_token!(parser)
+    skip_new_lines!(parser)
+    if is_statement_end(get_token(parser))
+        fail!(parser, "the condition is missing")
+    end
+    condition = parse_operation!(parser, RANK_PAIR)
+    block = parse_body!(parser)
+    take_end!(parser, start)
+    return finish_node(parser, start, NODE_WHILE, 0, [condition, block])
+end
+
+function parse_for!(parser::Parser)::Node
+    start = take_token!(parser)
+    place = parser.place
+    skip_new_lines!(parser)
+    name = take_token!(parser)
+    if name.kind == TOKEN_NAME && is_sign(get_token(parser), NAME_IN)
+        take_token!(parser)
+        skip_new_lines!(parser)
+        values = parse_operation!(parser, RANK_PIPE)
+        if !is_sign(get_token(parser), NAME_COMMA)
+            block = parse_body!(parser)
+            take_end!(parser, start)
+            return finish_node(parser, start, NODE_FOR, name.name, [values, block])
+        end
+    end
+    if !parser.has_fault
+        parser.place = place - 1
+        skip_block!(parser)
+    end
+    return finish_other(parser, start, LOOP_FORM)
 end
 
 # An expression, or an assignment. With `has_list`, values with a comma between them are one value.
@@ -330,10 +382,13 @@ function parse_operation!(parser::Parser, lowest::Int)::Node
         rank = get_rank(token.name)
         if rank < lowest || rank == 0 || token.kind != TOKEN_SIGN && token.kind != TOKEN_DOTTED_SIGN
             return left
-        elseif parser.is_in_question && token.name == NAME_COLON
+        elseif parser.is_in_question && token.name == NAME_COLON || is_bracket_space(parser)
             return left
         end
         take_token!(parser)
+        if token.name == NAME_COLON && parser.parentheses == 0 && parser.tokens[parser.place].kind == TOKEN_NEW_LINE
+            return fail!(parser, "a new line can not be after the `:` of a range")
+        end
         skip_new_lines!(parser)
         was_in_question = parser.is_in_question
         parser.is_in_question = was_in_question || rank == RANK_CONDITIONAL
@@ -355,8 +410,6 @@ function parse_operation!(parser::Parser, lowest::Int)::Node
             left = finish_other(parser, start, IF_GIVES_NO_VALUE)
         elseif token.kind == TOKEN_DOTTED_SIGN || token.name == NAME_SUBTYPE || token.name == NAME_SUPERTYPE || rank == RANK_ARROW
             left = finish_other(parser, start, NOT_IN_LANGUAGE)
-        elseif rank == RANK_OR || rank == RANK_AND
-            left = finish_other(parser, start, "write an `if` in place of `&&` and `||`")
         elseif rank == RANK_COMPARISON && is_comparison
             left = finish_other(parser, start, "compare two values at a time")
         else
@@ -364,6 +417,13 @@ function parse_operation!(parser::Parser, lowest::Int)::Node
         end
         is_comparison = rank == RANK_COMPARISON
     end
+end
+
+# Whether the space before an operator ends a value in `[…]`. Julia reads `[a -b]` as two values.
+function is_bracket_space(parser::Parser)
+    token = parser.tokens[parser.place]
+    return parser.is_in_brackets && !is_adjacent(parser) && token.last + 1 == parser.tokens[parser.place + 1].first &&
+           parser.tokens[parser.place + 1].kind != TOKEN_NEW_LINE && (is_prefix_operator(token.name) || token.name == NAME_COLON)
 end
 
 # A value with the operators before it.
@@ -384,7 +444,10 @@ function parse_prefix!(parser::Parser)::Node
             return parse_product!(parser, start, make_integer(parser, start))
         end
     end
-    if is_sign(next, NAME_LEFT_PARENTHESIS) && is_adjacent(parser)
+    if (start.name == NAME_AND || start.name == NAME_OR) && !parser.has_fault
+        return fail!(parser, combine_texts(["a value is missing before `", get_text(parser.names, start.name), "`"]))
+    end
+    if is_sign(next, NAME_LEFT_PARENTHESIS) && is_adjacent(parser) && start.name != NAME_AMPERSAND
         # `+(a, b)` is a call, and `-(a)` is the operator before a value in parentheses.
         place = parser.place
         arguments = parse_arguments!(parser)
@@ -399,7 +462,7 @@ function parse_prefix!(parser::Parser)::Node
         return fail!(parser, combine_texts(["a value is missing before `", get_text(parser.names, start.name), "`"]))
     end
     value = parse_prefix!(parser)
-    if start.name == NAME_DECLARE || start.name == NAME_SUBTYPE || start.name == NAME_SUPERTYPE
+    if start.name == NAME_DECLARE || start.name == NAME_AMPERSAND || start.name == NAME_SUBTYPE || start.name == NAME_SUPERTYPE
         return finish_other(parser, start, NOT_IN_LANGUAGE)
     end
     return finish_node(parser, start, NODE_CALL, start.name, [value])
@@ -422,15 +485,14 @@ function parse_typed!(parser::Parser)::Node
     while is_sign(get_token(parser), NAME_DECLARE)
         take_token!(parser)
         skip_new_lines!(parser)
-        type_start = get_token(parser)
-        type = parse_suffixes!(parser, type_start, parse_value!(parser))
+        type = parse_type!(parser)
         if node.kind == NODE_NAME
             node = finish_node(parser, start, NODE_TYPED_NAME, node.name, [type])
         else
             node = finish_other(parser, start, NOT_IN_LANGUAGE)
         end
     end
-    if is_sign(parser.tokens[parser.place - 1], NAME_RIGHT_PARENTHESIS) && !parser.has_fault
+    if !parser.has_fault && get_bracket_step(parser.tokens[parser.place - 1]) == -1
         node = parse_product!(parser, start, node)
     end
     if is_sign(get_token(parser), NAME_WHERE)
@@ -462,6 +524,8 @@ function parse_suffixes!(parser::Parser, start::Token, value::Node)::Node
             node = finish_other(parser, start, NOT_IN_LANGUAGE)
         elseif token.kind != TOKEN_SIGN
             return node
+        elseif token.name == NAME_LEFT_PARENTHESIS && node.kind == NODE_NAME && node.name == NAME_CCALL
+            node = parse_c_call!(parser, start)
         elseif token.name == NAME_LEFT_PARENTHESIS
             arguments = parse_arguments!(parser)
             if node.kind == NODE_NAME
@@ -469,10 +533,15 @@ function parse_suffixes!(parser::Parser, start::Token, value::Node)::Node
             else
                 node = finish_other(parser, start, NOT_IN_LANGUAGE)
             end
-        elseif token.name == NAME_LEFT_BRACKET || token.name == NAME_LEFT_BRACE
-            take_token!(parser)
-            skip_bracket!(parser)
-            node = finish_other(parser, start, NOT_IN_LANGUAGE)
+        elseif token.name == NAME_LEFT_BRACKET
+            node = parse_index!(parser, start, node)
+        elseif token.name == NAME_LEFT_BRACE
+            types = Node[]
+            if parse_list!(parser, types, NAME_RIGHT_BRACE) && node.kind == NODE_NAME
+                node = finish_node(parser, start, NODE_PARAMETERS, node.name, types)
+            else
+                node = finish_other(parser, start, NOT_IN_LANGUAGE)
+            end
         elseif token.name == NAME_QUOTE_SIGN
             take_token!(parser)
             node = finish_other(parser, start, OPERATORS_ARE)
@@ -482,6 +551,152 @@ function parse_suffixes!(parser::Parser, start::Token, value::Node)::Node
             return node
         end
     end
+end
+
+# Read the values in the `[…]` or `{…}` that starts here. Return whether they are a list with a `,` between two values.
+function parse_list!(parser::Parser, values::Vector{Node}, end_name::Int)::Bool
+    take_token!(parser)
+    was_in_question = parser.is_in_question
+    was_in_brackets = parser.is_in_brackets
+    parentheses = parser.parentheses
+    parser.is_in_question = false
+    parser.is_in_brackets = true
+    parser.parentheses = 0
+    is_list = true
+    skip_new_lines!(parser)
+    while is_list && !is_sign(get_token(parser), end_name)
+        push!(values, parse_expression!(parser, false))
+        skip_new_lines!(parser)
+        if is_sign(get_token(parser), NAME_COMMA)
+            take_token!(parser)
+            skip_new_lines!(parser)
+        else
+            is_list = is_sign(get_token(parser), end_name)
+        end
+    end
+    if is_list
+        take_token!(parser)
+    elseif !parser.has_fault
+        skip_bracket!(parser)
+    end
+    parser.is_in_question = was_in_question
+    parser.is_in_brackets = was_in_brackets
+    parser.parentheses = parentheses
+    return is_list
+end
+
+# What follows a value in `[…]`: an index, or nothing after the type of the elements of an empty array.
+function parse_index!(parser::Parser, start::Token, object::Node)::Node
+    values = Node[]
+    is_list = parse_list!(parser, values, NAME_RIGHT_BRACKET)
+    if is_list && length(values) == 0 && (object.kind == NODE_NAME || object.kind == NODE_PARAMETERS)
+        return finish_node(parser, start, NODE_EMPTY_ARRAY, 0, [object])
+    elseif is_list && length(values) == 1
+        return finish_node(parser, start, NODE_INDEX, 0, [object, values[1]])
+    end
+    return finish_other(parser, start, "an array has one index, and `T[]` is an empty array")
+end
+
+# A call of C, after its name `ccall`.
+function parse_c_call!(parser::Parser, start::Token)::Node
+    place = parser.place
+    parser.parentheses = parser.parentheses + 1
+    was_in_brackets = parser.is_in_brackets
+    parser.is_in_brackets = false
+    take_token!(parser)
+    children = Node[]
+    name = parse_c_name!(parser, children)
+    if name != 0 && is_sign(get_token(parser), NAME_COMMA)
+        take_token!(parser)
+        push!(children, parse_type!(parser))
+        if is_sign(get_token(parser), NAME_COMMA)
+            take_token!(parser)
+            push!(children, parse_type_list!(parser))
+        end
+    end
+    is_complete = length(children) == 3 && children[length(children)].kind == NODE_LIST
+    while is_complete && is_sign(get_token(parser), NAME_COMMA)
+        take_token!(parser)
+        if !is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS)
+            push!(children, parse_expression!(parser, false))
+        end
+    end
+    is_complete = is_complete && is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS)
+    if is_complete
+        take_token!(parser)
+    elseif !parser.has_fault
+        parser.place = place + 1
+        skip_bracket!(parser)
+    end
+    parser.parentheses = parser.parentheses - 1
+    parser.is_in_brackets = was_in_brackets
+    if is_complete
+        return finish_node(parser, start, NODE_C_CALL, name, children)
+    end
+    return finish_other(parser, start, C_CALL_FORM)
+end
+
+# Read `(:name, LIBRARY)`. Return the name of the C function, or 0 when the form is another one.
+function parse_c_name!(parser::Parser, children::Vector{Node})
+    if !is_sign(get_token(parser), NAME_LEFT_PARENTHESIS)
+        return 0
+    end
+    take_token!(parser)
+    if !is_sign(get_token(parser), NAME_COLON)
+        return 0
+    end
+    take_token!(parser)
+    name = get_token(parser)
+    if name.kind != TOKEN_NAME || !is_adjacent(parser)
+        return 0
+    end
+    take_token!(parser)
+    if !is_sign(get_token(parser), NAME_COMMA)
+        return 0
+    end
+    take_token!(parser)
+    library = get_token(parser)
+    if library.kind != TOKEN_NAME
+        return 0
+    end
+    take_token!(parser)
+    push!(children, finish_node(parser, library, NODE_NAME, library.name, Node[]))
+    if is_sign(get_token(parser), NAME_COMMA)
+        take_token!(parser)
+    end
+    if !is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS)
+        return 0
+    end
+    take_token!(parser)
+    return name.name
+end
+
+function parse_type!(parser::Parser)::Node
+    start = get_token(parser)
+    return parse_suffixes!(parser, start, parse_value!(parser))
+end
+
+# The types in the parentheses that start here, as a list. One type has a `,` after it, because `(Int)` is no list in Julia.
+function parse_type_list!(parser::Parser)::Node
+    start = get_token(parser)
+    types = Node[]
+    has_comma = true
+    if !is_sign(start, NAME_LEFT_PARENTHESIS)
+        return make_node(NODE_NONE, 0, types)
+    end
+    take_token!(parser)
+    while has_comma && !is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS) && !parser.has_fault
+        push!(types, parse_type!(parser))
+        has_comma = is_sign(get_token(parser), NAME_COMMA)
+        if has_comma
+            take_token!(parser)
+        end
+    end
+    if !is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS) || length(types) == 1 && !has_comma
+        return make_node(NODE_NONE, 0, types)
+    end
+    take_token!(parser)
+    return finish_node(parser, start, NODE_LIST, 0, types)
 end
 
 function parse_field!(parser::Parser, start::Token, object::Node)::Node
@@ -502,20 +717,22 @@ end
 function parse_arguments!(parser::Parser)::Vector{Node}
     take_token!(parser)
     was_in_question = parser.is_in_question
+    was_in_brackets = parser.is_in_brackets
     parser.is_in_question = false
+    parser.is_in_brackets = false
     parser.parentheses = parser.parentheses + 1
     arguments = Node[]
     while !is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS) && !parser.has_fault
         start = get_token(parser)
         if is_sign(start, NAME_SEMICOLON)
-            return finish_arguments!(parser, start, arguments, was_in_question)
+            return finish_arguments!(parser, start, arguments, was_in_question, was_in_brackets)
         end
         argument = parse_expression!(parser, false)
         if is_sign(get_token(parser), NAME_DOTS)
             take_token!(parser)
             argument = finish_other(parser, start, NOT_IN_LANGUAGE)
         elseif is_keyword(get_token(parser), NAME_FOR)
-            return finish_arguments!(parser, start, arguments, was_in_question)
+            return finish_arguments!(parser, start, arguments, was_in_question, was_in_brackets)
         end
         push!(arguments, argument)
         if is_sign(get_token(parser), NAME_COMMA)
@@ -527,15 +744,17 @@ function parse_arguments!(parser::Parser)::Vector{Node}
     take_token!(parser)
     parser.parentheses = parser.parentheses - 1
     parser.is_in_question = was_in_question
+    parser.is_in_brackets = was_in_brackets
     return arguments
 end
 
 # The rest of the arguments is one value that is not in the language.
-function finish_arguments!(parser::Parser, start::Token, arguments::Vector{Node}, was_in_question::Bool)
+function finish_arguments!(parser::Parser, start::Token, arguments::Vector{Node}, was_in_question::Bool, was_in_brackets::Bool)
     skip_bracket!(parser)
     push!(arguments, finish_other(parser, start, NOT_IN_LANGUAGE))
     parser.parentheses = parser.parentheses - 1
     parser.is_in_question = was_in_question
+    parser.is_in_brackets = was_in_brackets
     return arguments
 end
 
@@ -552,7 +771,10 @@ function parse_value!(parser::Parser)::Node
         return parse_product!(parser, start, finish_other(parser, start, "each number is a decimal `Int`"))
     elseif start.kind == TOKEN_TEXT
         take_token!(parser)
-        return finish_other(parser, start, NO_TEXT_VALUES)
+        if is_adjacent(parser) && get_token(parser).kind == TOKEN_KEYWORD
+            return fail!(parser, "a space is missing after this text")
+        end
+        return parse_product!(parser, start, make_text_node(parser, start))
     elseif start.kind == TOKEN_KEYWORD
         return parse_keyword_value!(parser)
     elseif start.kind == TOKEN_SIGN
@@ -576,6 +798,9 @@ function parse_keyword_value!(parser::Parser)::Node
     elseif start.name == NAME_BREAK || start.name == NAME_CONTINUE
         take_token!(parser)
         return finish_other(parser, start, NOT_IN_LANGUAGE)
+    elseif parser.is_in_brackets && (start.name == NAME_END || start.name == NAME_BEGIN)
+        take_token!(parser)
+        return finish_other(parser, start, "write the index itself, such as `length(values)` for `end`")
     elseif is_block_start(parser) && start.name != NAME_DO
         skip_block!(parser)
         if start.name == NAME_IF
@@ -590,7 +815,15 @@ function parse_sign_value!(parser::Parser)::Node
     start = get_token(parser)
     if start.name == NAME_LEFT_PARENTHESIS
         return parse_parentheses!(parser)
-    elseif start.name == NAME_LEFT_BRACKET || start.name == NAME_LEFT_BRACE
+    elseif start.name == NAME_LEFT_BRACKET
+        values = Node[]
+        if !parse_list!(parser, values, NAME_RIGHT_BRACKET)
+            return finish_other(parser, start, NOT_IN_LANGUAGE)
+        elseif length(values) == 0
+            return finish_other(parser, start, "write the type of the elements before `[]`, as `Int[]`")
+        end
+        return finish_node(parser, start, NODE_ARRAY, 0, values)
+    elseif start.name == NAME_LEFT_BRACE
         take_token!(parser)
         skip_bracket!(parser)
         return finish_other(parser, start, NOT_IN_LANGUAGE)
@@ -611,7 +844,9 @@ end
 function parse_parentheses!(parser::Parser)::Node
     start = take_token!(parser)
     was_in_question = parser.is_in_question
+    was_in_brackets = parser.is_in_brackets
     parser.is_in_question = false
+    parser.is_in_brackets = false
     parser.parentheses = parser.parentheses + 1
     node = finish_other(parser, start, NOT_IN_LANGUAGE)
     if !is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS) && !is_sign(get_token(parser), NAME_SEMICOLON)
@@ -630,6 +865,7 @@ function parse_parentheses!(parser::Parser)::Node
     end
     parser.parentheses = parser.parentheses - 1
     parser.is_in_question = was_in_question
+    parser.is_in_brackets = was_in_brackets
     return node
 end
 
@@ -643,7 +879,99 @@ function make_integer(parser::Parser, start::Token)
     return node
 end
 
-# A value directly after a number or after a `)` is a product in Julia, as in `2x`.
+# The text in quotes that a token holds.
+function make_text_node(parser::Parser, token::Token)
+    bytes = UInt8[]
+    if !read_quoted_text!(parser.text, token.first, token.last, bytes)
+        return finish_other(parser, token, TEXT_FORM)
+    end
+    return finish_node(parser, token, NODE_TEXT, get_number!(parser.names, make_text(bytes)), Node[])
+end
+
+# Read the text in the quotes from `first` to `last`. Return whether it has a form of the language.
+function read_quoted_text!(text::String, first::Int, last::Int, bytes::Vector{UInt8})
+    if get_byte(text, first) != 34 || last >= first + 5 && get_byte(text, first + 1) == 34 && get_byte(text, first + 2) == 34
+        return false
+    end
+    place = first + 1
+    while place < last
+        byte = get_byte(text, place)
+        if byte == 92
+            place = place + 1
+            byte = find_escaped_byte(get_byte(text, place))
+            if byte == 0
+                return false
+            end
+        elseif byte == 36 || byte < 32 && byte != 10 && byte != 9 || byte == 127
+            return false
+        elseif byte >= 128
+            size = get_letter_size(text, place, last - 1)
+            if size == 0
+                return false
+            end
+            for distance in 1:(size - 1)
+                append_byte!(bytes, byte)
+                place = place + 1
+                byte = get_byte(text, place)
+            end
+        end
+        append_byte!(bytes, byte)
+        place = place + 1
+    end
+    return true
+end
+
+# The byte that a letter after a `\` means, or 0.
+function find_escaped_byte(letter::Int)
+    if letter == 110
+        return 10
+    elseif letter == 116
+        return 9
+    elseif letter == 114
+        return 13
+    elseif letter == 92 || letter == 34 || letter == 36
+        return letter
+    end
+    return 0
+end
+
+# The number of bytes of the letter that starts at `place`, or 0 when the bytes are no letter of UTF-8. It is also 0 for the letters
+# from U+202A to U+202E and from U+2066 to U+2069, which change the direction of the text. Julia accepts them only in pairs.
+function get_letter_size(text::String, place::Int, last::Int)
+    byte = get_byte(text, place)
+    size = 0
+    lowest = 0                               # the first letter that needs this size
+    letter = 0
+    if byte >= 194 && byte <= 223
+        size = 2
+        lowest = 128
+        letter = byte - 192
+    elseif byte >= 224 && byte <= 239
+        size = 3
+        lowest = 2048
+        letter = byte - 224
+    elseif byte >= 240 && byte <= 244
+        size = 4
+        lowest = 65536
+        letter = byte - 240
+    end
+    if size == 0 || place + size - 1 > last
+        return 0
+    end
+    for index in (place + 1):(place + size - 1)
+        next = get_byte(text, index)
+        if next < 128 || next > 191
+            return 0
+        end
+        letter = letter * 64 + next - 128
+    end
+    if letter < lowest || letter > 1114111 || letter >= 55296 && letter <= 57343 || letter >= 8234 && letter <= 8238 || letter >= 8294 && letter <= 8297
+        return 0
+    end
+    return size
+end
+
+# A value directly after a number, a text or a bracket is a product in Julia, as in `2x`.
 function parse_product!(parser::Parser, start::Token, number::Node)::Node
     token = get_token(parser)
     if is_adjacent(parser) && (token.kind == TOKEN_NAME || token.kind == TOKEN_TEXT || is_sign(token, NAME_LEFT_PARENTHESIS))
@@ -659,13 +987,15 @@ function parse_definition!(parser::Parser)::Node
     if is_keyword(start, NAME_FUNCTION)
         return parse_function!(parser)
     elseif is_keyword(start, NAME_STRUCT)
-        return parse_struct!(parser)
+        return parse_struct!(parser, start, NODE_STRUCT)
+    elseif start.kind == TOKEN_NAME && start.name == NAME_MUTABLE && is_keyword(parser.tokens[parser.place + 1], NAME_STRUCT)
+        take_token!(parser)
+        return parse_struct!(parser, start, NODE_MUTABLE_STRUCT)
+    elseif is_keyword(start, NAME_CONST)
+        return parse_constant!(parser)
     elseif is_block_start(parser)
         skip_block!(parser)
         return finish_other(parser, start, TOP_LEVEL_HOLDS)
-    elseif start.kind == TOKEN_NAME && start.name == NAME_MUTABLE && is_keyword(parser.tokens[parser.place + 1], NAME_STRUCT)
-        skip_statement!(parser)
-        return finish_other(parser, start, "a struct can not be mutable")
     elseif start.kind == TOKEN_TEXT
         return parse_documented!(parser)
     end
@@ -707,8 +1037,7 @@ function parse_function!(parser::Parser)::Node
         if is_sign(get_token(parser), NAME_DECLARE)
             take_token!(parser)
             skip_new_lines!(parser)
-            type_start = get_token(parser)
-            result_type = parse_suffixes!(parser, type_start, parse_value!(parser))
+            result_type = parse_type!(parser)
         end
         # A parenthesis in the same line continues the signature in Julia.
         if !is_sign(get_token(parser), NAME_WHERE) && !is_sign(get_token(parser), NAME_LEFT_PARENTHESIS)
@@ -724,8 +1053,9 @@ function parse_function!(parser::Parser)::Node
     return finish_other(parser, start, FUNCTION_FORM)
 end
 
-function parse_struct!(parser::Parser)::Node
-    start = take_token!(parser)
+# `start` is the first token, which can be `mutable`.
+function parse_struct!(parser::Parser, start::Token, kind::Int)::Node
+    keyword = take_token!(parser)
     place = parser.place
     skip_new_lines!(parser)
     name = take_token!(parser)
@@ -737,7 +1067,22 @@ function parse_struct!(parser::Parser)::Node
         end
         return finish_other(parser, start, "a struct has a name, without type parameters and without a supertype")
     end
-    block = parse_block!(parser)
-    take_end!(parser, start)
-    return finish_node(parser, start, NODE_STRUCT, name.name, block.children)
+    block = parse_body!(parser)
+    take_end!(parser, keyword)
+    return finish_node(parser, start, kind, name.name, block.children)
+end
+
+function parse_constant!(parser::Parser)::Node
+    start = take_token!(parser)
+    if is_statement_end(get_token(parser))
+        return fail!(parser, CONSTANT_FORM)
+    end
+    node = parse_expression!(parser, true)
+    if node.kind == NODE_ASSIGNMENT
+        value = node.children[2]
+        if node.children[1].kind == NODE_NAME && (value.kind == NODE_INTEGER || value.kind == NODE_BOOL || value.kind == NODE_TEXT)
+            return finish_node(parser, start, NODE_CONSTANT, node.children[1].name, [value])
+        end
+    end
+    return finish_other(parser, start, CONSTANT_FORM)
 end

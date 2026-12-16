@@ -32,7 +32,7 @@ What a test gave. `stack_full` is a program that calls too deep. A program of th
 other way to crash, so `crashed` is a fault of the compiler. The numbers are those of `Outcome` in
 `runtime/TestRun.c`.
 """
-@enum TestOutcome passed failed stack_full time_over crashed
+@enum TestOutcome passed failed stack_full time_over stopped crashed
 
 """
 The result of a test. `signal` is the signal of a crash, or 0. `used_slots` holds the function in each

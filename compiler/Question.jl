@@ -7,13 +7,16 @@
 const ASK_SOURCE = 1                         # an input: the text of the definition in a slot, or "" when there is none
 const ASK_METHODS = 2                        # an input: the slots of the functions with a name, one in each line
 const ASK_COMPILER_PART = 3                  # an input: the version of a function of the compiler
-const ASK_COMPILER_PARTS = 4                 # the versions of some functions of the compiler
-const ASK_TREE = 5                           # the tree of the definition in a slot, without comments and places
-const ASK_LAYOUT = 6                         # the fields of a struct
-const ASK_RESULT_TYPE = 7                    # the type that the function in a slot gives
-const ASK_FUNCTION = 8                       # the types, the calls, the errors and the text for LLVM of the function in a slot
-const ASK_CALLER = 9                         # the text for LLVM of the code that calls a function of a signature from outside
-const KIND_COUNT = 9
+const ASK_SETTING = 4                        # an input: the value of a setting, or "" when the compiler decides
+const ASK_COMPILER_PARTS = 5                 # the versions of some functions of the compiler
+const ASK_TREE = 6                           # the tree of the definition in a slot, without comments and places
+const ASK_LAYOUT = 7                         # the fields of a struct
+const ASK_RESULT_TYPE = 8                    # the type that the function in a slot gives
+const ASK_FUNCTION = 9                       # the types, the calls, the errors and the text for LLVM of the function in a slot
+const ASK_COPY = 10                          # the answer about a small function, which its callers copy, or "" for each other one
+const ASK_CODE = 11                          # the whole text for LLVM of the function in a slot, with the functions that it copies
+const ASK_CALLER = 12                        # the text for LLVM of the code that calls a function of a signature from outside
+const KIND_COUNT = 12
 
 const STATE_NEW = 1                          # no answer for this program is known
 const STATE_MARKED = 2                       # the answer is from before an edit that the question can reach
@@ -61,11 +64,11 @@ end
 # A function can wait for the result type of another one through a long chain of calls. So these questions do not call each
 # other: the computation stops, and `find_answer!` continues with the question that it needs.
 function is_in_chain(kind::Int)
-    return kind == ASK_RESULT_TYPE || kind == ASK_FUNCTION
+    return kind >= ASK_RESULT_TYPE && kind <= ASK_CODE
 end
 
 function is_input(kind::Int)
-    return kind <= ASK_COMPILER_PART
+    return kind <= ASK_SETTING
 end
 
 function get_question!(program::Program, kind::Int, name::Int)
@@ -341,7 +344,7 @@ function set_definition!(program::Program, slot::Int, text::String)
     end
 end
 
-# The name of the function in a slot such as `wrap(Int)`, or 0 for the slot of a struct.
+# The name of the function in a slot such as `wrap(Int)`, or 0 for the slot of a struct or of a constant.
 function find_function_name(program::Program, slot::Int)
     text = get_text(program.names, slot)
     for index in 1:ncodeunits(text)
@@ -411,6 +414,7 @@ function update_program!(program::Program)
             find_answer!(program, get_question!(program, ASK_LAYOUT, slot))
         else
             find_answer!(program, get_question!(program, ASK_FUNCTION, slot))
+            find_answer!(program, get_question!(program, ASK_CODE, slot))
         end
     end
     program.changed_slots = Int[]
@@ -458,6 +462,10 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_result_type(program, name)
     elseif kind == ASK_FUNCTION
         return compute_function(program, name)
+    elseif kind == ASK_COPY
+        return compute_copy(program, name)
+    elseif kind == ASK_CODE
+        return compute_code(program, name)
     elseif kind == ASK_CALLER
         return compute_caller(program, name)
     elseif kind == ASK_COMPILER_PARTS

@@ -2,12 +2,14 @@
 # the names, and the paths through a function. What depends on other definitions is the work of the checker.
 
 mutable struct Definition
-    slot::Int                                # the number of `State` or of `wrap(Int)`
+    slot::Int                                # the number of `State`, of `LIMIT` or of `wrap(Int)`
     tree::Node
     line::Int                                # the first line of its text
     first::Int                               # the bytes of its text, with its comments
     last::Int
 end
+
+const TYPES_ARE = "a type is `Int`, `UInt8`, `Int32`, `UInt32`, `UInt64`, `Bool`, `String`, `Ptr{UInt8}`, the name of a struct, or `Vector{T}`"
 
 # The result of `read_definitions`. The definitions hold only when there is no error.
 mutable struct Reading
@@ -22,6 +24,8 @@ end
 mutable struct PathReader
     reading::Reading
     variables::Vector{Int}                   # the names of the arguments and of each variable
+    gives_value::Bool                        # whether each path through the function returns a value
+    loops::Int                               # how many loops are around a statement
 end
 
 function read_definitions(text::String, names::TextTable)
@@ -108,7 +112,7 @@ function continue_after_fault!(parser::Parser, place::Int)
     parser.place = place + 1
     while parser.tokens[parser.place].kind != TOKEN_END_OF_TEXT
         token = parser.tokens[parser.place]
-        is_start = token.kind == TOKEN_KEYWORD && (token.name == NAME_FUNCTION || token.name == NAME_STRUCT) ||
+        is_start = token.kind == TOKEN_KEYWORD && (token.name == NAME_FUNCTION || token.name == NAME_STRUCT || token.name == NAME_CONST) ||
                    token.kind == TOKEN_NAME && token.name == NAME_MUTABLE
         if is_start && parser.tokens[parser.place - 1].kind == TOKEN_NEW_LINE && parser.tokens[parser.place - 1].last + 1 == token.first
             return
@@ -170,9 +174,9 @@ function find_slots!(reading::Reading)
     end
 end
 
-# The number of the place of a definition in a program: `State` for a struct, `wrap(Int)` for a function.
+# The number of the place of a definition in a program: `State` for a struct, `LIMIT` for a constant, `wrap(Int)` for a function.
 function find_slot(names::TextTable, tree::Node)
-    if tree.kind == NODE_STRUCT
+    if tree.kind != NODE_FUNCTION
         return tree.name
     end
     types = Int[]
@@ -196,20 +200,46 @@ function get_slot!(names::TextTable, name::Int, types::Vector{Int})
     return get_number!(names, make_text(bytes))
 end
 
-function is_builtin_type(name::Int)
-    return name == NAME_INT || name == NAME_BOOL
+# Whether a type has no definition in a program, and no type in it.
+function is_plain_type(type::Int)
+    return type >= FIRST_TYPE && type <= LAST_PLAIN_TYPE
+end
+
+function is_number_type(type::Int)
+    return type >= FIRST_TYPE && type <= LAST_NUMBER_TYPE
+end
+
+function is_vector_type(names::TextTable, type::Int)
+    return starts_with(get_text(names, type), "Vector{")
+end
+
+function get_vector_type(names::TextTable, element_type::Int)
+    return get_number!(names, combine_texts(["Vector{", get_text(names, element_type), "}"]))
+end
+
+# The type between the braces of `Vector{Int}`.
+function get_element_type(names::TextTable, type::Int)
+    text = get_text(names, type)
+    return get_number!(names, get_text_part(text, 8, ncodeunits(text) - 1))
 end
 
 function check_definition!(reading::Reading, node::Node)
     if node.kind == NODE_OTHER
         add_code_error!(reading, node, get_text(reading.names, node.name))
-    elseif node.kind == NODE_STRUCT
-        check_name!(reading, node.name, node.line)
-        if is_builtin_type(node.name)
-            add_error!(reading, node.line, combine_texts([get_text(reading.names, node.name), " is a type of the language"]))
-        end
+        return
+    end
+    check_name!(reading, node.name, node.line)
+    name = get_text(reading.names, node.name)
+    if node.name >= FIRST_TYPE && node.name <= LAST_TYPE
+        add_error!(reading, node.line, combine_texts([name, " is a type of the language"]))
+    elseif node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION && node.name != NAME_CCALL
+        add_error!(reading, node.line, combine_texts([name, " is a function of the language"]))
+    elseif node.kind == NODE_CONSTANT && is_julia_name(name)
+        add_error!(reading, node.line, combine_texts(["a constant can not have the name ", name, ", because Julia uses it"]))
+    end
+    if is_struct(node)
         check_typed_names!(reading, node.children, "field")
-    else
+    elseif node.kind == NODE_FUNCTION
         check_function_definition!(reading, node)
     end
 end
@@ -249,24 +279,40 @@ function check_typed_names!(reading::Reading, nodes::Vector{Node}, role::String)
 end
 
 function check_type!(reading::Reading, node::Node)
-    if node.kind == NODE_NAME
+    # A type in braces becomes one name, which is the same for each way to write it.
+    if node.kind == NODE_PARAMETERS && length(node.children) == 1
+        parameter = node.children[1]
+        if node.name == NAME_VECTOR
+            check_type!(reading, parameter)
+            node.name = get_vector_type(reading.names, parameter.name)
+            node.kind = NODE_NAME
+            node.children = Node[]
+            return
+        elseif node.name == NAME_PTR && parameter.kind == NODE_NAME && parameter.name == NAME_UINT8
+            node.name = NAME_POINTER
+            node.kind = NODE_NAME
+            node.children = Node[]
+            return
+        end
+    end
+    if node.kind == NODE_NAME && (node.name < NAME_VECTOR || node.name > LAST_TYPE)
         check_name!(reading, node.name, node.line)
     else
-        add_code_error!(reading, node, "a type is `Int`, `Bool` or the name of a struct")
+        add_code_error!(reading, node, TYPES_ARE)
         node.kind = NODE_NAME
         node.name = NAME_INT
+        node.children = Node[]
     end
 end
 
 function check_function_definition!(reading::Reading, node::Node)
     name = get_text(reading.names, node.name)
-    check_name!(reading, node.name, node.line)
     if is_julia_name(name)
         add_error!(reading, node.line, combine_texts(["a function can not have the name ", name, ", because Julia uses it"]))
     end
     arguments = node.children[1].children
     check_typed_names!(reading, arguments, "argument")
-    reader = PathReader(reading, Int[])
+    reader = PathReader(reading, Int[], has_result(node.children[3]), 0)
     assigned = Bool[]
     for argument in arguments
         push!(reader.variables, argument.name)
@@ -279,14 +325,33 @@ function check_function_definition!(reading::Reading, node::Node)
     end
     result_type = node.children[2]
     if result_type.kind != NODE_NONE
-        check_type!(reading, result_type)
-        # Julia reads the result type inside the function, so a variable with its name hides it.
-        if has_number(reader.variables, result_type.name)
-            add_error!(reading, result_type.line, combine_texts([get_text(reading.names, result_type.name), " is a variable here"]))
-        end
+        reader.gives_value = true
+        check_inner_type!(reader, result_type)
     end
-    if check_block!(reader, block, assigned)
+    if check_block!(reader, block, assigned) && reader.gives_value
         add_error!(reading, node.line, combine_texts(["a path through ", name, " ends without `return`"]))
+    end
+end
+
+# Check a type that Julia reads inside a function, where a variable with its name hides it.
+function check_inner_type!(reader::PathReader, node::Node)
+    check_type!(reader.reading, node)
+    names = reader.reading.names
+    type = node.name
+    while is_vector_type(names, type)
+        type = get_element_type(names, type)
+        check_not_variable!(reader, NAME_VECTOR, node)
+    end
+    if type == NAME_POINTER
+        check_not_variable!(reader, NAME_PTR, node)
+        type = NAME_UINT8
+    end
+    check_not_variable!(reader, type, node)
+end
+
+function check_not_variable!(reader::PathReader, name::Int, node::Node)
+    if has_number(reader.variables, name)
+        add_error!(reader.reading, node.line, combine_texts([get_text(reader.reading.names, name), " is a variable here"]))
     end
 end
 
@@ -295,6 +360,8 @@ function collect_variables!(variables::Vector{Int}, node::Node)
         if !has_number(variables, node.children[1].name)
             push!(variables, node.children[1].name)
         end
+    elseif node.kind == NODE_FOR && !has_number(variables, node.name)
+        push!(variables, node.name)
     end
     for child in node.children
         collect_variables!(variables, child)
@@ -307,7 +374,7 @@ function check_block!(reader::PathReader, block::Node, assigned::Vector{Bool})::
     can_continue = true
     for statement in block.children
         if !can_continue
-            add_code_error!(reader.reading, statement, "this can never run, because each path before it returns")
+            add_code_error!(reader.reading, statement, "this can never run, because no path before it continues")
             return false
         end
         can_continue = check_statement!(reader, statement, assigned)
@@ -317,23 +384,29 @@ end
 
 function check_statement!(reader::PathReader, node::Node, assigned::Vector{Bool})::Bool
     if node.kind == NODE_ASSIGNMENT
-        variable = node.children[1]
-        if variable.kind != NODE_NAME
-            add_code_error!(reader.reading, node, "only a variable can get a value, as `name = value`")
-        else
-            check_expression!(reader, node.children[2], assigned)
-            check_name!(reader.reading, variable.name, variable.line)
-            assigned[find_variable(reader, variable.name)] = true
-        end
+        check_assignment_paths!(reader, node, assigned)
     elseif node.kind == NODE_RETURN
-        if length(node.children) == 0
-            add_error!(reader.reading, node.line, "`return` needs a value")
-        else
+        if length(node.children) > 0
             check_expression!(reader, node.children[1], assigned)
+        elseif reader.gives_value
+            add_error!(reader.reading, node.line, "`return` needs a value, because another path gives one")
         end
         return false
     elseif node.kind == NODE_IF
         return check_if!(reader, node, assigned)
+    elseif node.kind == NODE_FOR || node.kind == NODE_WHILE
+        check_loop!(reader, node, assigned)
+        return !is_endless(node)
+    elseif node.kind == NODE_BREAK || node.kind == NODE_CONTINUE
+        if reader.loops == 0
+            add_code_error!(reader.reading, node, "no loop is around this statement")
+        end
+        return false
+    elseif node.kind == NODE_C_CALL
+        check_expression!(reader, node, assigned)
+    elseif node.kind == NODE_CALL && (node.name < FIRST_SIGN || node.name > LAST_SIGN)
+        check_call!(reader, node, assigned)
+        return node.name != NAME_ERROR
     elseif node.kind == NODE_OTHER
         add_code_error!(reader.reading, node, get_text(reader.reading.names, node.name))
     elseif node.kind == NODE_TYPED_NAME
@@ -342,6 +415,42 @@ function check_statement!(reader::PathReader, node::Node, assigned::Vector{Bool}
         add_code_error!(reader.reading, node, "nothing uses this value; write `return` before it, or give it to a variable")
     end
     return true
+end
+
+function check_assignment_paths!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    target = node.children[1]
+    if target.kind == NODE_NAME
+        check_expression!(reader, node.children[2], assigned)
+        check_name!(reader.reading, target.name, target.line)
+        assigned[find_variable(reader, target.name)] = true
+    elseif target.kind == NODE_FIELD || target.kind == NODE_INDEX
+        check_expression!(reader, target, assigned)
+        check_expression!(reader, node.children[2], assigned)
+    else
+        add_code_error!(reader.reading, node, "only a variable, a field or an element can get a value, as `name = value`")
+    end
+end
+
+# A loop can end before its first pass. So after it, only the variables that had a value before it have one on each path. The variable
+# of a `for` is a new one in each pass, and it hides another one with its name.
+function check_loop!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    body_assigned = copy(assigned)
+    if node.kind == NODE_WHILE
+        check_expression!(reader, node.children[1], assigned)
+    else
+        check_name!(reader.reading, node.name, node.line)
+        values = node.children[1]
+        if values.kind == NODE_CALL && values.name == NAME_COLON && length(values.children) == 2
+            check_expression!(reader, values.children[1], assigned)
+            check_expression!(reader, values.children[2], assigned)
+        else
+            check_expression!(reader, values, assigned)
+        end
+        body_assigned[find_variable(reader, node.name)] = true
+    end
+    reader.loops = reader.loops + 1
+    check_block!(reader, node.children[2], body_assigned)
+    reader.loops = reader.loops - 1
 end
 
 function check_if!(reader::PathReader, node::Node, assigned::Vector{Bool})::Bool
@@ -369,31 +478,41 @@ end
 function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool})
     if node.kind == NODE_NAME
         check_name!(reader.reading, node.name, node.line)
+        # A name that is no variable can be a constant, and only the checker knows the constants.
         variable = find_variable(reader, node.name)
-        if variable == 0
-            add_error!(reader.reading, node.line, combine_texts(["there is no variable ", get_text(reader.reading.names, node.name)]))
-        elseif !assigned[variable]
+        if variable != 0 && !assigned[variable]
             name = get_text(reader.reading.names, node.name)
             add_error!(reader.reading, node.line, combine_texts(["a path reads ", name, " before it has a value"]))
         end
     elseif node.kind == NODE_FIELD
         check_expression!(reader, node.children[1], assigned)
         check_name!(reader.reading, node.name, node.line)
-    elseif node.kind == NODE_CALL
-        for argument in node.children
-            check_expression!(reader, argument, assigned)
+    elseif node.kind == NODE_INDEX || node.kind == NODE_ARRAY
+        for value in node.children
+            check_expression!(reader, value, assigned)
         end
-        check_call_name!(reader, node)
+    elseif node.kind == NODE_EMPTY_ARRAY
+        check_inner_type!(reader, node.children[1])
+    elseif node.kind == NODE_CALL
+        check_call!(reader, node, assigned)
+        if node.name == NAME_PUSH || node.name == NAME_ERROR
+            add_code_error!(reader.reading, node, "this call gives no value")
+        end
+    elseif node.kind == NODE_C_CALL
+        check_c_call!(reader, node, assigned)
     elseif node.kind == NODE_OTHER
         add_code_error!(reader.reading, node, get_text(reader.reading.names, node.name))
     elseif node.kind == NODE_ASSIGNMENT
         add_code_error!(reader.reading, node, "an assignment is a statement and gives no value")
-    elseif node.kind != NODE_INTEGER && node.kind != NODE_BOOL
+    elseif node.kind != NODE_INTEGER && node.kind != NODE_BOOL && node.kind != NODE_TEXT
         add_code_error!(reader.reading, node, NOT_IN_LANGUAGE)
     end
 end
 
-function check_call_name!(reader::PathReader, node::Node)
+function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    for argument in node.children
+        check_expression!(reader, argument, assigned)
+    end
     count = length(node.children)
     name = get_text(reader.reading.names, node.name)
     if node.name == NAME_PLUS || node.name == NAME_TIMES
@@ -404,7 +523,11 @@ function check_call_name!(reader::PathReader, node::Node)
         while length(node.children) > 2
             join_first_values!(node)
         end
-    elseif node.name == NAME_MINUS || node.name == NAME_LESS || node.name == NAME_EQUAL
+    elseif node.name == NAME_NOT
+        if count != 1
+            add_code_error!(reader.reading, node, "`!` needs one value")
+        end
+    elseif is_operator(node.name)
         if node.name == NAME_MINUS && count == 1
             add_code_error!(reader.reading, node, "write `0 - value`")
         elseif count != 2
@@ -413,11 +536,77 @@ function check_call_name!(reader::PathReader, node::Node)
     elseif node.name >= FIRST_SIGN && node.name <= LAST_SIGN
         add_code_error!(reader.reading, node, OPERATORS_ARE)
     else
-        check_name!(reader.reading, node.name, node.line)
-        if find_variable(reader, node.name) != 0
-            add_code_error!(reader.reading, node, combine_texts([name, " is a variable here, so it can not be called"]))
+        check_called_name!(reader, node, name)
+    end
+end
+
+# Whether a sign is an operator between two values in the language.
+function is_operator(name::Int)
+    return name == NAME_PLUS || name == NAME_MINUS || name == NAME_TIMES || name >= NAME_LESS && name <= NAME_NOT_EQUAL || name == NAME_AND ||
+           name == NAME_OR || name == NAME_AMPERSAND || name == NAME_BAR || name == NAME_SHIFT_LEFT || name == NAME_SHIFT_RIGHT
+end
+
+function check_called_name!(reader::PathReader, node::Node, name::String)
+    check_name!(reader.reading, node.name, node.line)
+    if find_variable(reader, node.name) != 0
+        add_code_error!(reader.reading, node, combine_texts([name, " is a variable here, so it can not be called"]))
+    end
+    count = get_argument_count(node.name)
+    if count != 0 && count != length(node.children)
+        add_code_error!(reader.reading, node, combine_texts(["`", name, "` needs ", make_number_text(count), " values"]))
+    elseif node.name == NAME_STRING && count == 1
+        value = node.children[1]
+        if value.kind != NODE_CALL || value.name != NAME_COPY
+            add_code_error!(reader.reading, node, "write `String(copy(bytes))`, because `String(bytes)` empties the array in Julia")
+        end
+    elseif node.name == NAME_BOOL || node.name >= NAME_POINTER && node.name <= LAST_TYPE
+        add_code_error!(reader.reading, node, NOT_IN_LANGUAGE)
+    end
+end
+
+# The number of values that a function or a type of the language needs, or 0 for each other name.
+function get_argument_count(name::Int)
+    if is_number_type(name) || name == NAME_STRING || name == NAME_LENGTH || name == NAME_POP || name == NAME_COPY || name == NAME_NCODEUNITS ||
+       name == NAME_ERROR
+        return 1
+    elseif name >= FIRST_FUNCTION && name < LAST_FUNCTION
+        return 2
+    end
+    return 0
+end
+
+function check_c_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    library = node.children[1]
+    check_name!(reader.reading, library.name, library.line)
+    check_not_variable!(reader, library.name, library)
+    result_type = node.children[2]
+    if result_type.kind == NODE_NAME && result_type.name == NAME_CVOID
+        check_not_variable!(reader, NAME_CVOID, result_type)
+    else
+        check_inner_type!(reader, result_type)
+        if !is_c_type(result_type.name)
+            add_code_error!(reader.reading, result_type, C_TYPES_ARE)
         end
     end
+    types = node.children[3].children
+    for type in types
+        check_inner_type!(reader, type)
+        if !is_c_type(type.name)
+            add_code_error!(reader.reading, type, C_TYPES_ARE)
+        end
+    end
+    if length(node.children) - 3 != length(types)
+        add_code_error!(reader.reading, node, "the number of values is not the number of types")
+    end
+    for index in 4:length(node.children)
+        check_expression!(reader, node.children[index], assigned)
+    end
+end
+
+const C_TYPES_ARE = "C takes and gives only numbers, `Bool` and `Ptr{UInt8}`; a text or an array goes as `Ptr{UInt8}`"
+
+function is_c_type(type::Int)
+    return is_number_type(type) || type == NAME_BOOL || type == NAME_POINTER
 end
 
 # Make one value of the first two values of an operation.

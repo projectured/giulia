@@ -1,8 +1,8 @@
 # The names that the compiler knows. They have the first numbers in each table of names, in the order
-# of `FIXED_NAMES`: the keywords, the types, the names with a role in one place, and the operators by
-# their rank. A test compares each constant `NAME_…` with the list.
+# of `FIXED_NAMES`: the keywords, the types, the functions of the language, the names with a role in one
+# place, and the operators by their rank. A test compares each constant `NAME_…` with the list.
 
-const FIXED_NAMES = "baremodule begin break catch const continue do else elseif end export false finally for function global if import let local macro module quote return struct true try using while Int Bool mutable abstract primitive type = += -= *= /= //= \\= ^= %= |= &= \$= <<= >>= >>>= ||= &&= := ~ => ? --> <-- <--> || && < > <= >= == != === !== <: >: in isa <| |> : .. + - | ++ * / % & \\ // << >> >>> ^ :: -> ... . ! ' \$ @ ( ) [ ] { } , ; where -- **"
+const FIXED_NAMES = "baremodule begin break catch const continue do else elseif end export false finally for function global if import let local macro module quote return struct true try using while Int UInt8 Int32 UInt32 UInt64 Bool String Ptr{UInt8} Vector Ptr nothing Cvoid length push! pop! copy codeunit ncodeunits div rem xor error ccall mutable abstract primitive type = += -= *= /= //= \\= ^= %= |= &= \$= <<= >>= >>>= ||= &&= := ~ => ? --> <-- <--> || && < > <= >= == != === !== <: >: in isa <| |> : .. + - | ++ * / % & \\ // << >> >>> ^ :: -> ... . ! ' \$ @ ( ) [ ] { } , ; where -- **"
 
 const NAME_BAREMODULE = 1
 const NAME_BEGIN = 2
@@ -35,60 +35,96 @@ const NAME_USING = 28
 const NAME_WHILE = 29
 const LAST_KEYWORD = 29
 
+const FIRST_TYPE = 30
 const NAME_INT = 30
-const NAME_BOOL = 31
-const NAME_MUTABLE = 32
-const NAME_ABSTRACT = 33
-const NAME_PRIMITIVE = 34
-const NAME_TYPE = 35
+const NAME_UINT8 = 31
+const NAME_INT32 = 32
+const NAME_UINT32 = 33
+const NAME_UINT64 = 34
+const LAST_NUMBER_TYPE = 34
+const NAME_BOOL = 35
+const NAME_STRING = 36
+const NAME_POINTER = 37
+const LAST_PLAIN_TYPE = 37
+const NAME_VECTOR = 38
+const NAME_PTR = 39
+const NAME_NOTHING = 40                    # what a function gives that gives no value
+const NAME_CVOID = 41                      # what a C function gives that gives no value
+const LAST_TYPE = 41
 
-const FIRST_SIGN = 36
-const NAME_ASSIGN = 36
-const LAST_ASSIGNMENT = 54
-const NAME_PAIR = 55
-const NAME_QUESTION = 56
-const LAST_ARROW = 59
-const NAME_OR = 60
-const NAME_AND = 61
-const NAME_LESS = 62
-const NAME_EQUAL = 66
-const NAME_SUBTYPE = 70
-const NAME_SUPERTYPE = 71
-const LAST_COMPARISON = 73
-const LAST_PIPE = 75
-const NAME_COLON = 76
-const LAST_RANGE = 77
-const NAME_PLUS = 78
-const NAME_MINUS = 79
-const LAST_SUM = 81
-const NAME_TIMES = 82
-const NAME_AMPERSAND = 85
-const LAST_PRODUCT = 86
-const NAME_RATIONAL = 87
-const LAST_SHIFT = 90
-const NAME_POWER = 91
-const NAME_DECLARE = 92
-const NAME_ARROW = 93
-const NAME_DOTS = 94
-const NAME_DOT = 95
-const NAME_NOT = 96
-const NAME_QUOTE_SIGN = 97
-const NAME_DOLLAR = 98
-const NAME_AT = 99
-const NAME_LEFT_PARENTHESIS = 100
-const NAME_RIGHT_PARENTHESIS = 101
-const NAME_LEFT_BRACKET = 102
-const NAME_RIGHT_BRACKET = 103
-const NAME_LEFT_BRACE = 104
-const NAME_RIGHT_BRACE = 105
-const NAME_COMMA = 106
-const NAME_SEMICOLON = 107
-const NAME_WHERE = 108
-const LAST_SIGN = 110
+const FIRST_FUNCTION = 42
+const NAME_LENGTH = 42
+const NAME_PUSH = 43
+const NAME_POP = 44
+const NAME_COPY = 45
+const NAME_CODEUNIT = 46
+const NAME_NCODEUNITS = 47
+const NAME_DIV = 48
+const NAME_REM = 49
+const NAME_XOR = 50
+const NAME_ERROR = 51
+const NAME_CCALL = 52
+const LAST_FUNCTION = 52
 
-const NAME_TILDE = 54
-const NAME_IN = 72
-const NAME_ISA = 73
+const NAME_MUTABLE = 53
+const NAME_ABSTRACT = 54
+const NAME_PRIMITIVE = 55
+const NAME_TYPE = 56
+
+const FIRST_SIGN = 57
+const NAME_ASSIGN = 57
+const LAST_ASSIGNMENT = 75
+const NAME_PAIR = 76
+const NAME_QUESTION = 77
+const LAST_ARROW = 80
+const NAME_OR = 81
+const NAME_AND = 82
+const NAME_LESS = 83
+const NAME_GREATER = 84
+const NAME_LESS_EQUAL = 85
+const NAME_GREATER_EQUAL = 86
+const NAME_EQUAL = 87
+const NAME_NOT_EQUAL = 88
+const NAME_SUBTYPE = 91
+const NAME_SUPERTYPE = 92
+const LAST_COMPARISON = 94
+const LAST_PIPE = 96
+const NAME_COLON = 97
+const LAST_RANGE = 98
+const NAME_PLUS = 99
+const NAME_MINUS = 100
+const NAME_BAR = 101
+const LAST_SUM = 102
+const NAME_TIMES = 103
+const NAME_AMPERSAND = 106
+const LAST_PRODUCT = 107
+const NAME_RATIONAL = 108
+const NAME_SHIFT_LEFT = 109
+const NAME_SHIFT_RIGHT = 111
+const LAST_SHIFT = 111
+const NAME_POWER = 112
+const NAME_DECLARE = 113
+const NAME_ARROW = 114
+const NAME_DOTS = 115
+const NAME_DOT = 116
+const NAME_NOT = 117
+const NAME_QUOTE_SIGN = 118
+const NAME_DOLLAR = 119
+const NAME_AT = 120
+const NAME_LEFT_PARENTHESIS = 121
+const NAME_RIGHT_PARENTHESIS = 122
+const NAME_LEFT_BRACKET = 123
+const NAME_RIGHT_BRACKET = 124
+const NAME_LEFT_BRACE = 125
+const NAME_RIGHT_BRACE = 126
+const NAME_COMMA = 127
+const NAME_SEMICOLON = 128
+const NAME_WHERE = 129
+const LAST_SIGN = 131
+
+const NAME_TILDE = 75
+const NAME_IN = 93
+const NAME_ISA = 94
 
 const RANK_ASSIGNMENT = 1
 const RANK_PAIR = 2

@@ -9,7 +9,7 @@ module NewCompiler
 using SHA: sha256
 
 const FILES = ["Text", "TextTable", "FixedNames", "Token", "Node", "Parser", "JuliaNames", "Reader", "Field", "Question", "Layout",
-               "Checker", "LlvmText"]
+               "Checker", "LlvmHelper", "LlvmText", "LlvmOperation", "CodeText"]
 const FOLDER = joinpath(@__DIR__, "..", "..", "compiler")
 
 const PART_MARKS = UInt8[]
