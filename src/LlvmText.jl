@@ -17,8 +17,10 @@ mutable struct LlvmWriter
     name_count::Int
 end
 
-"Optimizations must not call a function of the C library, because the code can hold no address."
-const LLVM_ATTRIBUTES = "nounwind \"no-builtins\""
+# Optimizations must not call a function of the C library, because the code can hold no address. A
+# function with a large frame touches each page of it, so that a full stack always reaches the pages
+# without access at its end, and never the memory behind them.
+const LLVM_ATTRIBUTES = "nounwind \"no-builtins\" \"probe-stack\"=\"inline-asm\""
 
 "The text of a module with one function, whose name is `function`."
 function write_llvm_function(input::CompileInput, slot_numbers::SlotNumbers)

@@ -16,4 +16,5 @@ include("RandomProgram.jl")
     include("StoreTest.jl")
     include("MergeTest.jl")
     include("CodeTest.jl")
+    include("TestRunTest.jl")
 end

@@ -1,7 +1,7 @@
 # The smallest language runs the whole cycle
 
-> **Status (2026-12-16):** approved by the owner. Steps 1 to 3 are done, on the branch `prototype` in
-> the worktree `giulia-prototype`. Step 4 is next.
+> **Status (2026-12-16):** approved by the owner. Steps 1 to 4 are done. Steps 1 to 3 are on `main`,
+> and step 4 is on the branch `prototype` in the worktree `giulia-prototype`. Step 5 is next.
 
 ## 1. The goal
 
@@ -286,9 +286,10 @@ The number of steps is fixed. Each step ends with its tests green and one commit
   *Done when* each function of the example gives the result of Julia, and the compiler refuses code
   that holds an address.
   *Done 2026-12-16*, see section 9.3.
-- [ ] **Step 4: the run process.** It runs tests in copies, with marks and a time limit.
+- [x] **Step 4: the run process.** It runs tests in copies, with marks and a time limit.
   *Done when* a test that passes, one that fails, one that crashes and one that never ends each give
   the correct answer.
+  *Done 2026-12-16*, see section 9.4.
 - [ ] **Step 5: the cycle of one agent.** The server, the client and the commands `branch`, `set`,
   `delete`, `show`, `test` and `merge`.
   *Done when* the commands give exactly the table of section 5.
@@ -372,6 +373,46 @@ The number of steps is fixed. Each step ends with its tests green and one commit
 - **Open for step 5:** `compile_functions!` takes 183 ms for 10,002 functions when the store has all the
   code. So the server must ask only for the functions that an edit reaches, as section 9.2 says. The
   first compile can use more threads, because each function is compiled alone.
+
+### 9.4 What step 4 gave
+
+The store will keep the result of a test and use it again. So the result must depend only on the code
+of the functions that ran, and not on the machine or its load at that moment. Two choices follow:
+
+- **The time limit counts processor time.** With a limit in clock time, a test could fail because
+  other agents use the machine.
+- **Each test gets a stack of one fixed size,** 8 MB, which the run process makes itself. The depth
+  that a function can reach is then exactly the same with other settings of the machine.
+
+A test has five outcomes: it *passed*, it *failed*, its *stack was full*, its *time was over*, or it
+*crashed* with a signal. In this language, a program can not crash in another way than by a full stack.
+So *crashed* tells the agent that the fault is in the compiler or in the machine, not in the program.
+
+- **The code.** [TestRun.c](../../runtime/TestRun.c) runs the tests,
+  [Program.c](../../runtime/Program.c) holds the code file and the table, and
+  [TestRun.jl](../../src/TestRun.jl) sends the request and reads the answers. Both sides send plain
+  numbers through pipes. The C compiler of the machine builds the run process, so a machine needs `cc`.
+- **Some tests run at the same time,** so a test that never ends does not hold the others.
+- **The marks of a test that did not end are known too,** because the test writes them into memory that
+  it shares with the run process.
+- **A function with a large frame touches each page of it.** Without this rule, a full stack can jump
+  over the page that marks its end, into other memory. A copy of the code without the rule gave a
+  wrong outcome for 70 of 100 tests.
+- **The tests can fail.** Seven faults in copies of the code each made a test fail or never end: no rule
+  for large frames, a limit in clock time, the settings of signals taken from the parent process, no
+  detection of a full stack, the stack of the machine, marks that are not shared, and marks that
+  stay from the test before.
+- **The times** are medians, seen from the compiler, with the start of the process. The four tests of
+  the example take 0.5 ms. 5,000 tests of a program with 10,000 functions take 275 ms with 8 tests at the
+  same time, and 561 ms with one.
+- **Open for step 5:**
+  - The store must keep only the outcomes *passed*, *failed* and *stack full*. The other two also
+    depend on the speed of the machine, or on a system that stops a process when memory is low.
+  - A result also depends on the run process, for example on the size of the stack. So the stored
+    result needs the hash of its source files.
+  - The compiler must send only the functions that the tests reach. The same three tests take 0.7 ms with 6
+    functions in the request, and 30 ms with 10,000. The time goes into the questions to the
+    database for the slot numbers.
 
 ## 10. The proof and the measures
 
