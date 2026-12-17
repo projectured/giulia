@@ -1,7 +1,8 @@
 # The tests run in many processes
 
 > **Status (2026-12-17):** approved by the owner. The owner asked for this plan on the same day, after a study of where the time of
-> the agents goes. Step 1 is done (2026-12-17, [section 9](#9-what-step-1-gave)), and step 2 too ([section 10](#10-what-step-2-gave)). Step 3 is next.
+> the agents goes. All four steps are done (2026-12-17): [step 1](#9-what-step-1-gave), [step 2](#10-what-step-2-gave), [step 3](#11-what-step-3-gave) and
+> [step 4](#12-what-step-4-gave). Open: some of the measures of section 6, and the counts of two comparisons (section 12).
 
 ## 1. The goal
 
@@ -99,8 +100,9 @@ Five new files in `test/` take the functions:
 | `LanguageText.jl` | the texts that use the whole language: `LANGUAGE_PROGRAM`, `C_PROGRAM`, `PIECES`, `PLACES` | `LanguageTest`, `LanguageServerTest`, `ReaderComparisonTest` |
 | `SystemComparison.jl` | the random comparisons of the whole system: `compare_three_systems`, `compare_runs`, `compare_agents`, `compare_with_twin` | `ProofTest`, `ProgramRunTest`, `ManyAgentsTest`, `CollectTest` |
 
-The comparisons of the compiler alone, such as `compare_questions` and `compare_readers`, have one user until step 3. That step moves them into a
-file of their own, so a test of the server does not load what only a test of the compiler needs.
+The comparisons of the compiler alone, such as `compare_questions` and `compare_readers`, have one user until step 3. That step moves them into
+files of their own: `LanguageComparison.jl`, `QuestionComparison.jl` and `BinderComparison.jl`. So a test of the server does not load what only a
+test of the compiler needs.
 
 `get_runtime_path` builds the C program at its first use, so a process that does not need the C program does not build it.
 
@@ -139,7 +141,8 @@ The normal limit is 60 s for a file. The slowest file took 16 s beside seven oth
 | `reports` | random faults in the compiler: the report names the changed function, or one that calls it |
 
 Each round has a seed of its own, so a round with a difference can run again alone. The tests keep their small number of rounds, with
-the same functions.
+the same functions. A process does at most 5 rounds and ends, so the memory does not grow with the number of rounds. The limit of 120 s is for
+one round. When a process ends in a round, this round has the fault, and another process does the rounds after it.
 
 ### The faults
 
@@ -147,14 +150,16 @@ A test is only worth something when it fails for a wrong program. `run-faults.jl
 named test files, and lists each fault that no test found.
 
 - **`random`** changes a word, a number or a line in a function of the compiler, with `make_fault`, which exists. The functions of
-  the compiler are machine code that a process can exchange, so a fault needs no build of the package. A worker takes one fault
-  after the other. A fault that ends the process, passes the limit or fills the memory counts as found, and a new worker goes on.
+  the compiler are machine code that a process can exchange, so a fault needs no build of the package. The command compiles the changed
+  functions, and the process of a test loads their machine code from a file. Each fault and test file has a process of its own. A fault
+  that ends the process, passes the limit or fills the memory counts as found.
 - **`listed`** takes its faults from a file: the path of a source, the old text and the new text. This is for the server in Julia and
   for the C program, which a process can not exchange. Each fault gets a copy of the project, and the copies run side by side. A
   fault in the server also needs a build of the package, which takes about 16 s today. The copies use a package cache of their
   own, because Julia keeps only a few builds of a package and would delete those of other agents.
 
-Both forms first run the tests without a fault. If they do not pass, the command stops.
+Both forms first run the tests without a fault. If they do not pass, the command stops. This run also gives the limits: with a fault, a file can
+take five times as long and 10 s more, and two times the memory and 200 MB more.
 
 The answer has one line for each fault that was missed: its number, the function, and the old and the new line. The option
 `--only 17,93` runs some faults again, after an agent wrote a test for them.
@@ -170,14 +175,14 @@ The work is in one worktree. Each step ends with a commit that also brings the d
       *Check:* the number of checks is the one of step 1. A file that never ends, one that crashes and one that fills the memory each give
       a result that names the file, and no process stays behind. The suite passes 20 times in a row while other work
       uses all cores, because some tests measure a time.
-- [ ] **Step 3: the random comparisons.** `run-comparisons.jl` with the ten kinds. The variables for the size go away.
+- [x] **Step 3: the random comparisons** (2026-12-17, section 11). `run-comparisons.jl` with the ten kinds. The variables for the size go away.
       *Check:* the same seeds give the same counts with one process and with eight. With a fault in the system that it compares,
       each kind reports a difference.
-- [ ] **Step 4: the faults.** `run-faults.jl` with both forms.
+- [x] **Step 4: the faults** (2026-12-17, section 12). `run-faults.jl` with both forms.
       *Check:* the same seeds find and miss the same faults with one worker and with eight. A test that is taken out makes a fault
       appear in the list. A list with one fault in the server and one in the C program works.
 
-At the end, the measures of section 6 go into this plan.
+The measures of section 6 are in sections 10 to 12.
 
 ## 6. The measures
 
@@ -268,3 +273,94 @@ needed 37 to 47 s. So no test of Giulia had to change because of its time. Only 
 - **`--memory` is new,** and the tests have no `--seed` (section 3).
 - **A path runs a file that is not a part of the tests,** with all helpers. The agents wrote many small scripts, and each one needed the same start.
 - **The number of processes** is the smallest of 8, the cores that the command can use, and its free memory in GB. In a job with a limit of 4 GB it was 3.
+
+## 11. What step 3 gave
+
+`test/run-comparisons.jl <kind> <rounds>` runs each of the ten kinds in many processes. No variable for the size of a comparison is left in
+the tests or in the documents.
+
+**The same seeds give the same counts** with one process and with eight, 40 rounds of each kind. `binder` and `reports` still need this check:
+
+| Kind | Some of its counts, the same in both runs | One process | Eight |
+|---|---|---|---|
+| `proof` | 4,000 edits, 110,204 outcomes, 92,551 kept results | 458.3 s | 64.8 s |
+| `programs` | 954 edits taken, 450 refused | 78.8 s | 12.9 s |
+| `agents` | no difference, no fault | 115.7 s | 24.6 s |
+| `collect` | 5,017 parts deleted, 397 conflicts | 144.2 s | 18.1 s |
+| `reader` | 33,129 texts accepted, 349,495 rejected, 10 different | 129.5 s | 14.0 s |
+| `printer` | 14,540 programs | 94.3 s | 10.9 s |
+| `language` | 4,800 calls | 153.3 s | 30.9 s |
+| `questions` | 11,853,028 answers | 262.3 s | 67.3 s |
+
+The times are one run each, while other work used the machine, so they are no measure. One count depends on the speed: `equal` of `programs` is the number of
+states that the program printed, 55,613 and 62,513.
+
+**With a fault in the system, each kind reports a difference.** Each kind got a copy of the project with one fault, in a part that it compares:
+
+| Kind | The fault | Rounds with a difference |
+|---|---|---|
+| `proof` | the key of a kept test result has only the first function that the test used | 6 of 6 |
+| `programs` | the key of a called signature has no structs | 2 of 6 |
+| `agents` | no lock around the compiler | at least 1 of 10 |
+| `collect` | the collector deletes the program from which a merge of two branches starts | 3 of 3 |
+| `reader` | `a && b && c` groups from the left | 6 of 6 |
+| `printer` | the printer writes parentheses for the wrong side | 6 of 6 |
+| `language` | a shift by 64 places or more gives 1 and not 0 | 4 of 20 |
+| `questions` | an answer does not say that it read a setting | 6 of 6 |
+| `binder` | a name with two things means the first one | 1 of 40 |
+| `reports` | the report names the last different call, and not the first one | 6 of 6 |
+
+`binder` is the weak one. Its fault shows in 1 of 40 rounds, so a few rounds are not enough for it.
+
+**The larger work found two faults of the reader that nobody knew.** It differed from the parser of Julia in 10 of the first 40 rounds of `reader`:
+
+- A comment near `else return 1` in one line made the reader end with "the index 2 is outside".
+- The reader took `break else` and `continue elseif` in one line, which Julia refuses.
+
+The other differences were no faults: the language refuses some forms on purpose, such as `!(a, )`, and the comparison did not know them. The commit
+`c7f14b1` corrects the reader and the comparison. After it, 260 rounds with other seeds have no difference.
+
+**What the work decided** (proposals of the assistant):
+
+- **A process does at most 5 rounds.** One round needs 1 to 7 s, and the start of a process about 3 s.
+- **The first seed is 1000,** and `--seed` changes it. So a long run does not repeat the seeds of the tests.
+- **The answer shows one difference in full,** the one of the first seed that has one. For the others it shows the seeds. An answer has at most 50 lines of 200
+  letters, and the rest is in a file, because the first answer of `programs` had 536 kB.
+
+## 12. What step 4 gave
+
+`test/run-faults.jl` has both forms, and `FaultsTest.jl` tests the command.
+
+**The same faults are found and missed** with one process and with eight, for 200 random faults in `Binder.jl` and `Edit.jl` with the files `BinderTest` and
+`StoreTest`: 156 of them are different, 131 are found, and the same 25 are missed.
+
+**A test that is taken out makes faults appear.** Without the set of tests "the commands" of `BinderTest`, the same 25 faults of `Edit.jl` give 6 missed
+ones in place of 2.
+
+**A list works.** It had one fault in the server, one in the C program, and one that only changed a comment. The first two were found, and the comment was missed, as it must
+be. This took 81 s, because each fault needs a build.
+
+**The measures of section 6:**
+
+| | Result | Limit |
+|---|---|---|
+| the whole suite, 3 cores and 4 GB | 51.3 s (one run) | |
+| the random faults, 7 processes against one | 69.9 s against 470.7 s, 6.7 times faster (one run each) | 5 times faster |
+| 40 rounds of `questions`, 8 processes against one | 67.3 s against 262.3 s, 3.9 times faster (one run each) | 5 times faster |
+
+**Open:** the run of `questions` with 8 processes was on a full machine, so it does not show if the limit holds. It must run again with 8 free cores. The
+whole suite with 8 cores must run again too, for its time and its memory, because `FaultsTest.jl` is new since the measure of step 2. If a limit does not hold, the
+report says why, as section 6 asks.
+
+**What the work decided** (proposals of the assistant):
+
+- **Each fault has a process of its own,** and a process does not take one fault after the other, as section 4 first said. The next run of the same two test files in
+  one process still needs 4.2 s in place of 8.0 s, because most of the time is the work of the tests. So the gain is small, and a fault can leave wrong memory
+  behind for the next one.
+- **The limits come from the run without a fault.** A fault that makes a test slow without an end is found after some seconds, and not after 60 s.
+- **The system can end a process when the memory is full.** Then the result says nothing about the fault, so the process gets two more tries. This now also holds for
+  the suite and the comparisons: before, two files of the suite failed in a job with a limit of 4 GB on a full machine.
+
+**For later work:** the 25 missed faults are hints for tests of the binder. At least three of them change nothing, such as `> 0` in place of `!= 0` for a length.
+But nobody checks, for example, that the first keyword is refused as a new name (fault 137), or that the old name of a thing stays known after
+a change of its definition (fault 80). The command of this section gives the same list again until the two files change.
