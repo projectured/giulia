@@ -2,7 +2,7 @@
 #
 # Each function gets the program table as a hidden first argument. The entry of the slot `n` is the address at `table + 8n`, and
 # the mark of the slot is the byte at `table - n`. A function marks its slot when it starts. The entry at `table` itself is the
-# address of the machine, which `LlvmHelper.jl` describes.
+# address of the machine, which `LlvmHelper.gl` describes.
 #
 # The text does not hold the numbers of the slots, because each store has its own: `$0` stands for the number of the function
 # itself, and `$2` for the one of the second slot that it calls. So `@f$2` is the function of this slot, and `@t$0_1` is the first
@@ -228,7 +228,7 @@ function add_label!(writer::LlvmWriter, name::String, number::String)
     append_text!(writer.bytes, ":\n")
 end
 
-# The name of a function of `LlvmHelper.jl`, which the code of this function needs now.
+# The name of a function of `LlvmHelper.gl`, which the code of this function needs now.
 function use_helper!(writer::LlvmWriter, helper::Int)
     if !has_number(writer.helpers, helper)
         push!(writer.helpers, helper)

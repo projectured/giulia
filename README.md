@@ -14,7 +14,7 @@ The compiler is written in this language, and it compiles itself:
 julia --threads=auto --project -m Giulia store &   # the server; it puts the command `giulia` into the folder `store`
 
 store/giulia branch agent-a main
-store/giulia set agent-a --from 1 < program.jl   # {"program": 2, "changes": [...], "errors": [], "blocked_count": 0}
+store/giulia set agent-a --from 1 < program.gl   # {"program": 2, "changes": [...], "errors": [], "blocked_count": 0}
 store/giulia test agent-a                        # {"passed": 4, "problems": [], "blocked": [], "compiled": [...], "ran": [...]}
 store/giulia rename agent-a --from 2 wrap turn   # compiles nothing and runs no test; 2 is the program that the agent read
 store/giulia show agent-a turn                   # the definition with its result type, its callers and its errors

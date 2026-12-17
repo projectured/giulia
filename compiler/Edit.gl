@@ -1,5 +1,5 @@
 # The edits without a text: another name, the end of a thing, another thing for some uses, and another place. A request names a thing as
-# `wrap`, `wrap(Int)`, `State.speed`, `motion.jl`, `wrap~k3f9a2m7qd` or `~k3f9a2m7qd`.
+# `wrap`, `wrap(Int)`, `State.speed`, `motion.gl`, `wrap~k3f9a2m7qd` or `~k3f9a2m7qd`.
 
 # The place of the first byte with a value in a text, or 0.
 function find_byte(text::String, byte::Int)
@@ -128,7 +128,7 @@ end
 # A group has the name of a file. Its folders, if it has any, are in the name too.
 function is_group_name(name::String)
     size = ncodeunits(name)
-    if size < 4 || get_text_part(name, size - 2, size) != ".jl"
+    if size < 4 || get_text_part(name, size - 2, size) != ".gl"
         return false
     end
     before = 47
@@ -144,7 +144,7 @@ end
 
 function check_group_name!(bound::BoundProgram, name::String)
     if !is_group_name(name)
-        refuse!(bound, combine_texts(["`", name, "` is no name of a group, such as `motion.jl` or `model/motion.jl`"]))
+        refuse!(bound, combine_texts(["`", name, "` is no name of a group, such as `motion.gl` or `model/motion.gl`"]))
         return false
     end
     return true

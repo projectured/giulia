@@ -85,9 +85,9 @@ end
 "The file of the compiler that has a function, and the line in it."
 function find_place(text, line)
     for file in CompilerInJulia.FILES
-        source = read(joinpath(CompilerInJulia.FOLDER, "$file.jl"), String)
+        source = read(joinpath(CompilerInJulia.FOLDER, "$file.gl"), String)
         place = findfirst(text, source)
-        place === nothing || return "compiler/$file.jl:$(count('\n', source[1:first(place)]) + line)"
+        place === nothing || return "compiler/$file.gl:$(count('\n', source[1:first(place)]) + line)"
     end
 end
 
@@ -95,7 +95,7 @@ end
 function find_names(files)
     unknown = setdiff(files, CompilerInJulia.FILES)
     isempty(unknown) || stop_command("the compiler has no file $(first(unknown)). Its files are $(join(CompilerInJulia.FILES, ", "))")
-    sources = [read(joinpath(CompilerInJulia.FOLDER, "$file.jl"), String) for file in files]
+    sources = [read(joinpath(CompilerInJulia.FOLDER, "$file.gl"), String) for file in files]
     return filter(name -> any(source -> occursin(get_part_text(name), source), sources), Compiler.PART_NAMES)
 end
 

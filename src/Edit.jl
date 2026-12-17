@@ -1,4 +1,4 @@
-# The edits of a program. The binder in `compiler/Binder.jl` and `compiler/Edit.jl` makes them, and gives each use its thing.
+# The edits of a program. The binder in `compiler/Binder.gl` and `compiler/Edit.gl` makes them, and gives each use its thing.
 
 "A request asks for an edit that a program can not take."
 struct EditException <: Exception
@@ -65,7 +65,7 @@ end
 # The text of a program starts with a line such as `# program 12`. It is not a part of the program, and the numbers of the lines stay.
 remove_head(text::String) = replace(text, r"^# program \d+.*" => ""; count = 1)
 
-"Put a text into a checked program. New things go into a group, or into `main.jl`, or beside their function."
+"Put a text into a checked program. New things go into a group, or into `main.gl`, or beside their function."
 set_text(checked::CheckedProgram, text::String, group::String = "") = edit_program(bound -> Compiler.set_text!(bound, remove_head(text), group), checked)
 
 # ------------------------------------------------------------------------------------------------------------------------- shown names
@@ -116,7 +116,7 @@ function get_thing_slot(program::Program, thing::String)
 end
 
 """
-The things that a text of a request means, such as `wrap`, `wrap(Int)` or `motion.jl`. The result has their numbers.
+The things that a text of a request means, such as `wrap`, `wrap(Int)` or `motion.gl`. The result has their numbers.
 """
 find_things(checked::CheckedProgram, reference::String) = @lock COMPILER_LOCK begin
     (; bound) = use_questions!(checked)

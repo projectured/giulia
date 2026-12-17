@@ -94,8 +94,8 @@ function with_tested_compiler(action)
     with_server() do server
         ask(arguments...; input = "") = ask_server(server, arguments...; input)
         # Each file of the compiler is a group. A file can use what a later one defines.
-        files = ["$file.jl" => read(joinpath(CompilerInJulia.FOLDER, "$file.jl"), String) for file in CompilerInJulia.FILES]
-        for (group, text) in [files; "tests.jl" => write_compiler_tests()]
+        files = ["$file.gl" => read(joinpath(CompilerInJulia.FOLDER, "$file.gl"), String) for file in CompilerInJulia.FILES]
+        for (group, text) in [files; "tests.gl" => write_compiler_tests()]
             answer = ask("set", "main", group; input = text)
             answer.is_good || error("the store does not take $group: $(answer.text)")
         end

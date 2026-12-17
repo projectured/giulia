@@ -40,7 +40,7 @@ load_helpers("Example", "JuliaComparison", "NamedProgram", "RandomProgram", "Ser
                           changes = ["    speed::Int\n" => "    speed::Int\n    paused::Bool\n", "State(0, 2)" => "State(0, 2, false)",
                                      "), state.speed)" => "), state.speed, state.paused)", "State(5, 2)" => "State(5, 2, false)"])  # 9
                 exit_code, text = send("show", "main")
-                @test exit_code == 0 && text == "# program 2, groups: main.jl\n\n" * EXAMPLE
+                @test exit_code == 0 && text == "# program 2, groups: main.gl\n\n" * EXAMPLE
             end
             # A new server knows the results too.
             with_server_process(folder) do send
@@ -72,11 +72,11 @@ load_helpers("Example", "JuliaComparison", "NamedProgram", "RandomProgram", "Ser
                         """{"test": "test_second_step()", "error_in": "advance(State)"}, {"test": "test_wrap()", "error_in": "test_wrap()"}], """ *
                         """"compiled": ["make_state()", "test_make_state()"], "ran": ["test_make_state()"]}""")
             @test ask("show", "agent-a", "advance(State)") ==
-                (true, """{"program": 3, "slot": "advance(State)", "group": "main.jl", "text": "function advance(state::State)\\n    return State(wrap(state.position + state.speed), state.speed)\\nend", """ *
+                (true, """{"program": 3, "slot": "advance(State)", "group": "main.gl", "text": "function advance(state::State)\\n    return State(wrap(state.position + state.speed), state.speed)\\nend", """ *
                        """"result": null, "callers": ["test_advance()", "test_second_step()"], """ *
                        """"errors": [{"line": 2, "message": "field position needs Int, wrap(Int) gives Bool"}], "blocked_by": null}""")
             @test ask("show", "main", "State") ==
-                (true, """{"program": 2, "slot": "State", "group": "main.jl", "text": "struct State\\n    position::Int\\n    speed::Int\\nend", "errors": [], "blocked_by": null}""")
+                (true, """{"program": 2, "slot": "State", "group": "main.gl", "text": "struct State\\n    position::Int\\n    speed::Int\\nend", "errors": [], "blocked_by": null}""")
             @test hide_numbers(last(ask("delete", "agent-a", "wrap"))) == string(
                        """{"program": 4, "changes": [{"slot": "wrap~(Int)", "change": "removed", "result": {"old": "Bool", "new": null}, """,
                        """"callers": ["advance(State)", "test_wrap()"]}], "errors": [{"slot": "advance(State)", "line": 2, "message": "wrap~ was deleted"}, """,

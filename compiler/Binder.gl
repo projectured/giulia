@@ -28,7 +28,7 @@ mutable struct TextEdit
 end
 
 # The group of new things, when the request names no group.
-const MAIN_GROUP = "main.jl"
+const MAIN_GROUP = "main.gl"
 
 # Put a text into a program. The things that the program does not have go into the group with the name `group_name`, which is "" when the
 # request names none. When the text has errors or the edit is refused, the program can be changed in part.

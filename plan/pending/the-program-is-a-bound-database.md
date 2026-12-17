@@ -58,7 +58,7 @@ A program gives each thing up to three parts, and each part has versions of its 
 | Part | What it is | Example |
 |---|---|---|
 | name | one text | `wrap` |
-| place | a group, and a position in it | `motion.jl`, after `State` |
+| place | a group, and a position in it | `motion.gl`, after `State` |
 | content | the definition as a tree, without its own name | the arguments and the body |
 
 So one agent can rename a struct while another one adds a field, and nothing is in conflict. A method has no
@@ -128,7 +128,7 @@ The number can be written in a name: `var"wrap~k3f9a2m7qd"`. Julia has this form
 | `giulia save <branch> <folder>` | writes the files of a program |
 | `giulia load <folder> <branch>` | reads the commit that git has in this folder |
 
-An agent names a thing as today: `wrap`, `wrap(Int)`, `State.speed`, `motion.jl`, or by its number.
+An agent names a thing as today: `wrap`, `wrap(Int)`, `State.speed`, `motion.gl`, or by its number.
 
 `bind` is for two cases. An agent deleted a function and wrote another one with the same name. Or two agents wrote
 the same helper, and one of the two must go. A method can not go over to a struct in this way, so such a request is
@@ -435,8 +435,8 @@ These are in the sections above now:
 
 ## 14. What step 2 gave
 
-Step 2 ran on 2026-12-17. It added two files to the compiler, in its own language: [Note.jl](../../compiler/Note.jl) for the comments and the
-spelling of the numbers, and [Printer.jl](../../compiler/Printer.jl). The server does not use the printer before step 3.
+Step 2 ran on 2026-12-17. It added two files to the compiler, in its own language: [Note.gl](../../compiler/Note.gl) for the comments and the
+spelling of the numbers, and [Printer.gl](../../compiler/Printer.gl). The server does not use the printer before step 3.
 
 ### The result
 
@@ -525,7 +525,7 @@ the three parts, and it has only the rules of section 6 that the tests of today 
 ## 16. What step 3 gave
 
 Step 3 ran on 2026-12-17. The store holds things with three parts, and the binder is written in the language of the compiler, in six files:
-`Thing.jl`, `Use.jl`, `Place.jl`, `Binder.jl`, `Edit.jl` and `ShownText.jl`. The compiler sees no name of a program.
+`Thing.gl`, `Use.gl`, `Place.gl`, `Binder.gl`, `Edit.gl` and `ShownText.gl`. The compiler sees no name of a program.
 
 ### The result
 
@@ -565,7 +565,7 @@ the program. Before, it was 0.5 MB with 10,000 functions.
 
 All of these are proposals of the assistant.
 
-- **The number of a new group comes from the hash of its name.** Two branches that make `motion.jl` then make one group.
+- **The number of a new group comes from the hash of its name.** Two branches that make `motion.gl` then make one group.
 - **A name has its number only where the name is not enough**
   ([decision 44](../../documentation/design/design-decisions.md#44-a-name-has-its-number-only-where-the-name-is-not-enough)).
 - **The comment of a file** belongs to a group. `set` without the name of a group refuses a text that starts with such a comment.

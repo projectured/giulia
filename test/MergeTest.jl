@@ -162,23 +162,23 @@ find_conflicts(action) =
         text = "struct State\n    speed::Int\nend\n\nfunction wrap(state::State)\n    return state.speed\nend\n"
         with_program(text) do store, edit
             # The name, the name of a field, the place, and the content.
-            edit("a", "rename", "wrap", "turn"), edit("a", "rename", "State.speed", "velocity"), edit("a", "move", "State", "motion.jl")
+            edit("a", "rename", "wrap", "turn"), edit("a", "rename", "State.speed", "velocity"), edit("a", "move", "State", "motion.gl")
             edit("b", "set"; input = "function wrap(state::State)\n    return state.speed + state.size\nend\nstruct State\n    speed::Int\n    size::Int\nend")
             edit("b", "rename", "State", "Body")
             merge_branch!(store, "b", "a")
             @test show(store, "a") == "function turn(state::Body)\n    return state.velocity + state.size\nend\n\nstruct Body\n    velocity::Int\n    size::Int\nend\n"
         end
         with_program(text) do store, edit
-            edit("a", "rename", "wrap", "turn"), edit("a", "move", "State", "a.jl"), edit("a", "rename", "State.speed", "pace")
-            edit("b", "rename", "wrap", "spin"), edit("b", "move", "State", "b.jl"), edit("b", "rename", "State.speed", "pace")
+            edit("a", "rename", "wrap", "turn"), edit("a", "move", "State", "a.gl"), edit("a", "rename", "State.speed", "pace")
+            edit("b", "rename", "wrap", "spin"), edit("b", "move", "State", "b.gl"), edit("b", "rename", "State.speed", "pace")
             @test describe(() -> merge_branch!(store, "b", "a")) == [(slot = "turn", part = "name", from = "spin", into = "turn")]
             # A text with the name and the number decides.
             number = only(thing for (thing, name) in get_program(store, "a").names if name == "turn")
             merge_branch!(store, "b", "a"; resolutions = Resolutions("function var\"spin$number\" end", []))
             @test contains(show(store, "a"), "function spin(state::State)\n    return state.pace")
-            @test sort!([name for name in values(get_program(store, "a").names) if endswith(name, ".jl")]) == ["a.jl", "b.jl", "main.jl"]
+            @test sort!([name for name in values(get_program(store, "a").names) if endswith(name, ".gl")]) == ["a.gl", "b.gl", "main.gl"]
             place = Giulia.get_group(get_program(store, "a"), only(thing for (thing, name) in get_program(store, "a").names if name == "State"))
-            @test get_program(store, "a").names[place] == "a.jl"                                      # the place of the target holds
+            @test get_program(store, "a").names[place] == "a.gl"                                      # the place of the target holds
         end
     end
 
@@ -194,10 +194,10 @@ find_conflicts(action) =
         end
         with_program("const A = 1") do store, edit
             # A group goes only when nothing is in it.
-            edit("a", "move", "A", "other.jl"), edit("a", "delete", "main.jl")
+            edit("a", "move", "A", "other.gl"), edit("a", "delete", "main.gl")
             edit("b", "set"; input = "const B = 2")
             merge_branch!(store, "a", "b")
-            @test Giulia.show_text(get_checked_program(store, "b"), only(Giulia.find_things(get_checked_program(store, "b"), "main.jl"))) == "const B = 2\n"
+            @test Giulia.show_text(get_checked_program(store, "b"), only(Giulia.find_things(get_checked_program(store, "b"), "main.gl"))) == "const B = 2\n"
             merge_branch!(store, "main", "a"), merge_branch!(store, "b", "a")
             @test show(store, "a") == show(store, "b")
         end
@@ -242,9 +242,9 @@ find_conflicts(action) =
             edit("a", "bind", name, other), edit("a", "delete", name)
             @test contains(show(store, "a"), "function use_b()\n    return help()\nend") && !contains(show(store, "a"), "~")
             # Both groups with one name are one group.
-            edit("a", "set", "new.jl"; input = "const C = 1"), edit("b", "set", "new.jl"; input = "const D = 1")
+            edit("a", "set", "new.gl"; input = "const C = 1"), edit("b", "set", "new.gl"; input = "const D = 1")
             merge_branch!(store, "b", "a")
-            @test count(==("new.jl"), values(get_program(store, "a").names)) == 1
+            @test count(==("new.gl"), values(get_program(store, "a").names)) == 1
         end
     end
 end

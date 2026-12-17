@@ -30,6 +30,7 @@ A programming language, a compiler and an environment for programs that agents w
 ## Language and names
 
 - Write prose in plain technical English: short sentences, the active voice, one word for one thing.
+- A file in the language of Giulia ends in `.gl`, and a file of Julia in `.jl`.
 - A function name starts with a verb, a predicate with `is_` or `has_`, and a function that changes something
   ends with `!`. Do not shorten words. The full rules are the
   [naming rules of projectured](https://github.com/projectured/projectured-julia/blob/main/documentation/rule/naming-rules.md).

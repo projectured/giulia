@@ -203,7 +203,7 @@ const START_OF_CALLS = r"\n=+\nInformation request received|\n(Fault at memory a
 const OWN_FILES = r"/share/julia/|/run-test-file\.jl|/run-comparisons\.jl|/test/Workers\.jl"
 
 "The lines in the calls that Julia prints, such as `Merge.jl:41`, without those of Julia itself and of the files that run the jobs."
-find_places(output) = unique!([basename(found[1]) * ":" * found[2] for found in eachmatch(r" at (/[^:\n]+\.jl):(\d+)", split_output(output)[2])
+find_places(output) = unique!([basename(found[1]) * ":" * found[2] for found in eachmatch(r" at (/[^:\n]+\.[gj]l):(\d+)", split_output(output)[2])
                                if !occursin(OWN_FILES, found[1])])
 
 "The output of a job, and the calls that Julia printed after it."
@@ -220,7 +220,7 @@ function shorten_frames(text)
     start = something(findfirst(line -> strip(line) == "Stacktrace:", lines), length(lines) + 1)
     frames = String[]
     for index in start+1:length(lines)-1
-        call, place = match(r"^\s*\[\d+\] (.*)$", lines[index]), match(r"^\s*@ .*/([^/]+\.jl:\d+)", lines[index+1])
+        call, place = match(r"^\s*\[\d+\] (.*)$", lines[index]), match(r"^\s*@ .*/([^/]+\.[gj]l:\d+)", lines[index+1])
         call === nothing || place === nothing || occursin(OWN_FILES, lines[index+1]) || push!(frames, "  in $(first(call[1], 100)) at $(place[1])")
     end
     return [lines[1:start-1]; first(frames, FRAME_LIMIT)]

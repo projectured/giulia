@@ -56,7 +56,7 @@ function check_random_edits(random, edit_count)
         elseif choice < 0.75
             ["delete", rand(random, references)], ""
         elseif choice < 0.85
-            ["move", rand(random, references), rand(random, ["main.jl", "other.jl"])], ""
+            ["move", rand(random, references), rand(random, ["main.gl", "other.gl"])], ""
         else
             exchange = [rand(random, references), rand(random, references)]
             ["bind"; exchange], ""

@@ -1,5 +1,5 @@
 // What the code of a program needs from its process: memory, some functions, and a way to end the run. The entry of the slot 0 of
-// the program table holds the address of the machine. `compiler/LlvmHelper.jl` writes the code that uses it.
+// the program table holds the address of the machine. `compiler/LlvmHelper.gl` writes the code that uses it.
 //
 // The texts, the arrays and the structs of a run lie in one region of memory, one after the other. Nothing becomes free before the
 // end of the run. Then the whole region is free.

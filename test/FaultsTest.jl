@@ -13,7 +13,7 @@ end
         summary = match(r"^(\d+) different faults: (\d+) found, (\d+) missed, "m, answer)
         fault_count, found_count, missed_count = parse.(Int, summary.captures)
         @test fault_count == found_count + missed_count && 1 <= found_count && fault_count <= 6
-        missed = [match[1] for match in eachmatch(r"^fault (\d+) was missed: \S+\(.*\), compiler/Reader\.jl:\d+\n  - "m, answer)]
+        missed = [match[1] for match in eachmatch(r"^fault (\d+) was missed: \S+\(.*\), compiler/Reader\.gl:\d+\n  - "m, answer)]
         @test length(missed) == missed_count
         @test exit_code == (missed_count == 0 ? 0 : 1)
         @test contains(answer, "  ReaderTest found $found_count")

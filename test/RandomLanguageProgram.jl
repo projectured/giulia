@@ -31,7 +31,7 @@ find_struct_of(generator, type) = (index = findfirst(other -> other.name == type
 has_chance(generator, part) = rand(generator.random) < part
 choose(generator, values) = rand(generator.random, values)
 
-"A random program as a text, without the functions of `Text.jl`, and the names of its functions that get a text and give a text."
+"A random program as a text, without the functions of `Text.gl`, and the names of its functions that get a text and give a text."
 function make_language_program(random; struct_count = rand(random, 0:4), function_count = rand(random, 2:8))
     types = [NUMBER_TYPES; "Int"; "Int"; "Bool"; "Bool"; "String"; "Vector{Int}"; "Vector{UInt8}"; "Vector{String}"; "Vector{Vector{Int32}}"]
     generator = LanguageGenerator(random, [], Dict(), [], types, 0, 0)

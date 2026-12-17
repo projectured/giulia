@@ -1,7 +1,7 @@
 // Finds the first call that gives another result than in a program where the test passed. It runs the test in both programs side by side.
 //
 // Only a changed function can make a difference. So each run stops at the start and at the end of the calls of these functions, and
-// `Comparison.c` compares the memory there. The code of `compiler/LlvmText.jl` for traced runs tells the machine about each call and each
+// `Comparison.c` compares the memory there. The code of `compiler/LlvmText.gl` for traced runs tells the machine about each call and each
 // place that it writes. The first pass uses this code only in the calls of changed functions, and the normal code around them. The second
 // pass uses it for each function that has it. It stops at the call that the first pass found, and describes the calls that are open there.
 // A function that can not matter for the report has only normal code.

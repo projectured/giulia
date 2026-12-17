@@ -25,7 +25,7 @@ mutable struct FunctionCode
     signature::String
     body::String
     callers::Vector{String}                  # for each called slot, the code that calls it through the program table
-    helpers::Vector{Int}                     # the numbers of the functions of `LlvmHelper.jl` that it calls
+    helpers::Vector{Int}                     # the numbers of the functions of `LlvmHelper.gl` that it calls
     written_types::Vector{Int}               # only in the code for a traced run: the types whose numbers it needs
 end
 

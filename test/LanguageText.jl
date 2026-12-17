@@ -1,7 +1,7 @@
 # The texts that use the whole language: programs, the definitions of the compiler, and pieces of text for each place of a definition.
 
-const TEXT_FUNCTIONS = read(joinpath(CompilerInJulia.FOLDER, "Text.jl"), String)
-const LANGUAGE_PROGRAM = TEXT_FUNCTIONS * read(joinpath(@__DIR__, "LanguageProgram.jl"), String)
+const TEXT_FUNCTIONS = read(joinpath(CompilerInJulia.FOLDER, "Text.gl"), String)
+const LANGUAGE_PROGRAM = TEXT_FUNCTIONS * read(joinpath(@__DIR__, "LanguageProgram.gl"), String)
 
 # The server finds the library by its name, so a program names one that each machine has.
 const C_PROGRAM = """
@@ -63,7 +63,7 @@ const PLACES = [
 function read_compiler_definitions()
     texts = String[]
     for file in CompilerInJulia.FILES
-        text = read(joinpath(CompilerInJulia.FOLDER, file * ".jl"), String)
+        text = read(joinpath(CompilerInJulia.FOLDER, file * ".gl"), String)
         reading = Compiler.read_definitions(text, Compiler.make_names())
         append!(texts, (String(codeunits(text)[definition.first:definition.last]) for definition in reading.definitions))
     end

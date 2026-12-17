@@ -58,7 +58,7 @@ end
 # other one. The number of a program is greater than those of its origins. `test_runs` holds each set of
 # slots that ran for a test, where `test` is the key of the test. `results` has an outcome for one set of
 # keys in these slots.
-const STORE_VERSION = 3
+const STORE_VERSION = 4
 const STORE_TABLES = """
     PRAGMA locking_mode = EXCLUSIVE;
     PRAGMA journal_mode = WAL;
@@ -85,7 +85,8 @@ function open_store(folder::String)
     database = open_database(joinpath(folder, "store.sqlite"))
     version = only(only(run_query!(database, "PRAGMA user_version")))
     is_new = isempty(run_query!(database, "SELECT 1 FROM sqlite_master LIMIT 1"))
-    is_new || version == STORE_VERSION || throw(StoreException("the store has the form $version, and this version of Giulia needs the form $STORE_VERSION"))
+    is_new || version == STORE_VERSION || throw(StoreException(
+        "the store has the form $version, and this version of Giulia needs the form $STORE_VERSION; use the version that made it, or a new folder"))
     run_commands!(database, STORE_TABLES)
     code_path = joinpath(folder, "code")
     code_file = open(code_path; read = true, write = true, create = true)

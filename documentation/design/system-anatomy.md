@@ -80,7 +80,7 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
   the field. The number stays when the object gets another type, and then the use has an error.
 - **What an agent sees** has names. A name has its number, as in `var"wrap~k3f9a2m7qd"`, only when the name alone does not lead back to the
   same thing: more than one thing has it, a variable hides it, or the thing is deleted. An agent can always write the number.
-- **A group** is a list of things, with a name such as `motion.jl` and a comment. New things without a group go into `main.jl`. A
+- **A group** is a list of things, with a name such as `motion.gl` or `model/motion.gl`, and a comment. The name always ends in `.gl`. New things without a group go into `main.gl`. A
   new method goes to its function.
 - **A key** is a text of letters and digits, and the order of the keys is the order of the things. Between two keys there is always another
   one, so a thing that moves changes no other thing.
@@ -131,7 +131,7 @@ text ── Binder ──> contents with numbers ── Store ──> a new prog
 
 ## The compiler
 
-The folder [compiler/](../../compiler/) holds the compiler. It is written in its own language, so it uses only the parts of Julia
+The folder [compiler/](../../compiler/) holds the compiler. It is written in its own language, so its files end in `.gl`, and it uses only the parts of Julia
 that section 4 of [its plan](../../plan/pending/the-compiler-compiles-itself.md) lists. It compiles itself.
 
 It answers questions about one program. A question has a kind and a name, and its answer is a text:
@@ -165,18 +165,18 @@ Each answer has a record: the questions that it read, with their answers. `ask` 
 
 | File | What it does |
 | --- | --- |
-| [Text.jl](../../compiler/Text.jl), [TextTable.jl](../../compiler/TextTable.jl) | texts as bytes; a table that gives each text a number |
-| [FixedNames.jl](../../compiler/FixedNames.jl), [JuliaNames.jl](../../compiler/JuliaNames.jl) | the names that the compiler knows; the names that Julia has already |
-| [Token.jl](../../compiler/Token.jl), [Node.jl](../../compiler/Node.jl), [Parser.jl](../../compiler/Parser.jl) | a text to tokens; a tree and its text; tokens to trees |
-| [Reader.jl](../../compiler/Reader.jl), [Note.jl](../../compiler/Note.jl) | the rules of one definition alone; the comments and the spelling of the numbers, which stand beside the tree |
-| [Printer.jl](../../compiler/Printer.jl) | a tree and its notes to a text. It decides each line end and each space of a content. |
-| [Thing.jl](../../compiler/Thing.jl), [Use.jl](../../compiler/Use.jl), [Place.jl](../../compiler/Place.jl) | the things of a program with their parts, and which thing uses which other one; the uses in a tree; the keys of the places |
-| [Binder.jl](../../compiler/Binder.jl), [Edit.jl](../../compiler/Edit.jl) | puts a text into a program; the edits without a text, such as another name |
-| [ShownText.jl](../../compiler/ShownText.jl) | the text that an agent sees |
-| [Question.jl](../../compiler/Question.jl), [Field.jl](../../compiler/Field.jl) | the questions, the records, and the way of an edit; the parts of an answer |
-| [Layout.jl](../../compiler/Layout.jl), [Checker.jl](../../compiler/Checker.jl) | the answers about structs and types |
-| [LlvmText.jl](../../compiler/LlvmText.jl), [LlvmOperation.jl](../../compiler/LlvmOperation.jl), [CFunction.jl](../../compiler/CFunction.jl) | the code of statements and calls; of operators and functions of the language; of C functions |
-| [LlvmHelper.jl](../../compiler/LlvmHelper.jl), [CodeText.jl](../../compiler/CodeText.jl) | the code that each function can use, such as the check of an index; the whole text of a function, with its copies |
+| [Text.gl](../../compiler/Text.gl), [TextTable.gl](../../compiler/TextTable.gl) | texts as bytes; a table that gives each text a number |
+| [FixedNames.gl](../../compiler/FixedNames.gl), [JuliaNames.gl](../../compiler/JuliaNames.gl) | the names that the compiler knows; the names that Julia has already |
+| [Token.gl](../../compiler/Token.gl), [Node.gl](../../compiler/Node.gl), [Parser.gl](../../compiler/Parser.gl) | a text to tokens; a tree and its text; tokens to trees |
+| [Reader.gl](../../compiler/Reader.gl), [Note.gl](../../compiler/Note.gl) | the rules of one definition alone; the comments and the spelling of the numbers, which stand beside the tree |
+| [Printer.gl](../../compiler/Printer.gl) | a tree and its notes to a text. It decides each line end and each space of a content. |
+| [Thing.gl](../../compiler/Thing.gl), [Use.gl](../../compiler/Use.gl), [Place.gl](../../compiler/Place.gl) | the things of a program with their parts, and which thing uses which other one; the uses in a tree; the keys of the places |
+| [Binder.gl](../../compiler/Binder.gl), [Edit.gl](../../compiler/Edit.gl) | puts a text into a program; the edits without a text, such as another name |
+| [ShownText.gl](../../compiler/ShownText.gl) | the text that an agent sees |
+| [Question.gl](../../compiler/Question.gl), [Field.gl](../../compiler/Field.gl) | the questions, the records, and the way of an edit; the parts of an answer |
+| [Layout.gl](../../compiler/Layout.gl), [Checker.gl](../../compiler/Checker.gl) | the answers about structs and types |
+| [LlvmText.gl](../../compiler/LlvmText.gl), [LlvmOperation.gl](../../compiler/LlvmOperation.gl), [CFunction.gl](../../compiler/CFunction.gl) | the code of statements and calls; of operators and functions of the language; of C functions |
+| [LlvmHelper.gl](../../compiler/LlvmHelper.gl), [CodeText.gl](../../compiler/CodeText.gl) | the code that each function can use, such as the check of an index; the whole text of a function, with its copies |
 
 The Julia package runs the compiler as machine code:
 
@@ -420,7 +420,7 @@ A test file starts with the names of the helper files that it uses, for example
 | Helper file | What it holds |
 |---|---|
 | `Setup.jl` | what each process loads first: the packages and `load_helpers` |
-| `Example.jl`, `LanguageText.jl`, `LanguageProgram.jl` | the texts of programs, and pieces of text for each place of a definition |
+| `Example.jl`, `LanguageText.jl`, `LanguageProgram.gl` | the texts of programs, and pieces of text for each place of a definition |
 | `NamedProgram.jl` | a program with the names that an agent sees, and a command to a server in this process |
 | `StoreUse.jl` | a store for a test, the run process, and the check of the code file |
 | `ServerUse.jl` | a server for a test, its commands, and a program that runs |
@@ -494,7 +494,7 @@ A test is only worth something when it fails for a wrong program. [run-faults.jl
 the code, runs the test files that you name, and shows each fault that none of them found:
 
 ```
-fault 18 was missed: get_thing_name(BoundProgram, Int), compiler/Edit.jl:59
+fault 18 was missed: get_thing_name(BoundProgram, Int), compiler/Edit.gl:59
   -     if thing.name == 0
   +     if thing.name == 1
 156 different faults: 131 found, 25 missed, 69.9 s with 7 processes

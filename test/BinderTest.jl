@@ -215,9 +215,9 @@ end
             @test count_work(edit("rename", "main", "State", "Body")) == (1, 0, 0)
             @test count_work(edit("set", "main"; input = "function turn(place::Int)\n    if place < 100\n        return place\n    else\n        return 0\n    end\nend")) == (1, 0, 0)
             @test count_work(edit("set", "main"; input = "# The state.\nstruct Body\n    position::Int\n    velocity::Int\nend")) == (1, 0, 0)
-            ask_good("set", "main", "motion.jl"; input = "const LIMIT = 100")
-            @test count_work(edit("move", "main", "Body", "motion.jl")) == (1, 0, 0)
-            @test count_work(edit("move", "main", "turn", "motion.jl", "LIMIT")) == (2, 0, 0)
+            ask_good("set", "main", "motion.gl"; input = "const LIMIT = 100")
+            @test count_work(edit("move", "main", "Body", "motion.gl")) == (1, 0, 0)
+            @test count_work(edit("move", "main", "turn", "motion.gl", "LIMIT")) == (2, 0, 0)
             ask_good("rename", "main", "turn", "wrap")
             number = get_exact_name(get_checked_program(server.store, "main"), "wrap")[5:end]
             ask_good("delete", "main", "wrap")
@@ -233,7 +233,7 @@ end
             @test count_work(edit("rename", "main", "check_wrap", "test_again")) == (1, 0, 0)                  # its result is kept
             # An edit of a program that is not the last one changes nothing.
             number = get_program_number(server.store, "main")
-            for arguments in (["set"], ["rename", "wrap", "w"], ["delete", "wrap"], ["move", "wrap", "main.jl"], ["bind", "wrap", "advance"])
+            for arguments in (["set"], ["rename", "wrap", "w"], ["delete", "wrap"], ["move", "wrap", "main.gl"], ["bind", "wrap", "advance"])
                 for from in (string(number - 1), string(number + 1), "wrap", "")
                     answer = Giulia.answer_request!(server, [arguments[1]; "main"; "--from"; from; arguments[2:end]], "const C = 1")
                     @test !answer.is_good && contains(answer.text, "the branch main has the program $number now, and the request is from the program $from;")
@@ -245,7 +245,7 @@ end
     end
 
     @testset "what is refused" begin
-        checked = set(set(start_program(MOTION), "function slow(car::Car)\n return car.speed\nend"), "# The motion.\n\nconst STEP = 1", "motion.jl")
+        checked = set(set(start_program(MOTION), "function slow(car::Car)\n return car.speed\nend"), "# The motion.\n\nconst STEP = 1", "motion.gl")
         checked, _ = change(checked, "delete", "LIMIT")
         limit = match(r"LIMIT~\w*", show_thing(checked, "move(Car, Boat)")).match
         wrong_names = ["1a" => "`1a` is no name", "a b" => "`a b` is no name", "" => "`` is no name", "end" => "`end` is a word of the language, so it can not be a name",
@@ -257,7 +257,7 @@ end
         refusals = [
             ("rename", "nothing_at_all", "a") => "the program has no nothing_at_all",
             ("rename", "slow(Int)", "a") => "slow(Int) is a method; its name is that of the function slow~",
-            ("rename", "motion.jl", "motion") => "`motion` is no name of a group, such as `motion.jl` or `model/motion.jl`",
+            ("rename", "motion.gl", "motion") => "`motion` is no name of a group, such as `motion.gl` or `model/motion.gl`",
             ("rename", "Car.size", "a") => "the program has no Car.size",
             ("rename", "slow(Bool)", "a") => "the program has no slow(Bool)",
             ("rename", "slow(Int", "a") => "the program has no slow(Int",
@@ -267,21 +267,21 @@ end
             ("rename", limit, "a") => "LIMIT~ was deleted",
             ("delete", limit) => "LIMIT~ was deleted",
             ("delete", "Car.speed") => "Car.speed is a field; write its struct without it",
-            ("delete", "motion.jl") => "the group motion.jl is not empty",
+            ("delete", "motion.gl") => "the group motion.gl is not empty",
             ("bind", "slow(Int)", "move") => "no definition uses slow(Int) itself, because it is a method",
-            ("bind", "motion.jl", "move") => "no definition uses motion.jl itself, because it is a group",
+            ("bind", "motion.gl", "move") => "no definition uses motion.gl itself, because it is a group",
             ("bind", "slow", "move(Car, Boat)") => "move(Car, Boat) is a method, so a definition can not use it",
             ("bind", "slow", "Car.speed") => "a field can take only the uses of another field",
             ("bind", "Car.speed", "slow") => "a field can take only the uses of another field",
             ("bind", "slow", limit) => "LIMIT~ was deleted",
-            ("move", "Car.speed", "motion.jl") => "Car.speed has no place in a group",
-            ("move", "motion.jl", "main.jl") => "motion.jl has no place in a group",
-            ("move", limit, "motion.jl") => "$(hide_numbers(limit)) has no place in a group",
-            ("move", "Car", "motion") => "`motion` is no name of a group, such as `motion.jl` or `model/motion.jl`",
-            ("move", "Car", "motion.jl", "Boat") => "Boat is no other thing in the group motion.jl",
-            ("move", "Car", "main.jl", "STEP") => "STEP is no other thing in the group main.jl",
-            ("move", "Car", "main.jl", "Car") => "Car is no other thing in the group main.jl",
-            ("move", "slow", "main.jl", "slow(Int)") => "slow(Int) is no other thing in the group main.jl"]
+            ("move", "Car.speed", "motion.gl") => "Car.speed has no place in a group",
+            ("move", "motion.gl", "main.gl") => "motion.gl has no place in a group",
+            ("move", limit, "motion.gl") => "$(hide_numbers(limit)) has no place in a group",
+            ("move", "Car", "motion") => "`motion` is no name of a group, such as `motion.gl` or `model/motion.gl`",
+            ("move", "Car", "motion.gl", "Boat") => "Boat is no other thing in the group motion.gl",
+            ("move", "Car", "main.gl", "STEP") => "STEP is no other thing in the group main.gl",
+            ("move", "Car", "main.gl", "Car") => "Car is no other thing in the group main.gl",
+            ("move", "slow", "main.gl", "slow(Int)") => "slow(Int) is no other thing in the group main.gl"]
         for (arguments, message) in refusals
             @test refuse(checked, arguments...) == message
         end
@@ -300,12 +300,12 @@ end
         for (input, message) in texts
             @test startswith(refuse(checked, "set"; input), message)
         end
-        for name in ("motion", ".jl", "model/.jl", "/motion.jl", "model//motion.jl", "mo tion.jl", "motion.jl/", "../motion.jl", "motion.Jl")
+        for name in ("motion", ".gl", "model/.gl", "/motion.gl", "model//motion.gl", "mo tion.gl", "motion.gl/", "../motion.gl", "motion.Gl", "motion.jl")
             @test startswith(refuse(checked, "set", name; input = "const A = 1"), "`$name` is no name of a group")
         end
         @test refuse(checked, "set"; input = "const A =") != "it is not refused"
         # The compiler has the program of before again.
-        @test show_thing(checked, "motion.jl") == "# The motion.\n\nconst STEP = 1\n"
+        @test show_thing(checked, "motion.gl") == "# The motion.\n\nconst STEP = 1\n"
         @test Giulia.compute_keys(checked.program, check_program(checked.program)) == checked.keys
     end
 end
@@ -333,17 +333,17 @@ const KEY_CHARACTERS = "0123456789abcdefghijklmnopqrstuvwxyz"
     @testset "the order of the things of a group" begin
         random = MersenneTwister(52)
         names = string.("C", 1:40)
-        checked = start_program(join("const $name = 1\n" for name in names), "a.jl")
-        get_order() = [match[1] for match in eachmatch(r"^const (\w+)"m, show_thing(checked, "a.jl"))]
+        checked = start_program(join("const $name = 1\n" for name in names), "a.gl")
+        get_order() = [match[1] for match in eachmatch(r"^const (\w+)"m, show_thing(checked, "a.gl"))]
         @test get_order() == names
         for _ in 1:200
             name, other = shuffle(random, names)[1:2]
             filter!(!=(name), names)
             if rand(random) < 0.2
-                checked, edited = change(checked, "move", name, "a.jl")
+                checked, edited = change(checked, "move", name, "a.gl")
                 push!(names, name)
             else
-                checked, edited = change(checked, "move", name, "a.jl", other)
+                checked, edited = change(checked, "move", name, "a.gl", other)
                 insert!(names, findfirst(==(other), names) + 1, name)
             end
             count_parts(edited) == 1 || error("a move changed more than one place")
@@ -360,26 +360,26 @@ const KEY_CHARACTERS = "0123456789abcdefghijklmnopqrstuvwxyz"
     @testset "functions, their methods, and groups" begin
         checked = start_program("function f(x::Int)\n return 1\nend\nfunction f(x::Bool)\n return 2\nend\nconst A = 1\nconst B = 2")
         list(group) = [something(match[1], match[2]) for match in eachmatch(r"^(?:const (\w+)|function (.*))"m, show_thing(checked, group))]
-        @test list("main.jl") == ["f(x::Int)", "f(x::Bool)", "A", "B"]
+        @test list("main.gl") == ["f(x::Int)", "f(x::Bool)", "A", "B"]
         # A new method stands behind the things of the group of its function, and a thing behind a function is behind its methods.
         checked = set(checked, "function f(a::Int, b::Int)\n return 3\nend\nconst C = 3")
-        @test list("main.jl") == ["f(x::Int)", "f(x::Bool)", "A", "B", "f(a::Int, b::Int)", "C"]
-        checked, _ = change(checked, "move", "C", "main.jl", "f")
-        @test list("main.jl") == ["f(x::Int)", "f(x::Bool)", "C", "A", "B", "f(a::Int, b::Int)"]
-        checked, _ = change(checked, "move", "f", "other.jl")
-        @test list("other.jl") == ["f(x::Int)", "f(x::Bool)", "f(a::Int, b::Int)"] && list("main.jl") == ["C", "A", "B"]
-        checked, _ = change(checked, "move", "f(Bool)", "main.jl", "C")
-        @test list("main.jl") == ["C", "f(x::Bool)", "A", "B"]
+        @test list("main.gl") == ["f(x::Int)", "f(x::Bool)", "A", "B", "f(a::Int, b::Int)", "C"]
+        checked, _ = change(checked, "move", "C", "main.gl", "f")
+        @test list("main.gl") == ["f(x::Int)", "f(x::Bool)", "C", "A", "B", "f(a::Int, b::Int)"]
+        checked, _ = change(checked, "move", "f", "other.gl")
+        @test list("other.gl") == ["f(x::Int)", "f(x::Bool)", "f(a::Int, b::Int)"] && list("main.gl") == ["C", "A", "B"]
+        checked, _ = change(checked, "move", "f(Bool)", "main.gl", "C")
+        @test list("main.gl") == ["C", "f(x::Bool)", "A", "B"]
         # A group that the request names takes also the new method of a function in another group.
-        checked = set(checked, "function f()\n return 4\nend\nfunction f(x::Int)\n return 5\nend", "third.jl")
-        @test list("third.jl") == ["f()"]
+        checked = set(checked, "function f()\n return 4\nend\nfunction f(x::Int)\n return 5\nend", "third.gl")
+        @test list("third.gl") == ["f()"]
         # The comment of a function makes its line necessary.
         checked = set(checked, "# All kinds of f.\nfunction f end")
-        @test startswith(show_thing(checked, "other.jl"), "# All kinds of f.\nfunction f end\n\nfunction f(x::Int)\n    return 5\n")
-        checked, _ = change(checked, "rename", "third.jl", "model/last.jl")
-        @test list("model/last.jl") == ["f()"]
-        checked, _ = change(first(change(checked, "delete", "f()")), "delete", "model/last.jl")
-        @test sort!([name for name in values(checked.program.names) if endswith(name, ".jl")]) == ["main.jl", "other.jl"]
+        @test startswith(show_thing(checked, "other.gl"), "# All kinds of f.\nfunction f end\n\nfunction f(x::Int)\n    return 5\n")
+        checked, _ = change(checked, "rename", "third.gl", "model/last.gl")
+        @test list("model/last.gl") == ["f()"]
+        checked, _ = change(first(change(checked, "delete", "f()")), "delete", "model/last.gl")
+        @test sort!([name for name in values(checked.program.names) if endswith(name, ".gl")]) == ["main.gl", "other.gl"]
     end
 
     @testset "two things with one key" begin
@@ -388,10 +388,10 @@ const KEY_CHARACTERS = "0123456789abcdefghijklmnopqrstuvwxyz"
         get_number(name) = only(Giulia.find_things(checked, name))
         changes = [Giulia.PartChange(get_number("C"), Giulia.PART_PLACE, program.places[get_number("B")])]
         checked = make_checked_program(Giulia.apply_changes(identity, program, changes), checked)
-        order() = [match[1] for match in eachmatch(r"^const (\w+)"m, show_thing(checked, "main.jl"))]
+        order() = [match[1] for match in eachmatch(r"^const (\w+)"m, show_thing(checked, "main.gl"))]
         pair = order()[2:3]
         @test order() == ["A"; pair; "D"]
-        checked, _ = change(checked, "move", "A", "main.jl", pair[1])
+        checked, _ = change(checked, "move", "A", "main.gl", pair[1])
         @test order() == [pair; "A"; "D"]
     end
 end
@@ -413,9 +413,9 @@ end
             return car.speed + LIMIT    # never more than that
         end
         """
-    checked = start_program(text, "motion.jl")
-    @test replace(show_thing(checked, "motion.jl"), r"  +#" => "  #") == replace(text, r"  +#" => "  #")
-    @test count_parts(last(change(checked, "set", "motion.jl"; input = show_thing(checked, "motion.jl")))) == 0
+    checked = start_program(text, "motion.gl")
+    @test replace(show_thing(checked, "motion.gl"), r"  +#" => "  #") == replace(text, r"  +#" => "  #")
+    @test count_parts(last(change(checked, "set", "motion.gl"; input = show_thing(checked, "motion.gl")))) == 0
     # A name that is longer can break a line, and the lines of errors are those of the text that is shown.
     checked = set(checked, "function use(car::Car)\n    if car.speed < 1\n        return 1\n    end\n    return $(join(("move(car)" for _ in 1:9), " + ")) + missing_name\nend")
     lines(checked) = [error.line for error in Giulia.describe_errors(checked, only(slot for slot in keys(checked.checks) if !isempty(checked.checks[slot].errors)))]

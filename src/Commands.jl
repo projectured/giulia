@@ -1,5 +1,5 @@
 # The commands of an agent. An answer is JSON, or a text: the text of a program or of a group, or the help after a
-# wrong command. A request names a thing as `compiler/Edit.jl` says, and an answer has names and no numbers of things.
+# wrong command. A request names a thing as `compiler/Edit.gl` says, and an answer has names and no numbers of things.
 
 struct Answer
     is_good::Bool
@@ -18,7 +18,7 @@ const USAGE = """
     usage:
       giulia branch <new branch> <branch>       make a branch from another one
       giulia delete-branch <branch>             remove a branch; its own edits are lost
-      giulia show <branch> [<thing>]            print the program, a group such as motion.jl, or one definition and
+      giulia show <branch> [<thing>]            print the program, a group such as motion.gl, or one definition and
                                                 what calls it
       giulia set <branch> --from <program> [<group>]
                                                 put the definitions of the input into a branch; new ones go to the

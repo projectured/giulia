@@ -1,4 +1,4 @@
-# A program of the language with a function for each rule that a test compares with stock Julia. The functions of `Text.jl` of the
+# A program of the language with a function for each rule that a test compares with stock Julia. The functions of `Text.gl` of the
 # compiler belong to the program. A test calls each function that gets one text and whose name starts with `run_` or `fail_`.
 
 const LIMIT = 10

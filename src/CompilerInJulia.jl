@@ -8,8 +8,8 @@ const FILES = ["Text", "TextTable", "FixedNames", "Token", "Node", "Note", "Pars
                "Checker", "LlvmHelper", "LlvmText", "LlvmOperation", "CFunction", "CodeText", "Place", "Use", "Thing", "Binder", "Edit", "ShownText"]
 const FOLDER = joinpath(dirname(@__DIR__), "compiler")
 
-foreach(file -> include(joinpath(FOLDER, file * ".jl")), FILES)
+foreach(file -> include(joinpath(FOLDER, file * ".gl")), FILES)
 
-const SOURCE = join((read(joinpath(FOLDER, file * ".jl"), String) for file in FILES), "\n")
+const SOURCE = join((read(joinpath(FOLDER, file * ".gl"), String) for file in FILES), "\n")
 
 end

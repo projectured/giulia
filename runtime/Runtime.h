@@ -32,7 +32,7 @@ typedef struct {
     int64_t count, room;                // `room` is the number of elements that fit into the memory of the array
 } Array;
 
-// A call of a function in a traced run. Its code has this on its stack. `compiler/LlvmText.jl` has the same size, and the place of
+// A call of a function in a traced run. Its code has this on its stack. `compiler/LlvmText.gl` has the same size, and the place of
 // `node`.
 typedef struct Call {
     struct Call *caller;
@@ -42,7 +42,7 @@ typedef struct Call {
     int64_t number;                     // how many calls of changed functions started until this one, or 0 for a function that did not change
 } Call;
 
-// What the code of a program needs from its process. `Machine.c` and `compiler/LlvmHelper.jl` describe it.
+// What the code of a program needs from its process. `Machine.c` and `compiler/LlvmHelper.gl` describe it.
 typedef struct {
     char *next, *end;                   // the free part of the region
     void (*stop)(char **table, int64_t fault, int64_t first, int64_t second);      // it does not return
@@ -61,7 +61,7 @@ typedef struct {
     void (*leave)(void);
 } Machine;
 
-// `compiler/LlvmHelper.jl` has the same numbers for the first five.
+// `compiler/LlvmHelper.gl` has the same numbers for the first five.
 enum Fault { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_MEMORY, FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION };
 
 // Calls a function of one signature from outside of the language.

@@ -503,7 +503,7 @@ changed function. The process then compares the result of the call and the place
 
 ## 39. A comment stands beside the tree
 
-**Built in [Note.jl](../../compiler/Note.jl). A proposal.** A tree holds only what the compiler needs. A list beside it holds the
+**Built in [Note.gl](../../compiler/Note.gl). A proposal.** A tree holds only what the compiler needs. A list beside it holds the
 comments and the spelling of some numbers, such as `1_000`. Each entry has the number of a node.
 
 - **Why:** the tree, the numbers of its nodes and the keys of the machine code are the same with and without comments. So a new comment
@@ -519,7 +519,7 @@ comments and the spelling of some numbers, such as `1_000`. Each entry has the n
 
 ## 40. The tree alone decides how the code looks
 
-**Built in [Printer.jl](../../compiler/Printer.jl). A proposal in the plan of [the bound database](../../plan/pending/the-program-is-a-bound-database.md),
+**Built in [Printer.gl](../../compiler/Printer.gl). A proposal in the plan of [the bound database](../../plan/pending/the-program-is-a-bound-database.md),
 which the owner approved.** The printer makes each line end and each space. The same definition always has the same text.
 
 - **A line has at most 100 characters.** A statement that is longer goes on below the place where its list or its operation starts. When
@@ -564,7 +564,7 @@ of the program or its tests use, and one general code for all others. The genera
 
 ## 43. A content is a text with numbers in the place of names
 
-**Built in [Binder.jl](../../compiler/Binder.jl). A proposal.** The store holds the text of a definition, as the printer writes it, and each name in it that
+**Built in [Binder.gl](../../compiler/Binder.gl). A proposal.** The store holds the text of a definition, as the printer writes it, and each name in it that
 means a thing is the number of this thing. The compiler gets this text.
 
 - **Why:** the compiler sees no name, so a new name compiles nothing and makes no test run. Each definition has one text, so equal contents have one
@@ -578,7 +578,7 @@ means a thing is the number of this thing. The compiler gets this text.
 
 ## 44. A name has its number only where the name is not enough
 
-**Built in [ShownText.jl](../../compiler/ShownText.jl). The owner agreed to the rule** that a name without a number means the only thing that has
+**Built in [ShownText.gl](../../compiler/ShownText.gl). The owner agreed to the rule** that a name without a number means the only thing that has
 this name. The answers of the server follow from it, as a proposal: they write `wrap` when one thing has this name, and
 `var"wrap~k3f9a2m7qd"` when more than one has it.
 
@@ -600,7 +600,7 @@ this name. The answers of the server follow from it, as a proposal: they write `
 
 ## 46. A place is a group and a key between two others
 
-**Built in [Place.jl](../../compiler/Place.jl). A proposal.** The key of a thing is a text, and the order of the keys is the order of the things in
+**Built in [Place.gl](../../compiler/Place.gl). A proposal.** The key of a thing is a text, and the order of the keys is the order of the things in
 the group. A new key between two others is longer than they are when there is no shorter one. It also has some random digits.
 
 - **Why:** a thing that moves gets one new version, and nothing else changes. Two agents that put a thing into one group change no common part,
@@ -732,6 +732,15 @@ Julia with many random arguments.
 
 - **Why:** an accepted program gives the result of stock Julia, and a result that is nearly equal hides other faults.
 - **Cost:** a function of the library must add a list in the same order as Julia.
+
+## 59. A file of Giulia ends in `.gl`
+
+**Built. The owner.** A file in the language of Giulia ends in `.gl`. So does the name of a group, because a group becomes a file in git. A file of Julia never has this ending.
+
+- **Why:** Giulia moves away from Julia. While both languages are in the project, the ending says which one a file has.
+- **Rejected:** the ending `.jl`, which each tool knows. It does not show whether stock Julia or Giulia compiles a file.
+- **Cost:** no tool knows `.gl`. The files `.gitattributes` and `.vscode/settings.json` give it the colors of Julia on GitHub and in VS Code.
+- **Shown by:** [BinderTest.jl](../../test/BinderTest.jl), where a group with another ending is refused.
 
 ## Open decisions
 

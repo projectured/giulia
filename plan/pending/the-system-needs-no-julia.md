@@ -1,7 +1,6 @@
 # The system needs no Julia
 
-> **Status (2026-12-17):** approved by the owner. No step is done. Steps 1 and 2 can start when
-> [the tests in many processes](the-tests-run-in-many-processes.md) are on `main`. Steps 3 to 6 come directly after step 6 of
+> **Status (2026-12-17):** approved by the owner. Step 1 is done ([section 9](#9-what-step-1-gave)). Steps 3 to 6 come directly after step 6 of
 > [the compiler that compiles itself](the-compiler-compiles-itself.md), and before its step 7.
 
 ## 1. The goal
@@ -173,7 +172,7 @@ must still give the result of Julia.
 
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit.
 
-- [ ] **Step 1: the names.** The ending `.gl` for the compiler, for the test program of the language and for the groups, and the settings for the colors.
+- [x] **Step 1: the names** (2026-12-17, section 9). The ending `.gl` for the compiler, for the test program of the language and for the groups, and the settings for the colors.
   *Done when* the whole suite passes, no file in `compiler/` ends in `.jl`, and a store with the old names is refused with a clear message.
   *Before* step 6 of the bound database.
 - [ ] **Step 2: the libraries of the system.** LLVM and SQLite, the search for them, and the errors.
@@ -230,3 +229,15 @@ For measure 4, the faults that only the old tests find get a look, one by one. I
 - **A system with another LLVM.** A version after 23 is refused until the suite passes with it.
 - **The tests can need more than the language has.** The tests of today use dictionaries and closures. The language gets both in other plans, and
   steps 4 and 5 can become smaller if these come first.
+
+## 9. What step 1 gave
+
+Step 1 ran on 2026-12-17. The 25 files of the compiler and the test program of the language end in `.gl`, and so do the names of the groups. A file in
+`compiler/` with the ending `.jl` does not exist.
+
+- **The suite:** all 25 test files pass, with 67,268 checks. One check is new: `motion.jl` is no name of a group.
+- **An old store:** the number of the store form is 4. The version of before made a store, and the new version refused it with this text: `the store has the form 3, and this version of
+  Giulia needs the form 4; use the version that made it, or a new folder`. The second half of the text is new, because the numbers alone do not say what to do.
+- **The colors:** `.gitattributes` and `.vscode/settings.json`. Nobody looked at the result on GitHub yet, because GitHub needs the commit for it.
+- **The places of a fault:** Julia still runs the source of the compiler one time, when it builds the package. So the test command also shows lines such as `Parser.gl:41`.
+- **The plans that are done** and the probes keep the old names, because they say what was.

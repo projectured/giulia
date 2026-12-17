@@ -25,7 +25,7 @@ compute_hash(text::String) = bytes2hex(sha256(text))
 
 """
 A set of things. Each thing has a number, such as `~k3f9a2m7qd`, and up to three parts: its name, its place and its content.
-`compiler/Thing.jl` describes them. `definitions` holds the contents that the compiler reads, each in its slot.
+`compiler/Thing.gl` describes them. `definitions` holds the contents that the compiler reads, each in its slot.
 
 A program that comes directly from a text has only `definitions`, with the names of the text.
 """
