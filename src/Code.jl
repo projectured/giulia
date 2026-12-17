@@ -1,6 +1,20 @@
 # Makes machine code and puts it into the code file, one time for each key. Many agents can ask for
 # code at the same time. A task that makes code does not hold the lock of the store.
 
+"The number of each slot in the program table. The numbers never change in a store."
+const SlotNumbers = Dict{String,Int}
+
+function make_compile_work(store::Store, checked::CheckedProgram, key::String, slot::String, kind::Int = Compiler.ASK_CODE)
+    text, names = @lock COMPILER_LOCK begin
+        text, names = get_llvm_text(use_questions!(checked), slot, kind)
+        Compiler.fill_slot_numbers(text, [get_slot_number!(store, name) for name in names]), names
+    end
+    return CompileWork(key, () -> text, Base.Event(), nothing)
+end
+
+make_compile_work(::Store, ::CheckedProgram, key::String, signature::SignatureInput) =
+    (text = get_llvm_text(signature); CompileWork(key, () -> text, Base.Event(), nothing))
+
 """
 The place of the machine code with a key in the code file, or `nothing`.
 """

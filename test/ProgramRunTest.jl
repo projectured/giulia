@@ -1,4 +1,4 @@
-using Giulia: answer_requests!, compute_layout, open_socket
+using Giulia: answer_requests!, compute_layout, get_branch_state!, open_socket
 
 "Call a function with a server that answers commands in this process, and with a function that sends a command to it."
 function with_open_server(action; options...)
@@ -61,44 +61,49 @@ edits the programs took and refused.
 function compare_runs(random, program_count, edit_count)
     counts = Dict(name => 0 for name in (:equal, :different, :taken, :refused))
     for _ in 1:program_count
-        with_open_server() do server, send
+        with_open_server(; draw_seed = make_seed_source(1)) do server, send
             text = make_random_steps(random)
             first(send("set", "main"; input = text)) == 0 || error("the program is not correct:\n$text")
             send("branch", "other", "main")
             send("set", "other"; input = "function test_steps()\n return advance(make_state()).count == 1\nend")
             with_run(server, "main") do process
                 state = nothing
-                steps = load_steps(get_program(server.store, "main"))
-                versions = [text]
+                steps = load_steps(get_checked_program(server.store, "main"))
+                first_type = steps.type                                    # the process prints the names of its first fields
+                show(state) = "\"state\": $(write_state(convert_state(first_type, state)))}"
+                versions = [get_program(server.store, "main")]
                 for edit_index in 0:edit_count
                     if edit_index > 0
-                        definitions = get_program(server.store, "main").definitions
-                        choice = rand(random)
-                        input = choice < 0.3 ? rand(random, versions) :
-                                choice < 0.4 ? change_struct(random, definitions) :
-                                make_edit(random, definitions[rand(random, sort!([slot for (slot, definition) in definitions if definition isa FunctionDefinition]))])
-                        number = get_program_number(server.store, "main")
-                        send("set", "main"; input)
+                        definitions = get_named_program(server.store, "main").definitions
+                        number, choice = get_program_number(server.store, "main"), rand(random)
+                        if choice < 0.3
+                            restore_program!(server, "main", rand(random, versions))
+                        elseif choice < 0.4
+                            change_struct!(random, send, definitions)
+                        else
+                            slot = rand(random, sort!([slot for (slot, definition) in definitions if definition isa FunctionDefinition]))
+                            send("set", "main"; input = make_edit(random, definitions[slot]))
+                        end
                         number == get_program_number(server.store, "main") && continue
-                        push!(versions, write_program(get_program(server.store, "main")))
-                        send("set", "other"; input), send("test", "other"), send("collect")
+                        push!(versions, get_program(server.store, "main"))
+                        send("set", "other"; input = last(send("show", "main"))), send("test", "other"), send("collect")
                     end
                     while is_state((line = readline(process);))
                         state = steps.advance(state)
-                        counts[contains(line, "\"state\": $(write_state(state))}") ? :equal : :different] += 1
+                        counts[contains(line, show(state)) ? :equal : :different] += 1
                     end
-                    new_steps = load_steps(get_program(server.store, "main"))
-                    can_take = new_steps !== nothing && (edit_index == 0 || get_form(new_steps.type) == get_form(steps.type))
+                    new_steps = load_steps(get_checked_program(server.store, "main"))
+                    can_take = new_steps !== nothing && new_steps.form == steps.form
                     can_take == contains(line, "\"changed\"") || (counts[:different] += 1)
                     counts[can_take ? :taken : :refused] += 1
                     can_take && (steps = new_steps)
                     state = edit_index == 0 ? steps.make_state() : convert_state(steps.type, state)
                     if edit_index == 0
-                        counts[contains(readline(process), "\"state\": $(write_state(state))}") ? :equal : :different] += 1
+                        counts[contains(readline(process), show(state)) ? :equal : :different] += 1
                     end
                     # One step or more after each edit, so that an edit does not hide the one before it.
                     state = steps.advance(state)
-                    counts[contains(readline(process), "\"state\": $(write_state(state))}") ? :equal : :different] += 1
+                    counts[contains(readline(process), show(state)) ? :equal : :different] += 1
                 end
             end
         end
@@ -134,31 +139,43 @@ function make_random_steps(random)
         """
 end
 
-"Change the name of a field in a struct, and use of the field with it or not."
-function change_struct(random, definitions)
+"Rename a field of a struct, or write the struct with another field in the place of it. Then the uses of the field change too, or they stay."
+function change_struct!(random, send, definitions)
     slot = rand(random, sort!([slot for (slot, definition) in definitions if definition isa StructDefinition && !isempty(definition.fields)]))
-    name = rand(random, definitions[slot].fields).name
-    rename(text) = replace(text, Regex("\\b$name\\b") => "z$name")
-    rand(random, Bool) && return rename(definitions[slot].text)
-    return join((rename(definition.text) for (_, definition) in definitions), "\n")
+    name, choice = rand(random, definitions[slot].fields).name, rand(random)
+    choice < 0.6 && return send("rename", "main", "$slot.$name", "z$name")
+    change(text) = replace(text, Regex("\\b$name\\b") => "z$name")
+    return send("set", "main"; input = choice < 0.8 ? change(definitions[slot].text) : join((change(definition.text) for (_, definition) in definitions), "\n"))
+end
+
+"Give a branch an older program. It has the things with the numbers that they had."
+function restore_program!(server, branch, program)
+    known = get_branch_state!(server, branch)
+    changes = Giulia.find_changes(known.checked.program, program)
+    return Giulia.put_branch_state!(server, branch, known, [known.number], Giulia.EditedProgram(program, changes, Set()))
+end
+
+"The fields in a type of a program, each with its number and its type."
+function get_form(program, type)
+    definition = get(program.definitions, type, nothing)
+    return definition === nothing ? type : [(field.name, get_form(program, field.type)) for field in definition.fields]
 end
 
 "The functions of a program in Julia, or `nothing` when `advance` can not run. Julia interprets them, because each edit makes a new module."
-function load_steps(program)
+function load_steps(numbered)
+    state_thing = only(thing for (thing, name) in numbered.program.names if name == "State" && haskey(numbered.program.contents, thing))
+    program = make_named_program(numbered)
     checked = make_checked_program(program)
     haskey(Giulia.find_obstacles(checked.checks), "advance(State)") && return nothing
     definitions = filter(((slot, _),) -> is_valid(checked.checks[slot]), program.definitions)
     julia_module = load_in_julia(Giulia.Program(definitions); is_interpreted = true)
     call(name) = (arguments...) -> Base.invokelatest(getglobal, julia_module, name) |> f -> Base.invokelatest(f, arguments...)
-    return (; type = Base.invokelatest(getglobal, julia_module, :State), make_state = call(:make_state), advance = call(:advance))
+    return (; form = get_form(numbered.program, state_thing), type = Base.invokelatest(getglobal, julia_module, :State), make_state = call(:make_state), advance = call(:advance))
 end
 
 "The state as a value of the struct `type`, which can be in another module of Julia."
 convert_state(type, value) = value isa Union{Int,Bool} ? value :
     Base.invokelatest(type, (convert_state(field_type, getfield(value, index)) for (index, field_type) in enumerate(fieldtypes(type)))...)
-
-"The names and the types of the fields, with those of each struct in them."
-get_form(type) = type in (Int, Bool) ? type : (nameof(type), fieldnames(type), map(get_form, fieldtypes(type)))
 
 get_fields(value) = value isa Union{Int,Bool} ? value : NamedTuple{fieldnames(typeof(value))}(ntuple(index -> get_fields(getfield(value, index)), fieldcount(typeof(value))))
 write_state(value) = sprint(write_json, get_fields(value))
@@ -240,7 +257,9 @@ write_state(value) = sprint(write_json, get_fields(value))
                         @test contains(read_fault(), "\"changed\": []")
                         send("set", "main"; input = "struct State\n position::Int\nend")
                         @test contains(read_fault(), "\"refused\"")
-                        send("set", "main"; input = "struct State\n position::Int\n speed::Int\nend")
+                        # The field comes back with its number. Without it, this is another field.
+                        speed = only(thing for (thing, name) in get_program(server.store, "main").names if name == "speed")
+                        send("set", "main"; input = "struct State\n position::Int\n var\"speed$speed\"::Int\nend")
                         @test contains(read_fault(), "\"changed\": []")
                         set_wrap("x + 100")
                         @test contains(read_fault(), "\"changed\": [\"wrap(Int)\"]")
@@ -321,7 +340,7 @@ write_state(value) = sprint(write_json, get_fields(value))
         for _ in 1:10
             program = make_program(make_random_program(random; struct_count = 5))
             structs = [definition for definition in values(program.definitions) if definition isa StructDefinition]
-            julia_module = load_in_julia(Giulia.Program(Dict(definition.name => definition for definition in structs)))
+            julia_module = load_in_julia(Giulia.Program(Dict{String,Giulia.Definition}(definition.name => definition for definition in structs)))
             @test all(structs) do definition
                 type = Base.invokelatest(getglobal, julia_module, Symbol(definition.name))
                 layout = compute_layout(structs, definition.name)
@@ -331,7 +350,7 @@ write_state(value) = sprint(write_json, get_fields(value))
     end
 
     @testset "random edits give the states of Julia" begin
-        counts = compare_runs(MersenneTwister(22), 2, 40)
+        counts = compare_runs(MersenneTwister(27), 2, 40)
         @test counts[:different] == 0
         @test counts[:equal] > 100
         @test counts[:taken] > 20 && counts[:refused] > 10

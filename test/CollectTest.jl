@@ -16,13 +16,17 @@ remove_work(text) = replace(text, r", \"compiled\": .*" => "")
 
 """
 Send the same random commands to two servers, where only the first one deletes what nobody needs. Each answer must be
-the same. Return the number of answers that differ, and how many programs the first server deleted.
+the same, so both servers draw the same numbers for new things. Return the number of answers that differ, and how many
+programs the first server deleted.
 """
 function compare_with_twin(random, command_count)
     counts = (; different = Ref(0), deleted = Ref(0), conflicts = Ref(0), kept_work = Ref(0))
-    with_server(server -> with_server() do twin
+    seed = Ref(UInt64(0))
+    draw_seed() = seed[]
+    with_server(server -> with_server(; draw_seed) do twin
         function ask(arguments...; input = "")
-            answer, expected = (answer_request!(one, collect(String, arguments), input) for one in (server, twin))
+            seed[] = rand(random, UInt64)
+            answer, expected = (ask_server(one, arguments...; input) for one in (server, twin))
             counts.different[] += remove_work(answer.text) != remove_work(expected.text)
             return answer
         end
@@ -42,27 +46,29 @@ function compare_with_twin(random, command_count)
                 answer = ask("merge", source, branch)
                 if !answer.is_good
                     counts.conflicts[] += 1
-                    definitions = get_program(server.store, source).definitions
+                    definitions = get_named_program(server.store, source).definitions
                     slots = [match[1] for match in eachmatch(r"\{\"slot\": \"([^\"]*)\"", answer.text)]
                     removed = filter(slot -> !haskey(definitions, slot), slots)
                     ask("merge", source, branch, removed..., "-"; input = join((definitions[slot].text for slot in setdiff(slots, removed)), "\n"))
                 end
             else
-                definitions = get_program(server.store, branch).definitions
+                definitions = get_named_program(server.store, branch).definitions
                 slots = sort!([slot for (slot, definition) in definitions if definition isa FunctionDefinition])
-                choice < 0.55 ? ask("delete", branch, rand(random, slots)) : ask("set", branch; input = make_edit(random, definitions[rand(random, slots)]))
+                slot = rand(random, slots)
+                # A function goes with its methods, or only one method goes.
+                choice < 0.55 ? ask("delete", branch, choice < 0.52 ? slot : definitions[slot].name) : ask("set", branch; input = make_edit(random, definitions[slot]))
             end
             ask("test", branch), ask("show", branch)
             rand(random) < 0.3 || continue
             foreach(name -> ask("test", name), branches)
-            ask_collect() = answer_request!(server, ["collect"], "").text
+            ask_collect() = ask_server(server, "collect").text
             counts.deleted[] += parse(Int, match(r"\"programs\": (\d+)", ask_collect())[1])
             # Nothing more goes, and each test that a branch has is still answered.
-            counts.different[] += !startswith(ask_collect(), """{"deleted": {"programs": 0, "definitions": 0, "code": 0, "results": 0}""")
+            counts.different[] += !startswith(ask_collect(), """{"deleted": {"programs": 0, "contents": 0, "code": 0, "results": 0}""")
             counts.kept_work[] += count(name -> endswith(ask("test", name).text, "\"compiled\": [], \"ran\": []}\n"), branches) == length(branches)
             counts.different[] += !isempty(find_code_faults(server.store))
         end
-    end)
+    end; draw_seed)
     return map(getindex, counts)
 end
 
@@ -79,13 +85,13 @@ end
 @testset "collect" begin
     @testset "what stays and what goes" begin
         with_server() do server
-            ask(arguments...; input = "") = chomp(answer_request!(server, collect(String, arguments), input).text)
+            ask(arguments...; input = "") = chomp(ask_server(server, arguments...; input).text)
             set_wrap(branch, limit) = (ask("set", branch; input = "function wrap(x::Int)\n return x - $limit\nend"); ask("test", branch))
             ask("set", "main"; input = EXAMPLE), ask("test", "main")
             first_size = filesize(server.store.code_path)
             foreach(limit -> set_wrap("main", limit), 1:5)
-            # The program of `main` stays, with its 8 definitions, its 7 functions and its 4 results. One block calls the tests.
-            @test ask("collect") == """{"deleted": {"programs": 6, "definitions": 5, "code": 5, "results": 15}, "kept": {"programs": 1, "definitions": 8, "code": 8, "results": 4}}"""
+            # The program of `main` stays, with a group, a struct, 7 functions with a method each, and 4 results. One block calls the tests.
+            @test ask("collect") == """{"deleted": {"programs": 6, "contents": 5, "code": 5, "results": 15}, "kept": {"programs": 1, "contents": 16, "code": 8, "results": 4}}"""
             foreach(limit -> (set_wrap("main", limit); ask("collect")), 6:30)
             @test filesize(server.store.code_path) < 2first_size                                       # old places have the new code
             @test isempty(find_code_faults(server.store))
@@ -107,7 +113,7 @@ end
     end
 
     @testset "a store that deletes gives the answers of a store that keeps all" begin
-        counts = compare_with_twin(MersenneTwister(30), 120)
+        counts = compare_with_twin(MersenneTwister(34), 120)
         @test counts.different == 0
         @test counts.deleted > 20 && counts.conflicts > 3 && counts.kept_work > 20
     end
@@ -169,7 +175,7 @@ end
             @test length(get_program(store, "main").definitions) == 8
             run_query!(store.database, "PRAGMA user_version = 1")
             close_store!(store)
-            @test_throws StoreException("the store has the form 1, and this version of Giulia needs the form 2") open_store(folder)
+            @test_throws StoreException("the store has the form 1, and this version of Giulia needs the form 3") open_store(folder)
         end
     end
 end

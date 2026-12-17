@@ -15,6 +15,8 @@ mutable struct FunctionChecker
     result_type::Int                         # 0 when it is not known
     obstacle::Int                            # the first definition that gives this function no answer, or 0
     obstacle_node::Int
+    field_nodes::Vector{Int}                 # the uses of fields that the binder or the printer must know about
+    field_names::Vector{Int}
 end
 
 # The text for LLVM of a function, in the parts that `compute_code` puts together.
@@ -31,7 +33,9 @@ function make_function_code()
     return FunctionCode("", "", "", String[], Int[], Int[])
 end
 
-# The answer about a function: the types, the calls and the errors.
+# The answer about a function: the types, the calls and the errors. `field_nodes` holds the uses of two kinds. The first kind has no
+# number yet: then `field_names` has the field that the use means, or 0 when more than one field has its name. The second kind has a
+# number and the entry 0: the object has no such field, or its type is not known.
 mutable struct FunctionAnswer
     result_type::Int                         # 0 when the function has an error or an obstacle
     error_nodes::Vector{Int}
@@ -39,6 +43,8 @@ mutable struct FunctionAnswer
     obstacle::Int
     called_slots::Vector{Int}
     code::FunctionCode
+    field_nodes::Vector{Int}
+    field_names::Vector{Int}
 end
 
 # The type that the function in a slot gives, or "" when an error hides it. `NO_FUNCTION` says that the slot has no function.
@@ -80,7 +86,8 @@ function compute_function(program::Program, slot::Int)
     if program.needed != 0 && length(program.circle) == 0
         return ""
     end
-    answer = FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacle, checker.called_slots, make_function_code())
+    answer = FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacle, checker.called_slots, make_function_code(),
+                            checker.field_nodes, checker.field_names)
     if program.needed != 0
         add_circle_error!(checker)
         answer.obstacle = 0
@@ -112,12 +119,17 @@ function write_function_answer(program::Program, answer::FunctionAnswer)
     for helper in answer.code.helpers
         append_number_field!(bytes, helper)
     end
+    append_number_field!(bytes, length(answer.field_nodes))
+    for index in 1:length(answer.field_nodes)
+        append_number_field!(bytes, answer.field_nodes[index])
+        append_name_field!(bytes, program, answer.field_names[index])
+    end
     return make_text(bytes)
 end
 
 function read_function_answer(program::Program, text::String)
     reader = TextReader(text, 1)
-    answer = FunctionAnswer(read_name_field!(reader, program), Int[], String[], 0, Int[], make_function_code())
+    answer = FunctionAnswer(read_name_field!(reader, program), Int[], String[], 0, Int[], make_function_code(), Int[], Int[])
     read_errors!(reader, answer.error_nodes, answer.error_messages)
     answer.obstacle = read_name_field!(reader, program)
     count = read_number_field!(reader)
@@ -135,18 +147,26 @@ function read_function_answer(program::Program, text::String)
     for index in 1:count
         push!(answer.code.helpers, read_number_field!(reader))
     end
+    count = read_number_field!(reader)
+    for index in 1:count
+        push!(answer.field_nodes, read_number_field!(reader))
+        push!(answer.field_names, read_name_field!(reader, program))
+    end
     return answer
 end
 
 function check_function(program::Program, slot::Int, tree::Node)
-    checker = FunctionChecker(program, slot, tree, Int[], Int[], Int[], Layout[], Int[], Int[], String[], 0, 0, 0)
+    checker = FunctionChecker(program, slot, tree, Int[], Int[], Int[], Layout[], Int[], Int[], String[], 0, 0, 0, Int[], Int[])
     name = get_text(program.names, tree.name)
-    if has_layout(program, tree.name)
-        add_check_error!(checker, tree, combine_texts([name, " is also the name of a struct"]))
-    end
-    constant = ask_tree(program, tree.name)
-    if constant.kind == NODE_CONSTANT
-        add_check_error!(checker, tree, combine_texts([name, " is also the name of a constant"]))
+    if find_thing_number(name) == 0
+        # The number of a thing belongs to nothing else. Only a program without numbers can have this error.
+        if has_layout(program, tree.name)
+            add_check_error!(checker, tree, combine_texts([name, " is also the name of a struct"]))
+        end
+        constant = ask_tree(program, tree.name)
+        if constant.kind == NODE_CONSTANT
+            add_check_error!(checker, tree, combine_texts([name, " is also the name of a constant"]))
+        end
     end
     for argument in tree.children[1].children
         push!(checker.variables, argument.name)
@@ -158,7 +178,7 @@ function check_function(program::Program, slot::Int, tree::Node)
         checker.result_type = NAME_NOTHING
     end
     check_statements!(checker, tree.children[3])
-    if starts_with(name, "test_") && length(tree.children[1].children) == 0
+    if length(tree.children[1].children) == 0 && starts_with(ask_shown_name(program, tree.name), "test_")
         if checker.result_type != 0 && checker.result_type != NAME_BOOL
             type = get_text(program.names, checker.result_type)
             add_check_error!(checker, tree, combine_texts(["a test gives a Bool, ", get_text(program.names, slot), " gives ", type]))
@@ -215,7 +235,7 @@ function find_type!(checker::FunctionChecker, type::Int, node::Node)::Int
         end
         return type
     elseif !has_layout(checker.program, type)
-        add_check_error!(checker, node, combine_texts(["there is no type ", get_text(names, type)]))
+        add_check_error!(checker, node, describe_missing_thing(checker.program, type, "there is no type ", "type"))
         return 0
     elseif !is_layout_valid(get_layout!(checker, type))
         set_obstacle!(checker, type, node)
@@ -435,7 +455,7 @@ function find_name_type!(checker::FunctionChecker, node::Node)
     end
     constant = ask_tree(checker.program, node.name)
     if constant.kind != NODE_CONSTANT
-        add_check_error!(checker, node, combine_texts(["there is no variable or constant ", get_text(checker.program.names, node.name)]))
+        add_check_error!(checker, node, describe_missing_thing(checker.program, node.name, "there is no variable or constant ", "constant"))
         return 0
     end
     value = constant.children[1]
@@ -511,11 +531,16 @@ function find_equality_type!(checker::FunctionChecker, node::Node)
 end
 
 function find_field_type!(checker::FunctionChecker, node::Node)
+    names = checker.program.names
+    is_bound = find_thing_number(get_text(names, node.name)) != 0
     type = find_value_type!(checker, node.children[1])
     if type == 0
+        if is_bound
+            add_field_use!(checker, node, 0)
+        end
         return 0
     end
-    if !is_plain_type(type) && !is_vector_type(checker.program.names, type)
+    if !is_plain_type(type) && !is_vector_type(names, type)
         layout = get_layout!(checker, type)
         for index in 1:length(layout.field_names)
             if layout.field_names[index] == node.name
@@ -523,9 +548,48 @@ function find_field_type!(checker::FunctionChecker, node::Node)
                 return find_type!(checker, layout.field_types[index], node)
             end
         end
+        if !is_bound
+            return find_named_field_type!(checker, node, type, layout)
+        end
     end
-    add_check_error!(checker, node, combine_texts([get_text(checker.program.names, type), " has no field ", get_text(checker.program.names, node.name)]))
+    if is_bound
+        add_field_use!(checker, node, 0)
+        # The struct can have another field with the same name, so the message always has the number: `~` and `~k3f9a2m7qd`.
+        add_check_error!(checker, node, combine_texts([get_text(names, type), " has no field ~", get_text(names, node.name)]))
+    else
+        add_check_error!(checker, node, combine_texts([get_text(names, type), " has no field ", get_text(names, node.name)]))
+    end
     return 0
+end
+
+function add_field_use!(checker::FunctionChecker, node::Node, field::Int)
+    push!(checker.field_nodes, node.number)
+    push!(checker.field_names, field)
+end
+
+# The type of a field that the use names without its number.
+function find_named_field_type!(checker::FunctionChecker, node::Node, type::Int, layout::Layout)
+    names = checker.program.names
+    name = get_text(names, node.name)
+    found = 0
+    for index in 1:length(layout.field_names)
+        if ask_shown_name(checker.program, layout.field_names[index]) == name
+            if found != 0
+                add_field_use!(checker, node, 0)
+                add_check_error!(checker, node, combine_texts([get_text(names, type), " has more than one field ", name, ": ~", get_text(names, layout.field_names[found]),
+                    ", ~", get_text(names, layout.field_names[index])]))
+                return 0
+            end
+            found = index
+        end
+    end
+    if found == 0
+        add_check_error!(checker, node, combine_texts([get_text(names, type), " has no field ", name]))
+        return 0
+    end
+    add_field_use!(checker, node, layout.field_names[found])
+    node.target = found
+    return find_type!(checker, layout.field_types[found], node)
 end
 
 # A call of a struct makes a value of it. The types of the arguments select the function of another call.
@@ -643,8 +707,10 @@ end
 function add_missing_function!(checker::FunctionChecker, node::Node, slot::Int)
     name = get_text(checker.program.names, node.name)
     slots = ask(checker.program, ASK_METHODS, node.name)
-    if slots == ""
-        add_check_error!(checker, node, combine_texts(["there is no function or struct ", name]))
+    if slots == "" && find_thing_number(name) != 0 && ask_shown_name(checker.program, node.name) != "" && !is_constant(checker.program, node.name)
+        add_check_error!(checker, node, combine_texts([name, " has no method"]))
+    elseif slots == ""
+        add_check_error!(checker, node, describe_missing_thing(checker.program, node.name, "there is no function or struct ", "function"))
     else
         texts = String[]
         for other in read_lines(checker.program, slots)
@@ -653,6 +719,11 @@ function add_missing_function!(checker::FunctionChecker, node::Node, slot::Int)
         text = get_text(checker.program.names, slot)
         add_check_error!(checker, node, combine_texts(["there is no ", text, "; ", name, " exists as ", join_texts(texts, ", ")]))
     end
+end
+
+function is_constant(program::Program, name::Int)
+    tree = ask_tree(program, name)
+    return tree.kind == NODE_CONSTANT
 end
 
 function find_struct_type!(checker::FunctionChecker, node::Node)

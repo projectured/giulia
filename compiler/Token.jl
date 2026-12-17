@@ -141,19 +141,85 @@ function skip_byte!(lexer::Lexer)
     lexer.place = lexer.place + 1
 end
 
+# The number of a thing has a `~` before it, then a letter and nine more letters or digits, such as `~k3f9a2m7qd`. A name with a number,
+# as in `var"wrap~k3f9a2m7qd"` or `var"~k3f9a2m7qd"`, means this thing. It is one name in the table of the names.
+const THING_MARK = 126
+const THING_NUMBER_SIZE = 11                # with the `~`
+const THING_NAME_FORM = "a name in `var\"…\"` has the number of a thing, as `var\"wrap~k3f9a2m7qd\"`"
+
+# Whether the number of a thing is at this place of a text.
+function has_thing_number(text::String, first::Int)
+    if peek_byte(text, first) != THING_MARK || peek_byte(text, first + 1) < 97 || peek_byte(text, first + 1) > 122
+        return false
+    end
+    for index in (first + 2):(first + THING_NUMBER_SIZE - 1)
+        byte = peek_byte(text, index)
+        if !is_digit(byte) && (byte < 97 || byte > 122)
+            return false
+        end
+    end
+    return true
+end
+
+# The place of the number in a name such as `wrap~k3f9a2m7qd`, or 0 for a name without one.
+function find_thing_number(text::String)
+    place = ncodeunits(text) - THING_NUMBER_SIZE + 1
+    if place > 0 && has_thing_number(text, place)
+        return place
+    end
+    return 0
+end
+
+# Whether the bytes from `first` to `last` are a name. A `!` can not be the first one.
+function is_name_text(text::String, first::Int, last::Int)
+    for index in first:last
+        byte = get_byte(text, index)
+        if !is_name_start(byte) && (index == first || !is_digit(byte) && byte != 33)
+            return false
+        end
+    end
+    return last >= first
+end
+
 # A `!` belongs to a name, but not in `a!=b`.
 function read_name!(lexer::Lexer)
     first = lexer.place
     while is_name_start(peek(lexer, 0)) || is_digit(peek(lexer, 0)) || peek(lexer, 0) == 33 && peek(lexer, 1) != 61
         lexer.place = lexer.place + 1
     end
-    name = get_number!(lexer.names, get_text_part(lexer.text, first, lexer.place - 1))
+    text = get_text_part(lexer.text, first, lexer.place - 1)
+    if text == "var" && peek(lexer, 0) == 34
+        read_quoted_name!(lexer, first)
+        return
+    end
+    name = get_number!(lexer.names, text)
     if name <= LAST_KEYWORD
         add_token!(lexer, TOKEN_KEYWORD, name, first, lexer.line)
     elseif name == NAME_IN || name == NAME_ISA || name == NAME_WHERE
         add_token!(lexer, TOKEN_SIGN, name, first, lexer.line)
     else
         add_token!(lexer, TOKEN_NAME, name, first, lexer.line)
+    end
+end
+
+# The name in the quotes after `var`.
+function read_quoted_name!(lexer::Lexer, first::Int)
+    start = lexer.place + 1
+    lexer.place = start
+    while peek(lexer, 0) != 34
+        if peek(lexer, 0) == 10 || peek(lexer, 0) == -1
+            add_fault!(lexer, "this text has no end", first, lexer.line)
+            return
+        end
+        lexer.place = lexer.place + 1
+    end
+    text = get_text_part(lexer.text, start, lexer.place - 1)
+    lexer.place = lexer.place + 1
+    place = find_thing_number(text)
+    if place == 1 || place > 1 && is_name_text(text, 1, place - 1)
+        add_token!(lexer, TOKEN_NAME, get_number!(lexer.names, text), first, lexer.line)
+    else
+        add_fault!(lexer, THING_NAME_FORM, first, lexer.line)
     end
 end
 

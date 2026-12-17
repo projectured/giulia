@@ -1,0 +1,124 @@
+# The edits of a program. The binder in `compiler/Binder.jl` and `compiler/Edit.jl` makes them, and gives each use its thing.
+
+"A request asks for an edit that a program can not take."
+struct EditException <: Exception
+    message::String
+end
+
+Base.showerror(io::IO, exception::EditException) = print(io, "EditException: ", exception.message)
+
+"""
+A program after an edit. `changes` counts from the program before it. `given` holds the things whose content came with the request; the
+content of each other one changed because its names have a thing now.
+"""
+struct EditedProgram
+    program::Program
+    changes::Vector{PartChange}
+    given::Set{String}
+end
+
+"A number from chance. The numbers of the new things of an edit come from it."
+draw_seed() = open(file -> read(file, UInt64), "/dev/urandom")
+
+"""
+Edit a checked program with a function that gets its things in the memory of the compiler. Throw a `ReadException` when a text has errors,
+and an `EditException` when the program can not take the edit.
+"""
+edit_program(edit::Function, checked::CheckedProgram, seed::UInt64 = draw_seed()) = @lock COMPILER_LOCK begin
+    questions = use_questions!(checked)
+    (; bound) = questions
+    edited = try
+        Compiler.start_edit!(bound, seed)
+        edit(bound)
+        Compiler.finish_edit!(bound)
+        make_edited_program(checked.program, bound)
+    catch
+        restart!(questions)
+        rethrow()
+    end
+    # The compiler has the things of a refused edit too. The next use of the program before it takes them back.
+    set_known!(questions, edited.program, Set(change.thing for change in edited.changes))
+    isempty(bound.error_lines) || throw(ReadException(map(CodeError, bound.error_lines, bound.error_messages)))
+    isempty(bound.fault) || throw(EditException(bound.fault))
+    return edited
+end
+
+function make_edited_program(program::Program, bound::Compiler.BoundProgram)
+    (; texts) = bound.program.names
+    get_number(index) = texts[bound.things[index].number]
+    changes, contents = PartChange[], Dict{String,Content}()
+    for index in bound.changed_things
+        thing, number = bound.things[index], get_number(index)
+        name, place = thing.name == 0 ? nothing : texts[thing.name], Compiler.get_place(bound, index)
+        name == get_version(program, number, PART_NAME) || push!(changes, PartChange(number, PART_NAME, name))
+        place = isempty(place) ? nothing : place
+        place == get_version(program, number, PART_PLACE) || push!(changes, PartChange(number, PART_PLACE, place))
+        text = thing.content
+        hash = isempty(text) ? nothing : compute_hash(text)
+        hash == get_version(program, number, PART_CONTENT) && continue
+        push!(changes, PartChange(number, PART_CONTENT, hash))
+        hash === nothing || (contents[hash] = make_content(text, hash))
+    end
+    return EditedProgram(apply_changes(change -> contents[change.version], program, changes), changes, Set(map(get_number, bound.given_things)))
+end
+
+# The text of a program starts with a line such as `# program 12`. It is not a part of the program, and the numbers of the lines stay.
+remove_head(text::String) = replace(text, r"^# program \d+.*" => ""; count = 1)
+
+"Put a text into a checked program. New things go into a group, or into `main.jl`, or beside their function."
+set_text(checked::CheckedProgram, text::String, group::String = "") = edit_program(bound -> Compiler.set_text!(bound, remove_head(text), group), checked)
+
+# ------------------------------------------------------------------------------------------------------------------------- shown names
+
+"""
+Put the names into each text of a value that has the numbers of things, as a person sees them in a program. `before` is a program that can
+have names of things that this one does not have. A text that has its names already stays.
+"""
+function show_names(checked::CheckedProgram, value, before::Program = checked.program)
+    texts = String[]
+    replace_texts(text -> (push!(texts, text); text), value)
+    isempty(texts) && return value
+    shown = @lock COMPILER_LOCK Compiler.write_names(use_questions!(checked).bound, join(texts, '\0'))
+    shown = replace(shown, r"(?<![\w!])~[a-z][a-z0-9]{9}" => number -> get(before.names, number, number))
+    names = Iterators.Stateful(eachsplit(shown, '\0'))
+    return replace_texts(_ -> String(popfirst!(names)), value)
+end
+
+"Sort slots by the names that a person sees, because the numbers of things have no order that means something."
+sort_by_names!(checked::CheckedProgram, slots::Vector{String}) = permute!(slots, sortperm(show_names(checked, slots)))
+
+find_obstacles(checked::CheckedProgram) = find_obstacles(checked.checks, slots -> sort_by_names!(checked, slots))
+
+replace_texts(_, value) = value
+replace_texts(change::Function, text::String) = contains(text, '~') ? change(text) : text
+replace_texts(change::Function, values::Vector) = [replace_texts(change, value) for value in values]
+replace_texts(change::Function, values::NamedTuple) = map(value -> replace_texts(change, value), values)
+
+"The text of a program, as an agent reads it."
+write_program(checked::CheckedProgram) = @lock COMPILER_LOCK Compiler.show_program(use_questions!(checked).bound)
+
+"The text of a definition or of a group, or `nothing` when the program has no such thing."
+show_text(checked::CheckedProgram, thing::String) = @lock COMPILER_LOCK begin
+    haskey(checked.program.contents, thing) || return nothing
+    (; bound) = use_questions!(checked)
+    index = get_index(bound, thing)
+    return bound.things[index].kind == Compiler.KIND_GROUP ? Compiler.show_group(bound, index) : Compiler.show_definition(bound, index)
+end
+
+get_index(bound::Compiler.BoundProgram, thing::String) = Compiler.get_thing!(bound, Compiler.get_number!(bound.program.names, thing))
+
+"How an answer names a thing, before it gets its names: a method as `wrap(Int)`, and a field as `State.speed`."
+function get_thing_slot(program::Program, thing::String)
+    content = get(program.contents, thing, nothing)
+    content === nothing || return content.definition === nothing ? thing : get_slot(content.definition)
+    owner = findfirst(content -> content.definition isa StructDefinition && any(field -> field.name == thing, content.definition.fields), program.contents)
+    return owner === nothing ? thing : "$owner.$thing"
+end
+
+"""
+The things that a text of a request means, such as `wrap`, `wrap(Int)` or `motion.jl`. The result has their numbers.
+"""
+find_things(checked::CheckedProgram, reference::String) = @lock COMPILER_LOCK begin
+    (; bound) = use_questions!(checked)
+    [bound.program.names.texts[bound.things[index].number] for index in Compiler.find_things(bound, reference)]
+end

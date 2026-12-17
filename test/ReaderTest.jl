@@ -90,7 +90,8 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         for signature in ("(x::Int)", "Base.f()", "f(x::Int) where T")
             @test is_rejected("function $signature\n return 1\nend", 1, "write a function as")
         end
-        @test is_rejected("function f end", 1, "write a function as")
+        @test is_rejected("function f", 1, "an `end` is missing")
+        @test only(read_definitions("function f\nend")) isa Giulia.FunctionName                 # a function without a method
         @test is_rejected("function f(x::Int, x::Bool)\n return 1\nend", 1, "two arguments")
         @test is_rejected("function f()::Ptr{Int}\n return 1\nend", 1, "a type is")
         @test is_rejected("function f(State::State)::State\n return State\nend", 1, "is a variable here")

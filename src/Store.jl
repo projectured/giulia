@@ -1,5 +1,5 @@
-# The store holds the definitions, the programs, the branches and the machine code. A definition, a
-# program and a block of code never change. An edit adds definitions and one program, and it moves
+# The store holds the contents of things, the programs, the branches and the machine code. A content, a
+# program and a block of code never change. An edit adds contents and one program, and it moves
 # one branch.
 
 struct StoreException <: Exception
@@ -41,9 +41,9 @@ struct Store
     database::Database
     code_path::String
     code_file::IOStream
-    # What this process read: the definitions by hash, the number of each slot, the place of the code
+    # What this process read: the contents by hash, the number of each slot, the place of the code
     # of each key, and the places without code in their order. A change that fails empties the last three.
-    definitions::Dict{String,Definition}
+    contents::Dict{String,Content}
     slot_numbers::Dict{String,Int}
     code_offsets::Dict{String,Int}
     free_places::Vector{UnitRange{Int}}
@@ -52,22 +52,24 @@ struct Store
     code_uses::Base.IdSet{CodeUse}
 end
 
-# `programs.parent` is the program that `changes` counts from. A change without a definition removes the
-# slot. `origins` holds each program that a program was made from: its parent, and for a merge also the
+# `programs.parent` is the program that `changes` counts from. A change has a thing, one of its parts and the
+# new version of this part: a name, a place, or the hash of a content. A change without a version takes the
+# part away. `origins` holds each program that a program was made from: its parent, and for a merge also the
 # other one. The number of a program is greater than those of its origins. `test_runs` holds each set of
 # slots that ran for a test, where `test` is the key of the test. `results` has an outcome for one set of
 # keys in these slots.
-const STORE_VERSION = 2
+const STORE_VERSION = 3
 const STORE_TABLES = """
     PRAGMA locking_mode = EXCLUSIVE;
     PRAGMA journal_mode = WAL;
     PRAGMA synchronous = NORMAL;
     PRAGMA user_version = $STORE_VERSION;
     CREATE TABLE IF NOT EXISTS slots (number INTEGER PRIMARY KEY, slot TEXT NOT NULL UNIQUE);
-    CREATE TABLE IF NOT EXISTS definitions (hash TEXT PRIMARY KEY, text TEXT NOT NULL) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS contents (hash TEXT PRIMARY KEY, text TEXT NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS programs (number INTEGER PRIMARY KEY AUTOINCREMENT, parent INTEGER);
     CREATE TABLE IF NOT EXISTS origins (program INTEGER, origin INTEGER, PRIMARY KEY (program, origin)) WITHOUT ROWID;
-    CREATE TABLE IF NOT EXISTS changes (program INTEGER, slot INTEGER, definition TEXT, PRIMARY KEY (program, slot)) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS changes (program INTEGER, thing TEXT, part INTEGER, version TEXT, PRIMARY KEY (program, thing, part)) WITHOUT ROWID;
+    CREATE INDEX IF NOT EXISTS changes_of_things ON changes (thing, part);
     CREATE TABLE IF NOT EXISTS branches (name TEXT PRIMARY KEY, program INTEGER NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS code (key TEXT PRIMARY KEY, offset INTEGER NOT NULL, size INTEGER NOT NULL, hash TEXT NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS test_runs (number INTEGER PRIMARY KEY, test TEXT NOT NULL, slots TEXT NOT NULL, UNIQUE (test, slots));
@@ -92,7 +94,7 @@ function open_store(folder::String)
     remove_damaged_code!(store)
     run_transaction!(database) do
         if isempty(run_query!(database, "SELECT 1 FROM programs LIMIT 1"))
-            run_query!(database, "INSERT INTO branches VALUES ('main', ?)", add_program!(store, Int[], Dict()))
+            run_query!(database, "INSERT INTO branches VALUES ('main', ?)", add_program!(store, Int[], EditedProgram(EMPTY_PROGRAM.program, [], Set())))
         end
     end
     return store
@@ -135,22 +137,22 @@ function get_slot_number!(store::Store, slot::String)
     end
 end
 
-const Changes = Dict{String,Union{Definition,Nothing}}
-
-compute_hash(definition::Definition) = bytes2hex(sha256(definition.text))
-
-"Add a program that is made from others. `changes` counts from the first one. Return its number."
-function add_program!(store::Store, origins::Vector{Int}, changes)
+"Add a program that an edit made from others. Its changes count from the first one. Return its number."
+function add_program!(store::Store, origins::Vector{Int}, edited::EditedProgram)
     run_query!(store.database, "INSERT INTO programs (parent) VALUES (?)", isempty(origins) ? nothing : first(origins))
     program = only(only(run_query!(store.database, "SELECT last_insert_rowid()")))::Int
     foreach(origin -> run_query!(store.database, "INSERT INTO origins VALUES (?, ?)", program, origin), origins)
-    for (slot, definition) in changes
-        hash = definition === nothing ? nothing : compute_hash(definition)
-        definition === nothing || run_query!(store.database, "INSERT OR IGNORE INTO definitions VALUES (?, ?)", hash, definition.text)
-        run_query!(store.database, "INSERT INTO changes VALUES (?, ?, ?)", program, get_slot_number!(store, slot), hash)
+    for change in edited.changes
+        add_change!(store, program, change)
+        change.part == PART_CONTENT && change.version !== nothing || continue
+        content = store.contents[change.version] = edited.program.contents[change.thing]
+        run_query!(store.database, "INSERT OR IGNORE INTO contents VALUES (?, ?)", content.hash, content.text)
     end
     return program
 end
+
+add_change!(store::Store, program::Int, change::PartChange) =
+    run_query!(store.database, "INSERT INTO changes VALUES (?, ?, ?, ?)", program, change.thing, change.part, change.version)
 
 """
 The number of the program that a branch points to.
@@ -166,39 +168,52 @@ The program with a number, or the program of a branch.
 """
 get_program(store::Store, branch::String) = get_program(store, get_program_number(store, branch))
 
-get_program(store::Store, number::Int) =
-    Program(Dict{String,Definition}(slot => get_definition!(store, hash) for (slot, hash) in get_hashes(store, number)))
+get_program(store::Store, number::Int) = apply_changes(change -> get_content!(store, change.version), EMPTY_PROGRAM.program, get_parts(store, number))
 
-"The hash of the definition in each slot of a program."
-function get_hashes(store::Store, number::Int)
-    # The newest change of a slot in the line of parents holds. SQLite gives the other columns of
+"Each part of each thing of a program, as a change of the empty program."
+function get_parts(store::Store, number::Int)
+    # The newest change of a part in the line of parents holds. SQLite gives the other columns of
     # the row that has the maximum.
     rows = run_query!(store.database, """
         WITH RECURSIVE line(program) AS (
             SELECT ? UNION ALL
             SELECT programs.parent FROM line JOIN programs ON programs.number = line.program WHERE programs.parent IS NOT NULL)
-        SELECT slots.slot, changes.definition, MAX(changes.program)
-        FROM line JOIN changes ON changes.program = line.program JOIN slots ON slots.number = changes.slot
-        GROUP BY changes.slot""", number)
-    return Dict{String,String}(slot => hash for (slot, hash, _) in rows if hash !== nothing)
+        SELECT changes.thing, changes.part, changes.version, MAX(changes.program)
+        FROM line JOIN changes ON changes.program = line.program
+        GROUP BY changes.thing, changes.part""", number)
+    return PartChange[PartChange(thing, part, version) for (thing, part, version, _) in rows if version !== nothing]
 end
 
-"The program with a number. `known` is the program with the number `known_number`, which can be its parent."
+"""
+The program with a number. `known` is the program with the number `known_number`, and only the parts that differ from it are read. So the
+two programs share the other parts, and a comparison of them is short.
+"""
 function get_program(store::Store, number::Int, known_number::Int, known::Program)
     number == known_number && return known
-    only(only(run_query!(store.database, "SELECT parent FROM programs WHERE number = ?", number))) == known_number || return get_program(store, number)
-    definitions = copy(known.definitions)
-    for (slot, hash) in run_query!(store.database, "SELECT slots.slot, changes.definition FROM changes JOIN slots ON slots.number = changes.slot WHERE changes.program = ?", number)
-        hash === nothing ? delete!(definitions, slot) : (definitions[slot] = get_definition!(store, hash))
-    end
-    return Program(definitions)
+    isempty(run_query!(store.database, "SELECT 1 FROM programs WHERE number = ?", known_number)) && return get_program(store, number)
+    # A part can differ when a program that is in only one of the two lines of parents changed it.
+    rows = run_query!(store.database, """
+        WITH RECURSIVE
+            line(program) AS (
+                SELECT ? UNION ALL
+                SELECT programs.parent FROM line JOIN programs ON programs.number = line.program WHERE programs.parent IS NOT NULL),
+            known_line(program) AS (
+                SELECT ? UNION ALL
+                SELECT programs.parent FROM known_line JOIN programs ON programs.number = known_line.program WHERE programs.parent IS NOT NULL),
+            parts(thing, part) AS (
+                SELECT DISTINCT thing, part FROM changes
+                WHERE program IN (SELECT program FROM line EXCEPT SELECT program FROM known_line)
+                   OR program IN (SELECT program FROM known_line EXCEPT SELECT program FROM line))
+        SELECT thing, part, (
+            SELECT version FROM changes WHERE changes.thing = parts.thing AND changes.part = parts.part AND program IN line
+            ORDER BY program DESC LIMIT 1)
+        FROM parts""", number, known_number)
+    changes = [PartChange(thing, part, version) for (thing, part, version) in rows if version != get_version(known, thing, part)]
+    return apply_changes(change -> get_content!(store, change.version), known, changes)
 end
 
-get_definition!(store::Store, hash::String) =
-    get!(store.definitions, hash) do
-        text = only(only(run_query!(store.database, "SELECT text FROM definitions WHERE hash = ?", hash)))::String
-        only(read_definitions(text))
-    end
+get_content!(store::Store, hash::String) =
+    get!(() -> make_content(only(only(run_query!(store.database, "SELECT text FROM contents WHERE hash = ?", hash))), hash), store.contents, hash)
 
 """
 Make a branch that points to the program of another branch.
@@ -224,34 +239,32 @@ end
 move_branch!(store::Store, branch::String, program::Int) =
     run_query!(store.database, "UPDATE branches SET program = ? WHERE name = ?", program, branch)
 
-make_changes(text::String) = Changes(get_slot(definition) => definition for definition in read_definitions(text))
-
-"Put the definitions of a text into a branch, as one edit. Return the number of its program."
-set_definitions!(store::Store, branch::String, text::String) = edit_branch!(store, branch, make_changes(text))
-
 """
-Remove the definition in a slot from a branch. Return the number of its program. `program` is the program of the
-branch, when the caller has it.
+Give a branch an edited program, which was made from the programs `origins`. Return its number, or `nothing` when the branch has not the
+first one of them. An edit without a change adds no program.
 """
-function delete_definition!(store::Store, branch::String, slot::String, program::Program = get_program(store, branch))
-    haskey(program.definitions, slot) || throw(StoreException("the branch $branch has no $slot"))
-    return edit_branch!(store, branch, Changes(slot => nothing), program)
-end
-
-function edit_branch!(store::Store, branch::String, changes::Changes, program::Program = get_program(store, branch))
+function put_program!(store::Store, branch::String, origins::Vector{Int}, edited::EditedProgram)
     return change_store!(store) do
-        parent = get_program_number(store, branch)
-        changes = find_changes(program, changes)
-        isempty(changes) && return parent
-        number = add_program!(store, [parent], changes)
+        get_program_number(store, branch) == first(origins) || return nothing
+        isempty(edited.changes) && length(origins) == 1 && return first(origins)
+        number = add_program!(store, origins, edited)
         move_branch!(store, branch, number)
         return number
     end
 end
 
-get_text(::Nothing) = nothing
-get_text(definition::Definition) = definition.text
+"""
+Edit a branch with a function that gets its checked program and returns an `EditedProgram`. Return the number of its program. A server
+uses the program that it has in memory, and not this function.
+"""
+function edit_branch!(edit::Function, store::Store, branch::String)
+    number = get_program_number(store, branch)
+    return put_program!(store, branch, [number], edit(make_checked_program(get_program(store, number))))::Int
+end
 
-"The changes that give a slot another text than it has in a program."
-find_changes(program::Program, changes::Changes) =
-    filter(((slot, definition),) -> get_text(definition) != get_text(get(program.definitions, slot, nothing)), changes)
+"Put the definitions of a text into a branch, as one edit. Return the number of its program."
+set_definitions!(store::Store, branch::String, text::String) = edit_branch!(checked -> set_text(checked, text), store, branch)
+
+"Remove a thing from a branch. Return the number of its program."
+delete_definition!(store::Store, branch::String, reference::String) =
+    edit_branch!(checked -> edit_program(bound -> Compiler.delete_thing!(bound, reference), checked), store, branch)

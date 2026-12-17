@@ -36,6 +36,13 @@ struct FunctionDefinition <: Definition
     text::String
 end
 
+"A function without a method, which is written as `function wrap end`."
+struct FunctionName <: Definition
+    name::String
+    line::Int
+    text::String
+end
+
 """
 An error in a text or in a definition.
 """
@@ -49,9 +56,9 @@ make_slot(name::String, types) = string(name, "(", join(types, ", "), ")")
 """
 The place of a definition in a program: `State` for a struct, `LIMIT` for a constant, `wrap(Int)` for a function.
 """
-get_slot(definition::Union{StructDefinition,ConstantDefinition}) = definition.name
+get_slot(definition::Union{StructDefinition,ConstantDefinition,FunctionName}) = definition.name
 get_slot(definition::FunctionDefinition) = make_slot(definition.name, [argument.type for argument in definition.arguments])
 
-"Whether a definition is a test: a function without arguments whose name starts with `test_`."
-is_test(definition::Definition) =
-    definition isa FunctionDefinition && startswith(definition.name, "test_") && isempty(definition.arguments)
+"Whether a definition is a test: a function without arguments whose name starts with `test_`. `name` is the name that a person sees."
+is_test(definition::Definition, name::String = definition.name) =
+    definition isa FunctionDefinition && startswith(name, "test_") && isempty(definition.arguments)

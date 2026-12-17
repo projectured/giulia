@@ -6,7 +6,7 @@ function make_agent_commands(random, branch, definitions, edit_count)
 end
 
 "An answer without the number of the program, and without what depends on the work of other agents."
-remove_order(text) = replace(remove_work(text), r"\"program\": \d+" => "")
+remove_order(text) = replace(remove_work(text), r"(# |\")program\"?:? \d+" => "")
 
 """
 Start agents that work at the same time, each in its own branch, while another one sends `collect` again and again.
@@ -35,7 +35,7 @@ function compare_agents(random, agent_count, edit_count)
         faults = find_code_faults(store)
         close_store!(store)
         with_server() do server
-            ask(commands) = [answer_request!(server, arguments, input).text for (arguments, input) in commands]
+            ask(commands) = [ask_server(server, arguments...; input).text for (arguments, input) in commands]
             ask(commands)
             different = sum(((commands, agent_answers),) -> count(remove_order.(agent_answers) .!= remove_order.(ask(commands))), zip(agents, answers))
             return (; different, faults = length(faults))
@@ -82,8 +82,7 @@ make_long_program(function_count) = string("function f0(x::Int)\n return x\nend\
                 end
                 @test all(iszero, reduce(vcat, codes))
                 _, text = send("show", "shared")
-                @test Set(definition.text for definition in read_definitions(text)) ==
-                      Set(definition.text for agent in 1:8 for definition in read_definitions(make_text(agent, 10)))
+                @test get_texts(text) == get_texts(join(make_text(agent, 10) for agent in 1:8))
             end
         end
     end

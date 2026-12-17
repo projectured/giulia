@@ -31,6 +31,18 @@ function run_command(folder, arguments...; input = "")
     return String(take!(answer))
 end
 
+# An agent knows the number of the program from the answer to its edit before. A new store has the program 1.
+const PROGRAM_NUMBERS = Dict{String,String}()
+
+"Send an edit of the branch `main`."
+function edit_program(folder, command, parameters...; input = "")
+    answer = run_command(folder, command, "main", "--from", get(PROGRAM_NUMBERS, folder, "1"), parameters...; input)
+    found = match(r"^\{\"program\": (\d+)", answer)
+    found === nothing && error(first(answer, 1000))
+    PROGRAM_NUMBERS[folder] = found[1]
+    return answer
+end
+
 get_median(values) = sort(values)[cld(length(values), 2)]
 
 "The edit of row 3 in section 5 of the plan, with another limit each time."
@@ -61,12 +73,12 @@ end
 "Make the edit many times. Return the median time of `set` with `test`, and what was compiled and what ran."
 function measure_cycles(program)
     with_server_process() do folder, _
-        run_command(folder, "set", "main"; input = program)
+        edit_program(folder, "set"; input = program)
         first_test = @elapsed run_command(folder, "test", "main")
         local answer
         times = map(1:20+CYCLE_COUNT) do index
             @elapsed begin
-                run_command(folder, "set", "main"; input = make_edit(1000 + index))
+                edit_program(folder, "set"; input = make_edit(1000 + index))
                 answer = run_command(folder, "test", "main")
             end
         end
@@ -77,12 +89,12 @@ end
 "Make a test fail many times, each time after a program where it passed. Return the median time of `explain`, and that of the first one."
 function measure_reports(program)
     with_server_process() do folder, _
-        run_command(folder, "set", "main"; input = program)
+        edit_program(folder, "set"; input = program)
         run_command(folder, "test", "main")
         times = map(1:5+REPORT_COUNT) do index
-            run_command(folder, "set", "main"; input = make_edit(1000 + index))
+            edit_program(folder, "set"; input = make_edit(1000 + index))
             run_command(folder, "test", "main")
-            run_command(folder, "set", "main"; input = make_edit(-index))
+            edit_program(folder, "set"; input = make_edit(-index))
             run_command(folder, "test", "main")
             @elapsed begin
                 answer = run_command(folder, "explain", "main", "test_advance()")
@@ -110,7 +122,7 @@ end
 "Run the program in many processes. Return the memory that each one has alone, and the memory of the code in all of them."
 function measure_memory(program)
     with_server_process() do folder, _
-        run_command(folder, "set", "main"; input = program)
+        edit_program(folder, "set"; input = program)
         programs = [open(`$(joinpath(folder, "giulia")) run main 20`) for _ in 1:PROGRAM_COUNT]
         try
             foreach(process -> foreach(_ -> readline(process), 1:5), programs)

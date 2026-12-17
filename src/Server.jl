@@ -19,6 +19,7 @@ const EMPTY_STATE = BranchState(0, EMPTY_PROGRAM, Dict())
 struct Server
     store::Store
     time_limit::Float64                    # seconds of processor time for a test, and for a step of a program
+    draw_seed::Function                    # the chance from which the numbers of new things come
     runtime_path::String
     runtime_version::String
     branches::Dict{String,BranchState}
@@ -28,10 +29,10 @@ end
 """
 Open a store for a server, and put the command `giulia` into its folder.
 """
-function open_server(folder::String; time_limit::Real = 1.0)
+function open_server(folder::String; time_limit::Real = 1.0, draw_seed::Function = draw_seed)
     store = open_store(folder)
     runtime_path = build_runtime(joinpath(abspath(folder), "giulia"))
-    return Server(store, time_limit, runtime_path, compute_runtime_version(), Dict(), [])
+    return Server(store, time_limit, draw_seed, runtime_path, compute_runtime_version(), Dict(), [])
 end
 
 close_server!(server::Server) = close_store!(server.store)
@@ -51,8 +52,10 @@ function get_branch_state!(server::Server, branch::String)
 end
 
 "Check a program of a branch, and keep its state. `known` is another state, which saves time."
-function make_branch_state!(server::Server, branch::String, known::BranchState, number::Int, program::Program)
-    checked = make_checked_program(program, known.checked)
+make_branch_state!(server::Server, branch::String, known::BranchState, number::Int, program::Program) =
+    keep_branch_state!(server, branch, known, number, make_checked_program(program, known.checked))
+
+function keep_branch_state!(server::Server, branch::String, known::BranchState, number::Int, checked::CheckedProgram)
     # A result holds again when each function that ran has the same key.
     changed_slots = Set(slot for (slot, key) in known.checked.keys if get(checked.keys, slot, nothing) != key)
     @lock server.store.lock begin
@@ -61,8 +64,36 @@ function make_branch_state!(server::Server, branch::String, known::BranchState, 
     end
 end
 
+"""
+Put an edited program of a branch into the store, and return its state. The program was made from the programs `origins`, and `known` is the state with
+the first one. Return `nothing` when the branch has another program now.
+"""
+function put_branch_state!(server::Server, branch::String, known::BranchState, origins::Vector{Int}, edited::EditedProgram)
+    (; store) = server
+    checked = make_checked_program(edited.program, known.checked)
+    @lock store.lock begin
+        number = put_program!(store, branch, origins, edited)
+        number === nothing && return nothing
+        number == known.number && return known
+        foreach(run -> run.branch == branch && notify(run.news), server.runs)
+        return keep_branch_state!(server, branch, known, number, checked)
+    end
+end
+
+"Let a branch have the program of another one. Return its state, or `nothing` when it has another program than `known` now."
+function move_branch_state!(server::Server, branch::String, known::BranchState, source::BranchState)
+    (; store) = server
+    @lock store.lock begin
+        get_program_number(store, branch) == known.number || return nothing
+        change_store!(() -> move_branch!(store, branch, source.number), store)
+        foreach(run -> run.branch == branch && notify(run.news), server.runs)
+        return keep_branch_state!(server, branch, known, source.number, source.checked)
+    end
+end
+
 "What a request for the tests of a branch gave. `obstacles` holds the tests that can not run."
 struct TestReport
+    checked::CheckedProgram
     results::Vector{TestResult}
     obstacles::Dict{String,String}
     compiled::Vector{String}
@@ -75,8 +106,8 @@ Give the result of each test of a branch. Compile and run only what no kept resu
 function run_branch_tests!(server::Server, branch::String)
     (; checked, results) = get_branch_state!(server, branch)
     store = server.store
-    tests = sort!([slot for (slot, definition) in checked.program.definitions if is_test(definition)])
-    obstacles = filter(((slot, _),) -> is_test(checked.program.definitions[slot]), find_obstacles(checked.checks))
+    tests = [slot for slot in keys(checked.program.definitions) if is_test(checked.program, slot)]
+    obstacles = filter(((slot, _),) -> is_test(checked.program, slot), find_obstacles(checked))
     filter!(test -> !haskey(obstacles, test), tests)
     known_results = @lock store.lock begin
         for test in tests
@@ -87,14 +118,14 @@ function run_branch_tests!(server::Server, branch::String)
         copy(results)
     end
     waiting = filter(test -> !haskey(known_results, test), tests)
-    isempty(waiting) && return TestReport([known_results[test] for test in tests], obstacles, [], [])
+    isempty(waiting) && return TestReport(checked, [known_results[test] for test in tests], obstacles, [], [])
     new_results, compiled = run_checked_tests(server, checked, waiting)
     @lock store.lock begin
         add_results!(store, checked, server.runtime_version, new_results)
         foreach(result -> is_kept(checked, result) && (results[result.test] = result), new_results)
     end
     foreach(result -> known_results[result.test] = result, new_results)
-    return TestReport([known_results[test] for test in tests], obstacles, sort!(compiled), waiting)
+    return TestReport(checked, [known_results[test] for test in tests], obstacles, compiled, waiting)
 end
 
 "Run tests of a checked program. Return their results, and the slots whose code was made for this run."

@@ -52,23 +52,26 @@ const SLOWNESS = 20
 """
 Say why a test of a branch does not pass.
 """
-function answer_explanation!(server::Server, branch::String, test::String)
+function answer_explanation!(server::Server, branch::String, reference::String)
     (; number, checked) = get_branch_state!(server, branch)
-    definition = get(checked.program.definitions, test, nothing)
-    definition !== nothing && is_test(definition) || throw(RequestException("the branch $branch has no test $test"))
-    obstacle = get(find_obstacles(checked.checks), test, nothing)
-    obstacle === nothing || throw(RequestException("$test can not run, because $obstacle has an error"))
+    slots = [get_thing_slot(checked.program, thing) for thing in find_things(checked, contains(reference, '(') ? reference : "$reference()")]
+    filter!(slot -> is_test(checked.program, slot), slots)
+    length(slots) == 1 || throw(RequestException("the branch $branch has $(isempty(slots) ? "no" : "more than one") test $reference"))
+    test = only(slots)
+    obstacle = get(find_obstacles(checked), test, nothing)
+    obstacle === nothing || throw(RequestException(show_names(checked, "$test can not run, because $obstacle has an error")))
     result = find_test_result(server, checked, test)
-    result.outcome == passed && return make_answer(true, (; test, outcome = string(passed)))
+    result.outcome == passed && return make_answer(true, show_names(checked, (; test, outcome = string(passed))))
     new_program = make_traced_program(checked, result.used_slots)
     found = find_passed_program(server, number, checked, test)
     if found === nothing
         report = compare_runs(server, test, result, new_program)
-        return make_answer(true, (; test, describe_outcome(result)..., passed_in = nothing, describe_run(report)...))
+        return make_answer(true, show_names(checked, (; test, describe_outcome(result)..., passed_in = nothing, describe_run(report)...)))
     end
     passed_number, passed_checked, passed_result = found
     report = compare_runs(server, test, result, new_program, make_traced_program(passed_checked, passed_result.used_slots))
-    return make_answer(true, (; test, describe_outcome(result)..., passed_in = passed_number, describe_difference(report, new_program)..., describe_run(report)...))
+    answer = (; test, describe_outcome(result)..., passed_in = passed_number, describe_difference(report, new_program)..., describe_run(report)...)
+    return make_answer(true, show_names(checked, answer, passed_checked.program))
 end
 
 function describe_outcome(result::TestResult)
@@ -94,13 +97,15 @@ function find_passed_program(server::Server, number::Int, checked::CheckedProgra
     end_time = time() + SEARCH_TIME
     # No program before the first one that got the test has it.
     numbers = @lock store.lock begin
-        first_number = only(only(run_query!(store.database, "SELECT MIN(program) FROM changes JOIN slots ON slots.number = changes.slot WHERE slots.slot = ?", test)))
+        first_number = only(only(run_query!(store.database, "SELECT MIN(program) FROM changes WHERE thing = ?", get_thing(checked.program.definitions[test]))))
         filter(ancestor -> first_number <= ancestor < number, collect(keys(find_ancestors(store, number))))
     end
+    known_number = number
     for passed_number in sort!(numbers; rev = true)
         time() < end_time || return nothing
-        checked = make_checked_program((@lock store.lock get_program(store, passed_number)), checked)
-        haskey(checked.keys, test) && !haskey(find_obstacles(checked.checks), test) || continue
+        checked = make_checked_program((@lock store.lock get_program(store, passed_number, known_number, checked.program)), checked)
+        known_number = passed_number
+        haskey(checked.keys, test) && is_test(checked.program, test) && !haskey(find_obstacles(checked), test) || continue
         result = find_test_result(server, checked, test)
         result.outcome == passed && return passed_number, checked, result
     end
@@ -162,8 +167,10 @@ function compare_runs(server::Server, test::String, result::TestResult, new_prog
         end
         request, names = @lock store.lock begin
             inputs = IOBuffer()
+            # Equal names join the types and the fields of the two programs. So the names are those of the new one, where it has them.
+            type_names = merge((program.checked.program.names for program in programs)...)
             for (index, program) in enumerate(programs)
-                write_program!(inputs, store, program, traced_slots[index], uses[2index-1].offsets, uses[2index].offsets, changed_slots)
+                write_program!(inputs, store, program, type_names, traced_slots[index], uses[2index-1].offsets, uses[2index].offsets, changed_slots)
             end
             test_number = get_slot_number!(store, test)
             header = IOBuffer()
@@ -188,14 +195,14 @@ function write_text(io::IO, text::String)
     write(io, text)
 end
 
-function write_program!(io::IO, store::Store, traced::TracedProgram, traced_slots::Vector{String}, normal_offsets::Dict{String,Int},
-                        traced_offsets::Dict{String,Int}, changed_slots::Vector{String})
+function write_program!(io::IO, store::Store, traced::TracedProgram, type_names::Dict{String,String}, traced_slots::Vector{String},
+                        normal_offsets::Dict{String,Int}, traced_offsets::Dict{String,Int}, changed_slots::Vector{String})
     (; program, checks) = traced.checked
     types = String[]
     get_number!(name) = get_slot_number!(store, name)
     function write_fields(fields)
         write(io, length(fields))
-        foreach(field -> (write_text(io, field.name); write(io, get_number!(field.type))), fields)
+        foreach(field -> (write_text(io, get(type_names, field.name, field.name)); write(io, get_number!(field.type))), fields)
     end
     write(io, length(traced.slots))
     foreach(slot -> write(io, get_number!(slot), get(normal_offsets, slot, -1), get(traced_offsets, slot, -1), Int(slot in changed_slots)), traced.slots)
@@ -208,7 +215,7 @@ function write_program!(io::IO, store::Store, traced::TracedProgram, traced_slot
         is_array = startswith(type, "Vector{")
         kind = definition === nothing ? get(TYPE_KINDS, type, KIND_ARRAY) : definition.is_mutable ? KIND_MUTABLE_STRUCT : KIND_STRUCT
         write(io, get_number!(type))
-        write_text(io, type)
+        write_text(io, replace(type, r"~\w+" => number -> get(type_names, number, number)))
         write(io, kind, is_array ? get_number!(get_element_type(type)) : 0)
         write_fields(definition === nothing ? [] : definition.fields)
     end
@@ -249,7 +256,7 @@ function get_expression(program::TracedProgram, call::TracedCall)
     call.node == 0 && return nothing
     text = @lock COMPILER_LOCK begin
         questions = use_questions!(program.checked)
-        Compiler.find_expression(questions.program, Compiler.get_number!(questions.program.names, call.slot), call.node)
+        Compiler.find_shown_expression(questions.bound, Compiler.find_slot_thing(questions.bound, Compiler.get_number!(questions.program.names, call.slot)), call.node)
     end
     line = replace(text, r"\s+" => " ")
     return length(line) > 100 ? first(line, 99) * "…" : line

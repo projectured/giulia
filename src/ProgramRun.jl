@@ -5,7 +5,8 @@
 """
 A program that runs, as the server knows it. `uses` holds the code that its process can call: that of its program
 table, and during an update also that of the table before. `state_key` is the key of the code that calls `advance`.
-This key holds the name, the fields and the types of each struct in the state, so an equal key means an equal state.
+This key holds the numbers and the types of the fields of each struct in the state, so an equal key means an equal state. The
+names of the fields in the text of a state are those at the start of the run.
 """
 mutable struct ProgramRun
     const branch::String
@@ -28,20 +29,20 @@ Start a run of a checked program, which is the program of `branch` with the numb
 between two calls of `advance`, in milliseconds. `time_limit` is in seconds of processor time, for each call.
 """
 function start_run!(store::Store, branch::String, number::Int, checked::CheckedProgram, pause::Int, time_limit::Float64)
-    first_slot = "make_state()"
-    state_type = find_result_type(checked, find_obstacles(checked.checks), first_slot)
-    check_state_type(checked.program, state_type)
+    first_slot = find_entry_slot(checked, "make_state", String[])
+    state_type = find_result_type(checked, first_slot)
+    check_state_type(checked, state_type)
     advance_slot = find_advance_slot(checked, state_type)
     advance_signature, first_signature = make_signature_input(checked.program, [state_type], state_type), make_signature_input(checked.program, String[], state_type)
     code = use_code!(store, checked, find_reached_slots(checked.checks, [first_slot, advance_slot]), [advance_signature, first_signature])
     (; structs) = advance_signature
     places, text = Int[], IOBuffer()
-    write_state_text!(text, places, structs, state_type, 0)
+    write_state_text!(text, places, checked.program, structs, state_type, 0)
     start = IOBuffer()
     write(start, 'r')                          # the answer to the command
     @lock store.lock write(start, get_slot_number!(store, first_slot), code.callers[2], get_slot_number!(store, advance_slot), code.callers[1])
     write(start, pause, round(Int, time_limit * 1_000_000), compute_layout(structs, state_type).size, length(places), text.size, places, take!(text))
-    write_message(start, store, code.offsets, (; program = number, changed = sort!(collect(keys(code.offsets)))))
+    write_message(start, store, code.offsets, (; program = number, changed = list_changed(checked, code.offsets)))
     return ProgramRun(branch, state_type, compute_key(advance_signature), take!(start), [code], Channel{Nothing}(1), Base.Event(true), number)
 end
 
@@ -54,11 +55,11 @@ function make_update!(store::Store, run::ProgramRun, checked::CheckedProgram)
         advance_slot = find_advance_slot(checked, run.state_type)
         signature = make_signature_input(checked.program, [run.state_type], run.state_type)
         compute_key(signature) == run.state_key ||
-            throw(RefusedException("$(run.state_type), or a struct in it, changed; the program runs with the old one"))
+            refuse_run(checked, "$(run.state_type), or a struct in it, changed; the program runs with the old one")
         code = use_code!(store, checked, find_reached_slots(checked.checks, [advance_slot]), [signature])
         old_offsets = last(run.uses).offsets
         changed = filter(((slot, offset),) -> get(old_offsets, slot, nothing) != offset, code.offsets)
-        message = make_message(store, changed, (; program = run.number, changed = sort!(collect(keys(changed)))))
+        message = make_message(store, changed, (; program = run.number, changed = list_changed(checked, changed)))
         push!(run.uses, code)
         return message
     catch exception
@@ -69,26 +70,37 @@ end
 
 make_refusal(store::Store, run::ProgramRun, reason::String) = make_message(store, Dict{String,Int}(), (; program = run.number, refused = reason))
 
-function find_result_type(checked::CheckedProgram, obstacles::Dict{String,String}, slot::String)
-    haskey(checked.program.definitions, slot) || throw(RefusedException("the program has no $slot"))
-    error_slot = get(obstacles, slot, nothing)
+list_changed(checked::CheckedProgram, offsets::Dict{String,Int}) = sort!(show_names(checked, collect(keys(offsets))))
+
+refuse_run(checked::CheckedProgram, reason::String) = throw(RefusedException(show_names(checked, reason)))
+
+"The slot of the function with a name that a run calls."
+function find_entry_slot(checked::CheckedProgram, name::String, types::Vector{String})
+    things = find_things(checked, make_slot(name, types))
+    isempty(things) && refuse_run(checked, "the program has no $(make_slot(name, types))")
+    length(things) == 1 || refuse_run(checked, "the program has more than one $(make_slot(name, types))")
+    return get_thing_slot(checked.program, only(things))
+end
+
+function find_result_type(checked::CheckedProgram, slot::String)
+    error_slot = get(find_obstacles(checked), slot, nothing)
     error_slot === nothing && return (checked.checks[slot]::FunctionCheck).result_type::String
-    throw(RefusedException(error_slot == slot ? "$slot has an error" : "$slot can not run, because $error_slot has an error"))
+    refuse_run(checked, error_slot == slot ? "$slot has an error" : "$slot can not run, because $error_slot has an error")
 end
 
 # The memory of a call is free after the call, so a state holds only numbers and `Bool` values.
-function check_state_type(program::Program, type::String)
+function check_state_type(checked::CheckedProgram, type::String)
     type in STATE_TYPES && return
-    definition = get(program.definitions, type, nothing)
+    definition = get(checked.program.definitions, type, nothing)
     definition isa StructDefinition && !definition.is_mutable ||
-        throw(RefusedException("a state holds only numbers, Bool values and structs of them that can not change, so it can not hold $type"))
-    foreach(field -> check_state_type(program, field.type), definition.fields)
+        refuse_run(checked, "a state holds only numbers, Bool values and structs of them that can not change, so it can not hold $type")
+    foreach(field -> check_state_type(checked, field.type), definition.fields)
 end
 
 function find_advance_slot(checked::CheckedProgram, state_type::String)
-    slot = make_slot("advance", [state_type])
-    type = find_result_type(checked, find_obstacles(checked.checks), slot)
-    type == state_type || throw(RefusedException("$slot gives $type and not $state_type"))
+    slot = find_entry_slot(checked, "advance", [state_type])
+    type = find_result_type(checked, slot)
+    type == state_type || refuse_run(checked, "$slot gives $type and not $state_type")
     return slot
 end
 
@@ -169,7 +181,7 @@ end
 
 # The text is JSON, with a byte from 1 to 6 in the place of each value: the place of its type in `STATE_TYPES`.
 # JSON has no such bytes. `places` gets the place of each of these values in memory.
-function write_state_text!(io::IO, places::Vector{Int}, structs::Vector{StructDefinition}, type::String, place::Int)
+function write_state_text!(io::IO, places::Vector{Int}, program::Program, structs::Vector{StructDefinition}, type::String, place::Int)
     if type in STATE_TYPES
         push!(places, place)
         write(io, UInt8(findfirst(==(type), STATE_TYPES)))
@@ -178,9 +190,9 @@ function write_state_text!(io::IO, places::Vector{Int}, structs::Vector{StructDe
     print(io, '{')
     for (index, (field, offset)) in enumerate(zip(find_struct(structs, type).fields, compute_layout(structs, type).offsets))
         index == 1 || print(io, ", ")
-        write_json(io, field.name)
+        write_json(io, program.names[field.name])
         print(io, ": ")
-        write_state_text!(io, places, structs, field.type, place + offset)
+        write_state_text!(io, places, program, structs, field.type, place + offset)
     end
     print(io, '}')
 end

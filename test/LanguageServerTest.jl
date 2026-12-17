@@ -53,7 +53,7 @@ end
 @testset "the new language through the server" begin
     @testset "an edit of a small function compiles its callers, and an edit of a large one does not" begin
         with_server() do server
-            ask(arguments...; input = "") = answer_request!(server, collect(String, arguments), input).text
+            ask(arguments...; input = "") = ask_server(server, arguments...; input).text
             ask("set", "main"; input = SMALL_AND_LARGE)
             @test length(read_tests(ask("test", "main")).compiled) == 4
             ask("set", "main"; input = replace(SMALL_AND_LARGE, "x + 1" => "x + 2"))
@@ -69,7 +69,7 @@ end
 
     @testset "a result stays only when each C function that ran is declared to depend on its arguments" begin
         with_server() do server
-            ask(arguments...; input = "") = answer_request!(server, collect(String, arguments), input).text
+            ask(arguments...; input = "") = ask_server(server, arguments...; input).text
             @test ask("set", "main"; input = C_PROGRAM) != ""
             answer = read_tests(ask("test", "main"))
             @test (answer.problems, answer.ran) == ("[]", Set(["test_absolute()", "test_parent()"]))
@@ -84,7 +84,7 @@ end
 
     @testset "a new version of a library runs the tests that used it, and no other test" begin
         with_server() do server
-            ask(arguments...; input = "") = answer_request!(server, collect(String, arguments), input).text
+            ask(arguments...; input = "") = ask_server(server, arguments...; input).text
             library = joinpath(dirname(server.runtime_path), "libnumber.so")
             ask("set", "main"; input = """
                 const NUMBER = "$library"
@@ -111,7 +111,7 @@ end
 
     @testset "a test that stops gives its reason, and it runs each time" begin
         with_server() do server
-            ask(arguments...; input = "") = answer_request!(server, collect(String, arguments), input).text
+            ask(arguments...; input = "") = ask_server(server, arguments...; input).text
             ask("set", "main"; input = """
                 function read_first(v::Vector{Int})
                     return v[1]

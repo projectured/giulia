@@ -74,7 +74,15 @@ end
 # declaration is a constant such as `const LIBC_strlen_is_pure = true`.
 function is_c_function_pure(program::Program, slot::Int)
     names = program.names
-    declaration = ask_tree(program, get_number!(names, combine_texts([get_c_library(names, slot), "_", get_c_name(names, slot), "_is_pure"])))
+    library = ask_shown_name(program, get_number!(names, get_c_library(names, slot)))
+    constant = get_number!(names, combine_texts([library, "_", get_c_name(names, slot), "_is_pure"]))
+    numbers = read_lines(program, ask(program, ASK_CONSTANTS, constant))
+    if length(numbers) > 1
+        return false
+    elseif length(numbers) == 1
+        constant = numbers[1]
+    end
+    declaration = ask_tree(program, constant)
     if declaration.kind != NODE_CONSTANT
         return false
     end

@@ -1,0 +1,53 @@
+# The store has numbers in the place of names. A test names its definitions, so it reads a program as an agent does.
+
+using Giulia: CheckedProgram, EditException, answer_request!, edit_branch!, edit_program, show_names, write_program
+
+"The program of a text that the server shows. Each definition is in the slot with its names, such as `wrap(Int)`."
+make_named_program(text::String) = isempty(strip(replace(text, r"^#.*"m => ""))) ? make_program(Giulia.Definition[]) : make_program(text)
+make_named_program(checked::CheckedProgram) = make_named_program(write_program(checked))
+get_checked_program(store, branch) = make_checked_program(get_program(store, branch))
+get_named_program(store, branch) = make_named_program(get_checked_program(store, branch))
+
+"The text of some definitions as the printer writes it."
+function format_text(text)
+    reading = Compiler.read_definitions(text, Compiler.make_names())
+    isempty(reading.error_lines) || error("the text has an error: $text")
+    return Compiler.print_definitions(reading)
+end
+
+get_texts(program::Giulia.Program) = Dict(slot => definition.text for (slot, definition) in program.definitions)
+get_texts(text::String) = get_texts(make_program(format_text(Giulia.remove_head(text))))
+get_texts(store, branch::String) = get_texts(get_named_program(store, branch))
+
+show_slots(checked, slots) = Set(show_names(checked, collect(String, slots)))
+
+"The names of some slots of a checked program, as a person sees them."
+make_shown_slots(checked, slots) = (slots = collect(String, slots); Dict(zip(slots, show_names(checked, slots))))
+
+"A report about the tests of a branch, with the names that a person sees."
+function name_report(report)
+    (; checked) = report
+    names = make_shown_slots(checked, keys(checked.checks))
+    show(slots) = Set(names[slot] for slot in slots)
+    outcomes = Dict(names[result.test] => (describe_outcome(result), show(result.used_slots)) for result in report.results)
+    return (; outcomes, obstacles = Dict(names[test] => names[slot] for (test, slot) in report.obstacles), compiled = show(report.compiled), ran = show(report.ran))
+end
+
+"A text without the parts of the numbers that come from chance, so that two texts can be compared."
+hide_numbers(text) = replace(text, r"~[a-z][a-z0-9]{9}" => "~")
+
+"A function that gives a server the numbers of new things, so that each run of a test gets the same ones."
+make_seed_source(seed) = (random = MersenneTwister(seed); () -> rand(random, UInt64))
+
+const EDIT_COMMANDS = ("set", "rename", "delete", "move", "bind")
+
+"The arguments of a command. An edit that names no program gets the number that `get_number` gives for its branch."
+add_program_number(get_number, arguments...) =
+    arguments[1] in EDIT_COMMANDS && length(arguments) > 1 && !("--from" in arguments) ?
+    String[arguments[1:2]..., "--from", string(get_number(arguments[2])), arguments[3:end]...] : collect(String, arguments)
+
+"The answer of a server to a command. An edit is from the program that its branch has now."
+function ask_server(server, arguments...; input = "")
+    get_number(branch) = branch in Giulia.get_branches(server.store) ? get_program_number(server.store, branch) : 0
+    return answer_request!(server, isempty(arguments) ? String[] : add_program_number(get_number, arguments...), input)
+end

@@ -2,18 +2,123 @@
 # that needs another one with an error is blocked by it: it has no error of its own, and it can not run.
 
 """
-A set of definitions, each in its slot.
+The content of a thing: a text with the numbers of things in the place of their names, and its hash. `definition` is what the text
+defines for the compiler. It is `nothing` for a function without its methods, and for a group.
+"""
+struct Content
+    text::String
+    hash::String
+    definition::Union{Definition,Nothing}
+end
+
+function make_content(text::String, hash::String = compute_hash(text))
+    is_group_text(text) && return Content(text, hash, nothing)
+    definition = only(read_definitions(text))
+    return Content(text, hash, definition isa FunctionName ? nothing : definition)
+end
+
+# The last line of a group is a comment with its number.
+is_group_text(text::String) = startswith(SubString(text, something(findlast('\n', text), 0) + 1), '#')
+is_group(content::Content) = content.definition === nothing && is_group_text(content.text)
+
+compute_hash(text::String) = bytes2hex(sha256(text))
+
+"""
+A set of things. Each thing has a number, such as `~k3f9a2m7qd`, and up to three parts: its name, its place and its content.
+`compiler/Thing.jl` describes them. `definitions` holds the contents that the compiler reads, each in its slot.
+
+A program that comes directly from a text has only `definitions`, with the names of the text.
 """
 struct Program
     definitions::Dict{String,Definition}
+    names::Dict{String,String}
+    places::Dict{String,String}
+    contents::Dict{String,Content}
 end
+
+Program(definitions::Dict{String,Definition}) = Program(definitions, Dict(), Dict(), Dict())
 
 """
 Make a program from definitions, or from a text.
 """
 make_program(definitions::Vector{Definition}) =
-    Program(Dict{String,Definition}(get_slot(definition) => definition for definition in definitions))
+    Program(Dict{String,Definition}(get_slot(definition) => definition for definition in definitions if !(definition isa FunctionName)))
 make_program(text::String) = make_program(read_definitions(text))
+
+const PART_NAME, PART_PLACE, PART_CONTENT = 1, 2, 3
+
+"""
+Another version of one part of a thing, which has the number `thing`. `version` is the name, the place, or the hash of the content. It is `nothing` when the
+part goes away.
+"""
+struct PartChange
+    thing::String
+    part::Int
+    version::Union{String,Nothing}
+end
+
+get_version(program::Program, thing::String, part::Int) =
+    part == PART_NAME ? get(program.names, thing, nothing) : part == PART_PLACE ? get(program.places, thing, nothing) : get_hash(get(program.contents, thing, nothing))
+get_hash(::Nothing) = nothing
+get_hash(content::Content) = content.hash
+
+"The changes from one program to another, for some things or for all."
+function find_changes(old::Program, new::Program, things = find_changed_things(old, new))
+    return [PartChange(thing, part, get_version(new, thing, part))
+            for thing in things for part in (PART_NAME, PART_PLACE, PART_CONTENT) if get_version(old, thing, part) != get_version(new, thing, part)]
+end
+
+"The numbers of the things that have another part in one of two programs."
+function find_changed_things(old::Program, new::Program)
+    things = Set{String}()
+    for (parts, new_parts) in ((old.names, new.names), (old.places, new.places), (old.contents, new.contents))
+        parts === new_parts && continue
+        foreach(((thing, part),) -> is_same_part(get(parts, thing, nothing), part) || push!(things, thing), new_parts)
+        foreach(thing -> haskey(new_parts, thing) || push!(things, thing), keys(parts))
+    end
+    return things
+end
+
+is_same_part(part, other) = part === other
+is_same_part(part::Content, other::Content) = part === other || part.hash == other.hash
+
+"The program after some changes. `get_content` gives the content of a change."
+function apply_changes(get_content::Function, program::Program, changes::Vector{PartChange})
+    has_part(part) = any(change -> change.part == part, changes)
+    names = has_part(PART_NAME) ? copy(program.names) : program.names
+    places = has_part(PART_PLACE) ? copy(program.places) : program.places
+    has_part(PART_CONTENT) || return change_parts!(Program(program.definitions, names, places, program.contents), changes)
+    definitions, contents = copy(program.definitions), copy(program.contents)
+    content_changes = filter(change -> change.part == PART_CONTENT, changes)
+    # A slot can go from one thing to another one, so each old definition goes away first.
+    for change in content_changes
+        content = pop!(contents, change.thing, nothing)
+        content === nothing || content.definition === nothing || delete!(definitions, get_slot(content.definition))
+    end
+    for change in content_changes
+        change.version === nothing && continue
+        content = contents[change.thing] = get_content(change)
+        content.definition === nothing || (definitions[get_slot(content.definition)] = content.definition)
+    end
+    return change_parts!(Program(definitions, names, places, contents), changes)
+end
+
+# Change the names and the places, which are copies.
+function change_parts!(program::Program, changes::Vector{PartChange})
+    for change in changes
+        change.part == PART_CONTENT && continue
+        parts = change.part == PART_NAME ? program.names : program.places
+        change.version === nothing ? delete!(parts, change.thing) : (parts[change.thing] = change.version)
+    end
+    return program
+end
+
+"The number of the thing with the name of a definition: of a struct, of a constant, or of the function of a method."
+get_thing(definition::Definition) = definition.name
+
+"Whether the definition in a slot of a program is a test."
+is_test(program::Program, slot::String) =
+    (definition = program.definitions[slot]; is_test(definition, get(program.names, get_thing(definition), definition.name)))
 
 abstract type Check end
 
@@ -41,9 +146,9 @@ is_valid(check::Check) = isempty(check.errors) && check.blocked_by === nothing
 """
 The functions that can not run, each with the definition whose error stops it. A function can not run
 when a run of it can reach a function that is not valid. When it can reach more than one, the first one in the
-order of the slots counts, so the answer does not depend on the edits before.
+order of `sort_slots!` counts, so the answer does not depend on the edits before.
 """
-function find_obstacles(checks::Dict{String,Check})
+function find_obstacles(checks::Dict{String,Check}, sort_slots! = sort!)
     obstacles = Dict{String,String}()
     callers = Dict{String,Vector{String}}()
     all(is_valid, values(checks)) && return obstacles
@@ -52,7 +157,7 @@ function find_obstacles(checks::Dict{String,Check})
         is_valid(check) || (obstacles[slot] = find_error_slot(checks, slot))
         foreach(called_slot -> push!(get!(() -> String[], callers, called_slot), slot), check.called_slots)
     end
-    for invalid_slot in sort!(collect(keys(obstacles)))
+    for invalid_slot in sort_slots!(collect(keys(obstacles)))
         waiting = [invalid_slot]
         while !isempty(waiting)
             for caller in get(callers, pop!(waiting), String[])

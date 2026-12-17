@@ -34,7 +34,7 @@ end
     @testset "the example gives the results of Julia" begin
         with_store() do store
             set_definitions!(store, "main", EXAMPLE)
-            program = get_program(store, "main")
+            program = get_named_program(store, "main")
             random = MersenneTwister(4)
             make_value(get_type, type) = type == "Int" ? rand(random, (-1, 0, 50, 98, 99, 100, typemax(Int), typemin(Int))) :
                                          get_type(type)(rand(random, 0:120), rand(random, -3:3))
@@ -58,10 +58,10 @@ end
             create_branch!(store, "agent-a", "main")
             set_definitions!(store, "agent-a", replace(EXAMPLE, "< 100" => "< 50"))
             slots = ["advance(State)", "wrap(Int)", "make_state()"]
-            main, compiled = start_program(store, get_program(store, "main"), slots)
+            main, compiled = start_program(store, get_named_program(store, "main"), slots)
             @test Set(compiled) == Set(slots)
             size = filesize(store.code_path)
-            agent, compiled = start_program(store, get_program(store, "agent-a"), slots)
+            agent, compiled = start_program(store, get_named_program(store, "agent-a"), slots)
             @test compiled == ["wrap(Int)"]
             @test filesize(store.code_path) - size <= 128
             @test call_function(main, "wrap(Int)", "Int", Int, 60) == 60
@@ -72,7 +72,7 @@ end
 
     @testset "code stays in the store, and damaged code is made again" begin
         mktempdir() do folder
-            compile(store) = compile_functions!(store, make_checked_program(get_program(store, "main")), ["wrap(Int)", "make_state()"])
+            compile(store) = compile_functions!(store, make_checked_program(get_named_program(store, "main")), ["wrap(Int)", "make_state()"])
             store = open_store(folder)
             set_definitions!(store, "main", EXAMPLE)
             offsets, compiled = compile(store)

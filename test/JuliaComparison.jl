@@ -12,7 +12,7 @@ function load_in_julia(program; is_interpreted = false, start_call = nothing)
         get_slot(definition) in loaded && return
         push!(loaded, get_slot(definition))
         for type in find_types(definition)
-            struct_definition = get(program.definitions, Giulia.get_innermost_type(type), nothing)
+            struct_definition = get(program.definitions, get_innermost_type(type), nothing)
             struct_definition === nothing || load(struct_definition)
         end
         expression = Meta.parseall(definition.text)
@@ -46,3 +46,30 @@ function find_julia_result_types(program)
              end for (slot, definition) in program.definitions if definition isa FunctionDefinition)
     end
 end
+
+"""
+The text of a program in an order that Julia can run: the constants are first, a struct comes after those that it holds, the functions
+come after the structs, and the tests are last.
+"""
+function write_julia_program(program::Giulia.Program)
+    definitions = [program.definitions[slot] for slot in sort!(collect(keys(program.definitions)))]
+    structs = StructDefinition[]
+    foreach(definition -> definition isa StructDefinition && add_struct!(structs, program, definition), definitions)
+    functions = filter(definition -> definition isa FunctionDefinition, definitions)
+    constants = filter(definition -> definition isa Giulia.ConstantDefinition, definitions)
+    parts = [constants; structs; filter(!Giulia.is_test, functions); filter(Giulia.is_test, functions)]
+    return join((definition.text * "\n" for definition in parts), '\n')
+end
+
+function add_struct!(structs::Vector{StructDefinition}, program::Giulia.Program, definition::StructDefinition, visited::Set{String} = Set{String}())
+    (definition in structs || definition.name in visited) && return
+    push!(visited, definition.name)
+    for field in definition.fields
+        held = get(program.definitions, get_innermost_type(field.type), nothing)
+        held === nothing || add_struct!(structs, program, held, visited)
+    end
+    push!(structs, definition)
+end
+
+"The type of the elements of an array, also of an array of arrays. Each other type stays."
+get_innermost_type(type::String) = startswith(type, "Vector{") ? get_innermost_type(type[8:end-1]) : type

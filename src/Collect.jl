@@ -1,22 +1,22 @@
-# Deletes what nobody uses: old programs, definitions, machine code and results of tests.
+# Deletes what nobody uses: old programs, contents, machine code and results of tests.
 
 """
 Delete what no branch needs and no process uses. `states` holds the checked program of each branch. Return the
-number of programs, definitions, blocks of code and results that were deleted, and the number of those that stay.
+number of programs, contents, blocks of code and results that were deleted, and the number of those that stay.
 
-What stays gives the same answers as before. Only an edit that brings back an old definition compiles and tests again.
+What stays gives the same answers as before. Only an edit that brings back an old content compiles and tests again.
 """
 function collect_garbage!(store::Store, checked_programs::Vector{CheckedProgram}, runtime_version::String)
     return change_store!(store) do
-        tables = (; programs = "programs", definitions = "definitions", code = "code", results = "results")
+        tables = (; programs = "programs", contents = "contents", code = "code", results = "results")
         count_rows() = map(table -> only(only(run_query!(store.database, "SELECT COUNT(*) FROM $table")))::Int, tables)
         before = count_rows()
         collect_programs!(store)
-        run_query!(store.database, "DELETE FROM definitions WHERE hash NOT IN (SELECT definition FROM changes WHERE definition IS NOT NULL)")
+        run_query!(store.database, "DELETE FROM contents WHERE hash NOT IN (SELECT version FROM changes WHERE part = ? AND version IS NOT NULL)", PART_CONTENT)
         collect_code!(store, checked_programs)
         collect_results!(store, checked_programs, runtime_version)
-        kept_hashes = Set(hash for (hash,) in run_query!(store.database, "SELECT hash FROM definitions"))
-        filter!(((hash, _),) -> hash in kept_hashes, store.definitions)
+        kept_hashes = Set(hash for (hash,) in run_query!(store.database, "SELECT hash FROM contents"))
+        filter!(((hash, _),) -> hash in kept_hashes, store.contents)
         kept = count_rows()
         return (; deleted = map(-, before, kept), kept)
     end
@@ -40,7 +40,7 @@ function collect_programs!(store::Store)
         parent = isempty(new_origins[number]) ? nothing : maximum(new_origins[number])
         run_query!(store.database, "UPDATE programs SET parent = ? WHERE number = ?", parent, number)
         run_query!(store.database, "DELETE FROM changes WHERE program = ?", number)
-        foreach(((slot, hash),) -> run_query!(store.database, "INSERT INTO changes VALUES (?, ?, ?)", number, get_slot_number!(store, slot), hash), changes)
+        foreach(change -> add_change!(store, number, change), changes)
     end
     for number in keys(parents)
         number in kept && new_origins[number] == Set(origins[number]) && continue
@@ -81,11 +81,11 @@ function find_kept_origins(origins::Dict{Int,Vector{Int}}, kept::Set{Int})
     return kept_origins
 end
 
-"The changes from one program to another: each slot with the hash of its new definition. The program 0 is empty."
+"The changes from one program to another. The program 0 is empty."
 function get_changes(store::Store, old_number::Int, new_number::Int)
-    old, new = get_hashes(store, old_number), get_hashes(store, new_number)
-    changes = Pair{String,Union{String,Nothing}}[slot => hash for (slot, hash) in new if get(old, slot, nothing) != hash]
-    return append!(changes, [slot => nothing for slot in keys(old) if !haskey(new, slot)])
+    old, new = (Dict((change.thing, change.part) => change for change in get_parts(store, number)) for number in (old_number, new_number))
+    changes = [change for (key, change) in new if get(old, key, nothing) !== change]
+    return append!(changes, [PartChange(thing, part, nothing) for (thing, part) in keys(old) if !haskey(new, (thing, part))])
 end
 
 # A block stays when it belongs to a function of a branch, or when a process uses it.

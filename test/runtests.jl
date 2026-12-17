@@ -2,13 +2,14 @@
 Base.Experimental.@compiler_options optimize = 0
 
 using Giulia
-using Giulia: Changes, CodeError, Compiler, CompilerInJulia, FunctionCheck, FunctionDefinition, MergeException, ReadException,
+using Giulia: CodeError, Compiler, CompilerInJulia, FunctionCheck, FunctionDefinition, MergeException, ReadException, Resolutions,
               StoreException, StructDefinition, check_slot!, find_ancestors, find_reached_slots, get_program_number, get_slot_number!,
               make_signature_input
 using Random: MersenneTwister, shuffle
 using Test
 
 include("Example.jl")
+include("NamedProgram.jl")
 include("JuliaComparison.jl")
 include("MachineCode.jl")
 include("RandomProgram.jl")
@@ -27,6 +28,7 @@ include("RandomProgram.jl")
     include("CodeTest.jl")
     include("TestRunTest.jl")
     include("ServerTest.jl")
+    include("BinderTest.jl")
     include("ProofTest.jl")
     include("ProgramRunTest.jl")
     include("CollectTest.jl")

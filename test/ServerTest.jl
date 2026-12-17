@@ -1,4 +1,4 @@
-using Giulia: answer_request!, close_server!, open_server, run_branch_tests!, write_json, write_program
+using Giulia: close_server!, open_server, run_branch_tests!, write_json
 
 "Call a function with the server of a new store, and remove the store after it."
 function with_server(action; options...)
@@ -23,10 +23,21 @@ function with_time_limit(action, process)
     end
 end
 
-"Send a command to the server of the store in a folder. Return the exit code and the answer."
+"""
+Send a command to the server of the store in a folder. Return the exit code and the answer. An edit without the number of a program is
+from the last one of its branch, and it is sent again when another agent was faster.
+"""
 function send_command(folder, arguments...; input = "")
+    read_number(branch) = something(match(r"^# program (\d+)", last(send_request(folder, ["show", branch]))), ("0",))[1]
+    while true
+        code, answer = send_request(folder, add_program_number(read_number, arguments...), input)
+        contains(answer, "; read the program again") && !("--from" in arguments) || return code, answer
+    end
+end
+
+function send_request(folder, arguments, input = "")
     answer = IOBuffer()
-    client = run(pipeline(`$(joinpath(folder, "giulia")) $(collect(arguments))`; stdin = IOBuffer(input), stdout = answer); wait = false)
+    client = run(pipeline(`$(joinpath(folder, "giulia")) $arguments`; stdin = IOBuffer(input), stdout = answer); wait = false)
     with_time_limit(() -> wait(client), client)
     client.termsignal == 0 || error("the command $(join(arguments, ' ')) got no answer in time")
     return client.exitcode, String(take!(answer))
@@ -130,7 +141,7 @@ end
                           changes = ["    speed::Int\n" => "    speed::Int\n    paused::Bool\n", "State(0, 2)" => "State(0, 2, false)",
                                      "), state.speed)" => "), state.speed, state.paused)", "State(5, 2)" => "State(5, 2, false)"])  # 9
                 exit_code, text = send("show", "main")
-                @test exit_code == 0 && Set(definition.text for definition in read_definitions(text)) == Set(definition.text for definition in read_definitions(EXAMPLE))
+                @test exit_code == 0 && text == "# program 2, groups: main.jl\n\n" * EXAMPLE
             end
             # A new server knows the results too.
             with_server_process(folder) do send
@@ -147,7 +158,7 @@ end
     @testset "the answers" begin
         with_server() do server
             function ask(arguments...; input = "")
-                answer = answer_request!(server, collect(String, arguments), input)
+                answer = ask_server(server, arguments...; input)
                 return (answer.is_good, chomp(answer.text))
             end
             @test first(ask("set", "main"; input = EXAMPLE))
@@ -162,24 +173,24 @@ end
                         """{"test": "test_second_step()", "error_in": "advance(State)"}, {"test": "test_wrap()", "error_in": "test_wrap()"}], """ *
                         """"compiled": ["make_state()", "test_make_state()"], "ran": ["test_make_state()"]}""")
             @test ask("show", "agent-a", "advance(State)") ==
-                (true, """{"slot": "advance(State)", "text": "function advance(state::State)\\n    return State(wrap(state.position + state.speed), state.speed)\\nend", """ *
+                (true, """{"program": 3, "slot": "advance(State)", "group": "main.jl", "text": "function advance(state::State)\\n    return State(wrap(state.position + state.speed), state.speed)\\nend", """ *
                        """"result": null, "callers": ["test_advance()", "test_second_step()"], """ *
                        """"errors": [{"line": 2, "message": "field position needs Int, wrap(Int) gives Bool"}], "blocked_by": null}""")
             @test ask("show", "main", "State") ==
-                (true, """{"slot": "State", "text": "struct State\\n    position::Int\\n    speed::Int\\nend", "errors": [], "blocked_by": null}""")
-            @test ask("delete", "agent-a", "wrap(Int)") ==
-                (true, """{"program": 4, "changes": [{"slot": "wrap(Int)", "change": "removed", "result": {"old": "Bool", "new": null}, """ *
-                       """"callers": ["advance(State)", "test_wrap()"]}], "errors": [{"slot": "advance(State)", "line": 2, "message": "there is no function or struct wrap"}, """ *
-                       """{"slot": "test_wrap()", "line": 2, "message": "there is no function or struct wrap"}], "blocked_count": 2}""")
+                (true, """{"program": 2, "slot": "State", "group": "main.jl", "text": "struct State\\n    position::Int\\n    speed::Int\\nend", "errors": [], "blocked_by": null}""")
+            @test hide_numbers(last(ask("delete", "agent-a", "wrap"))) == string(
+                       """{"program": 4, "changes": [{"slot": "wrap~(Int)", "change": "removed", "result": {"old": "Bool", "new": null}, """,
+                       """"callers": ["advance(State)", "test_wrap()"]}], "errors": [{"slot": "advance(State)", "line": 2, "message": "wrap~ was deleted"}, """,
+                       """{"slot": "test_wrap()", "line": 2, "message": "wrap~ was deleted"}], "blocked_count": 2}""")
             # Both branches change `wrap`. The merge stops, and its repeat gives the definition that holds.
             set_wrap(limit) = "function wrap(position::Int)\n    if position < $limit\n        return position\n    end\n    return 0\nend"
             ask("set", "main"; input = set_wrap(60))
-            @test ask("merge", "agent-a", "main") == (false, """{"conflicts": [{"slot": "wrap(Int)", "from": null, "into": $(sprint(write_json, set_wrap(60)))}]}""")
+            @test ask("merge", "agent-a", "main") == (false, """{"conflicts": [{"slot": "wrap(Int)", "part": "content", "from": null, "into": $(sprint(write_json, set_wrap(60)))}]}""")
             @test ask("merge", "agent-a", "main", "-"; input = set_wrap(70)) ==
                 (true, """{"program": 6, "changes": [{"slot": "wrap(Int)", "change": "changed", "result": {"old": "Int", "new": "Int"}}], "errors": [], "blocked_count": 0}""")
-            ask("set", "agent-a"; input = set_wrap(80)), ask("set", "main"; input = set_wrap(90))
+            ask("merge", "main", "agent-a"), ask("set", "agent-a"; input = set_wrap(80)), ask("set", "main"; input = set_wrap(90))
             @test first(ask("merge", "agent-a", "main", "wrap(Int)"))
-            @test ask("show", "main", "wrap(Int)") == (false, """{"error": "the branch main has no wrap(Int)"}""")
+            @test ask("show", "main", "wrap(Int)") == (false, """{"error": "the program has no wrap(Int)"}""")
 
             @test ask("set", "main"; input = "x = 1\ny = 2") ==
                 (false, """{"errors": [{"line": 1, "message": "`x = 1`: the top level holds only `struct`, `function` and `const`"}, """ *
@@ -195,7 +206,7 @@ end
 
     @testset "a test that ends in another way runs each time" begin
         with_server() do server
-            test(text) = (answer_request!(server, ["set", "main"], text); answer_request!(server, ["test", "main"], ""))
+            test(text) = (ask_server(server, "set", "main"; input = text); ask_server(server, "test", "main"))
             text = "function f(x::Int)::Int\n return 0 - f(x + 1)\nend\nfunction test_stack()\n return f(1) == 1\nend\n"
             expected = """{"passed": 0, "problems": [{"test": "test_stack()", "outcome": "stack_full", "signal": 0, "used": ["f(Int)", "test_stack()"]}], "blocked": [], """
             @test test(text).text == expected * """"compiled": ["f(Int)", "test_stack()"], "ran": ["test_stack()"]}\n"""
@@ -207,26 +218,25 @@ end
 
     @testset "a fault in the server is an answer, and the server then starts from the store" begin
         with_server() do server
-            answer_request!(server, ["set", "main"], EXAMPLE)
+            ask_server(server, "set", "main"; input = EXAMPLE)
             mv(server.runtime_path, server.runtime_path * ".away")
-            answer = @test_logs (:error, "a request gave a fault in the server: test main") answer_request!(server, ["test", "main"], "")
+            answer = @test_logs (:error, "a request gave a fault in the server: test main") ask_server(server, "test", "main")
             @test !answer.is_good && startswith(answer.text, """{"error": "a fault in the server: """)
             mv(server.runtime_path * ".away", server.runtime_path)
-            @test answer_request!(server, ["test", "main"], "").is_good
+            @test ask_server(server, "test", "main").is_good
         end
     end
 
-    @testset "the text of a program gives the same program, and Julia can read it" begin
+    @testset "the text of a program in another order gives the same program, and Julia can read it" begin
         random = MersenneTwister(9)
         for text in [EXAMPLE; [make_random_program(random) for _ in 1:50]]
             program = make_program(text)
-            written = write_program(program)
-            @test Dict(slot => definition.text for (slot, definition) in make_program(written).definitions) ==
-                  Dict(slot => definition.text for (slot, definition) in program.definitions)
+            written = write_julia_program(program)
+            @test get_texts(make_program(written)) == get_texts(program)
             @test Core.eval(Module(), Meta.parseall(written)) isa Any
         end
         circle = make_program("struct A\n b::B\nend\nstruct B\n a::A\nend")
-        @test length(read_definitions(write_program(circle))) == 2
+        @test length(read_definitions(write_julia_program(circle))) == 2
     end
 
     @testset "JSON" begin

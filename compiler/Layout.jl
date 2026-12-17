@@ -62,7 +62,7 @@ function add_field_type!(program::Program, layout::Layout, field::Node, type::In
     if struct_name != 0
         tree = ask_tree(program, struct_name)
         if !is_struct(tree)
-            add_layout_error!(layout, field, combine_texts(["there is no type ", get_text(program.names, struct_name)]))
+            add_layout_error!(layout, field, describe_missing_thing(program, struct_name, "there is no type ", "type"))
             return ""
         end
         is_address = is_address || tree.kind == NODE_MUTABLE_STRUCT

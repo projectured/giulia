@@ -9,16 +9,18 @@ const ASK_METHODS = 2                        # an input: the slots of the functi
 const ASK_COMPILER_PART = 3                  # an input: the version of a function of the compiler
 const ASK_SETTING = 4                        # an input: the value of a setting, or "" when the compiler decides
 const ASK_LIBRARY = 5                        # an input: the version of the library with a file name, such as the hash of the file, or ""
-const ASK_COMPILER_PARTS = 6                 # the versions of some functions of the compiler
-const ASK_TREE = 7                           # the tree of the definition in a slot, without comments and places
-const ASK_LAYOUT = 8                         # the fields of a struct
-const ASK_RESULT_TYPE = 9                    # the type that the function in a slot gives
-const ASK_FUNCTION = 10                      # the types, the calls, the errors and the text for LLVM of the function in a slot
-const ASK_COPY = 11                          # the answer about a small function, which its callers copy, or "" for each other one
-const ASK_CODE = 12                          # the whole text for LLVM of the function in a slot, with the functions that it copies
-const ASK_CALLER = 13                        # the text for LLVM of the code that calls a function of a signature from outside
-const ASK_TRACED_CODE = 14                   # as `ASK_CODE`, for a traced run; it copies no function
-const KIND_COUNT = 14
+const ASK_NAME = 6                           # an input: the name of the thing with a number, or "" when the program has no such thing
+const ASK_CONSTANTS = 7                      # an input: the numbers of the constants with a name, one in each line
+const ASK_COMPILER_PARTS = 8                 # the versions of some functions of the compiler
+const ASK_TREE = 9                           # the tree of the definition in a slot, without comments and places
+const ASK_LAYOUT = 10                        # the fields of a struct
+const ASK_RESULT_TYPE = 11                   # the type that the function in a slot gives
+const ASK_FUNCTION = 12                      # the types, the calls, the errors and the text for LLVM of the function in a slot
+const ASK_COPY = 13                          # the answer about a small function, which its callers copy, or "" for each other one
+const ASK_CODE = 14                          # the whole text for LLVM of the function in a slot, with the functions that it copies
+const ASK_CALLER = 15                        # the text for LLVM of the code that calls a function of a signature from outside
+const ASK_TRACED_CODE = 16                   # as `ASK_CODE`, for a traced run; it copies no function
+const KIND_COUNT = 16
 
 const STATE_NEW = 1                          # no answer for this program is known
 const STATE_MARKED = 2                       # the answer is from before an edit that the question can reach
@@ -70,7 +72,7 @@ function is_in_chain(kind::Int)
 end
 
 function is_input(kind::Int)
-    return kind <= ASK_LIBRARY
+    return kind <= ASK_CONSTANTS
 end
 
 function get_question!(program::Program, kind::Int, name::Int)
@@ -366,6 +368,26 @@ function get_methods(program::Program, name::Int)
     return read_lines(program, get_text(program.answers, question.answer))
 end
 
+# The name that a person sees for a name of a definition. The sources of a bound program have the number of a thing in its place.
+function ask_shown_name(program::Program, name::Int)
+    text = get_text(program.names, name)
+    if find_thing_number(text) == 0
+        return text
+    end
+    return ask(program, ASK_NAME, name)
+end
+
+# Say that a name does not mean what a use needs. `start` starts the message about a name that nothing has.
+function describe_missing_thing(program::Program, name::Int, start::String, role::String)
+    text = get_text(program.names, name)
+    if find_thing_number(text) == 0
+        return combine_texts([start, text])
+    elseif ask(program, ASK_NAME, name) == ""
+        return combine_texts([text, " was deleted"])
+    end
+    return combine_texts([text, " is no ", role])
+end
+
 # The numbers of the names in a text, with one name in each line.
 function read_lines(program::Program, text::String)
     names = Int[]
@@ -535,16 +557,6 @@ function find_lines(program::Program, slot::Int, nodes::Vector{Int})
         push!(lines, find_line(tree, node))
     end
     return lines
-end
-
-# The text of the expression with a number in the definition in a slot.
-function find_expression(program::Program, slot::Int, number::Int)
-    question = program.questions[get_question!(program, ASK_SOURCE, slot)]
-    source = get_text(program.answers, question.answer)
-    tree = read_source(program, source)
-    number_nodes!(tree, 1)
-    node = find_node(tree, number)
-    return get_text_part(source, node.first, node.last)
 end
 
 function find_node(tree::Node, number::Int)::Node

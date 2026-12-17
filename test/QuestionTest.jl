@@ -55,12 +55,12 @@ function run_change!(change, server)
     number = get_program_number(server.store, "main")
     known === nothing || Giulia.make_branch_state!(server, "main", known, number, get_program(server.store, number))
     report = run_branch_tests!(server, "main")
-    (; definitions, program) = server.branches["main"].checked.questions
-    questions = [program.questions[number] for number in program.computed]
-    return (; analysed = Set(get_name(program, question) for question in questions
-                             if question.kind == Compiler.ASK_FUNCTION && haskey(definitions, get_name(program, question))),
-            compiled = Set(report.compiled), ran = Set(report.ran), stopped = Set(keys(report.obstacles)),
-            failed = Set(result.test for result in report.results if result.outcome != Giulia.passed))
+    (; checked) = server.branches["main"]
+    (; program) = checked.questions
+    analysed = [get_name(program, question) for question in program.questions[program.computed] if question.kind == Compiler.ASK_FUNCTION]
+    (; outcomes, obstacles, compiled, ran) = name_report(report)
+    return (; analysed = show_slots(checked, filter(slot -> haskey(checked.program.definitions, slot), analysed)), compiled, ran,
+            stopped = Set(keys(obstacles)), failed = Set(test for (test, (outcome, _)) in outcomes if outcome != "passed"))
 end
 
 "Call a function with a server that copies no function into another, so that each row of the table shows what the change itself reaches."
@@ -78,7 +78,7 @@ with_plain_server(action) = withenv(() -> with_server(action), "GIULIA_SETTINGS"
             text = foldl(replace_text, changes; init = EXAMPLE)
             set_definitions!(server.store, "main", text)
             slots = Set(get_slot(definition) for definition in read_definitions(text))
-            for slot in keys(get_program(server.store, "main").definitions)
+            for slot in keys(get_named_program(server.store, "main").definitions)
                 slot in slots || delete_definition!(server.store, "main", slot)
             end
         end
@@ -156,8 +156,8 @@ function collect_answers(questions)
         return kind, join(sort!([program.names.texts[parse(Int, part)] for part in split(name, '\n'; keepempty = false)]), '\n')
     end
     get_number(kind, slot) = Compiler.get_question!(program, kind, Compiler.get_number!(program.names, slot))
-    waiting = [get_number(Giulia.get_answer_kind(slot), slot) for slot in keys(questions.definitions)]
-    append!(waiting, (get_number(Compiler.ASK_CODE, slot) for slot in keys(questions.definitions) if endswith(slot, ')')))
+    waiting = [get_number(Giulia.get_answer_kind(slot), slot) for slot in keys(questions.known.definitions)]
+    append!(waiting, (get_number(Compiler.ASK_CODE, slot) for slot in keys(questions.known.definitions) if endswith(slot, ')')))
     foreach(number -> Compiler.find_answer!(program, number), waiting)
     while !isempty(waiting)
         number = pop!(waiting)
@@ -194,13 +194,13 @@ function compare_questions(random, edit_count)
             limit = rand(random, COPY_LIMITS)
             set_copy_limit!(questions, limit)
         elseif choice < 0.35
-            Giulia.change_definitions!(questions, copy(rand(random, programs)))
+            Giulia.set_program!(questions, Giulia.Program(rand(random, programs)))
         elseif choice < 0.6
-            definitions, other = copy(questions.definitions), rand(random, programs)
+            definitions, other = copy(questions.known.definitions), rand(random, programs)
             foreach(slot -> definitions[slot] = other[slot], rand(random, sort!(collect(keys(other))), rand(random, 1:2)))
-            Giulia.change_definitions!(questions, definitions)
+            Giulia.set_program!(questions, Giulia.Program(definitions))
         else
-            definitions = copy(questions.definitions)
+            definitions = copy(questions.known.definitions)
             for _ in 1:rand(random, 1:2)
                 if rand(random) < 0.15 && !isempty(definitions)
                     delete!(definitions, rand(random, sort!(collect(keys(definitions)))))
@@ -209,7 +209,7 @@ function compare_questions(random, edit_count)
                     definitions[get_slot(definition)] = definition
                 end
             end
-            Giulia.change_definitions!(questions, definitions)
+            Giulia.set_program!(questions, Giulia.Program(definitions))
         end
         difference_count += is_answer_wrong(questions, limit)
     end
@@ -224,7 +224,7 @@ function is_answer_wrong(questions, limit)
     Compiler.update_program!(questions.program)
     expected = Giulia.Questions()
     set_copy_limit!(expected, limit)
-    Giulia.change_definitions!(expected, questions.definitions)
+    Giulia.set_program!(expected, questions.known)
     Compiler.update_program!(expected.program)
     kept, new = collect_answers(questions), collect_answers(expected)
     kept == new && return false

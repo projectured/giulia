@@ -13,7 +13,7 @@ struct CheckedProgram
     questions::Questions
 end
 
-const EMPTY_PROGRAM = CheckedProgram(Program(Dict()), Dict(), Dict(), Dict(), Questions(nothing))
+const EMPTY_PROGRAM = CheckedProgram(Program(Dict{String,Definition}()), Dict(), Dict(), Dict(), Questions(nothing))
 
 """
 Check a program and compute its keys. `previous` is a program that is checked already, such as the one before an edit. Its
@@ -22,8 +22,7 @@ answers hold again when all that they read is the same.
 make_checked_program(program::Program, previous::CheckedProgram = EMPTY_PROGRAM) = @lock COMPILER_LOCK begin
     questions = previous === EMPTY_PROGRAM ? Questions() : previous.questions
     limit_size!(questions)
-    change_definitions!(questions, program.definitions)
-    Compiler.update_program!(questions.program)
+    use_program!(questions, program)
     checked = CheckedProgram(program, Dict(), Dict(), Dict(), questions)
     for (slot, definition) in program.definitions
         kind = definition isa FunctionDefinition ? Compiler.ASK_CODE : Compiler.ASK_LAYOUT
@@ -104,34 +103,12 @@ compute_keys(program::Program, checks::Dict{String,Check}) = @lock COMPILER_LOCK
     Dict(slot => compute_function_key(questions, slot) for (slot, check) in checks if check isa FunctionCheck && is_valid(check))
 end
 
-"The questions of a program. Another program of its chain can have them now, so they get its definitions again."
-function use_questions!(checked::CheckedProgram)
-    (; questions, program) = checked
-    if questions.source !== program.definitions
-        change_definitions!(questions, program.definitions)
-        Compiler.update_program!(questions.program)
-    end
-    return questions
-end
-
-"The number of each slot in the program table. The numbers never change in a store."
-const SlotNumbers = Dict{String,Int}
-
-function make_compile_work(store::Store, checked::CheckedProgram, key::String, slot::String, kind::Int = Compiler.ASK_CODE)
-    text, names = @lock COMPILER_LOCK begin
-        text, names = get_llvm_text(use_questions!(checked), slot, kind)
-        Compiler.fill_slot_numbers(text, [get_slot_number!(store, name) for name in names]), names
-    end
-    return CompileWork(key, () -> text, Base.Event(), nothing)
-end
-
-make_compile_work(::Store, ::CheckedProgram, key::String, signature::SignatureInput) =
-    (text = get_llvm_text(signature); CompileWork(key, () -> text, Base.Event(), nothing))
+"The questions of a program. Another program of its chain can have them now, so they get this one again."
+use_questions!(checked::CheckedProgram) = use_program!(checked.questions, checked.program)
 
 "The text for LLVM of the code that calls a function of a signature from outside."
 get_llvm_text(signature::SignatureInput) = @lock COMPILER_LOCK begin
-    questions = Questions()
-    change_definitions!(questions, Dict{String,Definition}(definition.name => definition for definition in signature.structs))
+    questions = use_program!(Questions(), make_program(Definition[signature.structs...]))
     number = Compiler.get_number!(questions.program.names, join([signature.result_type; signature.argument_types], '\n'))
     Compiler.ask(questions.program, Compiler.ASK_CALLER, number)
 end

@@ -58,7 +58,18 @@ function print!(printer::Printer, text::String)
 end
 
 function print_name!(printer::Printer, name::Int)
-    append_text!(printer.bytes, get_text(printer.names, name))
+    append_text!(printer.bytes, get_printed_name(printer.names, name))
+end
+
+# A name or a type as the text has it. A name with the number of a thing is in quotes.
+function get_printed_name(names::TextTable, name::Int)::String
+    text = get_text(names, name)
+    if is_vector_type(names, name)
+        return combine_texts(["Vector{", get_printed_name(names, get_element_type(names, name)), "}"])
+    elseif find_thing_number(text) != 0
+        return combine_texts(["var\"", text, "\""])
+    end
+    return text
 end
 
 function print_spaces!(printer::Printer, count::Int)
@@ -182,6 +193,10 @@ function print_simple_statement!(printer::Printer, node::Node)
             print!(printer, " ")
             print_value!(printer, node.children[1], false, 0)
         end
+    elseif node.kind == NODE_FUNCTION_NAME
+        print!(printer, "function ")
+        print_name!(printer, node.name)
+        print!(printer, " end")
     elseif node.kind == NODE_BREAK
         print!(printer, "break")
     elseif node.kind == NODE_CONTINUE
@@ -220,7 +235,7 @@ function print_signature!(printer::Printer, node::Node)
     result_type = node.children[2]
     size = 1
     if result_type.kind != NODE_NONE
-        size = 3 + ncodeunits(get_text(printer.names, result_type.name))
+        size = 3 + ncodeunits(get_printed_name(printer.names, result_type.name))
     end
     print_list!(printer, node.children[1].children, 1, size)
     print!(printer, ")")
@@ -351,7 +366,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
     elseif node.kind == NODE_TEXT
         print_quoted_text!(printer, get_text(printer.names, node.name))
     elseif node.kind == NODE_FIELD
-        name = get_text(printer.names, node.name)
+        name = get_printed_name(printer.names, node.name)
         object = node.children[1]
         print_value!(printer, object, !can_have_suffix(object), rest + 1 + ncodeunits(name))
         print!(printer, ".")

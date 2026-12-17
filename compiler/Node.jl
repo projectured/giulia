@@ -27,6 +27,7 @@ const NODE_BREAK = 24
 const NODE_CONTINUE = 25
 const NODE_C_CALL = 26                       # the constant with the library, the result type, the types as a list, and the arguments
 const NODE_PARAMETERS = 27                   # a name with types in braces, such as `Vector{Int}`; only until the reader checks it
+const NODE_FUNCTION_NAME = 28                # a function without a method, as `function wrap end`
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an

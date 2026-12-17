@@ -246,6 +246,8 @@ function check_definition!(reading::Reading, node::Node)
         add_error!(reading, node.line, combine_texts([name, " is a function of the language"]))
     elseif node.kind == NODE_CONSTANT && is_julia_name(name)
         add_error!(reading, node.line, combine_texts(["a constant can not have the name ", name, ", because Julia uses it"]))
+    elseif node.kind == NODE_FUNCTION_NAME
+        check_function_name!(reading, node)
     end
     if is_struct(node)
         check_typed_names!(reading, node.children, "field")
@@ -265,6 +267,14 @@ function check_name!(reading::Reading, name::Int, line::Int)
     end
     if !is_name || text == "ccall" || text == "cglobal"
         add_error!(reading, line, combine_texts(["`", text, "` can not be a name"]))
+    end
+end
+
+# A variable belongs to one definition, so it is no thing.
+function check_variable_name!(reading::Reading, name::Int, line::Int)
+    text = get_text(reading.names, name)
+    if find_thing_number(text) != 0
+        add_error!(reading, line, combine_texts(["`", text, "` is the name of a thing, so it can not be a variable"]))
     end
 end
 
@@ -315,16 +325,24 @@ function check_type!(reading::Reading, node::Node)
     end
 end
 
-function check_function_definition!(reading::Reading, node::Node)
+function check_function_name!(reading::Reading, node::Node)
     name = get_text(reading.names, node.name)
     if is_julia_name(name)
         add_error!(reading, node.line, combine_texts(["a function can not have the name ", name, ", because Julia uses it"]))
     end
+end
+
+function check_function_definition!(reading::Reading, node::Node)
+    check_function_name!(reading, node)
     arguments = node.children[1].children
     check_typed_names!(reading, arguments, "argument")
     reader = PathReader(reading, Int[], has_result(node.children[3]), 0)
     assigned = Bool[]
     for argument in arguments
+        # An argument that is no name with a type has no name, and it gave an error already.
+        if argument.name != 0
+            check_variable_name!(reading, argument.name, argument.line)
+        end
         push!(reader.variables, argument.name)
         push!(assigned, true)
     end
@@ -339,7 +357,7 @@ function check_function_definition!(reading::Reading, node::Node)
         check_inner_type!(reader, result_type)
     end
     if check_block!(reader, block, assigned) && reader.gives_value
-        add_error!(reading, node.line, combine_texts(["a path through ", name, " ends without `return`"]))
+        add_error!(reading, node.line, combine_texts(["a path through ", get_text(reading.names, node.name), " ends without `return`"]))
     end
 end
 
@@ -432,6 +450,7 @@ function check_assignment_paths!(reader::PathReader, node::Node, assigned::Vecto
     if target.kind == NODE_NAME
         check_expression!(reader, node.children[2], assigned)
         check_name!(reader.reading, target.name, target.line)
+        check_variable_name!(reader.reading, target.name, target.line)
         assigned[find_variable(reader, target.name)] = true
     elseif target.kind == NODE_FIELD || target.kind == NODE_INDEX
         check_expression!(reader, target, assigned)
@@ -449,6 +468,7 @@ function check_loop!(reader::PathReader, node::Node, assigned::Vector{Bool})
         check_expression!(reader, node.children[1], assigned)
     else
         check_name!(reader.reading, node.name, node.line)
+        check_variable_name!(reader.reading, node.name, node.line)
         values = node.children[1]
         if values.kind == NODE_CALL && values.name == NAME_COLON && length(values.children) == 2
             check_expression!(reader, values.children[1], assigned)

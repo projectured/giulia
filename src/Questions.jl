@@ -1,20 +1,33 @@
 # The questions of the compiler about a program, and its answers as checks.
 
 """
-The questions of the compiler about a program, with the definitions that it has now. `source` is the table that gave them.
+The program `known` in the memory of the compiler: its questions are `program`, and its things are `bound`. `before` is the program that the
+compiler had before, and `changed_things` are the things that have another part in one of the two. A report goes from one to the other some times.
 Each edit uses more memory. When the questions use more than `size_limit` bytes, they start again.
 """
 mutable struct Questions
-    const definitions::Dict{String,Definition}
-    source::Dict{String,Definition}
+    known::Program
     size_limit::Int
+    bound::Compiler.BoundProgram
     program::Compiler.Program
-    Questions(::Nothing) = new(Dict(), Dict(), typemax(Int))          # the questions of no program
+    before::Program
+    changed_things::Set{String}
+    Questions(::Nothing) = new(Program(Dict{String,Definition}()), typemax(Int))          # the questions of no program
+end
+
+Questions() = restart!(Questions(nothing))
+
+"Forget all that the compiler knows."
+function restart!(questions::Questions)
+    questions.known = questions.before = Program(Dict{String,Definition}())
+    questions.changed_things = Set()
+    questions.size_limit = typemax(Int)
+    questions.program = make_program_with_settings()
+    questions.bound = Compiler.make_bound_program(questions.program)
+    return questions
 end
 
 # The variable `GIULIA_SETTINGS` of the environment has the settings of the compiler, such as `copy limit=0`. A `,` is between two.
-Questions() = (questions = Questions(nothing); questions.program = make_program_with_settings(); questions)
-
 function make_program_with_settings()
     program = Compiler.make_marked_program()
     for setting in eachsplit(get(ENV, "GIULIA_SETTINGS", ""), ','; keepempty = false)
@@ -29,33 +42,46 @@ get_used_size(questions::Questions) = CompilerMemory.get_used_size(CompilerMemor
 # What is in the memory of the first check stays, and what the edits add is for the most part not used again.
 set_size_limit!(questions::Questions) = questions.size_limit == typemax(Int) && (questions.size_limit = 2 * get_used_size(questions) + 1 << 28)
 
-"Forget all answers when they use too much memory. The programs of the chain give their definitions again."
-function limit_size!(questions::Questions)
-    get_used_size(questions) > questions.size_limit || return
-    questions.program = make_program_with_settings()
-    questions.size_limit = typemax(Int)
-    empty!(questions.definitions)
-    questions.source = questions.definitions
-    return nothing
+# The programs of the chain then give their definitions again.
+limit_size!(questions::Questions) = get_used_size(questions) > questions.size_limit && restart!(questions)
+
+"Give the compiler another program, and find the answers about it. After a fault, the compiler starts again, because its things can be wrong."
+function use_program!(questions::Questions, program::Program)
+    questions.known === program && return questions
+    try
+        set_program!(questions, program)
+        Compiler.update_program!(questions.program)
+    catch
+        restart!(questions)
+        rethrow()
+    end
+    return questions
 end
 
-"Change the program of the questions into another one."
-function change_definitions!(questions::Questions, definitions::Dict{String,Definition})
-    (; program) = questions
-    change(slot, text) = Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), text)
-    for slot in setdiff(keys(questions.definitions), keys(definitions))
-        change(slot, "")
-        delete!(questions.definitions, slot)
+"Give the compiler another program."
+function set_program!(questions::Questions, new::Program)
+    (; known, bound, program) = questions
+    if isempty(known.contents) && isempty(new.contents)
+        change(slot, text) = Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), text)
+        foreach(slot -> change(slot, ""), setdiff(keys(known.definitions), keys(new.definitions)))
+        get_text(definitions, slot) = haskey(definitions, slot) ? definitions[slot].text : ""
+        foreach(((slot, definition),) -> definition.text == get_text(known.definitions, slot) || change(slot, definition.text), new.definitions)
+        return set_known!(questions, new, Set{String}())
     end
-    for (slot, definition) in definitions
-        known = get(questions.definitions, slot, nothing)
-        known !== nothing && known.text == definition.text && continue
-        change(slot, definition.text)
-        questions.definitions[slot] = definition
-    end
-    questions.source = definitions
-    return nothing
+    things = questions.before === new ? questions.changed_things : find_changed_things(known, new)
+    foreach(thing -> set_thing!(bound, new, thing), things)
+    return set_known!(questions, new, things)
 end
+
+"Say that the compiler has another program now, and which things have another part in it."
+function set_known!(questions::Questions, new::Program, changed_things::Set{String})
+    questions.before, questions.known, questions.changed_things = questions.known, new, changed_things
+    return questions
+end
+
+"Give a thing in the memory of the compiler the parts that it has in a program."
+set_thing!(bound::Compiler.BoundProgram, program::Program, thing::String) =
+    Compiler.set_thing!(bound, thing, get(program.names, thing, ""), get(program.places, thing, ""), haskey(program.contents, thing) ? program.contents[thing].text : "")
 
 function get_question(questions::Questions, kind::Int, slot::String)
     (; program) = questions
@@ -70,16 +96,23 @@ find_name(questions::Questions, name::Int) = name == 0 ? nothing : questions.pro
 
 "The answer about the definition in a slot, as a check. A constant has the check of a struct without errors."
 function make_check(questions::Questions, slot::String)
-    (; program, definitions) = questions
-    definition = definitions[slot]
+    (; program) = questions
+    definition = questions.known.definitions[slot]
     definition isa ConstantDefinition && return StructCheck([], nothing)
     number = Compiler.get_number!(program.names, slot)
-    answer = definition isa StructDefinition ? Compiler.ask_layout(program, number) : Compiler.read_function_answer(program, get_answer_text(questions, slot))
+    answer = read_answer(questions, slot)
     errors = map(CodeError, Compiler.find_lines(program, number, answer.error_nodes), answer.error_messages)
     obstacle = find_name(questions, answer.obstacle)
     definition isa StructDefinition && return StructCheck(errors, obstacle)
     return FunctionCheck(find_name(questions, answer.result_type), [program.names.texts[name] for name in answer.called_slots], errors, obstacle)
 end
+
+function read_answer(questions::Questions, slot::String)
+    (; program) = questions
+    return endswith(slot, ')') ? Compiler.read_function_answer(program, get_answer_text(questions, slot)) : Compiler.ask_layout(program, Compiler.get_number!(program.names, slot))
+end
+
+get_error_nodes(questions::Questions, slot::String) = read_answer(questions, slot).error_nodes
 
 is_c_slot(slot::String) = startswith(slot, Compiler.C_SLOT_START)
 
@@ -96,9 +129,7 @@ const C_FUNCTION_CHECK = FunctionCheck(nothing, [], [], nothing)
 Check each definition of a program, with no answer from before.
 """
 check_program(program::Program) = @lock COMPILER_LOCK begin
-    questions = Questions()
-    change_definitions!(questions, program.definitions)
-    Compiler.update_program!(questions.program)
+    questions = use_program!(Questions(), program)
     checks = Dict{String,Check}(slot => make_check(questions, slot) for slot in keys(program.definitions))
     add_c_functions!(checks)
     LAST_CHECKS[] = (checks, questions)
@@ -111,8 +142,7 @@ const LAST_CHECKS = Ref{Tuple{Any,Questions}}()
 "Check the definition in one slot, with the answers that `checks` has already."
 check_slot!(checks::Dict{String,Check}, program::Program, slot::String) = @lock COMPILER_LOCK begin
     if !isassigned(LAST_CHECKS) || first(LAST_CHECKS[]) !== checks
-        LAST_CHECKS[] = (checks, Questions())
-        change_definitions!(last(LAST_CHECKS[]), program.definitions)
+        LAST_CHECKS[] = (checks, set_program!(Questions(), program))
     end
     questions = last(LAST_CHECKS[])
     name = Compiler.get_number!(questions.program.names, slot)

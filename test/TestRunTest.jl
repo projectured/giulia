@@ -10,13 +10,14 @@ function compile_and_run_tests(runtime_path, store, checked, tests; options...)
     end
 end
 
-"Compile and run tests of the branch `main` after an edit, or all of them. Return the results by test."
+"Compile and run tests of the branch `main` after an edit, or all of them. Return the results by test, with names."
 function run_branch_tests(store, text; tests = nothing, runtime_path = RUNTIME_PATH, options...)
     set_definitions!(store, "main", text)
-    program = get_program(store, "main")
-    checked = make_checked_program(program)
-    tests = @something tests [slot for (slot, definition) in program.definitions if is_test(definition)]
-    return Dict(result.test => result for result in compile_and_run_tests(runtime_path, store, checked, tests; options...))
+    checked = get_checked_program(store, "main")
+    names = make_shown_slots(checked, keys(checked.checks))
+    chosen = filter(slot -> tests === nothing ? is_test(checked.program, slot) : names[slot] in tests, collect(keys(names)))
+    return Dict(names[result.test] => (; result.outcome, result.signal, result.reason, used_slots = Set(names[slot] for slot in result.used_slots))
+                for result in compile_and_run_tests(runtime_path, store, checked, chosen; options...))
 end
 
 "Make a program that starts the run process after some commands of the shell."
@@ -114,8 +115,10 @@ make_deep_test(depth) = """
                 @test results["test_time()"].used_slots == Set(["test_time()", "choose(Int)", "spin(Int)"])
             end
             # No program of the language gives a signal, so this test puts a wrong instruction into the code.
-            offsets, _ = compile_functions!(store, make_checked_program(get_program(store, "main")), ["choose(Int)"])
-            open(file -> (seek(file, offsets["choose(Int)"]); write(file, 0x0f, 0x0b)), store.code_path; read = true, write = true)
+            checked = get_checked_program(store, "main")
+            slot = only(slot for (slot, name) in make_shown_slots(checked, keys(checked.checks)) if name == "choose(Int)")
+            offsets, _ = compile_functions!(store, checked, [slot])
+            open(file -> (seek(file, offsets[slot]); write(file, 0x0f, 0x0b)), store.code_path; read = true, write = true)
             result = run_branch_tests(store, text; tests = ["test_pass()"])["test_pass()"]
             @test (result.outcome, result.signal, result.used_slots) == (Giulia.crashed, 4, Set(["test_pass()"]))
         end

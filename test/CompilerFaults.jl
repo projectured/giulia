@@ -44,8 +44,8 @@ const FAULT_PROGRAMS = Dict(
 
 get_literal(text) = string('"', escape_string(text, "\"\$"), '"')
 
-"The compiler with its tests, as one text. Julia gives the numbers that the tests expect."
-function write_tested_compiler()
+"The tests of the compiler as a program, as a text. Julia gives the numbers that they expect."
+function write_compiler_tests()
     julia_module = Module(:Compiler)
     foreach(name -> Core.eval(julia_module, :(const $name = $(getglobal(CompilerInJulia, name)))),
             filter(name -> !startswith(string(name), '#') && !(name in (:eval, :include, :CompilerInJulia)), names(CompilerInJulia; all = true)))
@@ -54,7 +54,7 @@ function write_tested_compiler()
         number = Base.invokelatest(() -> julia_module.compile_to_number(text, change))
         "function test_$name()\n    return compile_to_number($(get_literal(text)), $(get_literal(change))) == $number\nend"
     end
-    return join([CompilerInJulia.SOURCE; FAULT_TESTS; tests], "\n")
+    return join([FAULT_TESTS; tests], "\n")
 end
 
 # What a fault changes: one word into another one of its group.
@@ -90,9 +90,13 @@ end
 "Start a server whose branch `main` has the compiler with its tests, and call the function with the server and with `ask`."
 function with_tested_compiler(action)
     with_server() do server
-        ask(arguments...; input = "") = answer_request!(server, collect(String, arguments), input)
-        answer = ask("set", "main"; input = write_tested_compiler())
-        answer.is_good || error("the store does not take the compiler: $(answer.text)")
+        ask(arguments...; input = "") = ask_server(server, arguments...; input)
+        # Each file of the compiler is a group. A file can use what a later one defines.
+        files = ["$file.jl" => read(joinpath(CompilerInJulia.FOLDER, "$file.jl"), String) for file in CompilerInJulia.FILES]
+        for (group, text) in [files; "tests.jl" => write_compiler_tests()]
+            answer = ask("set", "main", group; input = text)
+            answer.is_good || error("the store does not take $group: $(answer.text)")
+        end
         answer = ask("test", "main")
         answer.is_good || error("the tests of the compiler do not pass: $(answer.text)")
         return action(server, ask)
@@ -107,9 +111,11 @@ function explain_random_faults(server, ask, random, count; show_report = (report
     reports, hidden_count = FaultReport[], 0
     ask("branch", "fault", "main")
     state = get_branch_state!(server, "main")
-    (; definitions) = state.checked.program
+    (; definitions) = make_named_program(state.checked)
+    names = make_shown_slots(state.checked, keys(state.checked.checks))
+    slots = Dict(name => slot for (slot, name) in names)
     is_of_test(slot) = !occursin(definitions[slot].text, CompilerInJulia.SOURCE)
-    used_slots = sort!(collect(filter(!is_of_test, union((result.used_slots for result in values(state.results))...))))
+    used_slots = sort!(filter!(!is_of_test, [names[slot] for slot in union((result.used_slots for result in values(state.results))...)]))
     while length(reports) < count
         slot = rand(random, used_slots)
         (; text) = definitions[slot]
@@ -123,8 +129,9 @@ function explain_random_faults(server, ask, random, count; show_report = (report
                 test, outcome = match(r"\"test\": \"([^\"]*)\", \"outcome\": \"([^\"]*)\"", answer.text)
                 time = @elapsed answer = ask("explain", "fault", test)
                 found = match(r"\"first_difference\": \{\"call\": \"([^(]*)\(", answer.text)
-                names = [first(split(name, '(')) for name in [slot; collect(only(values(find_callers(state.checked.checks, [slot]))))]]
-                push!(reports, FaultReport(slot, test, outcome, answer.text, found !== nothing && found[1] in names, time))
+                callers = only(values(find_callers(state.checked.checks, [slots[slot]])))
+                functions = [first(split(name, '(')) for name in [slot; [names[caller] for caller in callers]]]
+                push!(reports, FaultReport(slot, test, outcome, answer.text, found !== nothing && found[1] in functions, time))
                 show_report(last(reports), fault)
             end
         end

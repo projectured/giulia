@@ -11,7 +11,7 @@
 push!(LOAD_PATH, "@stdlib")
 
 using Giulia
-using Giulia: Changes, CodeError, Compiler, FunctionCheck, FunctionDefinition, MergeException, ReadException, StoreException,
+using Giulia: CodeError, Compiler, FunctionCheck, FunctionDefinition, MergeException, ReadException, Resolutions, StoreException,
               StructDefinition, check_slot!, find_ancestors, find_reached_slots, get_program_number, get_slot_number!,
               make_signature_input
 using Random: MersenneTwister, shuffle
@@ -56,7 +56,7 @@ end
 
 if first(ARGS, 1) == ["--seeds"]
     include(remove_test_set, "Example.jl")
-    for file in ("JuliaComparison", "MachineCode", "RandomProgram", "CheckerTest", "MutationTest", "StoreTest", "TestRunTest", "ServerTest",
+    for file in ("NamedProgram", "JuliaComparison", "MachineCode", "RandomProgram", "CheckerTest", "MutationTest", "StoreTest", "TestRunTest", "ServerTest",
                  "ProofTest", "ProgramRunTest", "CollectTest", "ManyAgentsTest")
         include(remove_test_set, file * ".jl")
     end
