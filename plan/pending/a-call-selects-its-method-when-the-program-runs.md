@@ -1,8 +1,8 @@
 # A call selects its method when the program runs
 
-> **Status (2026-12-17):** approved by the owner, who decided its main points in a discussion on the same day. No step is
-> done. It is the second of five language plans for the port of the projectured editor. Step 1
-> can start at any time. The other steps start after step 6 of
+> **Status (2026-12-17):** approved by the owner, who decided its main points in a discussion on the same day. Step 1, the probe, is
+> done. A selection is faster than in Julia. The rule of section 6 does not fit some methods of the editor, so **the plan stops for a decision of the owner**:
+> section 3 has a better rule as a proposal. It is the second of five language plans for the port of the projectured editor. The other steps start after step 6 of
 > [the compiler that compiles itself](the-compiler-compiles-itself.md), so the server and the run process are written one
 > time.
 
@@ -40,11 +40,12 @@ name](a-field-is-found-by-its-name.md); E. [the outside](a-program-has-tasks-fil
 | 5 | The compiler finds the type of a call that selects its method at run time. A promise is possible, and not necessary. | the owner, 2026-12-16 ([decision 22](../../documentation/design/design-decisions.md#22-the-compiler-finds-the-type-of-an-open-call-and-a-promise-is-possible)) |
 | 6 | A call goes to a slot that is named by what the caller knows. A closure is named by its place. The use of a field reads only this field. | proposals of step 1 of the plan of the compiler (decisions 19 to 21) |
 
-All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
+All other choices in this plan are proposals of the assistant, which the owner approved with the plan. The probe of step 1 added the four proposals at the end
+of section 3, which wait for the owner.
 
-## 3. What the two measures showed
+## 3. What the measures showed
 
-Both measures used the projectured editor in Julia, because Giulia can not run it yet. The unit is one key press in the
+The first two measures used the projectured editor in Julia, because Giulia can not run it yet. The unit is one key press in the
 JSON example: from the key to the complete new print, without the window. The instructions are exact to 1 %, and other work
 on the machine does not change them.
 
@@ -81,11 +82,90 @@ ran before, no list is new.
 
 **Limits of the measures:**
 
-- The general code is that of Julia. Giulia selects a method in another way, so its loss can be smaller or larger. Step 1 measures this.
+- The general code is that of Julia. Giulia selects a method in another way, and its general code is faster, as the next measure shows.
 - The probe itself makes the calls of general code slower, with and without exact codes. So only the difference counts. An earlier form of
   the probe gave 5 to 18 %.
 - Five examples are not in the count. Julia crashed in the first of the four examples with formulas, and `json_file_view` did not end in 3
   minutes. Nobody looked for the causes.
+
+### What the probe of step 1 showed
+
+**Does the rule of section 6 select the method of Julia? Not always: it finds no winner for some calls of 84 functions of the editor.**
+[select-methods.jl](../../probe/select-methods.jl) took the 3,959 functions of the loaded editor that have two or more methods, with one or more of the editor. They have 31,555 methods. These
+numbers also contain the functions that make a value of a type, such as `Label(...)`. The lists of types come from two places: the lists for which Julia compiled a method when one of four groups of 18
+example documents ran, and lists that the probe made by chance so that they fit the methods.
+
+| | Compiled lists, for each group of examples | Lists by chance |
+|---|---|---|
+| lists for which Julia selects a method | 35,437 to 38,021 | 696,812 |
+| the rule of section 6 finds no winner | 651 to 678 | 7,499 |
+| the better rule below finds no winner | 604 to 625 | 362 |
+| one of the two rules selects another method than Julia | 0 | 0 |
+
+The cause is a method that accepts any number of arguments, beside one that accepts each type. 84 functions of the editor have both, and most of them make a document. The editor also adds 120
+such methods to `push!`, `firstindex`, `lastindex` and `isempty` of Julia. The 72 examples use only one kind of these calls, `isempty` of a list of cells.
+
+```julia
+PaneGroup(items::Document...)         # any number of documents
+PaneGroup(items)                      # one value of any type
+
+PaneGroup(page)                       # both methods fit. Julia takes the first one.
+```
+
+The first method also accepts calls with two or three documents, so neither of the two accepts fewer calls than the other one.
+
+**A better rule.** A call has a fixed number of arguments. So the rule looks only at calls with this number: *of the methods that fit, the one wins that accepts the fewest types for this
+number of arguments.* For one argument, the first method accepts a `Document` and the second one accepts `Any`, so the first one wins. If two methods accept the same of these calls, the one that
+accepts fewer of all calls wins.
+
+**What remains is in the library of Julia, with one method of the editor.** For 67 pairs of methods, only Julia finds a winner. They are in 16 functions: `convert` (22), `*` and `==` (7 each), `in` (6),
+`-` (5), `vcat` (4), `+` and `peek` (3 each), `copy` and `iterate` (2 each), and `eachindex`, `eltype`, `getindex`, `length`, `show` and `summary`. The causes:
+
+| Cause | Example |
+|---|---|
+| each of the two methods has the narrower type at another place | `getindex(::Array, ::AbstractUnitRange)` and `getindex(::Array, ::AbstractRange{Int64})` |
+| one method asks for a type, and the other one for two equal types | `*(::Complex, ::Complex)` and `*(::T, ::T) where {T<:Number}` |
+| a union, of which one part is not below the other type | `eachindex(::IndexLinear, ::Union{Array,Memory})` and `eachindex(::IndexLinear, ::AbstractVector)` |
+| a type parameter whose limit stands only in the definition of the struct | `in(x, ::KeySet{<:Any,<:Dict})` and `in(x, ::KeySet)` |
+| the type without values | `convert(::Type{Union{}}, x...)` and `convert(::Type{T}, ::Number) where {T<:AbstractChar}` |
+
+The method of the editor is `convert(::Type{ImmutableList{T}}, ::AbstractVector)`, beside `convert(::Type{T}, ::T) where {T<:AbstractArray}` of Julia. No example calls it with a value that is an
+`ImmutableList{T}` already. One more method for this value gives it a winner. Giulia has its own library (plan A), so the methods there get a form with a winner. In all these cases the run stops and
+names both methods. The rule never selected another method than Julia.
+
+**The two questions of the rule need no type system of Julia.** Does a type fit, and does a method accept fewer types than another one? [fit-types.jl](../../probe/fit-types.jl) answers both in 89 lines. For
+1.7 million pairs of a list and a method, each answer is that of Julia. For 9.3 million pairs of two methods, 33 answers differ, because the form of a type has rare cases. With these answers, the
+better rule selects the same method for each list, and it also finds the method of Julia for 3 of the 362 lists without a winner.
+
+**Is a selection as fast as in Julia? Yes: it needs 0.13 to 0.63 of the time.** [selection-costs.c](../../probe/selection-costs.c) has the form of sections 5 to 7, and
+[selection-costs.jl](../../probe/selection-costs.jl) does the same work in Julia. The numbers are ns for each call, with 10,000 calls in a row and types in an order by chance:
+
+| | C, in the form of this plan | Julia 1.14 |
+|---|---|---|
+| the first call for a list of types, with 401 methods | 340 to 440 | 990 to 1,045 |
+| a direct call through the program table | 1.2 | 1.2 to 1.4 |
+| a call that selects, with values of 1 / 2 / 16 / 400 types | 1.6 / 6.5 / 10 to 11 / 12 | 5.5 / 10 to 11 / 38 / 69 to 76 |
+| the same, with an `Int` as one more argument | 1.6 / 6.6 / 10 to 11 / 12 | 12 / 17 / 51 / 86 to 97 |
+| the same, and the caller does not know the type of the result | 2.0 / 6.6 / 10 to 11 / 11 to 12 | 8.2 / 13 / 46 / 76 to 83 |
+| two arguments without a known type, with values of 1 / 2 / 16 types | 1.7 to 2.2 / 7 to 9 / 11 to 12 | 6.1 / 12 / 76 |
+| `isa` with an abstract type | 0.4 | 7 to 8 |
+| a very small method with a type parameter: exact code / general code | 0.3 to 0.4 / 2.0 to 3.3 | 0.04 / 12 to 16 |
+
+- **Measure 2 of section 13 holds:** 12 ns against 69 to 76 ns.
+- **Memory:** a row needs 32 bytes. A table for 10,000 selections has 16,384 rows and 0.5 MB, so it fits into the limit of measure 6. This is a computed number.
+- **One case is slower.** For a function with two or three methods, Julia tests the types in the caller and needs no selection. With two types this takes 1.5 ns, and the
+  selection takes 6.5 ns. With 100,000 calls in a row, the processor can not learn the order of the types, and the two need 4.7 and 6.7 ns.
+- **General code** needs about 0.2 of the time of the general code of Julia, and 5 to 10 times that of exact code for this very small method.
+
+**Four proposals of the assistant, which wait for the owner:**
+
+1. **The better rule** replaces the one of section 6.
+2. **A pair of methods without a winner stays an error,** also when Julia selects one. The message names both methods, and an agent adds a third one or makes one of them narrower.
+   The rule of section 4, that each accepted program gives the result of stock Julia, then has this limit, and point 4 of the proof in section 13 too.
+3. **A call that selects passes each argument as a pointer,** so a small value gets a box. Each method gets a small second entry, which reads the values from the pointers. The plan did not say
+   who does this. The C program works in this way.
+4. **No test of the types in the caller,** also for two or three methods. Such a test is a list of methods in the machine code, and each new method would compile each caller again. An agent that
+   needs these 2 to 5 ns writes `if x isa Label` itself.
 
 ## 4. What the language gets
 
@@ -280,7 +360,8 @@ The compiler itself uses the old language until the end of this plan.
 
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit.
 
-- [ ] **Step 1: the probe.** It has two parts, and no compiler.
+- [x] **Step 1: the probe.** It has two parts, and no compiler. Done on 2026-12-17. Section 3 has the results. Some methods of the editor do not fit the rule of
+  section 6, so the plan stops here for a decision of the owner about the four proposals of section 3.
   *The rule:* the rule of section 6 in Julia, for all functions of the editor with many methods, and for the lists of types that the 53
   examples use.
   *The speed:* a small C program with boxes, the table of selections, a general code and an exact code, beside the same program in Julia.
@@ -318,7 +399,7 @@ One difference stops the plan until its cause is known.
 | | Measure | Limit |
 |---|---|---|
 | 1 | from an edit of one method to its test results, in a program with 10,000 functions, where one function has 400 methods; median of 100 | 100 ms |
-| 2 | a call that selects one of 400 methods at run time, after its first time | the time of Julia |
+| 2 | a call that selects one of 400 methods at run time, after its first time | the time of Julia. The probe of step 1: 0.17 of it |
 | 3 | a program with abstract types, closures and type parameters, with exact codes where `codes` proposes them | 1.2 times the time of Julia |
 | 4 | the same program with only general codes | a report |
 | 5 | the compile of the compiler by itself, which uses no new part | 5 % slower than before this plan |
@@ -340,8 +421,10 @@ If a limit does not hold, the report names the cause. The owner then decides how
 ## 15. Risks
 
 - **The rule of Julia has special cases.** For types with parameters and unions, Julia selects some methods with rules that are not
-  in its manual. The program must give the result of Julia, so each such case must be in the rule or be refused. Step 1
-  counts them.
+  in its manual. Step 1 found them only in the library of Julia, for lists of types that Julia compiled or that the probe made by chance. A list that the probe did
+  not make can have one more case. The run then stops, and no other method runs.
+- **A mark in a loop.** Each call sets the mark of its function, also when the function is copied into a loop. LLVM then does not work on many elements at a time: 0.39 ns for each element in place
+  of 0.03 ns, in the C program with the instructions of the machine. Measure 3 can fail because of this. The compiler can write the mark one time, before the loop. Step 4 tries this.
 - **Two kinds of code.** A fault in the exact code only shows when a test runs with it. A kept result from the general code
   does not show it. So the proof runs both, but a fault in the compiler can still hide between two proofs.
 - **A type parameter with too many types.** One method of the editor has 6,252 lists of types in Julia today. With one code as the normal case, only

@@ -257,7 +257,8 @@ for an `Item`". What is behind the slot is one method, or the code that selects 
 - **Why:** a new method changes a slot, and no caller.
 - **Rejected:** a caller that reads the list of the methods, as the first form of the probe did. One new method
   then reached each caller and each test.
-- **Shown by:** [count-hard-features.jl](../../probe/count-hard-features.jl).
+- **Shown by:** [count-hard-features.jl](../../probe/count-hard-features.jl). [selection-costs.jl](../../probe/selection-costs.jl) for the speed: a selection needs 0.13 to 0.63 of the
+  time of Julia. [select-methods.jl](../../probe/select-methods.jl) compares the selected methods with those of Julia.
 
 ## 20. A closure is named by its place
 
@@ -565,7 +566,7 @@ of the program or its tests use, and one general code for all others. The genera
 - **Rejected:** an error for a type that the compiler did not know. A correct Julia program then fails.
 - **Cost:** two kinds of code must give the same result, so the proof must cover both.
 - **Shown by:** [general-code-costs.jl](../../probe/general-code-costs.jl). After 8 other documents, a document of projectured uses a new list of types
-  in 0.05 % of its calls, in the median.
+  in 0.05 % of its calls, in the median. [selection-costs.jl](../../probe/selection-costs.jl): general code needs about 0.2 of the time of the general code of Julia.
 
 ## 43. A content is a text with numbers in the place of names
 
