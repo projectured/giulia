@@ -3,7 +3,7 @@
 > **Status (2026-12-16):** approved by the owner. Changed on the same day, after the owner agreed to five
 > points: holders, the report of a fault, parts from Julia, C libraries, and documents. Steps 1 to 5 are done
 > (sections 8.1 to 8.5). The first two started before the prototype was complete, on the word of the owner. Step 6 comes after
-> the plan of [the bound database](the-program-is-a-bound-database.md).
+> the plan of [the bound database](../done/the-program-is-a-bound-database.md).
 
 ## 1. The goal
 
@@ -449,7 +449,7 @@ the owner does.
   function or in a function that calls it. A crash and a test that never ends also give a report. Done, see section 8.5.
 - [ ] **Step 6: the server.** The server of section 6, with its two holders, takes the place of the server
   in Julia.
-  [The bound database](the-program-is-a-bound-database.md) comes before this step, because this step writes the store again.
+  [The bound database](../done/the-program-is-a-bound-database.md) comes before this step, because this step writes the store again.
   *Done when* the commands of the first plan give the same answers as before, no Julia process runs,
   and a fault in one compile process or in one test stops nothing else. The store has all answers (section 3): in 10,000 random edits with
   restarts and with `collect` between them, the compiler makes no answer that the store has, and each stored answer is equal to a new one.
@@ -555,7 +555,7 @@ that agreed again later.
 **The code.** [compiler/](../../compiler/) has the new compiler: 216 functions and 16 structs in 3,442 lines. The same
 parts of the prototype have 1,153 lines, but the parser of Julia is not in this count. The package in
 `bridge/` runs the new compiler in Julia, below the store and the server of the prototype. Step 3 of
-[the bound database](the-program-is-a-bound-database.md) removed the compiler of the prototype, and `bridge/` became a part of
+[the bound database](../done/the-program-is-a-bound-database.md) removed the compiler of the prototype, and `bridge/` became a part of
 the main package.
 
 **The three conditions hold:**

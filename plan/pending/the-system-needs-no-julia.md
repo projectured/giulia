@@ -83,7 +83,7 @@ ending `.gl`. This changed 102 lines in 48 files, and all 67,258 checks of the s
 A file of Julia never gets the ending `.gl`. It goes away when Giulia code takes its place.
 
 **The names of the groups.** A group has the name of a file, and the compiler accepts only names that end in `.jl`. The rule becomes `.gl`, also for
-`main.gl`. This must be done before step 6 of [the bound database](the-program-is-a-bound-database.md), because `giulia save` then writes
+`main.gl`. This must be done before step 6 of [the bound database](../done/the-program-is-a-bound-database.md), because `giulia save` then writes
 files with these names into git. A store of today has groups with the old ending, so the number of its form grows by one, and the server refuses it.
 
 **The colors.** GitHub and VS Code do not know `.gl`. The file `.gitattributes` tells GitHub to show it as Julia, and

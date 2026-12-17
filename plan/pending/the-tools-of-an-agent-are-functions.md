@@ -107,7 +107,7 @@ documents and records, and not code. Section 10.1 has the count for the steps th
 | `giulia set <branch>` | exists; its answer also gets the results of the tests | `set_text!` |
 | `giulia set <branch> --whole` | new | none |
 | `giulia delete <branch> <thing>` | exists | `delete_definition!` |
-| `giulia rename`, `bind`, `move` | come with [the bound database](the-program-is-a-bound-database.md) | `rename!`, `bind!`, `move!` |
+| `giulia rename`, `bind`, `move` | come with [the bound database](../done/the-program-is-a-bound-database.md) | `rename!`, `bind!`, `move!` |
 | `giulia branch`, `merge`, `take`, `delete-branch` | exist, or come with [the macros](the-macros-are-a-program-of-their-own.md) | none, because they are about more than one program |
 
 - **`set` gives the results of the tests.** It stores the program first, so nothing is lost when the agent ends the command.

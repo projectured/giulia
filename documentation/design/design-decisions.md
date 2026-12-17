@@ -523,7 +523,7 @@ comments and the spelling of some numbers, such as `1_000`. Each entry has the n
 
 ## 40. The tree alone decides how the code looks
 
-**Built in [Printer.gl](../../compiler/Printer.gl). A proposal in the plan of [the bound database](../../plan/pending/the-program-is-a-bound-database.md),
+**Built in [Printer.gl](../../compiler/Printer.gl). A proposal in the plan of [the bound database](../../plan/done/the-program-is-a-bound-database.md),
 which the owner approved.** The printer makes each line end and each space. The same definition always has the same text.
 
 - **A line has at most 100 characters.** A statement that is longer goes on below the place where its list or its operation starts. When
@@ -866,7 +866,7 @@ branch uses.
 
 ## 70. Git has the program as text, with the numbers
 
-**Built. That git has the text: the owner. The form of the files: a proposal,** in [the plan](../../plan/pending/the-program-is-a-bound-database.md#the-files). A file for each group has the definitions, the file `numbers` has the long numbers, and
+**Built. That git has the text: the owner. The form of the files: a proposal,** in [the plan](../../plan/done/the-program-is-a-bound-database.md#the-files). A file for each group has the definitions, the file `numbers` has the long numbers, and
 the file `hash` has the hash of all others.
 
 - **Why:** a person reads the program on a web page of git, and another store gets the same things from it, not only things with the same names.
