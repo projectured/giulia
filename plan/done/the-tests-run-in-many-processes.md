@@ -1,8 +1,8 @@
 # The tests run in many processes
 
-> **Status (2026-12-17):** approved by the owner. The owner asked for this plan on the same day, after a study of where the time of
+> **Status (2026-12-17):** complete, and each limit of section 6 holds. Approved by the owner. The owner asked for this plan on the same day, after a study of where the time of
 > the agents goes. All four steps are done (2026-12-17): [step 1](#9-what-step-1-gave), [step 2](#10-what-step-2-gave), [step 3](#11-what-step-3-gave) and
-> [step 4](#12-what-step-4-gave). Open: some of the measures of section 6, and the counts of two comparisons (section 12).
+> [step 4](#12-what-step-4-gave).
 
 ## 1. The goal
 
@@ -207,7 +207,7 @@ If a limit does not hold, the work stops, and the report says why.
 
 ## 8. Risks
 
-- **The tools have a short life.** After step 7 of [the compiler that compiles itself](the-compiler-compiles-itself.md), the server
+- **The tools have a short life.** After step 7 of [the compiler that compiles itself](../pending/the-compiler-compiles-itself.md), the server
   runs the tests of a compiler function. Then these tools serve the comparisons with Julia, the C program and the whole
   server. For this reason the plan stays small, and it makes no process that waits for the next edit.
 - **Tests that measure a time** can fail when all cores work. Step 2 looks for them. Such a test waits for a result, and not for a time.
@@ -279,7 +279,7 @@ needed 37 to 47 s. So no test of Giulia had to change because of its time. Only 
 `test/run-comparisons.jl <kind> <rounds>` runs each of the ten kinds in many processes. No variable for the size of a comparison is left in
 the tests or in the documents.
 
-**The same seeds give the same counts** with one process and with eight, 40 rounds of each kind. `binder` and `reports` still need this check:
+**The same seeds give the same counts** with one process and with eight, 40 rounds of each kind:
 
 | Kind | Some of its counts, the same in both runs | One process | Eight |
 |---|---|---|---|
@@ -291,6 +291,8 @@ the tests or in the documents.
 | `printer` | 14,540 programs | 94.3 s | 10.9 s |
 | `language` | 4,800 calls | 153.3 s | 30.9 s |
 | `questions` | 11,853,028 answers | 262.3 s | 67.3 s |
+| `binder` | 30,654 edits made, 29,346 refused, 2,283 open names that got their thing | 127.5 s | 25.0 s, with 4 processes |
+| `reports` | 28 rounds, seeds 1000 to 1027: 140 faults with a correct report, 80 faults that no test of the compiler found | 101.7 s | 90.6 s, with 2 processes |
 
 The times are one run each, while other work used the machine, so they are no measure. One count depends on the speed: `equal` of `programs` is the number of
 states that the program printed, 55,613 and 62,513.
@@ -307,10 +309,17 @@ states that the program printed, 55,613 and 62,513.
 | `printer` | the printer writes parentheses for the wrong side | 6 of 6 |
 | `language` | a shift by 64 places or more gives 1 and not 0 | 4 of 20 |
 | `questions` | an answer does not say that it read a setting | 6 of 6 |
-| `binder` | a name with two things means the first one | 1 of 40 |
+| `binder` | 55 random faults in `Binder.gl` and `Edit.gl` of the compiler | 21 of them found in 4 rounds |
 | `reports` | the report names the last different call, and not the first one | 6 of 6 |
 
-`binder` is the weak one. Its fault shows in 1 of 40 rounds, so a few rounds are not enough for it.
+`binder` looks only at one thing: each name keeps its thing. It does not see, for example, that a command refuses too much. `BinderTest.jl` does.
+
+**Two comparisons had a fault of their own,** which only the 40 rounds showed:
+
+- **`binder`, seed 1029:** a function can use a field without its number while its struct has two fields with this name. The binder then refuses the same text, as it must, and the comparison called
+  this a difference. A first report of this step said that this round saw a fault that was put into the binder. That was wrong.
+- **`reports`, seed 1028:** a compiler with a fault filled the memory. A test can have 4 GB before it is stopped, but a round had 3,000 MB. Now a process of a comparison can have 6,000 MB, and `reports` starts
+  one process for each 2 GB of free memory.
 
 **The larger work found two faults of the reader that nobody knew.** It differed from the parser of Julia in 10 of the first 40 rounds of `reader`:
 
@@ -331,7 +340,7 @@ The other differences were no faults: the language refuses some forms on purpose
 
 `test/run-faults.jl` has both forms, and `FaultsTest.jl` tests the command.
 
-**The same faults are found and missed** with one process and with eight, for 200 random faults in `Binder.jl` and `Edit.jl` with the files `BinderTest` and
+**The same faults are found and missed** with one process, with five and with seven, for 200 random faults in `Binder.jl` and `Edit.jl` with the files `BinderTest` and
 `StoreTest`: 156 of them are different, 131 are found, and the same 25 are missed.
 
 **A test that is taken out makes faults appear.** Without the set of tests "the commands" of `BinderTest`, the same 25 faults of `Edit.jl` give 6 missed
@@ -342,15 +351,16 @@ be. This took 81 s, because each fault needs a build.
 
 **The measures of section 6:**
 
-| | Result | Limit |
-|---|---|---|
-| the whole suite, 3 cores and 4 GB | 51.3 s (one run) | |
-| the random faults, 7 processes against one | 69.9 s against 470.7 s, 6.7 times faster (one run each) | 5 times faster |
-| 40 rounds of `questions`, 8 processes against one | 67.3 s against 262.3 s, 3.9 times faster (one run each) | 5 times faster |
+| | Before | Now | Limit |
+|---|---|---|---|
+| the whole suite, 8 cores | 86 s in one process | 23.9 s (21.8 to 25.9) | 35 s |
+| `StoreTest` alone, from the command to its result | it did not run alone | 3.8 s (3.6 to 4.0) | 8 s |
+| memory of the whole suite, 8 cores | 3.0 GB in one process | 5.3 GB | 7 GB |
+| 40 rounds of `questions`, 8 processes against one | 250.2 s (one run) | 34.7 s (3 runs), 7.2 times faster | 5 times faster |
+| 200 random faults, many processes against one | 392.1 s (one run) | 76.7 s (3 runs) with 5 processes, 5.1 times faster | 5 times faster |
 
-**Open:** the run of `questions` with 8 processes was on a full machine, so it does not show if the limit holds. It must run again with 8 free cores. The
-whole suite with 8 cores must run again too, for its time and its memory, because `FaultsTest.jl` is new since the measure of step 2. If a limit does not hold, the
-report says why, as section 6 asks.
+The numbers of the suite are the median and the range of 5 runs. The memory is the most that all 10 runs of the first two rows had. The random faults ran with 5 processes and not with 8, because the job had 8 GB. With
+7 processes, one run on a fuller machine was 6.7 times faster than one process.
 
 **What the work decided** (proposals of the assistant):
 
