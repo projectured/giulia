@@ -1,0 +1,232 @@
+# The system needs no Julia
+
+> **Status (2026-12-17):** approved by the owner. No step is done. Steps 1 and 2 can start when
+> [the tests in many processes](the-tests-run-in-many-processes.md) are on `main`. Steps 3 to 6 come directly after step 6 of
+> [the compiler that compiles itself](the-compiler-compiles-itself.md), and before its step 7.
+
+## 1. The goal
+
+After step 6 of the plan of the compiler, no Julia process runs when an agent works with Giulia. But a person who clones the project still
+needs Julia, in four places that no plan removes:
+
+| Place | Why it needs Julia |
+|---|---|
+| the first start | Julia runs the source of the compiler one time, and this run makes the first machine code. |
+| two libraries | LLVM and SQLite are the files that come with Julia and its packages. |
+| the tests | All 36 files, 6,554 lines, are in Julia. They also use the package in `src/`, so the server in Julia can not go before them. |
+| the check of the results | Tests compare programs with stock Julia. |
+
+This plan answers one question:
+
+**Can a person or an agent clone, start, change and test Giulia on a machine that has no Julia?**
+
+Stock Julia then has one use: a check that nobody needs for this work, in a folder that nothing else uses.
+
+## 2. What is decided
+
+| | Decision | Source |
+|---|---|---|
+| 1 | Giulia moves away from Julia completely. Its files get the ending `.gl` in place of `.jl`. | the owner, 2026-12-17 |
+| 2 | Stock Julia stays as an optional check until the projectured editor runs in Giulia. | the owner, 2026-12-17, who agreed to this proposal |
+
+All other choices are proposals of the assistant:
+
+| | Proposal | What it replaces, and why |
+|---|---|---|
+| 3 | Git holds the machine code of one older compiler and server, the **seed**. It starts the system from nothing. | The seed as a text for LLVM. A person can read it, but it is 11 times larger, and the C program needs new code to compile it. |
+| 4 | LLVM and SQLite are those of the system, such as the packages `libllvm22` and `libsqlite3-0` of Ubuntu. | Files of our own for a download. Nothing that we measured needs them. |
+| 5 | A test holds its expected result. | A test that asks Julia each time. Then each test run needs Julia. |
+| 6 | The check with Julia uses only the commands of `giulia`. | The package in `src/`, which runs the compiler inside of a Julia process. It is a second server that each change must keep correct. |
+
+## 3. What the probes showed
+
+All numbers are from 2026-12-17, with `main` at 600324e.
+
+**The libraries of the system work.** In a copy, two lines named the LLVM and the SQLite 3.46.1 of Ubuntu in place of those of Julia. Then the
+whole suite ran, one time with each version of LLVM. The number of checks differs a little from run to run.
+
+| LLVM of the system | Checks that passed | Checks that failed |
+|---|---|---|
+| 20.1 | 67,280 | 0 |
+| 21.1 | 67,274 | 0 |
+| 22.1 | 67,280 | 0 |
+| 23.0 | 67,304 | 0 |
+
+**A stored compiler starts without Julia.** [start-without-julia.jl](../../probe/start-without-julia.jl) wrote the machine code of the compiler for
+each processor of the kind x86-64. Then the run process in C, which needs only the C library, ran it with an empty environment. The compiler compiled its own source in
+0.16 to 0.18 s, and gave the same 3,359,463 bytes as inside of Julia. The run process needed no change.
+
+| Form of the seed, for the compiler alone | Size | Compressed with `xz` | Before it can run |
+|---|---|---|---|
+| machine code | 285 kB | 79 kB | nothing |
+| text for LLVM | 3,235 kB | 145 kB | 5.0 s in LLVM on one core |
+
+**The new names are a small change.** In a copy, the 25 files of the compiler, the test program of the language and the names of the groups got the
+ending `.gl`. This changed 102 lines in 48 files, and all 67,258 checks of the suite passed. The examples in the documents, such as
+`motion.jl`, come on top.
+
+## 4. The design
+
+### The files
+
+| Folder | Today | After this plan |
+|---|---|---|
+| `compiler/` | Giulia, with the ending `.jl` | Giulia, `.gl` |
+| `server/` | does not exist | Giulia, `.gl`, from step 6 of the plan of the compiler |
+| `test/` | Julia | Giulia, `.gl` |
+| `seed/` | does not exist | the seed |
+| `runtime/` | C | C |
+| `comparison/` | does not exist | Julia: the optional check, with its own `Project.toml` |
+| `probe/` | Julia and C | as today. A probe is the record of a finished measure, and nobody runs it again. |
+| `src/`, `Project.toml` | Julia | gone |
+
+A file of Julia never gets the ending `.gl`. It goes away when Giulia code takes its place.
+
+**The names of the groups.** A group has the name of a file, and the compiler accepts only names that end in `.jl`. The rule becomes `.gl`, also for
+`main.gl`. This must be done before step 6 of [the bound database](the-program-is-a-bound-database.md), because `giulia save` then writes
+files with these names into git. A store of today has groups with the old ending, so the number of its form grows by one, and the server refuses it.
+
+**The colors.** GitHub and VS Code do not know `.gl`. The file `.gitattributes` tells GitHub to show it as Julia, and
+`.vscode/settings.json` does the same for VS Code.
+
+### The libraries
+
+- **Which LLVM:** the server takes the newest version from 20 to 23 that the system has. Only these four passed the suite. A variable can name
+  another file.
+- **A library that is missing** gives an error that names the package to install.
+- **The key of the machine code** already holds the version of LLVM. So another version makes the code again, and no old code is used.
+
+### The seed
+
+The seed is three files: the machine code, the slot and the place of each function, and a line that says from which program, with which version of LLVM
+and for which form of the machine it was made.
+
+```
+git clone …
+cc -O2 -o giulia runtime/*.c
+./giulia start store &          # the store is empty: the seed runs, and loads and compiles the program of the clone
+store/giulia test main
+```
+
+The names of the commands come from step 6 of the plan of the compiler.
+
+1. The run process maps the seed, which is a compiler with its server.
+2. The seed loads the text of the compiler and the server from the clone, and compiles it for this processor.
+3. The new compiler compiles itself. When both results have the same bytes, the new one becomes the server.
+
+**The seed is old, and that is correct.** It only must compile the source of today. A new seed is necessary in two cases: the source uses a part of the
+language that the seed does not know, or the machine in `runtime/Machine.c` gets another form. Then an agent makes two commits:
+
+1. The compiler learns the new part, but does not use it. The command `giulia write-seed` writes the new seed from this program.
+2. The compiler uses the new part.
+
+A test starts an empty store with the seed. So a commit that needs a new seed fails its tests until it has one. Each new seed adds about 80 kB to
+git, and more when the server is in it.
+
+### The tests
+
+A test is a Giulia function, and `giulia test main` runs it. So the tests get what each program has: after an edit, only the tests that the
+edit reaches run again.
+
+| Kind of test | Files of today | Lines | Where it goes |
+|---|---|---|---|
+| the compiler: reader, checker, printer, binder, questions, the language | 16 | 3,343 | `test/` |
+| the server: store, merge, runs, many agents, `collect`, reports | 10 | 2,217 | `test/` |
+| the comparison with Julia | 6 | 633 | `comparison/` |
+| the tools: the suite, long comparisons, measures, documents | 4 | 361 | `test/`, or `comparison/` when they need Julia |
+
+9 files of the first two kinds also ask Julia at some places. These places become two things:
+
+- **A normal test with its expected result.** Julia gives this result one time, and a person can read it in the test:
+  `test_split_text() = run_split_text("a,b") == "a|b"`.
+- **A line in `comparison/`,** which asks Julia again.
+
+**Random tests stay normal tests** when they compare Giulia with itself, such as a kept answer with a new one. They use a small random number generator in
+Giulia, and the seed of a round is an argument. A random program whose result only Julia knows goes to `comparison/`.
+
+**A test of the server** starts a server of its own in an empty folder, with calls of C, and sends it commands. If a test needs
+a part that the language does not have, the work stops and names it.
+
+### The optional check
+
+`comparison/` is a Julia program that uses only the commands of `giulia`. It compares:
+
+| What | How |
+|---|---|
+| the reader | random texts: the parser of Julia accepts the same ones and gives the same tree |
+| the language and its library | random programs, each expected result in `test/`, and random arguments give the results of stock Julia |
+| the names | the list of the names that a program can not use is that of Julia |
+| the compiler | stock Julia runs the source of the compiler, and gives the same texts for LLVM as the machine code |
+
+The last row is important. A compiler with a fault can compile itself to equal bytes and still be wrong. The seed can carry such a fault from version to version.
+
+**Who runs it:** an agent that changes the language, its library or the machine code runs it before the change lands. All other work does not need it. A report
+of such a change says when the check did not run.
+
+**The plans that are approved already** ask for tests that compare with stock Julia: the calls, the fields, the memory, the macros and the values. These comparisons go into
+`comparison/`, and each rule also gets a normal test with its result.
+
+**The end of the check.** When the editor runs in Giulia, `comparison/` and the probes in Julia go away. Then the owner also decides whether a program
+must still give the result of Julia.
+
+## 5. The steps
+
+The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit.
+
+- [ ] **Step 1: the names.** The ending `.gl` for the compiler, for the test program of the language and for the groups, and the settings for the colors.
+  *Done when* the whole suite passes, no file in `compiler/` ends in `.jl`, and a store with the old names is refused with a clear message.
+  *Before* step 6 of the bound database.
+- [ ] **Step 2: the libraries of the system.** LLVM and SQLite, the search for them, and the errors.
+  *Done when* the whole suite passes with each of the four versions of LLVM, and a missing library gives an error that names its package.
+- [ ] **Step 3: the seed.** The three files, `giulia write-seed`, and the start with an empty store.
+  *Done when* a clone starts with the seed, and the compiler that it makes compiles itself to the same bytes. A change that needs a new seed must
+  fail the test, and the two commits of section 4 must make it pass.
+- [ ] **Step 4: the tests of the compiler,** and `comparison/` for the reader, the language, the names and the compiler.
+  *Done when* measure 4 holds for 1,000 random faults in the compiler.
+- [ ] **Step 5: the tests of the server.** Then `src/` and the package go away.
+  *Done when* measure 4 holds for 1,000 random faults in the server, and git holds `.jl` files only in `comparison/` and `probe/`.
+- [ ] **Step 6: the proof and the measures.** Section 6, with a report in this plan.
+
+Steps 4 and 5 come directly after the new server, for two reasons. Until then, the server in Julia and the one in Giulia both exist, and each change must
+keep both correct. And step 7 of the plan of the compiler needs tests that the server itself can run.
+
+## 6. The proof and the measures
+
+**The proof** runs in a container that has Linux, a C compiler, LLVM and SQLite, and no Julia:
+
+1. clone, start, and run all normal tests;
+2. an agent changes a function of the compiler and one of the server, and the server takes the update;
+3. the new seed that `giulia write-seed` makes there starts an empty store.
+
+Beside it, the optional check runs one time on a machine with Julia, with 10,000 random programs. One difference stops the plan until its cause is known.
+
+**The measures.** The limits are proposals.
+
+| | Measure | Today | Limit |
+|---|---|---|---|
+| 1 | from a fresh clone to the first answer of the new server, 8 cores | the LLVM part of the compiler alone needs 5.0 s on one core | 20 s |
+| 2 | size of the seed | 285 kB, the compiler alone | 1 MB |
+| 3 | all normal tests from an empty store, 8 cores | limit of the tests in many processes: 35 s | 35 s |
+| 4 | random faults that the normal tests find, against the tests in Julia on the same faults | all that the tests in Julia find | no fewer |
+| 5 | time of LLVM for the whole compiler, for each of the four versions | one measure with version 23 | a report |
+
+For measure 4, the faults that only the old tests find get a look, one by one. If a limit does not hold, the report names the cause, and the owner decides.
+
+## 7. Not in this plan
+
+- **The server in Giulia.** It is step 6 of the plan of the compiler. Its hash function (SHA-256) also comes there, because the server uses the one of Julia
+  today.
+- **A language that differs from Julia.** Each program that Giulia accepts still gives the result of stock Julia.
+- **The converter** of the plan of the editor. It is a Julia program in the repository of the editor, and it goes with the switch.
+- **Other systems.** Giulia runs on Linux with an x86-64 processor only, and so does the seed.
+
+## 8. Risks
+
+- **A check that is optional gets old.** Nobody sees a difference from Julia until somebody runs it. The rule of section 4 says who must run it.
+- **A test in Giulia hides a fault of Giulia.** When the code for `==` is wrong, a test can pass for the wrong reason. The check in `comparison/` looks from
+  outside, and measure 4 counts such cases.
+- **The expected results are those of one version of Julia,** 1.14. Another version can give another result, for example another text of an error.
+- **Nobody can read the seed.** The check is that the compiler that it makes gives the same texts for LLVM as stock Julia does.
+- **A system with another LLVM.** A version after 23 is refused until the suite passes with it.
+- **The tests can need more than the language has.** The tests of today use dictionaries and closures. The language gets both in other plans, and
+  steps 4 and 5 can become smaller if these come first.

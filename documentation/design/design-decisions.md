@@ -142,7 +142,7 @@ compiles the same source to the same bytes. The server around the compiler is st
 ## 11. No global state, and no macros for now
 
 **Built for both. Global state: the owner, as a probable rule.** A function reads its arguments and calls functions.
-Constants are planned. **Macros are planned**, in
+Constants are planned, and scoped values too (decision 48). **Macros are planned**, in
 [the-macros-are-a-program-of-their-own.md](../../plan/pending/the-macros-are-a-program-of-their-own.md). **The owner**
 decided their form: the macros are a program of their own, and each main program names its version. A macro runs code
 from that program, and reads only what agents wrote in the main program.
@@ -429,7 +429,7 @@ whole region is free. A run can use 4 GB, and this number is the same on each ma
 - **Why:** the compiler and a test end soon, so they need no garbage collector. A process that takes over the next run
   uses the same pages again.
 - **Why a limit:** a run that takes more and more memory must end, and it must end in the same way on each machine.
-- **Rejected for now:** a garbage collector. The editor needs one, or regions that live longer.
+- **Rejected for now:** a garbage collector. The editor needs one, and decision 47 has its form.
 - **Cost:** the state of a program that runs can hold only numbers, `Bool` values and structs of them. One compile of the
   compiler's own source, 222 kB, uses 129 MiB.
 - **Shown by:** [LanguageTest.jl](../../test/LanguageTest.jl).
@@ -458,6 +458,7 @@ empty array, too much memory, and a missing C function end the run. The outcome 
 - **Why:** the reason is what an agent needs first. The same programs stop in stock Julia with an exception.
 - **Rejected:** a crash by a signal, as in the prototype. It can not be told from a fault of the compiler.
 - **More:** the report of a fault (decision 8) gives the calls that waited when the run ended.
+- **Planned:** each of these reasons becomes an exception, but for full memory (decision 50). Without a `catch`, the run ends as now.
 - **Shown by:** [LanguageTest.jl](../../test/LanguageTest.jl), which compares each such case with stock Julia.
 
 ## 37. The code of a request runs in the instance, and a copy is the backup
@@ -607,6 +608,130 @@ the group. A new key between two others is longer than they are when there is no
 - **Rejected:** a list of the things in each group. Each new thing changes it, so two agents always meet there.
 - **Rejected:** a number for each place. Between 3 and 4 there is no other one, so things that do not move get new numbers.
 - **Shown by:** [BinderTest.jl](../../test/BinderTest.jl), with 8,000 random keys and 200 moves.
+
+## 47. A search gives memory back, and moves values out of nearly empty pages
+
+**Planned** in [the program gets its memory back](../../plan/pending/the-program-gets-its-memory-back.md). **The owner.** All tasks stop while the
+system finds the data that the program can still reach. Then it moves the live values out of pages that are nearly empty, and these pages become free. The marks
+are beside the data. A search starts only after the program used a set amount of memory, such as 256 MB, and never because of time.
+
+- **Why moves:** a page is free only when no value in it is alive. With 80 million small values of which 1 % stay alive, the heap of Julia has 41 MB when they lie
+  together and 696 MB when each one lies alone.
+- **Why beside the data:** a process that shares pages with another one does not write into them. Most tests end before the first search.
+- **What does not move:** a value that a running function can point to, a value that the program declared as fixed because C keeps its address, and a
+  page that the process shares with its parent. `objectid` is a stored number, so a move does not change it.
+- **Rejected:** to count the users of a value, because values in a circle never become free. Also a search beside the program that runs, because each write then costs
+  time. **Rejected:** to move nothing, as Julia does, and to move all values each time.
+- **Not measured:** the time of the moves. Step 1 of the plan measures it.
+- **Shown by:** [editor-memory.jl](../../probe/editor-memory.jl) for the need: the projectured editor makes 4.7 MB with each key.
+
+## 48. Scoped values, and no other global state
+
+**Planned** in the same plan. **The owner.** A function reads its arguments and the scoped values that its callers set. The program declares each scoped value
+with its type and its first value. Only `with` sets it, for the call inside. A new task gets the values of the task that started it.
+
+- **Why:** a cell of projectured must know which cell computes now. Between the two are functions that know nothing about it.
+- **Why the record stays complete:** a test starts with the first values, and only code of the same run can set them.
+- **Rejected:** one more argument for each function between the two. **Rejected:** a global variable, because a test then depends on what ran before it.
+
+## 49. A weak reference does not keep its value
+
+**Planned** in the same plan. **The owner.** `WeakRef` has the meaning of Julia. There are no finalizers: a program closes its files itself.
+
+- **Why:** a cell knows its readers, and it must not keep them alive. With ordinary references, one walk of the caret in projectured left 690 MB that never became free.
+- **Why no finalizers:** they run at a moment that the program does not know. Projectured uses none.
+- **A proposal:** the store keeps no result of a test in which a search made a `WeakRef` empty. Two machine codes of one method can use different amounts of memory, so
+  the search starts at another place.
+
+## 50. A fault is an exception
+
+**Planned** in the same plan. **The owner.** `try`, `catch`, `finally` and `throw` work as in Julia. Each fault with a reason becomes an exception with this reason, also a
+full stack. Full memory ends the process. An exception holds the list of the calls that waited: each with its function and the text of its expression.
+
+- **Why:** an editor must go on when one part of it has a fault.
+- **Why no lines:** decision 8. An expression says the place, and a comment above it changes nothing.
+- **The way is a proposal:** `try` saves a few registers, and `throw` goes back to them. Each function keeps the address of the call before it, so the list needs no search.
+- **Rejected:** each function tells its caller if it failed, which costs each call one more test. **Rejected:** tables as in C++, with which a throw is slow.
+- **Shown by:** [exception-and-dictionary-costs.jl](../../probe/exception-and-dictionary-costs.jl) for Julia: 5 ns for a `try`, and 3.5 µs for a throw that is 10 calls deep.
+
+## 51. An update looks at the real values
+
+**Planned** in the same plan. **The owner.** An update of a running program is refused while the program can reach a value of an old struct. The search of decision 47 counts
+these values, and the answer names the way to the first few. The system converts nothing. The agent does this.
+
+- **Why:** a field can hold a value of any type. A check of the types alone would then refuse each update of a struct.
+- **Rejected:** a conversion by the system. No general rule says what the new data must be.
+- **Cost:** one full search for each update that changes a struct.
+
+## 52. A dictionary gives its entries in the order of the program
+
+**Planned** in the same plan. **The owner.** `Dict`, `IdDict` and `Set` give their entries in the order in which the program put them in. A new value for a key keeps the place of
+the key. `==` ignores the order.
+
+- **Why:** the order of Julia comes from the hash. For keys that are objects, it differs from process to process, so the result of a test can differ too.
+- **Rejected:** the order of Julia for texts and numbers. Giulia must then copy the hash and the growth of its tables exactly.
+- **Cost:** the same look-up in small tables. The Julia package with this order needs two times as long in a table with 10,000 texts. For a delete in a
+  table with 100 texts, it needs six times as long. The plan has limits for its own form.
+- **Shown by:** [exception-and-dictionary-costs.jl](../../probe/exception-and-dictionary-costs.jl).
+
+## 53. An open use of a field keeps its name
+
+**Planned** in [a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md). **The owner.** `item.size` is an open use when the compiler does not know the
+struct of `item`. It finds its field when it runs, and puts the result into the table of selections of [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md). The answer to a new name of a field lists each open use that can
+mean it.
+
+- **Why:** one number can not mean the fields of two structs. In projectured, 44 % of the uses are open.
+- **What keeps a test right:** the table is a part of its record. After the new name, the tests that used this field by its name run again.
+- **Rejected:** each use must know its struct, which needs a change in about 15,000 places. **Rejected:** all fields with one name are one thing. A new name then changes structs that
+  nobody meant.
+- **Shown by:** [count-open-fields.jl](../../probe/count-open-fields.jl).
+
+## 54. A field as a value is its name
+
+**Planned** in the same plan. **The owner.** `getfield(x, name)`, `hasfield` and `fieldnames` work as in Julia. A name that stands beside its struct in the program holds the number, and
+the compiler puts the name of now into the code. The answer to a new name lists each text and each symbol that is equal to the old one.
+
+- **Why:** most names of fields in the paths of projectured stand there without a struct, and code compares them by name.
+- **Rejected:** the number of the field as the value. It belongs to one struct.
+- **Limit:** a name that code makes from parts is in no list. A running program keeps the old names in its data.
+
+## 55. A struct can say what its fields give
+
+**Planned** in the same plan. **The owner.** A struct can have its own `getproperty` and `setproperty!`, as in Julia. If it has a field with the name, the use still holds the number of this
+field. If not, the use stays open.
+
+- **Why:** a field of a document of projectured holds a cell, and `document.title` gives what the cell holds.
+- **Rejected:** no such methods. Most uses of a document then need a change.
+- **The way is a proposal:** the compiler puts a copy of the method into the caller, where the name is known. So the read needs no table. The plan measures it.
+
+## 56. The library is our own code, and only its hard parts are copies
+
+**Planned** in [the language gets the values of Julia](../../plan/pending/the-language-gets-the-values-of-julia.md). **The owner.** A function of the library comes in when a program needs it, for the
+kinds of values that the program gives it. Hard and stable parts are copies from Julia with their notice: the print of floats, functions such as `sin`, and dates. Each function has a test against stock
+Julia with many random arguments.
+
+- **Why:** projectured calls 1,394 methods of the library of Julia, and through them it reaches 7,137 with about 35,000 lines. `sum` of a list of numbers alone has 120 methods behind it. An agent that reads or
+  changes a function meets all these layers.
+- **Rejected:** a copy of the whole library. 206 of these methods also call the C code inside Julia, which Giulia does not have. **Rejected:** our own code for everything. The print of a float is easy to get wrong.
+- **A kind of value that is missing** is an error, and never a wrong result.
+- **Where it is, a proposal:** in a branch `library` of the store. A program starts from it, and gets a fix with `merge`.
+- **Shown by:** [count-library.jl](../../probe/count-library.jl) and [count-library-calls.jl](../../probe/count-library-calls.jl) for the need.
+
+## 57. A small code fills in the keywords that a caller does not give
+
+**Planned** in the same plan. **A proposal.** A call goes to a slot that is named by the function and the set of keywords that the call gives. The code of this slot computes the default values and calls the body.
+
+- **Why:** a new default value or a new keyword compiles no caller.
+- **Rejected:** the caller fills in the values, because each caller then depends on them. **Rejected:** a list of names and values for each call, because each call must then look for names.
+- **Cost:** one small code for each set. In projectured, 1,016 functions have 1,620 sets in 4,950 calls.
+- **Shown by:** [count-keywords.jl](../../probe/count-keywords.jl) for the number of sets.
+
+## 58. A float has the bits that it has in Julia
+
+**Planned** in the same plan. **A proposal.** The compiler never changes the order of two operations with floats, and never joins them. The tests compare bits.
+
+- **Why:** an accepted program gives the result of stock Julia, and a result that is nearly equal hides other faults.
+- **Cost:** a function of the library must add a list in the same order as Julia.
 
 ## Open decisions
 

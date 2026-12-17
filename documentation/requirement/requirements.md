@@ -55,7 +55,8 @@ a system with an empty store and against stock Julia. This is proved for the lan
 
 A program that runs takes a new version of a function, and keeps its data. When the new version does not fit
 the data, the program continues with its old code and reports this. This is built for the language of today. Data
-that can change is planned. How a program brings its state to a new struct is open.
+that can change is planned. The agent brings the data of the program to a new struct, and the system refuses an update while
+a value of the old one exists ([decision 51](../design/design-decisions.md#51-an-update-looks-at-the-real-values)).
 
 ### GR-FAULT-REPORT
 

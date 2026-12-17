@@ -211,7 +211,8 @@ The state was correct at the end of each run. The program is [instance-copy.c](.
 
 The server applies the rule of decision 5. Between two requests no function runs, so only the structs matter. The type of
 each variable is known. An update is refused when the type of a variable is or holds a struct that changed. The answer
-names the variable and the way to the struct, such as `table.rows[...]`. The agent then does this:
+names the variable and the way to the struct, such as `table.rows[...]`. When a field can hold a value of any type,
+[the program gets its memory back](the-program-gets-its-memory-back.md) replaces this check with a look at the real values. The agent then does this:
 
 ```
 giulia evaluate work 'saved = get_cells(table)'       arrays of numbers and texts
