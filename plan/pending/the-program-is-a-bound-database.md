@@ -37,6 +37,7 @@ This plan answers one question:
 | 8 | A name without a number means the only thing that has this name. If two things have it, the text is refused. | a proposal after step 1; the owner agreed, 2026-12-17 |
 | 9 | One more file holds the hash of all others. A load accepts files only when the hash is right. | a proposal after step 1; the owner agreed, 2026-12-17 |
 | 10 | `set` says from which program the agent read the text. The server binds the names there, and merges the result into the branch. | a proposal after step 1; the owner agreed, 2026-12-17 |
+| 11 | The number of a thing is a part of its name, and not a comment. The text for an agent shows it only where the name alone is not clear, in definitions and in uses. The files in git show it at each definition. The number has a form that no ordinary name can have. | the owner, 2026-12-17, in the session about the port of the editor, which sent it here |
 
 All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
 
@@ -160,34 +161,41 @@ giulia set agent-a --from 12 < new-advance        `wrap` in this text still mean
 
 ```julia
 # The motion of one body.
-# ~a7w3k9p2ds
 
-struct State                                         # ~h5n2r9v3bk
-    position::Int                                    # ~c6j3u8e5hf
-    speed::Int                                       # ~z1y7d4g8sm
+struct var"State~h5n2r9v3bk"
+    var"position~c6j3u8e5hf"::Int
+    var"speed~z1y7d4g8sm"::Int
 end
 
 # Back to the start after 100 steps.
-function wrap(position::Int)                         # ~k3f9a2m7qd p8w4c6t1xz
+function var"wrap~k3f9a2m7qd~p8w4c6t1xz"(position::Int)
+    return rem(position, 100)
+end
 ```
 
-- **The number is the last thing in the first line.** A function with one method has one line for both, with two
-  numbers: the function, then the method. A function has a line of its own, `function wrap end`, when it has more
-  methods or a comment, or when its method stands in another place. Each method then has one number.
-- **The number of the group** is the last line of the first comment in the file. An empty line after a comment says that it belongs to the
-  file and not to the first definition. If two groups have one name, the number is in
-  the names of their files too.
+- **The number is a part of the name** (decision 11). So it stays with the name when a person or an agent moves or copies a line, and a definition and its uses have the
+  same form. Another name with the old number is a rename: `function var"turn~k3f9a2m7qd"(position::Int)`. Before, the plan had the number in a comment at the end of the line.
+- **An empty line after a comment** says that it belongs to the file and not to the first definition.
 - **The order in the file is the place.** The text has no other mark for it.
 - **A use is only a name.** It gets its number, as `var"wrap~k3f9a2m7qd"`, where the name would not lead back to
   the same thing: when two things have the name, when a variable of the definition has it, or when the thing was
   deleted. A field needs it when the struct of the object has no such field, or two.
 - **The syntax is that of Julia, but not always the meaning,** because two functions can have one name. To run a program in
   stock Julia, the printer writes the number into each name.
-- **The answers of `giulia show` have no numbers,** except where a name needs one. An agent pays for each character.
+- **The answers of `giulia show` have no numbers,** except where a name needs one, in a definition or in a use. An agent pays for each character. This is built
+  ([decision 44](../../documentation/design/design-decisions.md#44-a-name-has-its-number-only-where-the-name-is-not-enough)).
 - **A made thing is never written.**
 
 How rare is a name that needs its number? In projectured, 2 of about 11,100 public names belong to more than one
 module, and 207 of about 8,300 private ones (count of 2026-12-10).
+
+**Three points are open.** The example shows what the assistant proposes for each. The owner decides them before step 6.
+
+| | Question | Proposal | Other ways |
+|---|---|---|---|
+| 1 | Which form has a name with its number? | `var"wrap~k3f9a2m7qd"`. The commands, the answers and the store have it already, and Julia reads it, so a test can compare a file with stock Julia. | `wrap~k3f9a2m7qd` without `var"…"`. It is 5 characters shorter and easier to read, but a parser of Julia refuses it. |
+| 2 | Where is the number of a method? It has no name of its own. | Behind the number of its function: `var"wrap~k3f9a2m7qd~p8w4c6t1xz"`. It must be in the file, because a method keeps its number when its types change. | In a comment, which is against decision 11. Or a line `function wrap end` for each function, and then each method has only its own number. |
+| 3 | Where is the number of a group? | In the name of the file, and only when the name does not give the number: `motion~a7w3k9p2ds.gl`. A new group gets its number from the hash of its name, so this happens only after a rename of the group. | In the name of each file. |
 
 ### Save and load
 
@@ -302,7 +310,7 @@ can start at any time. The others start after step 5 of the plan of the compiler
 - [x] **Step 5: the merge** (2026-12-17, sections 18 and 19).
   *Done when* each row of section 6 has a test, and both merges of section 7 give the column "bound". 1,000 random texts from
   older programs give no use that means another thing than in the program of the text.
-- [ ] **Step 6: git.** The commands `save` and `load`, and the file `hash`.
+- [ ] **Step 6: git.** The commands `save` and `load`, the number in the name at each definition (decision 11), and the file `hash`.
   Step 1 of [the system that needs no Julia](the-system-needs-no-julia.md) comes before this step, because `save` writes the names of the
   groups as files into git, and they must then end in `.gl`.
   *Done when* two stores exchange 100 random edits through one git repository and have equal programs after each
@@ -519,7 +527,7 @@ not lead back.
 **Each edit names its program.** `rename`, `bind`, `move` and `delete` also get `--from`. If the branch has another program now, the edit
 is refused, until step 5 merges it.
 
-**Two things wait for later steps.** The number at the end of a line comes with the form for git in step 6. The merge of this step works on
+**Two things wait for later steps.** The number at each definition comes with the form for git in step 6. The merge of this step works on
 the three parts, and it has only the rules of section 6 that the tests of today need.
 
 ## 16. What step 3 gave
