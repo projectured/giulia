@@ -39,6 +39,8 @@ const START_OF_PROCESS = "--rounds"
 const IS_PROCESS = first(ARGS, 1) == [START_OF_PROCESS]
 # Julia never frees the modules that a round makes, so a process ends after at most this many rounds.
 const ROUNDS_OF_A_PROCESS = 5
+# A round of this kind has a server with the whole compiler, and it tests compilers with a fault.
+find_process_count(kind::String) = find_process_count(kind == "reports" ? 2 * MEMORY_OF_A_PROCESS : MEMORY_OF_A_PROCESS)
 
 "Do a round, and say what it counted. A round that throws found a difference."
 function run_round(compare, seed)
@@ -82,7 +84,8 @@ end
 if IS_PROCESS
     foreach(seed -> run_round(last(COMPARISONS[ARGS[2]]), parse(Int, seed)), ARGS[3:end])
 else
-    options, arguments = read_options(ARGS, (; seed = 1000, processes = find_process_count(), limit = 120, memory = 3000))
+    # A test that fills the memory has 4 GB before the run process stops it.
+    options, arguments = read_options(ARGS, (; seed = 1000, processes = find_process_count(get(ARGS, 1, "")), limit = 120, memory = 6000))
     round_count = tryparse(Int, get(arguments, 2, ""))
     if length(arguments) != 2 || !haskey(COMPARISONS, arguments[1]) || round_count === nothing
         println(stderr, "say a kind and the number of its rounds. The kinds are $(join(sort!(collect(keys(COMPARISONS))), ", "))")

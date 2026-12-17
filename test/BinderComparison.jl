@@ -38,12 +38,18 @@ function make_random_text(random, checked)
     return "function $(make_name("function"))($argument::$(type()))\n $variable = $(make_value(1))\n return $(make_value(2))\nend"
 end
 
+"Whether a text can not come back, because a name in it has no number and more than one field has this name. The agent must then choose."
+function is_field_unclear(exception, content)
+    found = exception isa EditException ? match(r"has more than one field (\w+):", exception.message) : nothing
+    return found !== nothing && ".$(found[1])" in find_content_names(content)
+end
+
 """
 Make random edits of one program. After each one, the names of each content that did not come with the request have the things that they had. Only a
 name without a thing can get one, and `bind` changes one thing into another. Return how many edits were made, refused, and bound an open name.
 """
 function check_random_edits(random, edit_count)
-    counts = Dict(name => 0 for name in (:made, :refused, :opened, :shown, :valid))
+    counts = Dict(name => 0 for name in (:made, :refused, :opened, :shown, :unclear, :valid))
     checked = make_checked_program(Giulia.EMPTY_PROGRAM.program)
     for _ in 1:edit_count
         (; program) = checked
@@ -99,7 +105,11 @@ function check_random_edits(random, edit_count)
             for (thing, content) in after.program.contents
                 Giulia.is_group(content) && continue
                 text = Giulia.show_text(after, thing)
-                changes = edit_program(Giulia.make_edit("set", String[], text), after).changes
+                changes = try
+                    edit_program(Giulia.make_edit("set", String[], text), after).changes
+                catch exception
+                    is_field_unclear(exception, content) ? (counts[:unclear] += 1; []) : rethrow()
+                end
                 isempty(changes) || error("the text does not lead back: $text")
             end
             after = make_checked_program(after.program, after)

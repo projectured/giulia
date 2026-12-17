@@ -37,7 +37,7 @@ make_julia_command(project = Base.active_project()) = `$(Base.julia_cmd()) --sta
 "Build the package in a process of its own, so that its time belongs to no job."
 build_package() = success(pipeline(`$(make_julia_command()) -e "import Giulia"`; stdout, stderr)) || error("the package has no build")
 
-find_process_count() = clamp(Int(Sys.free_memory() ÷ MEMORY_OF_A_PROCESS), 1, min(PROCESS_LIMIT, Sys.EFFECTIVE_CPU_THREADS))
+find_process_count(memory = MEMORY_OF_A_PROCESS) = clamp(Int(Sys.free_memory() ÷ memory), 1, min(PROCESS_LIMIT, Sys.EFFECTIVE_CPU_THREADS))
 
 """
 Run jobs, and call `show_result` with the result of each one when it ends. Return the results in the order of the jobs. `memory_limit` is in

@@ -56,6 +56,8 @@ const TRIED_FILES = Dict(
         end
         """)
 
+const ENDLESS_FILES = ["Endless.jl", "Waiting.jl"]
+
 "The start of what the command must print for each file, without the times."
 const EXPECTED_ANSWERS = Dict(
     "Good.jl" => "1 checks",
@@ -70,8 +72,8 @@ const EXPECTED_ANSWERS = Dict(
             the number 2
             in give_error(x::Int64) at Failing.jl:3""",
     "Ending.jl" => "failed\n  in the test: an end\n  the test file ended its process",
-    "Endless.jl" => "over the limit of 6 s\n  in the test: a loop\n  at: Endless.jl:3",
-    "Waiting.jl" => "over the limit of 6 s\n  in the test: a wait\n  at: Waiting.jl:3\nbefore the wait",
+    "Endless.jl" => "over the limit of 8 s\n  in the test: a loop\n  at: Endless.jl:3",
+    "Waiting.jl" => "over the limit of 8 s\n  in the test: a wait\n  at: Waiting.jl:3\nbefore the wait",
     "Crashing.jl" => "ended with the signal 11\n  in the test: a crash\n  at: Crashing.jl:3",
     "Filling.jl" => "over the limit of 700 MB of memory\n  in the test: memory")
 
@@ -86,12 +88,14 @@ read_group(path) = parse(Int, read(path * ".group", String))
         mktempdir() do folder
             paths = [joinpath(folder, name) for name in sort!(collect(keys(TRIED_FILES)))]
             foreach(path -> write(path, START_OF_FILE * TRIED_FILES[basename(path)]), paths)
-            answer = read(ignorestatus(make_test_command("--processes", 7, "--limit", 6, "--memory", 700, paths...)), String)
+            # The start of a process takes some seconds on a full machine, so only the files that never end have a short time.
+            groups = [filter(path -> (basename(path) in ENDLESS_FILES) == is_endless, paths) => limit for (is_endless, limit) in (true => 8, false => 60)]
+            answer = join(asyncmap(((group, limit),) -> read(ignorestatus(make_test_command("--processes", 5, "--limit", limit, "--memory", 700, group...)), String), groups))
             answers = Dict(found[1] => rstrip(found[2] * found[3]) for found in eachmatch(r"^(\w+\.jl) +(.*?) +[\d.]+ s$(.*?)(?=^\w+\.jl |^\d)"ms, answer))
             @testset "$name" for name in basename.(paths)
                 @test startswith(get(answers, name, answer), EXPECTED_ANSWERS[name])
             end
-            @test contains(answer, r"^6 of 7 files did not pass, 4 checks, [\d.]+ s$"m)
+            @test contains(answer, r"^2 of 2 files did not pass, 0 checks, [\d.]+ s$"m) && contains(answer, r"^4 of 5 files did not pass, 4 checks, [\d.]+ s$"m)
             @test all(path -> has_no_process(read_group(path)), paths)
         end
     end
