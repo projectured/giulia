@@ -294,6 +294,7 @@ can start at any time. The others start after step 5 of the plan of the compiler
   `bind`, `move` and `delete`.
   *Done when* each rule of section 4 has a test, and each command gives the edit that section 7 says. A `set` from an older
   program is refused until step 5 gives it the merge.
+  The design is in section 15. The compiler of the prototype went away before this step.
 - [ ] **Step 4: the compiler asks for things.** The questions of section 8.
   *Done when* the two tables of costs hold, and the tests of the compiler pass.
 - [ ] **Step 5: the merge.**
@@ -483,3 +484,36 @@ in [decision 40](../../documentation/design/design-decisions.md#40-the-tree-alon
 
 - **The comment of a file.** `set` without the name of a group can get a text that starts with such a comment. Step 3 must say where it goes.
 - **A printed text has the places of the nodes** after the reader reads it. So an error can name its line without the text that an agent wrote.
+
+## 15. The design of step 3
+
+Step 3 is in work on the branch `store-and-binder`. All choices here are proposals of the assistant.
+
+**One compiler.** The binder needs the reader and the printer of the compiler in our own language. So the compiler of the prototype went
+away first, and `bridge/` became a part of the main package.
+
+**A content is a text with numbers in the place of names.** The printer writes it, and it has one form for each tree with its comments:
+
+```julia
+# Back to the start after 100 steps.
+function var"~k3f9a2m7qd"(position::Int)
+    if position < var"~m4t8x2c6wz"
+```
+
+- A name in `var"…"` is bound. Each other name is a variable, a name of the language, or a name that nothing has. Section 8 wanted a
+  tree in the store. This text is the same thing, the store can show it, and stock Julia can run it.
+- **The compiler gets this text.** So it never sees a name, and a rename compiles nothing. This is the larger part of step 4.
+- The content of a group is its comment. The content of a function is `function var"~k3f9a2m7qd" end` with its comment.
+
+**A place is a group and a key.** The key is a text. Between two keys there is always another one. So a move is one version, and
+two agents that add a function to one group change no common part.
+
+**The binder finds the field of a use with the checker.** The answer about a function says which field an open use means, and which bound
+use does not fit its object. The binder then writes the number into the content. The printer writes a number where the name alone does
+not lead back.
+
+**Each edit names its program.** `rename`, `bind`, `move` and `delete` also get `--from`. If the branch has another program now, the edit
+is refused, until step 5 merges it.
+
+**Two things wait for later steps.** The number at the end of a line comes with the form for git in step 6. The merge of this step works on
+the three parts, and it has only the rules of section 6 that the tests of today need.
