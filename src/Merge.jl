@@ -92,8 +92,8 @@ The program `target`, which has the number `target_number`, with the edits that 
 both were made from. Throw a `MergeException` when there are conflicts about which `resolutions` says nothing.
 """
 function merge_programs(bases::Vector{Program}, source::Program, target::CheckedProgram, target_number::Int; resolutions::Resolutions = Resolutions(),
-                        seed::UInt64 = draw_seed())
-    things, edited = merge_things(bases, source, target, target_number, false, resolutions, seed)
+                        seed::UInt64 = draw_seed(), last_number::Ref{Int} = find_last_number(target.program))
+    things, edited = merge_things(bases, source, target, target_number, false, resolutions, seed, last_number)
     return EditedProgram(edited.program, edited.changes, union!(edited.given, things))
 end
 
@@ -101,22 +101,23 @@ end
 The program `target` with an edit that a request made in the program `old`, which `target` was made from. The whole edit holds, or the merge throws a
 `MergeException`.
 """
-function merge_edit(old::Program, edit::EditedProgram, target::CheckedProgram, target_number::Int, seed::UInt64 = draw_seed())
-    _, edited = merge_things([old], edit.program, target, target_number, true, Resolutions(), seed)
+function merge_edit(old::Program, edit::EditedProgram, target::CheckedProgram, target_number::Int, seed::UInt64 = draw_seed(),
+                    last_number::Ref{Int} = find_last_number(target.program))
+    _, edited = merge_things([old], edit.program, target, target_number, true, Resolutions(), seed, last_number)
     return EditedProgram(edited.program, edited.changes, edit.given)
 end
 
 "Merge in the memory of the compiler. Return the things that the source changed, and the program."
-function merge_things(bases::Vector{Program}, source::Program, target::CheckedProgram, target_number::Int, is_request::Bool, resolutions::Resolutions, seed::UInt64)
-    parts = (PART_NAME, PART_PLACE, PART_CONTENT)
+function merge_things(bases::Vector{Program}, source::Program, target::CheckedProgram, target_number::Int, is_request::Bool, resolutions::Resolutions, seed::UInt64,
+                      last_number::Ref{Int})
     # The merge also needs what the target does not have, because the source can use it.
-    is_needed(thing) = any(parts) do part
+    is_needed(thing) = any(PARTS) do part
         version = get_version(source, thing, part)
         version != get_version(target.program, thing, part) && (get_version(target.program, thing, part) === nothing || any(base -> get_version(base, thing, part) != version, bases))
     end
     things = sort!(filter!(is_needed, collect(find_changed_things(target.program, source))))
-    versions = String[get_version_text(side, thing, part) for thing in things for side in (source, bases...) for part in parts]
-    edited = edit_program(target, seed) do bound
+    versions = String[get_version_text(side, thing, part) for thing in things for side in (source, bases...) for part in PARTS]
+    edited = edit_program(target, seed, last_number) do bound
         conflicts = Compiler.merge_things!(bound, things, versions, length(bases), is_request, resolutions.removed, remove_head(resolutions.text))
         isempty(conflicts) && return nothing
         show(version) = isempty(version) ? nothing : version

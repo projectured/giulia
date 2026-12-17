@@ -66,21 +66,21 @@ const MOTION = """
         checked, edited = change(start, "set"; input = "function slow(car::Car)\n return car.speed - 2\nend")
         @test count_parts(edited) == 2                                                                             # a new method: its content and its place
         checked, edited = change(start, "set"; input = "function fast()\n return 9\nend")
-        @test count_parts(edited) == 5                                                                             # also the name of a new function
+        @test count_parts(edited) == 6                                                                             # also the name of a new function, and its number
         # The number decides, and a name with it is a new name.
         number = get_exact_name(start, "slow")[5:end]
-        checked, edited = change(start, "set"; input = "function var\"slower$number\"(speed::Int)\n return speed - 1\nend")
+        checked, edited = change(start, "set"; input = "function slower$number(speed::Int)\n return speed - 1\nend")
         @test count_parts(edited) == 1 && contains(show_thing(checked, "move(Car, Boat)"), "return slower(car.speed)")
         number = get_exact_name(start, "Car.speed")[6:end]
-        checked, edited = change(start, "set"; input = "struct Car\n var\"pace$number\"::Int\nend")
+        checked, edited = change(start, "set"; input = "struct Car\n pace$number::Int\nend")
         @test count_parts(edited) == 1 && contains(show_thing(checked, "move(Car, Boat)"), "return slow(car.pace) + boat.speed + LIMIT")
-        # A name that is only a number is no new name.
-        checked, edited = change(start, "set"; input = "function var\"$(get_exact_name(start, "slow")[5:end])\"(speed::Int)\n return speed - 3\nend")
+        # The old name before the number is no new name.
+        checked, edited = change(start, "set"; input = "function $(get_exact_name(start, "slow"))(speed::Int)\n return speed - 3\nend")
         @test count_parts(edited) == 1 && show_thing(checked, "slow(Int)") == "function slow(speed::Int)\n    return speed - 3\nend"
         # Without the number, the struct has another field, and the old one is deleted.
         checked = set(start, "struct Car\n pace::Int\nend")
-        @test get_errors(checked) == ["Car has no field speed~"]
-        @test contains(show_thing(checked, "move(Car, Boat)"), "car.var\"speed$number\"")
+        @test get_errors(checked) == ["Car has no field speedₙ"]
+        @test contains(show_thing(checked, "move(Car, Boat)"), "car.speed$number")
     end
 
     @testset "what a use means" begin
@@ -93,16 +93,16 @@ const MOTION = """
         # A name of a thing that a variable hides has its number.
         checked, _ = change(checked, "rename", "slower", "boat")
         number = get_exact_name(checked, "boat")[5:end]
-        @test contains(show_thing(checked, "move(Car, Boat)"), "return var\"boat$number\"(car.speed) + boat.speed + BOUND")
+        @test contains(show_thing(checked, "move(Car, Boat)"), "return boat$number(car.speed) + boat.speed + BOUND")
         # The type of the object decides the field. A use can come before its thing in a text.
         checked = start_program("function read(a::A, b::B, c::C)\n return a.x + b.x + c.a.x\nend\nstruct C\n a::A\nend\nstruct A\n x::Int\nend\nstruct B\n x::Int\nend")
         checked, _ = change(checked, "rename", "A.x", "y")
         @test isempty(get_errors(checked)) && contains(show_thing(checked, "read(A, B, C)"), "a.y + b.x + c.a.y")
         # A field keeps its thing when its object has another type, and then it has an error.
         checked = set(checked, "struct C\n a::B\nend")
-        @test get_errors(checked) == ["B has no field y~"]
-        @test contains(show_thing(checked, "read(A, B, C)"), "a.y + b.x + c.a.var\"y")
-        checked = set(checked, replace(show_thing(checked, "read(A, B, C)"), r"var\"y~\w*\"" => "x"))
+        @test get_errors(checked) == ["B has no field yₙ"]
+        @test contains(show_thing(checked, "read(A, B, C)"), "a.y + b.x + c.a.$(get_exact_name(checked, "A.y"))")
+        checked = set(checked, replace(show_thing(checked, "read(A, B, C)"), r"y[₀-₉]+" => "x"))
         @test isempty(get_errors(checked)) && contains(show_thing(checked, "read(A, B, C)"), "a.y + b.x + c.a.x")
     end
 
@@ -114,10 +114,10 @@ const MOTION = """
         @test refuse(checked, "delete", "stop(Vector{Boat}, Vector{Vector{Truck}})") == "the program has no stop(Vector{Boat}, Vector{Vector{Truck}})"
         # The same types are the same method, also when the text has the number of the struct.
         number = get_exact_name(checked, "Truck")[6:end]
-        checked, edited = change(checked, "set"; input = "function stop(list::Vector{var\"$number\"}, all::Vector{Vector{Truck}})\n return 1\nend")
+        checked, edited = change(checked, "set"; input = "function stop(list::Vector{Truck$number}, all::Vector{Vector{Truck}})\n return 1\nend")
         @test count_parts(edited) == 1 && show_thing(checked, "stop(Vector{Truck},Vector{Vector{Truck}})") == "function stop(list::Vector{Truck}, all::Vector{Vector{Truck}})\n    return 1\nend"
         checked, _ = change(checked, "delete", "Truck")
-        @test "Truck~ was deleted" in get_errors(checked)
+        @test "Truckₙ was deleted" in get_errors(checked)
         checked, _ = change(checked, "bind", "Truck$number", "Boat")
         @test isempty(filter(contains("Truck"), get_errors(checked))) && startswith(show_thing(checked, "use(Vector{Boat}, Vector{Vector{Boat}})"), "function use(cars::Vector{Boat}, all::Vector{Vector{Boat}})")
     end
@@ -125,22 +125,22 @@ const MOTION = """
     @testset "two things with one name" begin
         checked, _ = change(set(start_program(MOTION), "function fast(speed::Int)\n return speed + 1\nend"), "rename", "fast", "slow")
         use = "function use()\n return slow(1)\nend"
-        @test refuse(checked, "set"; input = use) == "more than one thing has the name slow: slow~, slow~; write one of them, as `var\"slow~\"`"
-        @test refuse(checked, "delete", "slow") == "more than one thing has the name slow: slow~, slow~; write its number too"
+        @test refuse(checked, "set"; input = use) == "more than one thing has the name slow: slowₙ, slowₙ; write one of them, as `slowₙ`"
+        @test refuse(checked, "delete", "slow") == "more than one thing has the name slow: slowₙ, slowₙ; write its number too"
         # Each use has its number now, and a text that says the number means this thing.
         text = show_thing(checked, "move(Car, Boat)")
-        name = match(r"return var\"(slow~\w*)\"\(car.speed\)", text)[1]
+        name = match(r"return (slow[₀-₉]+)\(car.speed\)", text)[1]
         @test count_parts(last(change(checked, "set"; input = text))) == 0
-        checked = set(checked, replace(use, "slow" => "var\"$name\""))
+        checked = set(checked, replace(use, "slow" => name))
         checked, _ = change(checked, "rename", name, "slower")
         @test contains(show_thing(checked, "use()"), "return slower(1)") && contains(show_thing(checked, "move(Car, Boat)"), "slower(car.speed)")
         @test isempty(get_errors(checked))
         # Two fields of one struct.
         checked = set(start_program("struct P\n x::Int\n y::Int\nend\nfunction sum(p::P)\n return p.x + p.y\nend"), "function other(p::P)\n return p.y\nend")
         checked, _ = change(checked, "rename", "P.y", "x")
-        @test length(unique(match.(r"x~\w*", split(show_thing(checked, "sum(P)"), '+')))) == 2
-        @test refuse(checked, "set"; input = "function other(p::P)\n return p.x\nend") == "P has more than one field x: x~, x~"
-        @test startswith(refuse(checked, "set"; input = "struct P\n x::Int\nend"), "more than one thing has the name x: x~, x~")
+        @test length(unique(match.(r"x[₀-₉]+", split(show_thing(checked, "sum(P)"), '+')))) == 2
+        @test refuse(checked, "set"; input = "function other(p::P)\n return p.x\nend") == "P has more than one field x: xₙ, xₙ"
+        @test startswith(refuse(checked, "set"; input = "struct P\n x::Int\nend"), "more than one thing has the name x: xₙ, xₙ")
     end
 
     @testset "a name that no thing has" begin
@@ -148,7 +148,7 @@ const MOTION = """
         @test length(get_errors(checked)) == 4
         # It gets its thing as soon as one exists. This is no edit of the agent, and nothing else changes.
         checked, edited = change(checked, "set"; input = "function add(a::Int)\n return a\nend")
-        @test sort!([get_version_kind(edited, change) for change in edited.changes]) == ["bound", "given", "given", "given", "given", "given"]
+        @test sort!([get_version_kind(edited, change) for change in edited.changes]) == ["bound"; fill("given", 6)]
         checked, edited = change(checked, "set"; input = "struct Pair\n first::Int\nend")
         @test contains(show_thing(checked, "other(Pair)"), "p.first")
         checked, _ = change(checked, "rename", "Pair.first", "one")
@@ -174,22 +174,31 @@ const MOTION = """
         start = start_program(MOTION)
         number = get_exact_name(start, "slow")[5:end]
         checked, edited = change(start, "delete", "slow")
-        @test get_errors(checked) == ["slow~ was deleted"]
+        @test get_errors(checked) == ["slowₙ was deleted"]
         # It comes back with its number. Another thing with its name is another thing.
-        back = set(checked, "function var\"slow$number\"(speed::Int)\n return speed - 1\nend")
+        back = set(checked, "function slow$number(speed::Int)\n return speed - 1\nend")
         @test isempty(get_errors(back)) && back.keys == start.keys
         other = set(checked, "function slow(speed::Int)\n return speed - 1\nend")
-        @test get_errors(other) == ["slow~ was deleted"]
-        @test contains(show_thing(other, "move(Car, Boat)"), "var\"slow$number\"(car.speed)")
+        @test get_errors(other) == ["slowₙ was deleted"]
+        @test contains(show_thing(other, "move(Car, Boat)"), "slow$number(car.speed)")
         bound, edited = change(other, "bind", "slow$number", "slow")
-        # The old thing also loses its name, because nothing uses it now.
-        @test isempty(get_errors(bound)) && count_parts(edited) == 2
+        # The old thing also loses its name and its number, because nothing uses it now.
+        @test isempty(get_errors(bound)) && count_parts(edited) == 3
         @test contains(show_thing(bound, "move(Car, Boat)"), "return slow(car.speed)")
-        @test refuse(bound, "bind", "slow$number", "slow") == "the program has no slow~"
-        @test refuse(bound, "set"; input = "function use()\n return var\"slow$number\"(1)\nend") == "there is no thing with the number ~"
+        @test refuse(bound, "bind", "slow$number", "slow") == "the program has no slowₙ"
+        @test refuse(bound, "set"; input = "function use()\n return slow$number(1)\nend") == "there is no thing with the number of slowₙ"
+        # A refused edit gives nothing back.
+        gone = first(change(start, "delete", "LIMIT"))
+        @test startswith(refuse(gone, "set"; input = "const $(get_exact_name(start, "LIMIT")) = 1\nconst Car = 1"), "Car is a struct")
+        gone = set(gone, "const OTHER = 1")
+        @test is_same(gone, make_checked_program(gone.program))
         # A field goes with its struct, and it is bound again in the same way.
         checked = set(checked, "struct Boat\n size::Int\nend")
-        field = match(r"speed~\w*", show_thing(checked, "move(Car, Boat)")).match
+        field = match(r"speed[₀-₉]+", show_thing(checked, "move(Car, Boat)")).match
+        for input in ("const $field = 1", "function use()\n return $field\nend")
+            @test refuse(checked, "set"; input) == "speedₙ is a field"
+        end
+        @test refuse(checked, "set"; input = "struct Boat\n Car$number::Int\nend") == "Carₙ is no field of this struct"
         checked, _ = change(checked, "bind", field, "Boat.size")
         @test contains(show_thing(checked, "move(Car, Boat)"), "+ boat.size +")
     end
@@ -240,7 +249,7 @@ end
         return count(question -> !(question.kind in (Compiler.ASK_NAME_ROLE, Compiler.ASK_COMPILER_PARTS)), program.questions[program.computed])
     end
     @test [count_answers(name, "new_$(replace(name, "Car." => ""))") for name in ("LIMIT", "Car.speed", "Car", "Box", "slow", "empty", "call_constant", "read_field")] == zeros(Int, 8)
-    @test get_errors(checked) == ["gone~ was deleted", "new_LIMIT is no function", "new_LIMIT is no type", "new_LIMIT is no type", "new_empty has no method",
+    @test get_errors(checked) == ["goneₙ was deleted", "new_LIMIT is no function", "new_LIMIT is no type", "new_LIMIT is no type", "new_empty has no method",
                                   "new_slow is no constant", "there is no new_slow(Bool); new_slow exists as new_slow(Int)"]
     @test count_answers("call_type", "test_type") == 1                                       # a test has a rule of its own
 end
@@ -261,9 +270,9 @@ end
             ask_good(arguments...; input = "") = (answer = ask_server(server, arguments...; input); answer.is_good || error(answer.text); answer.text)
             edit(arguments...; input = "") = (arguments, input)
             wrap = String(match(r"function wrap.*?\nend\n"s, EXAMPLE).match)
-            # A struct; 7 functions with a method each; a group. A method has no name, and a group and a field have no place. The compiler checks
-            # 4 functions two times: first to find the things that their fields mean, and then with the numbers of these.
-            @test count_work(edit("set", "main"; input = EXAMPLE)) == (3 + 2 + 7 * 5 + 2, 7 + 4, 7, 4)
+            # A struct; its two fields; 7 functions with a method each; a group. A method has no name and no short number, and a group and a field have no
+            # place. The compiler checks 4 functions two times: first to find the things that their fields mean, and then with the numbers of these.
+            @test count_work(edit("set", "main"; input = EXAMPLE)) == (4 + 2 * 2 + 7 * 6 + 3, 7 + 4, 7, 4)
             @test count_work(edit("rename", "main", "wrap", "turn")) == (1, 0, 0, 0)
             @test count_work(edit("rename", "main", "State.speed", "velocity")) == (1, 0, 0, 0)
             @test count_work(edit("rename", "main", "State", "Body")) == (1, 0, 0, 0)
@@ -276,11 +285,11 @@ end
             number = get_exact_name(get_checked_program(server.store, "main"), "wrap")[5:end]
             ask_good("delete", "main", "wrap")
             @test length(run_branch_tests!(server, "main").obstacles) == 3
-            @test count_work(edit("set", "main"; input = replace(wrap, "wrap" => "var\"wrap$number\""))) == (4, 0, 0, 0)
+            @test count_work(edit("set", "main"; input = replace(wrap, "wrap" => "wrap$number"))) == (4, 0, 0, 0)
             ask_good("delete", "main", "wrap")
-            @test count_work(edit("set", "main"; input = wrap)) == (5, 1, 0, 0)
+            @test count_work(edit("set", "main"; input = wrap)) == (6, 1, 0, 0)
             @test length(run_branch_tests!(server, "main").obstacles) == 3
-            @test count_work(edit("bind", "main", "wrap$number", "wrap"))[[1, 4]] == (3, 3)                    # `advance`, `test_wrap`, and the old name
+            @test count_work(edit("bind", "main", "wrap$number", "wrap"))[[1, 4]] == (4, 3)                    # `advance`, `test_wrap`, the old name and its number
             # A test is a function whose name says so, so the compiler checks such a function again.
             @test count_work(edit("rename", "main", "test_wrap", "check_wrap")) == (1, 1, 0, 0)
             @test length(run_branch_tests!(server, "main").results) == 3
@@ -301,25 +310,25 @@ end
     @testset "what is refused" begin
         checked = set(set(start_program(MOTION), "function slow(car::Car)\n return car.speed\nend"), "# The motion.\n\nconst STEP = 1", "motion.gl")
         checked, _ = change(checked, "delete", "LIMIT")
-        limit = match(r"LIMIT~\w*", show_thing(checked, "move(Car, Boat)")).match
+        limit = match(r"LIMIT[₀-₉]+", show_thing(checked, "move(Car, Boat)")).match
         wrong_names = ["1a" => "`1a` is no name", "a b" => "`a b` is no name", "" => "`` is no name", "end" => "`end` is a word of the language, so it can not be a name",
-                       "slow~k3f9a2m7qd" => "`slow~` is no name", "a.b" => "`a.b` is no name", "__" => "`__` can not be a name",
+                       "slow₄₁₂" => "`slowₙ` is no name", "~k3f9a2m7qd" => "`~k3f9a2m7qd` is no name", "a.b" => "`a.b` is no name", "__" => "`__` can not be a name",
                        "Int" => "Int is a type of the language", "push!" => "push! is a function of the language"]
         for (name, message) in wrong_names
             @test startswith(refuse(checked, "rename", name in ("Int",) ? "Car" : "slow", name), message)
         end
         refusals = [
             ("rename", "nothing_at_all", "a") => "the program has no nothing_at_all",
-            ("rename", "slow(Int)", "a") => "slow(Int) is a method; its name is that of the function slow~",
+            ("rename", "slow(Int)", "a") => "slow(Int) is a method; its name is that of the function slowₙ",
             ("rename", "motion.gl", "motion") => "`motion` is no name of a group, such as `motion.gl` or `model/motion.gl`",
             ("rename", "Car.size", "a") => "the program has no Car.size",
             ("rename", "slow(Bool)", "a") => "the program has no slow(Bool)",
             ("rename", "slow(Int", "a") => "the program has no slow(Int",
             ("rename", "slow(Int) ", "a") => "the program has no slow(Int) ",
             ("rename", "slow(a Int)", "a") => "the program has no slow(a Int)",
-            ("rename", "slow~k3f9a2m7qd", "a") => "the program has no slow~",
-            ("rename", limit, "a") => "LIMIT~ was deleted",
-            ("delete", limit) => "LIMIT~ was deleted",
+            ("rename", "slow₄₁₂", "a") => "the program has no slowₙ",
+            ("rename", limit, "a") => "LIMITₙ was deleted",
+            ("delete", limit) => "LIMITₙ was deleted",
             ("delete", "Car.speed") => "Car.speed is a field; write its struct without it",
             ("delete", "motion.gl") => "the group motion.gl is not empty",
             ("bind", "slow(Int)", "move") => "no definition uses slow(Int) itself, because it is a method",
@@ -327,7 +336,7 @@ end
             ("bind", "slow", "move(Car, Boat)") => "move(Car, Boat) is a method, so a definition can not use it",
             ("bind", "slow", "Car.speed") => "a field can take only the uses of another field",
             ("bind", "Car.speed", "slow") => "a field can take only the uses of another field",
-            ("bind", "slow", limit) => "LIMIT~ was deleted",
+            ("bind", "slow", limit) => "LIMITₙ was deleted",
             ("move", "Car.speed", "motion.gl") => "Car.speed has no place in a group",
             ("move", "motion.gl", "main.gl") => "motion.gl has no place in a group",
             ("move", limit, "motion.gl") => "$(hide_numbers(limit)) has no place in a group",
@@ -344,12 +353,14 @@ end
             "struct STEP\n x::Int\nend" => "STEP is a constant, and the text has a struct with this name",
             "function Car(x::Bool)\n return 1\nend" => "Car is a struct, and the text has a function with this name",
             "const A = 1\nconst B = 2\nfunction f(c::Car)\n return 1\nend\nfunction f(car::Car)\n return 1\nend" => "the text defines f(Car) two times",
-            "function f()\n return var\"f~k3f9a2m7qd\"()\nend" => "there is no thing with the number ~",
-            "function f(c::Car)\n return c.var\"speed~k3f9a2m7qd\"\nend" => "there is no thing with the number ~",
-            "struct Boat\n var\"speed~k3f9a2m7qd\"::Int\nend" => "there is no thing with the number ~",
-            "struct Boat\n var\"speed$(get_exact_name(checked, "Car.speed")[6:end])\"::Int\nend" => "speed~ is no field of this struct",
-            "struct Boat\n speed::Int\n var\"size$(get_exact_name(checked, "Boat.speed")[6:end])\"::Int\nend" => "the text has the field size~ two times",
-            "function f(c::Car)\n return c.var\"$(get_exact_name(checked, "slow"))\"\nend" => "slow~ is no field",
+            "function f()\n return f₄₁₂()\nend" => "there is no thing with the number of fₙ",
+            "function f(c::Car)\n return c.speed₄₁₂\nend" => "there is no thing with the number of speedₙ",
+            "struct Boat\n speed₄₁₂::Int\nend" => "there is no thing with the number of speedₙ",
+            "struct Boat\n $(get_exact_name(checked, "Car.speed"))::Int\nend" => "speedₙ is no field of this struct",
+            "struct Boat\n speed::Int\n size$(get_exact_name(checked, "Boat.speed")[6:end])::Int\nend" => "the text has the field sizeₙ two times",
+            "function f(c::Car)\n return c.$(get_exact_name(checked, "slow"))\nend" => "slowₙ is no field",
+            "function f()\n return $(get_exact_name(checked, "Car.speed"))\nend" => "speedₙ is a field",
+            "function f()\n return slow$(get_exact_name(checked, "Car")[4:end])(1)\nend" => "the number of Carₙ stands behind the name slow",
             "# A comment of the group.\n\nconst A = 1" => "the first comment belongs to a group; name the group, or remove the empty line after the comment"]
         for (input, message) in texts
             @test startswith(refuse(checked, "set"; input), message)
@@ -480,6 +491,7 @@ end
 end
 
 @testset "random edits keep the thing of each name" begin
-    counts = check_random_edits(MersenneTwister(53), 1500)
-    @test counts[:made] > 700 && counts[:refused] > 500 && counts[:opened] > 50 && counts[:shown] > 100 && counts[:valid] > 4counts[:made]
+    counts = check_random_edits(MersenneTwister(53), 1800)
+    @test counts[:made] > 700 && counts[:refused] > 500 && counts[:opened] > 40 && counts[:shown] > 100 && counts[:valid] > 4counts[:made]
+    @test counts[:other_name] > 10
 end

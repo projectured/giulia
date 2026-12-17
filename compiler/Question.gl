@@ -372,10 +372,10 @@ function get_methods(program::Program, name::Int)
     return read_lines(program, get_text(program.answers, question.answer))
 end
 
-# The name that a person sees for a name of a definition. The sources of a bound program have the number of a thing in its place.
+# The name that a person sees for a name of a definition. The sources of a bound program have the long number of a thing in its place.
 function ask_shown_name(program::Program, name::Int)
     text = get_text(program.names, name)
-    if find_thing_number(text) == 0
+    if !is_thing_number(text)
         return text
     end
     return ask(program, ASK_NAME, name)
@@ -404,7 +404,7 @@ end
 # Say that a name does not mean what a use needs. `start` starts the message about a name that nothing has.
 function describe_missing_thing(program::Program, name::Int, start::String, role::String)
     text = get_text(program.names, name)
-    if find_thing_number(text) == 0
+    if !is_thing_number(text)
         return combine_texts([start, text])
     elseif !has_thing(program, name)
         return combine_texts([text, " was deleted"])

@@ -1,13 +1,23 @@
 # The text that an agent sees. A name has its number only when the name alone does not lead back to the same thing.
 
-# The name of a thing with its number, such as `wrap~k3f9a2m7qd`. A method has the types of its arguments behind the one of its function.
+# The name of a thing with its number, such as `wrap₄₁₂`, and `motion₅₀.gl` for a group. A method has the types of its arguments behind the
+# name of its function.
 function get_exact_name(bound::BoundProgram, index::Int)::String
     thing = bound.things[index]
     if thing.kind == NODE_FUNCTION
         slot = get_text(bound.program.names, thing.slot)
         return combine_texts([get_exact_name(bound, thing.owner), write_names(bound, get_text_part(slot, find_byte(slot, 40), ncodeunits(slot)))])
     end
-    return combine_texts([get_thing_name(bound, index), get_text(bound.program.names, thing.number)])
+    name = get_thing_name(bound, index)
+    size = ncodeunits(name)
+    if is_group_name(name)
+        size = size - 3
+    end
+    bytes = UInt8[]
+    append_text!(bytes, get_text_part(name, 1, size))
+    append_short_number!(bytes, thing.short_number)
+    append_text!(bytes, get_text_part(name, size + 1, ncodeunits(name)))
+    return make_text(bytes)
 end
 
 # Whether a name alone means this thing, where no variable has it. For a field, the struct of the object is known.
@@ -36,12 +46,10 @@ function get_shown_name(bound::BoundProgram, index::Int)
     return get_exact_name(bound, index)
 end
 
-# Put names into a text with the numbers of things, such as a message or a slot. Two `~` ask for the name with its number. A number behind
-# a name, as in `wrap~k3f9a2m7qd`, stays.
+# Put names into a text with the long numbers of things, such as a message or a slot. Two `~` ask for the name with its number.
 function write_names(bound::BoundProgram, text::String)::String
     bytes = UInt8[]
     index = 1
-    is_after_name = false
     while index <= ncodeunits(text)
         is_exact = peek_byte(text, index) == THING_MARK && has_thing_number(text, index + 1)
         first = index
@@ -49,15 +57,13 @@ function write_names(bound::BoundProgram, text::String)::String
             first = index + 1
         end
         thing = 0
-        if !is_after_name && has_thing_number(text, first)
+        if has_thing_number(text, first)
             number = find_number(bound.program.names, get_text_part(text, first, first + THING_NUMBER_SIZE - 1))
             if number != 0
                 thing = get_entry(bound.thing_places, number)
             end
         end
         if thing == 0 || bound.things[thing].name == 0
-            byte = get_byte(text, index)
-            is_after_name = is_name_start(byte) || is_digit(byte) || byte == 33
             push!(bytes, codeunit(text, index))
             index = index + 1
         else
@@ -88,7 +94,7 @@ function show_names!(bound::BoundProgram, definition::Definition, unfit::Vector{
     variables = collect_definition_variables(definition.tree)
     for use in collect_uses(names, definition.tree)
         name = get_used_name(names, use)
-        if find_thing_number(get_text(names, name)) != 0
+        if is_thing_number(get_text(names, name))
             thing = get_thing!(bound, name)
             shown = get_number!(names, get_shown_name(bound, thing))
             is_hidden = use.role != USE_OWNER && use.role != USE_MEMBER && use.role != USE_FIELD && has_number(variables, shown)

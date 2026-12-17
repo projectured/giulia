@@ -1,5 +1,5 @@
 # The commands of an agent. An answer is JSON, or a text: the text of a program or of a group, or the help after a
-# wrong command. A request names a thing as `compiler/Edit.gl` says, and an answer has names and no numbers of things.
+# wrong command. A request names a thing as `compiler/Edit.gl` says, and an answer has names and no long numbers of things.
 
 struct Answer
     is_good::Bool
@@ -45,7 +45,7 @@ const USAGE = """
     When the branch has a newer program, the edit is merged into it. When another agent changed the same part of a
     definition, nothing changes, and the answer has the texts of both under "conflicts".
     <thing> is a name, such as wrap, 'wrap(Int)' or State.speed. When more than one thing has the name, the answer
-    lists them with their numbers, such as wrap~k3f9a2m7qd.
+    lists them with their numbers, such as wrap₄₁₂.
     """
 
 """
@@ -147,9 +147,9 @@ function answer_edit!(edit::Function, server::Server, branch::String, from::Stri
     known, seed = get_branch_state!(server, branch), server.draw_seed()
     number = something(tryparse(Int, from), 0)
     program = number == known.number ? known.checked.program : get_old_program(server, branch, known, number, from)
-    edited = edit_program(edit, known.checked.questions, program, seed)
+    edited = edit_program(edit, known.checked.questions, program, seed, server.store.last_number)
     while true
-        merged = number == known.number ? edited : merge_edit(program, edited, known.checked, known.number, seed)
+        merged = number == known.number ? edited : merge_edit(program, edited, known.checked, known.number, seed, server.store.last_number)
         state = put_branch_state!(server, branch, known, [known.number], merged)
         state === nothing || return answer_changes(known.checked, state, merged)
         # Another agent was faster.
@@ -180,7 +180,8 @@ function answer_merge!(server::Server, source::String, target::String, resolutio
             changes = find_changes(known.checked.program, source_state.checked.program)
             edited = EditedProgram(source_state.checked.program, changes, Set(change.thing for change in changes))
         else
-            edited = merge_programs(base_programs, source_state.checked.program, known.checked, known.number; resolutions, seed = server.draw_seed())
+            edited = merge_programs(base_programs, source_state.checked.program, known.checked, known.number; resolutions, seed = server.draw_seed(),
+                                    server.store.last_number)
             state = put_branch_state!(server, target, known, [known.number, source_state.number], edited)
         end
         # Another agent can change the branch before this merge ends. Then the merge starts again.

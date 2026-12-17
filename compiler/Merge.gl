@@ -1,6 +1,7 @@
 # Brings the edits of one program, the source, into another one, the target. Both were made from the same programs, the bases. A merge
 # compares each part of each thing. When only one side changed a part since the bases, its version holds. When both changed it, there is a
-# conflict, and an agent decides.
+# conflict, and an agent decides. The short number of a thing is never a conflict: two things with one number come from two stores, and then
+# the one of the source gets a new number.
 #
 # The source can also be the edit of one request in an older program of the branch. This program is then the one base. A request takes
 # effect completely or not at all, so it is a conflict too when a part that the request changed does not hold in the merged program.
@@ -8,6 +9,8 @@
 const PART_NAME = 1
 const PART_PLACE = 2
 const PART_CONTENT = 3
+const PART_SHORT_NUMBER = 4
+const PART_COUNT = 4
 
 # A conflict, with the version of each side as an agent reads it in the merged program. The version is "" where a side deleted the thing.
 struct MergeConflict
@@ -29,9 +32,9 @@ mutable struct Merge
     bound::BoundProgram                      # the target, which becomes the merged program
     is_request::Bool                         # whether the source is the edit of one request
     places::Vector{Int}                      # the things that can change: their places in `things` of the program
-    versions::Vector{String}                 # the three parts of each of them in the source, and then in each base
+    versions::Vector{String}                 # the parts of each of them in the source, and then in each base
     base_count::Int
-    merged_versions::Vector{String}          # the three parts of each of them in the merged program
+    merged_versions::Vector{String}          # the parts of each of them in the merged program
     conflicts::Vector{OpenConflict}
     taken_things::Vector{Int}                # the things that have the content of the source
     emptied_things::Vector{Int}              # the functions and the groups that one side deleted, as an index of `places`; each one stays
@@ -53,8 +56,20 @@ function merge_things!(bound::BoundProgram, numbers::Vector{String}, versions::V
         choose_versions!(merge, item)
     end
     for item in 1:length(places)
+        # A thing that keeps the number of the target has it before another one can take it. A new number is after all those of the source.
+        merged_number = get_merged_version(merge, item, PART_SHORT_NUMBER)
+        if read_number_text(merged_number) > bound.last_short_number
+            bound.last_short_number = read_number_text(merged_number)
+        end
+        short_number = get_short_number_text(bound.things[places[item]])
+        if short_number != merged_number
+            short_number = ""
+        end
         set_thing!(bound, numbers[item], get_merged_version(merge, item, PART_NAME), get_merged_version(merge, item, PART_PLACE),
-                   get_merged_version(merge, item, PART_CONTENT))
+                   get_merged_version(merge, item, PART_CONTENT), short_number)
+    end
+    for item in 1:length(places)
+        give_short_number!(merge, item)
     end
     for index in places
         restore_owners!(merge, index)
@@ -97,11 +112,11 @@ end
 
 # The version of a part of a thing in the source, which is the side 0, or in a base.
 function get_version(merge::Merge, item::Int, side::Int, part::Int)
-    return merge.versions[3 * ((item - 1) * (merge.base_count + 1) + side) + part]
+    return merge.versions[PART_COUNT * ((item - 1) * (merge.base_count + 1) + side) + part]
 end
 
 function get_merged_version(merge::Merge, item::Int, part::Int)
-    return merge.merged_versions[3 * (item - 1) + part]
+    return merge.merged_versions[PART_COUNT * (item - 1) + part]
 end
 
 function add_conflict!(merge::Merge, index::Int, part::Int, source::String, target::String)
@@ -124,7 +139,7 @@ function has_new_version(merge::Merge, item::Int, part::Int)
     return version != "" && !is_unchanged(merge, item, part, version)
 end
 
-# ------------------------------------------------------------------------------------------------------------------- the three parts
+# ----------------------------------------------------------------------------------------------------------------------- the parts
 
 # Choose each part of a thing in the merged program.
 function choose_versions!(merge::Merge, item::Int)
@@ -150,6 +165,27 @@ function choose_versions!(merge::Merge, item::Int)
     push!(merge.merged_versions, name)
     push!(merge.merged_versions, place)
     push!(merge.merged_versions, content)
+    push!(merge.merged_versions, choose_version!(merge, item, PART_SHORT_NUMBER, get_short_number_text(bound.things[index])))
+end
+
+function get_short_number_text(thing::Thing)
+    if thing.short_number == 0
+        return ""
+    end
+    return make_number_text(thing.short_number)
+end
+
+# Give a thing the short number that the merge chose, or a new one when another thing has it.
+function give_short_number!(merge::Merge, item::Int)
+    bound = merge.bound
+    thing = bound.things[merge.places[item]]
+    number = read_number_text(get_merged_version(merge, item, PART_SHORT_NUMBER))
+    if thing.short_number != number
+        if get_entry(bound.short_places, number) != 0
+            number = bound.last_short_number + 1
+        end
+        set_short_number!(bound, merge.places[item], number)
+    end
 end
 
 # The version of a name or of a place. `target` is the one of the target. A side that has none did not change it: the thing is deleted there.
@@ -161,7 +197,7 @@ function choose_version!(merge::Merge, item::Int, part::Int, target::String)
         return target
     elseif is_unchanged(merge, item, part, target)
         return source
-    elseif part == PART_NAME || merge.is_request
+    elseif part == PART_NAME || part == PART_PLACE && merge.is_request
         add_conflict!(merge, merge.places[item], part, source, target)
     end
     return target
@@ -252,7 +288,7 @@ function is_bound_form(merge::Merge, content::String, old_content::String, is_so
 end
 
 function is_open_name(names::TextTable, name::Int)
-    return find_thing_number(get_text(names, name)) == 0
+    return !is_thing_number(get_text(names, name))
 end
 
 # The name of a thing on one side. The target is not changed yet.
@@ -306,7 +342,7 @@ function restore_thing!(merge::Merge, index::Int)
     for item in 1:length(merge.places)
         if merge.places[item] == index
             set_thing!(bound, get_text(bound.program.names, bound.things[index].number), get_merged_version(merge, item, PART_NAME),
-                       get_version(merge, item, 0, PART_PLACE), get_version(merge, item, 0, PART_CONTENT))
+                       get_version(merge, item, 0, PART_PLACE), get_version(merge, item, 0, PART_CONTENT), get_short_number_text(bound.things[index]))
             push!(merge.emptied_things, item)
         end
     end
@@ -324,7 +360,9 @@ function drop_double_method!(merge::Merge, index::Int)
         if other_index != index && other.slot == method.slot && method.kind == NODE_FUNCTION
             conflicts = OpenConflict[]
             for conflict in merge.conflicts
-                if conflict.index != index && conflict.index != other_index || conflict.part != PART_CONTENT
+                is_about_methods = conflict.part == PART_CONTENT && (conflict.index == index || conflict.index == other_index)
+                # The source can have a method with other types under the number of the other method. Nothing else says that it is lost.
+                if !is_about_methods || conflict.index == other_index && !has_types(bound, conflict.source, method.slot)
                     push!(conflicts, conflict)
                 end
             end
@@ -335,6 +373,11 @@ function drop_double_method!(merge::Merge, index::Int)
             remove_thing!(bound, index)
         end
     end
+end
+
+# Whether a content is a method with the types of a slot. No method is one too.
+function has_types(bound::BoundProgram, content::String, slot::Int)
+    return content == "" || find_slot(bound.program.names, read_content_text(bound, content).tree) == slot
 end
 
 # Delete each function without a method and each empty group that one side deleted.

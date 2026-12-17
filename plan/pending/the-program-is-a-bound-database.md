@@ -313,6 +313,10 @@ can start at any time. The others start after step 5 of the plan of the compiler
   *Done when* two stores exchange 100 random edits through one git repository and have equal programs after each
   load. Git must stop at each merge where both sides changed the program, also at the one of section 7, and the load must
   refuse a file that a person changed.
+  - [x] Part A: the small numbers (2026-12-17, section 21).
+  - [ ] Part B: `giulia save`.
+  - [ ] Part C: `giulia load`.
+  - [ ] Part D: the exchange of two stores through git, and the measures.
 - [ ] **Step 7: the proof and the measures.** Section 10, with a report in this plan.
 
 A store of the old form is not converted. `giulia show` of the old version and `giulia set` of the new one bring
@@ -828,3 +832,27 @@ what git has          wrap₄₁₂             at each definition
 - **One commit after the other.** The load gives the program of the first parent the files that changed. Then it prints the whole program again and compares it with all files of the commit. A file that
   is not equal is read too. So a name in a file that did not change can not keep a wrong thing.
 - A commit that can not be read stops the load, and nothing changes in the store.
+
+## 21. What step 6 gave
+
+**Status (2026-12-17):** part A is done.
+
+### Part A: the small numbers
+
+- **The store has the form 5.** The number is the part 4 of a thing. The counter is in the memory of the server, and it starts at the largest number that the store has.
+- **A use needs the right name.** `warp₄₁₂` is an error when 412 is `wrap`, so a wrong number never gives another thing without a message. In a definition, another name before the
+  number is a new name.
+- **`var"…"` is an error in a text of an agent.** The form stays for the contents in the store, where only the long number stands in it.
+- **A new number of a merge is larger than all numbers of the source.** So only the thing with the clash changes its number.
+
+The random edits now give a definition the number of any thing, and they name methods. This found four faults that `main` has too:
+
+| Fault | Now |
+|---|---|
+| A text could turn a deleted field, which something still used, into a function or a constant. | It is refused: "speed₁₄ is a field". |
+| A text gave a deleted constant back, and the edit was then refused. The compiler kept the constant as if it lived. | The refused edit leaves nothing. |
+| A thing was a struct in one branch and a function in another one. When the server went from one branch to the other, the function lost its methods. | It keeps them. |
+| In a merge with two common programs, a method got other types on one side. The merge then lost it without a message. | It is a conflict. |
+
+Checks: 67,372 in 26 files. Random comparisons without a difference: 120 rounds of merges (17,968 merges, 16,363 requests), 40 rounds of the binder with 29,077 edits, 20 rounds of the proof with
+2,000 edits, and the comparisons `questions`, `agents`, `collect` and `programs`.

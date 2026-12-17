@@ -48,17 +48,18 @@ struct Store
     code_offsets::Dict{String,Int}
     free_places::Vector{UnitRange{Int}}
     # What the tasks do now.
+    last_number::Base.RefValue{Int}              # the short number of the newest thing; an edit changes it under `COMPILER_LOCK`
     compile_works::Dict{String,CompileWork}
     code_uses::Base.IdSet{CodeUse}
 end
 
 # `programs.parent` is the program that `changes` counts from. A change has a thing, one of its parts and the
-# new version of this part: a name, a place, or the hash of a content. A change without a version takes the
-# part away. `origins` holds each program that a program was made from: its parent, and for a merge also the
+# new version of this part: a name, a place, the hash of a content, or a short number. A change without a version
+# takes the part away. `origins` holds each program that a program was made from: its parent, and for a merge also the
 # other one. The number of a program is greater than those of its origins. `test_runs` holds each set of
 # slots that ran for a test, where `test` is the key of the test. `results` has an outcome for one set of
 # keys in these slots.
-const STORE_VERSION = 4
+const STORE_VERSION = 5
 const STORE_TABLES = """
     PRAGMA locking_mode = EXCLUSIVE;
     PRAGMA journal_mode = WAL;
@@ -91,7 +92,8 @@ function open_store(folder::String)
     code_path = joinpath(folder, "code")
     code_file = open(code_path; read = true, write = true, create = true)
     wait_for_old_processes(code_file)
-    store = Store(ReentrantLock(), database, code_path, code_file, Dict(), Dict(), Dict(), [], Dict(), Base.IdSet{CodeUse}())
+    last_number = Ref(something(only(only(run_query!(database, "SELECT MAX(CAST(version AS INTEGER)) FROM changes WHERE part = ?", PART_SHORT_NUMBER))), 0))
+    store = Store(ReentrantLock(), database, code_path, code_file, Dict(), Dict(), Dict(), [], last_number, Dict(), Base.IdSet{CodeUse}())
     remove_damaged_code!(store)
     run_transaction!(database) do
         if isempty(run_query!(database, "SELECT 1 FROM programs LIMIT 1"))

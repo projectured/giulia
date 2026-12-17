@@ -141,13 +141,12 @@ function skip_byte!(lexer::Lexer)
     lexer.place = lexer.place + 1
 end
 
-# The number of a thing has a `~` before it, then a letter and nine more letters or digits, such as `~k3f9a2m7qd`. A name with a number,
-# as in `var"wrap~k3f9a2m7qd"` or `var"~k3f9a2m7qd"`, means this thing. It is one name in the table of the names.
+# The long number of a thing has a `~` before it, then a letter and nine more letters or digits, such as `~k3f9a2m7qd`. The contents in the
+# store have it in the place of a name, as `var"~k3f9a2m7qd"`. It is one name in the table of the names.
 const THING_MARK = 126
 const THING_NUMBER_SIZE = 11                # with the `~`
-const THING_NAME_FORM = "a name in `var\"…\"` has the number of a thing, as `var\"wrap~k3f9a2m7qd\"`"
 
-# Whether the number of a thing is at this place of a text.
+# Whether the long number of a thing is at this place of a text.
 function has_thing_number(text::String, first::Int)
     if peek_byte(text, first) != THING_MARK || peek_byte(text, first + 1) < 97 || peek_byte(text, first + 1) > 122
         return false
@@ -161,13 +160,47 @@ function has_thing_number(text::String, first::Int)
     return true
 end
 
-# The place of the number in a name such as `wrap~k3f9a2m7qd`, or 0 for a name without one.
-function find_thing_number(text::String)
-    place = ncodeunits(text) - THING_NUMBER_SIZE + 1
-    if place > 0 && has_thing_number(text, place)
-        return place
+# Whether a name is the long number of a thing.
+function is_thing_number(text::String)
+    return ncodeunits(text) == THING_NUMBER_SIZE && has_thing_number(text, 1)
+end
+
+# A text that a person reads can have the short number of a thing behind its name, as in `wrap₄₁₂`. The digits stand below the line, so no
+# ordinary name has this form. Each of them has three bytes.
+function has_low_digit(text::String, first::Int)
+    return peek_byte(text, first) == 226 && peek_byte(text, first + 1) == 130 && peek_byte(text, first + 2) >= 128 && peek_byte(text, first + 2) <= 137
+end
+
+# The place of the short number in a name such as `wrap₄₁₂`, or 0 for a name without one.
+function find_short_number(text::String)
+    place = ncodeunits(text) + 1
+    while place > 3 && has_low_digit(text, place - 3)
+        place = place - 3
     end
-    return 0
+    if place > ncodeunits(text)
+        return 0
+    end
+    return place
+end
+
+# The value of the digits below the line from a place to the next other letter. No program has as many things as 15 digits can count.
+function read_short_number(text::String, first::Int)
+    number = 0
+    place = first
+    while has_low_digit(text, place) && place < first + 45
+        number = 10 * number + get_byte(text, place + 2) - 128
+        place = place + 3
+    end
+    return number
+end
+
+function append_short_number!(bytes::Vector{UInt8}, number::Int)
+    digits = make_number_text(number)
+    for index in 1:ncodeunits(digits)
+        append_byte!(bytes, 226)
+        append_byte!(bytes, 130)
+        append_byte!(bytes, get_byte(digits, index) + 80)
+    end
 end
 
 # Whether the bytes from `first` to `last` are a name. A `!` can not be the first one.
@@ -181,11 +214,14 @@ function is_name_text(text::String, first::Int, last::Int)
     return last >= first
 end
 
-# A `!` belongs to a name, but not in `a!=b`.
+# A `!` belongs to a name, but not in `a!=b`. The short number of a thing belongs to it too.
 function read_name!(lexer::Lexer)
     first = lexer.place
     while is_name_start(peek(lexer, 0)) || is_digit(peek(lexer, 0)) || peek(lexer, 0) == 33 && peek(lexer, 1) != 61
         lexer.place = lexer.place + 1
+    end
+    while has_low_digit(lexer.text, lexer.place)
+        lexer.place = lexer.place + 3
     end
     text = get_text_part(lexer.text, first, lexer.place - 1)
     if text == "var" && peek(lexer, 0) == 34
@@ -215,11 +251,10 @@ function read_quoted_name!(lexer::Lexer, first::Int)
     end
     text = get_text_part(lexer.text, start, lexer.place - 1)
     lexer.place = lexer.place + 1
-    place = find_thing_number(text)
-    if place == 1 || place > 1 && is_name_text(text, 1, place - 1)
+    if is_thing_number(text)
         add_token!(lexer, TOKEN_NAME, get_number!(lexer.names, text), first, lexer.line)
     else
-        add_fault!(lexer, THING_NAME_FORM, first, lexer.line)
+        add_fault!(lexer, "a name can not be in quotes; the number of a thing stands behind its name", first, lexer.line)
     end
 end
 

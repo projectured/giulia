@@ -43,8 +43,11 @@ function name_report(report)
     return (; outcomes, obstacles = Dict(names[test] => names[slot] for (test, slot) in report.obstacles), compiled = show(report.compiled), ran = show(report.ran))
 end
 
-"A text without the parts of the numbers that come from chance, so that two texts can be compared."
-hide_numbers(text) = replace(text, r"~[a-z][a-z0-9]{9}" => "~")
+"A text without the numbers of its things, so that two texts can be compared."
+hide_numbers(text) = replace(text, r"[₀-₉]+" => "ₙ")
+
+"A short number of a program as it stands behind a name."
+write_low(number::String) = map(digit -> '₀' + (digit - '0'), number)
 
 "A function that gives a server the numbers of new things, so that each run of a test gets the same ones."
 make_seed_source(seed) = (random = MersenneTwister(seed); () -> rand(random, UInt64))

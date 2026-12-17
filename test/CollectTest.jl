@@ -112,7 +112,7 @@ end
             @test length(get_program(store, "main").definitions) == 8
             run_query!(store.database, "PRAGMA user_version = 1")
             close_store!(store)
-            @test_throws StoreException("the store has the form 1, and this version of Giulia needs the form 4; use the version that made it, or a new folder") open_store(folder)
+            @test_throws StoreException("the store has the form 1, and this version of Giulia needs the form 5; use the version that made it, or a new folder") open_store(folder)
         end
     end
 end

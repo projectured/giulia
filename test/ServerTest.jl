@@ -78,9 +78,9 @@ load_helpers("Example", "JuliaComparison", "NamedProgram", "RandomProgram", "Ser
             @test ask("show", "main", "State") ==
                 (true, """{"program": 2, "slot": "State", "group": "main.gl", "text": "struct State\\n    position::Int\\n    speed::Int\\nend", "errors": [], "blocked_by": null}""")
             @test hide_numbers(last(ask("delete", "agent-a", "wrap"))) == string(
-                       """{"program": 4, "changes": [{"slot": "wrap~(Int)", "change": "removed", "result": {"old": "Bool", "new": null}, """,
-                       """"callers": ["advance(State)", "test_wrap()"]}], "errors": [{"slot": "advance(State)", "line": 2, "message": "wrap~ was deleted"}, """,
-                       """{"slot": "test_wrap()", "line": 2, "message": "wrap~ was deleted"}], "blocked_count": 2}""")
+                       """{"program": 4, "changes": [{"slot": "wrapₙ(Int)", "change": "removed", "result": {"old": "Bool", "new": null}, """,
+                       """"callers": ["advance(State)", "test_wrap()"]}], "errors": [{"slot": "advance(State)", "line": 2, "message": "wrapₙ was deleted"}, """,
+                       """{"slot": "test_wrap()", "line": 2, "message": "wrapₙ was deleted"}], "blocked_count": 2}""")
             # Both branches change `wrap`. The merge stops, and its repeat gives the definition that holds.
             set_wrap(limit) = "function wrap(position::Int)\n    if position < $limit\n        return position\n    end\n    return 0\nend"
             ask("set", "main"; input = set_wrap(60))

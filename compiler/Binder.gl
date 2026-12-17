@@ -1,20 +1,28 @@
 # Puts a text into a program. It finds the thing of each name in the text, one time, and the content then has the numbers.
 
-# Split a name such as `wrap~k3f9a2m7qd`. The name is 0 when it is not there, and the number is 0 for a name without one.
+# Split a name such as `wrap₄₁₂` into the name and the thing with this number. `name` is 0 for `var"~k3f9a2m7qd"`, and `thing` is 0 for a name
+# without a number, and when the edit is refused because no thing has the number.
 struct SplitName
     name::Int
-    number::Int
+    thing::Int
 end
 
-function split_name(names::TextTable, name::Int)
+function split_name!(bound::BoundProgram, name::Int)
+    names = bound.program.names
     text = get_text(names, name)
-    place = find_thing_number(text)
+    if is_thing_number(text)
+        return SplitName(0, find_numbered_thing!(bound, name, get_entry(bound.thing_places, name)))
+    end
+    place = find_short_number(text)
     if place == 0
         return SplitName(name, 0)
-    elseif place == 1
-        return SplitName(0, name)
     end
-    return SplitName(get_number!(names, get_text_part(text, 1, place - 1)), get_number!(names, get_text_part(text, place, ncodeunits(text))))
+    number = read_short_number(text, place)
+    index = 0
+    if number > 0
+        index = get_entry(bound.short_places, number)
+    end
+    return SplitName(get_number!(names, get_text_part(text, 1, place - 1)), find_numbered_thing!(bound, name, index))
 end
 
 # A text while its things are set.
@@ -84,7 +92,7 @@ end
 # Refuse the edit because more than one thing has a name.
 function refuse_shared_name!(bound::BoundProgram, name::Int, things::Vector{Int})
     refuse!(bound, combine_texts(["more than one thing has the name ", get_text(bound.program.names, name), ": ", list_things(bound, things),
-                                  "; write one of them, as `var\"", get_exact_name(bound, things[1]), "\"`"]))
+                                  "; write one of them, as `", get_exact_name(bound, things[1]), "`"]))
 end
 
 function list_things(bound::BoundProgram, things::Vector{Int})
@@ -98,10 +106,11 @@ end
 
 # The thing of a name in the text, or 0 when no thing has it.
 function find_used_thing!(bound::BoundProgram, name::Int)
-    names = bound.program.names
-    parts = split_name(names, name)
-    if parts.number != 0
-        return find_numbered_thing!(bound, parts.number)
+    parts = split_name!(bound, name)
+    if parts.name != name
+        check_written_name!(bound, parts)
+        check_no_field!(bound, parts.thing)
+        return parts.thing
     end
     entry = get_named_things!(bound, name)
     if length(entry.things) > 1
@@ -113,14 +122,30 @@ function find_used_thing!(bound::BoundProgram, name::Int)
     return entry.things[1]
 end
 
-# The thing with a number that a text has. A thing that was deleted counts while it has a name: something uses it, or the source of a merge
-# has it.
-function find_numbered_thing!(bound::BoundProgram, number::Int)
-    index = get_entry(bound.thing_places, number)
+# A use has the name of its thing before the number. So a wrong number does not give another thing without a message.
+function check_written_name!(bound::BoundProgram, parts::SplitName)
+    if parts.name != 0 && parts.thing != 0
+        thing = bound.things[parts.thing]
+        if thing.name != parts.name
+            refuse!(bound, combine_texts(["the number of ", get_exact_name(bound, parts.thing), " stands behind the name ", get_text(bound.program.names, parts.name)]))
+        end
+    end
+end
+
+# A text can mean a field only behind a `.` and in its struct.
+function check_no_field!(bound::BoundProgram, index::Int)
+    if index != 0 && !can_be_meant(bound, index, false)
+        refuse!(bound, combine_texts([get_exact_name(bound, index), " is a field"]))
+    end
+end
+
+# The thing at `index`, when a text can mean it by its number. `name` is the name in the text. A thing that was deleted counts while it has a
+# name: something uses it, or the source of a merge has it.
+function find_numbered_thing!(bound::BoundProgram, name::Int, index::Int)
     if index != 0 && (is_live(bound.things[index]) || bound.things[index].name != 0)
         return index
     end
-    refuse!(bound, combine_texts(["there is no thing with the number ", get_text(bound.program.names, number)]))
+    refuse!(bound, combine_texts(["there is no thing with the number of ", get_text(bound.program.names, name)]))
     return 0
 end
 
@@ -146,16 +171,23 @@ function find_defined_thing!(edit::TextEdit, definition::Definition)
     if kind == NODE_FUNCTION
         kind = NODE_FUNCTION_NAME
     end
-    index = find_used_thing!(bound, definition.tree.name)
-    parts = split_name(names, definition.tree.name)
+    parts = split_name!(bound, definition.tree.name)
+    index = parts.thing
+    if index == 0 && bound.fault == ""
+        index = find_used_thing!(bound, definition.tree.name)
+    end
     if bound.fault != ""
         return 0
     elseif index == 0
         index = get_thing!(bound, make_thing_number!(bound))
-        set_name!(bound, index, parts.name)
+        name_new_thing!(bound, index, parts.name)
     end
     thing = bound.things[index]
     if !is_live(thing)
+        check_no_field!(bound, index)
+        if bound.fault != ""
+            return 0
+        end
         # The content comes later, but a function has no other one.
         if kind == NODE_FUNCTION_NAME
             set_content!(bound, index, print_content(names, make_node(kind, thing.number, Node[]), Note[]))
@@ -171,10 +203,19 @@ function find_defined_thing!(edit::TextEdit, definition::Definition)
                                       " with this name"]))
         return 0
     end
-    if parts.name != 0
-        set_name!(bound, index, parts.name)
-    end
+    give_written_name!(bound, index, parts.name)
     return index
+end
+
+# Give a thing the name that stands before its number in a text.
+function give_written_name!(bound::BoundProgram, index::Int, name::Int)
+    thing = bound.things[index]
+    if name != 0 && name != thing.name
+        check_new_name!(bound, thing, get_text(bound.program.names, name))
+        if bound.fault == ""
+            set_name!(bound, index, name)
+        end
+    end
 end
 
 function describe_thing_kind(thing::Thing)
@@ -282,21 +323,18 @@ end
 # The number of a field that a struct defines. Without a number, it is the field of this struct with this name, or a new one.
 function find_defined_field!(bound::BoundProgram, owner::Int, node::Node)
     names = bound.program.names
-    parts = split_name(names, node.name)
-    if parts.number != 0
-        index = find_numbered_thing!(bound, parts.number)
-        if index == 0
-            return 0
-        end
+    parts = split_name!(bound, node.name)
+    if bound.fault != ""
+        return 0
+    elseif parts.thing != 0
+        index = parts.thing
         field = bound.things[index]
-        if field.kind != KIND_NONE || field.owner != 0 && field.owner != owner
+        if !can_be_meant(bound, index, true) || field.owner != 0 && field.owner != owner
             refuse!(bound, combine_texts([get_text(names, node.name), " is no field of this struct"]))
             return 0
         end
-        if parts.name != 0
-            set_name!(bound, index, parts.name)
-        end
-        return parts.number
+        give_written_name!(bound, index, parts.name)
+        return field.number
     end
     found = Int[]
     for index in bound.things[owner].members
@@ -313,7 +351,7 @@ function find_defined_field!(bound::BoundProgram, owner::Int, node::Node)
         return field.number
     end
     number = make_thing_number!(bound)
-    set_name!(bound, get_thing!(bound, number), node.name)
+    name_new_thing!(bound, get_thing!(bound, number), node.name)
     return number
 end
 
@@ -330,13 +368,13 @@ end
 
 # The use of a field with a number keeps only the number. One without a number waits for the type of its object.
 function bind_field_number!(bound::BoundProgram, node::Node)
-    parts = split_name(bound.program.names, node.name)
-    if parts.number != 0
-        index = find_numbered_thing!(bound, parts.number)
-        if index != 0 && bound.things[index].kind != KIND_NONE
+    parts = split_name!(bound, node.name)
+    check_written_name!(bound, parts)
+    if parts.thing != 0
+        if !can_be_meant(bound, parts.thing, true)
             refuse!(bound, combine_texts([get_text(bound.program.names, node.name), " is no field"]))
         end
-        node.name = parts.number
+        node.name = bound.things[parts.thing].number
     end
 end
 
@@ -386,7 +424,7 @@ function bind_open_fields!(bound::BoundProgram)
                 definition = read_content(bound, index)
             end
             node = find_node(definition.tree, answer.field_nodes[place])
-            is_open = find_thing_number(get_text(bound.program.names, node.name)) == 0
+            is_open = !is_thing_number(get_text(bound.program.names, node.name))
             if is_open && answer.field_names[place] != 0
                 node.name = answer.field_names[place]
             elseif is_open && has_number(bound.given_things, index)
@@ -458,5 +496,6 @@ function forget_name!(bound::BoundProgram, index::Int)
     thing = bound.things[index]
     if !is_live(thing) && length(thing.users) == 0
         set_name!(bound, index, 0)
+        set_short_number!(bound, index, 0)
     end
 end

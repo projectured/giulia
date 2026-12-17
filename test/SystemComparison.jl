@@ -63,7 +63,7 @@ A text that changes one function: a new body, sometimes with another result type
 number of a thing.
 """
 function make_function_edit(random, program, checks)
-    valid = Giulia.Program(filter(((_, definition),) -> !contains(definition.text, '~'), remove_errors(program, checks).definitions))
+    valid = Giulia.Program(filter(((_, definition),) -> !contains(definition.text, r"[₀-₉]"), remove_errors(program, checks).definitions))
     result_types = Dict(slot => checks[slot].result_type for (slot, definition) in valid.definitions if definition isa FunctionDefinition && !is_test(definition))
     isempty(result_types) && return nothing
     slot = get_random_key(random, result_types)
@@ -71,7 +71,7 @@ function make_function_edit(random, program, checks)
     if choice < 0.3
         # A random call must have an end, so it reaches no function that can call itself.
         haskey(find_obstacles(checks), slot) && return nothing
-        any(reached -> can_call_itself(checks, reached), find_reached_slots(checks, [slot])) && return nothing
+        any(reached -> can_call_itself(checks, reached) || !haskey(valid.definitions, reached), find_reached_slots(checks, [slot])) && return nothing
         return make_test(random, valid, load_in_julia(valid; is_interpreted = true), "test_$(rand(random, 1:99))", slot, result_types[slot])
     end
     # Most functions call only those that do not call them, so most tests end.
@@ -92,7 +92,7 @@ function make_struct_edit(random, program)
     isempty(structs) && return nothing
     definition = structs[get_random_key(random, structs)]
     (; name, fields) = definition
-    contains(definition.text, '~') && return nothing
+    contains(definition.text, r"[₀-₉]") && return nothing
     if rand(random) < 0.2 || isempty(fields)
         types = ["Int"; "Bool"; sort!(collect(keys(structs)))]
         return write_struct(name, ["x$position" => rand(random, types) for position in 1:rand(random, 0:4)])

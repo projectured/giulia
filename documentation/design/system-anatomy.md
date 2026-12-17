@@ -67,27 +67,32 @@ test passes, 1 when something is wrong in the request or in the program, and 100
 ## Things, names and places
 
 A program is a set of things. A **thing** is a struct, a field, a function, a method of a function, a constant or a group. It has a
-**number** that never changes, such as `~k3f9a2m7qd`, and up to three parts. Each part has versions of its own:
+**long number** that never changes, such as `~k3f9a2m7qd`, and up to four parts. Each part has versions of its own:
 
 | Part | What it is |
 | --- | --- |
 | name | one text. A method has none, because its function has it. |
 | place | a group, and a key in it. A field has none. |
-| content | the text of the definition, with the numbers of things in the place of their names. A field has none. |
+| content | the text of the definition, with the long numbers of things in the place of their names. A field has none. |
+| number | a small one, such as 412, that an agent can write behind the name: `wrap₄₁₂`. A method has none, because its function has it. |
 
 ```julia
 function var"~k3f9a2m7qd"(position::Int)            # the content of the method `wrap(Int)`
     if position < var"~m4t8x2c6wz"                  # the constant `LIMIT`
 ```
 
-- **A name is read one time,** when a text comes in. The binder finds the thing that each name means, and writes its number. So a new name
+- **A name is read one time,** when a text comes in. The binder finds the thing that each name means, and writes its long number. So a new name
   changes only the thing that has it. The compiler reads contents, so it sees no name of the program.
 - **A use that no thing fits** keeps its name, and its definition has an error. It gets its number as soon as exactly one thing has this name.
 - **A deleted thing** stays an error in each use, also when another thing gets its name. `giulia bind` gives these uses the other thing.
 - **The field of a use** depends on the type of its object. So the compiler checks the function first, and then the binder writes the number of
   the field. The number stays when the object gets another type, and then the use has an error.
-- **What an agent sees** has names. A name has its number, as in `var"wrap~k3f9a2m7qd"`, only when the name alone does not lead back to the
-  same thing: more than one thing has it, a variable hides it, or the thing is deleted. An agent can always write the number.
+- **What an agent sees** has names. A name has its number, as in `wrap₄₁₂`, only when the name alone does not lead back to the same thing: more than one
+  thing has it, a variable hides it, the object of a field has another type, or the thing is deleted. An agent can always write the number. No long number
+  is in an answer.
+- **A use needs the name and the number of one thing.** `warp₄₁₂` is an error when 412 is `wrap`. In a definition, another name before the number is a new name.
+- **The numbers of a store** come from one counter, so no two things of a store have the same one, and the number of a thing stays. Two stores can give one
+  number to two things. When a merge brings these together, the one of the source gets a new number.
 - **A group** is a list of things, with a name such as `motion.gl` or `model/motion.gl`, and a comment. The name always ends in `.gl`. New things without a group go into `main.gl`. A
   new method goes to its function.
 - **A key** is a text of letters and digits, and the order of the keys is the order of the things. Between two keys there is always another

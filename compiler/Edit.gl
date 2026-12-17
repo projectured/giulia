@@ -1,5 +1,5 @@
 # The edits without a text: another name, the end of a thing, another thing for some uses, and another place. A request names a thing as
-# `wrap`, `wrap(Int)`, `State.speed`, `motion.gl`, `wrap~k3f9a2m7qd` or `~k3f9a2m7qd`.
+# `wrap`, `wrap(Int)`, `State.speed`, `motion.gl`, or with its number, as in `wrap₄₁₂` and `motion₅₀.gl`. The server writes `~k3f9a2m7qd`.
 
 # The place of the first byte with a value in a text, or 0.
 function find_byte(text::String, byte::Int)
@@ -27,8 +27,13 @@ function find_things(bound::BoundProgram, reference::String)::Vector{Int}
                 end
             end
         end
-    elseif find_thing_number(reference) != 0
-        index = get_entry(bound.thing_places, get_number!(names, get_text_part(reference, find_thing_number(reference), ncodeunits(reference))))
+    elseif is_thing_number(reference) || has_short_number(reference)
+        index = 0
+        if is_thing_number(reference)
+            index = get_entry(bound.thing_places, get_number!(names, reference))
+        else
+            index = find_exact_thing(bound, reference)
+        end
         if index != 0 && (is_live(bound.things[index]) || length(bound.things[index].users) > 0)
             push!(found, index)
         end
@@ -51,6 +56,40 @@ function find_things(bound::BoundProgram, reference::String)::Vector{Int}
         found = copy(entry.things)
     end
     return found
+end
+
+# Whether the last name in a reference has a number, as in `wrap₄₁₂`, `State.speed₁₄` and `motion₅₀.gl`.
+function has_short_number(reference::String)
+    return find_short_number(remove_group_ending(reference)) != 0
+end
+
+function remove_group_ending(reference::String)
+    size = ncodeunits(reference)
+    if size > 3 && get_text_part(reference, size - 2, size) == ".gl"
+        return get_text_part(reference, 1, size - 3)
+    end
+    return reference
+end
+
+# The thing with the name and the number of a reference, or 0. The struct before a field says nothing more.
+function find_exact_thing(bound::BoundProgram, reference::String)
+    start = remove_group_ending(reference)
+    place = find_short_number(start)
+    number = read_short_number(start, place)
+    index = 0
+    if number > 0
+        index = get_entry(bound.short_places, number)
+    end
+    dot = find_byte(start, 46)
+    while dot != 0
+        reference = get_text_part(reference, dot + 1, ncodeunits(reference))
+        start = get_text_part(start, dot + 1, ncodeunits(start))
+        dot = find_byte(start, 46)
+    end
+    if index != 0 && get_exact_name(bound, index) != reference
+        return 0
+    end
+    return index
 end
 
 # The name of a thing alone, or "" when it has none.
@@ -98,16 +137,18 @@ function split_types(slot::String)
 end
 
 function is_type_meant(bound::BoundProgram, type::String, reference::String)::Bool
-    if starts_with(type, "Vector{") && starts_with(reference, "Vector{")
+    if type == reference
+        return true
+    elseif starts_with(type, "Vector{") && starts_with(reference, "Vector{")
         return is_type_meant(bound, get_text_part(type, 8, ncodeunits(type) - 1), get_text_part(reference, 8, ncodeunits(reference) - 1))
-    elseif find_thing_number(type) == 1
-        place = find_thing_number(reference)
-        if place != 0
-            return get_text_part(reference, place, ncodeunits(reference)) == type
+    elseif is_thing_number(type)
+        index = get_thing!(bound, get_number!(bound.program.names, type))
+        if has_short_number(reference)
+            return get_exact_name(bound, index) == reference
         end
-        return get_thing_name(bound, get_thing!(bound, get_number!(bound.program.names, type))) == reference
+        return get_thing_name(bound, index) == reference
     end
-    return type == reference
+    return false
 end
 
 # The one thing that a request means. Otherwise refuse the edit.
@@ -160,12 +201,12 @@ function find_group!(bound::BoundProgram, name::String)
         return find_meant_thing!(bound, name)
     end
     index = get_thing!(bound, make_group_number!(bound, name))
-    set_name!(bound, index, get_number!(bound.program.names, name))
+    name_new_thing!(bound, index, get_number!(bound.program.names, name))
     set_content!(bound, index, make_group_content(bound, index, ""))
     return index
 end
 
-# The number of a new group comes from its name. So two branches that make a group with one name make the same group.
+# The long number of a new group comes from its name. So two branches that make a group with one name make the same group.
 function make_group_number!(bound::BoundProgram, name::String)
     chance = bound.chance
     bound.chance = compute_text_hash(name)
@@ -285,6 +326,12 @@ end
 
 function can_be_used(thing::Thing)
     return thing.kind != NODE_FUNCTION && thing.kind != KIND_GROUP
+end
+
+# Whether a text can mean a thing as a field, or as something else. Nothing says what a deleted thing without a use was.
+function can_be_meant(bound::BoundProgram, index::Int, as_field::Bool)
+    thing = bound.things[index]
+    return !is_live(thing) && length(thing.users) == 0 || is_used_as_field(bound, index) == as_field
 end
 
 # Whether a thing is a field, or was one before it was deleted.

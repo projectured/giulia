@@ -570,16 +570,16 @@ of the program or its tests use, and one general code for all others. The genera
 ## 43. A content is a text with numbers in the place of names
 
 **Built in [Binder.gl](../../compiler/Binder.gl). A proposal.** The store holds the text of a definition, as the printer writes it, and each name in it that
-means a thing is the number of this thing. The compiler gets this text.
+means a thing is the long number of this thing. The compiler gets this text.
 
 - **Why:** the compiler sees no name, so a new name compiles nothing and makes no test run. Each definition has one text, so equal contents have one
   hash. A person can read the store, and stock Julia can run a content.
 - **Rejected:** a tree in the store, as the plan said first. It needs a form of its own on the disk, and it holds the same.
 - **Rejected:** a text with names, and a table with their numbers beside it. A new name then changes the text, and the compiler must
   know that this is no change.
-- **The numbers are random,** with 10 characters, so two stores do not give one number to two things. But the number of a group comes from its
+- **The long numbers are random,** with 10 characters, so two stores do not give one to two things. But the long number of a group comes from its
   name. So two branches that make a group with one name make the same group.
-- **An answer about a program has numbers too,** also in its errors, and the server writes the names when an agent reads it. Two facts still come from a
+- **An answer about a program has long numbers too,** also in its errors, and the server writes the names when an agent reads it. Two facts still come from a
   name: if the program has the thing, and if the name is that of a test. `ASK_NAME_ROLE` gives only these. So a new name makes the compiler check no
   function again, unless the function becomes a test, or is a test no longer.
 - **In part:** a declaration that a function of C depends only on its arguments is a name (decision 9). A new name of the library ends it, the tests that call the
@@ -591,9 +591,16 @@ means a thing is the number of this thing. The compiler gets this text.
 
 **Built in [ShownText.gl](../../compiler/ShownText.gl). The owner agreed to the rule** that a name without a number means the only thing that has
 this name. The answers of the server follow from it, as a proposal: they write `wrap` when one thing has this name, and
-`var"wrap~k3f9a2m7qd"` when more than one has it.
+`wrap₄₁₂` when more than one has it. **The small number is a decision of the owner.**
 
 - **Why:** an agent can send each text back that it read, and each use means the same thing as before. In a normal program, no name has a number.
+- **Rejected:** the long number in the name, as in `var"wrap~k3f9a2m7qd"`. It is hard to read, and nothing in it helps an agent.
+- **Two numbers for each thing:** the long one is random, so two stores never give it to two things, and the contents have it. The small one counts the things
+  of a store. It is a part of the thing with versions of its own, so a new small number compiles nothing.
+- **A field takes its number from the same counter,** and not from its struct. A use shows the number of a field when the object has another type
+  by now, and then a number inside a struct does not say which struct it means.
+- **The digits stand below the line,** because `wrap412` is an ordinary name. So no name of an agent can look like a name with a number. In Julia, `x₁` is an
+  ordinary name; in Giulia it is the thing 1 with the name `x`.
 - **Rejected:** a number in each name, because an agent reads and writes it in each edit.
 - **Rejected:** the thing that the old version of a definition used under this name. The probe of step 1 of the plan found texts in which a name then
   changed its meaning without a message.

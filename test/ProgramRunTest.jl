@@ -103,8 +103,9 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
                         send("set", "main"; input = "struct State\n position::Int\nend")
                         @test contains(read_fault(), "\"refused\"")
                         # The field comes back with its number. Without it, this is another field.
-                        speed = only(thing for (thing, name) in get_program(server.store, "main").names if name == "speed")
-                        send("set", "main"; input = "struct State\n position::Int\n var\"speed$speed\"::Int\nend")
+                        (; names, short_numbers) = get_program(server.store, "main")
+                        speed = only(name * write_low(short_numbers[thing]) for (thing, name) in names if name == "speed")
+                        send("set", "main"; input = "struct State\n position::Int\n $speed::Int\nend")
                         @test contains(read_fault(), "\"changed\": []")
                         set_wrap("x + 100")
                         @test contains(read_fault(), "\"changed\": [\"wrap(Int)\"]")

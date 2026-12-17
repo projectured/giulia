@@ -273,7 +273,7 @@ end
 # A variable belongs to one definition, so it is no thing.
 function check_variable_name!(reading::Reading, name::Int, line::Int)
     text = get_text(reading.names, name)
-    if find_thing_number(text) != 0
+    if is_thing_number(text) || find_short_number(text) != 0
         add_error!(reading, line, combine_texts(["`", text, "` is the name of a thing, so it can not be a variable"]))
     end
 end
