@@ -1,6 +1,6 @@
 # A program has tasks, files and processes
 
-> **Status (2026-12-17):** the owner decided its main points in a discussion on the same day and asked for this plan. It waits for the approval of the owner. No step is done. It is the last of
+> **Status (2026-12-17):** approved by the owner, who decided its main points in a discussion on the same day. No step is done. It is the last of
 > five language plans for the port of the projectured editor. The steps start after the steps of other plans that section 13 names.
 
 ## 1. The goal
@@ -50,7 +50,7 @@ The owner agreed to each of these points on 2026-12-17.
 | 12 | Giulia has its own code for waits, on the functions of Linux. The functions of the library keep the names and the meaning of Julia. |
 | 13 | The tests of the editor become deterministic in Julia, before the port. This is a separate plan in the repository of the editor. |
 
-All other choices in this plan are proposals of the assistant.
+All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
 
 ## 3. What the measures showed
 
