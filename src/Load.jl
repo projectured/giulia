@@ -141,7 +141,8 @@ function load_program!(load::Load, commit::String, hashes::Dict{String,String}, 
     load.hashes === nothing && (load.hashes = compute_hashes(get_files(questions, load.program)))
     read_text(name) = String(read_object(git, "$commit:$(git.prefix)$name"))
     try
-        return load_files(read_text, questions, load.program, load.hashes, hashes, parse(UInt64, commit[1:16]; base = 16), store.last_number, find_other_places(load, origins))
+        return load_files(read_text, questions, load.program, load.hashes, hashes, parse(UInt64, commit[1:16]; base = 16), store.last_number,
+                          sort!(collect(find_other_places(load, origins)); by = first))
     catch exception
         exception isa EditException || rethrow()
         throw(EditException("the files of the commit $commit are no program: $(exception.message)"))
@@ -171,10 +172,11 @@ end
 
 """
 The program that some files have, as an edit of another one. `hashes` has the SHA-256 of each file, `read_text` gives the text of one, and `old_hashes` are those of
-the files of the old program. Only the definitions with another text are read. `places` has places that other programs gave to things. The files do not have them.
+the files of the old program. Only the definitions with another text are read. `places` has places that other programs gave to things,
+by the numbers of the things in their order. The files do not have them.
 """
 function load_files(read_text::Function, questions::Questions, old::Program, old_hashes::Dict{String,String}, hashes::Dict{String,String}, seed::UInt64, last_number::Ref{Int},
-                    places::Dict{String,String} = Dict{String,String}())
+                    places::Vector{Pair{String,String}} = Pair{String,String}[])
     haskey(hashes, Compiler.NUMBERS_FILE) || throw(EditException("the file `$(Compiler.NUMBERS_FILE)` is missing"))
     numbers = read_text(Compiler.NUMBERS_FILE)
     group_files = setdiff(keys(hashes), [Compiler.NUMBERS_FILE])
@@ -188,7 +190,7 @@ function load_files(read_text::Function, questions::Questions, old::Program, old
             edited = try
                 edit_program(questions, old, seed, last_number) do bound
                     Compiler.load_files!(bound, read_names, texts, numbers, is_complete)
-                    isempty(bound.fault) && Compiler.take_places!(bound, collect(String, keys(places)), collect(String, values(places)))
+                    isempty(bound.fault) && Compiler.take_places!(bound, String[first(place) for place in places], String[last(place) for place in places])
                 end
             catch exception
                 exception isa EditException && !is_last || rethrow()

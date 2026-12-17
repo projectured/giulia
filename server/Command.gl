@@ -34,6 +34,8 @@ function answer_request(store::Store, arguments::Vector{String}, input::String)
         return answer_explanation(store, parameters[1], parameters[2])
     elseif command == "save" && count == 2
         return answer_save(store, parameters[1], parameters[2])
+    elseif command == "load" && (count == 2 || count == 3)
+        return answer_load(store, parameters[1], parameters[2], get_parameter(parameters, 3, "HEAD"))
     elseif command == "merge" && count >= 2
         words = get_texts_behind(parameters, 2)
         text = ""

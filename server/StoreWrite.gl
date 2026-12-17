@@ -373,6 +373,13 @@ end
 
 # Write an edited program, which was made from the programs `origins`, with its check, and let a branch have it. Return its number.
 function write_program!(bound::BoundProgram, branch::String, origins::Vector{Int}, changes::Vector{PartChange})
+    number = store_program!(bound, origins, changes)
+    move_branch!(bound.program.store.store, branch, number)
+    return number
+end
+
+# Write an edited program, which was made from the programs `origins`, with its check. Return its number.
+function store_program!(bound::BoundProgram, origins::Vector{Int}, changes::Vector{PartChange})
     program = bound.program
     link = program.store
     number = add_program!(link.store, link.program_line, origins)
@@ -381,6 +388,5 @@ function write_program!(bound::BoundProgram, branch::String, origins::Vector{Int
     check = add_check!(link.store, link.check_line, number, link.check)
     line = read_line(link.store, QUERY_CHECK, CHECK_QUERY, check)
     write_states!(program, check, line.lines[1], true)
-    move_branch!(link.store, branch, number)
     return number
 end

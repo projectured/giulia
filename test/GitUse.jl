@@ -15,6 +15,9 @@ function git(folder, arguments...; is_refused = false)
     return String(chomp(text))
 end
 
+"The answer of a load that found no fault."
+make_load_answer(program, commits; branch = "main") = """{"branch": "$branch", "program": $program, "commits": $commits, "errors": [], "blocked_count": 0}\n"""
+
 "Commit all files of a folder, and return the number of the commit."
 function commit_folder(folder, message = "edit")
     git(folder, "add", "-A")

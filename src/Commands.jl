@@ -312,7 +312,8 @@ function find_change_kinds(before::CheckedProgram, after::CheckedProgram, edited
                if content !== nothing && content.definition isa FunctionDefinition)
     has_comment(thing) = startswith(get_content(after, before, thing).text, '#')
     is_said(thing, change) = change != "changed" && (thing, change) in said && !(change in ("added", "removed") && has_comment(thing))
-    return filter(((; thing, change),) -> change != "" && !is_said(thing, change), kinds)
+    # Two things can have the same slot, such as a method that went away and a new one. Then the long numbers give the order.
+    return sort!(filter(((; thing, change),) -> change != "" && !is_said(thing, change), kinds); by = kind -> kind.thing)
 end
 
 "What an answer says about another name, another place or another short number of a thing."

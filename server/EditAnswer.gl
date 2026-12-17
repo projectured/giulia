@@ -332,9 +332,12 @@ end
 # Say what changed from the first program to the bound one, and what is wrong now.
 function answer_changes(bound::BoundProgram, number::Int, changed::ChangedThings, is_tested::Bool)
     kinds = find_change_kinds(bound, changed)
+    slots = String[]
     keys = String[]
     for kind in kinds
-        push!(keys, show_changed_names(bound, changed, kind.slot))
+        push!(slots, show_changed_names(bound, changed, kind.slot))
+        # Two things can have the same slot, such as a method that went away and a new one. Then the long numbers give the order.
+        push!(keys, combine_texts([slots[length(slots)], "\n", get_text(bound.program.names, load_thing!(bound, changed.indices[kind.place]).number)]))
     end
     writer = make_json_writer()
     open_object!(writer)
@@ -344,7 +347,7 @@ function answer_changes(bound::BoundProgram, number::Int, changed::ChangedThings
     for index in compute_text_order(keys)
         start_value!(writer)
         open_object!(writer)
-        write_text_field!(writer, "slot", keys[index])
+        write_text_field!(writer, "slot", slots[index])
         write_text_field!(writer, "change", kinds[index].change)
         write_change!(writer, bound, changed, kinds[index])
         close_object!(writer)

@@ -1025,6 +1025,23 @@ All choices are proposals of the assistant, made in the work.
 - **A fault of a write** refuses the request with the text of the system for the fault: "the folder F can not have the files: …".
 - **The comparison** saves as 5 % of the commands into one folder for each server. Before a save, it changes a file in 10 % of the cases, writes conflict marks into `hash` in 5 %, and removes
   `hash` in 5 %. After the save, it compares the files of both folders. 40 rounds of 300 commands from seed 9000 gave no difference in 122 s, with 589 `save`.
+- **`load`** reads git as the server in Julia does: `rev-parse` and `rev-list` run as programs, and one process of `git cat-file --batch` gives the objects. The request reads the head line of
+  each object byte by byte, and then the bytes of the object. Each commit gets its program in a transaction of its own, so a load that fails at a later commit keeps the programs of the
+  commits before it, as in the server in Julia. `store_program!` writes a program and its check without a move of a branch, and `write_program!` calls it.
+- **A fault in an older commit** does not end the request: the functions of the load return the text of the fault, and the commit stands for the programs of its parents. A fault in the
+  commit that the agent names ends the request. An error in a text of the files ends it too, as in the server in Julia.
+- **The short numbers:** the server in Julia counts them on after each edit that the compiler accepted, also when the load then reads more files again. The load counts the same way in
+  its request, and starts each edit after the larger number of the count and of the store.
+- **Two changes of the server in Julia,** which the comparison found:
+  - The places that a load takes from the second parents of a merge are in the order of the long numbers of their things. `take_places!` draws numbers by chance for each group in
+    the order of the things, so the order of a `Dict` gave other keys.
+  - The changes in the answer of an edit or of `merge` come in the order of their slots, and two changes with one slot in the order of the long numbers of their things. A load can give
+    a program a second thing with the same name, such as a test that went away and a new one with its name.
+- **The comparison** makes both save folders git repositories, which get the same commits with fixed dates and names: after half of the saves, `git commit-tree` makes a commit after the
+  last one, after another one, or with both as parents. After 4 % of the commands, a branch or a new branch loads `HEAD`, `HEAD~1`, one of the commits, or a wrong name. After a refused
+  save, the agent takes a folder without files. Two testsets of `NewServerTest.jl` have the cases of `LoadTest.jl`: two stores, a merge of git, the places of the second parent, files that
+  are no program, a skipped commit, and a folder in the repository. 40 rounds of 300 commands from seed 10000 gave no difference in 134 s, with 440 `load`: 221 good ones, 6 skipped
+  commits, and 31 commits with two parents. The whole suite of tests passes: 31 files, 68,334 checks.
 
 #### What can go wrong
 

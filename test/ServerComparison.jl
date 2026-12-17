@@ -2,7 +2,7 @@
 
 using Giulia: get_branch_state!, get_program, run_query!
 
-load_helpers("BinderComparison", "NamedProgram", "NewServerUse", "ServerUse", "SystemComparison")
+load_helpers("BinderComparison", "GitUse", "NamedProgram", "NewServerUse", "ServerUse", "SystemComparison")
 
 """
 Send random commands to both servers, and compare each answer and each new program in the stores. Each server has a store of its own. Sometimes the server in the
@@ -15,8 +15,9 @@ function compare_servers(random, command_count)
         last_number[] = () -> first(only(run_query!(server.store.database, "SELECT MAX(number) FROM programs")))
         mktempdir() do folder
             process, programs, has_other_settings = start_new_server(folder; seed), Ref(1), Ref(false)
-            # Each server saves into a folder of its own.
-            old_files, new_files = mktempdir(), mktempdir()
+            # Each server saves into a folder of its own. Both folders are git repositories with the same commits.
+            old_files, new_files, commits = mktempdir(), mktempdir(), String[]
+            foreach(files -> git(files, "init", "-q", "-b", "main"), (old_files, new_files))
             function compare(arguments, input = ""; new_arguments = arguments)
                 # The server in Julia gives a short number no second time, also after an edit that was refused.
                 server.store.last_number[] = find_last_stored_number(server.store)
@@ -37,12 +38,13 @@ function compare_servers(random, command_count)
                 # An edit that stored no program can have drawn numbers for new things. The next edit draws the same ones, and the server in Julia would take others when
                 # it remembers these.
                 arguments[1] in ("show", "test", "uses", "list", "compare", "explain", "save") || number > programs[] || empty!(server.branches)
-                if number > programs[]
-                    programs[] = number
-                    parts, expected_parts = read_new_parts(folder, number), read_parts(server.store, number)
-                    counts[:different] += !compare_results("in the program $number, after $(join(arguments, ' ')), with the input\n$input",
+                # A load can write a program for each commit.
+                for new_number in (programs[] + 1):number
+                    parts, expected_parts = read_new_parts(folder, new_number), read_parts(server.store, new_number)
+                    counts[:different] += !compare_results("in the program $new_number, after $(join(arguments, ' ')), with the input\n$input",
                                                            sort_parts(setdiff(parts, expected_parts)), sort_parts(setdiff(expected_parts, parts)))
                 end
+                programs[] = max(programs[], number)
                 return expected
             end
             try
@@ -73,10 +75,22 @@ function compare_servers(random, command_count)
                         if rand(random) < 0.05
                             counts[:save] = get(counts, :save, 0) + 1
                             change_saved_files!(random, old_files, new_files)
-                            compare(["save", branch, old_files]; new_arguments = ["save", branch, new_files])
+                            is_saved = compare(["save", branch, old_files]; new_arguments = ["save", branch, new_files]).is_good
                             files, expected_files = Giulia.read_folder(new_files), Giulia.read_folder(old_files)
                             counts[:different] += !compare_results("in the files after save $branch", sort_parts(setdiff(files, expected_files)),
                                                                    sort_parts(setdiff(expected_files, files)))
+                            rand(random) < 0.5 && commit_saved_files!(random, counts, commits, old_files, new_files)
+                            # After a refused save, the agent takes a folder without files.
+                            is_saved || foreach(files -> foreach(name -> name == ".git" || rm(joinpath(files, name); recursive = true), readdir(files)), (old_files, new_files))
+                        end
+                        if rand(random) < 0.04 && !isempty(commits)
+                            counts[:load] = get(counts, :load, 0) + 1
+                            target, name = rand(random, [branches; "l1"; "l2"]), choose_commit_name(random, commits)
+                            words = isempty(name) ? String[] : [name]
+                            answer = compare(["load", old_files, target, words...]; new_arguments = ["load", new_files, target, words...])
+                            counts[:skipped] = get(counts, :skipped, 0) + count("\"commit\": ", answer.text)
+                            counts[:loaded] = get(counts, :loaded, 0) + answer.is_good
+                            answer.is_good && !(target in branches) && push!(branches, target)
                         end
                         compare(["show", branch, ["--numbers"; String[]][1:rand(random, 0:1)]...])
                         references = choose_references(random, get_branch_state!(server, branch).checked)
@@ -116,6 +130,34 @@ function change_saved_files!(random, folders...)
             rm(joinpath(folder, Giulia.HASH_FILE))
         end
     end
+end
+
+"""
+Commit the files of both folders in the same way: after the last commit, after another one, or with both as parents. The files can be those of a save, or
+others, which a person changed.
+"""
+function commit_saved_files!(random, counts, commits, folders...)
+    choice = rand(random)
+    parents = isempty(commits) ? String[] : choice < 0.6 ? [last(commits)] : choice < 0.8 ? [rand(random, commits)] : unique([last(commits), rand(random, commits)])
+    ids = map(folders) do folder
+        git(folder, "add", "-A")
+        id = git(folder, "commit-tree", git(folder, "write-tree"), collect(Iterators.flatten(("-p", parent) for parent in parents))..., "-m", "edit $(length(commits))")
+        git(folder, "update-ref", "HEAD", id)
+        return id
+    end
+    allequal(ids) || error("the folders got other commits: $ids")
+    length(parents) > 1 && (counts[:merge_commits] = get(counts, :merge_commits, 0) + 1)
+    push!(commits, first(ids))
+end
+
+"The name of a commit for a load: `HEAD`, one before it, one of the commits, none, or a wrong one."
+function choose_commit_name(random, commits)
+    choice = rand(random)
+    choice < 0.3 && return "HEAD"
+    choice < 0.4 && return ""
+    choice < 0.5 && return "HEAD~1"
+    choice < 0.55 && return rand(random, ("-x", "no-commit"))
+    return rand(random, commits)
 end
 
 find_last_stored_number(store) =

@@ -4,9 +4,6 @@ using Giulia: HASH_FILE, run_query!
 
 load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerUse")
 
-"The answer of a load that found no fault."
-make_load_answer(program, commits; branch = "main") = """{"branch": "$branch", "program": $program, "commits": $commits, "errors": [], "blocked_count": 0}\n"""
-
 @testset "load" begin
     @testset "another store gets the same program" begin
         with_stores(2) do folder, ask, (one, other)

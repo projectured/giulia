@@ -16,7 +16,7 @@ function check_load(random, checked, old, questions = old.questions; places = Di
     files, read_names = get_files(checked), Set{String}()
     read_text(name) = (push!(read_names, name); files[name])
     edited = load_files(read_text, questions, old.program, isempty(old.program.contents) ? Dict{String,String}() : compute_hashes(get_files(old)), compute_hashes(files),
-                        rand(random, UInt64), Ref(0), places)
+                        rand(random, UInt64), Ref(0), sort!(collect(places); by = first))
     parts, expected = get_program_parts(edited.program), get_program_parts(checked.program)
     if parts != expected
         differences = [(key, get(expected, key, nothing), get(parts, key, nothing)) for key in union(keys(parts), keys(expected)) if get(expected, key, nothing) != get(parts, key, nothing)]

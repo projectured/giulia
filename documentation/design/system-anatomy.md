@@ -69,9 +69,11 @@ machine code of the files in `compiler/` and `server/`. `giulia start <folder>` 
 - `explain` makes the traced code of the functions that changed, and runs `giulia compare-test-runs` (`server/Explanation.gl`).
 - `save` reads the folder with `opendir` and `readdir`, and writes only the files that changed. A lock of the file `saves` in the store lets one save at
   a time write (`server/SaveAnswer.gl`).
+- `load` runs `git rev-parse` and `git rev-list`, and reads the objects through one process of `git cat-file --batch`. Each new commit gets its program in
+  a transaction of its own (`server/LoadAnswer.gl`).
 
 It now answers `branch`, `delete-branch`, `show`, `test`, `set`, `rename`, `delete`, `move`, `bind`, `merge`, `uses`, `list`, `compare`, `run`,
-`explain` and `save`, with the results of the tests.
+`explain`, `save` and `load`, with the results of the tests.
 
 ## The commands
 
@@ -151,7 +153,8 @@ giulia set main --from 2 < new-text      # a `wrap` with another limit
  "blocked": [], "compiled_count": 3, "ran_count": 3}}
 ```
 
-`compiled_count` and `ran_count` are numbers, because an agent seldom needs the names. `giulia test` gives them. `rename` and `move` run no test, because they change no
+The changes come in the order of their slots. Two changes with one slot, such as a method that went away and a new one, come in the order of the long numbers of their
+things, so each server gives the same answer. `compiled_count` and `ran_count` are numbers, because an agent seldom needs the names. `giulia test` gives them. `rename` and `move` run no test, because they change no
 result. A new name can make a function a test, such as `test_wrap` for `check_wrap`, and `giulia test` then runs it. The exit code is 0 when the edit is stored, also when a test does not pass. When an agent ends the command in a test, the edit stays.
 
 `show` prints a whole program as one text. Its first line is `# program 3, groups: …` with the number for `--from`, and `set` ignores this line. Then each group starts with a line of its own, and

@@ -23,10 +23,7 @@ function answer_save(store::Store, branch::String, folder::String)
     found = read_folder(folder, "", FolderFiles(String[], String[]))
     check_folder(store, folder, found)
     start_writing!(store)
-    statement = prepare_query!(store, QUERY_ADD_SAVE, "INSERT OR IGNORE INTO saves SELECT ?, number FROM programs WHERE number = ?")
-    bind_text!(statement, 1, hash)
-    bind_number!(statement, 2, number)
-    run_statement!(statement)
+    add_save!(store, hash, number)
     end_writing!(store)
     push!(files.names, HASH_FILE)
     push!(files.texts, combine_texts([hash, "\n"]))
@@ -86,14 +83,31 @@ end
 # The hash of some files, from the SHA-256 of each one by its name. It is the SHA-256 of the list that `sha256sum` gives for them, in the order of their names. So a
 # program with another text has another hash, and git stops at each merge where both sides changed the program.
 function compute_files_hash(files::FolderFiles)
+    hashes = String[]
+    for text in files.texts
+        push!(hashes, compute_text_sha256(text))
+    end
+    return compute_list_hash(files.names, hashes)
+end
+
+# The hash of some files from the SHA-256 of each one.
+function compute_list_hash(names::Vector{String}, hashes::Vector{String})
     bytes = UInt8[]
-    for index in compute_text_order(files.names)
-        append_text!(bytes, compute_text_sha256(files.texts[index]))
+    for index in compute_text_order(names)
+        append_text!(bytes, hashes[index])
         append_text!(bytes, "  ")
-        append_text!(bytes, files.names[index])
+        append_text!(bytes, names[index])
         push!(bytes, UInt8(10))
     end
     return compute_sha256(bytes)
+end
+
+# Say that a program has the files with a hash. A program that `collect` deleted gets no row.
+function add_save!(store::Store, hash::String, number::Int)
+    statement = prepare_query!(store, QUERY_ADD_SAVE, "INSERT OR IGNORE INTO saves SELECT ?, number FROM programs WHERE number = ?")
+    bind_text!(statement, 1, hash)
+    bind_number!(statement, 2, number)
+    run_statement!(statement)
 end
 
 function is_program_file(name::String)
