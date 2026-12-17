@@ -1,6 +1,6 @@
-using Giulia: edit_branch!, edit_program, write_program
+using Giulia: edit_branch!, edit_program, write_json, write_program
 
-load_helpers("Example", "NamedProgram", "StoreUse")
+load_helpers("Example", "MergeComparison", "NamedProgram", "ServerUse", "StoreUse")
 
 make_function(name, value) = "function $name()\n return $value\nend"
 
@@ -27,6 +27,8 @@ find_conflicts(action) =
         exception isa MergeException || rethrow()
         [conflict.slot for conflict in exception.conflicts]
     end
+
+show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(checked, name)))
 
 @testset "merge" begin
     "Call a function with a store where `a` and `b` start from `main` with f = 1, g = 1 and h = 1."
@@ -180,6 +182,38 @@ find_conflicts(action) =
             place = Giulia.get_group(get_program(store, "a"), only(thing for (thing, name) in get_program(store, "a").names if name == "State"))
             @test get_program(store, "a").names[place] == "a.gl"                                      # the place of the target holds
         end
+        with_program(text) do store, edit
+            # Both made the same edit, and one of them another one too.
+            foreach(branch -> edit(branch, "set"; input = "struct State\n    speed::Bool\nend"), ("a", "b")), edit("b", "rename", "State", "Body")
+            merge_branch!(store, "b", "a")
+            @test contains(show(store, "a"), "struct Body\n    speed::Bool\n")
+        end
+        with_program("const A = 1") do store, edit
+            # An agent decides about each conflict. A conflict without a decision stays.
+            edit("main", "set"; input = "struct State\n    speed::Int\nend\nfunction f()\n    return 1\nend\nfunction g()\n    return 1\nend")
+            merge_branch!(store, "main", "a"), merge_branch!(store, "main", "b")
+            for (branch, value) in ("a" => 2, "b" => 3)
+                edit(branch, "rename", "State.speed", "speed$value"), edit(branch, "rename", "g", "g$value")
+                edit(branch, "set"; input = make_function("f", value))
+            end
+            find_slots(text) = [conflict.slot for conflict in describe(() -> merge_branch!(store, "b", "a"; resolutions = Resolutions(text, [])))]
+            struct_text = "struct State\n    speed3::Int\nend"
+            @test sort!(find_slots("")) == ["State.speed2", "f()", "g2"]
+            @test sort!(find_slots(make_function("f", 4))) == ["State.speed2", "g2"]
+            @test sort!(find_slots(struct_text)) == ["f()", "g2"]
+            @test sort!(find_slots(make_function("g2", 4))) == ["State.speed2", "f()"]               # a method decides about the name of its function
+            @test_throws Giulia.ReadException merge_branch!(store, "b", "a"; resolutions = Resolutions("function f(", []))
+            removed = Resolutions(make_function("f", 4), ["f()"])
+            @test_throws Giulia.EditException("the text defines f(), and the command removes it") merge_branch!(store, "b", "a"; resolutions = removed)
+            @test isempty(find_slots(join((struct_text, make_function("f", 4), make_function("g2", 4)), '\n')))
+            @test all(text -> contains(show(store, "a"), text), (struct_text, "function f()\n    return 4\n", "function g2()\n    return 4\n"))
+        end
+        with_program("const A = 1") do store, edit
+            # The comment of a group is no conflict between two branches: the one of the target holds.
+            foreach(((branch, text),) -> edit(branch, "set", "main.gl"; input = "# $text\n\nconst A = 1"), ("a" => "one", "b" => "two"))
+            merge_branch!(store, "b", "a")
+            @test show_group(get_checked_program(store, "a"), "main.gl") == "# one\n\nconst A = 1\n"
+        end
     end
 
     @testset "one branch deletes what the other one uses" begin
@@ -197,7 +231,7 @@ find_conflicts(action) =
             edit("a", "move", "A", "other.gl"), edit("a", "delete", "main.gl")
             edit("b", "set"; input = "const B = 2")
             merge_branch!(store, "a", "b")
-            @test Giulia.show_text(get_checked_program(store, "b"), only(Giulia.find_things(get_checked_program(store, "b"), "main.gl"))) == "const B = 2\n"
+            @test show_group(get_checked_program(store, "b"), "main.gl") == "const B = 2\n"
             merge_branch!(store, "main", "a"), merge_branch!(store, "b", "a")
             @test show(store, "a") == show(store, "b")
         end
@@ -245,6 +279,233 @@ find_conflicts(action) =
             edit("a", "set", "new.gl"; input = "const C = 1"), edit("b", "set", "new.gl"; input = "const D = 1")
             merge_branch!(store, "b", "a")
             @test count(==("new.gl"), values(get_program(store, "a").names)) == 1
+        end
+    end
+
+    @testset "both branches put something at the same position" begin
+        with_program("const A = 1\nconst B = 2\nconst C = 3\nconst D = 4") do store, edit
+            edit("a", "move", "C", "main.gl", "A"), edit("b", "move", "D", "main.gl", "A")
+            keys = Dict(Giulia.get_version(program, thing, Giulia.PART_PLACE) => thing for (branch, name) in ("a" => "C", "b" => "D") for program in (get_program(store, branch),)
+                        for (thing, other) in program.names if other == name)
+            @test length(keys) == 1                                                  # both have the same key
+            merge_branch!(store, "b", "a"), merge_branch!(store, "a", "b")
+            numbers = [thing => name for (thing, name) in get_program(store, "a").names if name in ("C", "D")]
+            middle = join(last.(sort!(numbers)), "|")
+            @test match(r"A.*\|B", join([match[1] for match in eachmatch(r"const (\w)", show(store, "a"))], "|")).match == "A|$middle|B"
+            @test show(store, "a") == show(store, "b")
+        end
+    end
+
+    @testset "a name that had no thing" begin
+        make_caller(body) = "function use()\n    return $body\nend"
+        # One branch writes the function, and the other one a caller of it.
+        with_program("const A = 1") do store, edit
+            edit("a", "set"; input = make_function("help", 1)), edit("b", "set"; input = make_caller("help()"))
+            merge_branch!(store, "b", "a")
+            @test isempty(find_errors(store, "a")) && contains(get_program(store, "a").contents |> values |> contents -> join((content.text for content in contents), "\n"), r"return var\"~\w+\"\(\)")
+        end
+        # A name that gets its thing by itself is no edit.
+        with_program(make_caller("help() + other()")) do store, edit
+            edit("a", "set"; input = make_function("help", 1)), edit("b", "set"; input = make_caller("help() + other() + 1"))
+            create_branch!(store, "c", "b")
+            merge_branch!(store, "b", "a"), merge_branch!(store, "main", "b")
+            edit("c", "set"; input = make_function("other", 2))
+            merge_branch!(store, "a", "c")
+            @test contains(show(store, "c"), make_caller("help() + other() + 1")) && isempty(find_errors(store, "c"))
+        end
+        with_program(make_caller("help() + other()")) do store, edit
+            # Both branches have a thing for one of the names.
+            edit("a", "set"; input = make_function("help", 1)), edit("b", "set"; input = make_function("other", 2))
+            merge_branch!(store, "b", "a")
+            @test contains(show(store, "a"), make_caller("help() + other()")) && isempty(find_errors(store, "a"))
+        end
+        with_program(make_caller("help()")) do store, edit
+            # Both have another thing for the same name, so an agent must choose.
+            edit("a", "set"; input = make_function("help", 1)), edit("b", "set"; input = make_function("help", 2))
+            conflict = only(describe(() -> merge_branch!(store, "b", "a")))
+            @test conflict.slot == "use()" && contains(conflict.from, "help~") && contains(conflict.into, "help~") && conflict.from != conflict.into
+            merge_branch!(store, "b", "a"; resolutions = Resolutions(conflict.from, []))
+            @test contains(show(store, "a"), conflict.from) && isempty(find_errors(store, "a"))
+        end
+        with_program(make_caller("helpr()")) do store, edit
+            # Another name in the place of an open one is an edit.
+            edit("a", "set"; input = make_function("help", 1) * "\n" * make_caller("help()")), edit("b", "set"; input = make_caller("helpr() + 1"))
+            @test [conflict.slot for conflict in describe(() -> merge_branch!(store, "b", "a"))] == ["use()"]
+        end
+        with_program("const LIMITS = 1\n" * make_caller("LIMIT")) do store, edit
+            # A name gets a thing that has another name in the other branch.
+            edit("a", "rename", "LIMITS", "LIMIT"), edit("b", "set"; input = "const LIMITS = 2\n" * make_caller("LIMIT + 1"))
+            merge_branch!(store, "b", "a")
+            @test show(store, "a") == "const LIMIT = 2\n\n" * make_caller("LIMIT + 1") * "\n" && isempty(find_errors(store, "a"))
+        end
+        for _ in 1:8                                                                  # the numbers of the things are random, and so is their order
+            with_program(make_caller("help() + other()")) do store, edit
+                edit("a", "set"; input = make_caller("help() + other() + 1")), edit("b", "set"; input = make_function("help", 1) * "\n" * make_function("other", 2))
+                merge_branch!(store, "b", "a")
+                @test contains(show(store, "a"), make_caller("help() + other() + 1")) && isempty(find_errors(store, "a"))
+            end
+        end
+        with_program("struct Car\n    size::Int\nend\nfunction use(car::Car)\n    return car.speed\nend") do store, edit
+            # A field gets its thing by itself too.
+            edit("a", "set"; input = "struct Car\n    size::Int\n    speed::Int\nend"), edit("b", "set"; input = "function use(car::Car)\n    return car.speed + 1\nend")
+            merge_branch!(store, "b", "a")
+            @test contains(show(store, "a"), "return car.speed + 1") && isempty(find_errors(store, "a"))
+        end
+    end
+
+    @testset "a conflict has the names of the merged program" begin
+        with_program("const LIMIT = 1\nfunction f()\n    return LIMIT\nend") do store, edit
+            edit("a", "set"; input = "function f()\n    return LIMIT + 1\nend")
+            edit("b", "set"; input = "function f()\n    return LIMIT + 2\nend"), edit("b", "rename", "LIMIT", "MAXIMUM")
+            make_text(value) = "function f()\n    return MAXIMUM + $value\nend"
+            conflict = only(describe(() -> merge_branch!(store, "b", "a")))
+            @test conflict == (slot = "f()", part = "content", from = make_text(2), into = make_text(1))
+            merge_branch!(store, "b", "a"; resolutions = Resolutions(conflict.into, []))
+            @test contains(show(store, "a"), make_text(1)) && isempty(find_errors(store, "a"))
+        end
+        with_program("struct Car\n    speed::Int\nend") do store, edit
+            # The text of a struct decides about the names of its fields.
+            edit("a", "rename", "Car.speed", "pace"), edit("b", "rename", "Car.speed", "velocity")
+            @test describe(() -> merge_branch!(store, "b", "a")) == [(slot = "Car.pace", part = "name", from = "velocity", into = "pace")]
+            merge_branch!(store, "b", "a"; resolutions = Resolutions("struct Car\n    pace::Int\nend", []))
+            @test show(store, "a") == "struct Car\n    pace::Int\nend\n"
+        end
+    end
+end
+
+@testset "random edits, requests from older programs and merges keep the rules" begin
+    counts = compare_merges(MersenneTwister(50), 1500)
+    @test counts[:requests] > 100 && counts[:stopped_requests] > 20 && counts[:merges] > 100 && counts[:decisions] > 30
+end
+
+@testset "an edit of an older program" begin
+    """
+    Two agents read the same program. The first one makes some edits, and then the request of the second one comes. Return its answer without the number of the
+    program, and the new text of the program or of one group.
+    """
+    function ask_late(text, edits, request...; input = "", first_edits = [], group = "")
+        with_server(; draw_seed = make_seed_source(1)) do server
+            ask(arguments...; input = "") = (answer = ask_server(server, arguments...; input); answer.is_good || error(answer.text))
+            ask("set", "main"; input = text)
+            foreach(((arguments, input),) -> ask(arguments...; input), first_edits)
+            first_number = get_program_number(server.store, "main")
+            foreach(((arguments, input),) -> ask(arguments...; input), edits)
+            number = get_program_number(server.store, "main")
+            answer = answer_request!(server, [request[1], "main", "--from", string(first_number), request[2:end]...], input)
+            new_number = get_program_number(server.store, "main")
+            answer.is_good == (new_number != number) || contains(answer.text, "\"changes\": []") || error("a refused request changed the program")
+            answer.is_good || contains(answer.text, "\"program\": $number, ") || contains(answer.text, "\"error\"") || error("the answer has no number")
+            checked = get_checked_program(server.store, "main")
+            return replace(chomp(answer.text), r"\"program\": \d+, " => ""), (isempty(group) ? write_program(checked) : show_group(checked, group))
+        end
+    end
+    edit(arguments...; input = "") = (arguments, input)
+    set(text) = edit("set", "main"; input = text)
+    make_wrap(limit) = "function wrap(position::Int)\n    return rem(position, $limit)\nend"
+    quote_text(text) = sprint(write_json, text)
+    state = "struct State\n    position::Int\n    speed::Int\nend"
+    text = "$state\n\n$(make_wrap(100))\n\nfunction advance(state::State)\n    return State(wrap(state.position + state.speed), state.speed)\nend\n"
+
+    @testset "each name means what it meant in the program of the text" begin
+        others = [edit("rename", "main", "wrap", "turn"), set(make_wrap(50)), edit("rename", "main", "State.speed", "velocity")]
+        answer, shown = ask_late(text, others, "set"; input = "function slow(state::State)\n    return wrap(state.speed)\nend")
+        @test answer == """{"changes": [{"slot": "slow(State)", "change": "added", "result": {"old": null, "new": "Int"}, "callers": []}], "errors": [], "blocked_count": 0}"""
+        @test contains(shown, "return turn(state.velocity)")
+        # The other commands find their things there too.
+        others = [edit("rename", "main", "State", "Body"), edit("rename", "main", "advance", "move"), set("function advance()\n    return 1\nend")]
+        answer, shown = ask_late(text, others, "rename", "State.speed", "velocity")
+        @test answer == """{"changes": [{"slot": "Body.velocity", "change": "renamed", "old_name": "speed"}], "errors": [], "blocked_count": 0}"""
+        _, shown = ask_late(text, others, "delete", "advance")
+        @test !contains(shown, "function move") && contains(shown, "function advance()")
+        answer, _ = ask_late(text, others, "move", "advance", "motion.gl")
+        @test contains(answer, """{"slot": "move(Body)", "change": "moved", "group": "motion.gl"}""")
+        answer, shown = ask_late(text * "function turn(x::Int)\n    return x\nend", [edit("rename", "main", "turn", "wrap")], "bind", "wrap", "turn")
+        @test contains(shown, r"State\(var\"wrap~\w+\"\(state.position")
+    end
+
+    @testset "what the request and the other agent changed" begin
+        conflict(slot, part, from, into) = """{"conflicts": [{"slot": "$slot", "part": "$part", "from": $(quote_text(from)), "into": $(quote_text(into))}]}"""
+        refuse(others, request...; input = "") = hide_numbers(first(ask_late(text, others, request...; input)))
+        # Two different parts of a thing both hold.
+        _, shown = ask_late(text, [edit("rename", "main", "wrap", "turn"), edit("move", "main", "turn", "motion.gl")], "set"; input = make_wrap(50))
+        @test contains(shown, replace(make_wrap(50), "wrap" => "turn"))
+        # The same part does not.
+        @test refuse([set(make_wrap(60))], "set"; input = make_wrap(50)) == conflict("wrap(Int)", "content", make_wrap(50), make_wrap(60))
+        @test refuse([edit("rename", "main", "wrap", "turn")], "rename", "wrap", "spin") == conflict("turn", "name", "spin", "turn")
+        @test refuse([edit("rename", "main", "State.speed", "pace")], "rename", "State.speed", "velocity") == conflict("State.pace", "name", "velocity", "pace")
+        @test refuse([edit("move", "main", "State", "a.gl")], "move", "State", "b.gl") == conflict("State", "place", "b.gl", "a.gl")
+        comment(text) = edit("set", "main", "main.gl"; input = "# $text\n\nconst $(uppercase(text)) = 1")
+        @test refuse([comment("one")], "set", "main.gl"; input = "# two\n\nconst TWO = 1") == conflict("main.gl", "content", "two", "one")
+        # One of the two deleted the thing.
+        @test refuse([edit("delete", "main", "wrap(Int)")], "set"; input = make_wrap(50)) == conflict("wrap(Int)", "content", make_wrap(50), nothing)
+        @test refuse([edit("delete", "main", "State")], "move", "State", "b.gl") == conflict("State", "content", state, nothing)
+        @test refuse([edit("delete", "main", "State")], "rename", "State", "Body") == conflict("Body", "content", replace(state, "State" => "Body"), nothing)
+        @test refuse([set(replace(state, "    speed::Int\n" => ""))], "rename", "State.speed", "velocity") == conflict("speed~", "name", "velocity", nothing)
+        @test refuse([set(make_wrap(60))], "delete", "wrap") == conflict("wrap(Int)", "content", nothing, make_wrap(60))
+        another_method = "function wrap(position::Bool)\n    return 1\nend"
+        @test refuse([set(another_method)], "delete", "wrap") == conflict("wrap(Bool)", "content", nothing, another_method)
+        find_slots(others, request...; input = "") = sort!([match[1] for match in eachmatch(r"\"slot\": \"([^\"]+)\"", refuse(others, request...; input))])
+        @test find_slots([set(make_wrap(60)), set(another_method)], "delete", "wrap") == ["wrap(Bool)", "wrap(Int)"]
+        @test refuse([set(another_method)], "set"; input = replace(another_method, "1" => "2")) == conflict("wrap(Bool)", "content", replace(another_method, "1" => "2"), another_method)
+        # The other agent deleted the method and wrote it again. The two methods with the same types are one conflict.
+        states = [replace(state, "speed" => name) for name in ("pace", "velocity")]
+        others = [set(states[1]), edit("delete", "main", "wrap(Int)"), set(make_wrap(60))]
+        @test find_slots(others, "set"; input = states[2] * "\n" * make_wrap(50)) == ["State", "wrap(Int)"]
+        # A group that was empty when the agent read it.
+        first_edits = [edit("move", "main", "A", "a.gl")]
+        @test first(ask_late("const A = 1", [edit("set", "main", "main.gl"; input = "const B = 1")], "delete", "main.gl"; first_edits)) == """{"error": "the group main.gl is not empty now"}"""
+    end
+
+    @testset "what is no conflict" begin
+        # Both made the same edit, or the text has a definition as the agent read it.
+        for input in (make_wrap(60), make_wrap(100))
+            answer, shown = ask_late(text, [set(make_wrap(60))], "set"; input)
+            @test answer == """{"changes": [], "errors": [], "blocked_count": 0}""" && contains(shown, make_wrap(60))
+        end
+        # Both made the same group, and only one of them wrote a comment.
+        for (first_comment, second_comment) in (("# one\n\n", ""), ("", "# one\n\n"))
+            others = [edit("set", "main", "new.gl"; input = first_comment * "const B = 1")]
+            _, shown = ask_late("const A = 1", others, "set", "new.gl"; input = second_comment * "const C = 1", group = "new.gl")
+            @test startswith(shown, "# one\n\nconst ") && contains(shown, "const B = 1") && contains(shown, "const C = 1")
+        end
+        # A new use of a thing that the request deletes has an error.
+        answer, _ = ask_late(text, [set("function other()\n    return wrap(1)\nend")], "delete", "advance")
+        @test contains(answer, "\"errors\": []")
+        answer, _ = ask_late(text, [set("function other()\n    return wrap(1)\nend")], "delete", "wrap")
+        @test contains(hide_numbers(answer), """{"slot": "other()", "line": 2, "message": "wrap~ was deleted"}""")
+        # Two things with one name both stay.
+        answer, shown = ask_late(text, [set("function help()\n    return 1\nend")], "set"; input = "function help()\n    return 2\nend\nfunction use()\n    return help()\nend")
+        names = match(r"\"same_names\": \[\[\"(help~\w+)\", \"(help~\w+)\"\]\]", answer)
+        @test names !== nothing && match(r"function use\(\)\n    return var\"(help~\w+)\"", shown)[1] in names.captures
+        # A new user of the first function keeps it.
+        functions = "function f()\n    return 1\nend\nfunction g()\n    return 2\nend\nfunction use()\n    return f()\nend"
+        _, shown = ask_late(functions, [set("function other()\n    return f()\nend")], "bind", "f", "g")
+        @test contains(shown, "function use()\n    return g()") && contains(shown, "function other()\n    return f()")
+        # New definitions of two agents both go to the end, and the ones of a text stay together.
+        _, shown = ask_late("const A = 1", [set("const B = 1\nconst C = 1")], "set"; input = "const D = 1\nconst E = 1")
+        @test join(match[1] for match in eachmatch(r"const (\w)", shown)) in ("ABCDE", "ADEBC")
+    end
+
+    @testset "the programs that an edit can name" begin
+        with_server() do server
+            ask(arguments...; input = "") = ask_server(server, arguments...; input).text
+            get_number(branch) = string(get_program_number(server.store, branch))
+            set_late(number, name) = answer_request!(server, ["set", "main", "--from", number], "const $name = 1").text
+            ask("set", "main"; input = text), ask("branch", "other", "main")
+            ask("set", "other"; input = "const A = 1")
+            number = get_number("other")
+            ask("set", "main"; input = "const B = 1")
+            refusal = """{"error": "the history of the branch main has no program $number; read the program again"}\n"""
+            @test set_late(number, "C") == refusal                                                            # a program of another branch
+            ask("merge", "other", "main")
+            @test contains(set_late(number, "C"), "\"slot\": \"C\", \"change\": \"added\"")                     # it came with a merge
+            ask("delete-branch", "other"), ask("collect")
+            @test set_late(number, "D") == refusal
+            @test contains(set_late(get_number("main"), "D"), "\"added\"")
+            # The answer to a merge lists the things with one name too.
+            ask("branch", "other", "main")
+            foreach(branch -> ask("set", branch; input = make_function("help", 1)), ("main", "other"))
+            @test contains(ask("merge", "other", "main"), r"\"same_names\": \[\[\"help~\w+\", \"help~\w+\"\]\]")
         end
     end
 end

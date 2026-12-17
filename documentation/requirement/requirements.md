@@ -108,8 +108,7 @@ definition, and the language needs no comfort for a person who types.
 
 A name in a definition means one thing, and only a request changes this. Another agent that renames, deletes or writes a thing can not give the name
 another meaning, also not through a merge. The owner decided on 2026-12-16 that each name is stored once, in the thing that has it, and that
-names are read only when a text comes in. This is built for the commands and for a merge in the database. Git and a text
-from an older program are planned.
+names are read only when a text comes in. This is built for the commands, for a text from an older program, and for a merge in the database. Git is planned.
 
 ### GR-ONLY-DEFINITIONS
 

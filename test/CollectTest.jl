@@ -37,7 +37,7 @@ end
             ask("set", "main"; input = "function unused()\n return 1\nend")
             @test contains(ask("collect"), """"kept": {"programs": 4, """)
             @test contains(ask("merge", "agent-a", "main"), "wrap(Int)")
-            @test contains(ask("merge", "agent-b", "main"), """{"conflicts": [{"slot": "wrap(Int)",""")
+            @test contains(ask("merge", "agent-b", "main"), """"conflicts": [{"slot": "wrap(Int)",""")
             @test ask("delete-branch", "agent-b") == """{"deleted": "agent-b"}"""
             @test contains(ask("collect"), """"kept": {"programs": 2, """)                             # `main`, and `agent-a` before it
             ask("delete-branch", "agent-a")

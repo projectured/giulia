@@ -4,9 +4,9 @@
 load_helpers("StoreUse", "SystemComparison")
 
 @testset "random edits give the outcomes of an empty store and of Julia" begin
-    counts = with_store(store -> compare_three_systems(MersenneTwister(27), 60; known_store = store))
+    counts = with_store(store -> compare_three_systems(MersenneTwister(35), 60; known_store = store))
     @test counts[:different] == counts[:crashed] == 0
     # The edits must cover each case. With another generator, another seed can be necessary.
-    @test all(name -> counts[name] > 0, (:no_end, :blocked, :merges, :restarts))
+    @test all(name -> counts[name] > 0, (:no_end, :blocked, :merges, :late, :restarts))
     @test all(name -> counts[name] > 50, (:passed, :failed, :kept, :ran, :compiled, :changed))
 end

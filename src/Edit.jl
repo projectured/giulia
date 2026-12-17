@@ -20,18 +20,20 @@ end
 "A number from chance. The numbers of the new things of an edit come from it."
 draw_seed() = open(file -> read(file, UInt64), "/dev/urandom")
 
+edit_program(edit::Function, checked::CheckedProgram, seed::UInt64 = draw_seed()) = edit_program(edit, checked.questions, checked.program, seed)
+
 """
-Edit a checked program with a function that gets its things in the memory of the compiler. Throw a `ReadException` when a text has errors,
-and an `EditException` when the program can not take the edit.
+Edit a program with a function that gets its things in the memory of the compiler. The function can return an exception, which refuses the edit. Throw
+a `ReadException` when a text has errors, and an `EditException` when the program can not take the edit.
 """
-edit_program(edit::Function, checked::CheckedProgram, seed::UInt64 = draw_seed()) = @lock COMPILER_LOCK begin
-    questions = use_questions!(checked)
-    (; bound) = questions
+edit_program(edit::Function, questions::Questions, program::Program, seed::UInt64) = @lock COMPILER_LOCK begin
+    (; bound) = use_program!(questions, program)
+    refusal = nothing
     edited = try
         Compiler.start_edit!(bound, seed)
-        edit(bound)
-        Compiler.finish_edit!(bound)
-        make_edited_program(checked.program, bound)
+        refusal = edit(bound)
+        refusal isa Exception || Compiler.finish_edit!(bound)
+        make_edited_program(program, bound)
     catch
         restart!(questions)
         rethrow()
@@ -40,6 +42,7 @@ edit_program(edit::Function, checked::CheckedProgram, seed::UInt64 = draw_seed()
     set_known!(questions, edited.program, Set(change.thing for change in edited.changes))
     isempty(bound.error_lines) || throw(ReadException(map(CodeError, bound.error_lines, bound.error_messages)))
     isempty(bound.fault) || throw(EditException(bound.fault))
+    refusal isa Exception && throw(refusal)
     return edited
 end
 

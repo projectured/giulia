@@ -42,6 +42,8 @@ const USAGE = """
                                                 program that runs needs
 
     <program> is the number of the program in which you read the names and the text; each answer has this number.
+    When the branch has a newer program, the edit is merged into it. When another agent changed the same part of a
+    definition, nothing changes, and the answer has the texts of both under "conflicts".
     <thing> is a name, such as wrap, 'wrap(Int)' or State.speed. When more than one thing has the name, the answer
     lists them with their numbers, such as wrap~k3f9a2m7qd.
     """
@@ -54,7 +56,7 @@ function answer_request!(server::Server, arguments::Vector{String}, input::Strin
         return answer_command!(server, arguments, input)
     catch exception
         exception isa ReadException && return make_answer(false, (; errors = [(; error.line, error.message) for error in exception.errors]))
-        exception isa MergeException && return make_answer(false, (; conflicts = map(describe_conflict, exception.conflicts)))
+        exception isa MergeException && return make_answer(false, (; exception.program, conflicts = map(describe_conflict, exception.conflicts)))
         exception isa Union{StoreException,EditException,RequestException,RefusedException} && return make_answer(false, (; error = exception.message))
         exception isa InterruptException && rethrow()
         report_fault!(server, "a request gave a fault in the server: $(join(arguments, ' '))", exception)
@@ -137,18 +139,33 @@ function make_edit(command::String, parameters::Vector{String}, input::String)
     return nothing
 end
 
-"Edit a branch. `from` is the number of the program in which the agent read the names and the text."
+"""
+Edit a branch. `from` is the number of the program in which the agent read the names and the text. When the branch has another program now, the edit is made in
+the old one, and then merged.
+"""
 function answer_edit!(edit::Function, server::Server, branch::String, from::String)
-    known = get_branch_state!(server, branch)
-    tryparse(Int, from) == known.number || throw(make_old_program_exception(branch, known.number, from))
-    edited = edit_program(edit, known.checked, server.draw_seed())
-    state = put_branch_state!(server, branch, known, [known.number], edited)
-    state === nothing && throw(make_old_program_exception(branch, get_branch_state!(server, branch).number, from))
-    return answer_changes(known.checked, state, edited)
+    known, seed = get_branch_state!(server, branch), server.draw_seed()
+    number = something(tryparse(Int, from), 0)
+    program = number == known.number ? known.checked.program : get_old_program(server, branch, known, number, from)
+    edited = edit_program(edit, known.checked.questions, program, seed)
+    while true
+        merged = number == known.number ? edited : merge_edit(program, edited, known.checked, known.number, seed)
+        state = put_branch_state!(server, branch, known, [known.number], merged)
+        state === nothing || return answer_changes(known.checked, state, merged)
+        # Another agent was faster.
+        known = get_branch_state!(server, branch)
+    end
 end
 
-make_old_program_exception(branch::String, number::Int, from::String) =
-    EditException("the branch $branch has the program $number now, and the request is from the program $from; read the program again")
+"A program that the program of a branch was made from."
+function get_old_program(server::Server, branch::String, known::BranchState, number::Int, from::String)
+    (; store) = server
+    @lock store.lock begin
+        is_ancestor(store, number, get_program_number(store, branch)) ||
+            throw(EditException("the history of the branch $branch has no program $from; read the program again"))
+        return get_program(store, number, known.number, known.checked.program)
+    end
+end
 
 function answer_merge!(server::Server, source::String, target::String, resolutions::Resolutions)
     while true
@@ -163,7 +180,7 @@ function answer_merge!(server::Server, source::String, target::String, resolutio
             changes = find_changes(known.checked.program, source_state.checked.program)
             edited = EditedProgram(source_state.checked.program, changes, Set(change.thing for change in changes))
         else
-            edited = merge_programs(base_programs, source_state.checked, known.checked, resolutions, server.draw_seed())
+            edited = merge_programs(base_programs, source_state.checked.program, known.checked, known.number; resolutions, seed = server.draw_seed())
             state = put_branch_state!(server, target, known, [known.number, source_state.number], edited)
         end
         # Another agent can change the branch before this merge ends. Then the merge starts again.
@@ -177,7 +194,21 @@ function answer_changes(before::CheckedProgram, state::BranchState, edited::Edit
     changes = show_names(after, describe_changes(before, after, edited), before.program)
     errors = [(; error.slot, error.line, error.message) for (slot, check) in after.checks if !isempty(check.errors) for error in describe_errors(after, slot)]
     blocked_count = length(find_obstacles(after)) - count(check -> check isa FunctionCheck && !isempty(check.errors), values(after.checks))
-    return make_answer(true, (; program = state.number, changes = sort!(changes; by = change -> change.slot), errors = sort!(errors; by = Tuple), blocked_count))
+    answer = (; program = state.number, changes = sort!(changes; by = change -> change.slot), errors = sort!(errors; by = Tuple), blocked_count)
+    same_names = find_same_names(before, after, edited.changes)
+    return make_answer(true, isempty(same_names) ? answer : (; answer..., same_names))
+end
+
+"""
+The names that an edit gave to a thing while another thing has them too. Each one is a list of the things, with their numbers. An agent can have two
+functions for one purpose after a merge, and no error says so.
+"""
+function find_same_names(before::CheckedProgram, after::CheckedProgram, changes::Vector{PartChange})
+    is_named(program, thing, name) = haskey(program.contents, thing) && get(program.names, thing, nothing) == name
+    names = Set(name for (; thing) in changes for name in (get(after.program.names, thing, nothing),)
+                if name !== nothing && is_named(after.program, thing, name) && !is_named(before.program, thing, name))
+    found = [find_things(after, name) for name in names]
+    return sort!([sort!(show_names(after, "~" .* things)) for things in found if length(things) > 1])
 end
 
 """
@@ -230,7 +261,7 @@ function describe_errors(checked::CheckedProgram, slot::String)
 end
 
 describe_conflict(conflict::MergeConflict) =
-    (; conflict.slot, part = conflict.part == PART_NAME ? "name" : "content", from = conflict.source, into = conflict.target)
+    (; conflict.slot, part = ("name", "place", "content")[conflict.part], from = conflict.source, into = conflict.target)
 
 "Show a program, a group, or one definition. The first line of a text, and the JSON of a definition, have the number of the program."
 function answer_text!(server::Server, branch::String, reference::Union{String,Nothing} = nothing)

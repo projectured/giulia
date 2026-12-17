@@ -51,7 +51,15 @@ stays.
 | `giulia collect` | deletes what no branch and no process needs |
 
 `--from` is the number of the program in which the agent read the names and the text. Each answer has this number. When the branch has
-another program now, the edit is refused and changes nothing, and the agent reads the program again.
+a newer program, the server makes the edit in the older one and merges it into the newer one ([Many agents](#many-agents)). The older program must be in the
+history of the branch. When another agent changed the same part of a definition, the edit is refused and changes nothing, and the answer has both versions:
+
+```
+{"program": 14, "conflicts": [{"slot": "wrap(Int)", "part": "content", "from": "function wrap…", "into": "function wrap…"}]}
+```
+
+`from` is what the request wants, and `into` is what program 14 has. Both texts have the names of program 14, so the agent can change one of them and send it with
+`--from 14`. `null` is a definition that is deleted. When an edit gives more than one thing the same name, the answer lists them under `same_names`.
 
 An answer is JSON, but a whole program, a group and the help are text. The exit code is 0 when the request is good and each
 test passes, 1 when something is wrong in the request or in the program, and 100 when there is no answer.
@@ -112,7 +120,7 @@ text ── Binder ──> contents with numbers ── Store ──> a new prog
 | [Code.jl](../../src/Code.jl) | makes the code that the store does not have, on all processors, and puts each block into the code file, one time for each key |
 | [Database.jl](../../src/Database.jl) | a thin layer over the SQLite library |
 | [Store.jl](../../src/Store.jl) | contents, programs and branches |
-| [Merge.jl](../../src/Merge.jl) | brings the edits of one branch into another one |
+| [Merge.jl](../../src/Merge.jl) | finds the last common programs of two branches, and gives the merge the parts that differ |
 | [TestRun.jl](../../src/TestRun.jl) | starts the run process and reads its answers |
 | [TestResults.jl](../../src/TestResults.jl) | keeps the results of tests in the store |
 | [ProgramRun.jl](../../src/ProgramRun.jl) | what a program that runs gets at its start and after an edit |
@@ -175,6 +183,7 @@ Each answer has a record: the questions that it read, with their answers. `ask` 
 | [Thing.gl](../../compiler/Thing.gl), [Use.gl](../../compiler/Use.gl), [Place.gl](../../compiler/Place.gl) | the things of a program with their parts, and which thing uses which other one; the uses in a tree; the keys of the places |
 | [Binder.gl](../../compiler/Binder.gl), [Edit.gl](../../compiler/Edit.gl) | puts a text into a program; the edits without a text, such as another name |
 | [ShownText.gl](../../compiler/ShownText.gl) | the text that an agent sees |
+| [Merge.gl](../../compiler/Merge.gl) | brings the edits of one program into another one: of a branch, or of a request that names an older program |
 | [Question.gl](../../compiler/Question.gl), [Field.gl](../../compiler/Field.gl) | the questions, the records, and the way of an edit; the parts of an answer |
 | [Layout.gl](../../compiler/Layout.gl), [Checker.gl](../../compiler/Checker.gl) | the answers about structs and types |
 | [LlvmText.gl](../../compiler/LlvmText.gl), [LlvmOperation.gl](../../compiler/LlvmOperation.gl), [CFunction.gl](../../compiler/CFunction.gl) | the code of statements and calls; of operators and functions of the language; of C functions |
@@ -251,10 +260,29 @@ during the three long works:
   large compile does not hold a small one. When another request already makes a piece of code, a request waits for it.
 - **The tests** run in processes of their own.
 
-Two agents can edit one branch. When one of them was faster, the edit of the other one is refused, because it names an older program.
+A merge compares each part of each thing with the last common programs. So one agent can rename a struct while another one adds a field. When both changed one
+part, the merge is refused, and the answer has both versions.
 
-A merge compares each part of each thing. So one agent can rename a struct while another one adds a field. When both changed one part, the
-merge is refused, and the answer has both versions. But for a place and for the comment of a group, the version of the second branch holds.
+Two agents can edit one branch. When one of them was faster, the server merges the edit of the other one, which names an older program. The older program is then the
+one common program:
+
+```
+program 12 ── the request ──> program 12 with the edit        (not in the store)
+    │                                  │
+    └── the edits of others ──> program 14 ── merge ──> program 15, made from 14
+```
+
+A request takes effect completely, or not at all. So the merge of a request refuses some edits that a merge of two branches takes:
+
+| What both did | `giulia merge` | an edit of an older program |
+| --- | --- | --- |
+| both changed the name or the content of a thing | refused | refused |
+| both made a thing with the same name | both stay, and the answer lists them | the same |
+| one deleted a thing, the other one wrote a new use of it | the use has an error | the same |
+| both moved a thing, or changed the comment of a group | the version of the second branch holds | refused |
+| one changed the name or the place of a thing, the other one deleted it | the thing stays deleted | refused |
+| one deleted a function or a group, the other one put something into it | it stays | refused |
+| a use got its thing by itself, because now one thing has the name | no change | no change |
 
 ## What `collect` deletes
 
@@ -429,7 +457,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `JuliaComparison.jl`, `JuliaReader.jl` | the same program in stock Julia, and the same text with the parser of Julia |
 | `LanguageRun.jl`, `MachineCode.jl` | the calls of compiled functions, in the run process and in the test process |
 | `RandomProgram.jl`, `RandomLanguageProgram.jl`, `RandomEdit.jl` | random programs, and random changes of a text and of a definition |
-| `LanguageComparison.jl`, `QuestionComparison.jl`, `BinderComparison.jl`, `SystemComparison.jl` | the random comparisons: of the language, of the kept answers of the compiler, of the names of things, and of the whole system |
+| `LanguageComparison.jl`, `QuestionComparison.jl`, `BinderComparison.jl`, `MergeComparison.jl`, `SystemComparison.jl` | the random comparisons: of the language, of the kept answers of the compiler, of the names of things, of the merge, and of the whole system |
 | `CompilerFaults.jl` | random faults in the compiler, and the report of each one |
 | `Workers.jl`, `TestFiles.jl` | not a helper of a test: the processes of the three commands, and the list of the test files |
 
@@ -451,6 +479,8 @@ Some kinds of tests are special:
   the same program. The test uses the sources of the compiler and random programs with random spaces, lines and comments.
 - **The binder:** random edits with each command, in programs where many things have the same name. After each edit, each use that meant a
   thing before means the same one, the text that an agent sees gives the same program again, and each check is equal to a new one.
+- **The merge:** random edits, merges of three branches, and edits from older programs. A second description of the rules in the test says for each part which version must
+  hold and where a conflict is. Each use keeps the thing that it meant in the program of its text.
 - **Random faults:** a program of the store holds the whole compiler with tests of its own. Each random fault that breaks a test gets a
   report, and the report must name the changed function or one that calls it.
 - **The measures:** [run-measures.jl](../../test/run-measures.jl) measures the time of a cycle and the memory of the
@@ -485,6 +515,7 @@ what it printed. The second line has the sum of what the rounds counted, so it a
 | `language` | 20 programs give the results of stock Julia | the checker, the machine code |
 | `questions` | 500 edits: each kept answer is equal to a new one | the questions of the compiler, what an answer reads |
 | `binder` | 1,500 edits: each name keeps its thing | the binder, the commands |
+| `merges` | 1,000 edits, merges and edits from older programs: each part has the version that the rules say | the merge, the binder |
 | `reports` | 5 faults in the compiler: the report names the changed function, or one that calls it | `explain` |
 
 The seeds start at 1000, or at `--seed <number>`. A round can take 120 s (`--limit`), and a process ends after at most 5 rounds. When a
@@ -529,7 +560,9 @@ see, such as `> 0` in place of `!= 0` for a count. A missed fault is a question 
 - The compiler keeps each answer in memory, also those of old programs, until it starts again. An edit of one function adds 0.1 to 0.6 MB, and a
   new name 3 kB. The text of a whole program with 10,000 functions adds 110 MB each time. The first check of such a program uses 470 to 1,030 MB.
 - A thing that comes back without its number is another thing. The definitions that used the old one keep their error until `giulia bind`.
-- An agent can not edit a program that is not the newest one of its branch.
+- A merge with conflicts names no program. When another agent changes one of the two branches before the decision comes, the decision is about the newer programs.
+- A merge is refused when a new name in one branch gives two methods of the other branch the same types. An agent must change one of the branches first.
+- When both branches add a field with the same name to a struct, these are two fields, so the content of the struct is a conflict.
 - A declaration about a library, such as `LIBC_strlen_is_pure`, holds by the name of its constant. So a new name of the library ends it.
 - `set` can change the comment of a group, but it can not remove it.
 - A crash of the compiler ends the server.

@@ -113,14 +113,12 @@ function find_used_thing!(bound::BoundProgram, name::Int)
     return entry.things[1]
 end
 
-# The thing with a number that a text has. A thing that was deleted counts while something uses it.
+# The thing with a number that a text has. A thing that was deleted counts while it has a name: something uses it, or the source of a merge
+# has it.
 function find_numbered_thing!(bound::BoundProgram, number::Int)
     index = get_entry(bound.thing_places, number)
-    if index != 0
-        thing = bound.things[index]
-        if is_live(thing) || length(thing.users) > 0
-            return index
-        end
+    if index != 0 && (is_live(bound.things[index]) || bound.things[index].name != 0)
+        return index
     end
     refuse!(bound, combine_texts(["there is no thing with the number ", get_text(bound.program.names, number)]))
     return 0
@@ -358,7 +356,8 @@ end
 
 # Bind each name without a number that exactly one thing has now.
 function bind_open_names!(bound::BoundProgram)
-    for name in bound.changed_names
+    while length(bound.changed_names) > 0
+        name = pop!(bound.changed_names)
         entry = get_named_things!(bound, name)
         if length(entry.things) == 1
             thing = bound.things[entry.things[1]]
@@ -367,7 +366,6 @@ function bind_open_names!(bound::BoundProgram)
             end
         end
     end
-    bound.changed_names = Int[]
 end
 
 # The answer of the compiler about a method.

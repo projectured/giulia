@@ -232,9 +232,12 @@ end
 # Delete a struct, a constant, a method, a function with its methods, or an empty group.
 function delete_thing!(bound::BoundProgram, reference::String)
     index = find_meant_thing!(bound, reference)
-    if index == 0
-        return
+    if index != 0
+        delete_found_thing!(bound, index, reference)
     end
+end
+
+function delete_found_thing!(bound::BoundProgram, index::Int, reference::String)
     thing = bound.things[index]
     if is_field(thing)
         refuse!(bound, combine_texts([reference, " is a field; write its struct without it"]))

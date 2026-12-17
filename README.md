@@ -24,6 +24,9 @@ store/giulia run main                            # a line for each state, and fo
 store/giulia collect                             # deletes what no branch and no program that runs needs
 ```
 
+An agent can edit a program that is not the newest one. Then the server merges the edit into the newest program, and each name keeps the meaning that it had
+where the agent read it.
+
 After an edit of one function, the results of its tests come in 4 ms, and in 8 to 30 ms in a program of 10,000 functions.
 10,000 random edits gave the same results as a new compile and as stock Julia.
 

@@ -1,0 +1,227 @@
+# The random comparison of the merge: three branches of one program get random edits, requests from older programs, and merges. After each step, a second
+# description of the rules says which versions each part can have. It compares texts and does not know how the compiler merges.
+
+using Giulia: PART_CONTENT, PART_NAME, PART_PLACE, get_version, merge_edit, merge_programs
+
+load_helpers("NamedProgram", "BinderComparison")
+
+get_part(program, thing, part) = part == PART_CONTENT ? get(program.contents, thing, nothing) : get_version(program, thing, part)
+describe_versions(versions) = join(("\n$name: $(version isa Giulia.Content ? version.text : repr(version))" for (name, version) in versions))
+get_hash(version) = version isa Giulia.Content ? version.hash : version
+is_method(content) = content !== nothing && content.definition isa FunctionDefinition
+
+hide_names(content) = replace(content.text, r"var\"~\w+\"|[A-Za-z_]\w*" => "_", r"\s" => "")
+
+"Whether a version is another one where open names got things, and each thing has this name in the program."
+function is_version(program, version, old)
+    get_hash(version) == get_hash(old) && return true
+    version isa Giulia.Content && old isa Giulia.Content || return false
+    names, old_names = find_content_names(version), find_content_names(old)
+    length(names) == length(old_names) && hide_names(version) == hide_names(old) || return false
+    return all(zip(names, old_names)) do (name, old_name)
+        name == old_name || !contains(old_name, '~') && contains(name, '~') && get(program.names, match(r"~\w+", name).match, nothing) == lstrip(old_name, '.')
+    end
+end
+
+"The types of the arguments of a method in a text. A struct and a constant have none."
+get_head(text) = [match[1] for match in eachmatch(r"::([^,)]*)", startswith(text, "function") ? readline(IOBuffer(text)) : "")]
+
+"Whether something in a program needs a function or a group."
+has_members(program, thing) = any(content -> is_method(content) && content.definition.name == thing, values(program.contents)) ||
+                              any(place -> startswith(place, thing), values(program.places))
+
+"Whether a program has another method with the types of this one, or with the content that this one has in the program `merged`."
+has_twin(program, thing, content, merged = program) = is_method(content) && any(program.contents) do (other, other_content)
+    other != thing && is_method(other_content) && (get_slot(other_content.definition) == get_slot(content.definition) ||
+                                                   is_version(merged, content, other_content) || is_version(merged, other_content, content))
+end
+
+"Whether two contents say the same with names in the place of numbers. A text that an agent sends back says only the names."
+function has_same_names(program, content, old_program, old)
+    get_name(program, name) = (number = match(r"~\w+", name); number === nothing ? lstrip(name, '.') : get(program.names, number.match, ""))
+    return hide_names(content) == hide_names(old) && all(zip(find_content_names(content), find_content_names(old))) do (name, old_name)
+        name == old_name || get_name(program, name) == get_name(old_program, old_name)
+    end
+end
+
+"""
+Stop when a part of a merged program has a version that the rules do not allow. With `is_decided`, an agent chose one of the two versions of each conflict.
+"""
+function check_merged_parts(bases, source, target, merged; is_decided = false)
+    things = union((keys(table) for program in (source, target, merged) for table in (program.contents, program.names))...)
+    for thing in things, part in (PART_NAME, PART_PLACE, PART_CONTENT)
+        old = [get_part(base, thing, part) for base in bases]
+        from, into, new = (get_part(program, thing, part) for program in (source, target, merged))
+        # The name of a thing that nothing uses is nowhere. A name or a place that a side does not have is no edit of it.
+        part != PART_CONTENT && (new === nothing || !haskey(merged.contents, thing)) && continue
+        has_edit(program, version) = (part == PART_CONTENT || version !== nothing) && any(base -> !is_version(program, version, base), old)
+        has_source_edit, has_target_edit = has_edit(source, from), has_edit(target, into)
+        # Two methods with the same types. The number of the one of the target stays.
+        part == PART_CONTENT && (has_twin(target, thing, from, merged) || from === nothing && has_twin(source, thing, into, merged) && is_version(merged, new, into)) && continue
+        # An agent can also choose a version with other types, and then the method has another number. But each method comes from one of the two sides.
+        if is_decided && any(program -> is_method(get_part(program, thing, PART_CONTENT)), (source, target, merged))
+            part == PART_CONTENT && new !== nothing && !any(program -> any(content -> has_same_names(merged, new, program, content), values(program.contents)), (source, target)) &&
+                error("no side has the method $thing: $(new.text)")
+            continue
+        end
+        # A function that an agent removes can come back with one of its methods.
+        is_decided && part == PART_PLACE && continue
+        is_owner = part == PART_CONTENT && any(content -> content !== nothing && content.definition === nothing, (from, into))
+        allowed = has_source_edit && has_target_edit ? (get_hash(from) == get_hash(into) ? [from] : is_decided ? [from, into] : part == PART_PLACE || is_owner ? [into] : []) :
+                  has_source_edit ? [from] : has_target_edit ? [into] : [from, into, old...]
+        # A function and a group stay while something is in them.
+        is_owner && has_members(merged, thing) && (allowed = filter(!isnothing, [from, into]))
+        any(version -> is_version(merged, new, version), allowed) ||
+            error("a wrong version of the part $part of $thing: $(describe_versions([("old" => version for version in old)..., "from" => from, "into" => into, "merged" => new]))")
+    end
+end
+
+"Stop when a part that a request changed has another version in the merged program. `edited` is the program of the request, with its edit."
+function check_request(old, edited, target, merged)
+    for (; thing, part) in edited.changes
+        version, new = get_part(edited.program, thing, part), get_part(merged, thing, part)
+        is_version(merged, new, version) && continue
+        # A deleted thing has no place, and it has a name only while something uses it.
+        part != PART_CONTENT && version === nothing && continue
+        # An open name that got its thing is no edit.
+        part == PART_CONTENT && is_version(edited.program, version, get_part(old, thing, part)) && continue
+        # Another agent wrote an equal method, or the group without a comment is there already.
+        part == PART_CONTENT && has_twin(target, thing, version) && any(content -> content.text == version.text, values(merged.contents)) && continue
+        is_method(get_part(edited.program, thing, PART_CONTENT)) && has_twin(target, thing, get_part(edited.program, thing, PART_CONTENT)) && continue
+        version isa Giulia.Content && version.text == "# $thing" && haskey(target.contents, thing) && continue
+        error("a part of a request does not hold: $thing, part $part: $(describe_versions(["request" => version, "merged" => new]))")
+    end
+end
+
+"The numbers of the programs that a program was made from, each with the numbers it was made from."
+function find_number_ancestors(origins, number)
+    ancestors, waiting = Dict{Int,Vector{Int}}(), [number]
+    while !isempty(waiting)
+        program = pop!(waiting)
+        haskey(ancestors, program) && continue
+        ancestors[program] = origins[program]
+        append!(waiting, origins[program])
+    end
+    return ancestors
+end
+
+"""
+Make random edits, requests and merges in three branches. Stop at the first fault. Return how often each kind of step came.
+"""
+function compare_merges(random, step_count)
+    counts = Dict(name => 0 for name in (:edits, :refused, :requests, :stopped_requests, :merges, :conflicts, :decisions, :unclear, :same_types))
+    programs, origins, branches = [make_checked_program(Giulia.EMPTY_PROGRAM.program)], Dict(1 => Int[]), [1, 1, 1]
+    function try_edit(checked, arguments, input)
+        try
+            return edit_program(Giulia.make_edit(arguments[1], arguments[2:end], input), checked, rand(random, UInt64))
+        catch exception
+            exception isa Union{EditException,ReadException} || rethrow()
+            counts[:refused] += 1
+            return nothing
+        end
+    end
+    function add_program!(branch, edited, numbers...)
+        checked = make_checked_program(edited.program, programs[first(numbers)])
+        check_edited_program(checked)
+        push!(programs, checked)
+        branches[branch] = length(programs)
+        origins[length(programs)] = collect(Int, numbers)
+    end
+    "Merge, or return the conflicts."
+    function try_merge(merge)
+        try
+            return merge(), []
+        catch exception
+            exception isa MergeException || rethrow()
+            return nothing, exception.conflicts
+        end
+    end
+    for _ in 1:step_count
+        branch, choice = rand(random, 1:3), rand(random)
+        number = branches[branch]
+        target, ancestors = programs[number], find_number_ancestors(origins, number)
+        if choice < 0.4
+            edited = try_edit(target, choose_random_edit(random, target)...)
+            edited === nothing || (add_program!(branch, edited, number); counts[:edits] += 1)
+        elseif choice < 0.7
+            # A request from one of the last programs of the branch.
+            old_number = rand(random, last(sort!(collect(keys(ancestors))), 8))
+            edited = try_edit(programs[old_number], choose_random_edit(random, programs[old_number])...)
+            edited === nothing && continue
+            old = programs[old_number].program
+            merged, conflicts = try
+                try_merge(() -> merge_edit(old, edited, target, number, rand(random, UInt64)))
+            catch exception
+                exception isa EditException && contains(exception.message, "is not empty now") || rethrow()
+                nothing, [exception]
+            end
+            if merged === nothing
+                old_number == number && error("a request from the newest program has a conflict: $conflicts")
+                counts[:stopped_requests] += 1
+                continue
+            end
+            check_request(old, edited, target.program, merged.program)
+            check_merged_parts([old], edited.program, target.program, merged.program)
+            add_program!(branch, merged, number)
+            counts[:requests] += 1
+        else
+            source_branch = rand(random, setdiff(1:3, branch))
+            source_number = branches[source_branch]
+            source, source_ancestors = programs[source_number].program, find_number_ancestors(origins, source_number)
+            haskey(ancestors, source_number) && continue
+            if haskey(source_ancestors, number)
+                branches[branch] = source_number
+                continue
+            end
+            bases = [programs[base].program for base in Giulia.find_bases(source_ancestors, ancestors)]
+            merge(; options...) = merge_programs(bases, source, target, number; seed = rand(random, UInt64), options...)
+            merged, conflicts = try
+                try_merge(merge)
+            catch exception
+                # A new name in one branch can give two methods of the other one the same types.
+                exception isa EditException && contains(exception.message, "has another method") || rethrow()
+                counts[:same_types] += 1
+                continue
+            end
+            if merged === nothing
+                counts[:conflicts] += 1
+                if any(conflict -> conflict.part == PART_NAME, conflicts)
+                    # An agent gives each thing one name in both branches, and merges again later.
+                    for (thing, name) in target.program.names
+                        get(source.names, thing, name) == name && continue
+                        # A branch that deleted the thing can not rename it.
+                        is_renamed = false
+                        for (renamed_branch, new_name) in ((source_branch, name), (branch, source.names[thing]))
+                            renamed = is_renamed ? nothing : try_edit(programs[branches[renamed_branch]], ["rename", thing, new_name], "")
+                            renamed === nothing && continue
+                            add_program!(renamed_branch, renamed, branches[renamed_branch])
+                            is_renamed = true
+                        end
+                    end
+                    continue
+                end
+                # An agent sends one of the two texts of each conflict back. A method with other types is another one.
+                chosen = [conflict => rand(random, (conflict.source, conflict.target)) for conflict in conflicts]
+                texts = String[text for (_, text) in chosen if text !== nothing]
+                removed = String[conflict.slot for (conflict, text) in chosen if text === nothing || text === conflict.source && conflict.target !== nothing && get_head(text) != get_head(conflict.target)]
+                merged = try
+                    merge(; resolutions = Resolutions(join(texts, "\n"), removed))
+                catch exception
+                    exception isa MergeException && error("the decision $removed\n$(join(texts, "\n"))\nleaves conflicts of $(conflicts):\n$(exception.conflicts)")
+                    exception isa EditException && contains(exception.message, r"more than one thing|and the command removes it|has another method") || is_field_unclear(exception, texts) || rethrow()
+                    counts[:unclear] += 1
+                    continue
+                end
+                counts[:decisions] += 1
+                after = make_checked_program(merged.program, target)
+                hide_form(text) = replace(text, r"var\"(\w+)~\w+\"" => s"\1", r"\s" => "")
+                shown = Set(hide_form(Giulia.show_text(after, thing)) for thing in keys(merged.program.contents))
+                all(text -> hide_form(text) in shown, texts) || error("the program does not have the texts of the decision: $texts")
+            end
+            check_merged_parts(bases, source, target.program, merged.program; is_decided = !isempty(conflicts))
+            add_program!(branch, merged, number, source_number)
+            counts[:merges] += 1
+        end
+    end
+    return counts
+end

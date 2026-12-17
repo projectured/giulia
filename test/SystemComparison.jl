@@ -108,12 +108,12 @@ function make_struct_edit(random, program)
 end
 
 """
-Make random edits, merges and deletions in three branches of a server. After each one, compare the outcome of each test
+Make random edits, merges and deletions in three branches of a server. Some edits are from an older program of the branch. After each one, compare the outcome of each test
 of the branch, and the functions that ran for it, in the three systems. Sometimes the server starts again, and it deletes
 what it does not need. With `known_store`, the second system keeps its code, which is much faster. Return what happened.
 """
 function compare_three_systems(random, edit_count; known_store = nothing)
-    counts = Dict(name => 0 for name in (:different, :edits, :outcomes, :passed, :failed, :no_end, :crashed, :blocked, :kept, :ran, :compiled, :changed, :merges, :restarts))
+    counts = Dict(name => 0 for name in (:different, :edits, :outcomes, :passed, :failed, :no_end, :crashed, :blocked, :kept, :ran, :compiled, :changed, :merges, :late, :restarts))
     folder = mktempdir()
     cp(get_runtime_path(), joinpath(folder, "giulia"))
     draw_seed = make_seed_source(1)
@@ -145,12 +145,19 @@ function compare_three_systems(random, edit_count; known_store = nothing)
             # A function goes with its methods, or only one method goes.
             ask("delete", branch, choice < 0.145 ? slot : program.definitions[slot].name)
         else
-            input = choice < 0.40 ? make_edit(random, program.definitions[get_random_key(random, program.definitions)]) :
-                    choice < 0.45 ? "# a comment\n" * program.definitions[get_random_key(random, program.definitions)].text :
+            # Sometimes the agent read an older program of the branch.
+            number = get_program_number(server.store, branch)
+            from = rand(random) < 0.25 ? rand(random, last(sort!(collect(keys(find_ancestors(server.store, number)))), 5)) : number
+            read_program = from == number ? program : make_named_program(make_checked_program(get_program(server.store, from)))
+            isempty(read_program.definitions) && continue
+            read_checks = from == number ? checks : check_program(read_program)
+            input = choice < 0.40 ? make_edit(random, read_program.definitions[get_random_key(random, read_program.definitions)]) :
+                    choice < 0.45 ? "# a comment\n" * read_program.definitions[get_random_key(random, read_program.definitions)].text :
                     choice < 0.55 && !isempty(old_texts) ? rand(random, old_texts) :
-                    choice < 0.65 ? make_struct_edit(random, program) : make_function_edit(random, program, checks)
+                    choice < 0.65 ? make_struct_edit(random, read_program) : make_function_edit(random, read_program, read_checks)
             input === nothing && continue
-            ask("set", branch; input)
+            ask("set", branch, "--from", "$from"; input)
+            counts[:late] += from != number && get_checked(branch) !== before
         end
         after = get_checked(branch)
         after === before && continue                                                          # nothing changed

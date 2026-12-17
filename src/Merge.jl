@@ -1,8 +1,9 @@
-# Brings the edits of one branch into another one. A merge compares each part of each thing.
+# Brings the edits of one program into another one. `compiler/Merge.gl` compares each part of each thing. This file finds the last
+# common programs in the store, and gives the compiler the parts that differ.
 
 """
-A part of a thing that both branches changed, with the version of each, or `nothing` where it went away. The text of a content is as an
-agent reads it in the branch.
+A part of a thing that both sides changed, with the version of each, or `nothing` where it went away. The texts are as an agent reads them in
+the merged program. So each of them can come back as the decision of the agent.
 """
 struct MergeConflict
     slot::String
@@ -11,12 +12,14 @@ struct MergeConflict
     target::Union{String,Nothing}
 end
 
+"The target of a merge is the program with the number `program`."
 struct MergeException <: Exception
+    program::Int
     conflicts::Vector{MergeConflict}
 end
 
 Base.showerror(io::IO, exception::MergeException) =
-    print(io, "MergeException: both branches changed ", join((conflict.slot for conflict in exception.conflicts), ", "))
+    print(io, "MergeException: both sides changed ", join((conflict.slot for conflict in exception.conflicts), ", "))
 
 "What an agent says about the conflicts of a merge: a text with the definitions that hold, and the things that go away."
 struct Resolutions
@@ -39,8 +42,8 @@ function merge_branch!(store::Store, source::String, target::String; resolutions
     bases = find_merge_bases(store, source_number, target_number, isempty(resolutions))
     bases === nothing && return target_number
     bases == [target_number] && return (change_store!(() -> move_branch!(store, target, source_number), store); source_number)
-    get_checked(number) = make_checked_program(get_program(store, number))
-    edited = merge_programs([get_program(store, number) for number in bases], get_checked(source_number), get_checked(target_number), resolutions)
+    target_program = make_checked_program(get_program(store, target_number))
+    edited = merge_programs([get_program(store, number) for number in bases], get_program(store, source_number), target_program, target_number; resolutions)
     return put_program!(store, target, [target_number, source_number], edited)::Int
 end
 
@@ -78,36 +81,54 @@ function find_bases(source_ancestors::Dict{Int,Vector{Int}}, target_ancestors::D
     return sort!(collect(setdiff(shared, origins)))
 end
 
-# A part that both sides changed. Two methods of one function with the same types are a conflict too, and then the things are two.
-struct PartConflict
-    part::Int
-    source_thing::String
-    target_thing::String
+"Whether a program was made from another one, or is this one. A program has a larger number than those that it was made from."
+is_ancestor(store::Store, ancestor::Int, number::Int) = !isempty(run_query!(store.database, """
+    WITH RECURSIVE ancestors(number) AS (
+        SELECT ? UNION SELECT origins.origin FROM ancestors JOIN origins ON origins.program = ancestors.number WHERE origins.origin >= ?)
+    SELECT 1 FROM ancestors WHERE number = ?""", number, ancestor, ancestor))
+
+"""
+The program `target`, which has the number `target_number`, with the edits that `source` has and `bases` do not have. `bases` are the last programs that
+both were made from. Throw a `MergeException` when there are conflicts about which `resolutions` says nothing.
+"""
+function merge_programs(bases::Vector{Program}, source::Program, target::CheckedProgram, target_number::Int; resolutions::Resolutions = Resolutions(),
+                        seed::UInt64 = draw_seed())
+    things, edited = merge_things(bases, source, target, target_number, false, resolutions, seed)
+    return EditedProgram(edited.program, edited.changes, union!(edited.given, things))
 end
 
 """
-The program `target` with the edits that `source` has and `bases` do not have. `bases` are the last programs that both were made from.
+The program `target` with an edit that a request made in the program `old`, which `target` was made from. The whole edit holds, or the merge throws a
+`MergeException`.
 """
-function merge_programs(bases::Vector{Program}, source::CheckedProgram, target::CheckedProgram, resolutions::Resolutions, seed::UInt64 = draw_seed())
-    merged, conflicts = merge_parts(bases, source.program, target.program)
-    descriptions = [describe_conflict(conflict, source, target) for conflict in conflicts]
-    things = find_changed_things(target.program, merged)
-    removed = String[]
-    edited = edit_program(target, seed) do bound
-        foreach(thing -> set_thing!(bound, merged, thing), things)
-        for reference in resolutions.removed
-            found = [conflict.target_thing for (conflict, description) in zip(conflicts, descriptions) if description.slot == reference]
-            append!(removed, found)
-            references = map(thing -> find_removed_thing(thing, merged, source.program, target.program), found)
-            foreach(reference -> Compiler.delete_thing!(bound, reference), isempty(found) ? [reference] : references)
-        end
-        isempty(resolutions.text) || Compiler.set_text!(bound, remove_head(resolutions.text), "")
-    end
-    given = union!(Set(get_function(edited.program, thing) for thing in edited.given), edited.given, removed)
-    open = [description for (conflict, description) in zip(conflicts, descriptions) if !(conflict.target_thing in given)]
-    isempty(open) || throw(MergeException(sort!(open; by = conflict -> (conflict.slot, conflict.part))))
-    return EditedProgram(edited.program, edited.changes, union!(given, things))
+function merge_edit(old::Program, edit::EditedProgram, target::CheckedProgram, target_number::Int, seed::UInt64 = draw_seed())
+    _, edited = merge_things([old], edit.program, target, target_number, true, Resolutions(), seed)
+    return EditedProgram(edited.program, edited.changes, edit.given)
 end
+
+"Merge in the memory of the compiler. Return the things that the source changed, and the program."
+function merge_things(bases::Vector{Program}, source::Program, target::CheckedProgram, target_number::Int, is_request::Bool, resolutions::Resolutions, seed::UInt64)
+    parts = (PART_NAME, PART_PLACE, PART_CONTENT)
+    # The merge also needs what the target does not have, because the source can use it.
+    is_needed(thing) = any(parts) do part
+        version = get_version(source, thing, part)
+        version != get_version(target.program, thing, part) && (get_version(target.program, thing, part) === nothing || any(base -> get_version(base, thing, part) != version, bases))
+    end
+    things = sort!(filter!(is_needed, collect(find_changed_things(target.program, source))))
+    versions = String[get_version_text(side, thing, part) for thing in things for side in (source, bases...) for part in parts]
+    edited = edit_program(target, seed) do bound
+        conflicts = Compiler.merge_things!(bound, things, versions, length(bases), is_request, resolutions.removed, remove_head(resolutions.text))
+        isempty(conflicts) && return nothing
+        show(version) = isempty(version) ? nothing : version
+        return MergeException(target_number, sort!([MergeConflict(conflict.slot, conflict.part, show(conflict.source), show(conflict.target)) for conflict in conflicts];
+                                                   by = conflict -> (conflict.slot, conflict.part)))
+    end
+    return things, edited
+end
+
+"The version of a part as the compiler has it, where the text \"\" is no part, and a content is its text."
+get_version_text(program::Program, thing::String, part::Int) =
+    part == PART_CONTENT ? (haskey(program.contents, thing) ? program.contents[thing].text : "") : something(get_version(program, thing, part), "")
 
 "The function of a method. Each other thing is its own one."
 function get_function(program::Program, thing::String)
@@ -115,79 +136,7 @@ function get_function(program::Program, thing::String)
     return content !== nothing && content.definition isa FunctionDefinition ? get_thing(content.definition) : thing
 end
 
-"What goes away with a thing in a conflict. A function that one side deleted came back only for its method."
-function find_removed_thing(thing::String, merged::Program, sides::Program...)
-    owner = get_function(merged, thing)
-    all(side -> haskey(side.contents, owner), sides) && return thing
-    return any(other -> !(other in (owner, thing)) && get_function(merged, other) == owner, keys(merged.contents)) ? thing : owner
-end
-
-"The program after a merge of the parts, and the conflicts in it. A conflict leaves the version of the target, or the content that only one side still has."
-function merge_parts(bases::Vector{Program}, source::Program, target::Program)
-    changes, conflicts = PartChange[], PartConflict[]
-    for change in find_changes(target, source)
-        (; thing, part, version) = change
-        is_unchanged(side_version) = all(base -> get_version(base, thing, part) == side_version, bases)
-        target_version = get_version(target, thing, part)
-        if is_unchanged(version)
-            continue
-        elseif is_unchanged(target_version)
-            push!(changes, change)
-        elseif part == PART_PLACE || version === target_version === nothing || part == PART_CONTENT && is_group(source, thing) && is_group(target, thing)
-            continue
-        elseif part == PART_NAME && (version === nothing || target_version === nothing)
-            version === nothing || push!(changes, change)
-        else
-            push!(conflicts, PartConflict(part, thing, thing))
-            target_version === nothing && push!(changes, change)
-        end
-    end
-    get_content((; thing, version)) = get_hash(get(source.contents, thing, nothing)) == version ? source.contents[thing] : target.contents[thing]
-    merged = apply_changes(get_content, target, changes)
-    doubles = find_double_methods(changes, merged, source, target)
-    append!(conflicts, filter(conflict -> source.contents[conflict.source_thing].hash != target.contents[conflict.target_thing].hash, doubles))
-    filter!(change -> !any(conflict -> conflict.source_thing == change.thing, doubles), changes)
-    return restore_parts(get_content, apply_changes(get_content, target, changes), source, target), conflicts
-end
-
-"""
-Give the merged program what its things need: a name, a place, a group, and the function of a method. One side can delete what the
-other one uses. A thing without a content has no place.
-"""
-function restore_parts(get_content::Function, merged::Program, sides::Program...)
-    while true
-        changes = Set(PartChange(thing, PART_PLACE, nothing) for thing in keys(merged.places) if !haskey(merged.contents, thing))
-        restore(thing, part) = get_version(merged, thing, part) === nothing &&
-                               push!(changes, PartChange(thing, part, something((get_version(side, thing, part) for side in sides)...)))
-        for thing in keys(merged.contents)
-            get_function(merged, thing) == thing ? restore(thing, PART_NAME) : restore(get_function(merged, thing), PART_CONTENT)
-            is_group(merged, thing) && continue
-            restore(thing, PART_PLACE)
-            haskey(merged.places, thing) && restore(get_group(merged, thing), PART_CONTENT)
-        end
-        isempty(changes) && return merged
-        merged = apply_changes(get_content, merged, collect(changes))
-    end
-end
-
 is_group(program::Program, thing::String) = haskey(program.contents, thing) && is_group(program.contents[thing])
 
 "The number of the group of a thing."
 get_group(program::Program, thing::String) = String(first(eachsplit(program.places[thing], ' ')))
-
-"The methods that came from the source and have the types of another method in the merged program."
-function find_double_methods(changes::Vector{PartChange}, merged::Program, source::Program, target::Program)
-    is_method(content) = content.definition isa FunctionDefinition
-    new_things = [change.thing for change in changes if change.part == PART_CONTENT && change.version !== nothing && is_method(source.contents[change.thing])]
-    get_new_slot(thing) = get_slot(source.contents[thing].definition)
-    any(thing -> haskey(target.definitions, get_new_slot(thing)), new_things) || return PartConflict[]
-    things = Dict(get_slot(content.definition) => thing for (thing, content) in merged.contents if is_method(content) && haskey(target.contents, thing) && target.contents[thing] === content)
-    return [PartConflict(PART_CONTENT, thing, things[get_new_slot(thing)]) for thing in new_things if haskey(things, get_new_slot(thing))]
-end
-
-function describe_conflict(conflict::PartConflict, source::CheckedProgram, target::CheckedProgram)
-    (; part, source_thing, target_thing) = conflict
-    side, thing = haskey(target.program.contents, target_thing) ? (target, target_thing) : (source, source_thing)
-    get_part(checked, thing) = part == PART_NAME ? get(checked.program.names, thing, nothing) : show_text(checked, thing)
-    return MergeConflict(show_names(side, get_thing_slot(side.program, thing)), part, get_part(source, source_thing), get_part(target, target_thing))
-end

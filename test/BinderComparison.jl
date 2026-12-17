@@ -39,9 +39,9 @@ function make_random_text(random, checked)
 end
 
 "Whether a text can not come back, because a name in it has no number and more than one field has this name. The agent must then choose."
-function is_field_unclear(exception, content)
+function is_field_unclear(exception, texts)
     found = exception isa EditException ? match(r"has more than one field (\w+):", exception.message) : nothing
-    return found !== nothing && ".$(found[1])" in find_content_names(content)
+    return found !== nothing && any(text -> contains(text, Regex("\\.$(found[1])\\b")), texts)
 end
 
 """
@@ -56,6 +56,30 @@ function find_name_readers(checked)
             for slot in (program.names.texts[question.name],) if !(question.kind == Compiler.ASK_FUNCTION && has_open_field(slot))]
 end
 
+"Choose a random command and its input for a program. The command has its name first."
+function choose_random_edit(random, checked)
+    (; program) = checked
+    references = sort!([show_names(checked, ["~" * thing for thing in keys(program.contents)]); [only(show_names(checked, ["~" * thing])) for thing in keys(program.names)]])
+    choice = rand(random)
+    (choice < 0.5 || isempty(references)) && return ["set"], join((make_random_text(random, checked) for _ in 1:rand(random, 1:3)), "\n")
+    choice < 0.65 && return ["rename", rand(random, references), choose_name(random, rand(random, ["struct", "function", "constant", "field"]))], ""
+    choice < 0.75 && return ["delete", rand(random, references)], ""
+    choice < 0.85 && return ["move", rand(random, references), rand(random, ["main.gl", "other.gl"])], ""
+    return ["bind", rand(random, references), rand(random, references)], ""
+end
+
+"The things of a program with a name."
+get_live_things(program, name) = [thing for (thing, other) in program.names if other == name && haskey(program.contents, thing)]
+
+"Stop when a name waits for its thing and there is one, or when the checks are not those of a new compiler."
+function check_edited_program(checked)
+    for content in values(checked.program.contents), name in find_content_names(content)
+        any(name in names for names in values(RANDOM_NAMES)) && length(get_live_things(checked.program, name)) == 1 || continue
+        contains(content.text, Regex("\\b$name(::| = )")) || error("$name has no thing in $(content.text)")
+    end
+    is_same(checked, make_checked_program(checked.program)) || error("the checks are not those of a new compiler")
+end
+
 """
 Make random edits of one program. After each one, the names of each content that did not come with the request have the things that they had. Only a
 name without a thing can get one, and `bind` changes one thing into another. Return how many edits were made, refused, and bound an open name.
@@ -65,20 +89,8 @@ function check_random_edits(random, edit_count)
     checked = make_checked_program(Giulia.EMPTY_PROGRAM.program)
     for _ in 1:edit_count
         (; program) = checked
-        references = sort!([show_names(checked, ["~" * thing for thing in keys(program.contents)]); [only(show_names(checked, ["~" * thing])) for thing in keys(program.names)]])
-        choice, exchange = rand(random), nothing
-        arguments, input = if choice < 0.5 || isempty(references)
-            ["set"], join((make_random_text(random, checked) for _ in 1:rand(random, 1:3)), "\n")
-        elseif choice < 0.65
-            ["rename", rand(random, references), choose_name(random, rand(random, ["struct", "function", "constant", "field"]))], ""
-        elseif choice < 0.75
-            ["delete", rand(random, references)], ""
-        elseif choice < 0.85
-            ["move", rand(random, references), rand(random, ["main.gl", "other.gl"])], ""
-        else
-            exchange = [rand(random, references), rand(random, references)]
-            ["bind"; exchange], ""
-        end
+        arguments, input = choose_random_edit(random, checked)
+        exchange = arguments[1] == "bind" ? arguments[2:3] : nothing
         edited = try
             edit_program(Giulia.make_edit(arguments[1], arguments[2:end], input), checked, rand(random, UInt64))
         catch exception
@@ -89,7 +101,6 @@ function check_random_edits(random, edit_count)
         counts[:made] += 1
         after = make_checked_program(edited.program, checked)
         exchange === nothing || (exchange = ["var\"$(only(Giulia.find_things(checked, reference)))\"" for reference in exchange])
-        get_live_things(name) = [thing for (thing, other) in after.program.names if other == name && haskey(after.program.contents, thing)]
         for (thing, content) in program.contents
             new_content = get(after.program.contents, thing, nothing)
             (new_content === nothing || thing in edited.given || new_content === content) && continue
@@ -100,17 +111,12 @@ function check_random_edits(random, edit_count)
                 else
                     number = match(r"~\w+", new_name).match
                     after.program.names[number] == lstrip(old_name, '.') || error("$old_name got a thing with another name")
-                    startswith(old_name, '.') || get_live_things(old_name) == [number] || error("$old_name got one of more things")
+                    startswith(old_name, '.') || get_live_things(after.program, old_name) == [number] || error("$old_name got one of more things")
                     counts[:opened] += 1
                 end
             end
         end
-        # No name waits for its thing when there is one, and the checks are those of a new compiler.
-        for content in values(after.program.contents), name in find_content_names(content)
-            any(name in names for names in values(RANDOM_NAMES)) && length(get_live_things(name)) == 1 || continue
-            contains(content.text, Regex("\\b$name(::| = )")) || error("$name has no thing in $(content.text)")
-        end
-        is_same(after, make_checked_program(after.program)) || error("the checks are not those of a new compiler")
+        check_edited_program(after)
         # The text that an agent sees leads back to the same things.
         if rand(random) < 0.2
             counts[:shown] += 1
@@ -120,7 +126,7 @@ function check_random_edits(random, edit_count)
                 changes = try
                     edit_program(Giulia.make_edit("set", String[], text), after).changes
                 catch exception
-                    is_field_unclear(exception, content) ? (counts[:unclear] += 1; []) : rethrow()
+                    is_field_unclear(exception, [content.text]) ? (counts[:unclear] += 1; []) : rethrow()
                 end
                 isempty(changes) || error("the text does not lead back: $text")
             end

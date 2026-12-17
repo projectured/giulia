@@ -285,12 +285,12 @@ end
             @test count_work(edit("rename", "main", "test_wrap", "check_wrap")) == (1, 1, 0, 0)
             @test length(run_branch_tests!(server, "main").results) == 3
             @test count_work(edit("rename", "main", "check_wrap", "test_again")) == (1, 0, 0, 0)               # its result is kept
-            # An edit of a program that is not the last one changes nothing.
+            # An edit names a program in the history of the branch.
             number = get_program_number(server.store, "main")
             for arguments in (["set"], ["rename", "wrap", "w"], ["delete", "wrap"], ["move", "wrap", "main.gl"], ["bind", "wrap", "advance"])
-                for from in (string(number - 1), string(number + 1), "wrap", "")
+                for from in (string(number + 1), "0", "-1", "wrap", "")
                     answer = Giulia.answer_request!(server, [arguments[1]; "main"; "--from"; from; arguments[2:end]], "const C = 1")
-                    @test !answer.is_good && contains(answer.text, "the branch main has the program $number now, and the request is from the program $from;")
+                    @test !answer.is_good && answer.text == """{"error": "the history of the branch main has no program $from; read the program again"}\n"""
                 end
                 @test Giulia.answer_request!(server, [arguments[1]; "main"; arguments[2:end]], "const C = 1").text == Giulia.USAGE
             end

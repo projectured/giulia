@@ -45,7 +45,7 @@ make_program(definitions::Vector{Definition}) =
     Program(Dict{String,Definition}(get_slot(definition) => definition for definition in definitions if !(definition isa FunctionName)))
 make_program(text::String) = make_program(read_definitions(text))
 
-const PART_NAME, PART_PLACE, PART_CONTENT = 1, 2, 3
+const PART_NAME, PART_PLACE, PART_CONTENT = Compiler.PART_NAME, Compiler.PART_PLACE, Compiler.PART_CONTENT
 
 """
 Another version of one part of a thing, which has the number `thing`. `version` is the name, the place, or the hash of the content. It is `nothing` when the

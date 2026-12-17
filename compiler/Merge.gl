@@ -1,0 +1,451 @@
+# Brings the edits of one program, the source, into another one, the target. Both were made from the same programs, the bases. A merge
+# compares each part of each thing. When only one side changed a part since the bases, its version holds. When both changed it, there is a
+# conflict, and an agent decides.
+#
+# The source can also be the edit of one request in an older program of the branch. This program is then the one base. A request takes
+# effect completely or not at all, so it is a conflict too when a part that the request changed does not hold in the merged program.
+
+const PART_NAME = 1
+const PART_PLACE = 2
+const PART_CONTENT = 3
+
+# A conflict, with the version of each side as an agent reads it in the merged program. The version is "" where a side deleted the thing.
+struct MergeConflict
+    slot::String                             # the thing: a method as `wrap(Int)`, and a field as `State.speed`
+    part::Int
+    source::String
+    target::String
+end
+
+# A conflict while the merge works. The versions are those of the part.
+struct OpenConflict
+    index::Int                               # the place of the thing in `things` of the program
+    part::Int
+    source::String
+    target::String
+end
+
+mutable struct Merge
+    bound::BoundProgram                      # the target, which becomes the merged program
+    is_request::Bool                         # whether the source is the edit of one request
+    places::Vector{Int}                      # the things that can change: their places in `things` of the program
+    versions::Vector{String}                 # the three parts of each of them in the source, and then in each base
+    base_count::Int
+    merged_versions::Vector{String}          # the three parts of each of them in the merged program
+    conflicts::Vector{OpenConflict}
+    taken_things::Vector{Int}                # the things that have the content of the source
+    emptied_things::Vector{Int}              # the functions and the groups that one side deleted, as an index of `places`; each one stays
+                                             # only while something is in it
+end
+
+# Merge the source into a program. `numbers` are the things with another part in the source, when the source changed the part or the program
+# has no such part. `versions` has the parts of each one in the source and in each base, where "" is no part. An agent can decide about
+# conflicts: `removed` names things that go away, and `text` has the definitions that hold. Return the conflicts that it did not decide; then
+# the edit is refused.
+function merge_things!(bound::BoundProgram, numbers::Vector{String}, versions::Vector{String}, base_count::Int, is_request::Bool,
+                       removed::Vector{String}, text::String)
+    places = Int[]
+    for number in numbers
+        push!(places, get_thing!(bound, get_number!(bound.program.names, number)))
+    end
+    merge = Merge(bound, is_request, places, versions, base_count, String[], OpenConflict[], Int[], Int[])
+    for item in 1:length(places)
+        choose_versions!(merge, item)
+    end
+    for item in 1:length(places)
+        set_thing!(bound, numbers[item], get_merged_version(merge, item, PART_NAME), get_merged_version(merge, item, PART_PLACE),
+                   get_merged_version(merge, item, PART_CONTENT))
+    end
+    for index in places
+        restore_owners!(merge, index)
+    end
+    item = 1
+    while item <= length(merge.emptied_things)
+        restore_owners!(merge, places[merge.emptied_things[item]])
+        item = item + 1
+    end
+    bind_open_names!(bound)
+    for index in merge.taken_things
+        drop_double_method!(merge, index)
+    end
+    decide!(bound, removed, text)
+    remove_emptied_things!(merge)
+    if bound.fault != "" || length(bound.error_lines) > 0
+        return MergeConflict[]
+    end
+    return show_conflicts!(merge)
+end
+
+# Do what an agent decided about the conflicts. Each name means what it means in the program that the agent saw, so the things go away last.
+function decide!(bound::BoundProgram, removed::Vector{String}, text::String)
+    found = Int[]
+    for reference in removed
+        push!(found, find_meant_thing!(bound, reference))
+    end
+    if bound.fault == "" && text != ""
+        set_text!(bound, text, "")
+    end
+    for item in 1:length(removed)
+        if bound.fault == "" && is_given(bound, found[item])
+            refuse!(bound, combine_texts(["the text defines ", removed[item], ", and the command removes it"]))
+        elseif bound.fault == "" && is_live(bound.things[found[item]])
+            # A function that went away took its methods with it.
+            delete_found_thing!(bound, found[item], removed[item])
+        end
+    end
+end
+
+# The version of a part of a thing in the source, which is the side 0, or in a base.
+function get_version(merge::Merge, item::Int, side::Int, part::Int)
+    return merge.versions[3 * ((item - 1) * (merge.base_count + 1) + side) + part]
+end
+
+function get_merged_version(merge::Merge, item::Int, part::Int)
+    return merge.merged_versions[3 * (item - 1) + part]
+end
+
+function add_conflict!(merge::Merge, index::Int, part::Int, source::String, target::String)
+    push!(merge.conflicts, OpenConflict(index, part, source, target))
+end
+
+# Whether each base has this version of a part.
+function is_unchanged(merge::Merge, item::Int, part::Int, version::String)
+    for base in 1:merge.base_count
+        if get_version(merge, item, base, part) != version
+            return false
+        end
+    end
+    return true
+end
+
+# Whether the source gave a thing another name or another place.
+function has_new_version(merge::Merge, item::Int, part::Int)
+    version = get_version(merge, item, 0, part)
+    return version != "" && !is_unchanged(merge, item, part, version)
+end
+
+# ------------------------------------------------------------------------------------------------------------------- the three parts
+
+# Choose each part of a thing in the merged program.
+function choose_versions!(merge::Merge, item::Int)
+    bound = merge.bound
+    index = merge.places[item]
+    source = get_version(merge, item, 0, PART_CONTENT)
+    content = choose_content!(merge, item)
+    if merge.is_request && content == "" && source != "" && (has_new_version(merge, item, PART_NAME) || has_new_version(merge, item, PART_PLACE))
+        add_conflict!(merge, index, PART_CONTENT, source, "")
+        content = source
+    end
+    name = choose_version!(merge, item, PART_NAME, get_thing_name(bound, index))
+    old_name = get_version(merge, item, 1, PART_NAME)
+    if merge.is_request && source == "" && old_name != "" && !is_live(bound.things[index]) && has_new_version(merge, item, PART_NAME)
+        # The request gives a field another name, and the target has a struct without this field.
+        add_conflict!(merge, index, PART_NAME, get_version(merge, item, 0, PART_NAME), "")
+        name = old_name
+    end
+    place = ""
+    if content != ""
+        place = choose_version!(merge, item, PART_PLACE, get_place(bound, index))
+    end
+    push!(merge.merged_versions, name)
+    push!(merge.merged_versions, place)
+    push!(merge.merged_versions, content)
+end
+
+# The version of a name or of a place. `target` is the one of the target. A side that has none did not change it: the thing is deleted there.
+function choose_version!(merge::Merge, item::Int, part::Int, target::String)
+    source = get_version(merge, item, 0, part)
+    if target == ""
+        return source
+    elseif source == "" || source == target || is_unchanged(merge, item, part, source)
+        return target
+    elseif is_unchanged(merge, item, part, target)
+        return source
+    elseif part == PART_NAME || merge.is_request
+        add_conflict!(merge, merge.places[item], part, source, target)
+    end
+    return target
+end
+
+function choose_content!(merge::Merge, item::Int)
+    index = merge.places[item]
+    thing = merge.bound.things[index]
+    source = get_version(merge, item, 0, PART_CONTENT)
+    target = thing.content
+    if source == target || is_unchanged(merge, item, PART_CONTENT, source)
+        return target
+    elseif is_unchanged(merge, item, PART_CONTENT, target)
+        if source == "" && (thing.kind == NODE_FUNCTION_NAME || thing.kind == KIND_GROUP)
+            push!(merge.emptied_things, item)
+            return target
+        end
+        push!(merge.taken_things, index)
+        return source
+    elseif source != "" && target != "" && is_group_content(source)
+        if has_comment(source) && !has_comment(target)
+            return source
+        elseif has_comment(source) && merge.is_request
+            add_conflict!(merge, index, PART_CONTENT, source, target)
+        end
+        return target
+    end
+    has_source_edit = !has_only_new_things(merge, item, source, true)
+    has_target_edit = !has_only_new_things(merge, item, target, false)
+    if !has_source_edit && has_target_edit
+        return target
+    elseif has_source_edit == has_target_edit
+        joined = ""
+        if !has_source_edit
+            joined = join_new_things(merge.bound, source, target)
+        end
+        if joined != ""
+            return joined
+        end
+        add_conflict!(merge, index, PART_CONTENT, source, target)
+        if target != ""
+            return target
+        end
+    end
+    push!(merge.taken_things, index)
+    return source
+end
+
+# Whether the content of a group has more than the line with its number.
+function has_comment(content::String)
+    return ncodeunits(content) > THING_NUMBER_SIZE + 2
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- open names
+
+# Whether a content is the one of each base, and only open names got their things. This is no edit, because nobody asked for it.
+function has_only_new_things(merge::Merge, item::Int, content::String, is_source::Bool)
+    for base in 1:merge.base_count
+        old_content = get_version(merge, item, base, PART_CONTENT)
+        if content != old_content && !is_bound_form(merge, content, old_content, is_source)
+            return false
+        end
+    end
+    return true
+end
+
+function is_bound_form(merge::Merge, content::String, old_content::String, is_source::Bool)
+    bound = merge.bound
+    names = bound.program.names
+    if content == "" || old_content == "" || is_group_content(content)
+        return false
+    end
+    old_definition = read_content_text(bound, old_content)
+    definition = read_content_text(bound, content)
+    old_uses = collect_uses(names, old_definition.tree)
+    uses = collect_uses(names, definition.tree)
+    if length(uses) != length(old_uses)
+        return false
+    end
+    for index in 1:length(uses)
+        name = get_used_name(names, uses[index])
+        old_name = get_used_name(names, old_uses[index])
+        if is_open_name(names, old_name) && !is_open_name(names, name) && get_side_name(merge, name, is_source) == get_text(names, old_name)
+            set_used_name!(names, old_uses[index], name)
+        end
+    end
+    return print_content(names, old_definition.tree, old_definition.notes) == content
+end
+
+function is_open_name(names::TextTable, name::Int)
+    return find_thing_number(get_text(names, name)) == 0
+end
+
+# The name of a thing on one side. The target is not changed yet.
+function get_side_name(merge::Merge, number::Int, is_source::Bool)
+    index = get_thing!(merge.bound, number)
+    if is_source
+        for item in 1:length(merge.places)
+            if merge.places[item] == index
+                return get_version(merge, item, 0, PART_NAME)
+            end
+        end
+    end
+    return get_thing_name(merge.bound, index)
+end
+
+# A content with the things that both sides have for its open names, or "" when one use has two things.
+function join_new_things(bound::BoundProgram, source::String, target::String)
+    names = bound.program.names
+    source_definition = read_content_text(bound, source)
+    definition = read_content_text(bound, target)
+    source_uses = collect_uses(names, source_definition.tree)
+    uses = collect_uses(names, definition.tree)
+    for index in 1:length(uses)
+        name = get_used_name(names, uses[index])
+        source_name = get_used_name(names, source_uses[index])
+        if is_open_name(names, name)
+            set_used_name!(names, uses[index], source_name)
+        elseif name != source_name && !is_open_name(names, source_name)
+            return ""
+        end
+    end
+    return print_content(names, definition.tree, definition.notes)
+end
+
+# ------------------------------------------------------------------------------------------------------------- functions and groups
+
+# Give a thing of the source its function and its group again, when the target deleted them.
+function restore_owners!(merge::Merge, index::Int)
+    things = merge.bound.things
+    thing = things[index]
+    if thing.kind == NODE_FUNCTION && !is_live(things[thing.owner])
+        restore_thing!(merge, thing.owner)
+    end
+    if thing.group != 0 && !is_live(things[thing.group])
+        restore_thing!(merge, thing.group)
+    end
+end
+
+function restore_thing!(merge::Merge, index::Int)
+    bound = merge.bound
+    for item in 1:length(merge.places)
+        if merge.places[item] == index
+            set_thing!(bound, get_text(bound.program.names, bound.things[index].number), get_merged_version(merge, item, PART_NAME),
+                       get_version(merge, item, 0, PART_PLACE), get_version(merge, item, 0, PART_CONTENT))
+            push!(merge.emptied_things, item)
+        end
+    end
+end
+
+# A function can not have two methods with the same types. The one of the target stays. It is a conflict when they are not equal.
+function drop_double_method!(merge::Merge, index::Int)
+    bound = merge.bound
+    method = bound.things[index]
+    if method.kind != NODE_FUNCTION
+        return
+    end
+    for other_index in copy(bound.things[method.owner].members)
+        other = bound.things[other_index]
+        if other_index != index && other.slot == method.slot && method.kind == NODE_FUNCTION
+            conflicts = OpenConflict[]
+            for conflict in merge.conflicts
+                if conflict.index != index && conflict.index != other_index || conflict.part != PART_CONTENT
+                    push!(conflicts, conflict)
+                end
+            end
+            merge.conflicts = conflicts
+            if method.content != other.content
+                add_conflict!(merge, other_index, PART_CONTENT, method.content, other.content)
+            end
+            remove_thing!(bound, index)
+        end
+    end
+end
+
+# Delete each function without a method and each empty group that one side deleted.
+function remove_emptied_things!(merge::Merge)
+    bound = merge.bound
+    for kind in [NODE_FUNCTION_NAME, KIND_GROUP]
+        for item in merge.emptied_things
+            index = merge.places[item]
+            thing = bound.things[index]
+            if thing.kind == kind && length(thing.members) == 0 && !has_number(bound.given_things, index)
+                remove_thing!(bound, index)
+            elseif thing.kind == kind && merge.is_request && get_version(merge, item, 0, PART_CONTENT) == ""
+                keep_members!(merge, index)
+            end
+        end
+    end
+end
+
+# The request deleted a function or a group, and the target put something into it.
+function keep_members!(merge::Merge, owner::Int)
+    bound = merge.bound
+    thing = bound.things[owner]
+    if thing.kind == KIND_GROUP
+        refuse!(bound, combine_texts(["the group ", get_shown_name(bound, owner), " is not empty now"]))
+        return
+    end
+    for index in thing.members
+        is_known = false
+        for conflict in merge.conflicts
+            is_known = is_known || conflict.index == index
+        end
+        if !is_known
+            add_conflict!(merge, index, PART_CONTENT, "", bound.things[index].content)
+        end
+    end
+end
+
+# --------------------------------------------------------------------------------------------------------------------- the conflicts
+
+# The conflicts that no agent decided, with the text of both versions. After it, the program has the contents of the source in them.
+function show_conflicts!(merge::Merge)
+    bound = merge.bound
+    conflicts = OpenConflict[]
+    for conflict in merge.conflicts
+        if merge.is_request || is_live(bound.things[conflict.index]) && !is_given(bound, conflict.index)
+            push!(conflicts, conflict)
+        end
+    end
+    shown = MergeConflict[]
+    if length(conflicts) > 0
+        update_program!(bound.program)
+        slots = String[]
+        sources = String[]
+        targets = String[]
+        for conflict in conflicts
+            push!(slots, show_slot(bound, conflict.index))
+            push!(targets, show_version(bound, conflict, conflict.target))
+            source = ""
+            if conflict.part == PART_CONTENT && bound.things[conflict.index].kind != NODE_FUNCTION && bound.things[conflict.index].kind != KIND_GROUP && conflict.source != ""
+                # A field that only the source has gets its number here, so the text can bring it back.
+                definition = show_names!(bound, read_content_text(bound, conflict.source), Int[])
+                source = print_content(bound.program.names, definition.tree, definition.notes)
+            end
+            push!(sources, source)
+        end
+        for conflict in conflicts
+            if conflict.part == PART_CONTENT && conflict.source != ""
+                set_content!(bound, conflict.index, conflict.source)
+            end
+        end
+        bind_open_names!(bound)
+        update_program!(bound.program)
+        for item in 1:length(conflicts)
+            conflict = conflicts[item]
+            if sources[item] == ""
+                sources[item] = show_version(bound, conflict, conflict.source)
+            end
+            push!(shown, MergeConflict(slots[item], conflict.part, sources[item], targets[item]))
+        end
+    end
+    return shown
+end
+
+# Whether an agent gave the definition of a thing, or of a method of it, or of the struct of this field.
+function is_given(bound::BoundProgram, index::Int)
+    for given in bound.given_things
+        if given == index || bound.things[given].owner == index || is_field(bound.things[index]) && bound.things[index].owner == given
+            return true
+        end
+    end
+    return false
+end
+
+function show_version(bound::BoundProgram, conflict::OpenConflict, version::String)
+    if version == "" || conflict.part == PART_NAME
+        return version
+    elseif conflict.part == PART_PLACE
+        return get_shown_name(bound, get_thing!(bound, get_number!(bound.program.names, get_text_part(version, 1, THING_NUMBER_SIZE))))
+    elseif bound.things[conflict.index].kind == KIND_GROUP
+        return get_group_comment(bound, conflict.index)
+    end
+    return show_definition(bound, conflict.index)
+end
+
+# How an answer names a thing: a method as `wrap(Int)`, and a field as `State.speed`.
+function show_slot(bound::BoundProgram, index::Int)
+    thing = bound.things[index]
+    if thing.kind == NODE_FUNCTION
+        return write_names(bound, get_text(bound.program.names, thing.slot))
+    elseif is_field(thing)
+        return combine_texts([get_shown_name(bound, thing.owner), ".", get_shown_name(bound, index)])
+    end
+    return get_shown_name(bound, index)
+end

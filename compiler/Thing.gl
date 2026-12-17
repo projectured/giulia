@@ -38,7 +38,7 @@ mutable struct BoundProgram
     named_things::Vector{NamedThings}
     name_places::Vector{Int}                 # the same for `named_things`
     changed_things::Vector{Int}              # what the last edit changed
-    changed_names::Vector{Int}               # the names that other things have since then
+    changed_names::Vector{Int}               # the names that other things have since then, or that a new content has without a number
     released_things::Vector{Int}             # the things that lost a use since then
     open_field_users::Vector{Int}            # the things with a use of a field without a number
     given_things::Vector{Int}                # the things whose content came with the last edit
@@ -264,7 +264,11 @@ end
 
 # The definition of a content, with its notes.
 function read_content(bound::BoundProgram, index::Int)
-    reading = read_definitions(bound.things[index].content, bound.program.names)
+    return read_content_text(bound, bound.things[index].content)
+end
+
+function read_content_text(bound::BoundProgram, content::String)
+    reading = read_definitions(content, bound.program.names)
     if length(reading.definitions) != 1 || length(reading.error_lines) > 0
         error("the content of a thing is not one definition")
     end
@@ -348,6 +352,7 @@ function add_links!(bound::BoundProgram, index::Int, definition::Definition)
             push!(thing.open_names, name)
             entry = get_named_things!(bound, name)
             push!(entry.users, index)
+            push!(bound.changed_names, name)
         end
     end
     set_kind!(bound, index, tree.kind)

@@ -74,14 +74,18 @@ end
 
 # The definition of a thing with names in the place of numbers. The numbers of its nodes are those of the content.
 function make_shown_definition(bound::BoundProgram, index::Int)
-    names = bound.program.names
-    definition = read_content(bound, index)
-    variables = collect_definition_variables(definition.tree)
     unfit = Int[]
-    if definition.tree.kind == NODE_FUNCTION
+    if bound.things[index].kind == NODE_FUNCTION
         answer = read_method_answer(bound, index)
         unfit = answer.field_nodes
     end
+    return show_names!(bound, read_content(bound, index), unfit)
+end
+
+# Put names into a definition. `unfit` are the nodes with the uses of fields that do not fit their objects.
+function show_names!(bound::BoundProgram, definition::Definition, unfit::Vector{Int})
+    names = bound.program.names
+    variables = collect_definition_variables(definition.tree)
     for use in collect_uses(names, definition.tree)
         name = get_used_name(names, use)
         if find_thing_number(get_text(names, name)) != 0

@@ -31,10 +31,10 @@ that it means. This too is a decision of the **owner**.
 - **Rejected:** text files with a folder for each agent. The system would have to find out from the files
   what changed.
 - **Why the numbers:** a rename compiles nothing, and a merge can not change the meaning of a call.
-- **In part:** git, and the merge of a text from an older program, are planned in
+- **In part:** git is planned in
   [the-program-is-a-bound-database.md](../../plan/pending/the-program-is-a-bound-database.md).
 - **Shown by:** a model with 105,583 random edits and merges, [bound-database-edits.jl](../../probe/bound-database-edits.jl), and
-  [BinderTest.jl](../../test/BinderTest.jl) with the real commands.
+  [BinderTest.jl](../../test/BinderTest.jl) and [MergeTest.jl](../../test/MergeTest.jl) with the real commands.
 
 ## 3. A call goes through a table
 
@@ -166,12 +166,16 @@ from that program, and reads only what agents wrote in the main program.
 
 ## 12. A merge uses each last common program
 
-**Built. A proposal.** Two programs can have more than one last common program, after merges in both
-directions. A side did not change a slot only when the slot is equal in all of them.
+**Built in [Merge.gl](../../compiler/Merge.gl). A proposal.** Two programs can have more than one last common program, after merges in both
+directions. A side did not change a part of a thing only when the part is equal in all of them.
 
 - **Why:** with only one common program, a merge dropped a resolution without a message. A test shows this
   case.
 - **Cost:** a merge can ask for a resolution that is not necessary.
+- **No change of a side:** a use that got its thing by itself, because one thing has the name now. Nobody asked for it, so it gives no conflict.
+- **Both versions of a conflict have the names of the merged program.** An agent can change one of them and send it back.
+- **Shown by:** [MergeTest.jl](../../test/MergeTest.jl), and 100,000 random steps in which a second description of the rules gave the same versions and the same
+  conflicts.
 
 ## 13. Algorithms from Julia, where they are stable
 
@@ -598,12 +602,15 @@ this name. The answers of the server follow from it, as a proposal: they write `
 ## 45. Each edit names the program that it was made from
 
 **Built. The owner agreed to this for `set`, and the other commands are a proposal.** `set`, `rename`, `move`, `delete` and `bind` have
-`--from <program>`. When the branch has another program now, the server refuses the edit.
+`--from <program>`. The server makes the edit in this program. When the branch has a newer one, it merges the edit into the newer one.
 
 - **Why:** a name in a request means what it meant when the agent read it. Without the number, `giulia delete main wrap` can delete another
   `wrap` than the one that the agent saw.
 - **Rejected:** a number only when a name is not clear. The server can not know what the agent read.
-- **In part:** the plan merges an edit of an older program into the newest one. Until then, the agent reads the program again.
+- **A request takes effect completely, or not at all.** This is a rule of the **owner**. So the merge of a request refuses some edits that a merge of two branches
+  takes, for example when both moved a thing. [Many agents](system-anatomy.md#many-agents) has the table.
+- **The program must be in the history of the branch.** Otherwise the edit is refused, also when `giulia collect` deleted the program.
+- **Shown by:** [MergeTest.jl](../../test/MergeTest.jl), with random edits from older programs: no use meant another thing than in the program of its text.
 
 ## 46. A place is a group and a key between two others
 

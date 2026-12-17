@@ -14,6 +14,7 @@
 #   language   20 programs that use the whole language give the results of stock Julia
 #   questions  500 edits of a program and of the compiler: each kept answer is equal to a new one
 #   binder     1,500 edits: each name keeps its thing
+#   merges     1,000 edits, requests from older programs and merges: each part has the version that the rules of the merge say
 #   reports    5 faults in the compiler: the report names the changed function, or one that calls it
 #
 # `--processes <number>` says how many processes run at the same time, `--limit <number>` how many seconds one round can take, and
@@ -32,6 +33,7 @@ const COMPARISONS = Dict(
     "language" => ("LanguageComparison", random -> compare_language_programs(random, 20)),
     "questions" => ("QuestionComparison", random -> compare_questions(random, 500)),
     "binder" => ("BinderComparison", random -> check_random_edits(random, 1500)),
+    "merges" => ("MergeComparison", random -> compare_merges(random, 1000)),
     "reports" => ("CompilerFaults", random -> check_random_reports(random, 5)))
 
 # A process starts with this argument, the kind and the seeds of its rounds.

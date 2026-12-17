@@ -84,7 +84,7 @@ load_helpers("Example", "JuliaComparison", "NamedProgram", "RandomProgram", "Ser
             # Both branches change `wrap`. The merge stops, and its repeat gives the definition that holds.
             set_wrap(limit) = "function wrap(position::Int)\n    if position < $limit\n        return position\n    end\n    return 0\nend"
             ask("set", "main"; input = set_wrap(60))
-            @test ask("merge", "agent-a", "main") == (false, """{"conflicts": [{"slot": "wrap(Int)", "part": "content", "from": null, "into": $(sprint(write_json, set_wrap(60)))}]}""")
+            @test ask("merge", "agent-a", "main") == (false, """{"program": 5, "conflicts": [{"slot": "wrap(Int)", "part": "content", "from": null, "into": $(sprint(write_json, set_wrap(60)))}]}""")
             @test ask("merge", "agent-a", "main", "-"; input = set_wrap(70)) ==
                 (true, """{"program": 6, "changes": [{"slot": "wrap(Int)", "change": "changed", "result": {"old": "Int", "new": "Int"}}], "errors": [], "blocked_count": 0}""")
             ask("merge", "main", "agent-a"), ask("set", "agent-a"; input = set_wrap(80)), ask("set", "main"; input = set_wrap(90))

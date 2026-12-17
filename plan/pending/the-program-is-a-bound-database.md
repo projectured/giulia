@@ -3,8 +3,8 @@
 > **Status (2026-12-16):** approved by the owner. The owner decided its main points in a discussion about the
 > port of the projectured editor. Step 1 is done (2026-12-17). It found three rules of this plan that did not work. The
 > owner agreed to a new rule for each one on the same day, and [section 13](#13-what-step-1-gave) has the reasons. Step 2 is done
-> too (2026-12-17, [section 14](#14-what-step-2-gave)), and so are step 3 (2026-12-17, [section 16](#16-what-step-3-gave)) and step 4
-> (2026-12-17, [section 17](#17-what-step-4-gave)). Step 5 is next. The plan comes before step 6 of [the compiler that compiles itself](the-compiler-compiles-itself.md), which writes the server and the
+> too (2026-12-17, [section 14](#14-what-step-2-gave)), and so are step 3 (2026-12-17, [section 16](#16-what-step-3-gave)), step 4
+> (2026-12-17, [section 17](#17-what-step-4-gave)) and step 5 (2026-12-17, [section 19](#19-what-step-5-gave)). Step 6 is next. The plan comes before step 6 of [the compiler that compiles itself](the-compiler-compiles-itself.md), which writes the server and the
 > store again. Steps 2 to 5 of that plan do not change.
 
 ## 1. The goal
@@ -149,7 +149,7 @@ giulia set agent-a --from 12 < new-advance        `wrap` in this text still mean
 - **The server reads the text in program 12,** with the rules above. This gives an edit of program 12. Then it merges the edit
   into the newest program of the branch, with the rules of section 6.
 - **If the newest program is still 12,** there is nothing to merge.
-- **If another agent changed the same definition,** the text is refused, and the error shows the newest version. Nothing
+- **If another agent changed the same definition,** the text is refused, and the answer shows both versions. Nothing
   changed then.
 - **The number is always necessary.** Without it, the server can not know that a text is old.
 - **If `giulia collect` deleted program 12,** the text is refused, and the agent reads the definition again.
@@ -299,7 +299,7 @@ can start at any time. The others start after step 5 of the plan of the compiler
   The compiler of the prototype went away before this step.
 - [x] **Step 4: the compiler asks for things** (2026-12-17, section 17). The questions of section 8.
   *Done when* the two tables of costs hold, and the tests of the compiler pass.
-- [ ] **Step 5: the merge.**
+- [x] **Step 5: the merge** (2026-12-17, sections 18 and 19).
   *Done when* each row of section 6 has a test, and both merges of section 7 give the column "bound". 1,000 random texts from
   older programs give no use that means another thing than in the program of the text.
 - [ ] **Step 6: git.** The commands `save` and `load`, and the file `hash`.
@@ -590,7 +590,8 @@ All of these are proposals of the assistant.
 - **Step 4 is smaller now.** The compiler gets only numbers, and it has the question for the name of a thing. Open are the tables of costs of both plans.
 - **Step 5 writes the merge in the language.** The one in Julia works on parts. It does not merge an edit of an older program, and it does not give the
   longest common part of two lists of places.
-- **An older version of a definition** can not be set again by its text, because the edit names an older program. Step 5 gives this too.
+- **An older version of a definition** comes back when an agent sends its text with the number of the newest program. With the number of its own program, the text changes
+  nothing, because it is the text of this program.
 - **The text of a whole program** is made again for each `show`. With 10,000 functions this takes 0.1 s and 110 MB of the memory of the compiler,
   which is free only when the compiler starts again. Step 6 of the plan of the compiler gives each request a region of its own.
 - **The first request of each kind** waits 0.7 to 1.5 s, because Julia compiles the server at that moment. The server in Giulia has no such time.
@@ -658,3 +659,106 @@ These are proposals of the assistant.
   owner can decide about both forms together.
 - **A new text with a field is checked two times:** once to find the things that its fields mean, and once with their numbers. In the first text of the example, these are 4 of 7
   functions. The measures of step 3 have this cost already.
+
+## 18. The design of step 5
+
+All choices here are proposals of the assistant.
+
+**One merge, in the language of the compiler.** `compiler/Merge.gl` gets the versions of the parts of each thing that differs, and changes the things of the
+target. It replaces the merge in `src/Merge.jl`. The server still finds the last common programs, because they are rows of the store.
+
+**An edit of an older program is a merge too.** The program of `--from` is the one base. The edit of this program is the source, and the newest program of the
+branch is the target:
+
+```
+program 12 ── the request ──> program 12 with the edit        (no row in the store)
+    │                                  │
+    └── the edits of others ──> program 14 ── merge ──> program 15, made from 14
+```
+
+**A request takes effect completely, or not at all.** This is the rule of the owner for the agentic cycle. So the merge of one request is stricter than
+`giulia merge`:
+
+| What the request and another agent did | `giulia merge` | an edit of an older program |
+|---|---|---|
+| both moved the thing | the place of the target | refused |
+| both changed the comment of a group | the comment of the target | refused |
+| one changed the name or the place, the other one deleted the thing | it stays deleted | refused |
+| one deleted a function or a group, the other one put something into it | it stays | refused |
+
+**Both versions of a conflict have the names of the merged program.** Then an agent can change one of them and send it. Today each version has the names of its own
+branch. An agent that sends the version of the target back as its decision can get an error, because the source gave a thing another name (a script showed this).
+
+**A name that gets its thing by itself is no change of a side.** The model of step 1 had 210 conflicts of this kind in its random merges. When both sides did nothing else to a
+definition, the merged one has the things of both. It is a conflict only when they gave one use two different things.
+
+**An open name looks for its thing after a merge too.** Today, agent A writes `help`, agent B writes a caller of `help`, and after the merge the caller has the error "there
+is no function or struct help" (a script showed this).
+
+**The keys already keep the longest common part** of two lists of places. A thing that no side moved has the same key in all programs, so these things keep their order, and
+a moved thing changes only its own key. So the merge needs no comparison of two lists.
+
+**The answer lists the names that more than one thing has** since the edit, with their numbers.
+
+**The program of `--from` must be in the history of the branch.** Otherwise the edit is refused, also when `giulia collect` deleted the program.
+
+## 19. What step 5 gave
+
+Step 5 ran on 2026-12-17. The merge is written in the language of the compiler, in `compiler/Merge.gl`. It serves `giulia merge` and each edit of an older program. `src/Merge.jl` only
+finds the last common programs and the parts that differ.
+
+### The result
+
+Each row of section 6 has a test in [MergeTest.jl](../../test/MergeTest.jl), and both merges of section 7 give the column "bound".
+
+**Edits from older programs.** 100 rounds of random work, 1,000 steps each, in three branches of one program. The comparison has a second description of the rules, written in Julia, which says for
+each part which version must hold and where a conflict is.
+
+| What | Number | Faults |
+|---|---|---|
+| edits from an older program that took effect: each use means what it meant in the program of its text | 13,871 | 0 |
+| edits from an older program that another agent made impossible: nothing changed | 2,500 | 0 |
+| merges of two branches: each part has the version that the rules say | 14,927 | 0 |
+| conflicts in these merges, at the places that the rules say | 4,859 | 0 |
+
+"Done when" asked for 1,000 texts. The other comparisons have no difference too: 40 rounds of `proof` with 4,000 edits, of which 511 came from an older program, and `binder`, `questions`, `agents`,
+`collect` and `programs`.
+
+**Two faults of the old merge went away.** A script showed both in the merge of step 3:
+
+- After a merge, a name stayed without a thing although one branch had just brought this thing.
+- The two texts of a conflict had the names of their own branches. An agent that sent the version of the target back could get an error.
+
+**The tests find 121 of 133 random faults** in `Merge.gl`. I read the other 12. Two showed a missing test, which is there now. Nine change no answer. One changes the answer
+in a rare case: a request deletes a function, and another agent changed one method of it and added another one.
+
+**The speed did not change in a way that I can see.** Step 4 and step 5 ran five times in turn, with 10,000 functions, on a machine with other work. The table has the median of the five
+runs, and the shortest and the longest one in parentheses:
+
+| | Step 4 | Step 5 | Limit |
+|---|---|---|---|
+| from a new body to its results, `advance` reaches all | 36.6 ms (35.7 to 39.2) | 36.8 ms (36.3 to 40.0) | 100 ms |
+| the same, all others reach `wrap` | 15.7 ms (15.2 to 16.1) | 15.6 ms (15.1 to 16.8) | 100 ms |
+| from a failed test to its report, `advance` reaches all | 52.1 ms (50.8 to 54.2) | 54.8 ms (45.6 to 58.5) | 100 ms |
+| a new name for a function with 1,000 callers | 1.2 ms (1.2 to 1.2) | 1.3 ms (1.1 to 1.6) | 10 ms |
+| from an edit of an older program to its results, one edit by others | refused | 34.5 ms (31.6 to 40.6) | 100 ms |
+| the same, 20 edits by others | refused | 32.9 ms (29.5 to 33.8) | 100 ms |
+
+### What the work decided
+
+These are proposals of the assistant, beside those of section 18.
+
+- **The answer to a conflict names the program of the branch,** so the agent can send its decision with `--from` and this number. It does not have to read the program again.
+- **The things that a decision removes go away last.** Until then, each name in the text of the decision means what it meant when the agent read the conflict.
+- **A text that defines a thing which the same command removes is refused.**
+- **A number of a deleted thing is valid in a text** while the thing has a name. So a text can bring back a field that only the other side still has.
+
+### For the next steps
+
+- **A decision about a merge names no program.** `giulia merge` gives the conflicts. When another agent changes one of the two branches before the decision comes, the decision is about
+  another program than the agent read. The answer names the program of the second branch already, and it must name the one of the first branch too. The command needs a place for
+  both numbers, and the owner decides its form.
+- **A field that two branches add with the same name** is two fields, so the content of the struct is a conflict. For a group, the number comes from its name, and there is no conflict.
+- **A merge can be refused with "the function has another method h(a) already".** A new name in one branch then gives two methods of the other branch the same types. This
+  came 4 times in 14,927 merges. An agent must change one branch first. The same rule holds for a new name without a merge.
+- **An open name with two possible things** has the error "there is no function …". It must say that there are two.

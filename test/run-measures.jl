@@ -1,6 +1,6 @@
 # Measures the limits of the first plan with a real server and the real commands: the time from an edit to the results of
 # its tests, the time to the report of a fault, the memory of one more program that runs, the copies of the machine code
-# in memory, and the time of a rename. The exit code is 1 when a limit does not hold. Other work on the machine makes the times longer.
+# in memory, the time of a rename, and the time of an edit from an older program. The exit code is 1 when a limit does not hold. Other work on the machine makes the times longer.
 #
 #   julia --project test/run-measures.jl [<functions>]
 
@@ -35,9 +35,9 @@ end
 # An agent knows the number of the program from the answer to its edit before. A new store has the program 1.
 const PROGRAM_NUMBERS = Dict{String,String}()
 
-"Send an edit of the branch `main`."
-function edit_program(folder, command, parameters...; input = "")
-    answer = run_command(folder, command, "main", "--from", get(PROGRAM_NUMBERS, folder, "1"), parameters...; input)
+"Send an edit of the branch `main`. Without `from`, the edit is from the last program."
+function edit_program(folder, command, parameters...; input = "", from = get(PROGRAM_NUMBERS, folder, "1"))
+    answer = run_command(folder, command, "main", "--from", from, parameters...; input)
     found = match(r"^\{\"program\": (\d+)", answer)
     found === nothing && error(first(answer, 1000))
     PROGRAM_NUMBERS[folder] = found[1]
@@ -104,6 +104,26 @@ function measure_renames()
             answer = run_command(folder, "test", "main")
             isempty(find_slots(answer, "compiled")) && isempty(find_slots(answer, "ran")) || push!(FAILURES, "a rename compiles or runs a test")
             return time
+        end
+        return 1000get_median(times[11:end])
+    end
+end
+
+"""
+Make the edit many times, each time from a program after which another agent made `edit_count` edits. Return the median time of `set` with `test`.
+"""
+function measure_late_edits(program, edit_count)
+    with_server_process() do folder, _
+        edit_program(folder, "set"; input = program)
+        run_command(folder, "test", "main")
+        times = map(1:10+REPORT_COUNT) do index
+            from = PROGRAM_NUMBERS[folder]
+            foreach(number -> edit_program(folder, "set"; input = "function work_2(x::Int)\n    return x + $(100index + number)\nend"), 1:edit_count)
+            run_command(folder, "test", "main")
+            return @elapsed begin
+                edit_program(folder, "set"; input = make_edit(1000 + index), from)
+                run_command(folder, "test", "main")
+            end
         end
         return 1000get_median(times[11:end])
     end
@@ -196,4 +216,8 @@ for (name, program) in ["the example" => EXAMPLE; programs]
     println("   the first report took ", round(first_time; digits = 1), " ms")
 end
 report("6. a rename of a function with $CALLER_COUNT callers, $FUNCTION_COUNT functions", round(measure_renames(); digits = 1), 10, "ms")
+for edit_count in (1, 20)
+    local time = round(measure_late_edits(last(first(programs)), edit_count); digits = 1)
+    report("7. from an edit of an older program to its results, $edit_count edits by others", time, 100, "ms")
+end
 isempty(FAILURES) || (println("does not hold: ", join(FAILURES, "; ")); exit(1))
