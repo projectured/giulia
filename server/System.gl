@@ -266,6 +266,77 @@ function read_link(path::String)
     return read_memory(get_address(bytes), size)
 end
 
+# ------------------------------------------------------------------------------------------------------------------------------- folders
+
+const ENTRY_UNKNOWN = 0                      # the kinds of an entry of a folder in `struct dirent`
+const ENTRY_FOLDER = 4
+const ENTRY_LINK = 10
+const KIND_BITS = 61440                      # the bits of `st_mode` that give the kind of a file
+const KIND_FOLDER = 16384
+
+# An entry of a folder. A link counts as what it means.
+struct FolderEntry
+    name::String
+    is_folder::Bool
+    is_link::Bool
+end
+
+# The entries of a folder without `.` and `..`, or none when there is no such folder.
+function list_folder(path::String)
+    entries = FolderEntry[]
+    folder = ccall((:opendir, LIBC), Int, (Ptr{UInt8},), path)
+    if folder == 0
+        return entries
+    end
+    # On this kind of processor, `struct dirent` has the kind at byte 18 and the name from byte 19 on.
+    entry = ccall((:readdir, LIBC), Int, (Int,), folder)
+    while entry != 0
+        name = read_c_text(entry + 19)
+        kind = get_byte(read_memory(entry + 18, 1), 1)
+        if name != "." && name != ".."
+            is_entry_folder = kind == ENTRY_FOLDER
+            if kind == ENTRY_LINK || kind == ENTRY_UNKNOWN
+                is_entry_folder = is_folder(combine_texts([path, "/", name]))
+            end
+            push!(entries, FolderEntry(name, is_entry_folder, kind == ENTRY_LINK))
+        end
+        entry = ccall((:readdir, LIBC), Int, (Int,), folder)
+    end
+    ccall((:closedir, LIBC), Int32, (Int,), folder)
+    return entries
+end
+
+function is_folder(path::String)
+    numbers = make_zeros(18)
+    # On this kind of processor, `struct stat` has the mode at byte 24.
+    if ccall((:stat, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}), path, numbers) != Int32(0)
+        return false
+    end
+    return (numbers[4] & KIND_BITS) == KIND_FOLDER
+end
+
+# Make a folder and each folder above it that is missing. Return false when the system does not allow it.
+function make_folders(path::String)
+    for index in 2:ncodeunits(path)
+        if get_byte(path, index) == 47
+            make_folder(get_text_part(path, 1, index - 1))
+        end
+    end
+    return make_folder(path)
+end
+
+function make_folder(path::String)
+    if ccall((:mkdir, LIBC), Int32, (Ptr{UInt8}, UInt32), path, UInt32(FOLDER_MODE)) == Int32(0)
+        return true
+    end
+    return get_error_number() == ERROR_EXISTS && is_folder(path)
+end
+
+# Delete a folder that is empty. Return false when it is not empty, or when the system does not allow it.
+function delete_folder(path::String)
+    return ccall((:rmdir, LIBC), Int32, (Ptr{UInt8},), path) == Int32(0)
+end
+
 # The size of a file and the time of its last change, or no number when there is no file.
 function read_file_state(path::String)
     file = open_file(path, OPEN_READ)

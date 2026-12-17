@@ -1014,6 +1014,18 @@ All choices are proposals of the assistant, made in the work.
   them a run over its time, a full stack, a crash and C functions, gave the same answers on both servers. 40 rounds of 300 commands from seed 8000 gave no difference in 88 s, with 1,098 `explain`,
   1,436 `uses`, 1,400 `list`, 770 `compare` and 634 `merge`, of which 307 had conflicts. No `explain` needed more than 2 s, so the limit of the search did not cut one.
 
+#### What part 6 gave
+
+All choices are proposals of the assistant, made in the work.
+
+- **`save`** writes the files of the server in Julia, in the same order: first `hash` with a line that says that a save did not end, then the files, then the deletions, then `hash`. The server in
+  Julia lets one save at a time write with a lock in memory. The server in the language has a lock of the file `saves` in the store, which a request takes alone before it reads the folder.
+- **The folders** are read with `opendir` and `readdir` of the system (`server/System.gl`). A link and an entry of unknown kind ask `stat`. A save skips a folder whose name starts with `.` and a
+  link to a folder, as the server in Julia does.
+- **A fault of a write** refuses the request with the text of the system for the fault: "the folder F can not have the files: …".
+- **The comparison** saves as 5 % of the commands into one folder for each server. Before a save, it changes a file in 10 % of the cases, writes conflict marks into `hash` in 5 %, and removes
+  `hash` in 5 %. After the save, it compares the files of both folders. 40 rounds of 300 commands from seed 9000 gave no difference in 122 s, with 589 `save`.
+
 #### What can go wrong
 
 - **A query that reads the whole program** loads it from the store. Today it is in memory, and `list main position` takes less than 10 ms with 10,000 functions. If the new server breaks this limit, a second holder can keep

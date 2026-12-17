@@ -173,4 +173,37 @@ load_helpers("Example", "NewServerUse")
             end
         end
     end
+
+    @testset "save writes only what changed, and keeps the work of a person" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                mktempdir() do files
+                    save() = replace(last(send("save", "main", files)), files => "<folder>")
+                    send("set", "main"; input = EXAMPLE)
+                    send("set", "main", "model/other.gl"; input = "const OTHER = 1")
+                    @test save() == "{\"program\": 3, \"written\": [\"hash\", \"main.gl\", \"model/other.gl\", \"numbers\"], \"deleted\": []}\n"
+                    @test save() == "{\"program\": 3, \"written\": [], \"deleted\": []}\n"
+                    @test Giulia.read_folder(files)[Giulia.HASH_FILE][1:64] ==
+                          read(setenv(`sh -c "sha256sum model/*.gl *.gl numbers | sort -k 2 | sha256sum"`, "LC_ALL" => "C", "PATH" => ENV["PATH"]; dir = files), String)[1:64]
+                    send("move", "main", "OTHER", "main.gl")
+                    send("delete", "main", "model/other.gl")
+                    @test save() == "{\"program\": 5, \"written\": [\"hash\", \"main.gl\", \"numbers\"], \"deleted\": [\"model/other.gl\"]}\n"
+                    @test !isdir(joinpath(files, "model"))
+                    path = joinpath(files, "main.gl")
+                    text = read(path, String)
+                    write(path, "# mine\n" * text)
+                    write(joinpath(files, "new.gl"), "")
+                    send("set", "main"; input = "const OTHER = 2")
+                    @test save() == string("{\"error\": \"the files in <folder> changed after the last `giulia save`: main.gl, new.gl; take the change back with git, ",
+                                           "or bring it into a branch with `giulia set`\"}\n")
+                    @test read(path, String) == "# mine\n" * text
+                    write(joinpath(files, Giulia.HASH_FILE), Giulia.UNFINISHED_HASH)
+                    @test save() == "{\"program\": 6, \"written\": [\"hash\", \"main.gl\"], \"deleted\": [\"new.gl\"]}\n"
+                    rm(joinpath(files, Giulia.HASH_FILE))
+                    @test save() == "{\"error\": \"no `giulia save` wrote the files in <folder>: main.gl, numbers; use a folder without such files\"}\n"
+                    @test startswith(last(send("save", "main", joinpath(path, "sub"))), "{\"error\": \"the folder $path/sub can not have the files: ")
+                end
+            end
+        end
+    end
 end

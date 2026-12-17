@@ -67,9 +67,11 @@ machine code of the files in `compiler/` and `server/`. `giulia start <folder>` 
   gives a refused line, and the program runs on. A run holds a shared lock of a file for its branch in `runs/`, so `delete-branch` refuses while a program
   runs with the branch (`server/ProgramRun.gl`, [decision 79](design-decisions.md#79-a-program-that-runs-learns-of-a-new-program-from-a-file)).
 - `explain` makes the traced code of the functions that changed, and runs `giulia compare-test-runs` (`server/Explanation.gl`).
+- `save` reads the folder with `opendir` and `readdir`, and writes only the files that changed. A lock of the file `saves` in the store lets one save at
+  a time write (`server/SaveAnswer.gl`).
 
-It now answers `branch`, `delete-branch`, `show`, `test`, `set`, `rename`, `delete`, `move`, `bind`, `merge`, `uses`, `list`, `compare`, `run` and
-`explain`, with the results of the tests.
+It now answers `branch`, `delete-branch`, `show`, `test`, `set`, `rename`, `delete`, `move`, `bind`, `merge`, `uses`, `list`, `compare`, `run`,
+`explain` and `save`, with the results of the tests.
 
 ## The commands
 

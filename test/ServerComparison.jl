@@ -15,11 +15,14 @@ function compare_servers(random, command_count)
         last_number[] = () -> first(only(run_query!(server.store.database, "SELECT MAX(number) FROM programs")))
         mktempdir() do folder
             process, programs, has_other_settings = start_new_server(folder; seed), Ref(1), Ref(false)
-            function compare(arguments, input = "")
+            # Each server saves into a folder of its own.
+            old_files, new_files = mktempdir(), mktempdir()
+            function compare(arguments, input = ""; new_arguments = arguments)
                 # The server in Julia gives a short number no second time, also after an edit that was refused.
                 server.store.last_number[] = find_last_stored_number(server.store)
                 time = @elapsed expected = answer_request!(server, arguments, input)
-                time += @elapsed code, text = send_request(folder, arguments, input)
+                time += @elapsed code, text = send_request(folder, new_arguments, input)
+                text = replace(text, new_files => old_files)
                 # The search for a program where the test passed has a limit of time, so a slow search can find another program in each server.
                 arguments[1] == "explain" && time > 2 && (counts[:slow_explain] = get(counts, :slow_explain, 0) + 1)
                 # With other settings, the compiler makes other code, so the counts of the compiled functions and of the tests that ran can differ.
@@ -33,7 +36,7 @@ function compare_servers(random, command_count)
                 number = last_number[]()
                 # An edit that stored no program can have drawn numbers for new things. The next edit draws the same ones, and the server in Julia would take others when
                 # it remembers these.
-                arguments[1] in ("show", "test", "uses", "list", "compare", "explain") || number > programs[] || empty!(server.branches)
+                arguments[1] in ("show", "test", "uses", "list", "compare", "explain", "save") || number > programs[] || empty!(server.branches)
                 if number > programs[]
                     programs[] = number
                     parts, expected_parts = read_new_parts(folder, number), read_parts(server.store, number)
@@ -67,6 +70,14 @@ function compare_servers(random, command_count)
                             counts[Symbol(query[1])] = get(counts, Symbol(query[1]), 0) + 1
                             compare(query)
                         end
+                        if rand(random) < 0.05
+                            counts[:save] = get(counts, :save, 0) + 1
+                            change_saved_files!(random, old_files, new_files)
+                            compare(["save", branch, old_files]; new_arguments = ["save", branch, new_files])
+                            files, expected_files = Giulia.read_folder(new_files), Giulia.read_folder(old_files)
+                            counts[:different] += !compare_results("in the files after save $branch", sort_parts(setdiff(files, expected_files)),
+                                                                   sort_parts(setdiff(expected_files, files)))
+                        end
                         compare(["show", branch, ["--numbers"; String[]][1:rand(random, 0:1)]...])
                         references = choose_references(random, get_branch_state!(server, branch).checked)
                         isempty(references) || compare(["show", branch, references...])
@@ -89,6 +100,22 @@ function compare_servers(random, command_count)
         end
     end
     return counts
+end
+
+"Change the saved files of both servers in the same way, as a person or a merge of git can do."
+function change_saved_files!(random, folders...)
+    names = sort!(collect(keys(Giulia.read_folder(first(folders)))))
+    choice = rand(random)
+    for folder in folders
+        if choice < 0.1 && !isempty(names)
+            path = joinpath(folder, names[1 + floor(Int, 10 * choice * length(names))])
+            write(path, read(path, String) * "# a change\n")
+        elseif choice < 0.15 && Giulia.HASH_FILE in names
+            write(joinpath(folder, Giulia.HASH_FILE), "<<<<<<< HEAD\n$('a' ^ 64)\n=======\n$('b' ^ 64)\n>>>>>>> other\n")
+        elseif choice < 0.2 && Giulia.HASH_FILE in names
+            rm(joinpath(folder, Giulia.HASH_FILE))
+        end
+    end
 end
 
 find_last_stored_number(store) =
