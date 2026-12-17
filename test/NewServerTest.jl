@@ -1,4 +1,4 @@
-load_helpers("NewServerUse")
+load_helpers("Example", "NewServerUse")
 
 @testset "the server in the language" begin
     @testset "a wrong command gives the help" begin
@@ -107,6 +107,48 @@ load_helpers("NewServerUse")
                     @test count_entries(answer) == total && !contains(answer, "left_out")
                 end
             end
+        end
+    end
+
+    @testset "a program runs, takes each new program of its branch, and refuses another state" begin
+        mktempdir() do folder
+            errors = IOBuffer()
+            run_branch(branch) = open(pipeline(ignorestatus(`$(joinpath(folder, "giulia")) run $branch 10`); stderr = errors))
+            # The lines until the next one that is no state.
+            read_message(process) = (while is_state((line = readline(process);)) end; line)
+            other = process = nothing
+            with_new_server(folder) do send
+                @test send("run", "main") == (1, "{\"error\": \"the program has no make_state()\"}\n")
+                @test send("run", "nobody") == (1, "{\"error\": \"there is no branch nobody\"}\n")
+                send("set", "main"; input = replace(EXAMPLE, "return 0" => "return false"))
+                @test send("run", "main") == (1, "{\"error\": \"advance(State) can not run, because wrap(Int) has an error\"}\n")
+                send("set", "main"; input = EXAMPLE)
+                @test all(pause -> contains(last(send("run", "main", pause)), "the pause is a number"), ("x", "-1", "3600001"))
+                send("branch", "agent-a", "main")
+                other, process = run_branch("main"), run_branch("agent-a")
+                set(changes...) = @test first(send("set", "agent-a"; input = replace(EXAMPLE, changes...))) == 0
+                @test readline(process) == """{"program": 3, "changed": ["advance(State)", "make_state()", "wrap(Int)"]}"""
+                @test [readline(process) for _ in 0:30] == ["{\"step\": $step, \"state\": {\"position\": $(2step), \"speed\": 2}}" for step in 0:30]
+                @test send("delete-branch", "agent-a") == (1, "{\"error\": \"a program runs with the branch agent-a\"}\n")
+                # `advance` holds a copy of `wrap`.
+                set("< 100" => "< 50")
+                @test read_message(process) == """{"program": 4, "changed": ["advance(State)", "wrap(Int)"]}"""
+                set("    speed::Int\n" => "    speed::Int\n    paused::Bool\n", "State(0, 2)" => "State(0, 2, false)", "), state.speed)" => "), state.speed, state.paused)")
+                @test read_message(process) == """{"program": 5, "refused": "State, or a struct in it, changed; the program runs with the old one"}"""
+                @test is_state(readline(process))
+                set("< 100" => "< 2")
+                @test read_message(process) == """{"program": 6, "changed": ["advance(State)", "wrap(Int)"]}"""
+                @test parse(Int, match(r"\"position\": (\d+)", readline(process))[1]) == 0
+                @test startswith(readline(other), "{\"program\": 3, ") && all(is_state, [readline(other) for _ in 1:40])
+                kill(process)
+                wait(process)
+                @test wait_until(() -> first(send("delete-branch", "agent-a")) == 0)
+            end
+            # The run ends with its server.
+            read(other)
+            wait(other)
+            @test other.exitcode == 100
+            @test String(take!(errors)) == "the server stopped, so the program stops too\n"
         end
     end
 end

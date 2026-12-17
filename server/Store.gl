@@ -134,10 +134,11 @@ mutable struct Store
     part_numbers::Vector{Int}                # for each function of the compiler, the number of its name
     part_versions::NumberMap                 # the hash of the version of each function, by the number of its name
     marks::Int                               # the address of the marks of these functions
+    has_news::Bool                           # the transaction that writes gave a branch another program
 end
 
 function make_store()
-    return Store(0, 0, Int[], 0, 0, Int[], make_number_map(), 0)
+    return Store(0, 0, Int[], 0, 0, Int[], make_number_map(), 0, false)
 end
 
 # The statement of a query, ready for its values. A function reads all rows of a statement before it calls another one that can need the same query.
@@ -155,7 +156,7 @@ function connect_to_store()
     # A loss of power can take the last changes away, and no other one. The keeper brings the log into the database. After that, the log gets smaller again
     # when it is larger than 16 MB.
     run_commands!(database, "PRAGMA synchronous = NORMAL; PRAGMA wal_autocheckpoint = 0; PRAGMA journal_size_limit = 16777216")
-    return Store(0, database, make_zeros(QUERY_COUNT), 0, 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()))
+    return Store(0, database, make_zeros(QUERY_COUNT), 0, 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()), false)
 end
 
 # Give a copy of a request a connection of its own, because a process must not use a connection that another process opened.
@@ -206,10 +207,22 @@ end
 
 function end_writing!(store::Store)
     run_commands!(store.database, "COMMIT; BEGIN")
+    if store.has_news
+        store.has_news = false
+        write_news()
+    end
 end
 
 function cancel_writing!(store::Store)
     run_commands!(store.database, "ROLLBACK; BEGIN")
+    store.has_news = false
+end
+
+# Tell each program that runs that a branch has another program. Each one waits for a change of this file.
+function write_news()
+    news = check_call(open_file(NEWS_FILE, OPEN_WRITE | OPEN_CREATE), "open the news")
+    write_at(news, 0, [UInt8(1)])
+    close_file(news)
 end
 
 # The number of the row that the last command added.

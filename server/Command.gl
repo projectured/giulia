@@ -28,6 +28,8 @@ function answer_request(store::Store, arguments::Vector{String}, input::String)
         elseif command == "compare" && references == 1 && length(query.groups) == 0
             return answer_compare(store, parameters[1], query.references[1], query)
         end
+    elseif command == "run" && (count == 1 || count == 2)
+        return answer_run(store, parameters[1], get_parameter(parameters, 2, "100"))
     elseif command == "merge" && count >= 2
         words = get_texts_behind(parameters, 2)
         text = ""

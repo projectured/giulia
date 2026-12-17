@@ -6,6 +6,7 @@ const LIBC = "libc.so.6"
 const ERROR_INTERRUPTED = 4
 const ERROR_NO_CHILD = 10
 const ERROR_TRY_AGAIN = 11
+const ERROR_EXISTS = 17
 
 const OPEN_READ = 0
 const OPEN_WRITE = 1

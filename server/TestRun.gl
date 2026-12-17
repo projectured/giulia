@@ -67,7 +67,7 @@ function run_program_tests(bound::BoundProgram)
     end
     if length(report.ran) > 0
         reached = find_reached_slots(program, report.ran)
-        use = use_code!(program, reached)
+        use = use_code!(program, reached, [TEST_SIGNATURE])
         if use.fault != ""
             error(use.fault)
         end
@@ -119,7 +119,7 @@ function run_tests(use::CodeUse, reached::Vector{Int}, tests::Vector{Int})
             largest = use.numbers[index]
         end
     end
-    for word in [largest, length(reached), length(tests), use.caller, TEST_TIME_LIMIT, count_processors()]
+    for word in [largest, length(reached), length(tests), use.callers[1], TEST_TIME_LIMIT, count_processors()]
         append_word!(bytes, word)
     end
     for index in 1:length(reached)

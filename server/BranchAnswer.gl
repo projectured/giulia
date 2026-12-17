@@ -18,6 +18,10 @@ end
 
 # Remove a branch. Its program stays until `collect`.
 function answer_branch_end(store::Store, branch::String)
+    # A run holds a shared lock until its end, so it can not lose its branch.
+    if take_run_lock(branch, LOCK_ALONE | LOCK_NO_WAIT) < 0
+        refuse_request(store, combine_texts(["a program runs with the branch ", branch]))
+    end
     start_writing!(store)
     get_branch_program(store, branch)
     if read_first_number(store.database, "SELECT COUNT(*) FROM branches") == 1

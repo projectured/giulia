@@ -121,6 +121,7 @@ function get_branch_program(store::Store, branch::String)
 end
 
 function add_branch!(store::Store, branch::String, program::Int)
+    store.has_news = true
     statement = prepare_query!(store, QUERY_ADD_BRANCH, "INSERT INTO branches VALUES (?, ?)")
     bind_text!(statement, 1, branch)
     bind_number!(statement, 2, program)
@@ -128,6 +129,7 @@ function add_branch!(store::Store, branch::String, program::Int)
 end
 
 function move_branch!(store::Store, branch::String, program::Int)
+    store.has_news = true
     statement = prepare_query!(store, QUERY_MOVE_BRANCH, "UPDATE branches SET program = ? WHERE name = ?")
     bind_number!(statement, 1, program)
     bind_text!(statement, 2, branch)

@@ -30,17 +30,17 @@ function count_processors()
     return count
 end
 
-# The machine code that a run of tests needs: the number of each slot in the program table, the place of its block, and the place of the code that calls a test.
-# `compiled` has the slots, as names in the memory, whose code this request made.
+# The machine code that a run needs: the number of each slot in the program table, the place of its block, and the place of the code that calls a function of
+# each signature from outside. `compiled` has the slots, as names in the memory, whose code this request made.
 struct CodeUse
     numbers::Vector{Int}
     places::Vector{Int}
-    caller::Int
+    callers::Vector{Int}
     compiled::Vector{Int}
     fault::String
 end
 
-# A block that a request must make: its key, its text for LLVM, and its slot, or 0 for the code that calls a test.
+# A block that a request must make: its key, its text for LLVM, and its slot, or 0 for the code that calls a function of a signature.
 struct CodeWork
     key::Int
     text::String
@@ -104,13 +104,14 @@ function make_code_text!(program::Program, slot::Int)
     return fill_slot_numbers(code.text, numbers)
 end
 
-# Get the machine code of the functions in some slots, and of the code that calls a test. Make what the store does not have.
-function use_code!(program::Program, slots::Vector{Int})
+# Get the machine code of the functions in some slots, and of the code that calls a function of each signature. Make what the store does not have.
+function use_code!(program::Program, slots::Vector{Int}, signatures::Vector{String})
     store = program.store.store
-    use = CodeUse(Int[], Int[], 0, Int[], "")
+    use = CodeUse(Int[], Int[], Int[], Int[], "")
     works = CodeWork[]
     keys = Int[]
     places = Int[]
+    caller_keys = Int[]
     start_writing!(store)
     for slot in slots
         push!(use.numbers, get_slot_number!(program, slot))
@@ -123,17 +124,19 @@ function use_code!(program::Program, slots::Vector{Int})
         end
         push!(places, place)
     end
-    signature = get_number!(program.names, TEST_SIGNATURE)
-    caller_key = store_question_answer!(program, ASK_CALLER, signature)
-    caller = find_code_place(store, caller_key)
-    if caller < 0
-        push!(works, CodeWork(caller_key, ask(program, ASK_CALLER, signature), 0))
+    for text in signatures
+        signature = get_number!(program.names, text)
+        caller_key = store_question_answer!(program, ASK_CALLER, signature)
+        push!(caller_keys, caller_key)
+        if find_code_place(store, caller_key) < 0 && !has_code_work(works, caller_key)
+            push!(works, CodeWork(caller_key, ask(program, ASK_CALLER, signature), 0))
+        end
     end
     end_writing!(store)
     if length(works) > 0
         made = make_blocks(program, works)
         if made.fault != ""
-            return CodeUse(use.numbers, use.places, 0, use.compiled, made.fault)
+            return CodeUse(use.numbers, use.places, use.callers, use.compiled, made.fault)
         end
         add_blocks!(store, works, made.blocks)
     end
@@ -143,10 +146,21 @@ function use_code!(program::Program, slots::Vector{Int})
         end
         push!(use.places, places[index])
     end
-    return CodeUse(use.numbers, use.places, find_code_place(store, caller_key), use.compiled, "")
+    for key in caller_keys
+        push!(use.callers, find_code_place(store, key))
+    end
+    return use
 end
 
-# Put new blocks into the file `code`, behind the last one, and add their rows. A block that another request added first is not written.
+function has_code_work(works::Vector{CodeWork}, key::Int)
+    for work in works
+        if work.key == key
+            return true
+        end
+    end
+    return false
+end
+
 function add_blocks!(store::Store, works::Vector{CodeWork}, blocks::Vector{Vector{UInt8}})
     file = check_call(open_file(CODE_FILE, OPEN_READ_WRITE | OPEN_CREATE), "open the file `code`")
     start_writing!(store)

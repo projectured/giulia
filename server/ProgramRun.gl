@@ -1,0 +1,476 @@
+# The programs that run. A program runs in the process of the command `giulia run`, which `runtime/ProgramRun.c` describes. The request of the command stays: it
+# sends the code at the start, and then one message for each new program of its branch. The process answers each message with one byte.
+
+const MAXIMUM_PAUSE = 3600000                # milliseconds between two calls of `advance`
+const NEWS_FILE = "news"
+const RUN_LOCKS = "runs"                     # a file for each branch with a program that runs, which the request of the run holds a shared lock of
+const STATE_REFUSAL = "a state holds only numbers, Bool values and structs of them that can not change, so it can not hold "
+const WAIT_FOR_READ = 1                      # `POLLIN`
+
+# A program that runs, as its request knows it. `numbers` and `places` are the code that its process can call. `state_key` has the numbers and the types of the
+# fields of each struct in the state, so an equal key means an equal state. The names of the fields in the text of a state are those at the start of the run.
+mutable struct ProgramRun
+    branch::String
+    number::Int
+    state_type::String
+    state_key::String
+    numbers::Vector{Int}
+    places::Vector{Int}
+end
+
+# The functions that a run calls, or the reason why the program can not run. The texts have the long numbers of things.
+struct RunEntries
+    reason::String
+    first_slot::Int                          # `make_state()`, or 0 for a new program of a run
+    advance_slot::Int
+    state_type::String
+end
+
+# Run the program of a branch in the process of the client. `pause` is the time between two calls of `advance`, in milliseconds.
+function answer_run(store::Store, branch::String, pause_text::String)
+    pause = read_pause(pause_text)
+    if pause < 0
+        refuse_request(store, combine_texts(["the pause is a number of milliseconds from 0 to ", make_number_text(MAXIMUM_PAUSE)]))
+    end
+    lock = take_run_lock(branch, LOCK_SHARED)
+    # The lock waits for a deletion of the branch that runs now, so the request reads the store again after it.
+    run_commands!(store.database, "COMMIT; BEGIN")
+    number = get_branch_program(store, branch)
+    bound = open_program(store, number)
+    program = bound.program
+    entries = find_run_entries(bound, "")
+    if entries.reason != ""
+        refuse_request(store, show_names(bound, entries.reason))
+    end
+    state_type = entries.state_type
+    reached = find_reached_slots(program, [entries.first_slot, entries.advance_slot])
+    use = use_code!(program, reached, [combine_texts([state_type, "\n", state_type]), state_type])
+    if use.fault != ""
+        error(use.fault)
+    end
+    places = Int[]
+    text = UInt8[]
+    write_state_text!(text, places, bound, state_type, 0)
+    bytes = UInt8[]
+    append_byte!(bytes, 114)                 # `r`: the client runs the program
+    for word in [find_slot_number(use, reached, entries.first_slot), use.callers[2], find_slot_number(use, reached, entries.advance_slot), use.callers[1], pause,
+                 TEST_TIME_LIMIT, compute_state_layout(program, state_type).size, length(places), length(text)]
+        append_word!(bytes, word)
+    end
+    for place in places
+        append_word!(bytes, place)
+    end
+    append_bytes!(bytes, text)
+    append_bytes!(bytes, make_run_message(use.numbers, use.places, make_changed_line(bound, number, reached)))
+    run = ProgramRun(branch, number, state_type, compute_state_key(program, state_type), use.numbers, use.places)
+    serve_run!(store, run, bytes)
+    close_file(lock)
+    end_process(0)
+    return Answer(true, "")
+end
+
+# The pause of a run from its text, or -1 for a wrong one.
+function read_pause(text::String)
+    if text == "" || ncodeunits(text) > 7
+        return -1
+    end
+    pause = 0
+    for index in 1:ncodeunits(text)
+        if !is_digit(get_byte(text, index))
+            return -1
+        end
+        pause = 10 * pause + get_byte(text, index) - 48
+    end
+    if pause > MAXIMUM_PAUSE
+        return -1
+    end
+    return pause
+end
+
+# Open the lock file of the runs of a branch, and take a lock of it. Return the file, or -1 when another request has a lock that does not let this one take it.
+function take_run_lock(branch::String, kind::Int)
+    if ccall((:mkdir, LIBC), Int32, (Ptr{UInt8}, UInt32), RUN_LOCKS, UInt32(FOLDER_MODE)) != Int32(0) && get_error_number() != ERROR_EXISTS
+        check_call(-1, "make the folder of the runs")
+    end
+    file = check_call(open_file(combine_texts([RUN_LOCKS, "/", compute_text_sha256(branch)]), OPEN_READ_WRITE | OPEN_CREATE), "open the lock of a run")
+    if !lock_file(file, kind)
+        close_file(file)
+        return -1
+    end
+    return file
+end
+
+function find_slot_number(use::CodeUse, reached::Vector{Int}, slot::Int)
+    for index in 1:length(reached)
+        if reached[index] == slot
+            return use.numbers[index]
+        end
+    end
+    return 0
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- the entries
+
+# Find `make_state()` and the type of the state when `state_type` is "", and then `advance` for the state.
+function find_run_entries(bound::BoundProgram, state_type::String)
+    program = bound.program
+    obstacles = find_obstacles(bound, list_faults(bound))
+    first_slot = 0
+    if state_type == ""
+        first_slot = find_entry_slot(bound, "make_state()")
+        if first_slot <= 0
+            return RunEntries(describe_missing_entry("make_state()", first_slot), 0, 0, "")
+        end
+        reason = find_run_obstacle(program, obstacles, first_slot)
+        if reason != ""
+            return RunEntries(reason, 0, 0, "")
+        end
+        state_type = get_text(program.names, ask_function_answer(bound, first_slot).result_type)
+        reason = check_state_type(program, state_type)
+        if reason != ""
+            return RunEntries(reason, 0, 0, "")
+        end
+    end
+    advance = combine_texts(["advance(", state_type, ")"])
+    advance_slot = find_entry_slot(bound, advance)
+    if advance_slot <= 0
+        return RunEntries(describe_missing_entry(advance, advance_slot), 0, 0, "")
+    end
+    reason = find_run_obstacle(program, obstacles, advance_slot)
+    if reason != ""
+        return RunEntries(reason, 0, 0, "")
+    end
+    result_type = get_text(program.names, ask_function_answer(bound, advance_slot).result_type)
+    if result_type != state_type
+        return RunEntries(combine_texts([get_text(program.names, advance_slot), " gives ", result_type, " and not ", state_type]), 0, 0, "")
+    end
+    return RunEntries("", first_slot, advance_slot, state_type)
+end
+
+# The slot of the one function with a slot as a text, 0 when there is none, or -1 when there are more.
+function find_entry_slot(bound::BoundProgram, slot::String)
+    things = find_things(bound, slot)
+    if length(things) == 0
+        return 0
+    elseif length(things) > 1
+        return -1
+    end
+    return load_thing!(bound, things[1]).slot
+end
+
+function describe_missing_entry(slot::String, found::Int)
+    if found == 0
+        return combine_texts(["the program has no ", slot])
+    end
+    return combine_texts(["the program has more than one ", slot])
+end
+
+# Why a function can not run, or "".
+function find_run_obstacle(program::Program, obstacles::Obstacles, slot::Int)
+    error_slot = find_value(obstacles.error_slots, slot)
+    if error_slot == slot
+        return combine_texts([get_text(program.names, slot), " has an error"])
+    elseif error_slot != 0
+        return combine_texts([get_text(program.names, slot), " can not run, because ", get_text(program.names, error_slot), " has an error"])
+    end
+    return ""
+end
+
+# The memory of a call is free after the call, so a state holds only numbers and `Bool` values. Return why a type can not be a state, or "".
+function check_state_type(program::Program, type::String)::String
+    if get_state_kind(type) != 0
+        return ""
+    end
+    name = get_number!(program.names, type)
+    if !has_layout(program, name) || ask_layout(program, name).is_mutable
+        return combine_texts([STATE_REFUSAL, type])
+    end
+    for field_type in ask_layout(program, name).field_types
+        reason = check_state_type(program, get_text(program.names, field_type))
+        if reason != ""
+            return reason
+        end
+    end
+    return ""
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the state
+
+# The types in a state are the bytes 1 to 6 of `runtime/ProgramRun.c`, or 0 for a struct.
+function get_state_kind(type::String)
+    kinds = ["Int", "Bool", "UInt8", "Int32", "UInt32", "UInt64"]
+    for kind in 1:length(kinds)
+        if kinds[kind] == type
+            return kind
+        end
+    end
+    return 0
+end
+
+# The size and the alignment of a type in memory, and the offset of each field, in bytes. LLVM puts a struct into memory in the same way.
+struct StateLayout
+    size::Int
+    alignment::Int
+    offsets::Vector{Int}
+end
+
+function compute_state_layout(program::Program, type::String)::StateLayout
+    kind = get_state_kind(type)
+    if kind != 0
+        size = [8, 1, 1, 4, 4, 8][kind]
+        return StateLayout(size, size, Int[])
+    end
+    size = 0
+    alignment = 1
+    offsets = Int[]
+    for field_type in ask_layout(program, get_number!(program.names, type)).field_types
+        layout = compute_state_layout(program, get_text(program.names, field_type))
+        offset = div(size + layout.alignment - 1, layout.alignment) * layout.alignment
+        push!(offsets, offset)
+        size = offset + layout.size
+        if layout.alignment > alignment
+            alignment = layout.alignment
+        end
+    end
+    return StateLayout(div(size + alignment - 1, alignment) * alignment, alignment, offsets)
+end
+
+# The text of a state is JSON, with the byte of its type in the place of each value. JSON has no such bytes. `places` gets the place of each of these values in
+# memory.
+function write_state_text!(bytes::Vector{UInt8}, places::Vector{Int}, bound::BoundProgram, type::String, place::Int)
+    program = bound.program
+    kind = get_state_kind(type)
+    if kind != 0
+        push!(places, place)
+        push!(bytes, UInt8(kind))
+        return
+    end
+    layout = ask_layout(program, get_number!(program.names, type))
+    offsets = compute_state_layout(program, type).offsets
+    append_byte!(bytes, 123)
+    for index in 1:length(layout.field_types)
+        if index > 1
+            append_text!(bytes, ", ")
+        end
+        name = make_json_writer()
+        write_text_value!(name, get_field_name(bound, layout.field_names[index]))
+        append_bytes!(bytes, name.bytes)
+        append_text!(bytes, ": ")
+        write_state_text!(bytes, places, bound, get_text(program.names, layout.field_types[index]), place + offsets[index])
+    end
+    append_byte!(bytes, 125)
+end
+
+# The name of a field from its long number.
+function get_field_name(bound::BoundProgram, number::Int)
+    thing = find_known_thing!(bound, number)
+    if thing == 0 || load_thing!(bound, thing).name == 0
+        return get_text(bound.program.names, number)
+    end
+    return get_text(bound.program.names, load_thing!(bound, thing).name)
+end
+
+# The type of the state with the numbers and the types of the fields of each struct in it.
+function compute_state_key(program::Program, type::String)::String
+    if get_state_kind(type) != 0
+        return type
+    end
+    layout = ask_layout(program, get_number!(program.names, type))
+    parts = [type, "{"]
+    for index in 1:length(layout.field_types)
+        push!(parts, get_text(program.names, layout.field_names[index]))
+        push!(parts, " ")
+        push!(parts, compute_state_key(program, get_text(program.names, layout.field_types[index])))
+        push!(parts, ";")
+    end
+    push!(parts, "}")
+    return combine_texts(parts)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- messages
+
+# A message of a new program: the number of each slot whose code changed, and the place of its code, and the line that the process prints.
+function make_run_message(numbers::Vector{Int}, places::Vector{Int}, line::JsonWriter)
+    bytes = UInt8[]
+    largest = 0
+    for number in numbers
+        if number > largest
+            largest = number
+        end
+    end
+    append_word!(bytes, largest)
+    append_word!(bytes, length(numbers))
+    append_word!(bytes, length(line.bytes))
+    for index in 1:length(numbers)
+        append_word!(bytes, numbers[index])
+        append_word!(bytes, places[index])
+    end
+    append_bytes!(bytes, line.bytes)
+    return bytes
+end
+
+function make_changed_line(bound::BoundProgram, number::Int, slots::Vector{Int})
+    names = String[]
+    for slot in slots
+        push!(names, show_name(bound, slot))
+    end
+    writer = make_json_writer()
+    open_object!(writer)
+    write_number_field!(writer, "program", number)
+    write_texts_field!(writer, "changed", sort_shown_texts(names))
+    close_object!(writer)
+    return writer
+end
+
+function make_refused_line(number::Int, reason::String)
+    writer = make_json_writer()
+    open_object!(writer)
+    write_number_field!(writer, "program", number)
+    write_text_field!(writer, "refused", reason)
+    close_object!(writer)
+    return writer
+end
+
+# ---------------------------------------------------------------------------------------------------------------------------- the updates
+
+# Send the start of a run, and then each new program of its branch, until the process of the run ends. Each message waits for the byte of the one before.
+function serve_run!(store::Store, run::ProgramRun, start::Vector{UInt8})
+    connection = store.connection
+    # The request holds no part of the store while it waits, so the store can bring its log into the database.
+    run_commands!(store.database, "COMMIT")
+    watch = check_call(Int(ccall((:inotify_init1, LIBC), Int32, (Int32,), Int32(CLOSE_ON_EXEC))), "watch a file")
+    close_file(check_call(open_file(NEWS_FILE, OPEN_WRITE | OPEN_CREATE), "open the news"))
+    check_call(Int(ccall((:inotify_add_watch, LIBC), Int32, (Int32, Ptr{UInt8}, UInt32), Int32(watch), NEWS_FILE, UInt32(CHANGE_OF_FILE))), "watch the news")
+    if !try_to_write(connection, get_address(start), length(start))
+        return
+    end
+    is_waiting = true
+    sources = make_bytes(16)
+    bytes = make_bytes(4096)
+    while true
+        write_number!(sources, 0, connection, 4)
+        write_number!(sources, 4, WAIT_FOR_READ, 4)
+        write_number!(sources, 8, watch, 4)
+        write_number!(sources, 12, WAIT_FOR_READ, 4)
+        if ccall((:poll, LIBC), Int32, (Ptr{UInt8}, UInt64, Int32), sources, UInt64(2), Int32(-1)) < Int32(0)
+            if get_error_number() != ERROR_INTERRUPTED
+                check_call(-1, "wait for the run")
+            end
+        end
+        if read_number(sources, 6, 2) != 0
+            # The process took a message, or ended.
+            count = ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(connection), bytes, length(bytes))
+            if count == 0 || count < 0 && get_error_number() != ERROR_INTERRUPTED
+                return
+            end
+            if count > 0
+                is_waiting = false
+            end
+        end
+        if read_number(sources, 14, 2) != 0
+            ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(watch), bytes, length(bytes))
+        end
+        if !is_waiting
+            number = find_branch(store, run.branch)
+            if number != 0 && number != run.number
+                message = find_run_update(store, run, number)
+                if !try_to_write(connection, get_address(message), length(message))
+                    return
+                end
+                is_waiting = true
+            end
+        end
+    end
+end
+
+# The message for a new program of the branch of a run. A copy of the request makes it, so a fault ends only the copy, and the run takes no memory for it.
+function find_run_update(store::Store, run::ProgramRun, number::Int)
+    output = make_memory_file()
+    fault = make_memory_file()
+    process = copy_process()
+    if process == 0
+        replace_file(2, fault)
+        connect_again!(store)
+        start_reading!(store)
+        write_bytes(output, make_run_update(open_program(store, number), run))
+        end_process(0)
+    end
+    code = wait_for_process(process)
+    words = read_at(output, 0, get_file_size(output))
+    close_file(output)
+    run.number = number
+    if code != 0
+        reason = read_memory_file(fault)
+        close_file(fault)
+        if reason == ""
+            reason = combine_texts(["the process of the update ended with ", describe_process_end(code)])
+        end
+        return make_run_message(Int[], Int[], make_refused_line(number, combine_texts(["a fault in the server: ", reason])))
+    end
+    close_file(fault)
+    # The words of a copy: the count of the slots of the code after the update, or -1 for a refusal; the number and the place of each; and the message.
+    count = read_number(words, 0, 8)
+    place = 8
+    if count >= 0
+        run.numbers = Int[]
+        run.places = Int[]
+        for index in 1:count
+            push!(run.numbers, read_number(words, place, 8))
+            push!(run.places, read_number(words, place + 8, 8))
+            place = place + 16
+        end
+    end
+    message = UInt8[]
+    while place < length(words)
+        place = place + 1
+        push!(message, words[place])
+    end
+    return message
+end
+
+# The words of an update in a copy of the request.
+function make_run_update(bound::BoundProgram, run::ProgramRun)
+    program = bound.program
+    link = program.store
+    words = UInt8[]
+    entries = find_run_entries(bound, run.state_type)
+    reason = entries.reason
+    if reason == "" && compute_state_key(program, run.state_type) != run.state_key
+        reason = combine_texts([run.state_type, ", or a struct in it, changed; the program runs with the old one"])
+    end
+    if reason != ""
+        append_word!(words, -1)
+        append_bytes!(words, make_run_message(Int[], Int[], make_refused_line(link.program, show_names(bound, reason))))
+        return words
+    end
+    reached = find_reached_slots(program, [entries.advance_slot])
+    use = use_code!(program, reached, [combine_texts([run.state_type, "\n", run.state_type])])
+    if use.fault != ""
+        error(use.fault)
+    end
+    append_word!(words, length(reached))
+    numbers = Int[]
+    places = Int[]
+    slots = Int[]
+    for index in 1:length(reached)
+        append_word!(words, use.numbers[index])
+        append_word!(words, use.places[index])
+        if find_old_place(run, use.numbers[index]) != use.places[index]
+            push!(numbers, use.numbers[index])
+            push!(places, use.places[index])
+            push!(slots, reached[index])
+        end
+    end
+    append_bytes!(words, make_run_message(numbers, places, make_changed_line(bound, link.program, slots)))
+    return words
+end
+
+# The place of the code of a slot number in the run before the update, or -1.
+function find_old_place(run::ProgramRun, number::Int)
+    for index in 1:length(run.numbers)
+        if run.numbers[index] == number
+            return run.places[index]
+        end
+    end
+    return -1
+end
