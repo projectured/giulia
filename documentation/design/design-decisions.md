@@ -890,7 +890,7 @@ the file `hash` has the hash of all others.
 - **Why:** a merge needs the last common program of both sides. Without it, each difference is a conflict.
 - **Why not all at once:** each commit is one change of the store, and the branch moves at the end. So a load that stops leaves the branch as it was, and the next one goes on from there.
 - **Rejected:** only the programs at the two ends and at their last common commit. Then a later merge can need a commit that nobody read, and git can not have it any more.
-- **Cost:** in a program of 10,000 functions, 57 to 76 ms for each commit in a history of 200 commits, and 0.6 kB in the store for each one.
+- **Cost:** in a program of 10,000 functions, 36 ms for each commit in a history of 1,000 commits, and 0.7 kB in the store for each one.
 - **Shown by:** [LoadTest.jl](../../test/LoadTest.jl) and [ExchangeComparison.jl](../../test/ExchangeComparison.jl).
 
 ## 73. A load compares what it made with all files

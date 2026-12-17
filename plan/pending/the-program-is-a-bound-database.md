@@ -4,7 +4,8 @@
 > port of the projectured editor. Step 1 is done (2026-12-17). It found three rules of this plan that did not work. The
 > owner agreed to a new rule for each one on the same day, and [section 13](#13-what-step-1-gave) has the reasons. Step 2 is done
 > too (2026-12-17, [section 14](#14-what-step-2-gave)), and so are step 3 (2026-12-17, [section 16](#16-what-step-3-gave)), step 4
-> (2026-12-17, [section 17](#17-what-step-4-gave)) and step 5 (2026-12-17, [section 19](#19-what-step-5-gave)). Step 6 is next. The plan comes before step 6 of [the compiler that compiles itself](the-compiler-compiles-itself.md), which writes the server and the
+> (2026-12-17, [section 17](#17-what-step-4-gave)), step 5 (2026-12-17, [section 19](#19-what-step-5-gave)) and step 6
+> (2026-12-17, [section 21](#21-what-step-6-gave)). Step 7 is next. The plan comes before step 6 of [the compiler that compiles itself](the-compiler-compiles-itself.md), which writes the server and the
 > store again. Steps 2 to 5 of that plan do not change.
 
 ## 1. The goal
@@ -307,7 +308,7 @@ can start at any time. The others start after step 5 of the plan of the compiler
 - [x] **Step 5: the merge** (2026-12-17, sections 18 and 19).
   *Done when* each row of section 6 has a test, and both merges of section 7 give the column "bound". 1,000 random texts from
   older programs give no use that means another thing than in the program of the text.
-- [ ] **Step 6: git.** The commands `save` and `load`, the small numbers (decisions 11 and 12), and the files `numbers` and `hash`.
+- [x] **Step 6: git** (2026-12-17, sections 20 and 21). The commands `save` and `load`, the small numbers (decisions 11 and 12), and the files `numbers` and `hash`.
   Step 1 of [the system that needs no Julia](the-system-needs-no-julia.md) comes before this step, because `save` writes the names of the
   groups as files into git, and they must then end in `.gl`.
   *Done when* two stores exchange 100 random edits through one git repository and have equal programs after each
@@ -316,7 +317,7 @@ can start at any time. The others start after step 5 of the plan of the compiler
   - [x] Part A: the small numbers (2026-12-17, section 21).
   - [x] Part B: `giulia save` (2026-12-17, section 21).
   - [x] Part C: `giulia load` (2026-12-17, section 21).
-  - [ ] Part D: the exchange of two stores through git, and the measures.
+  - [x] Part D: the exchange of two stores through git, and the measures (2026-12-17, section 21).
 - [ ] **Step 7: the proof and the measures.** Section 10, with a report in this plan.
 
 A store of the old form is not converted. `giulia show` of the old version and `giulia set` of the new one bring
@@ -835,7 +836,7 @@ what git has          wrap₄₁₂             at each definition
 
 ## 21. What step 6 gave
 
-**Status (2026-12-17):** parts A, B and C are done.
+**Status (2026-12-17):** done.
 
 ### Part A: the small numbers
 
@@ -901,20 +902,32 @@ The random comparisons and their tests found five faults in the first form of th
 - After a merge of git, each thing of the second parent got a new key for its place. So the next `giulia merge` said that it moved, and it could give a conflict that nobody made. Now the load
   takes the keys from all programs that the commit was made from.
 
-Measures in the process of the server, without the client, in a program with 10,000 functions that have comments. Other work ran on the machine.
-
-| What | Result |
-|---|---|
-| One commit into an empty store (the limit is 5 s) | 2.0 to 2.5 s, and 3.5 s at a high load of the machine |
-| A commit that the same store saved | 13 to 27 ms |
-| One more commit with one edit, 100 groups, the median | 99 to 150 ms |
-| The same with one group | 206 ms |
-| Each commit of a history of 200, 100 groups | 57 to 76 ms |
-| Each commit of a history of 100, one group | 141 ms |
-| What the store grows for each commit | 0.6 kB |
-
-In the history with 100 groups, the comparison of all files takes 19 ms of each commit, and the files that changed take 10 ms.
-
 Checks: 67,462 in 28 files. Random comparisons without a difference, with the last form of the code: 1,000 rounds of `loads` (224,682 loads of random programs into other ones), and 100 rounds of
 `exchange` (12,201 edits, 2,434 exchanges, 891 stops of git). Random faults in `Load.gl`: the checks found 84 of 104 faults. The other 20 change no result, because the load then takes its slower way, or
 the comparison at the end corrects it.
+
+### Part D: the exchange and the measures
+
+**The exchange** is the comparison `exchange`. Two servers edit one program in two copies of a git repository, and a third one loads all commits at the end. Each round has 60 steps with about 120 edits, 24
+exchanges and 9 stops of git. After each exchange, both servers have equal programs. [LoadTest.jl](../../test/LoadTest.jl) has the merge of section 7 and the files that a person changed.
+
+**The measures** are in `run-measures.jl` now, with real servers and the real command. The program has 10,000 functions in one file.
+
+| | Measure | Limit | Result |
+|---|---|---|---|
+| 8 | `save` after one edit, the median | 50 ms | 28 ms |
+| 9 | `load` into an empty store | 5 s | 1.9 s |
+| | `load` of one more commit, the median | | 87 ms |
+| | each commit when one `load` reads 100 | | 52 ms |
+
+The other seven measures keep their limits too. From an edit to its results takes 13 to 37 ms.
+
+In the process of the server, the same program with a comment at each function gives:
+
+| What | With 100 groups | With one group |
+|---|---|---|
+| A load into an empty store | 2.1 s | 2.0 s |
+| A load of a commit that the same store saved | 15 ms | 12 ms |
+| A load of one more commit with one edit, the median | 74 ms | 96 ms |
+| Each commit of a long history | 36 ms (1,000 commits) | 75 ms (100 commits) |
+| What the store grows for each commit | 0.7 kB | 0.7 kB |

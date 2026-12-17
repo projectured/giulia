@@ -1,6 +1,7 @@
 # Measures the limits of the first plan with a real server and the real commands: the time from an edit to the results of
 # its tests, the time to the report of a fault, the memory of one more program that runs, the copies of the machine code
-# in memory, the time of a rename, and the time of an edit from an older program. The exit code is 1 when a limit does not hold. Other work on the machine makes the times longer.
+# in memory, the time of a rename, the time of an edit from an older program, and the times of `save` and `load`. The exit code is 1 when a limit does not
+# hold. Other work on the machine makes the times longer.
 #
 #   julia --project test/run-measures.jl [<functions>]
 
@@ -148,6 +149,40 @@ function measure_reports(program)
     end
 end
 
+run_git(folder, arguments...) = run(pipeline(addenv(`git -C $folder $(collect(String, arguments))`, "GIT_AUTHOR_NAME" => "agent", "GIT_AUTHOR_EMAIL" => "agent",
+                                                    "GIT_COMMITTER_NAME" => "agent", "GIT_COMMITTER_EMAIL" => "agent"); stdout = devnull))
+
+"""
+Save a program after each of many edits, and load each commit into another store. Return the median times of `save` and of `load`, the time of the first load, and
+the time for each commit when one load reads all commits of the edits.
+"""
+function measure_git(program)
+    with_server_process() do folder, _
+        with_server_process() do other_folder, _
+            files = mktempdir()
+            run_git(files, "init", "-q")
+            save_program() = (time = @elapsed run_command(folder, "save", "main", files); run_git(files, "add", "-A"); run_git(files, "commit", "-q", "-m", "edit"); time)
+            function load_program(branch)
+                time = @elapsed answer = run_command(other_folder, "load", files, branch)
+                occursin("\"commits\": ", answer) || push!(FAILURES, "a load gives no program: $answer")
+                return time
+            end
+            edit_program(folder, "set"; input = program)
+            save_program()
+            first_load = load_program("main")
+            times = map(1:5+REPORT_COUNT) do index
+                edit_program(folder, "set"; input = make_edit(1000 + index))
+                (save_program(), load_program("main"))
+            end
+            foreach(index -> (edit_program(folder, "set"; input = make_edit(2000 + index)); save_program()), 1:CYCLE_COUNT)
+            many_loads = load_program("main")
+            get_text(folder) = match(r"\"text\": \"[^\"]*", run_command(folder, "show", "main", "wrap")).match
+            get_text(folder) == get_text(other_folder) || push!(FAILURES, "the other store has another program")
+            return 1000get_median(first.(times[6:end])), 1000get_median(last.(times[6:end])), first_load, 1000many_loads / CYCLE_COUNT
+        end
+    end
+end
+
 "The numbers in kB of each mapping of a process whose line in `smaps` ends with a text."
 function read_mapping_sizes(process, ending)
     sizes, is_inside = Dict{String,Int}(), false
@@ -220,4 +255,8 @@ for edit_count in (1, 20)
     local time = round(measure_late_edits(last(first(programs)), edit_count); digits = 1)
     report("7. from an edit of an older program to its results, $edit_count edits by others", time, 100, "ms")
 end
+save_time, load_time, first_load, many_loads = measure_git(last(first(programs)))
+report("8. `save` after an edit, $FUNCTION_COUNT functions in one file", round(save_time; digits = 1), 50, "ms")
+report("9. `load` into an empty store, $FUNCTION_COUNT functions in one file", round(first_load; digits = 2), 5, "s")
+println("   `load` of one more commit takes ", round(load_time; digits = 1), " ms, and ", round(many_loads; digits = 1), " ms for each of $CYCLE_COUNT commits in one command")
 isempty(FAILURES) || (println("does not hold: ", join(FAILURES, "; ")); exit(1))
