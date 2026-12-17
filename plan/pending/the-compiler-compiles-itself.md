@@ -296,6 +296,8 @@ speed of our own code counts for a whole program, for the tests of the compiler,
 
 ## 6. The server is a Giulia program
 
+The design of step 6 (section 8.6) changes two points of this section: each request has a process of its own, which also writes the store, and the server is the only holder.
+
 - **One loop.** The server is a running program of the prototype: `advance` waits for one request,
   answers it, and gives the next state. So the server takes an update of its own code between two
   requests, and no request is lost.
@@ -815,6 +817,109 @@ Step 4 measured 3.8 ms for the example at another time and with other cores, so 
 - Two objects that hold the same count as different when one of them is another object, because a later write shows this.
 - `collect` can delete the last program where the test passed. The report then takes an older one, or it gives the calls of the test.
 - A test that did not end, or that stopped, has no kept result, so `explain` runs it one more time.
+
+### 8.6 The design of step 6
+
+Written on 2026-12-17, before the work. All choices are proposals of the assistant. Two of them change section 6, because two probes showed a better way.
+
+**What the probes showed.** [count-answers.jl](../../probe/count-answers.jl) counted what a program gives to the store, and what an edit reaches:
+
+| Program | Questions | Answers | Memory of the compiler | Questions that an edit of one definition reaches |
+|---|---|---|---|---|
+| the compiler, 663 functions | 11,872 | 18.0 MB, of which 10.1 MB are the versions of the functions of the compiler | 338 MB | median 12, 90 % 132, largest 1,243 |
+| 10,000 functions | 120,671 | 17.2 MB | 1,039 MB | median 48, 90 % 52, largest 55 |
+
+So a server that has the program in its memory needs about 100 kB for each function, and an edit needs almost nothing of it. [store-requests.c](../../probe/store-requests.c)
+measured the other way: a request gets a process of its own, which reads from the store only what it needs. The store had the size of the second program. Each number is the median of 300 requests:
+
+| | with another process that holds the store open | without it |
+|---|---|---|
+| copy of the server | 0.04 ms | 0.06 ms |
+| open the store | 0.10 ms | 2.93 ms |
+| read 50 questions, each with its record and its readers | 0.18 ms | 0.27 ms |
+| write an edit | 0.12 ms | 2.19 ms |
+| the whole request | 0.53 ms | 5.57 ms |
+
+With 500 questions, a request needs 1.2 ms, and with 5,000 it needs 6.5 ms.
+
+**The two changes of section 6:**
+
+1. **Each request has a process of its own, and this process writes the store.** Section 6 says that only the server writes it. A process for each request gives the rule "completely or not at all" for free: a
+   request that ends in the middle wrote nothing, and nothing in the server can be wrong after it. Many requests work at the same time, and an idle server needs almost no memory.
+2. **The server is the only holder.** It has loaded LLVM and SQLite, and each request and each compile process is a copy of it. A holder for tests saves 0.1 ms of 0.3 ms, so a
+   test run starts a new run process, as today.
+
+#### The processes
+
+```
+giulia start <folder> = the server: `advance` waits for a connection, makes a copy of itself, and goes on
+   ├── the keeper: holds the store open, and brings the log of SQLite into the database
+   ├── a request: answers one command, and ends
+   │      ├── compile processes: copies of the request, one for each processor
+   │      └── the run process of the tests (C), which makes a copy for each test
+   └── a request `run`: stays until its program ends, and sends it each new program of its branch
+```
+
+- **The state of the server has only numbers:** the files that it waits for. So `advance` frees its memory after each call. The server keeps the files of a request in the kernel, as the number that `epoll` gives back.
+- **A request that ends with a fault** has the reason in a file in memory. The server sends the answer `{"error": "a fault in the server: …"}`, writes it into its log, and goes on.
+- **When the client ends, the server ends its request.** The agent can stop a command that does not end.
+- **A compile process that ends with a fault** loses only its function. The others stay, and the answer names the function.
+- **Two requests that need the same code** make it one time: before the compile, a request takes a lock of the file system for the key. The lock goes away with the process.
+- **The news.** A request that gives a branch another program writes into the file `news`. The requests `run` and the keeper wait for this with `inotify`.
+
+#### The store
+
+Everything gets a number, and equal texts have the same one. So two answers are equal when their numbers are equal, also between processes.
+
+| Table | A row |
+|---|---|
+| `texts` | a number, the hash of a text, and the text: names, contents, places, and answers |
+| `slots` | the number in the program table for a slot |
+| `programs` | a program, its parent, and its line |
+| `origins`, `branches`, `saves`, `commits` | as today |
+| `changes` | a thing, one of its parts, a program, and the version of the part from this program on |
+| `contents` | for a content, the things that it uses |
+| `users`, `places` | which thing used which other one at any time; which thing had which key in a group |
+| `checks` | what the compiler knows about a program: the program, the parent of the check, and its line |
+| `states` | a question, a check, and its answer with its record from this check on |
+| `records` | a question, an answer, and what it read |
+| `readers` | a question, and one that read it at any time |
+| `lists` | the questions that a request must find without a name: the tests, the definitions that had an error, and the libraries of C |
+| `code` | the text for LLVM by its number, what made the code, and the place of the block in the code file |
+
+- **The newest row holds.** An edit writes only the rows that change. A question of a program is the newest row of it in the **line** of the program: the program, its parent, and so on. A line is a list of programs where
+  each one was made from the one before. So the line of a program is a short list of pieces, also after 10,000 edits.
+- **A check is apart from its program,** because the same program gets new answers when a library of C or the compiler itself changes. A branch that gets an old program back finds the old check.
+- **`users`, `readers` and `places` can have too much, and never too little.** They are never changed by an edit that takes something away. The reader of a row looks if it holds in its program. `collect` makes them small again.
+- **The result of a test is an answer too.** Its record has the text for LLVM of each function that ran, and the version of the run process. So the marks of an edit find the tests that must run again, and nobody visits the others.
+- **`collect` writes a new code file** with the blocks that stay, each in its old place, and deletes the old file. A process that runs keeps the old file until it ends. So no list says who uses which code, and no
+  block is written over while somebody runs it.
+
+#### The program in memory
+
+The compiler keeps its two objects, `Program` with the questions and `BoundProgram` with the things. Each question and each thing is loaded when the compiler asks for it the first time. The algorithms stay as they are. In the
+server in Julia, which the tests use until [the system needs no Julia](the-system-needs-no-julia.md) is done, nothing is loaded, because its program has no store.
+
+A change of the store takes place at the end of a request, in one transaction: it looks if the branch still has the program that the request knows, writes the rows, and moves the branch. When another agent was faster, the request
+merges its edit, as today.
+
+#### The parts
+
+Each part ends with its tests green and at least one commit. The server in Julia stays the one that agents use until part 7 is done.
+
+1. **The base:** the calls of the system, SHA-256, JSON, SQLite, the start in C, the loop of the server, and the command that builds the server with Julia.
+2. **The things in the store:** programs, branches, `show`, `set`, `rename`, `delete`, `move`, `bind`.
+3. **The questions in the store:** the checks, and the errors in the answers.
+4. **The machine code and the tests:** LLVM, the blocks, the compile processes, `test`.
+5. **`merge`, `uses`, `list`, `compare`, `run`, `explain`.**
+6. **`save`, `load`, `collect`.**
+7. **The proof:** the same random commands to both servers give the same answers; the 10,000 random edits of step 6; faults in each kind of process; the measures of section 9 and of the first plan; the documents.
+
+#### What can go wrong
+
+- **A query that reads the whole program** loads it from the store. Today it is in memory, and `list main position` takes less than 10 ms with 10,000 functions. If the new server breaks this limit, a second holder can keep
+  the things of one program in memory. The requests would be copies of it. Part 7 measures this first.
+- **SQLite in a copy.** A process must not use a connection that another process opened. So the server itself never opens the store.
 
 ## 9. The proof and the measures
 
