@@ -674,6 +674,36 @@ the key. `==` ignores the order.
   table with 100 texts, it needs six times as long. The plan has limits for its own form.
 - **Shown by:** [exception-and-dictionary-costs.jl](../../probe/exception-and-dictionary-costs.jl).
 
+## 53. An open use of a field keeps its name
+
+**Planned** in [a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md). **The owner.** `item.size` is an open use when the compiler does not know the
+struct of `item`. It finds its field when it runs, and puts the result into the table of selections of [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md). The answer to a new name of a field lists each open use that can
+mean it.
+
+- **Why:** one number can not mean the fields of two structs. In projectured, 44 % of the uses are open.
+- **What keeps a test right:** the table is a part of its record. After the new name, the tests that used this field by its name run again.
+- **Rejected:** each use must know its struct, which needs a change in about 15,000 places. **Rejected:** all fields with one name are one thing. A new name then changes structs that
+  nobody meant.
+- **Shown by:** [count-open-fields.jl](../../probe/count-open-fields.jl).
+
+## 54. A field as a value is its name
+
+**Planned** in the same plan. **The owner.** `getfield(x, name)`, `hasfield` and `fieldnames` work as in Julia. A name that stands beside its struct in the program holds the number, and
+the compiler puts the name of now into the code. The answer to a new name lists each text and each symbol that is equal to the old one.
+
+- **Why:** most names of fields in the paths of projectured stand there without a struct, and code compares them by name.
+- **Rejected:** the number of the field as the value. It belongs to one struct.
+- **Limit:** a name that code makes from parts is in no list. A running program keeps the old names in its data.
+
+## 55. A struct can say what its fields give
+
+**Planned** in the same plan. **The owner.** A struct can have its own `getproperty` and `setproperty!`, as in Julia. If it has a field with the name, the use still holds the number of this
+field. If not, the use stays open.
+
+- **Why:** a field of a document of projectured holds a cell, and `document.title` gives what the cell holds.
+- **Rejected:** no such methods. Most uses of a document then need a change.
+- **The way is a proposal:** the compiler puts a copy of the method into the caller, where the name is known. So the read needs no table. The plan measures it.
+
 ## Open decisions
 
 | Question | Used now |

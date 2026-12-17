@@ -25,7 +25,8 @@ compiler?**
 | the port of the editor | With plan A and this plan, the language has the features of about 79 % of the methods of the editor. |
 
 **The five language plans for the port:** A. values, such as tuples, symbols and keyword arguments; B. this plan; C. [memory and
-faults](the-program-gets-its-memory-back.md); D. fields by name; E. the outside, such as files, tasks and threads.
+faults](the-program-gets-its-memory-back.md); D. [fields by
+name](a-field-is-found-by-its-name.md); E. the outside, such as files, tasks and threads.
 
 ## 2. What is decided
 
@@ -238,7 +239,7 @@ end
   union of both. Otherwise it is `Any`. In the editor, the methods of 571 of 1,261 functions give one type, or one type and
   `nothing`.
 - **A use of a field of an object without a known type** keeps the name of the field, as the plan of
-  [the bound database](the-program-is-a-bound-database.md) says. This plan refuses such a use. Plan D adds it.
+  [the bound database](the-program-is-a-bound-database.md) says. This plan refuses such a use. [Plan D](a-field-is-found-by-its-name.md) adds it.
 
 ## 10. The cost of an edit
 

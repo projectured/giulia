@@ -23,7 +23,7 @@ nothing for this?**
 | the port of the editor | Exceptions, dictionaries, weak references and scoped values, and the check that the update of a running editor needs. |
 
 **The five language plans for the port:** A. values, such as tuples, symbols and keyword arguments; B. types and functions; C. this
-plan; D. fields by name; E. the outside, such as files, tasks and threads.
+plan; D. [fields by name](a-field-is-found-by-its-name.md); E. the outside, such as files, tasks and threads.
 
 ## 2. What is decided
 

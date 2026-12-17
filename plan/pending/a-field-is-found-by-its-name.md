@@ -1,0 +1,268 @@
+# A field is found by its name when the program runs
+
+> **Status (2026-12-17):** the owner decided its main points in a discussion on the same day. The steps, the limits and the details are
+> proposals, and the owner did not approve them yet. No step is done. It is the fourth of five language plans for the port of the
+> projectured editor. Step 1 can start at any time. The other steps start after the steps of other plans that section 10 names.
+
+## 1. The goal
+
+The database gives each field a number, and a use of the field holds this number. So a new name of a field changes one thing. For this, the
+compiler must know the struct of the object. Today it always knows it. In the editor, this is true for only 56 % of the uses. And
+much of its code gets the name of a field as a value: a path into a document is a list of such names.
+
+This plan answers one question:
+
+**Can code use a field whose struct or whose name it knows only when it runs, be as fast as in Julia, and not break silently when the field gets
+another name?**
+
+| Goal | What this plan gives |
+|---|---|
+| short cycle | A new name compiles only the functions that hold the name as a value, and repeats only the tests that looked for it. |
+| the agent knows what to do | The answer to a new name lists each place that can still mean the old one. |
+| speed | A read with a known struct is direct, also when the struct has its own `getproperty`. Another read looks into one table. |
+| the port of the editor | With the plans A to D, the language has the features of about 93 % of the methods of the editor. |
+
+**The five language plans for the port:** A. values, such as tuples, symbols and keyword arguments;
+B. [types and functions](a-call-selects-its-method-when-the-program-runs.md); C. [memory and faults](the-program-gets-its-memory-back.md);
+D. this plan; E. the outside, such as files, tasks and threads.
+
+## 2. What is decided
+
+The owner agreed to each of these points on 2026-12-17. An **open use** is `item.size` where the compiler does not know the struct of `item`.
+
+| | Decision |
+|---|---|
+| 1 | An open use keeps its name, and it finds its field when it runs. The first use for each struct puts the result into the table of selections of plan B. |
+| 2 | This table is the record of a test. So after a new name, the tests that used this field by its name run again. |
+| 3 | The answer to `rename` lists each open use that can mean the field. The agent changes these uses. |
+| 4 | While the program runs, a field as a value is its name. `getfield(x, name)`, `hasfield` and `fieldnames` work as in Julia. |
+| 5 | A name that is written with its struct holds the number in the database, and the compiler puts the name of now into the code. |
+| 6 | The answer to `rename` also lists each text and each symbol in the program that is equal to the old name. |
+| 7 | A struct can have its own `getproperty` and `setproperty!`, as in Julia. |
+| 8 | If the struct has a field with this name, `x.title` and `getfield(x, :title)` hold the number of the field, also when the struct has its own `getproperty`. |
+| 9 | If the struct has no such field, the use stays open. |
+
+All other choices in this plan are proposals of the assistant.
+
+## 3. What the measures showed
+
+**How many uses are open?** [count-open-fields.jl](../../probe/count-open-fields.jl) ran the type analysis of Julia over the methods of the
+editor, for their declared types:
+
+| The struct of `x` in `x.name` | Uses | Share |
+|---|---|---|
+| known | 18,842 | 56 % |
+| open, and more than one struct with this name can be meant | 11,905 | 35 % |
+| open, and only one struct can be meant today | 2,352 | 7 % |
+| open, and no struct of the editor has the name, so it is one of a library or a named tuple | 844 | 2 % |
+
+The count has 50,687 methods with those that macros make, and 3,382 structs. All structs that one macro call makes count as one here. Of the 2,676 names of fields, 1,304 occur in one
+such group only.
+
+Giulia can know more types than Julia, for example those of the variables in a closure. But open uses stay normal in such a program.
+
+**How does the editor write the name of a field as a value?** A text count in `source/` on 2026-12-17:
+
+| Form | Places |
+|---|---|
+| a step of a path with a text, `FieldReferenceStep("children")` | 1,158 |
+| a step of a path with the struct beside the field, `@reference ::SyntaxNode.children` | 493 |
+| a step with a name from a variable or made from parts, such as `Symbol(role, "_surface_color")` | 173 |
+| `getfield(x, :title)`, most often to get the cell in the field | 1,170 |
+| `fieldnames(...)` | 87 |
+
+**What does such a read cost in Julia?** [field-read-costs.jl](../../probe/field-read-costs.jl), one run, the least of 9 rounds. "With cells" means that the
+struct has its own `getproperty`, which gives what the cell in the field holds.
+
+| The compiler knows | Without cells | With cells |
+|---|---|---|
+| the struct and the name | 0.2 ns | 0.6 ns |
+| only the struct | 13.5 ns | 2.4 ns |
+| only the name, and 4 structs occur | 20.7 ns | 8.4 ns |
+| only the name, and 20 structs occur | 63.1 ns | 44.5 ns |
+
+## 4. What the language gets
+
+| Part | Syntax |
+|---|---|
+| an open use | `item.size`, `item.size = 3`, where `item` can be of more than one struct |
+| the field of a name | `getfield(x, name)`, `setfield!(x, name, value)`, `isdefined(x, name)` |
+| the property of a name | `getproperty(x, name)`, `setproperty!(x, name, value)`, `hasproperty`, `propertynames` |
+| questions about a struct | `hasfield(T, name)`, `fieldnames(T)`, `fieldcount(T)`, `fieldtype(T, name)` |
+| the meaning of `x.title` for a struct | `function Base.getproperty(x::Label, name::Symbol) ... end`, and the same for `setproperty!`, `hasproperty` and `propertynames` |
+
+**The rule stays:** each accepted program gives the result of stock Julia. A use that finds no field throws the `FieldError` of Julia.
+
+## 5. An open use
+
+```julia
+abstract type Item end
+struct Label <: Item; size::Int; end
+struct Icon <: Item; title::String; size::Int; end
+
+function get_size(item::Item)
+    return item.size
+end
+```
+
+The first use for each struct looks for the name in the description of the type, and adds a row to the table of selections of its process. Each later use
+finds the row:
+
+| Name | Struct | Field | What the use does |
+|---|---|---|---|
+| `size` | `Label` | the field with the number `k3f9a2m7qd` | reads an `Int` at byte 0 |
+| `size` | `Icon` | the field with the number `p8x2c5n1wb` | reads an `Int` at byte 8 |
+
+- **The machine code of `get_size` holds only the name.** So a new struct, a new field or another layout compiles no open use.
+- **A row with the answer "no field"** exists too. `hasfield` and a `FieldError` that a `catch` takes make such rows.
+- **The store keeps the rows with the result of a test,** as it keeps the selected methods. After an edit, the test runs again only when a row would be different
+  now, or when a function that ran has changed. A new place in memory alone changes no result, so the record holds the number of the field and its type.
+- **A use is bound as soon as the compiler knows the struct,** also after a test of the type: behind `item isa Label`, `item.size` holds the number.
+- **A use stays open when only one struct has the name today.** A struct that comes tomorrow can have it too.
+- **The result of an open use** has the type that all fields with this name give, when there is only one. Otherwise it is `Any`. As for a call that
+  selects its method, an agent can write the type: `item.size::Int`.
+
+**Rejected:** each use must know its struct. About 15,000 places of the editor would need a change. **Rejected:** all fields with one name are one thing. A new name
+for the field of `Label` then also changes `Icon`.
+
+## 6. A name as a value
+
+- **A name is a symbol,** as in Julia. `getfield(x, name)` uses the same rows as an open use.
+- **`fieldnames(Label)` adds a row** with all names in their order. So a new field, another order or a new name repeats the tests that went through
+  the fields.
+- **A symbol beside its struct is a use of the field.** This holds for `getfield(label, :size)`, `hasfield(Label, :size)` and `fieldtype(Label, :size)`, when the
+  struct is known. It also holds for a field in a macro call, such as `@reference ::SyntaxNode.children`. The database holds the number, and `show` writes the name.
+- **The code gets the name of now.** A macro that needs the name asks for it, and this question stands in the record of the call. So after a new name, only these
+  calls run again, and only the functions whose code holds the name compile again.
+- **Each other text or symbol is only a value.** The system does not guess that it means a field. It lists it when an agent changes the name.
+
+**Rejected:** the value is the number of the field. A new name then changes nothing in a running program. But the number belongs to one struct, and most steps of a path do not
+say the struct. A step with a number and one with a name could also not be compared.
+
+## 7. A struct that says what `x.title` means
+
+```julia
+mutable struct JsonObject
+    entries::Cell
+end
+Base.getproperty(x::JsonObject, name::Symbol) = getfield(x, name)[]
+
+get_entries(object::JsonObject) = object.entries                # what the cell holds
+get_entries_cell(object::JsonObject) = getfield(object, :entries)  # the cell
+```
+
+- **The two last lines hold the number of the field `entries`.** `getfield` never calls the method.
+- **The compiler puts a copy of the method into the caller,** as it does with each small function, and the name is known in the copy. So `object.entries` becomes one read
+  of the field and one read of the cell. A method that is too large for a copy gets one machine code for each name that the text of the program or its tests use.
+  This is the rule of plan B for type parameters, with a name in place of a type.
+- **An open use** finds the method when it runs. Its row then names the method, and the code for this name.
+- **A method that compares the name,** as in `name === :selection`, needs the name of now. After a new name, the compiler looks at the functions with such a use again. When their
+  code stays equal, nothing compiles and no test runs.
+- **A name that is no field of the struct** stays open. Four structs of the editor hand such a name on to another value. When the method finds nothing, it decides what
+  occurs, as in Julia.
+
+**Rejected:** no own `getproperty`. `object.entries` then gives the cell, and most uses of a document in the editor need a change.
+
+## 8. A new name, a deleted field and a merge
+
+```json
+{"renamed": "Label.size", "to": "width", "program": 812,
+ "open_uses": [
+   {"function": "get_size(Item)", "expression": "item.size", "tests": 3},
+   {"function": "print_row(Row)", "expression": "row.cell.size", "tests": 0}],
+ "texts": [{"function": "make_size_path()", "expression": "\"size\""}]}
+```
+
+- **An open use is in the list when the type of its object permits the struct.** Those that a test ran with this struct come first, with the number of these tests.
+- **The answer lists at most 50 places of each kind,** and says how many there are. `giulia uses <branch> Label.size --by-name` gives all of them.
+- **The agent decides for each place.** It changes the use, or it writes the type of the object. Then the use is bound.
+- **`delete` of a field and a struct that loses a field** give the same lists.
+- **A merge** can bring both sides of the problem: one branch gives `Label.size` another name, and the other one has a new open use `item.size`. This is no
+  conflict, because the two changed different things. The answer to the merge has the lists for each field whose name differs from the one in the other branch.
+
+## 9. The cost of an edit
+
+The table says what must occur. Step 6 compares it with the real server. 100 functions use the field by its number, 100 by an open use, and 100 tests run the open ones with this struct.
+
+| Edit | Functions that compile | Tests that run |
+|---|---|---|
+| the field gets another name | 0 | 100, those with the open uses |
+| the same, and 10 functions hold the name as a value | 10 | 100, and those of the 10 functions |
+| a new field at the end of the struct | those that make a value of the struct | their tests, and those that asked for `fieldnames` |
+| a new field before the others | those that use the struct by numbers | their tests |
+| a new struct with a field of the same name | 0 | 0 |
+| an open use becomes a bound one | 1 | the tests of this function |
+| the own `getproperty` of a struct gets a new body | the functions that hold a copy of it | their tests |
+
+## 10. The steps
+
+The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit.
+
+- [ ] **Step 1: the probe.** A small C program beside the same program in Julia, and no compiler: the table with rows for names, a read by a name that is a value, and
+  a struct with cells.
+  *Done when* this plan has the numbers for measures 1 to 4 of section 11. **If one of them does not hold, the plan stops for a decision of the owner.**
+- [ ] **Step 2: the open uses.** Section 5, with the record and the `FieldError`.
+  *Done when* the rows of section 9 without names as values come from the real server, and each rule of section 5 has a test that compares with stock Julia.
+  *Needs* step 2 of plan B, the symbols of plan A, and the exceptions of plan C.
+- [ ] **Step 3: the names as values.** Sections 4 and 6.
+  *Done when* each function of section 4 has a test that compares with stock Julia, and a new name repeats each test that went through the fields of the struct, and no other one.
+  *Needs* the plan of the macros for the field in a macro call.
+- [ ] **Step 4: the own `getproperty`.** Section 7.
+  *Done when* each rule of section 7 has a test that compares with stock Julia, and the machine code of `object.entries` has no call.
+  *Needs* step 5 of plan B.
+- [ ] **Step 5: the lists.** Section 8, for `rename`, `delete`, `set`, `merge` and `uses`.
+  *Done when* for 1,000 random new names, each test that then fails with a `FieldError` ran a place that the lists have, but for names that the code makes from parts.
+- [ ] **Step 6: the proof and the measures.** Section 11, with a report in this plan.
+
+## 11. The proof and the measures
+
+**The proof.** 10,000 random edits of random programs with all parts of section 4, with new names, deleted fields and merges. Five things must hold:
+
+1. each kept result is equal to one of an empty store;
+2. each test gives the result of stock Julia, also when it throws a `FieldError`;
+3. a use that holds a number means the same field before and after each new name;
+4. the text that `show` gives comes back with the same numbers;
+5. each test gives the same result when each use of a field goes through the table.
+
+One difference stops the plan until its cause is known.
+
+**The measures.** The limits are proposals of the assistant. Nobody measured them in Giulia.
+
+| | Measure | Limit |
+|---|---|---|
+| 1 | an open use, when 4 structs occur, without cells / with cells | the time of Julia: 20.7 / 8.4 ns |
+| 2 | the same, when 20 structs occur | half the time of Julia: 32 / 22 ns |
+| 3 | a read by a name that is a value, when the struct is known, without cells / with cells | the time of Julia: 13.5 / 2.4 ns |
+| 4 | `object.entries` with a known struct that has its own `getproperty` | the time of the same two reads without the method |
+| 5 | `rename` of a field in a program with 10,000 functions, 1,000 of them with an open use of this name, with its lists | 50 ms |
+| 6 | the compile of the compiler by itself, which uses no new part | 2 % slower than before this plan |
+
+If a limit does not hold, the report names the cause. The owner then decides how to continue.
+
+## 12. What changes in the system
+
+- **The compiler** binds a field with the types that it finds, and keeps the name where it finds none. It gets questions for the fields with a name, the names of a struct, and the own
+  `getproperty` of a struct.
+- **The run process** gets the rows for names in its table of selections, and the names in the descriptions of the types.
+- **The record of a test** holds the rows for names.
+- **The database** keeps an open use as a name, and a symbol beside its struct as a number.
+- **The commands** `rename`, `delete`, `set` and `merge` give the lists, and `uses` gets `--by-name`.
+- **The documents** get the new parts in the anatomy. Decisions 53 to 55 become "built".
+
+## 13. Not in this plan
+
+- **A named tuple.** Its names are a part of its type. Plan A.
+- **A name in a module,** such as `Base.length`. Giulia has no modules, and the converter binds these names.
+- **The names in a running editor.** Its paths hold the names that the fields had. The agent makes them new at an update, as each other data that is old.
+- **The names in a saved file.** A file that holds an old name needs a conversion, as in Julia.
+
+## 14. Risks
+
+- **A name that the code makes from parts** is in no list, such as `Symbol(role, "_surface_color")`. Only a test finds it, and only when the code does not take a
+  default for a path that leads to no place. The port can write such code in another form.
+- **Long lists.** For a name such as `value`, the list can have hundreds of places, and most of them do not mean this field. The uses that a test ran come first. If agents
+  still do not read the list, the names of the fields must become more exact.
+- **The types that Giulia does not find.** If it knows fewer structs than Julia, more uses are open, and the program is slower. The daily report of the converter counts them.
+- **An own `getproperty` can do everything,** for example write a file. So a reader can not know from `x.title` alone that it only reads. This is the same in Julia.
+- **A default hides a fault.** A path with an old name often gives a default and no exception. The test then fails later, or not at all. The record still knows that the test looked
+  for this name, so the test runs again.
