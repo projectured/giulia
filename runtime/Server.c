@@ -31,6 +31,9 @@ char *get_marks(void) {
     return (char *)program.table - header.part_count;
 }
 
+// The version of the run process, which is this program too. The results of tests hold only for it.
+const char *get_runtime_version(void) { return RUNTIME_VERSION; }
+
 static void describe_fault(enum Outcome outcome) {
     int64_t size;
     const char *text = get_fault(&size);

@@ -3,11 +3,12 @@
 # ------------------------------------------------------------------------------------------------------------------- the start of a server
 
 # What each request must know about the compiler. The server has it in memory that its copies share, and no request changes it: the number of the
-# compiler, the number of its functions, and for each of them the number of its name and the hash of its version.
+# compiler, the number of its functions, the number of the machine, and for each function the number of its name and the hash of its version.
 function load_compiler!(store::Store, address::Int)
-    head = read_words(address, 2)
+    head = read_words(address, 3)
     store.compiler = head[1]
-    words = read_words(address + 16, 2 * head[2])
+    store.machine = head[3]
+    words = read_words(address + 24, 2 * head[2])
     for index in 1:head[2]
         number = words[2 * index - 1]
         push!(store.part_numbers, number)
@@ -57,13 +58,9 @@ end
 
 # Each line of the file `parts` has the name of a function of the compiler, a tab, and the hash of its code. A function that went away has an empty line.
 function store_compiler!(store::Store)
-    path = read_link("/proc/self/exe")
-    last = ncodeunits(path)
-    while get_byte(path, last) != 47
-        last = last - 1
-    end
-    parts = read_file(combine_texts([get_text_part(path, 1, last), "seed/parts"]))
-    words = [0, 0]
+    seed = get_seed_folder()
+    parts = read_file(combine_texts([seed, "parts"]))
+    words = [0, 0, 0]
     first = 1
     for index in 1:ncodeunits(parts)
         if get_byte(parts, index) == 10
@@ -82,7 +79,19 @@ function store_compiler!(store::Store)
     end
     words[1] = store_compiler_hash!(store, compute_text_sha256(combine_texts([parts, get_environment("GIULIA_SETTINGS")])))
     store.compiler = words[1]
+    words[3] = store_text!(store, describe_machine(read_file(combine_texts([seed, "block-source"]))))
+    store.machine = words[3]
     return words
+end
+
+# The folder `seed` beside the program `giulia`, with a `/` at its end.
+function get_seed_folder()
+    path = read_link("/proc/self/exe")
+    last = ncodeunits(path)
+    while get_byte(path, last) != 47
+        last = last - 1
+    end
+    return combine_texts([get_text_part(path, 1, last), "seed/"])
 end
 
 function store_compiler_hash!(store::Store, hash::String)

@@ -2,7 +2,9 @@
 # with the machine code.
 
 const SERVER_FILES = ["System", "Sha256", "Json", "Database", "NumberMap", "Sort", "Store", "ProgramStore", "StoredQuestion", "StoredThing", "StoreWrite", "OpenProgram",
-                      "Library", "ShowAnswer", "EditAnswer", "BranchAnswer", "Keeper", "Server", "Usage", "Command"]
+                      "Library", "Llvm", "CodeBlock", "Code", "TestRun", "ShowAnswer", "EditAnswer", "BranchAnswer", "Keeper", "Server", "Usage", "Command"]
+# The files that make a block of machine code from a text for LLVM. A block holds only for their version.
+const BLOCK_FILES = ["Llvm", "CodeBlock"]
 const SERVER_FOLDER = joinpath(dirname(@__DIR__), "server")
 
 # The functions of the compiler have the slots before this one, so that a new one changes no number of the server.
@@ -72,6 +74,8 @@ function write_server(folder::String)
     write_file!(joinpath(folder, "seed", "code"), code)
     write_file!(joinpath(folder, "seed", "table"), reinterpret(UInt8, table))
     write_file!(joinpath(folder, "seed", "parts"), codeunits(write_parts(program, numbers, part_slots, part_count)))
+    block_source = bytes2hex(sha256(join(read(joinpath(SERVER_FOLDER, "$name.gl"), String) for name in BLOCK_FILES)))
+    write_file!(joinpath(folder, "seed", "block-source"), codeunits(block_source))
     return joinpath(folder, "giulia")
 end
 

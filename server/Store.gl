@@ -26,7 +26,7 @@
 #   compilers  the hash of all functions and settings of a compiler
 
 const STORE_FILE = "store.sqlite"
-const STORE_VERSION = 101
+const STORE_VERSION = 102
 
 const STORE_TABLES = "
 CREATE TABLE texts (number INTEGER PRIMARY KEY AUTOINCREMENT, hash INTEGER NOT NULL, text TEXT NOT NULL);
@@ -55,12 +55,17 @@ CREATE INDEX records_by_start ON records (question, first_read, first_answer);
 CREATE TABLE readers (question INTEGER, reader INTEGER, PRIMARY KEY (question, reader)) WITHOUT ROWID;
 CREATE TABLE lists (list INTEGER, item INTEGER, PRIMARY KEY (list, item)) WITHOUT ROWID;
 CREATE TABLE compilers (number INTEGER PRIMARY KEY, hash TEXT NOT NULL UNIQUE);
-PRAGMA user_version = 101;"
+CREATE TABLE code (answer INTEGER, machine INTEGER, place INTEGER NOT NULL, size INTEGER NOT NULL, hash INTEGER NOT NULL, PRIMARY KEY (answer, machine)) WITHOUT ROWID;
+CREATE INDEX code_by_place ON code (place);
+CREATE TABLE runs (number INTEGER PRIMARY KEY AUTOINCREMENT, test INTEGER NOT NULL, slots BLOB NOT NULL);
+CREATE UNIQUE INDEX runs_by_test ON runs (test, slots);
+CREATE TABLE results (run INTEGER, codes BLOB, outcome INTEGER NOT NULL, PRIMARY KEY (run, codes)) WITHOUT ROWID;
+PRAGMA user_version = 102;"
 
 const LIST_GROUPS = 1                        # things that were a group
 const LIST_OPEN_FIELDS = 2                   # things with a use of a field without a number
 const LIST_ERRORS = 3                        # questions whose answer had an error, or needed a definition with one
-const LIST_TESTS = 4                         # methods that can be a test
+const LIST_TESTS = 4                         # the slots of functions without arguments, which can be tests
 
 # The statements that a request prepared. Each constant is the place of one query.
 const QUERY_TEXT = 1
@@ -102,6 +107,16 @@ const QUERY_ADD_LIST_ITEM = 36
 const QUERY_LAST_ROW = 37
 const QUERY_ADD_BRANCH = 38
 const QUERY_ANCESTOR = 39
+const QUERY_SLOT_NUMBER = 40
+const QUERY_ADD_SLOT = 41
+const QUERY_CODE = 42
+const QUERY_ADD_CODE = 43
+const QUERY_CODE_END = 44
+const QUERY_RUNS = 45
+const QUERY_RESULT = 46
+const QUERY_ADD_RUN = 47
+const QUERY_RUN = 48
+const QUERY_ADD_RESULT = 49
 const QUERY_COUNT = 60
 
 mutable struct Store
@@ -109,13 +124,14 @@ mutable struct Store
     database::Int                            # 0 for a program without a store
     statements::Vector{Int}                  # the statement of each query, or 0 before its first use
     compiler::Int                            # the number of the compiler of this server
+    machine::Int                             # the number of the text that says what makes the machine code and what runs it
     part_numbers::Vector{Int}                # for each function of the compiler, the number of its name
     part_versions::NumberMap                 # the hash of the version of each function, by the number of its name
     marks::Int                               # the address of the marks of these functions
 end
 
 function make_store()
-    return Store(0, 0, Int[], 0, Int[], make_number_map(), 0)
+    return Store(0, 0, Int[], 0, 0, Int[], make_number_map(), 0)
 end
 
 # The statement of a query, ready for its values. A function reads all rows of a statement before it calls another one that can need the same query.
@@ -133,7 +149,14 @@ function connect_to_store()
     # A loss of power can take the last changes away, and no other one. The keeper brings the log into the database. After that, the log gets smaller again
     # when it is larger than 16 MB.
     run_commands!(database, "PRAGMA synchronous = NORMAL; PRAGMA wal_autocheckpoint = 0; PRAGMA journal_size_limit = 16777216")
-    return Store(0, database, make_zeros(QUERY_COUNT), 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()))
+    return Store(0, database, make_zeros(QUERY_COUNT), 0, 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()))
+end
+
+# Give a copy of a request a connection of its own, because a process must not use a connection that another process opened.
+function connect_again!(store::Store)
+    other = connect_to_store()
+    store.database = other.database
+    store.statements = other.statements
 end
 
 # The first number of the first row of a query that has no values, or 0.

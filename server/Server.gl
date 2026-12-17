@@ -21,6 +21,8 @@ const SOCKET_FILE = "socket"
 const COMMAND_FILE = "giulia"
 
 function make_state()
+    # Without LLVM the server ends here, and not at the first test.
+    open_llvm()
     lock = prepare_folder()
     compiler = run_preparation()
     start_keeper(lock)

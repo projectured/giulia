@@ -14,13 +14,20 @@ function compare_servers(random, command_count)
     with_server(; draw_seed = () -> UInt64(seed + last_number[]())) do server
         last_number[] = () -> first(only(run_query!(server.store.database, "SELECT MAX(number) FROM programs")))
         mktempdir() do folder
-            process, programs = start_new_server(folder; seed), Ref(1)
+            process, programs, has_other_settings = start_new_server(folder; seed), Ref(1), Ref(false)
             function compare(arguments, input = "")
                 # The server in Julia gives a short number no second time, also after an edit that was refused.
                 server.store.last_number[] = find_last_stored_number(server.store)
                 expected = answer_request!(server, arguments, input)
                 code, text = send_request(folder, arguments, input)
-                counts[:different] += !compare_answers(arguments, input, string(1 - code, text), string(Int(expected.is_good), remove_tests(expected.text)))
+                # With other settings, the compiler makes other code, so the counts of the compiled functions and of the tests that ran can differ.
+                if has_other_settings[]
+                    text, expected_text = remove_counts(text), remove_counts(expected.text)
+                else
+                    expected_text = expected.text
+                end
+                counts[:different] += !compare_answers(arguments, input, string(1 - code, text), string(Int(expected.is_good), expected_text))
+                count_outcomes!(counts, expected.text)
                 number = last_number[]()
                 # An edit that stored no program can have drawn numbers for new things. The next edit draws the same ones, and the server in Julia would take others when
                 # it remembers these.
@@ -46,6 +53,7 @@ function compare_servers(random, command_count)
                     is_good && arguments[1] == "branch" && push!(branches, arguments[2])
                     is_good && arguments[1] == "delete-branch" && filter!(!=(arguments[2]), branches)
                     if branch in branches
+                        rand(random) < 0.2 && compare(["test", branch])
                         compare(["show", branch, ["--numbers"; String[]][1:rand(random, 0:1)]...])
                         references = choose_references(random, get_branch_state!(server, branch).checked)
                         isempty(references) || compare(["show", branch, references...])
@@ -54,7 +62,9 @@ function compare_servers(random, command_count)
                     if rand(random) < 0.02
                         kill(process, Base.SIGKILL)
                         wait(process)
-                        process = start_new_server(folder; seed, settings = rand(random, ("", "copy limit=0")))
+                        settings = rand(random, ("", "copy limit=0"))
+                        process = start_new_server(folder; seed, settings)
+                        has_other_settings[] |= settings != ""
                         counts[:restarts] += 1
                     end
                 end
@@ -105,8 +115,21 @@ function compare_answers(arguments, input, answer, expected)
     return false
 end
 
-# The server in the language does not run tests yet.
-remove_tests(text) = replace(text, r", \"tests\": \{.*\}\}\n$" => "}\n")
+"Count the results of the tests in an answer, so that a round shows what the tests reached."
+function count_outcomes!(counts, text)
+    for (name, pattern) in (:passed => r"\"passed\": (\d+)", :ran => r"\"ran_count\": (\d+)", :compiled => r"\"compiled_count\": (\d+)")
+        for found in eachmatch(pattern, text)
+            counts[name] = get(counts, name, 0) + parse(Int, found[1])
+        end
+    end
+    for outcome in ("failed", "stopped", "stack_full", "time_over", "crashed")
+        counts[Symbol(outcome)] = get(counts, Symbol(outcome), 0) + count("\"outcome\": \"$outcome\"", text)
+    end
+    counts[:blocked_tests] = get(counts, :blocked_tests, 0) + count("\"error_in\":", text)
+end
+
+"An answer without the counts and the names of the compiled functions and of the tests that ran."
+remove_counts(text) = replace(text, r", \"compiled_count\": \d+, \"ran_count\": \d+" => "", r", \"compiled\": \[[^\]]*\], \"ran\": \[[^\]]*\]" => "")
 
 "Names of one to three things of a program, each as an agent can write it."
 function choose_references(random, checked)
@@ -132,6 +155,17 @@ function choose_random_command(random, server, branches, branch)
         choice > 0.10 && (text = text * "\n" * make_random_text(random, checked))
         return ["set", branch, "--from", "$from", "--whole"], text
     end
+    choice < 0.22 && return ["set", branch, "--from", "$from"], choose_random_test(random)
     arguments, input = choose_random_edit(random, checked)
     return [arguments[1], branch, "--from", "$from", arguments[2:end]...], input
+end
+
+"A test that passes, fails, stops or can not run, which calls a random function or reads a random constant."
+function choose_random_test(random)
+    value() = rand(random, 0:3)
+    body = rand(random, ["return $(value()) == $(value())",
+                         "return $(rand(random, RANDOM_NAMES["function"]))($(value())) == $(value())",
+                         "return $(rand(random, RANDOM_NAMES["constant"])) == $(value())",
+                         "if $(value()) == 2\n        error(\"stop $(value())\")\n    end\n    return true"])
+    return "function test_$(rand(random, ("a", "b", "c")))()\n    $body\nend\n"
 end

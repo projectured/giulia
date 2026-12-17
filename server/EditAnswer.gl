@@ -143,14 +143,14 @@ function answer_edit(store::Store, branch::String, from::String, command::EditCo
         end
         changes = list_changes(bound)
         if length(changes) == 0
-            return answer_changes(bound, known, changes, given)
+            return answer_changes(bound, known, changes, given, has_tests(command))
         end
         start_writing!(store)
         if find_branch(store, branch) == known
             move_short_numbers!(bound, last_number)
             new_number = write_program!(bound, branch, [known], changes)
             end_writing!(store)
-            return answer_changes(bound, new_number, changes, given)
+            return answer_changes(bound, new_number, changes, given, has_tests(command))
         end
         # Another agent was faster.
         cancel_writing!(store)
@@ -302,7 +302,7 @@ end
 
 # Say what an edit changed, and what is wrong now. `given` are the things whose content came with the request; the content of each other one changed because
 # its names have a thing now.
-function answer_changes(bound::BoundProgram, number::Int, changes::Vector{PartChange}, given::Vector{String})
+function answer_changes(bound::BoundProgram, number::Int, changes::Vector{PartChange}, given::Vector{String}, is_tested::Bool)
     things = Int[]
     for change in changes
         if !has_number(things, change.index)
@@ -330,8 +330,17 @@ function answer_changes(bound::BoundProgram, number::Int, changes::Vector{PartCh
     close_list!(writer)
     write_faults!(writer, bound)
     write_same_names!(writer, bound, things)
+    if is_tested
+        write_key!(writer, "tests")
+        write_made_value!(writer, find_test_answer(bound, false).value)
+    end
     close_object!(writer)
     return make_answer(true, writer)
+end
+
+# Whether an edit can change the result of a test, so that its answer has the results. A rename and a move can not.
+function has_tests(command::EditCommand)
+    return command.name == "set" || command.name == "set --whole" || command.name == "delete" || command.name == "bind"
 end
 
 function find_change_kinds(bound::BoundProgram, things::Vector{Int}, given::Vector{String})

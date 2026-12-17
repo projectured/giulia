@@ -275,6 +275,16 @@ function write_state!(program::Program, number::Int, check::Int, line::Int, has_
             add_to_list!(link.store, LIST_ERRORS, stored_number)
         end
     end
+    # A function without arguments is a test when its name starts with `test_`, and a rename does not change its slot.
+    if question.kind == ASK_FUNCTION && has_no_arguments(get_text(program.names, question.name))
+        add_to_list!(link.store, LIST_TESTS, store_name!(program, question.name))
+    end
+end
+
+# Whether the slot of a function has no types of arguments, such as `test_order()`.
+function has_no_arguments(slot::String)
+    count = ncodeunits(slot)
+    return count > 2 && get_byte(slot, count - 1) == 40 && get_byte(slot, count) == 41
 end
 
 # The number of the record of an answer. The one from a circle has a `-`, and no other program can use it.
