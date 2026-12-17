@@ -37,7 +37,7 @@ It needs Linux on an x86-64 processor, Julia 1.14 and a C compiler with the name
 | [src/](src/) | the store and the server, a Julia package that compiles the compiler and calls it |
 | [compiler/](compiler/) | the compiler, written in the language itself |
 | [runtime/](runtime/) | the command `giulia` in C, which is also the process that runs the code |
-| [test/](test/) | the tests: `julia --project -e 'using Pkg; Pkg.test()'` |
+| [test/](test/) | the tests: `julia --project test/runtests.jl` |
 | [probe/](probe/) | small scripts that checked a claim of a plan before the work on it |
 
 ## Licence

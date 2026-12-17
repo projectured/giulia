@@ -1,0 +1,115 @@
+# The test command: a file that ends in a bad way gives a result with its name, and no process stays.
+
+# Each file starts a process that does not end alone, and writes the number of its group.
+const START_OF_FILE = """
+    run(`sleep 1000`; wait = false)
+    write(@__FILE__() * ".group", string(getpid()))
+    """
+
+const TRIED_FILES = Dict(
+    "Good.jl" => """
+        load_helpers("Example")
+        @testset "the example" begin
+            @test contains(EXAMPLE, "wrap")
+            println("nobody reads this line")
+        end
+        """,
+    "Failing.jl" => """
+        give_error(x) = error("the number \$x")
+        @testset "numbers" begin
+            @test 1 + 1 == 3
+            @testset "number \$index" for index in 1:2
+                @test index == 1 || give_error(index)
+            end
+        end
+        """,
+    "Ending.jl" => """
+        @testset "an end" begin
+            @test true
+            exit(0)
+        end
+        """,
+    "Endless.jl" => """
+        count_up(x) = (while x != -1; x = abs(x + 1); end)
+        @testset "a loop" begin
+            count_up(Base.inferencebarrier(1)::Int)
+        end
+        """,
+    "Waiting.jl" => """
+        wait_for_nothing() = wait(Condition())
+        @testset "a wait" begin
+            println("before the wait")
+            wait_for_nothing()
+        end
+        """,
+    "Crashing.jl" => """
+        @testset "a crash" begin
+            unsafe_store!(Ptr{Int}(8), 1)
+        end
+        """,
+    "Filling.jl" => """
+        @testset "memory" begin
+            values = Any[]
+            while true
+                push!(values, fill(1, 10^6)), sleep(0.001)
+            end
+        end
+        """)
+
+"The start of what the command must print for each file, without the times."
+const EXPECTED_ANSWERS = Dict(
+    "Good.jl" => "1 checks",
+    "Failing.jl" => """
+        failed
+          numbers: Failing.jl:5
+            Expression: 1 + 1 == 3
+             Evaluated: 2 == 3
+          numbers, number 2: Failing.jl:7
+            Test threw exception
+            Expression: index == 1 || give_error(index)
+            the number 2
+            in give_error(x::Int64) at Failing.jl:3""",
+    "Ending.jl" => "failed\n  in the test: an end\n  the test file ended its process",
+    "Endless.jl" => "over the limit of 6 s\n  in the test: a loop\n  at: Endless.jl:3",
+    "Waiting.jl" => "over the limit of 6 s\n  in the test: a wait\n  at: Waiting.jl:3\nbefore the wait",
+    "Crashing.jl" => "ended with the signal 11\n  in the test: a crash\n  at: Crashing.jl:3",
+    "Filling.jl" => "over the limit of 700 MB of memory\n  in the test: memory")
+
+make_test_command(arguments...) = `$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) $(joinpath(@__DIR__, "runtests.jl")) $arguments`
+
+"Whether no process of a group runs, at the latest after some seconds."
+has_no_process(group) = timedwait(() -> @ccall(kill((-group)::Cint, 0::Cint)::Cint) == -1, 10.0; pollint = 0.02) == :ok
+read_group(path) = parse(Int, read(path * ".group", String))
+
+@testset "the test command" begin
+    @testset "a file that ends in a bad way gives a result, and no process stays" begin
+        mktempdir() do folder
+            paths = [joinpath(folder, name) for name in sort!(collect(keys(TRIED_FILES)))]
+            foreach(path -> write(path, START_OF_FILE * TRIED_FILES[basename(path)]), paths)
+            answer = read(ignorestatus(make_test_command("--processes", 7, "--limit", 6, "--memory", 700, paths...)), String)
+            answers = Dict(found[1] => rstrip(found[2] * found[3]) for found in eachmatch(r"^(\w+\.jl) +(.*?) +[\d.]+ s$(.*?)(?=^\w+\.jl |^\d)"ms, answer))
+            @testset "$name" for name in basename.(paths)
+                @test startswith(get(answers, name, answer), EXPECTED_ANSWERS[name])
+            end
+            @test contains(answer, r"^6 of 7 files did not pass, 4 checks, [\d.]+ s$"m)
+            @test all(path -> has_no_process(read_group(path)), paths)
+        end
+    end
+
+    @testset "the end of the command is the end of its processes" begin
+        mktempdir() do folder
+            path = joinpath(folder, "Waiting.jl")
+            write(path, START_OF_FILE * TRIED_FILES["Waiting.jl"])
+            command = run(pipeline(make_test_command(path); stdout = devnull); wait = false)
+            @test timedwait(() -> isfile(path * ".group") && filesize(path * ".group") > 0, 60.0) == :ok
+            kill(command, Base.SIGKILL)
+            @test has_no_process(read_group(path))
+        end
+    end
+
+    @testset "a wrong option or file" begin
+        ask(arguments...) = (errors = IOBuffer(); run(pipeline(ignorestatus(make_test_command(arguments...)); stdout = devnull, stderr = errors)); String(take!(errors)))
+        @test ask("--limit", "x") == ask("--unknown", 1) == ask("--limit") == "the options are --processes <number>, --limit <number>, --memory <number>\n"
+        @test startswith(ask("NoTest"), "there is no test file NoTest. The test files are ExplanationTest, ")
+    end
+end

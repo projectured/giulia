@@ -391,11 +391,29 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
 
 ## The tests
 
-`julia --project -e 'using Pkg; Pkg.test()'` runs them and prints the time of each file.
-`julia --project test/runtests.jl StoreTest BinderTest` runs two of the files. [runtests.jl](../../test/runtests.jl) has the list of the files, and
-says which ones need the setting `copy limit=0`.
+`julia --project test/runtests.jl` runs them all, and `julia --project test/runtests.jl StoreTest BinderTest` runs two of the files.
+`Pkg.test()` runs the same file. The answer has one line for each file that passed. For each other one, it has the tests that did not pass:
 
-Each test file also passes alone in a process. It starts with the names of the helper files that it uses, for example
+```
+StoreTest            16,918 checks         3.2 s
+MergeTest            failed                5.2 s
+  a merge keeps both names: MergeTest.jl:96
+    Expression: get_name(merged, thing) == "wrap"
+     Evaluated: "warp" == "wrap"
+BinderTest           over the limit of 60 s  62.1 s
+  in the test: random edits keep the thing of each name
+  at: Edit.jl:41, BinderTest.jl:489
+2 of 3 files did not pass, 18,137 checks, 62.4 s
+```
+
+[runtests.jl](../../test/runtests.jl) has the list of the files, and says which ones need the setting `copy limit=0`. It gives each file a
+process of its own. At most 8 run at the same time, and fewer on a machine with fewer free cores or less free memory. A file has limits: 60 s and
+3,000 MB. The options `--processes`, `--limit` and `--memory` change these numbers. [Workers.jl](../../test/Workers.jl) starts the processes. When one reaches
+its limit, the answer says which test ran and in which lines. Each process has a group of its own for the processes that it starts, such as a server. This group ends
+with the file, and also when someone stops the command. A path in place of a name runs a file that is not a part of the tests, with all
+the helpers.
+
+A test file starts with the names of the helper files that it uses, for example
 `load_helpers("Example", "StoreUse")`, and a process loads each helper one time. A helper can use other helpers, and no file uses a test file.
 
 | Helper file | What it holds |

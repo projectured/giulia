@@ -36,7 +36,9 @@ A programming language, a compiler and an environment for programs that agents w
 
 ## Tests
 
-`julia --project -e 'using Pkg; Pkg.test()'` runs all tests, and `julia --project test/runtests.jl StoreTest BinderTest` runs two files.
+`julia --project test/runtests.jl` runs all tests in many processes, and `julia --project test/runtests.jl StoreTest BinderTest` runs two files.
+Run the files that your change reaches while you work, and all of them before a commit. A path runs a file of your own with all helpers, for
+example `julia --project test/runtests.jl /tmp/try.jl`.
 A test file holds only tests and the functions that it alone uses. What two files need goes into a helper file, and the first line of a test
 file names its helpers.
 A change of what the server keeps also needs `julia --project test/run-long-comparisons.jl proof 100`, and a change of

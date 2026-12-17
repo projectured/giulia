@@ -1,7 +1,7 @@
 # The tests run in many processes
 
 > **Status (2026-12-17):** approved by the owner. The owner asked for this plan on the same day, after a study of where the time of
-> the agents goes. Step 1 is done (2026-12-17, [section 9](#9-what-step-1-gave)). Step 2 is next.
+> the agents goes. Step 1 is done (2026-12-17, [section 9](#9-what-step-1-gave)), and step 2 too ([section 10](#10-what-step-2-gave)). Step 3 is next.
 
 ## 1. The goal
 
@@ -65,7 +65,8 @@ julia --project test/run-faults.jl random 200 --in Binder,Edit -- BinderTest Sto
 julia --project test/run-faults.jl listed faults.txt -- TestRunTest
 ```
 
-Each command knows three options: `--processes <count>`, `--limit <seconds>` and `--seed <number>`.
+Each command knows three options: `--processes <count>`, `--limit <seconds>` and `--memory <MB>`. The random comparisons and the random
+faults also know `--seed <number>`. The tests have fixed seeds, because some of them check that the random work reached each case.
 
 The answer is short when all is well, because an agent reads each line of it:
 
@@ -112,8 +113,9 @@ does this:
 2. It starts as many processes as there are cores that it can use, and at most 8. `Sys.EFFECTIVE_CPU_THREADS` gives the right number
    when the run is limited to some cores: with 2 cores it gave 2.
 3. Each process is the leader of a group of its own. At the end of a job, the whole group ends, so no server of a test stays behind.
-4. When a job passes its limit, it asks the process for the place where it runs, and ends the group 2 seconds later.
-5. A process that ends with a signal, or uses more than its share of the memory, is a result like each other one. The other jobs go on.
+4. When a job passes its limit, it asks the process for the place where it runs, and ends the group 2 seconds later at most.
+5. A process that ends with a signal, or uses more than 3,000 MB of memory, is a result like each other one. The other jobs go on.
+6. The end of the command, also by `kill -9`, closes the input of each process. The process then ends its own group.
 
 ### The suite
 
@@ -163,7 +165,7 @@ The work is in one worktree. Each step ends with a commit that also brings the d
 
 - [x] **Step 1: each test file runs alone** (2026-12-17, section 9). The five helper files, and the list of the files in `runtests.jl`.
       *Check:* each file passes in a process of its own. The whole suite has the same number of checks as before the step.
-- [ ] **Step 2: the test command.** `Workers.jl`, and `runtests.jl` with files and options. The section about tests in `CLAUDE.md`
+- [x] **Step 2: the test command** (2026-12-17, section 10). `Workers.jl`, and `runtests.jl` with files and options. The section about tests in `CLAUDE.md`
       names the command.
       *Check:* the number of checks is the one of step 1. A file that never ends, one that crashes and one that fills the memory each give
       a result that names the file, and no process stays behind. The suite passes 20 times in a row while other work
@@ -236,3 +238,33 @@ these states. Without these two changes, each part of the suite has the number o
 **For step 2:** the memory is the open question. The eight largest processes have a sum of 10.2 GB, and `ExplanationTest` alone has 1.8 GB. Up to
 0.3 GB of each process are pages that all processes share, because a process with nearly no work has this size. The limit of section 6 is 7 GB
 for the whole suite. The first try had 5.5 GB with eight processes at the same time.
+
+## 10. What step 2 gave
+
+Step 2 ran on 2026-12-17. `test/runtests.jl` starts a process for each file, and `Pkg.test()` gives the same answer.
+
+| | Before | Now | Limit |
+|---|---|---|---|
+| the whole suite, 8 cores | 86 s in one process | 21.0 s | 35 s |
+| the whole suite, 3 cores | 86 s in one process | 45 s (one run) | |
+| `StoreTest` alone, from the command to its result | it did not run alone | 3.7 s | 8 s |
+| memory of the whole suite, 8 cores | 3.0 GB in one process | 5.2 to 6.6 GB | 7 GB |
+
+The times without a remark are the median of 5 runs, while other work used a part of the machine.
+
+**The check:** the 23 files of step 1 have 67,234 checks, as before. A new file, `WorkersTest.jl`, has 13 more. It gives the command seven files: one
+passes, one fails, one never ends, one waits, one crashes, one fills the memory, and one ends its process with `exit(0)`. The answer names
+each file with its fault, the test, and the line. Each of them started a process that does not end alone, and none of these stays. This also
+holds after `kill -9` of the command.
+
+**Under load:** the suite passed 20 times in a row with 8 processes on 8 cores, while 8 other processes used the same cores all the time. Each run
+needed 37 to 47 s. So no test of Giulia had to change because of its time. Only a first form of `WorkersTest.jl` was wrong.
+
+**What the work decided** (proposals of the assistant):
+
+- **The place of a fault comes from Julia itself.** A signal makes it print the calls of each thread. A test that only waits is in no thread, so the command then
+  asks the process for all its tasks. The answer shows only the lines that are not of Julia.
+- **The answer shows the output of a file only when the file did not pass,** and at most 100 lines of it. The rest is in a file, and the answer has its path.
+- **`--memory` is new,** and the tests have no `--seed` (section 3).
+- **A path runs a file that is not a part of the tests,** with all helpers. The agents wrote many small scripts, and each one needed the same start.
+- **The number of processes** is the smallest of 8, the cores that the command can use, and its free memory in GB. In a job with a limit of 4 GB it was 3.
