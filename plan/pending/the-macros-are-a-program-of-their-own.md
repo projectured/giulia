@@ -1,9 +1,10 @@
 # The macros are a program of their own
 
-> **Status (2026-12-17):** approved by the owner, who decided its main points on 2026-12-16. No step started. It stands on
-> [the bound database](the-program-is-a-bound-database.md). Step 1 can start at any time. The other steps start after
-> step 6 of [the compiler that compiles itself](the-compiler-compiles-itself.md), so the server and the store are
-> written one time.
+> **Status (2026-12-17):** approved by the owner, who decided its main points on 2026-12-16. Step 1 is done, and the design
+> holds. One rule of section 5 does not work: ordinary code of the editor uses fields that only a macro makes. **The plan
+> stops until the owner decides about these fields** ([section 15](#15-what-step-1-gave)). The plan stands on
+> [the bound database](the-program-is-a-bound-database.md). The other steps start after step 6 of
+> [the compiler that compiles itself](the-compiler-compiles-itself.md), so the server and the store are written one time.
 
 ## 1. The goal
 
@@ -128,8 +129,9 @@ the macro program does not list. This is then an error that names the thing, and
 
 - **It is data in the main program.** A call between the definitions is a thing, with a number and a place, and
   without a name. A call in a body is an expression of this body.
-- **It contains only ordinary code.** So the binder of the bound database binds each name in it, with no new rule. A
-  new name comes from a definition in the call, such as `function wrap end`, or from a variable of a closure.
+- **It contains only ordinary code.** So the binder of the bound database binds each name in it. A field can need
+  one more rule, which waits for the owner (section 15). A new name comes from a definition in the call, such as
+  `function wrap end`, or from a variable of a closure.
 - **What the call defines is a thing of the main program.** `wrap` has its number from the call. The macro gives it its
   content, so a new name for `wrap` runs no macro.
 - **Names that other code uses are written in the call.** An example is a macro that makes the two structs that each
@@ -144,7 +146,7 @@ end
 ```
 
 - **A made thing that has no written name** can be used only by the code of the same call. It is found by the call and
-  its place in the made code.
+  its place in the made code. Step 1 showed that this is not enough for fields. A new rule waits for the owner (section 15).
 
 ## 6. What a macro gets, reads and gives
 
@@ -203,7 +205,8 @@ or the place in the macro. They are not in the plain code. So new links compile 
 
 ### The cost of an edit
 
-The example of the first plan, with `wrap` from `@wrap_at`. The table follows from the design. **Step 1 must give it.**
+The example of the first plan, with `wrap` from `@wrap_at`. The model of step 1
+([macro-program-costs.jl](../../probe/macro-program-costs.jl)) gives this table.
 
 | | Edit | Macro calls that run | Functions that compile | Tests that run |
 |---|---|---|---|---|
@@ -269,13 +272,14 @@ have false hits.
 
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit.
 
-- [ ] **Step 1: the probe.** It has two parts, and no compiler.
+- [x] **Step 1: the probe** (2026-12-17, section 15). It has two parts, and no compiler.
   *The rules:* a model in Julia of written programs, macro programs, records and merges.
   *The real macros:* one real use of each of the 32 macros of projectured in the new form, with what it reads and which
   names it makes.
   *Done when* the model gives the table of section 7. After 100,000 random edits and merges, each kept plain program is
   equal to a new one, and the order of the calls changes nothing. Copies of the model with a deliberate fault must fail. If
-  a real macro does not fit the rules, the plan stops for a decision of the owner.
+  a real macro does not fit the rules, the plan stops for a decision of the owner. *It stopped:* `@document`, `@settings`,
+  `@theme` and `@content_view` make fields that ordinary code uses.
 - [ ] **Step 2: the language.** The reader, the printer and the binder know the new syntax, with the rule for a name in a
   `quote`.
   *Done when* text with macros gives the same tree and the same bytes again for 10,000 random programs, and each rule of
@@ -321,8 +325,8 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **The port of the 32 macros.** They need closures, abstract types and more of the language of the editor. Step 1 only
   shows that they fit the rules.
 - **A macro that reads types.** Decision 5 does not permit it.
-- **A macro with a syntax of its own.** Decision 6 does not permit it. About 700 of the 3,500 uses in projectured need a
-  new form for this reason, such as those of `@gestures`.
+- **A macro with a syntax of its own.** Decision 6 does not permit it. In projectured, 1,112 of the 3,465 uses need a
+  new form for this reason, such as those of `@gestures` (section 15).
 - **One macro program for two projects.** This needs a design for libraries.
 
 ## 14. Risks
@@ -333,5 +337,116 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **An old version in the macro program.** After a fix of a function that both programs use, the macro program lists the
   old version until an agent takes the new one. In projectured, this concerns at most 36 functions.
 - **A macro that needs a made field.** `@document` adds the fields `selection` and `mouse_target`, which no agent wrote.
-  No other macro can see them. `@content_view` leaves out both today, and step 1 checks each macro.
+  No other macro can see them. Step 1 found no macro that needs them. Ordinary code does (section 15).
 - **The form of the store is a promise.** When it changes, each macro program that reads trees must change too.
+
+## 15. What step 1 gave
+
+Step 1 ran on 2026-12-17. It has four files:
+
+| File | What it does |
+|---|---|
+| [macro-programs.jl](../../probe/macro-programs.jl) | the model: programs that name a macro program, a small interpreter for macros, the records, the macro step and the merge |
+| [macro-program-costs.jl](../../probe/macro-program-costs.jl) | the example of section 3 and the table of section 7 |
+| [macro-program-edits.jl](../../probe/macro-program-edits.jl) | random edits and merges, with the checks |
+| [real-macros.jl](../../probe/real-macros.jl) | one real use of each of the 32 macros, as it is today and in the new form, with a check of its names |
+
+### The design holds
+
+The run had 94,182 random edits that changed a program, and 18,377 merges, in 700 separate histories with four branches
+each. Each branch had a main program, its macro program, and an older macro program of that one. At the end, a main
+program had 35 things in the median and 72 at most.
+
+| Claim | Wrong results |
+|---|---|
+| the plain program from kept results is equal to a new one from an empty store, with the calls in another order | 0 |
+| a new name, a new comment, another name of a variable and an undo run no macro, and the compiler gets no edit | 0 |
+| no variable of a macro is a variable of the call | 0 |
+| a merge loses no edit and gives no false conflict, at each level of the chain | 0 |
+| a field that an agent writes as a name is the field that it meant | 0 |
+
+With the kept results, 39,520 macro calls ran. Without them, 1,011,815 calls run for the same programs.
+
+The checks can fail. 13 copies of the model have one deliberate fault each, and the checks found each fault within 10,000
+steps. So 0 is a result.
+
+### One rule does not work: a field that a macro makes
+
+```julia
+@document struct JsonBool <: JsonDocument
+    value::Bool
+end
+
+function get_caret(document::JsonBool)
+    return document.selection
+end
+```
+
+No agent wrote the field `selection` of `JsonBool`: `@document` adds it. Section 5 permits its use only in the code of the
+same call. But ordinary code of the editor uses this field 225 times, in 79 files. In 77 of these uses, the code says a
+struct whose macro makes the field. It also uses `mouse_target` 32 times, and `is_used` 3 times.
+
+There are three ways. All three are proposals of the assistant:
+
+| | Way | What it means |
+|---|---|---|
+| A | The field is a thing of the macro program, and it has one number there. All structs that `@document` makes share it. | `document.selection` holds this number. Another name for the field is one edit of the macro program, and it compiles nothing. The binder gets a new rule, below. |
+| B | Each call writes the field. | Section 5 stays. About 680 calls of `@document`, `@theme`, `@content_view` and `@settings` each get two or three more lines. |
+| C | The use keeps only the name `selection`. | No new rule. Another name for the field breaks each use, and the error comes only after the edit. |
+
+**The assistant recommends A.** The model works with A. It bound 716 names of such fields, and all were right. A macro can
+also copy a field. The view of a document has the field `children` of the document, and the copy has the same number.
+
+**The new rule of the binder for A.** Only the result of the macro tells which fields a struct has. So the binder first
+uses the types that agents wrote. If a field is still open, it looks at the plain program after the macro step, and follows
+the field back to the text. A call with such a field then runs two times: one time to find the field, and one time with its
+number. The compiler still starts after the last call. A copy of the model without this rule left clear names open in 34 of
+50 histories.
+
+### Smaller rules that the model needed
+
+These are proposals of the assistant too. They go into the sections above with the decision about the fields.
+
+- **The record also holds what was not there.** A macro called a function that did not exist. A later edit adds the
+  function, so the record must name it (section 7).
+- **A call makes all its definitions or none.** When a call that a macro made fails, the outer call fails too (section 8).
+- **Two definitions of one thing** are an error at both, as two methods with the same types (section 8).
+- **The same name in two quotes of one call is one variable.** `@gesture_case` needs this (section 6).
+- **Each level of a merge has its own last common programs.** A branch can take only the macro program of another branch.
+  The two macro programs then have a newer common program than the two main programs (section 4).
+- **A program keeps the name of each thing that a quote of its macro program uses,** also when the thing is deleted. A
+  merge of only the macro programs takes these names from the main program of the other branch (section 4).
+- **A struct in a call can give a field a default value,** as in `undo_capacity::Int = 100`. Seven macros read it.
+
+### The real macros
+
+| | Macros | Uses in `source/` |
+|---|---|---|
+| the text stays the same | 9, such as `@document`, `@projection` and `@iomap` | 1,222 |
+| the form stays the same | 1: `@computation` with an expression | 1,131 |
+| the call gets a new form | 19 | 1,112 |
+| no macro any more | 3: `@compile_ahead`, `@document_preset` and the text form of `@reference_pattern` | 0 |
+
+Except for the made fields, each macro fits the rules. The check found a thing, a variable or a definition of the call for
+each name in the new forms. Each of the 33 fields in them has an object whose type is written there. Seven macros ask about
+the main program: four ask for a content and three for a name. Agents wrote each thing that they ask about.
+
+| Today | The new form |
+|---|---|
+| `@forward_vector_protocol on JsonArray to elements` | `@forward_vector_protocol (array::JsonArray) -> array.elements` |
+| `@selected JsonString("") value{0}` | `@selected JsonString("") (string::JsonString) -> get_position(string.value, 0)` |
+| `@projection_template JsonNullToSyntaxLeaf JsonNull (prj, doc) -> …` | `@projection_template (projection::JsonNullToSyntaxLeaf, document::JsonNull) -> …` |
+| `when(KeyPress(c), isdigit(c)) => "Replace with a number" => …` | `(event::KeyPress) -> if isdigit(event.char) "Replace with a number" => … end` |
+| `[j].rest... => …` in `@reference_case` | `(list, j, rest) -> at(list[j], rest) => …` |
+
+So a closure takes the place of each special syntax. Its arguments have types, and a new name of a field reaches the call.
+The forms need four functions that the editor has only as syntax today: `at`, `get_position`, `get_field` and
+`get_printed_part`.
+
+### What step 1 did not show
+
+- **The speed.** The model makes the whole plain program again after each edit. Step 6 measures the real one.
+- **The links and the errors.** The model has no links from made code to written code. Step 5 does them.
+- **The code of the 32 macros.** Only their calls have a new form. The port writes the 3,300 lines of the macro program.
+- **Fields whose object has no type in the code.** They keep their name, as the plan of the bound database says. Most of
+  the 225 uses of `selection` are of this kind today.

@@ -148,6 +148,9 @@ from that program, and reads only what agents wrote in the main program.
   and each version of it is stored once.
 - **Cost:** after a fix of such a function, the macro program lists the old version until an agent takes the new one. In
   projectured, this concerns at most 36 of the 197 functions that its macros run.
+- **Checked by:** [macro-program-edits.jl](../../probe/macro-program-edits.jl), a model with 112,559 random edits and
+  merges and no wrong result, and [real-macros.jl](../../probe/real-macros.jl), with the 32 macros of projectured. One
+  question is open: ordinary code uses fields that a macro makes. The owner decides about them.
 
 ## 12. A merge uses each last common program
 
