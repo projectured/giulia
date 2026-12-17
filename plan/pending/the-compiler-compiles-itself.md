@@ -363,6 +363,45 @@ last program in which the test passed in the same way, and finds the first call 
 - **The limit:** a test that reads a clock, or calls C without the declaration of section 5, can do
   something else in the second run. The report says this.
 
+### What the probe showed
+
+[compare-runs.jl](../../probe/compare-runs.jl) runs the compiler as a test of the compiler does. It takes each used function in
+turn as the one that changed, and counts what a comparison of the two runs costs. The table is for one compile of the compiler, with
+13.3 million calls of 298 functions and 23 million writes into memory.
+
+| How to compare | Median | 90 % of the functions | Largest |
+|---|---|---|---|
+| 1. at each return, read all memory that the call can reach | 770 MB | 28 GB | 2,100 GB |
+| 2. write down each place that the call changes, and read only these places | 16,000 places | 850,000 places | 22 million places |
+| 3. stop both runs with copies of the process, and search for the first point where the memory differs | 67 MB | 98 MB | 140 MB |
+
+- **Way 1 is not possible.** A function such as `peek` reads one word, but it can reach the whole program.
+- **Way 3 is cheap, but it misses a difference.** A value can be only in a local variable of a function that waits, and the memory
+  does not show it. Each step of the search also finds only the outer call.
+- **Way 2 is exact**, and it never costs more than the run itself: there are fewer than two writes for each call.
+
+### The design
+
+**Only a changed function can make a difference.** A function that did not change, with the same arguments and the same memory, does
+the same. So the first call with another result is a call of a changed function, and the calls of all other functions need no look.
+
+**Both runs go side by side in one process**, each with its own stack, program table and memory. Each one stops at the start and at
+the end of each call of a changed function. Then the process compares what the call gave: its result, and the places that it wrote.
+
+- **The code for this run** is one more answer of the compiler, for each function that ran in the test. It tells the process the start and the
+  end of each call, each write into a field or an array, and the number of the expression that it computes now. It holds no copy of
+  a small function. The rest of the program uses the normal code.
+- **The program table decides.** Each call gives the table to the next one. A changed function gives its calls a second table, with
+  the code that writes down. So the functions outside of it run with the normal code at their full speed.
+- **Addresses.** The memory that a changed call takes is a region of its own. So the rest of the memory has the same places in both
+  runs, also when the new code makes more or fewer arrays. A value in the region of the changed calls gets a partner in the other run when
+  the comparison reaches it for the first time, and then all that it holds is compared.
+- **Inside of a changed call**, the comparison goes on with the changed functions that it calls, while both runs do the same. When they do not,
+  each run goes on alone to the end of the call. If the call gives the same in the end, the difference has no effect and the search goes on.
+- **A second pass** runs only the program of now, with the code that writes down for all functions, until the call that was found. So it knows
+  the functions that wait there, with their arguments and the expression of each call.
+- **The place of a difference** in a large value is a path, such as `program.questions[12].answer`, with the two values there.
+
 ## 8. The steps
 
 The number of steps is fixed. Each step ends with its tests green, the documents of `documentation/` up to
