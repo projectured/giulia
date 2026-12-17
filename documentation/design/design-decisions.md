@@ -438,6 +438,22 @@ empty array, too much memory, and a missing C function end the run. The outcome 
 - **Open:** the report of a fault (decision 8) will also give the calls before it.
 - **Shown by:** [LanguageTest.jl](../../bridge/test/LanguageTest.jl), which compares each such case with stock Julia.
 
+## 37. The code of a request runs in the instance, and a copy is the backup
+
+**Planned**, in [the-tools-of-an-agent-are-functions.md](../../plan/pending/the-tools-of-an-agent-are-functions.md). **The rule:
+the owner. The way: a proposal, after an idea of the owner.** An instance is a process in which an agent runs code, as in a
+REPL. A request takes effect completely, or not at all. The process makes a copy of itself before each request. The copy
+takes its place only when the code fails.
+
+- **Why:** the code runs once, and the instance stays the same process, with its open libraries.
+- **Rejected:** a trial in the copy and then a second run in the instance, the first idea of the owner. The code runs two times,
+  and the second run can end in another way. Also a copy that becomes the instance after each good request, because the
+  instance is then a new process each time.
+- **Cost:** 41 to 80 ms for each request of an instance with 1,000 MB, and 0.4 to 0.9 ms with 10 MB.
+- **Limit:** a file that the code wrote stays.
+- **Shown by:** [instance-kill.c](../../probe/instance-kill.c), where a process dies at each point of a request, and
+  [instance-copy.c](../../probe/instance-copy.c) for the cost.
+
 ## Open decisions
 
 | Question | Used now |
