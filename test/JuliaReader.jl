@@ -42,6 +42,7 @@ function describe_definition(expression)
         check(Meta.isexpr(args[1], :(=), 2) && args[1].args[2] isa Union{Int,Bool,String})
         return join_parts("const", describe_name(args[1].args[1]), repr(args[1].args[2]))
     elseif head === :function
+        length(args) == 1 && return join_parts("function", describe_name(args[1]))
         check(length(args) == 2)
         signature, result_type = Meta.isexpr(args[1], :(::), 2) ? args[1].args : (args[1], nothing)
         check(Meta.isexpr(signature, :call) && signature.args[1] isa Symbol)
@@ -117,7 +118,7 @@ function describe_value(value)
     values = map(describe_value, args[2:end])
     # The language has `a + b + c` as `(a + b) + c`.
     args[1] in (:+, :*) && length(values) > 2 && return foldl((left, right) -> join_parts(args[1], left, right), values)
-    check(args[1] in OPERATORS || Base.isidentifier(args[1]) && !(args[1] in (:Vector, :Ptr, :nothing, :Cvoid)))
+    check(args[1] in OPERATORS || Base.isidentifier(args[1]) && !(args[1] in (:Bool, :Vector, :Ptr, :nothing, :Cvoid, :begin, :end)))
     check(args[1] !== :+ || length(values) == 2)                 # the language has no `+x`
     return join_parts(args[1], values...)
 end
@@ -148,6 +149,7 @@ function describe_node(names, node)
     kind == Compiler.NODE_MUTABLE_STRUCT && return join_parts("mutable", name, parts...)
     kind == Compiler.NODE_CONSTANT && return join_parts("const", name, parts...)
     kind == Compiler.NODE_FUNCTION && return join_parts("function", name, parts...)
+    kind == Compiler.NODE_FUNCTION_NAME && return join_parts("function", name)
     kind == Compiler.NODE_LIST && return join_parts(parts...)
     kind == Compiler.NODE_NONE && return "-"
     kind == Compiler.NODE_TYPED_NAME && return join_parts(name, parts...)

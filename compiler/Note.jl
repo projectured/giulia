@@ -101,7 +101,7 @@ function read_if_notes!(reader::NoteReader, node::Node, stop::Int)
     else_block = node.children[3]
     # Without an `else`, the second block starts at the `end`. An `elseif` starts it too, and after an `else` it starts later.
     then_stop = then_block.last
-    if length(else_block.children) > 0 && else_block.children[1].first == else_block.first
+    if length(else_block.children) > 0 && else_block.children[1].kind == NODE_IF && else_block.children[1].first == else_block.first
         then_stop = else_block.first
     elseif length(else_block.children) == 0 && get_text_part(reader.text, else_block.first, else_block.first + 2) == "end"
         then_stop = stop

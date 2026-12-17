@@ -238,11 +238,9 @@ function parse_statement!(parser::Parser)::Node
         elseif start.name == NAME_FOR
             return parse_for!(parser)
         elseif start.name == NAME_BREAK
-            take_token!(parser)
-            return finish_node(parser, start, NODE_BREAK, 0, Node[])
+            return parse_jump!(parser, NODE_BREAK)
         elseif start.name == NAME_CONTINUE
-            take_token!(parser)
-            return finish_node(parser, start, NODE_CONTINUE, 0, Node[])
+            return parse_jump!(parser, NODE_CONTINUE)
         elseif is_statement_keyword(start.name)
             skip_statement!(parser)
             return finish_other(parser, start, NOT_IN_LANGUAGE)
@@ -256,6 +254,16 @@ function parse_statement!(parser::Parser)::Node
         return finish_other(parser, start, NOT_IN_LANGUAGE)
     end
     return parse_expression!(parser, true)
+end
+
+# A `break` or a `continue`. Julia takes no `else` behind it in the same line.
+function parse_jump!(parser::Parser, kind::Int)::Node
+    start = take_token!(parser)
+    next = get_token(parser)
+    if is_keyword(next, NAME_ELSE) || is_keyword(next, NAME_ELSEIF)
+        return fail!(parser, combine_texts(["a new line or `;` is missing after `", get_text(parser.names, start.name), "`"]))
+    end
+    return finish_node(parser, start, kind, 0, Node[])
 end
 
 # Whether a keyword starts a statement that has no `end`.

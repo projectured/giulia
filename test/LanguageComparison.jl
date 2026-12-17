@@ -8,9 +8,9 @@ const LANGUAGE_RULES = r"before it has a value|can never run|two times|ends with
 # It also rejects some forms on purpose: a name with other letters than those of ASCII, a text with other signs after `\\`, `const`
 # before a new line, a name in parentheses after `for`, and a bracket after the head of a construct in the same line.
 const FORM_RULES = r"a name holds only the letters|a text has the form|write a loop as|write a constant as|missing before this bracket|missing after this text"
-# `in`, `isa` and `where` are no names, a keyword is no type, a name after a `.` has no `:` and stands after one new line at most, and
-# a product has its `*`.
-const STRICTER_TEXTS = r"\b(in|isa|where)\b|::\s*(break|return|continue|function)\b|\.\s*(:|\n\s*\n)|\d[a-zA-Z_(]|([)\]}]|true|false)[\w(]"
+# `in`, `isa` and `where` are no names, a keyword is no type, a name after a `.` has no `:` and stands after one new line at most, a product
+# has its `*`, `!` stands in the line of its value and before no list, and no line in an array starts with an operator.
+const STRICTER_TEXTS = r"\b(in|isa|where)\b|::\s*(break|return|continue|function)\b|\.\s*(:|\n\s*\n)|\d[a-zA-Z_(]|([)\]}]|true|false)[\w(]|!\s*\n|!\(.*,\s*\)|\n\s*[-+*<>=!&|]"
 
 is_stricter(text, messages) = occursin(STRICTER_TEXTS, text) || any(message -> occursin(LANGUAGE_RULES, message) || occursin(FORM_RULES, message), messages)
 find_messages(text) = Compiler.read_definitions(text, Compiler.make_names()).error_messages
@@ -22,7 +22,15 @@ new reader rejects because of a rule of the language, and how many differ.
 function compare_readers(texts)
     accepted = rejected = stricter = different = 0
     for text in texts
-        expected, result = JuliaReader.describe_definitions(text), describe_definitions(text)
+        expected = JuliaReader.describe_definitions(text)
+        result = try
+            describe_definitions(text)
+        catch exception
+            exception isa ErrorException || rethrow()
+            different += 1
+            println("The new reader fails: $(exception.msg)\n$text\n")
+            continue
+        end
         if expected === nothing && result === nothing
             rejected += 1
         elseif expected !== nothing && expected == result

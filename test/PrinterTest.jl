@@ -189,6 +189,8 @@ end
           replace(PRINTED_TEXT, "\nconst START" => "\n\nconst START", "\nconst NAMES" => "\n\nconst NAMES")
     @test [length => find_wrong_limits(length) for length in 99:103 if !isempty(find_wrong_limits(length))] == []
     @test print_text(LONG_TEXT) == BROKEN_TEXT
+    @test print_text("function f(a::Int)\n if a == 1 # one\n else return 2 # two\n end # three\n return 0\nend") ==
+          "function f(a::Int)\n    if a == 1                                # one\n    else\n        return 2                             # two\n        # three\n    end\n    return 0\nend\n"
     @test print_text("# only\nconst A = 1\n# two\nconst B = 2") == "# only\nconst A = 1\n\n# two\nconst B = 2\n"
 
     sources = [read(joinpath(CompilerInJulia.FOLDER, file * ".jl"), String) for file in CompilerInJulia.FILES]

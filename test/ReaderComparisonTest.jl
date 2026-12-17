@@ -6,6 +6,11 @@ load_helpers("LanguageComparison", "LanguageText")
     definitions = read_compiler_definitions()
     @test length(definitions) > 400
     @test compare_readers(definitions) == (; accepted = length(definitions), rejected = 0, stricter = 0, different = 0)
+    @test compare_readers(["function wrap end", "function wrap # a comment\nend", "function wrap\n\nend"]) == (; accepted = 3, rejected = 0, stricter = 0, different = 0)
+    @test compare_readers(["function wrap; end", "function end", "function wrap return 1 end"]).different == 0
+    # Julia takes `return 1 else` in one line, and no `break else`.
+    jumps = ["function f(a::Bool)\n while a\n  if a\n   $jump else a = a\n  end\n end\nend" for jump in ("break", "continue", "break;", "return", "a = a", "break\n")]
+    @test [compare_readers([text]).accepted for text in jumps] == [0, 0, 1, 1, 1, 1]
     result = compare_readers(replace(text, "|" => piece) for text in PLACES, piece in PIECES)
     @test result.different == 0
     @test result.accepted > 400
