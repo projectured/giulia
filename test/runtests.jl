@@ -8,32 +8,14 @@
 # `--memory <number>` how many MB of memory. The exit code is 1 when a file did not pass.
 
 include("Workers.jl")
-
-# The file that takes the longest comes first.
-const TEST_FILES = ["ExplanationTest", "QuestionTest", "ProgramRunTest", "WorkersTest", "ManyAgentsTest", "SelfCompileTest", "ProofTest", "CollectTest",
-                    "LanguageServerTest", "CodeTest", "LanguageTest", "CheckerTest", "ServerTest", "MergeTest", "BinderTest", "TestRunTest", "PrinterTest",
-                    "ReaderComparisonTest", "StoreTest", "CheckedProgramTest", "MutationTest", "NamesTest", "DocumentationTest", "ReaderTest"]
-
-# These tests say which functions an edit compiles. They hold when no function is copied into another.
-const FILES_WITHOUT_COPIES = ["BinderTest", "CheckedProgramTest", "CheckerTest", "CodeTest", "CollectTest", "ManyAgentsTest", "MergeTest", "MutationTest",
-                              "ProgramRunTest", "ProofTest", "ServerTest", "StoreTest", "TestRunTest"]
-
-issetequal(TEST_FILES, chopsuffix.(filter(endswith("Test.jl"), readdir(@__DIR__)), ".jl")) || error("the list of the test files is not the one of the folder")
+include("TestFiles.jl")
 
 const OPTIONS, NAMES = read_options(ARGS, (; processes = find_process_count(), limit = 60, memory = 3000))
 const CHOSEN_FILES = isempty(NAMES) ? TEST_FILES : NAMES
-for name in CHOSEN_FILES
-    name in TEST_FILES || isfile(name) || (println(stderr, "there is no test file $name. The test files are $(join(TEST_FILES, ", "))"); exit(2))
-end
+check_names(CHOSEN_FILES)
 const REPORT_FOLDER = mktempdir()
 
 get_report_path(name) = joinpath(REPORT_FOLDER, replace(name, '/' => '_'))
-
-function make_test_job(name)
-    path = name in TEST_FILES ? joinpath(@__DIR__, "$name.jl") : name
-    command = `$(make_julia_command()) $(joinpath(@__DIR__, "run-test-file.jl")) $path $(get_report_path(name))`
-    return Job(name, addenv(command, "GIULIA_SETTINGS" => name in FILES_WITHOUT_COPIES ? "copy limit=0" : nothing))
-end
 
 "What a process wrote into the report of its file: the number of checks, or `nothing`, and the test that ran last."
 function read_report(name)
@@ -58,7 +40,7 @@ function show_result((; job, fault, places, output, time))
 end
 
 build_package()
-const TIME = @elapsed const RESULTS = run_jobs(show_result, make_test_job.(CHOSEN_FILES); process_count = OPTIONS.processes, time_limit = OPTIONS.limit,
+const TIME = @elapsed const RESULTS = run_jobs(show_result, [make_test_job(name, get_report_path(name)) for name in CHOSEN_FILES]; process_count = OPTIONS.processes, time_limit = OPTIONS.limit,
                                                memory_limit = OPTIONS.memory * 2^20)
 const FAULT_COUNT = count(result -> !isempty(result.fault), RESULTS)
 const CHECK_COUNT = sum(result -> something(first(read_report(result.job.name)), 0), RESULTS)

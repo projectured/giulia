@@ -24,13 +24,18 @@ function update_parts!(action)
 end
 update_parts!((index, text) -> PART_CODES[text] = Compiler.get_part_code(index))
 
+"Give a function of a program another text."
+function set_function_text!(program, name, text)
+    Compiler.set_definition!(program, Compiler.get_number!(program.names, name), text)
+    Compiler.update_program!(program)
+end
+
 """
 Give a function of the compiler another text, and say it to the questions about a program. The compiler that runs compiles this text. The
 function gets new machine code, and so does each function that has a copy of it.
 """
 function change_compiler!(questions, name, text)
-    Compiler.set_definition!(COMPILER_PROGRAM, Compiler.get_number!(COMPILER_PROGRAM.names, name), text)
-    Compiler.update_program!(COMPILER_PROGRAM)
+    set_function_text!(COMPILER_PROGRAM, name, text)
     update_parts!() do index, llvm_text
         Compiler.set_part_code!(index, get!(() -> only(Compiler.map_code([make_block(llvm_text)])), PART_CODES, llvm_text))
     end

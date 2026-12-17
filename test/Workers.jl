@@ -4,8 +4,9 @@
 const PROCESS_LIMIT = 8
 # A process needs about this much memory, so a machine with less free memory gets fewer processes.
 const MEMORY_OF_A_PROCESS = 2^30
-const WAIT_FOR_PLACE, INTERVAL = 2.0, 0.02
+const WAIT_FOR_PLACE, WAIT_FOR_ROOM, INTERVAL = 2.0, 60.0, 0.02
 const SIGNAL_KILL, SIGNAL_SHOW = 9, 10
+const OUTPUT_LIMIT = 100 * 2^20
 # The start of the line that a process prints when it ended a piece of its work.
 const RESULT_MARK = "#result "
 
@@ -17,7 +18,7 @@ end
 
 """
 How a job ended. `fault` is empty when the exit code is 0. `places` holds the lines that ran when the job reached its time limit or crashed, with
-the line of the last call first.
+the line of the last call first. `memory` is the most memory that the processes of the job had without the memory that they share, in bytes.
 """
 struct JobResult
     job::Job
@@ -25,10 +26,13 @@ struct JobResult
     places::Vector{String}
     output::String
     time::Float64
+    memory::Int
 end
 
-"The command that starts Julia with the packages of this process."
-make_julia_command() = `$(Base.julia_cmd()) --startup-file=no --threads=2 --gcthreads=1 --project=$(Base.active_project())`
+const ENDED_BY_SYSTEM = "ended by the system, as it does when the memory is full"
+
+"The command that starts Julia with the packages of a project."
+make_julia_command(project = Base.active_project()) = `$(Base.julia_cmd()) --startup-file=no --threads=2 --gcthreads=1 --project=$project`
 
 "Build the package in a process of its own, so that its time belongs to no job."
 build_package() = success(pipeline(`$(make_julia_command()) -e "import Giulia"`; stdout, stderr)) || error("the package has no build")
@@ -48,15 +52,27 @@ run_jobs(show_result, jobs; process_count = find_process_count(), time_limit = 6
 
 """
 Run a job in a group of processes of its own. At the end, no process of this group stays. The time limit starts again after each piece
-of work that the process ended.
+of work that the process ended. When the memory is full, another process can be the one that fills it, so the job gets two more tries.
 """
-function run_job(job; time_limit, memory_limit)
+function run_job(job; limits...)
+    result = try_job(job; limits...)
+    for _ in 1:2
+        result.fault == ENDED_BY_SYSTEM || break
+        timedwait(() -> Sys.free_memory() > 2 * result.memory, WAIT_FOR_ROOM)
+        result = try_job(job; limits...)
+    end
+    return result
+end
+
+function try_job(job; time_limit, memory_limit)
     start, fault, output, pipe = time(), "", IOBuffer(), Pipe()
-    start_of_piece = start
+    start_of_piece, memory = start, 0
     # The end of this process closes the input of the job, so the job sees it. Through a pipe, also the last line before a crash comes.
     process = open(pipeline(detach(job.command); stdout = pipe, stderr = pipe), "w")
     group = getpid(process)
     close(pipe.in)
+    # When the memory is full, the system ends this process before the command that has the results.
+    ispath("/proc/$group") && write("/proc/$group/oom_score_adj", "1000")
     reading = @async for line in eachline(pipe; keep = true)
         write(output, line)
         startswith(line, RESULT_MARK) && (start_of_piece = time())
@@ -64,26 +80,30 @@ function run_job(job; time_limit, memory_limit)
     get_output() = String(take!(copy(output)))
     has_ended(seconds) = timedwait(() -> process_exited(process), seconds; pollint = INTERVAL) == :ok
     while !has_ended(0.1)
+        # A process can fill much memory in the time for which the table of the groups holds.
+        memory = max(memory, get(get_memory_of_groups(), group, 0), last(something(read_memory(group), (0, 0))))
         if time() - start_of_piece > time_limit
             fault = "over the limit of $time_limit s"
             send_signal(group, SIGNAL_SHOW)
             has_ended(WAIT_FOR_PLACE / 2)
             # The signal shows only what runs. The input asks the job for the tasks that wait, and the job can answer when a thread is free.
             isempty(find_places(get_output())) && (println(process); has_ended(WAIT_FOR_PLACE / 2))
-        elseif get(get_memory_of_groups(), group, 0) > memory_limit
+        elseif memory > memory_limit
             fault = "over the limit of $(memory_limit ÷ 2^20) MB of memory"
+        elseif position(output) > OUTPUT_LIMIT
+            fault = "over the limit of $(OUTPUT_LIMIT ÷ 2^20) MB of output"
         end
         isempty(fault) || break
     end
     send_signal(group, SIGNAL_KILL)
     wait(process)
     if isempty(fault) && !success(process)
-        fault = process.termsignal == 0 ? "failed" : "ended with the signal $(process.termsignal)"
+        fault = process.termsignal == 0 ? "failed" : process.termsignal == SIGNAL_KILL ? ENDED_BY_SYSTEM : "ended with the signal $(process.termsignal)"
     end
     # A process that left its group can hold the pipe.
     timedwait(() -> istaskdone(reading), WAIT_FOR_PLACE; pollint = INTERVAL)
     close(pipe)
-    return JobResult(job, fault, isempty(fault) ? String[] : find_places(get_output()), get_output(), time() - start)
+    return JobResult(job, fault, isempty(fault) ? String[] : find_places(get_output()), get_output(), time() - start, memory)
 end
 
 """
@@ -154,21 +174,26 @@ function get_memory_of_groups()
     time() - MEMORY_OF_GROUPS[].time < 0.5 && return MEMORY_OF_GROUPS[].sizes
     sizes = Dict{Int,Int}()
     for name in filter(name -> all(isdigit, name), readdir("/proc"))
-        # A process can end between two reads.
-        status, memory = try
-            read("/proc/$name/stat", String), read("/proc/$name/statm", String)
-        catch exception
-            exception isa Union{SystemError,Base.IOError} || rethrow()
-            continue
-        end
-        (isempty(status) || isempty(memory)) && continue
-        # The name of the program is in parentheses, and it can hold spaces.
-        group = parse(Int, split(status[findlast(')', status)+1:end])[3])
-        _, resident, shared = parse.(Int, split(memory)[1:3])
-        sizes[group] = get(sizes, group, 0) + (resident - shared) * 4096
+        group, memory = @something read_memory(name) continue
+        sizes[group] = get(sizes, group, 0) + memory
     end
     MEMORY_OF_GROUPS[] = (; time = time(), sizes)
     return sizes
+end
+
+"The group of a process, and the memory that it does not share, in bytes. Or `nothing` when the process has ended."
+function read_memory(process)
+    status, memory = try
+        read("/proc/$process/stat", String), read("/proc/$process/statm", String)
+    catch exception
+        exception isa Union{SystemError,Base.IOError} || rethrow()
+        return nothing
+    end
+    # A process can end between two reads, and then a text is empty.
+    (isempty(status) || isempty(memory)) && return nothing
+    _, resident, shared = parse.(Int, split(memory)[1:3])
+    # The name of the program is in parentheses, and it can hold spaces.
+    return parse(Int, split(status[findlast(')', status)+1:end])[3]), (resident - shared) * 4096
 end
 
 # What Julia prints before the calls of each thread or task: after a crash, for `SIGNAL_SHOW`, and for the input of a job.
@@ -217,22 +242,23 @@ end
 
 """
 The options and the other arguments of a command. `defaults` has the name and the value of each option, for example
-`(; limit = 60)` for `--limit 60`.
+`(; limit = 60)` for `--limit 60`. The value of an option is a number above 0, or a text when its default is a text. A `--` is only there for the reader.
 """
 function read_options(arguments, defaults)
-    options, others, position = Dict{Symbol,Int}(pairs(defaults)), String[], 1
+    options, others, position = Dict{Symbol,Any}(pairs(defaults)), String[], 1
     while position <= length(arguments)
-        name = Symbol(chopprefix(arguments[position], "--"))
-        if !startswith(arguments[position], "--")
-            push!(others, arguments[position])
-            position += 1
-        elseif haskey(defaults, name) && (value = tryparse(Int, get(arguments, position + 1, ""))) !== nothing && value > 0
-            options[name] = value
-            position += 2
-        else
-            println(stderr, "the options are ", join(("--$name <number>" for name in keys(defaults)), ", "))
+        argument = arguments[position]
+        name, text = Symbol(chopprefix(argument, "--")), get(arguments, position + 1, "")
+        position += 1
+        argument == "--" && continue
+        startswith(argument, "--") || (push!(others, argument); continue)
+        value = !haskey(defaults, name) ? nothing : defaults[name] isa String ? text : tryparse(Int, text)
+        if value === nothing || value == "" || value isa Int && value < 1
+            println(stderr, "the options are ", join(("--$name $(value isa String ? "<text>" : "<number>")" for (name, value) in pairs(defaults)), ", "))
             exit(2)
         end
+        options[name] = value
+        position += 1
     end
     return NamedTuple(options), others
 end

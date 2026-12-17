@@ -406,10 +406,11 @@ BinderTest           over the limit of 60 s  62.1 s
 2 of 3 files did not pass, 18,137 checks, 62.4 s
 ```
 
-[runtests.jl](../../test/runtests.jl) has the list of the files, and says which ones need the setting `copy limit=0`. It gives each file a
+[TestFiles.jl](../../test/TestFiles.jl) has the list of the files, and says which ones need the setting `copy limit=0`. [runtests.jl](../../test/runtests.jl) gives each file a
 process of its own. At most 8 run at the same time, and fewer on a machine with fewer free cores or less free memory. A file has limits: 60 s and
 3,000 MB. The options `--processes`, `--limit` and `--memory` change these numbers. [Workers.jl](../../test/Workers.jl) starts the processes. When one reaches
-its limit, the answer says which test ran and in which lines. Each process has a group of its own for the processes that it starts, such as a server. This group ends
+its limit, the answer says which test ran and in which lines. When the memory of the machine is
+full, the system ends a process. Such a file runs again when there is room, at most two more times. Each process has a group of its own for the processes that it starts, such as a server. This group ends
 with the file, and also when someone stops the command. A path in place of a name runs a file that is not a part of the tests, with all
 the helpers.
 
@@ -428,6 +429,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `RandomProgram.jl`, `RandomLanguageProgram.jl`, `RandomEdit.jl` | random programs, and random changes of a text and of a definition |
 | `LanguageComparison.jl`, `QuestionComparison.jl`, `BinderComparison.jl`, `SystemComparison.jl` | the random comparisons: of the language, of the kept answers of the compiler, of the names of things, and of the whole system |
 | `CompilerFaults.jl` | random faults in the compiler, and the report of each one |
+| `Workers.jl`, `TestFiles.jl` | not a helper of a test: the processes of the three commands, and the list of the test files |
 
 Some kinds of tests are special:
 
@@ -485,6 +487,34 @@ what it printed. The second line has the sum of what the rounds counted, so it a
 
 The seeds start at 1000, or at `--seed <number>`. A round can take 120 s (`--limit`), and a process ends after at most 5 rounds. When a
 process ends in a round, this round has a fault, and another process does the rounds after it.
+
+### The faults
+
+A test is only worth something when it fails for a wrong program. [run-faults.jl](../../test/run-faults.jl) puts one fault after the other into
+the code, runs the test files that you name, and shows each fault that none of them found:
+
+```
+fault 18 was missed: get_thing_name(BoundProgram, Int), compiler/Edit.jl:59
+  -     if thing.name == 0
+  +     if thing.name == 1
+156 different faults: 131 found, 25 missed, 69.9 s with 7 processes
+  BinderTest found 131: 130 failed, 1 over the limit of 2145 MB of memory
+  StoreTest found 0
+```
+
+- **`random 200 --in Binder,Edit -- BinderTest StoreTest`** takes 200 random faults in two files of `compiler/`. A fault is another word, another number or a
+  line less in a function. Its number is its seed, so the same command gives the same faults until the source changes. `random --only 18,44` with the same
+  files runs two of them again.
+- **`listed faults.txt -- TestRunTest`** takes the faults of a file, for the server and for the C program. The head of `run-faults.jl` shows its form. Each of these faults
+  gets a copy of the project, which is built.
+
+A random fault needs no build. The command compiles the changed functions once, and the process of a test gets their machine code in place of the real one. This
+process does one test file with one fault and ends, so a fault can not change the result of the next one. A server that a test starts as
+a process of its own does not have the fault.
+
+First, the command runs the test files without a fault. This also gives their limits: with a fault, a file can take five times as long and 10 s more, and two times the
+memory and 200 MB more. A fault that passes a limit, or ends its process, counts as found. Some faults change nothing that a program can
+see, such as `> 0` in place of `!= 0` for a count. A missed fault is a question to the agent, and not always a missing test.
 
 ## Limits of today
 

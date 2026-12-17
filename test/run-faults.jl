@@ -1,0 +1,216 @@
+# Puts one fault after the other into the code, runs some test files with each of them, and shows the faults that no test found:
+#
+#   julia --project test/run-faults.jl random 200 --in Binder,Edit -- BinderTest StoreTest    200 random faults in two files of `compiler/`
+#   julia --project test/run-faults.jl random --only 17,93 --in Binder,Edit -- BinderTest     two of them again
+#   julia --project test/run-faults.jl listed faults.txt -- TestRunTest                       the faults of a file
+#
+# A random fault is another word, another number or a line less in a function of the compiler. Its number is its seed, and the first one is
+# `--seed <number>`. Without `--in`, the faults are in all files of `compiler/`. A process of the tests gets the machine code of the fault, so
+# nothing is built. A server that a test starts as a process of its own has no fault.
+#
+# The file of the listed faults has the path of a source, the old text after `- ` and the new text after `+ `, and an empty line between
+# two faults:
+#
+#   src/Store.jl
+#   -     isempty(rows) && return nothing
+#   +     return nothing
+#
+# Each of them gets a copy of the project, which is built, so a fault can be in each source and also in the C program.
+#
+# `--processes <number>` says how many processes run at the same time at most, `--limit <number>` how many seconds a test file can take at most, and
+# `--memory <number>` how many MB of memory. With a fault, a file can take five times as long as without one and 10 s more, and two times the memory and
+# 200 MB more. The exit code is 1 when a fault was missed.
+
+include("Workers.jl")
+include("TestFiles.jl")
+include("Setup.jl")
+load_helpers("CompilerFaults", "QuestionComparison")
+
+"""
+A fault, with its number in the answer, its place, and the lines that it changes. `prepare` makes the project that has it and gives its folder, and
+`code_path` has the machine code that the process of a test loads.
+"""
+struct Fault
+    number::Int
+    place::String
+    old_lines::Vector{String}
+    new_lines::Vector{String}
+    prepare::Function
+    code_path::String
+end
+
+const FOLDER = mktempdir()
+const PROJECT = dirname(@__DIR__)
+
+# Random faults in the functions of the compiler.
+
+"""
+The machine code of each function that another text of the function `name` changes. Or `nothing` when the compiler does not accept the text, when
+the function gives another type, or when the code stays the same.
+"""
+function compile_fault(name, text)
+    reading = Compiler.read_definitions(text, COMPILER_PROGRAM.names)
+    number = Compiler.get_number!(COMPILER_PROGRAM.names, name)
+    isempty(reading.error_lines) && [definition.slot for definition in reading.definitions] == [number] || return nothing
+    read_answer() = Compiler.read_function_answer(COMPILER_PROGRAM, get_answer(COMPILER_PROGRAM, Compiler.ASK_FUNCTION, name))
+    (; result_type) = read_answer()
+    set_function_text!(COMPILER_PROGRAM, name, text)
+    answer, blocks = read_answer(), Pair{Int,Vector{UInt8}}[]
+    if isempty(answer.error_nodes) && answer.obstacle == 0 && answer.result_type == result_type
+        update_parts!((index, llvm_text) -> push!(blocks, index => make_block(llvm_text)))
+    end
+    set_function_text!(COMPILER_PROGRAM, name, get_part_text(name))
+    update_parts!((_, _) -> nothing)
+    return isempty(blocks) ? nothing : blocks
+end
+
+"The fault that a seed gives in one of some functions."
+function make_random_fault(seed, names)
+    random = MersenneTwister(seed)
+    while true
+        name = rand(random, names)
+        text = get_part_text(name)
+        fault_text = make_fault(random, text)
+        blocks = compile_fault(name, fault_text)
+        blocks === nothing && continue
+        path = joinpath(FOLDER, "fault-$seed")
+        open(file -> foreach(((index, block),) -> write(file, index, length(block), block), blocks), path, "w")
+        old_lines, new_lines = split(text, '\n'), split(fault_text, '\n')
+        line = findfirst(index -> get(new_lines, index, "") != old_lines[index], eachindex(old_lines))
+        new_line = length(new_lines) == length(old_lines) ? new_lines[line:line] : String[]
+        return Fault(seed, "$name, $(find_place(text, line))", old_lines[line:line], new_line, () -> PROJECT, path)
+    end
+end
+
+"The file of the compiler that has a function, and the line in it."
+function find_place(text, line)
+    for file in CompilerInJulia.FILES
+        source = read(joinpath(CompilerInJulia.FOLDER, "$file.jl"), String)
+        place = findfirst(text, source)
+        place === nothing || return "compiler/$file.jl:$(count('\n', source[1:first(place)]) + line)"
+    end
+end
+
+"The functions in some files of the compiler."
+function find_names(files)
+    unknown = setdiff(files, CompilerInJulia.FILES)
+    isempty(unknown) || stop_command("the compiler has no file $(first(unknown)). Its files are $(join(CompilerInJulia.FILES, ", "))")
+    sources = [read(joinpath(CompilerInJulia.FOLDER, "$file.jl"), String) for file in files]
+    return filter(name -> any(source -> occursin(get_part_text(name), source), sources), Compiler.PART_NAMES)
+end
+
+# Faults from a file.
+
+"Read the faults of a file."
+function read_listed_faults(path)
+    parts = split(strip(read(path, String), '\n'), r"\n[ \t]*\n+")
+    return [read_listed_fault(number, split(part, '\n')) for (number, part) in enumerate(parts)]
+end
+
+function read_listed_fault(number, lines)
+    path, changes = strip(lines[1]), lines[2:end]
+    get_lines(mark) = [String(chopprefix(line[2:end], " ")) for line in changes if startswith(line, mark)]
+    old_lines, new_lines = get_lines('-'), get_lines('+')
+    !isempty(old_lines) && length(old_lines) + length(new_lines) == length(changes) && isfile(joinpath(PROJECT, path)) ||
+        stop_command("the fault $number is not the path of a source, lines with `- ` and lines with `+ `")
+    source, old_text = read(joinpath(PROJECT, path), String), join(old_lines, '\n')
+    place_count = length(findall(old_text, source))
+    place_count == 1 || stop_command("the old text of the fault $number is $place_count times in $path")
+    line = count('\n', source[1:first(findfirst(old_text, source))-1]) + 1
+    write(joinpath(FOLDER, "no-code"), "")
+    return Fault(number, "$path:$line", old_lines, new_lines, () -> copy_project(number, path, replace(source, old_text => join(new_lines, '\n'))), joinpath(FOLDER, "no-code"))
+end
+
+"Make a copy of the project in which a source has another text, and build it."
+function copy_project(number, path, text)
+    project = mkpath(joinpath(FOLDER, "project-$number"))
+    foreach(name -> cp(joinpath(PROJECT, name), joinpath(project, name)), filter(!=(".git"), readdir(PROJECT)))
+    chmod(joinpath(project, path), 0o644)
+    write(joinpath(project, path), text)
+    # A fault that has no build is a mistake in the list, and no test found it.
+    build = "import Giulia; Giulia.build_runtime(ARGS[1])"
+    result = run_job(Job("build", add_depot(project, `$(make_julia_command(project)) -e $build $(joinpath(project, "giulia"))`)); time_limit = 600, memory_limit = OPTIONS.memory * 2^20)
+    isempty(result.fault) && return project
+    show_output(result.output)
+    stop_command("the fault $number has no build")
+end
+
+# Julia keeps only some builds of a package in a depot, so each copy has a depot of its own in front of the others.
+add_depot(project, command) = project == PROJECT ? command : addenv(command, "JULIA_DEPOT_PATH" => join([joinpath(project, "depot"); DEPOT_PATH], ':'))
+
+# The faults and the tests.
+
+stop_command(message) = (println(stderr, message); exit(2))
+
+"""
+Run the test files with a fault until one of them finds it. Return the name of this file and how its process ended, or `nothing`. `limits` has
+the limits of each file.
+"""
+function find_fault(fault, files, limits)
+    project = fault.prepare()
+    for file in files
+        (; name, command) = make_test_job(file, joinpath(FOLDER, "report-$(fault.number)-$(basename(file))"), fault.code_path; project)
+        result = run_job(Job(name, add_depot(project, command)); limits[file]...)
+        isempty(result.fault) || return file, result.fault
+    end
+    return nothing
+end
+
+"""
+Run each test file without a fault. Return the limits of each file with one, and how many processes can run at the same time. A fault that
+makes a file much slower or much larger is found too.
+"""
+function find_limits(files)
+    results = run_jobs(result -> nothing, [make_test_job(file, joinpath(FOLDER, "report-$(basename(file))")) for file in files];
+                       process_count = OPTIONS.processes, time_limit = OPTIONS.limit, memory_limit = OPTIONS.memory * 2^20)
+    for (; job, fault, output) in filter(result -> !isempty(result.fault), results)
+        show_output(output)
+        stop_command("$(job.name) does not pass without a fault: $fault")
+    end
+    limits = Dict(file => (; time_limit = min(OPTIONS.limit, 10 + ceil(Int, 5 * result.time)), memory_limit = min(OPTIONS.memory, 200 + 2 * result.memory ÷ 2^20) * 2^20)
+                  for (file, result) in zip(files, results))
+    # There is room for one process that reaches its limit.
+    memory, memory_limit = maximum(result.memory for result in results) * 5 ÷ 4, maximum(limit.memory_limit for limit in values(limits))
+    return limits, clamp((Int(Sys.free_memory()) - memory_limit) ÷ max(memory, 1) + 1, 1, OPTIONS.processes)
+end
+
+function show_fault((; number, place, old_lines, new_lines))
+    println("fault $number was missed: $place")
+    foreach(line -> println("  - ", line), old_lines)
+    foreach(line -> println("  + ", line), new_lines)
+end
+
+const OPTIONS, ARGUMENTS = read_options(ARGS, (; in = join(CompilerInJulia.FILES, ','), only = "", seed = 1, processes = find_process_count(), limit = 60, memory = 3000))
+const KIND = get(ARGUMENTS, 1, "")
+const ONLY = something.(tryparse.(Int, split(OPTIONS.only, ','; keepempty = false)), 0)
+# The count is not necessary when the command has the numbers of the faults.
+const HAS_COUNT = KIND == "listed" || isempty(ONLY)
+const FILES = ARGUMENTS[(HAS_COUNT ? 3 : 2):end]
+const COUNT = KIND == "random" && HAS_COUNT ? something(tryparse(Int, get(ARGUMENTS, 2, "")), 0) : 1
+KIND in ("random", "listed") && COUNT > 0 && !isempty(FILES) || stop_command("say `random <count>` or `listed <path>`, and the test files that must find the faults")
+check_names(FILES)
+
+function make_faults()
+    KIND == "listed" && return filter(fault -> isempty(ONLY) || fault.number in ONLY, read_listed_faults(ARGUMENTS[2]))
+    names = find_names(split(OPTIONS.in, ','))
+    faults = [make_random_fault(seed, names) for seed in (isempty(ONLY) ? range(OPTIONS.seed; length = COUNT) : ONLY)]
+    return unique(fault -> (fault.place, fault.new_lines), faults)
+end
+
+build_package()
+const TIME = @elapsed begin
+    const FAULTS = make_faults()
+    const LIMITS, PROCESS_COUNT = find_limits(FILES)
+    const RESULTS = asyncmap(FAULTS; ntasks = PROCESS_COUNT) do fault
+        result = find_fault(fault, FILES, LIMITS)
+        result === nothing && show_fault(fault)
+        return result
+    end
+end
+const MISSED_COUNT = count(isnothing, RESULTS)
+println(length(FAULTS), " different faults: ", length(FAULTS) - MISSED_COUNT, " found, ", MISSED_COUNT, " missed, ", round(TIME; digits = 1), " s with $PROCESS_COUNT processes")
+for file in FILES
+    ends = [last(result) for result in RESULTS if result !== nothing && first(result) == file]
+    println("  ", basename(file), " found ", length(ends), isempty(ends) ? "" : ": " * join(("$(count(==(text), ends)) $text" for text in sort!(unique(ends))), ", "))
+end
+exit(MISSED_COUNT == 0 ? 0 : 1)

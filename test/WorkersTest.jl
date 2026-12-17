@@ -107,6 +107,13 @@ read_group(path) = parse(Int, read(path * ".group", String))
         end
     end
 
+    @testset "a process that the system ended gets another try" begin
+        mktempdir() do folder
+            run_try(count) = run_job(Job("try", `sh -c "echo x >> $folder/$count; test \$(wc -l < $folder/$count) -gt $count || kill -9 \$\$"`); time_limit = 5, memory_limit = 2^30).fault
+            @test run_try.([1, 2, 3]) == ["", "", ENDED_BY_SYSTEM]
+        end
+    end
+
     @testset "a piece of work that ends its process has a fault, and another process does the pieces after it" begin
         mktempdir() do folder
             path = joinpath(folder, "pieces.jl")
@@ -134,8 +141,10 @@ read_group(path) = parse(Int, read(path * ".group", String))
     end
 
     @testset "a wrong option or file" begin
-        ask(arguments...) = (errors = IOBuffer(); run(pipeline(ignorestatus(make_test_command(arguments...)); stdout = devnull, stderr = errors)); String(take!(errors)))
+        read_errors(command) = (errors = IOBuffer(); run(pipeline(ignorestatus(command); stdout = devnull, stderr = errors)); String(take!(errors)))
+        ask(arguments...) = read_errors(make_test_command(arguments...))
         @test ask("--limit", "x") == ask("--unknown", 1) == ask("--limit") == "the options are --processes <number>, --limit <number>, --memory <number>\n"
+        @test startswith(read_errors(`$(make_julia_command()) $(joinpath(@__DIR__, "run-comparisons.jl")) unknown 1`), "say a kind and the number of its rounds. The kinds are agents, ")
         @test startswith(ask("NoTest"), "there is no test file NoTest. The test files are ExplanationTest, ")
     end
 end

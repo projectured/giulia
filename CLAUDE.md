@@ -44,6 +44,7 @@ file names its helpers.
 A change also needs the random comparison of its part with much work, for example `julia --project test/run-comparisons.jl proof 100` for what the
 server keeps. The [system anatomy](documentation/design/system-anatomy.md) has the ten kinds. A change of the cycle needs
 `julia --project test/run-measures.jl`.
+After you write tests for a part of the compiler, look which faults they miss: `julia --project test/run-faults.jl random 200 --in Binder -- BinderTest`.
 `julia test/DocumentationTest.jl` runs the check of the documents alone, and needs no package.
 
 The files in `compiler/` use only the part of Julia that the language has. The tests use the machine code that the compiler made of
