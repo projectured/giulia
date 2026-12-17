@@ -617,14 +617,15 @@ system finds the data that the program can still reach. Then it moves the live v
 are beside the data. A search starts only after the program used a set amount of memory, such as 256 MB, and never because of time.
 
 - **Why moves:** a page is free only when no value in it is alive. With 80 million small values of which 1 % stay alive, the heap of Julia has 41 MB when they lie
-  together and 696 MB when each one lies alone.
+  together and 696 MB when each one lies alone. A C program with the moves has 37 MB in the second case.
 - **Why beside the data:** a process that shares pages with another one does not write into them. Most tests end before the first search.
 - **What does not move:** a value that a running function can point to, a value that the program declared as fixed because C keeps its address, and a
   page that the process shares with its parent. `objectid` is a stored number, so a move does not change it.
 - **Rejected:** to count the users of a value, because values in a circle never become free. Also a search beside the program that runs, because each write then costs
   time. **Rejected:** to move nothing, as Julia does, and to move all values each time.
-- **Not measured:** the time of the moves. Step 1 of the plan measures it.
-- **Shown by:** [editor-memory.jl](../../probe/editor-memory.jl) for the need: the projectured editor makes 4.7 MB with each key.
+- **The time:** a search of the live values of one document of the projectured editor takes about 4 ms, and one of 51 documents takes 59 to 87 ms.
+- **Shown by:** [editor-memory.jl](../../probe/editor-memory.jl) for the need: the projectured editor makes 4.7 MB with each key. [search-memory.c](../../probe/search-memory.c)
+  for the time and the memory, with the values that [write-live-values.jl](../../probe/write-live-values.jl) wrote.
 
 ## 48. Scoped values, and no other global state
 
@@ -653,7 +654,8 @@ full stack. Full memory ends the process. An exception holds the list of the cal
 - **Why no lines:** decision 8. An expression says the place, and a comment above it changes nothing.
 - **The way is a proposal:** `try` saves a few registers, and `throw` goes back to them. Each function keeps the address of the call before it, so the list needs no search.
 - **Rejected:** each function tells its caller if it failed, which costs each call one more test. **Rejected:** tables as in C++, with which a throw is slow.
-- **Shown by:** [exception-and-dictionary-costs.jl](../../probe/exception-and-dictionary-costs.jl) for Julia: 5 ns for a `try`, and 3.5 µs for a throw that is 10 calls deep.
+- **Shown by:** [exception-and-dictionary-costs.jl](../../probe/exception-and-dictionary-costs.jl) for Julia: 5 ns for a `try`, and 3.5 µs for a throw that is 10 calls deep. [exception-costs.c](../../probe/exception-costs.c)
+  for the form of the plan: 1.2 ns and 0.03 µs.
 
 ## 51. An update looks at the real values
 
@@ -673,7 +675,8 @@ the key. `==` ignores the order.
 - **Rejected:** the order of Julia for texts and numbers. Giulia must then copy the hash and the growth of its tables exactly.
 - **Cost:** the same look-up in small tables. The Julia package with this order needs two times as long in a table with 10,000 texts. For a delete in a
   table with 100 texts, it needs six times as long. The plan has limits for its own form.
-- **Shown by:** [exception-and-dictionary-costs.jl](../../probe/exception-and-dictionary-costs.jl).
+- **Shown by:** [exception-and-dictionary-costs.jl](../../probe/exception-and-dictionary-costs.jl) for Julia, and [dictionary-in-order.c](../../probe/dictionary-in-order.c) for the form of the
+  plan. With 10,000 texts, it needs 0.8 of the time of `Dict` to look one up, and the same memory.
 
 ## 53. An open use of a field keeps its name
 

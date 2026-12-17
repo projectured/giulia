@@ -8,7 +8,7 @@
 //   /tmp/search-memory pages [<key>=<number> ...]                      what it costs to use the pages again that a search made free
 // Keys: rounds, order (0 as the addresses in Julia, 1 as the walk found them, 2 by chance), gaps (percent of dead bytes between the old
 // values), new (megabytes of dead values), below (a page with less live percent is nearly empty), stack (words that point to new values),
-// huge (1: pages of 2 MB), group (values in a row that stay alive, in the example), and start (megabytes between two searches).
+// build (1: the program just built the old values, so no search saw them), huge (1: pages of 2 MB), group (values in a row that stay alive, in the example), and start (megabytes between two searches).
 //
 // Two ways to search:
 //   three passes: mark each live value; copy the live values out of the nearly empty pages; correct the pointers of all live values.
@@ -336,7 +336,7 @@ static Word make_value(Room *room, uint32_t type, Word count) {
 static Word make_dead_value(Room *room) { Word size = 8 * choose(16); Word value = make_value(room, type_count, size); memset((char *)value + 8, 0xdd, size); return value; }   // 78 bytes in the mean
 
 // Puts the old values into pages with gaps, and then the new ones between the dead values of the last keys.
-static void fill_region(int chosen_order, int gaps, Word new_bytes) {
+static void fill_region(int chosen_order, int gaps, Word new_bytes, int is_built) {
     reset_pages();
     Room room = {0, 0, 0};
     uint32_t *chosen = malloc(4 * (size_t)value_count);
@@ -353,7 +353,7 @@ static void fill_region(int chosen_order, int gaps, Word new_bytes) {
     close_room(&room);
     clear_marks();
     for (uint32_t i = 1; i <= value_count; i++) if (!(value_table[3 * (size_t)(i - 1) + 2] & 1)) { mark(addresses[i]); add_live(addresses[i]); }
-    for (Word page = 0; page < page_count; page++) pages[page].is_new = 0;                           // these values saw a search
+    for (Word page = 0; page < page_count && !is_built; page++) pages[page].is_new = 0;              // these values saw a search
     for (uint32_t is_last = 0; is_last < 2; is_last++) {                                             // the last key made 1 of 54 parts of the dead values
         Word all = is_last ? new_bytes / KEYS : new_bytes - new_bytes / KEYS, step = all / ((is_last ? last_values : new_values - last_values) + 1), bytes = 0, next = step;
         for (uint32_t i = 0; i < value_count; i++) {
@@ -402,20 +402,20 @@ static int compare(const void *a, const void *b) { double x = *(const double *)a
 static double find_median(double *numbers, int count) { qsort(numbers, count, sizeof(double), compare); return numbers[count / 2]; }
 static double to_megabytes(Word bytes) { return bytes / 1048576.0; }
 
-static int rounds = 15, chosen_order, gaps = 25, new_megabytes = 254, below = 50, stack_words = 1000, huge, group = 1, start_megabytes = 256;
+static int rounds = 15, chosen_order, gaps = 25, new_megabytes = 254, below = 50, stack_words = 1000, huge, build, group = 1, start_megabytes = 256;
 
 static void measure_editor(const char *path) {
     read_values(path);
     Word *variables = malloc(8 * (size_t)root_count), *stack = malloc(8 * (size_t)(stack_words + 1));
     double (*times)[7] = malloc(sizeof(double) * 7 * rounds), *column = malloc(sizeof(double) * rounds);
-    printf("%u values, %u pointers; order %d, %d %% gaps, %d MB new, nearly empty below %d %%, %d words of the stack%s\n", value_count, pointer_count, chosen_order, gaps,
-           new_megabytes, below, stack_words, huge ? ", pages of 2 MB" : "");
+    printf("%u values, %u pointers; order %d, %d %% gaps, %d MB new, nearly empty below %d %%, %d words of the stack%s%s\n", value_count, pointer_count, chosen_order, gaps,
+           new_megabytes, below, stack_words, huge ? ", pages of 2 MB" : "", build ? ", all values are new" : "");
     printf("%-14s%9s%9s%9s%9s%9s%9s%9s%9s | %9s%9s%9s%9s%9s\n", "ms, median", "all", "least", "most", "roots", "mark", "move", "correct", "free", "live MB", "moved", "before", "after", "fixed");
     for (int way = 0; way < 2; way++) {
         Report report = {0}; Word before = 0, least_after = 0;
         for (int second = 0; second < 2; second++) {                                                // the second search has no new values
             for (int round = 0; round < rounds; round++) {
-                fill_region(chosen_order, gaps, (Word)new_megabytes << 20); before = 0;
+                fill_region(chosen_order, gaps, (Word)new_megabytes << 20, build); before = 0;
                 for (Word page = 0; page < page_count; page++) before += pages[page].state != UNUSED;
                 for (uint32_t i = 0; i < root_count; i++) variables[i] = addresses[i + 1];
                 for (int i = 0; i < stack_words; i++) stack[i] = (Word)region + (page_count - 1 - choose(72)) * PAGE + choose(PAGE);      // the values of the last key
@@ -447,7 +447,7 @@ static void measure_shared(const char *path) {
     read_values(path);
     Word *variables = malloc(8 * (size_t)root_count);
     for (int way = 0; way < 2; way++) {
-        fill_region(chosen_order, gaps, (Word)new_megabytes << 20);
+        fill_region(chosen_order, gaps, (Word)new_megabytes << 20, 0);
         for (uint32_t i = 0; i < root_count; i++) variables[i] = addresses[i + 1];
         searches[way](variables, root_count, 0, 0); Report report = searches[way](variables, root_count, 0, 0); fflush(stdout);
         pid_t child = fork();
@@ -531,7 +531,7 @@ int main(int count, char **arguments) {
     int is_editor = !strcmp(arguments[1], "editor"), is_copy = !strcmp(arguments[1], "shared"), has_file = is_editor || is_copy;
     if (has_file && count < 3) fail("the file of values is missing");
     struct { const char *key; int *number; } keys[] = {{"rounds", &rounds}, {"order", &chosen_order}, {"gaps", &gaps}, {"new", &new_megabytes}, {"below", &below}, {"stack", &stack_words},
-                                                       {"huge", &huge}, {"group", &group}, {"start", &start_megabytes}};
+                                                       {"huge", &huge}, {"build", &build}, {"group", &group}, {"start", &start_megabytes}};
     for (int i = 2 + has_file; i < count; i++) {
         char *value = strchr(arguments[i], '='); int is_known = 0;
         if (!value) fail("an argument has the form <key>=<number>");
