@@ -21,7 +21,7 @@ another name?**
 | speed | A read with a known struct is direct, also when the struct has its own `getproperty`. Another read looks into one table. |
 | the port of the editor | With the plans A to D, the language has the features of about 93 % of the methods of the editor. |
 
-**The five language plans for the port:** A. values, such as tuples, symbols and keyword arguments;
+**The five language plans for the port:** A. [values](the-language-gets-the-values-of-julia.md), such as tuples, symbols and keyword arguments;
 B. [types and functions](a-call-selects-its-method-when-the-program-runs.md); C. [memory and faults](the-program-gets-its-memory-back.md);
 D. this plan; E. the outside, such as files, tasks and threads.
 

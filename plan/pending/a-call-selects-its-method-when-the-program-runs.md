@@ -24,7 +24,8 @@ compiler?**
 | speed | An agent asks for one code for each type where it matters. A command finds these places with a measure. |
 | the port of the editor | With plan A and this plan, the language has the features of about 79 % of the methods of the editor. |
 
-**The five language plans for the port:** A. values, such as tuples, symbols and keyword arguments; B. this plan; C. [memory and
+**The five language plans for the port:** A. [values](the-language-gets-the-values-of-julia.md), such as tuples, symbols and keyword arguments;
+B. this plan; C. [memory and
 faults](the-program-gets-its-memory-back.md); D. [fields by
 name](a-field-is-found-by-its-name.md); E. the outside, such as files, tasks and threads.
 

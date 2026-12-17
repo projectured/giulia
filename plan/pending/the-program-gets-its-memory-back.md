@@ -22,8 +22,8 @@ nothing for this?**
 | short cycle | A test that needs less than 256 MB has no search. |
 | the port of the editor | Exceptions, dictionaries, weak references and scoped values, and the check that the update of a running editor needs. |
 
-**The five language plans for the port:** A. values, such as tuples, symbols and keyword arguments; B. types and functions; C. this
-plan; D. [fields by name](a-field-is-found-by-its-name.md); E. the outside, such as files, tasks and threads.
+**The five language plans for the port:** A. [values](the-language-gets-the-values-of-julia.md), such as tuples, symbols and keyword arguments;
+B. [types and functions](a-call-selects-its-method-when-the-program-runs.md); C. this plan; D. [fields by name](a-field-is-found-by-its-name.md); E. the outside, such as files, tasks and threads.
 
 ## 2. What is decided
 

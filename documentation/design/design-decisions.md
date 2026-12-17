@@ -704,6 +704,35 @@ field. If not, the use stays open.
 - **Rejected:** no such methods. Most uses of a document then need a change.
 - **The way is a proposal:** the compiler puts a copy of the method into the caller, where the name is known. So the read needs no table. The plan measures it.
 
+## 56. The library is our own code, and only its hard parts are copies
+
+**Planned** in [the language gets the values of Julia](../../plan/pending/the-language-gets-the-values-of-julia.md). **The owner.** A function of the library comes in when a program needs it, for the
+kinds of values that the program gives it. Hard and stable parts are copies from Julia with their notice: the print of floats, functions such as `sin`, and dates. Each function has a test against stock
+Julia with many random arguments.
+
+- **Why:** projectured calls 1,394 methods of the library of Julia, and through them it reaches 7,137 with about 35,000 lines. `sum` of a list of numbers alone has 120 methods behind it. An agent that reads or
+  changes a function meets all these layers.
+- **Rejected:** a copy of the whole library. 206 of these methods also call the C code inside Julia, which Giulia does not have. **Rejected:** our own code for everything. The print of a float is easy to get wrong.
+- **A kind of value that is missing** is an error, and never a wrong result.
+- **Where it is, a proposal:** in a branch `library` of the store. A program starts from it, and gets a fix with `merge`.
+- **Shown by:** [count-library.jl](../../probe/count-library.jl) and [count-library-calls.jl](../../probe/count-library-calls.jl) for the need.
+
+## 57. A small code fills in the keywords that a caller does not give
+
+**Planned** in the same plan. **A proposal.** A call goes to a slot that is named by the function and the set of keywords that the call gives. The code of this slot computes the default values and calls the body.
+
+- **Why:** a new default value or a new keyword compiles no caller.
+- **Rejected:** the caller fills in the values, because each caller then depends on them. **Rejected:** a list of names and values for each call, because each call must then look for names.
+- **Cost:** one small code for each set. In projectured, 1,016 functions have 1,620 sets in 4,950 calls.
+- **Shown by:** [count-keywords.jl](../../probe/count-keywords.jl) for the number of sets.
+
+## 58. A float has the bits that it has in Julia
+
+**Planned** in the same plan. **A proposal.** The compiler never changes the order of two operations with floats, and never joins them. The tests compare bits.
+
+- **Why:** an accepted program gives the result of stock Julia, and a result that is nearly equal hides other faults.
+- **Cost:** a function of the library must add a list in the same order as Julia.
+
 ## Open decisions
 
 | Question | Used now |
