@@ -24,7 +24,7 @@ store/giulia uses agent-a turn                   # each definition that uses it,
 store/giulia list agent-a "a screen"             # each definition that contains a text, with the lines
 store/giulia compare main agent-a                # each definition that differs, with the lines that changed
 store/giulia explain agent-a test_wrap           # the first call that gives another result than before
-store/giulia merge agent-a main
+store/giulia merge agent-a main                  # brings the edits of `agent-a` into `main`, with the results of the tests
 store/giulia run main                            # a line for each state, and for each edit of `main` that it takes
 store/giulia save main program                   # writes the program as files into a folder of a git repository
 store/giulia load program theirs MERGE_HEAD      # lets the branch `theirs` have the program of a commit

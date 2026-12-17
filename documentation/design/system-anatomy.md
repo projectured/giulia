@@ -54,7 +54,7 @@ machine code of the files in `compiler/` and `server/`. `giulia start <folder>` 
 | `giulia uses <branch> <thing>... [--in <group>...]` | gives each definition that uses a thing, with the lines of the uses |
 | `giulia list <branch> [<text>] [--in <group>...]` | gives the groups, the definitions of some groups, or the definitions that contain a text |
 | `giulia compare <branch> <branch>` | gives what the second branch has in another way than the first one, with the lines that changed |
-| `giulia set <branch> --from <program> [<group>]` | puts the definitions of the input into a branch, and gives the results of the tests; new ones go to the end of the group |
+| `giulia set <branch> --from <program> [<group>]` | puts the definitions of the input into a branch; new ones go to the end of the group |
 | `giulia set <branch> --from <program> [<group>] --whole` | the same, but the input is the whole program or the whole group, so a definition that is not in it is deleted |
 | `giulia rename <branch> --from <program> <thing> <name>` | gives a thing another name |
 | `giulia move <branch> --from <program> <thing> <group> [<thing>]` | puts a thing at the end of a group, or behind another thing |
@@ -114,7 +114,7 @@ The queries are functions of the compiler, in [Query.gl](../../compiler/Query.gl
 
 ### The edits by text
 
-`set` stores the program and then runs the tests that the edit reaches. So the agent needs no other request for their results:
+`set`, `delete`, `bind` and `merge` store the program and then run the tests that the edit reaches. So the agent needs no other request for their results:
 
 ```
 giulia set main --from 2 < new-text      # a `wrap` with another limit
@@ -123,7 +123,8 @@ giulia set main --from 2 < new-text      # a `wrap` with another limit
  "blocked": [], "compiled_count": 3, "ran_count": 3}}
 ```
 
-`compiled_count` and `ran_count` are numbers, because an agent seldom needs the names. `giulia test` gives them. The exit code is 0 when the edit is stored, also when a test does not pass. When an agent ends the command in a test, the edit stays.
+`compiled_count` and `ran_count` are numbers, because an agent seldom needs the names. `giulia test` gives them. `rename` and `move` run no test, because they change no
+result. A new name can make a function a test, such as `test_wrap` for `check_wrap`, and `giulia test` then runs it. The exit code is 0 when the edit is stored, also when a test does not pass. When an agent ends the command in a test, the edit stays.
 
 `show` prints a whole program as one text. Its first line is `# program 3, groups: …` with the number for `--from`, and `set` ignores this line. Then each group starts with a line of its own, and
 the comment of the group is directly below it:

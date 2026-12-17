@@ -29,8 +29,8 @@ const USAGE = """
       giulia compare <branch> <branch>          give each definition that the second branch has in another way than the
                                                 first one, with the lines that changed
       giulia set <branch> --from <program> [<group>]
-                                                put the definitions of the input into a branch, and run the tests that
-                                                the edit can change; new ones go to the end of the group
+                                                put the definitions of the input into a branch; new ones go to the
+                                                end of the group
       giulia set <branch> --from <program> [<group>] --whole
                                                 let the input be the whole program, or the whole group, in the form that
                                                 show prints; a definition that is not in it is deleted
@@ -59,6 +59,7 @@ const USAGE = """
     <program> is the number of the program in which you read the names and the text; each answer has this number.
     When the branch has a newer program, the edit is merged into it. When another agent changed the same part of a
     definition, nothing changes, and the answer has the texts of both under "conflicts".
+    The answers of set, delete, bind and merge also have the results of the tests.
     <thing> is a name, such as wrap, 'wrap(Int)' or State.speed. When more than one thing has the name, the answer
     lists them with their numbers, such as wrap₄₁₂. A definition with a number in the input of set is this thing,
     also when the name before the number is a new one.
@@ -91,7 +92,7 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
         return answer_branch_end!(server, parameters[1])
     elseif command in ("set", "rename", "delete", "move", "bind") && length(parameters) >= 3 && parameters[2] == "--from"
         edit = make_edit(command, parameters[4:end], input)
-        edit === nothing || return answer_edit!(edit, server, parameters[1], parameters[3]; has_tests = command == "set")
+        edit === nothing || return answer_edit!(edit, server, parameters[1], parameters[3]; has_tests = command in ("set", "delete", "bind"))
     elseif command == "show" && length(parameters) >= 1
         return answer_text!(server, parameters[1], filter(!=("--numbers"), parameters[2:end]), "--numbers" in parameters[2:end])
     elseif command in ("uses", "list", "compare") && length(parameters) >= 1
@@ -209,9 +210,12 @@ end
 
 function answer_edit!(edit::Function, server::Server, branch::String, from::String; has_tests::Bool)
     before, state, edited = edit_branch!(edit, server, branch, from)
-    answer = describe_edit(before, state, edited)
-    return make_answer(true, has_tests ? (; answer..., tests = describe_edit_tests!(server, state)) : answer)
+    return has_tests ? answer_tested_edit!(server, before, state, edited) : make_answer(true, describe_edit(before, state, edited))
 end
+
+"The answer of an edit that can change the results of tests. It runs each test that has no result yet."
+answer_tested_edit!(server::Server, before::CheckedProgram, state::BranchState, edited::EditedProgram) =
+    make_answer(true, (; describe_edit(before, state, edited)..., tests = describe_edit_tests!(server, state)))
 
 # The program is in the store already, so a fault in the run of the tests is no fault of the edit.
 function describe_edit_tests!(server::Server, state::BranchState)
@@ -242,7 +246,7 @@ function answer_merge!(server::Server, source::String, target::String, resolutio
             bases = find_merge_bases(server.store, source_state.number, known.number, isempty(resolutions))
             bases, [get_program(server.store, number, known.number, known.checked.program) for number in something(bases, Int[])]
         end
-        bases === nothing && return make_answer(true, describe_edit(known.checked, known, EditedProgram(known.checked.program, [], Set())))
+        bases === nothing && return answer_tested_edit!(server, known.checked, known, EditedProgram(known.checked.program, [], Set()))
         if bases == [known.number]
             state = move_branch_state!(server, target, known, source_state)
             changes = find_changes(known.checked.program, source_state.checked.program)
@@ -253,7 +257,7 @@ function answer_merge!(server::Server, source::String, target::String, resolutio
             state = put_branch_state!(server, target, known, [known.number, source_state.number], edited)
         end
         # Another agent can change the branch before this merge ends. Then the merge starts again.
-        state === nothing || return make_answer(true, describe_edit(known.checked, state, edited))
+        state === nothing || return answer_tested_edit!(server, known.checked, state, edited)
     end
 end
 

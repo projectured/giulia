@@ -243,7 +243,7 @@ function compare_three_systems(random, edit_count; known_store = nothing)
             server = open_server(folder; time_limit = 0.2, draw_seed)
             counts[:restarts] += 1
         end
-        # An edit by text runs the tests too, so its answer says a part of the work.
+        # Most edits run the tests too, so their answer says a part of the work.
         find_work(name) = (found = match(Regex("\"$(name)_count\": (\\d+)"), answer.text); found === nothing ? 0 : parse(Int, found[1]))
         report = run_branch_tests!(server, branch)
         ran_count, compiled_count = length(report.ran) + find_work("ran"), length(report.compiled) + find_work("compiled")

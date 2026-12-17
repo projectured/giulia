@@ -109,11 +109,11 @@ Section 10.2 has the rules that step 2 added. [The anatomy](../../documentation/
 |---|---|---|
 | `giulia set <branch>` | exists; its answer also has the results of the tests | `set_text!` |
 | `giulia set <branch> --whole` | exists | `set_whole_text!` |
-| `giulia delete <branch> <thing>` | exists | `delete_definition!` |
-| `giulia rename`, `bind`, `move` | come with [the bound database](../done/the-program-is-a-bound-database.md) | `rename!`, `bind!`, `move!` |
-| `giulia branch`, `merge`, `take`, `delete-branch` | exist, or come with [the macros](the-macros-are-a-program-of-their-own.md) | none, because they are about more than one program |
+| `giulia delete <branch> <thing>`, `bind` | exist; their answers also have the results of the tests | `delete_thing!`, `bind_thing!` |
+| `giulia rename`, `move` | exist | `rename_thing!`, `move_thing!` |
+| `giulia branch`, `merge`, `take`, `delete-branch` | exist, and the answer of `merge` also has the results of the tests; `take` comes with [the macros](the-macros-are-a-program-of-their-own.md) | none, because they are about more than one program |
 
-- **`set` gives the results of the tests.** It stores the program first, so nothing is lost when the agent ends the command.
+- **`set`, `delete`, `bind` and `merge` give the results of the tests.** Each one stores the program first, so nothing is lost when the agent ends the command.
   The answer counts the tests that passed, and names each other one. `giulia test` stays.
 - **`set --whole` is the fallback for the whole program.** The text is the whole program, so a definition that is not in it
   is deleted. The answer lists each deleted one. Without `--whole`, a text can not delete anything, because the system can
@@ -416,7 +416,8 @@ form of the text, an example, and a table of what each of the two commands does.
 - **An empty text is refused,** and also a text of a whole program without the line of a group, because both can come from a shell command that failed.
 - **One text gives each thing one name.** A text that gives one thing two names, or one name to two things, is refused.
 - **The exit code of `set` is 0 when the edit is stored,** also when a test does not pass. `giulia test` has the exit code of the tests.
-- **Only `set` gives the results of the tests.** `delete`, `bind` and `merge` can change them too. They do not run them, because this plan names only `set`.
+- **`delete`, `bind` and `merge` also give the results of the tests,** because they can change them. This plan named only `set` first, and the owner accepted the three others on 2026-12-17.
+  `rename` and `move` change no result, so they run no test.
 
 **The proof.** The comparison `texts` makes random edits of random programs in which many things have the same name. In 1,000 rounds:
 
