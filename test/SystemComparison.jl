@@ -59,11 +59,23 @@ get_random_key(random, dict) = rand(random, sort!(collect(keys(dict))))
 can_call_itself(checks, slot) = slot in find_reached_slots(checks, values(checks[slot].called_slots))
 
 """
-A text that changes one function: a new body, sometimes with another result type or other arguments, or a new test. It uses nothing whose name needs the
-number of a thing.
+The definitions of a program that a random text can use: those without an error in which no name needs the number of a thing, and which need no other struct.
 """
+function find_usable_definitions(program, checks)
+    usable = filter(((_, definition),) -> !contains(definition.text, r"[₀-₉]"), remove_errors(program, checks).definitions)
+    is_usable(type) = (name = get_innermost_type(type); haskey(usable, name) || name in ("Int", "Bool"))
+    find_needed_types(slot, definition) = definition isa FunctionDefinition ? [find_types(definition); checks[slot].result_type] : find_types(definition)
+    # A struct that goes away can be the type of a field in another one.
+    while true
+        count = length(usable)
+        filter!(((slot, definition),) -> all(is_usable, find_needed_types(slot, definition)), usable)
+        length(usable) == count && return usable
+    end
+end
+
+"A text that changes one function: a new body, sometimes with another result type or other arguments, or a new test."
 function make_function_edit(random, program, checks)
-    valid = Giulia.Program(filter(((_, definition),) -> !contains(definition.text, r"[₀-₉]"), remove_errors(program, checks).definitions))
+    valid = Giulia.Program(find_usable_definitions(program, checks))
     result_types = Dict(slot => checks[slot].result_type for (slot, definition) in valid.definitions if definition isa FunctionDefinition && !is_test(definition))
     isempty(result_types) && return nothing
     slot = get_random_key(random, result_types)

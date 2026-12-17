@@ -943,8 +943,8 @@ things after each edit, where step 4 compares with stock Julia the program with 
 
 | Check | Number | Differences |
 |---|---|---|
-| edits of the proof | 13,000 | 0 |
-| outcomes of tests, each one in the server, in an empty store and in stock Julia | 351,555 | 0 |
+| edits of the proof | 27,100 | 0 |
+| outcomes of tests, each one in the server, in an empty store and in stock Julia | 733,474 | 0 |
 | loads of random programs into other ones (`loads`) | 224,682 | 0 |
 | edits of two servers that share a program through git (`exchange`) | 12,201 | 0 |
 
