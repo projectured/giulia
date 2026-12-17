@@ -2,7 +2,7 @@
 # with the machine code.
 
 const SERVER_FILES = ["System", "Sha256", "Json", "Database", "NumberMap", "Sort", "Store", "ProgramStore", "StoredQuestion", "StoredThing", "StoreWrite", "OpenProgram",
-                      "Library", "ShowAnswer", "EditAnswer", "BranchAnswer", "Server", "Usage", "Command"]
+                      "Library", "ShowAnswer", "EditAnswer", "BranchAnswer", "Keeper", "Server", "Usage", "Command"]
 const SERVER_FOLDER = joinpath(dirname(@__DIR__), "server")
 
 # The functions of the compiler have the slots before this one, so that a new one changes no number of the server.

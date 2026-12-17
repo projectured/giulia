@@ -5,8 +5,8 @@ using Giulia: get_branch_state!, get_program, run_query!
 load_helpers("BinderComparison", "NamedProgram", "NewServerUse", "ServerUse", "SystemComparison")
 
 """
-Send random commands to both servers, and compare each answer. Each server has a store of its own. Sometimes the server in the language starts again. Return how many
-commands of each kind there were.
+Send random commands to both servers, and compare each answer and each new program in the stores. Each server has a store of its own. Sometimes the server in the
+language starts again, also with other settings of its compiler. Return how many commands of each kind there were.
 """
 function compare_servers(random, command_count)
     counts = Dict(name => 0 for name in (:different, :refused, :late, :restarts))
@@ -53,10 +53,11 @@ function compare_servers(random, command_count)
                     if rand(random) < 0.02
                         kill(process, Base.SIGKILL)
                         wait(process)
-                        process = start_new_server(folder; seed)
+                        process = start_new_server(folder; seed, settings = rand(random, ("", "copy limit=0")))
                         counts[:restarts] += 1
                     end
                 end
+                counts[:checks_again] = length(read_parts_query(folder, "SELECT number FROM checks WHERE parent = 0")) - 1
             finally
                 kill(process, Base.SIGKILL)
                 wait(process)
@@ -76,13 +77,16 @@ read_parts(store, number) = Set(run_query!(store.database, """
     SELECT thing, part, CASE part WHEN ? THEN (SELECT text FROM contents WHERE hash = version) ELSE version END FROM changes WHERE program = ?""", Giulia.PART_CONTENT, number))
 
 "The same from the store of the server in the language."
-function read_new_parts(folder, number)
+read_new_parts(folder, number) = Set(read_parts_query(folder, """
+    SELECT (SELECT text FROM texts WHERE number = thing), part,
+           CASE WHEN version = 0 THEN NULL WHEN part = ? THEN CAST(version AS TEXT) ELSE (SELECT text FROM texts WHERE number = version) END
+    FROM changes WHERE program = ?""", Giulia.PART_SHORT_NUMBER, number))
+
+"The rows of a query in the store of the server in the language."
+function read_parts_query(folder, query, parameters...)
     database = Giulia.open_database(joinpath(folder, "store.sqlite"))
     try
-        return Set(run_query!(database, """
-            SELECT (SELECT text FROM texts WHERE number = thing), part,
-                   CASE WHEN version = 0 THEN NULL WHEN part = ? THEN CAST(version AS TEXT) ELSE (SELECT text FROM texts WHERE number = version) END
-            FROM changes WHERE program = ?""", Giulia.PART_SHORT_NUMBER, number))
+        return run_query!(database, query, parameters...)
     finally
         Giulia.close_database!(database)
     end

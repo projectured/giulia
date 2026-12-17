@@ -7,6 +7,7 @@
 const RUNTIME = ""                           # the program `giulia` itself
 
 struct ServerState
+    lock::Int                                # only the server has it, so a copy closes it
     listener::Int
     events::Int                              # the file of `epoll`, which waits for all others
     compiler::Int                            # the address of what `load_compiler!` reads
@@ -20,14 +21,15 @@ const SOCKET_FILE = "socket"
 const COMMAND_FILE = "giulia"
 
 function make_state()
-    prepare_folder()
+    lock = prepare_folder()
     compiler = run_preparation()
+    start_keeper(lock)
     listener = open_socket()
     events = check_call(Int(ccall((:epoll_create1, LIBC), Int32, (Int32,), Int32(CLOSE_ON_EXEC))), "wait for events")
     add_event!(events, listener, 1, EVENT_CONNECTION)
     folder = get_working_folder()
     write_text(1, combine_texts(["The server is ready. Its command is ", folder, "/", COMMAND_FILE, "\n"]))
-    return ServerState(listener, events, compiler)
+    return ServerState(lock, listener, events, compiler)
 end
 
 # Let a copy of this process make the store ready. Keep what it says in memory that the copies of the server share.
@@ -57,7 +59,7 @@ function get_working_folder()
     return read_c_text(get_address(bytes))
 end
 
-# Put the command `giulia` into the folder of the store, which is the working folder, and take the folder for this server.
+# Put the command `giulia` into the folder of the store, which is the working folder, and take the folder for this server. Return the file of the lock.
 function prepare_folder()
     lock = check_call(open_file("lock", OPEN_READ_WRITE | OPEN_CREATE), "open the file `lock`")
     if !lock_file(lock, LOCK_ALONE | LOCK_NO_WAIT)
@@ -72,6 +74,7 @@ function prepare_folder()
         end
         rename_file(new_path, COMMAND_FILE)
     end
+    return lock
 end
 
 const SOCKET_FAMILY = 1                      # `AF_UNIX`
@@ -143,6 +146,7 @@ function accept_request(state::ServerState)
     fault = make_memory_file()
     process = copy_process()
     if process == 0
+        close_file(state.lock)
         close_file(state.listener)
         close_file(state.events)
         replace_file(2, fault)

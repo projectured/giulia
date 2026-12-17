@@ -130,8 +130,9 @@ end
 function connect_to_store()
     database = open_database(STORE_FILE)
     ccall((:sqlite3_busy_timeout, SQLITE), Int32, (Int, Int32), database, Int32(600000))
-    # A loss of power can take the last changes away, and no other one. The keeper brings the log into the database.
-    run_commands!(database, "PRAGMA synchronous = NORMAL; PRAGMA wal_autocheckpoint = 0")
+    # A loss of power can take the last changes away, and no other one. The keeper brings the log into the database. After that, the log gets smaller again
+    # when it is larger than 16 MB.
+    run_commands!(database, "PRAGMA synchronous = NORMAL; PRAGMA wal_autocheckpoint = 0; PRAGMA journal_size_limit = 16777216")
     return Store(0, database, make_zeros(QUERY_COUNT), 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()))
 end
 
