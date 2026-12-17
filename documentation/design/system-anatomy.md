@@ -50,11 +50,12 @@ machine code of the files in `compiler/` and `server/`. `giulia start <folder>` 
 | Command | What it does |
 | --- | --- |
 | `giulia branch <new branch> <branch>` | makes a branch from another one |
-| `giulia show <branch> [<thing>...]` | prints the program or one group as a text, or definitions with their result types and their callers |
+| `giulia show <branch> [<thing>...] [--numbers]` | prints the program or one group as a text, or definitions with their result types and their callers; with `--numbers`, each definition and each field has its number |
 | `giulia uses <branch> <thing>... [--in <group>...]` | gives each definition that uses a thing, with the lines of the uses |
 | `giulia list <branch> [<text>] [--in <group>...]` | gives the groups, the definitions of some groups, or the definitions that contain a text |
 | `giulia compare <branch> <branch>` | gives what the second branch has in another way than the first one, with the lines that changed |
-| `giulia set <branch> --from <program> [<group>]` | puts the definitions of the input into a branch; new ones go to the end of the group |
+| `giulia set <branch> --from <program> [<group>]` | puts the definitions of the input into a branch, and gives the results of the tests; new ones go to the end of the group |
+| `giulia set <branch> --from <program> [<group>] --whole` | the same, but the input is the whole program or the whole group, so a definition that is not in it is deleted |
 | `giulia rename <branch> --from <program> <thing> <name>` | gives a thing another name |
 | `giulia move <branch> --from <program> <thing> <group> [<thing>]` | puts a thing at the end of a group, or behind another thing |
 | `giulia delete <branch> --from <program> <thing>` | removes a thing; a function goes with its methods |
@@ -110,6 +111,58 @@ giulia compare main agent-a
   each entry. `show` has no limit, because an agent changes its text and sends it back.
 
 The queries are functions of the compiler, in [Query.gl](../../compiler/Query.gl). They read the things of the program and their uses, so no query reads a text to find a name.
+
+### The edits by text
+
+`set` stores the program and then runs the tests that the edit reaches. So the agent needs no other request for their results:
+
+```
+giulia set main --from 2 < new-text      # a `wrap` with another limit
+{"program": 3, "changes": [{"slot": "wrap(Int)", "change": "changed", "result": {"old": "Int", "new": "Int"}}], "errors": [], "blocked_count": 0,
+ "tests": {"passed": 3, "problems": [{"test": "test_advance()", "outcome": "failed", "signal": 0, "used": ["advance(State)", "test_advance()", "wrap(Int)"]}],
+ "blocked": [], "compiled_count": 3, "ran_count": 3}}
+```
+
+`compiled_count` and `ran_count` are numbers, because an agent seldom needs the names. `giulia test` gives them. The exit code is 0 when the edit is stored, also when a test does not pass. When an agent ends the command in a test, the edit stays.
+
+`show` prints a whole program as one text. Its first line is `# program 3, groups: …` with the number for `--from`, and `set` ignores this line. Then each group starts with a line of its own, and
+the comment of the group is directly below it:
+
+```julia
+# group model/motion.gl
+# A point that moves.
+
+const LIMIT = 640
+
+struct State
+    position::Int
+end
+
+# group screen.gl
+
+function draw(state::State)
+    return state.position
+end
+```
+
+An agent can change this text and send it back. What `set` does with it depends on `--whole`:
+
+| | `set` | `set --whole` |
+| --- | --- | --- |
+| a definition that is not in the text | stays | is deleted |
+| a new definition | goes to the end of the group that its line names | stands where the text has it |
+| a definition that exists | keeps its place | gets the place that the text gives it |
+| the comment of a group | changes when the text has one | is the one of the text, or none |
+| a name that gets another kind, such as a constant that becomes a function | is refused | the old thing is deleted |
+
+- **With a group,** the text is about this group only, and has no line of a group. `show main motion.gl` prints such a text. With `--whole`, the other groups do not change, and a function
+  stays when it has a method in one of them.
+- **A whole text is refused** when it is empty, or when it is a whole program without the line of a group. So a lost text deletes no program. The line of a group with nothing below it empties this group.
+- **The numbers.** `show --numbers` prints the form of the files in git. A definition in such a text that has another name is still the same thing, with the same uses.
+  Without its number, it is a new thing, and the old one is deleted.
+- **A text gives each thing one name.** `set` refuses a text that gives one thing two names, or that gives one name to two things. A number behind the name tells which one is meant.
+
+[WholeText.gl](../../compiler/WholeText.gl) splits the text into its groups, and does what only a whole text does. The rest is the work of the binder.
 
 ## Things, names and places
 
@@ -237,8 +290,9 @@ Each answer has a record: the questions that it read, with their answers. `ask` 
 | [Printer.gl](../../compiler/Printer.gl) | a tree and its notes to a text. It decides each line end and each space of a content. |
 | [Thing.gl](../../compiler/Thing.gl), [Use.gl](../../compiler/Use.gl), [Place.gl](../../compiler/Place.gl) | the things of a program with their parts, and which thing uses which other one; the uses in a tree; the keys of the places |
 | [Binder.gl](../../compiler/Binder.gl), [Edit.gl](../../compiler/Edit.gl) | puts a text into a program; the edits without a text, such as another name |
-| [ShownText.gl](../../compiler/ShownText.gl) | the names that an agent sees, and the text of a group with them |
-| [SavedText.gl](../../compiler/SavedText.gl), [Load.gl](../../compiler/Load.gl) | the text of each thing for an agent and for git, which is made again only when a part of it changed; the way back from the files to the things |
+| [ShownText.gl](../../compiler/ShownText.gl) | the names that an agent sees |
+| [SavedText.gl](../../compiler/SavedText.gl), [Load.gl](../../compiler/Load.gl) | the text of each thing and of each group, for an agent and for git, which is made again only when a part of it changed; the way back from the files to the things |
+| [WholeText.gl](../../compiler/WholeText.gl) | the text of a whole program with a line for each group, and the edit that makes the program equal to such a text |
 | [Query.gl](../../compiler/Query.gl) | where a thing is used, what the groups hold, where a text stands, and which lines of a text are new |
 | [Merge.gl](../../compiler/Merge.gl) | brings the edits of one program into another one: of a branch, or of a request that names an older program |
 | [Question.gl](../../compiler/Question.gl), [Field.gl](../../compiler/Field.gl) | the questions, the records, and the way of an edit; the parts of an answer |
@@ -573,7 +627,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `JuliaComparison.jl`, `JuliaReader.jl` | the same program in stock Julia, and the same text with the parser of Julia |
 | `LanguageRun.jl`, `MachineCode.jl` | the calls of compiled functions, in the run process and in the test process |
 | `RandomProgram.jl`, `RandomLanguageProgram.jl`, `RandomEdit.jl` | random programs, and random changes of a text and of a definition |
-| `LanguageComparison.jl`, `QuestionComparison.jl`, `BinderComparison.jl`, `MergeComparison.jl`, `QueryComparison.jl`, `SystemComparison.jl` | the random comparisons: of the language, of the kept answers of the compiler, of the names of things, of the merge, of the queries, and of the whole system |
+| `LanguageComparison.jl`, `QuestionComparison.jl`, `BinderComparison.jl`, `MergeComparison.jl`, `QueryComparison.jl`, `WholeTextComparison.jl`, `SystemComparison.jl` | the random comparisons: of the language, of the kept answers of the compiler, of the names of things, of the merge, of the queries, of the edits with a whole text, and of the whole system |
 | `CompilerFaults.jl` | random faults in the compiler, and the report of each one |
 | `Workers.jl`, `TestFiles.jl` | not a helper of a test: the processes of the three commands, and the list of the test files |
 
@@ -635,6 +689,7 @@ what it printed. The second line has the sum of what the rounds counted, so it a
 | `binder` | 1,500 edits: each name keeps its thing | the binder, the commands |
 | `merges` | 1,000 edits, merges and edits from older programs: each part has the version that the rules say | the merge, the binder |
 | `queries` | 100 edits: `uses`, `list` and `compare` give what a search in all texts gives | the queries, the texts that an agent sees |
+| `texts` | 60 edits: a whole text that did not change changes nothing, and a changed one gives the program of this text | the binder, the text of a program, `set --whole` |
 | `reports` | 5 faults in the compiler: the report names the changed function, or one that calls it | `explain` |
 
 The seeds start at 1000, or at `--seed <number>`. A round can take 120 s (`--limit`), and a process ends after at most 5 rounds. When a
@@ -677,13 +732,14 @@ see, such as `> 0` in place of `!= 0` for a count. A missed fault is a question 
 - A program that runs shows its state only as text, and it has no input.
 - Nobody calls `collect` but an agent, and the code file does not become smaller.
 - The compiler keeps each answer in memory, also those of old programs, until it starts again. An edit of one function adds 0.1 to 0.6 MB, and a
-  new name 3 kB. The text of a whole program with 10,000 functions adds 110 MB each time. The first check of such a program uses 470 to 1,030 MB.
+  new name 3 kB. The text of a whole program with 10,000 functions adds 100 MB the first time, and 3.5 MB each other time. `set --whole` with this text adds 70 MB. The first check of such a program uses 470 to 1,030 MB.
 - A thing that comes back without its number is another thing. The definitions that used the old one keep their error until `giulia bind`.
 - A merge with conflicts names no program. When another agent changes one of the two branches before the decision comes, the decision is about the newer programs.
 - A merge is refused when a new name in one branch gives two methods of the other branch the same types. An agent must change one of the branches first.
 - When both branches add a field with the same name to a struct, these are two fields, so the content of the struct is a conflict.
 - A declaration about a library, such as `LIBC_strlen_is_pure`, holds by the name of its constant. So a new name of the library ends it.
-- `set` can change the comment of a group, but it can not remove it.
+- `set` can change the comment of a group, but only `set --whole` can remove it.
+- The comment of a definition can not start with a line such as `# group motion.gl`, because this line starts a group in the text of a program.
 - A crash of the compiler ends the server.
 - The report of a fault names the first call that gives something else. When more than one edit gives something else, the others come
   after the first one is right. An object counts as another one when only its identity differs.

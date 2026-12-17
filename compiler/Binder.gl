@@ -25,56 +25,117 @@ function split_name!(bound::BoundProgram, name::Int)
     return SplitName(get_number!(names, get_text_part(text, 1, place - 1)), find_numbered_thing!(bound, name, index))
 end
 
-# A text while its things are set.
+# A text, or its part about one group, while its things are set.
 mutable struct TextEdit
     bound::BoundProgram
     group::Int                               # the place of the group for the things that are new; or 0 until the first one of them
-    is_group_named::Bool                     # whether the request names this group
+    is_group_named::Bool                     # whether the request or the text names this group
+    is_whole::Bool                           # whether the text has each definition of the program or of the group
     place::Int                               # the place of the next thing in the text
     last_place::Int
     key_starts::Vector{String}               # the starts of the keys of the new things
+    reading::Reading
+    things::Vector{Int}                      # for each definition: the struct, the constant or the function; after `set_definitions!` the method
 end
 
 # The group of new things, when the request names no group.
 const MAIN_GROUP = "main.gl"
 
-# Put a text into a program. The things that the program does not have go into the group with the name `group_name`, which is "" when the
-# request names none. When the text has errors or the edit is refused, the program can be changed in part.
+# Put a text into a program. The things that the program does not have go into the group that a line of the text names, or into the one with the name
+# `group_name`, which is "" when the request names none. When the text has errors or the edit is refused, the program can be changed in part.
 function set_text!(bound::BoundProgram, text::String, group_name::String)
-    reading = read_definitions(text, bound.program.names)
-    if length(reading.error_lines) > 0
-        bound.error_lines = reading.error_lines
-        bound.error_messages = reading.error_messages
+    edits = read_text!(bound, text, group_name, false)
+    if length(edits) == 0
         return
     end
-    group = 0
-    if group_name != ""
-        group = find_group!(bound, group_name)
-        if group == 0
-            return
+    for edit in edits
+        if edit.reading.comment != "" && !edit.is_group_named
+            refuse!(bound, "the first comment belongs to a group; name the group, or remove the empty line after the comment")
+        elseif edit.reading.comment != "" && bound.fault == ""
+            set_group_comment!(edit)
         end
     end
-    edit = TextEdit(bound, group, group != 0, 0, 2 * length(reading.definitions), String[])
-    if reading.comment != "" && group == 0
-        refuse!(bound, "the first comment belongs to a group; name the group, or remove the empty line after the comment")
-    elseif reading.comment != ""
-        set_content!(bound, group, make_group_content(bound, group, reading.comment))
+    # Each thing of the text exists before the first use gets its thing. So a use can mean a thing that comes later in the text.
+    find_defined_things!(edits)
+    set_definitions!(edits)
+end
+
+# A name with a number comes first, because it can be a new name for the thing. The old name is then free for a new thing.
+function find_defined_things!(edits::Vector{TextEdit})
+    for edit in edits
+        edit.things = make_zeros(length(edit.reading.definitions))
     end
-    # Each thing of the text exists before the first use gets its thing. So a use can mean a thing that comes later in the text. A
-    # method stands behind its function, so each definition has two places.
-    owners = Int[]
-    for index in 1:length(reading.definitions)
-        if bound.fault == ""
-            edit.place = 2 * index - 1
-            push!(owners, find_defined_thing!(edit, reading.definitions[index]))
+    written_names = Int[]
+    last_number = edits[1].bound.last_short_number
+    find_named_definitions!(edits, true, written_names)
+    find_named_definitions!(edits, false, written_names)
+    for edit in edits
+        for index in 1:length(edit.reading.definitions)
+            # A new function stands where the text has its line, and otherwise before its first method.
+            if edit.bound.fault == "" && edit.reading.definitions[index].tree.kind == NODE_FUNCTION_NAME
+                thing = load_thing!(edit.bound, edit.things[index])
+                if thing.short_number > last_number
+                    edit.place = 2 * index - 1
+                    add_to_group!(edit, edit.things[index], get_new_group!(edit))
+                end
+            end
         end
     end
-    for index in 1:length(reading.definitions)
-        if bound.fault == ""
-            edit.place = 2 * index
-            set_definition_text!(edit, reading.definitions[index], owners[index])
+end
+
+# The group of the new things of a text.
+function get_new_group!(edit::TextEdit)
+    if edit.group == 0
+        edit.group = find_group!(edit.bound, MAIN_GROUP)
+    end
+    return edit.group
+end
+
+# A method stands behind its function, so each definition has two places. `written_names` has the name of each thing that the text defines.
+function find_named_definitions!(edits::Vector{TextEdit}, has_number::Bool, written_names::Vector{Int})
+    for edit in edits
+        for index in 1:length(edit.reading.definitions)
+            definition = edit.reading.definitions[index]
+            if edit.bound.fault == "" && is_name_with_number(edit.bound, definition.tree.name) == has_number
+                edit.place = 2 * index - 1
+                edit.things[index] = find_defined_thing!(edit, definition)
+                if edit.bound.fault == ""
+                    check_one_name!(edit.bound, edit.things[index], written_names)
+                end
+            end
         end
     end
+end
+
+# Two methods of a text can not give their function two names.
+function check_one_name!(bound::BoundProgram, index::Int, written_names::Vector{Int})
+    name = get_entry(written_names, index)
+    thing = load_thing!(bound, index)
+    if name != 0 && name != thing.name
+        refuse!(bound, combine_texts(["the text gives ", get_exact_name(bound, index), " the name ", get_text(bound.program.names, name), " too"]))
+    end
+    set_entry!(written_names, index, thing.name)
+end
+
+function is_name_with_number(bound::BoundProgram, name::Int)
+    text = get_text(bound.program.names, name)
+    return is_thing_number(text) || find_short_number(text) != 0
+end
+
+function set_definitions!(edits::Vector{TextEdit})
+    for edit in edits
+        for index in 1:length(edit.reading.definitions)
+            if edit.bound.fault == ""
+                edit.place = 2 * index
+                edit.things[index] = set_definition_text!(edit, edit.reading.definitions[index], edit.things[index])
+            end
+        end
+    end
+end
+
+function set_group_comment!(edit::TextEdit)
+    push!(edit.bound.given_things, edit.group)
+    set_content!(edit.bound, edit.group, make_group_content(edit.bound, edit.group, edit.reading.comment))
 end
 
 # The content of a group: its comment, and a last line with its number.
@@ -173,7 +234,9 @@ function find_defined_thing!(edit::TextEdit, definition::Definition)
     end
     parts = split_name!(bound, definition.tree.name)
     index = parts.thing
-    if index == 0 && bound.fault == ""
+    if index == 0 && bound.fault == "" && edit.is_whole
+        index = find_thing_of_kind!(bound, definition.tree.name, kind)
+    elseif index == 0 && bound.fault == ""
         index = find_used_thing!(bound, definition.tree.name)
     end
     if bound.fault != ""
@@ -194,10 +257,7 @@ function find_defined_thing!(edit::TextEdit, definition::Definition)
         else
             set_kind!(bound, index, kind)
         end
-        if edit.group == 0
-            edit.group = find_group!(bound, MAIN_GROUP)
-        end
-        add_to_group!(edit, index, edit.group)
+        add_to_group!(edit, index, get_new_group!(edit))
     elseif describe_kind(thing.kind) != describe_kind(kind) || is_field(thing)
         refuse!(bound, combine_texts([get_text(names, definition.tree.name), " is a ", describe_thing_kind(thing), ", and the text has a ", describe_kind(kind),
                                       " with this name"]))
@@ -205,6 +265,23 @@ function find_defined_thing!(edit::TextEdit, definition::Definition)
     end
     give_written_name!(bound, index, parts.name)
     return index
+end
+
+# The thing with a name and a kind. A thing of another kind goes away when a whole text does not have it.
+function find_thing_of_kind!(bound::BoundProgram, name::Int, kind::Int)
+    found = Int[]
+    entry = get_named_things!(bound, name)
+    for index in entry.things
+        if describe_kind(load_thing!(bound, index).kind) == describe_kind(kind)
+            push!(found, index)
+        end
+    end
+    if length(found) > 1
+        refuse_shared_name!(bound, name, found)
+    elseif length(found) == 1
+        return found[1]
+    end
+    return 0
 end
 
 # Give a thing the name that stands before its number in a text.
@@ -251,7 +328,7 @@ function add_to_group!(edit::TextEdit, index::Int, group::Int)
     set_place!(bound, index, group, make_counted_key(start, rem(edit.place - 1, START_COUNT) + 1))
 end
 
-# Bind each name of a definition, and give the thing its content. `owner` is the struct, the constant or the function.
+# Bind each name of a definition, and give the thing its content. `owner` is the struct, the constant or the function. Return the thing.
 function set_definition_text!(edit::TextEdit, definition::Definition, owner::Int)
     bound = edit.bound
     names = bound.program.names
@@ -272,7 +349,7 @@ function set_definition_text!(edit::TextEdit, definition::Definition, owner::Int
             end
         end
         if bound.fault != ""
-            return
+            return 0
         end
     end
     index = owner
@@ -282,13 +359,14 @@ function set_definition_text!(edit::TextEdit, definition::Definition, owner::Int
         check_fields!(bound, tree)
     end
     if bound.fault != ""
-        return
+        return 0
     elseif has_number(bound.given_things, index)
         refuse!(bound, combine_texts(["the text defines ", get_text(names, definition.slot), " two times"]))
-        return
+        return 0
     end
     push!(bound.given_things, index)
     set_content!(bound, index, print_content(names, tree, definition.notes))
+    return index
 end
 
 # The method of a function with a slot. A new one goes into the group that the request names, or beside its function.

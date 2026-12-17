@@ -327,12 +327,12 @@ end
 
 # Give a thing of the source its function and its group again, when the target deleted them.
 function restore_owners!(merge::Merge, index::Int)
-    things = merge.bound.things
-    thing = things[index]
-    if thing.kind == NODE_FUNCTION && !is_live(things[thing.owner])
+    bound = merge.bound
+    thing = load_thing!(bound, index)
+    if thing.kind == NODE_FUNCTION && !is_live(load_thing!(bound, thing.owner))
         restore_thing!(merge, thing.owner)
     end
-    if thing.group != 0 && !is_live(things[thing.group])
+    if thing.group != 0 && !is_live(load_thing!(bound, thing.group))
         restore_thing!(merge, thing.group)
     end
 end

@@ -1,6 +1,6 @@
 # The tools of an agent are functions
 
-> **Status (2026-12-17):** approved by the owner, who decided the main points in a discussion. Steps 1 and 2 are done (sections 10.1 and 10.2).
+> **Status (2026-12-17):** approved by the owner, who decided the main points in a discussion. Steps 1, 2 and 3 are done (sections 10.1, 10.2 and 10.3).
 > The owner accepted the change of the four queries that step 1 proposed. Steps 2 and 3 do not wait for the server in Giulia
 > ([section 10](#10-the-steps)). Steps 4 to 7 start after step 6 of
 > [the compiler that compiles itself](the-compiler-compiles-itself.md), so the server is written one time.
@@ -107,8 +107,8 @@ Section 10.2 has the rules that step 2 added. [The anatomy](../../documentation/
 
 | Command | State | Function |
 |---|---|---|
-| `giulia set <branch>` | exists; its answer also gets the results of the tests | `set_text!` |
-| `giulia set <branch> --whole` | new | none |
+| `giulia set <branch>` | exists; its answer also has the results of the tests | `set_text!` |
+| `giulia set <branch> --whole` | exists | `set_whole_text!` |
 | `giulia delete <branch> <thing>` | exists | `delete_definition!` |
 | `giulia rename`, `bind`, `move` | come with [the bound database](../done/the-program-is-a-bound-database.md) | `rename!`, `bind!`, `move!` |
 | `giulia branch`, `merge`, `take`, `delete-branch` | exist, or come with [the macros](the-macros-are-a-program-of-their-own.md) | none, because they are about more than one program |
@@ -294,9 +294,10 @@ the tools as a program of their own, so they come with step 4: the one table of 
   *Done when* `find_uses` agrees with a search in the contents of the whole program in 1,000 random programs, and the changed lines of `compare` make one
   text from the other.
   *Done 2026-12-17*, see section 10.2. Both conditions hold.
-- [ ] **Step 3: the edits by text.** The results of the tests in the answer of `set`, `set --whole`, and `show --numbers`.
+- [x] **Step 3: the edits by text.** The results of the tests in the answer of `set`, `set --whole`, and `show --numbers`.
   *Done when* `show` and then `set --whole` change nothing in 1,000 random programs, and random changes of the whole text
   give the program of this text.
+  *Done 2026-12-17*, see section 10.3. Both conditions hold.
 - [ ] **Step 4: the instances.** `start`, `evaluate`, `forget`, `stop` and `instances`.
   *Done when* the example of section 3 runs without its `update`, and each case of section 5 that ends a request leaves the
   variables as they were.
@@ -400,6 +401,47 @@ definitions with a random text agree with a search in all texts. The lines of `c
 
 The limit of section 11 is 10 ms. [run-measures.jl](../../test/run-measures.jl) has these requests as number 10, but not the third one. The three that read much of the program need more time when other work fills the cache of the processor:
 `list` with a text then needed up to 18 ms and `compare` up to 22 ms. The first search after the start of the compiler prints each definition, and needs about 0.15 s.
+
+### 10.3 What step 3 gave
+
+`set` and `set --whole` are functions in [Binder.gl](../../compiler/Binder.gl) and [WholeText.gl](../../compiler/WholeText.gl). [The anatomy](../../documentation/design/system-anatomy.md#the-edits-by-text) has the
+form of the text, an example, and a table of what each of the two commands does.
+
+**The rules that step 3 added.** They are proposals of the assistant:
+
+- **The text of a program has a line for each group,** such as `# group motion.gl`. Without it, the way from the text back to the program loses the groups. `set` reads these lines too, so one
+  text can give many groups new definitions.
+- **`set --whole` also takes one group.** The text is then this group, and the others stay.
+- **The order is the one of the text.** Without `--whole`, a thing that exists keeps its place.
+- **An empty text is refused,** and also a text of a whole program without the line of a group, because both can come from a shell command that failed.
+- **One text gives each thing one name.** A text that gives one thing two names, or one name to two things, is refused.
+- **The exit code of `set` is 0 when the edit is stored,** also when a test does not pass. `giulia test` has the exit code of the tests.
+- **Only `set` gives the results of the tests.** `delete`, `bind` and `merge` can change them too. They do not run them, because this plan names only `set`.
+
+**The proof.** The comparison `texts` makes random edits of random programs in which many things have the same name. In 1,000 rounds:
+
+- 179,762 whole texts that did not change changed nothing, with and without the numbers.
+- 54,648 random changes of a whole text gave the program of this text. The test makes the expected text from the parts of the text, and not from the program. 14,054 of these texts also went into an empty
+  program, with `--whole` and without it, and all three programs have the same text.
+- 24,959 random changes of a whole group gave the program that the whole text with this group gives.
+
+**What the random texts found.** Six faults, and all are repaired. Three of them were in the edits before this step:
+
+- A text could give a function two names. The last one held, and no error said so.
+- Nobody could name one of two groups with the same name, because `set` and `move` did not read `motion₅₀.gl`.
+- The answer of an edit with a new comment of a group said `bound` in place of `changed`.
+
+**Deliberate faults.** [WholeTextTest.jl](../../test/WholeTextTest.jl) finds 115 of 126 random faults in `WholeText.gl`. The 11 others change nothing in what the compiler does.
+
+**The measures.** The median time of a request in a program with 10,000 functions and 617 kB of text, after a change of one function:
+
+| Request | Time | Memory that the compiler keeps |
+|---|---|---|
+| `set` with this function, and its tests | 10 to 30 ms | 0.3 MB |
+| `show` of the whole program | 14 ms | 3.5 MB, and 100 MB the first time |
+| `set --whole` with the whole program, and its tests | 100 ms | 70 MB |
+
+The whole text is a fallback, and no limit was set for it. [run-measures.jl](../../test/run-measures.jl) now has 250 ms as number 11, a proposal of the assistant.
 
 ## 11. The proof and the measures
 

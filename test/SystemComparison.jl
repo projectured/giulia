@@ -243,7 +243,10 @@ function compare_three_systems(random, edit_count; known_store = nothing)
             server = open_server(folder; time_limit = 0.2, draw_seed)
             counts[:restarts] += 1
         end
+        # An edit by text runs the tests too, so its answer says a part of the work.
+        find_work(name) = (found = match(Regex("\"$(name)_count\": (\\d+)"), answer.text); found === nothing ? 0 : parse(Int, found[1]))
         report = run_branch_tests!(server, branch)
+        ran_count, compiled_count = length(report.ran) + find_work("ran"), length(report.compiled) + find_work("compiled")
         (; outcomes, obstacles) = name_report(report)
         new_report = compute_new_report(new_program, known_store)
         is_equal = outcomes == new_report.outcomes && obstacles == new_report.obstacles
@@ -262,9 +265,9 @@ function compare_three_systems(random, edit_count; known_store = nothing)
         counts[:outcomes] += length(outcomes)
         foreach(((outcome, _),) -> counts[outcome == "no end" ? :no_end : Symbol(outcome)] += 1, values(outcomes))
         counts[:blocked] += length(report.obstacles)
-        counts[:ran] += length(report.ran)
-        counts[:kept] += length(outcomes) - length(report.ran)
-        counts[:compiled] += length(report.compiled)
+        counts[:ran] += ran_count
+        counts[:kept] += max(0, length(outcomes) - ran_count)
+        counts[:compiled] += compiled_count
         counts[:changed] += count(((test, outcome),) -> haskey(old_outcomes[branch], test) && first(old_outcomes[branch][test]) != first(outcome), outcomes)
         old_outcomes[branch] = outcomes
         rand(random) < 0.05 && ask("collect")
@@ -426,7 +429,7 @@ write_state(value) = sprint(write_json, get_fields(value))
 # A server that deletes what nobody needs.
 
 "The text of an answer without what depends on the code and the results that the store has."
-remove_work(text) = replace(text, r", \"compiled\": .*" => "")
+remove_work(text) = replace(text, r", \"compiled(_count)?\": .*" => "")
 
 """
 Send the same random commands to two servers, where only the first one deletes what nobody needs. Each answer must be

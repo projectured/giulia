@@ -142,7 +142,7 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             action(store, edit)
         end
     end
-    show(store, branch) = write_program(get_checked_program(store, branch))
+    show(store, branch) = remove_group_lines(write_program(get_checked_program(store, branch)))
     find_errors(store, branch) = (checked = get_checked_program(store, branch); sort!([hide_numbers(error.message) for slot in keys(checked.checks) for error in Giulia.describe_errors(checked, slot)]))
     describe(action) = try (action(); []) catch exception; exception isa MergeException || rethrow(); map(Giulia.describe_conflict, exception.conflicts) end
 
@@ -317,7 +317,7 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             checked = get_checked_program(store, "a")
             for branch in ("b", "a", "b", "a")
                 checked = make_checked_program(get_program(store, branch), checked)
-                @test is_same(checked, get_checked_program(store, branch)) && write_program(checked) == show(store, branch)
+                @test is_same(checked, get_checked_program(store, branch)) && remove_group_lines(write_program(checked)) == show(store, branch)
             end
         end
     end
@@ -407,7 +407,7 @@ end
 @testset "an edit of an older program" begin
     """
     Two agents read the same program. The first one makes some edits, and then the request of the second one comes. Return its answer without the number of the
-    program, and the new text of the program or of one group.
+    program and without the tests, and the new text of the program or of one group.
     """
     function ask_late(text, edits, request...; input = "", first_edits = [], group = "")
         with_server(; draw_seed = make_seed_source(1)) do server
@@ -422,7 +422,7 @@ end
             answer.is_good == (new_number != number) || contains(answer.text, "\"changes\": []") || error("a refused request changed the program")
             answer.is_good || contains(answer.text, "\"program\": $number, ") || contains(answer.text, "\"error\"") || error("the answer has no number")
             checked = get_checked_program(server.store, "main")
-            return replace(chomp(answer.text), r"\"program\": \d+, " => ""), (isempty(group) ? write_program(checked) : show_group(checked, group))
+            return replace(chomp(answer.text), r"\"program\": \d+, " => "", r", \"tests\": .*" => "}"), (isempty(group) ? write_program(checked) : show_group(checked, group))
         end
     end
     edit(arguments...; input = "") = (arguments, input)

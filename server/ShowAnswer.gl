@@ -294,17 +294,21 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------ the definitions
 
-# Show a program, a group, or definitions. The first line of a text, and the JSON of a definition, have the number of the program.
-function answer_show(store::Store, branch::String, references::Vector{String})
+# Show a program, a group, or definitions. With `has_numbers`, each definition and each field has its number. The first line of a text, and the JSON of a definition, have the number of the program.
+function answer_show(store::Store, branch::String, references::Vector{String}, has_numbers::Bool)
     number = get_branch_program(store, branch)
     bound = open_program(store, number)
     head = combine_texts(["# program ", make_number_text(number)])
     if length(references) == 0
-        groups = list_groups(bound)
+        groups = String[]
+        for group in load_groups!(bound)
+            push!(groups, get_shown_name(bound, group))
+        end
+        groups = sort_shown_texts(groups)
         if length(groups) > 0
             head = combine_texts([head, ", groups: ", join_texts(groups, ", ")])
         end
-        return Answer(true, combine_texts([head, "\n\n", show_program(bound)]))
+        return Answer(true, combine_texts([head, "\n\n", show_program(bound, has_numbers)]))
     end
     things = Int[]
     for reference in references
@@ -315,16 +319,16 @@ function answer_show(store::Store, branch::String, references::Vector{String})
     write_number_field!(writer, "program", number)
     if length(things) == 1
         if load_thing!(bound, things[1]).kind == KIND_GROUP
-            return Answer(true, combine_texts([head, "\n\n", show_group(bound, things[1])]))
+            return Answer(true, combine_texts([head, "\n\n", show_group(bound, things[1], has_numbers)]))
         end
-        write_thing!(writer, bound, things[1])
+        write_thing!(writer, bound, things[1], has_numbers)
     else
         write_key!(writer, "things")
         open_list!(writer)
         for index in things
             start_value!(writer)
             open_object!(writer)
-            write_thing!(writer, bound, index)
+            write_thing!(writer, bound, index, has_numbers)
             close_object!(writer)
         end
         close_list!(writer)
@@ -348,12 +352,12 @@ function find_shown_thing(bound::BoundProgram, reference::String)
 end
 
 # Write a thing as `show` answers it: its text, and what the compiler knows about it.
-function write_thing!(writer::JsonWriter, bound::BoundProgram, index::Int)
+function write_thing!(writer::JsonWriter, bound::BoundProgram, index::Int, has_numbers::Bool)
     names = bound.program.names
     thing = load_thing!(bound, index)
     if thing.kind == KIND_GROUP
         write_text_field!(writer, "group", show_name(bound, thing.number))
-        write_text_field!(writer, "text", show_group(bound, index))
+        write_text_field!(writer, "text", show_group(bound, index, has_numbers))
         return
     end
     methods = Int[]
@@ -369,7 +373,7 @@ function write_thing!(writer::JsonWriter, bound::BoundProgram, index::Int)
     group = load_thing!(bound, thing.group)
     write_text_field!(writer, "slot", show_names(bound, slot))
     write_text_field!(writer, "group", show_name(bound, group.number))
-    write_text_field!(writer, "text", show_definition(bound, index))
+    write_text_field!(writer, "text", show_thing(bound, index, has_numbers))
     if thing.kind == NODE_FUNCTION_NAME
         slots = String[]
         for method in methods

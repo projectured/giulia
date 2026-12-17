@@ -18,8 +18,9 @@ const USAGE = """
     usage:
       giulia branch <new branch> <branch>       make a branch from another one
       giulia delete-branch <branch>             remove a branch; its own edits are lost
-      giulia show <branch> [<thing>...]         print the program, a group such as motion.gl, or definitions and what
-                                                calls them
+      giulia show <branch> [<thing>...] [--numbers]
+                                                print the program, a group such as motion.gl, or definitions and what
+                                                calls them; with --numbers, each definition and each field has its number
       giulia uses <branch> <thing>... [--in <group>...]
                                                 give each definition that uses a thing, with the lines of the uses
       giulia list <branch> [<text>] [--in <group>...]
@@ -28,8 +29,11 @@ const USAGE = """
       giulia compare <branch> <branch>          give each definition that the second branch has in another way than the
                                                 first one, with the lines that changed
       giulia set <branch> --from <program> [<group>]
-                                                put the definitions of the input into a branch; new ones go to the
-                                                end of the group
+                                                put the definitions of the input into a branch, and run the tests that
+                                                the edit can change; new ones go to the end of the group
+      giulia set <branch> --from <program> [<group>] --whole
+                                                let the input be the whole program, or the whole group, in the form that
+                                                show prints; a definition that is not in it is deleted
       giulia rename <branch> --from <program> <thing> <name>
       giulia delete <branch> --from <program> <thing>
       giulia move <branch> --from <program> <thing> <group> [<thing>]
@@ -56,7 +60,9 @@ const USAGE = """
     When the branch has a newer program, the edit is merged into it. When another agent changed the same part of a
     definition, nothing changes, and the answer has the texts of both under "conflicts".
     <thing> is a name, such as wrap, 'wrap(Int)' or State.speed. When more than one thing has the name, the answer
-    lists them with their numbers, such as wrap₄₁₂.
+    lists them with their numbers, such as wrap₄₁₂. A definition with a number in the input of set is this thing,
+    also when the name before the number is a new one.
+    In the input of set, a line such as `# group motion.gl` says the group of the definitions below it.
     An answer of uses, list and compare has at most 10,000 characters of entries, and says how many entries it left
     out. With --all, it has each one.
     """
@@ -85,9 +91,9 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
         return answer_branch_end!(server, parameters[1])
     elseif command in ("set", "rename", "delete", "move", "bind") && length(parameters) >= 3 && parameters[2] == "--from"
         edit = make_edit(command, parameters[4:end], input)
-        edit === nothing || return answer_edit!(edit, server, parameters[1], parameters[3])
+        edit === nothing || return answer_edit!(edit, server, parameters[1], parameters[3]; has_tests = command == "set")
     elseif command == "show" && length(parameters) >= 1
-        return answer_text!(server, parameters[1], parameters[2:end])
+        return answer_text!(server, parameters[1], filter(!=("--numbers"), parameters[2:end]), "--numbers" in parameters[2:end])
     elseif command in ("uses", "list", "compare") && length(parameters) >= 1
         query = read_query_parameters(parameters[2:end])
         count = query === nothing ? -1 : length(query.references)
@@ -169,8 +175,13 @@ end
 
 "The edit of a command, as a function that gets the things of a program in the memory of the compiler; or `nothing` for a wrong command."
 function make_edit(command::String, parameters::Vector{String}, input::String)
+    if command == "set"
+        names = filter(!=("--whole"), parameters)
+        length(names) <= 1 || return nothing
+        set! = "--whole" in parameters ? Compiler.set_whole_text! : Compiler.set_text!
+        return bound -> set!(bound, remove_head(input), get(names, 1, ""))
+    end
     count = length(parameters)
-    command == "set" && count <= 1 && return bound -> Compiler.set_text!(bound, remove_head(input), get(parameters, 1, ""))
     command == "rename" && count == 2 && return bound -> Compiler.rename_thing!(bound, parameters...)
     command == "delete" && count == 1 && return bound -> Compiler.delete_thing!(bound, parameters...)
     command == "move" && count in (2, 3) && return bound -> Compiler.move_thing!(bound, parameters[1], parameters[2], get(parameters, 3, ""))
@@ -180,9 +191,9 @@ end
 
 """
 Edit a branch. `from` is the number of the program in which the agent read the names and the text. When the branch has another program now, the edit is made in
-the old one, and then merged.
+the old one, and then merged. Return the program before the edit, the state of the branch, and the edit.
 """
-function answer_edit!(edit::Function, server::Server, branch::String, from::String)
+function edit_branch!(edit::Function, server::Server, branch::String, from::String)
     known, seed = get_branch_state!(server, branch), server.draw_seed()
     number = something(tryparse(Int, from), 0)
     program = number == known.number ? known.checked.program : get_old_program(server, branch, known, number, from)
@@ -190,9 +201,27 @@ function answer_edit!(edit::Function, server::Server, branch::String, from::Stri
     while true
         merged = number == known.number ? edited : merge_edit(program, edited, known.checked, known.number, seed, server.store.last_number)
         state = put_branch_state!(server, branch, known, [known.number], merged)
-        state === nothing || return answer_changes(known.checked, state, merged)
+        state === nothing || return known.checked, state, merged
         # Another agent was faster.
         known = get_branch_state!(server, branch)
+    end
+end
+
+function answer_edit!(edit::Function, server::Server, branch::String, from::String; has_tests::Bool)
+    before, state, edited = edit_branch!(edit, server, branch, from)
+    answer = describe_edit(before, state, edited)
+    return make_answer(true, has_tests ? (; answer..., tests = describe_edit_tests!(server, state)) : answer)
+end
+
+# The program is in the store already, so a fault in the run of the tests is no fault of the edit.
+function describe_edit_tests!(server::Server, state::BranchState)
+    try
+        (; passed, problems, blocked, compiled, ran) = describe_tests(run_state_tests!(server, state))
+        return (; passed, problems, blocked, compiled_count = length(compiled), ran_count = length(ran))
+    catch exception
+        exception isa InterruptException && rethrow()
+        report_fault!(server, "the tests after an edit gave a fault in the server", exception)
+        return (; error = describe_fault(exception))
     end
 end
 
@@ -213,7 +242,7 @@ function answer_merge!(server::Server, source::String, target::String, resolutio
             bases = find_merge_bases(server.store, source_state.number, known.number, isempty(resolutions))
             bases, [get_program(server.store, number, known.number, known.checked.program) for number in something(bases, Int[])]
         end
-        bases === nothing && return answer_changes(known.checked, known, EditedProgram(known.checked.program, [], Set()))
+        bases === nothing && return make_answer(true, describe_edit(known.checked, known, EditedProgram(known.checked.program, [], Set())))
         if bases == [known.number]
             state = move_branch_state!(server, target, known, source_state)
             changes = find_changes(known.checked.program, source_state.checked.program)
@@ -224,17 +253,17 @@ function answer_merge!(server::Server, source::String, target::String, resolutio
             state = put_branch_state!(server, target, known, [known.number, source_state.number], edited)
         end
         # Another agent can change the branch before this merge ends. Then the merge starts again.
-        state === nothing || return answer_changes(known.checked, state, edited)
+        state === nothing || return make_answer(true, describe_edit(known.checked, state, edited))
     end
 end
 
 "Say what an edit changed, and what is wrong now."
-function answer_changes(before::CheckedProgram, state::BranchState, edited::EditedProgram)
+function describe_edit(before::CheckedProgram, state::BranchState, edited::EditedProgram)
     after = state.checked
     changes = show_names(after, describe_changes(before, after, edited), before.program)
     answer = (; program = state.number, changes = sort!(changes; by = change -> change.slot), describe_faults(after)...)
     same_names = find_same_names(before, after, edited.changes)
-    return make_answer(true, isempty(same_names) ? answer : (; answer..., same_names))
+    return isempty(same_names) ? answer : (; answer..., same_names)
 end
 
 "The errors in a program, and the number of the other functions that can not run because of them."
@@ -330,20 +359,20 @@ describe_conflict(conflict::MergeConflict) =
     (; conflict.slot, part = ("name", "place", "content")[conflict.part], from = conflict.source, into = conflict.target)
 
 "Show a program, a group, or definitions. The first line of a text, and the JSON of a definition, have the number of the program."
-function answer_text!(server::Server, branch::String, references::Vector{String})
+function answer_text!(server::Server, branch::String, references::Vector{String}, has_numbers::Bool)
     (; number, checked) = get_branch_state!(server, branch)
     if isempty(references)
         groups = sort!(show_names(checked, [thing for (thing, content) in checked.program.contents if is_group(content)]))
         head = isempty(groups) ? "# program $number" : "# program $number, groups: $(join(groups, ", "))"
-        return Answer(true, string(head, "\n\n", write_program(checked)))
+        return Answer(true, string(head, "\n\n", write_program(checked, has_numbers)))
     end
     things = map(reference -> find_shown_thing(checked, reference), references)
     if length(things) > 1
-        return make_answer(true, (; program = number, things = map(thing -> describe_thing(checked, thing), things)))
+        return make_answer(true, (; program = number, things = map(thing -> describe_thing(checked, thing, has_numbers), things)))
     elseif is_group(checked.program, only(things))
-        return Answer(true, string("# program $number\n\n", show_text(checked, only(things))))
+        return Answer(true, string("# program $number\n\n", show_text(checked, only(things), has_numbers)))
     end
-    return make_answer(true, (; program = number, describe_thing(checked, only(things))...))
+    return make_answer(true, (; program = number, describe_thing(checked, only(things), has_numbers)...))
 end
 
 "The one thing with a text that a request means."
@@ -356,9 +385,9 @@ function find_shown_thing(checked::CheckedProgram, reference::String)
 end
 
 "A thing as `show` answers it: its text, and what the compiler knows about it."
-function describe_thing(checked::CheckedProgram, thing::String)
+function describe_thing(checked::CheckedProgram, thing::String, has_numbers::Bool = false)
     (; program, checks) = checked
-    is_group(program, thing) && return (; group = only(show_names(checked, [thing])), text = show_text(checked, thing))
+    is_group(program, thing) && return (; group = only(show_names(checked, [thing])), text = show_text(checked, thing, has_numbers))
     methods, users = use_things(checked) do bound
         (; kind, members, owner, users) = bound.things[get_index(bound, thing)]
         show(indices) = [get_text(bound, bound.things[index].number) for index in indices]
@@ -366,7 +395,7 @@ function describe_thing(checked::CheckedProgram, thing::String)
     end
     # A function with one method is this method.
     length(methods) == 1 && !startswith(show_text(checked, thing), '#') && (thing = only(methods); methods = String[])
-    slot, text, group = get_thing_slot(program, thing), show_text(checked, thing), get_group(program, thing)
+    slot, text, group = get_thing_slot(program, thing), show_text(checked, thing, has_numbers), get_group(program, thing)
     haskey(checks, slot) || return show_names(checked, (; slot, group, text, methods = sort_by_names!(checked, [get_thing_slot(program, method) for method in methods])))
     check = checks[slot]
     errors = [(; error.line, error.message) for error in describe_errors(checked, slot)]
@@ -379,14 +408,18 @@ function describe_thing(checked::CheckedProgram, thing::String)
 end
 
 function answer_tests!(server::Server, branch::String)
-    report = run_branch_tests!(server, branch)
+    answer = describe_tests(run_branch_tests!(server, branch))
+    return make_answer(isempty(answer.problems) && isempty(answer.blocked), answer)
+end
+
+"How many tests passed, why each other one did not, and what the run needed."
+function describe_tests(report::TestReport)
     (; checked) = report
     passed_count = count(result -> result.outcome == passed, report.results)
     show(values) = sort!(show_names(checked, values); by = value -> value isa String ? value : value.test)
     problems = show([describe_problem(checked, result) for result in report.results if result.outcome != passed])
     blocked = show([(; test, error_in) for (test, error_in) in report.obstacles])
-    return make_answer(isempty(problems) && isempty(blocked),
-                       (; passed = passed_count, problems, blocked, compiled = show(report.compiled), ran = show(report.ran)))
+    return (; passed = passed_count, problems, blocked, compiled = show(report.compiled), ran = show(report.ran))
 end
 
 function describe_problem(checked::CheckedProgram, result::TestResult)

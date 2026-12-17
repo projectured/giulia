@@ -80,6 +80,10 @@ remove_head(text::String) = replace(text, r"^# program \d+.*" => ""; count = 1)
 "Put a text into a checked program. New things go into a group, or into `main.gl`, or beside their function."
 set_text(checked::CheckedProgram, text::String, group::String = "") = edit_program(bound -> Compiler.set_text!(bound, remove_head(text), group), checked)
 
+"Make the program of a text, or the group of a text. A definition that the text does not have goes away."
+set_whole_text(checked::CheckedProgram, text::String, group::String = "") =
+    edit_program(bound -> Compiler.set_whole_text!(bound, remove_head(text), group), checked)
+
 # ------------------------------------------------------------------------------------------------------------------------- shown names
 
 """
@@ -106,15 +110,15 @@ replace_texts(change::Function, text::String) = contains(text, '~') ? change(tex
 replace_texts(change::Function, values::Vector) = [replace_texts(change, value) for value in values]
 replace_texts(change::Function, values::NamedTuple) = map(value -> replace_texts(change, value), values)
 
-"The text of a program, as an agent reads it."
-write_program(checked::CheckedProgram) = @lock COMPILER_LOCK Compiler.show_program(use_questions!(checked).bound)
+"The text of a program, as an agent reads it. With `has_numbers`, each definition and each field has its number, as in the files of git."
+write_program(checked::CheckedProgram, has_numbers::Bool = false) = @lock COMPILER_LOCK Compiler.show_program(use_questions!(checked).bound, has_numbers)
 
 "The text of a definition or of a group, or `nothing` when the program has no such thing."
-show_text(checked::CheckedProgram, thing::String) = @lock COMPILER_LOCK begin
+show_text(checked::CheckedProgram, thing::String, has_numbers::Bool = false) = @lock COMPILER_LOCK begin
     haskey(checked.program.contents, thing) || return nothing
     (; bound) = use_questions!(checked)
     index = get_index(bound, thing)
-    return bound.things[index].kind == Compiler.KIND_GROUP ? Compiler.show_group(bound, index) : Compiler.show_definition(bound, index)
+    return bound.things[index].kind == Compiler.KIND_GROUP ? Compiler.show_group(bound, index, has_numbers) : Compiler.show_thing(bound, index, has_numbers)
 end
 
 get_index(bound::Compiler.BoundProgram, thing::String) = Compiler.get_thing!(bound, Compiler.get_number!(bound.program.names, thing))

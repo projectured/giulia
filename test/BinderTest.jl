@@ -264,11 +264,13 @@ end
             function count_work(edits...)
                 known = get(server.branches, "main", nothing)
                 known === nothing || empty!(known.checked.questions.program.computed)
-                foreach(((arguments, input),) -> ask_good(arguments...; input), edits)
+                answers = join(ask_good(arguments...; input) for (arguments, input) in edits)
                 rows = Giulia.run_query!(server.store.database, "SELECT 1 FROM changes WHERE program = ?", get_program_number(server.store, "main"))
                 report = run_branch_tests!(server, "main")
                 (; questions) = report.checked
-                return length(rows), count(question -> question.kind == Compiler.ASK_FUNCTION, questions.program.questions[questions.program.computed]), length(report.compiled), length(report.ran)
+                # An edit by text runs the tests, and after the other edits `run_branch_tests!` does it.
+                find_work(name) = length(getfield(report, Symbol(name))) + sum(parse(Int, found[1]) for found in eachmatch(Regex("\"$(name)_count\": (\\d+)"), answers); init = 0)
+                return length(rows), count(question -> question.kind == Compiler.ASK_FUNCTION, questions.program.questions[questions.program.computed]), find_work("compiled"), find_work("ran")
             end
             ask_good(arguments...; input = "") = (answer = ask_server(server, arguments...; input); answer.is_good || error(answer.text); answer.text)
             edit(arguments...; input = "") = (arguments, input)
