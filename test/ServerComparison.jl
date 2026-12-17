@@ -1,6 +1,6 @@
 # The random comparison of the two servers: the one in the language gives each answer that the one in Julia gives.
 
-using Giulia: get_branch_state!, get_program
+using Giulia: get_branch_state!, get_program, run_query!
 
 load_helpers("BinderComparison", "NamedProgram", "NewServerUse", "ServerUse", "SystemComparison")
 
@@ -10,13 +10,26 @@ commands of each kind there were.
 """
 function compare_servers(random, command_count)
     counts = Dict(name => 0 for name in (:different, :refused, :late, :restarts))
-    with_server() do server
+    seed, last_number = rand(random, 1:1_000_000), Ref{Function}()
+    with_server(; draw_seed = () -> UInt64(seed + last_number[]())) do server
+        last_number[] = () -> first(only(run_query!(server.store.database, "SELECT MAX(number) FROM programs")))
         mktempdir() do folder
-            process = start_new_server(folder)
+            process, programs = start_new_server(folder; seed), Ref(1)
             function compare(arguments, input = "")
+                # The server in Julia gives a short number no second time, also after an edit that was refused.
+                server.store.last_number[] = find_last_stored_number(server.store)
                 expected = answer_request!(server, arguments, input)
                 code, text = send_request(folder, arguments, input)
-                counts[:different] += !compare_results("after $(join(arguments, ' ')), with the input\n$input", (code, text), (expected.is_good ? 0 : 1, remove_tests(expected.text)))
+                counts[:different] += !compare_answers(arguments, input, string(1 - code, text), string(Int(expected.is_good), remove_tests(expected.text)))
+                # A refused edit drew numbers for its new things. The next edit draws the same ones, and the server in Julia would take others when it remembers these.
+                expected.is_good || empty!(server.branches)
+                number = last_number[]()
+                if number > programs[]
+                    programs[] = number
+                    parts, expected_parts = read_new_parts(folder, number), read_parts(server.store, number)
+                    counts[:different] += !compare_results("in the program $number, after $(join(arguments, ' ')), with the input\n$input",
+                                                           sort_parts(setdiff(parts, expected_parts)), sort_parts(setdiff(expected_parts, parts)))
+                end
                 return expected.is_good
             end
             try
@@ -40,7 +53,7 @@ function compare_servers(random, command_count)
                     if rand(random) < 0.02
                         kill(process, Base.SIGKILL)
                         wait(process)
-                        process = start_new_server(folder)
+                        process = start_new_server(folder; seed)
                         counts[:restarts] += 1
                     end
                 end
@@ -51,6 +64,38 @@ function compare_servers(random, command_count)
         end
     end
     return counts
+end
+
+find_last_stored_number(store) =
+    only(only(run_query!(store.database, "SELECT COALESCE(MAX(CAST(version AS INTEGER)), 0) FROM changes WHERE part = ?", Giulia.PART_SHORT_NUMBER)))
+
+sort_parts(parts) = join(sort!(map(string, collect(parts))), '\n')
+
+"The parts that things got with a program: the long number of the thing, the part, and its version."
+read_parts(store, number) = Set(run_query!(store.database, """
+    SELECT thing, part, CASE part WHEN ? THEN (SELECT text FROM contents WHERE hash = version) ELSE version END FROM changes WHERE program = ?""", Giulia.PART_CONTENT, number))
+
+"The same from the store of the server in the language."
+function read_new_parts(folder, number)
+    database = Giulia.open_database(joinpath(folder, "store.sqlite"))
+    try
+        return Set(run_query!(database, """
+            SELECT (SELECT text FROM texts WHERE number = thing), part,
+                   CASE WHEN version = 0 THEN NULL WHEN part = ? THEN CAST(version AS TEXT) ELSE (SELECT text FROM texts WHERE number = version) END
+            FROM changes WHERE program = ?""", Giulia.PART_SHORT_NUMBER, number))
+    finally
+        Giulia.close_database!(database)
+    end
+end
+
+"Print where two answers start to differ. Return whether they are equal."
+function compare_answers(arguments, input, answer, expected)
+    answer == expected && return true
+    bytes, expected_bytes = codeunits(answer), codeunits(expected)
+    place = something(findfirst(index -> bytes[index] != expected_bytes[index], 1:min(length(bytes), length(expected_bytes))), min(length(bytes), length(expected_bytes)) + 1)
+    show(bytes) = String(bytes[max(1, place - 150):min(end, place + 250)])
+    println("A difference after $(join(arguments, ' ')), with the input\n$input\nat byte $place of the answer:\n$(show(bytes))\nexpected:\n$(show(expected_bytes))\n")
+    return false
 end
 
 # The server in the language does not run tests yet.
@@ -76,7 +121,7 @@ function choose_random_command(random, server, branches, branch)
     if choice < 0.12
         text = Giulia.write_program(checked, rand(random, Bool))
         other = rand(random, branches)
-        choice < 0.07 && (text = last(split(answer_request!(server, ["show", other], "").text, '\n'; limit = 3)))
+        choice < 0.07 && (text = answer_request!(server, ["show", other], "").text)
         choice > 0.10 && (text = text * "\n" * make_random_text(random, checked))
         return ["set", branch, "--from", "$from", "--whole"], text
     end

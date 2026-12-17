@@ -379,7 +379,7 @@ end
 function find_shown_thing(checked::CheckedProgram, reference::String)
     things = find_things(checked, reference)
     isempty(things) && throw(EditException("the program has no $reference"))
-    length(things) == 1 || throw(EditException("more than one thing has the name $reference: $(join(sort!(show_names(checked, "~" .* things)), ", "))"))
+    length(things) == 1 || throw(EditException("more than one thing has the name $reference: " * use_things(bound -> Compiler.list_things(bound, Compiler.find_things(bound, reference)), checked)))
     haskey(checked.program.contents, only(things)) || throw(EditException("$reference has no text of its own"))
     return only(things)
 end

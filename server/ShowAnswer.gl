@@ -87,15 +87,21 @@ function read_old_result_type(bound::BoundProgram, slot::Int)
     return read_result_type(program, get_answer_text!(program, stored.answer))
 end
 
+# The questions that the answer about each caller of a function read: its result type, or only its name when the caller has an obstacle before the call.
+function list_call_questions!(program::Program, slot::Int)
+    return [get_question!(program, ASK_RESULT_TYPE, slot), get_question!(program, ASK_METHODS, find_function_name(program, slot))]
+end
+
 # The slots of the functions that call the function in a slot now.
 function list_callers(bound::BoundProgram, slot::Int)
     program = bound.program
     callers = Int[]
-    ask(program, ASK_RESULT_TYPE, slot)
-    for reader in load_readers!(program, get_question!(program, ASK_RESULT_TYPE, slot))
-        question = program.questions[reader]
-        if question.kind == ASK_FUNCTION && question.state == STATE_VALID && is_calling(program, question.answer, slot)
-            push!(callers, question.name)
+    for read in list_call_questions!(program, slot)
+        for reader in load_readers!(program, read)
+            question = program.questions[reader]
+            if question.kind == ASK_FUNCTION && question.state == STATE_VALID && is_calling(program, question.answer, slot) && !has_number(callers, question.name)
+                push!(callers, question.name)
+            end
         end
     end
     return callers
@@ -106,15 +112,18 @@ function list_old_callers(bound::BoundProgram, slot::Int)
     program = bound.program
     link = program.store
     callers = Int[]
-    stored = link.questions[get_question!(program, ASK_RESULT_TYPE, slot)]
-    if stored.number != 0
-        statement = prepare_query!(link.store, QUERY_READERS, "SELECT reader FROM readers WHERE question = ?")
-        bind_number!(statement, 1, stored.number)
-        for reader in take_numbers!(statement)
-            if rem(reader, KIND_ROOM) == ASK_FUNCTION
-                state = read_state(link, reader)
-                if state.answer != 0 && is_calling(program, state.answer, slot)
-                    push!(callers, load_name!(program, div(reader, KIND_ROOM)))
+    for read in list_call_questions!(program, slot)
+        stored = link.questions[read]
+        if stored.number != 0
+            statement = prepare_query!(link.store, QUERY_READERS, "SELECT reader FROM readers WHERE question = ?")
+            bind_number!(statement, 1, stored.number)
+            for reader in take_numbers!(statement)
+                if rem(reader, KIND_ROOM) == ASK_FUNCTION
+                    state = read_state(link, reader)
+                    caller = load_name!(program, div(reader, KIND_ROOM))
+                    if state.answer != 0 && is_calling(program, state.answer, slot) && !has_number(callers, caller)
+                        push!(callers, caller)
+                    end
                 end
             end
         end

@@ -152,17 +152,23 @@ end
 
 # Refuse the edit because more than one thing has a name.
 function refuse_shared_name!(bound::BoundProgram, name::Int, things::Vector{Int})
-    refuse!(bound, combine_texts(["more than one thing has the name ", get_text(bound.program.names, name), ": ", list_things(bound, things),
-                                  "; write one of them, as `", get_exact_name(bound, things[1]), "`"]))
+    texts = list_exact_names(bound, things)
+    refuse!(bound, combine_texts(["more than one thing has the name ", get_text(bound.program.names, name), ": ", join_texts(texts, ", "), "; write one of them, as `",
+                                  texts[1], "`"]))
 end
 
-function list_things(bound::BoundProgram, things::Vector{Int})
+# The names of some things with their numbers, sorted.
+function list_exact_names(bound::BoundProgram, things::Vector{Int})
     texts = String[]
     for index in things
         push!(texts, get_exact_name(bound, index))
     end
     sort_texts!(texts)
-    return join_texts(texts, ", ")
+    return texts
+end
+
+function list_things(bound::BoundProgram, things::Vector{Int})
+    return join_texts(list_exact_names(bound, things), ", ")
 end
 
 # The thing of a name in the text, or 0 when no thing has it.
@@ -536,15 +542,19 @@ end
 
 # A function can not have two methods with the same types.
 function check_methods!(bound::BoundProgram)
+    doubles = Int[]
     for index in bound.changed_things
         thing = load_thing!(bound, index)
         if thing.kind == NODE_FUNCTION
             for other in load_members!(bound, thing.owner)
                 if other != index && load_thing!(bound, other).slot == thing.slot
-                    refuse!(bound, combine_texts(["the function has another method ", get_exact_name(bound, index), " already"]))
+                    push!(doubles, index)
                 end
             end
         end
+    end
+    if length(doubles) > 0
+        refuse!(bound, combine_texts(["the function has another method ", list_exact_names(bound, doubles)[1], " already"]))
     end
 end
 

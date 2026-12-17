@@ -110,6 +110,16 @@ function list_numbers(bound::BoundProgram, indices::Vector{Int})
     return numbers
 end
 
+# The numbers of the new things of an edit, and their places between others, come from this number. With the variable `GIULIA_SEED` of the environment, a test gets the
+# same ones again.
+function draw_edit_seed(store::Store)
+    seed = read_program_number(get_environment("GIULIA_SEED"))
+    if seed == 0
+        return draw_seed()
+    end
+    return UInt64(seed + read_first_number(store.database, "SELECT MAX(number) FROM programs"))
+end
+
 # Edit a branch. `from` is the number of the program in which the agent read the names and the text. When the branch has another program now, the edit is
 # made in the old one, and then merged.
 function answer_edit(store::Store, branch::String, from::String, command::EditCommand)
@@ -118,7 +128,7 @@ function answer_edit(store::Store, branch::String, from::String, command::EditCo
     if number != known && !is_ancestor(store, number, known)
         refuse_request(store, combine_texts(["the history of the branch ", branch, " has no program ", from, "; read the program again"]))
     end
-    chance = draw_seed()
+    chance = draw_edit_seed(store)
     last_number = find_last_short_number(store)
     edited = open_program(store, number)
     start_edit!(edited, chance, last_number)
@@ -435,12 +445,13 @@ function write_change!(writer::JsonWriter, bound::BoundProgram, kind::ThingChang
     slot = get_number!(program.names, kind.slot)
     old_result = read_old_result_type(bound, slot)
     result = read_result_type(program, ask(program, ASK_FUNCTION, slot))
-    write_open_field!(writer, "result", show_name(bound, result))
+    write_key!(writer, "result")
+    open_object!(writer)
+    write_open_field!(writer, "old", show_name(bound, old_result))
+    write_open_field!(writer, "new", show_name(bound, result))
+    close_object!(writer)
     if old_result != result
-        callers = Int[]
-        for caller in list_old_callers(bound, slot)
-            push!(callers, caller)
-        end
+        callers = list_old_callers(bound, slot)
         for caller in list_callers(bound, slot)
             if !has_number(callers, caller)
                 push!(callers, caller)
