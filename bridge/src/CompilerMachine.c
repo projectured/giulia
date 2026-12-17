@@ -1,0 +1,45 @@
+// Calls the compiler, which is written in its own language, inside of a Julia process. The call uses the stack of Julia. Each call
+// gets its region of memory, and what the call made stays in the region.
+
+#include "../../runtime/Machine.c"
+#include <errno.h>
+#include <setjmp.h>
+
+static jmp_buf start;
+
+_Noreturn void stop_run(void) { longjmp(start, 1); }
+
+_Noreturn void fail(const char *message) {
+    fprintf(stderr, errno ? "%s: %s\n" : "%s\n", message, strerror(errno));
+    _Exit(100);
+}
+
+void *reallocate(void *memory, size_t size) {
+    memory = realloc(memory, size);
+    if (!memory) fail("cannot get memory");
+    return memory;
+}
+
+void *map_memory(size_t size, int protection, int flags) {
+    void *memory = mmap(NULL, size, protection, flags | MAP_ANONYMOUS, -1, 0);
+    if (memory == MAP_FAILED) fail("cannot get memory");
+    return memory;
+}
+
+// The table gets the machine one time.
+void prepare_table(char **table) {
+    prepare_memory(0x1000);
+    table[0] = (char *)&machine;
+}
+
+// Gives whether the call is complete. The region begins with the arguments. `next` is the free place in it, and then the free place
+// after the call.
+bool call_compiler(char **table, SignatureCode *code, const char *function, void *result, const void *arguments, char **next, char *end) {
+    machine.next = *next;
+    machine.end = end;
+    region_size = end - (const char *)arguments;
+    if (_setjmp(start)) return false;
+    code(table, function, result, arguments);
+    *next = machine.next;
+    return true;
+}

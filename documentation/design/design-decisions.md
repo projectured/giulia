@@ -123,12 +123,17 @@ on its arguments. Only then is the result of a test that calls it kept.
 ## 10. The compiler is written in Giulia, and Julia runs it first
 
 **In part**, in [the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md). **The owner.** The
-compiler is in the language that it compiles, so stock Julia can run it. It accepts its own source. Its own machine code
-compiles this source too, and it gives the same text for LLVM as Julia. The server still runs the compiler in Julia.
+compiler is in the language that it compiles, so stock Julia can run it. Julia does this one time, when it builds the
+package in `bridge/`. This run compiles the compiler, and all other work uses the machine code that it gave. This code
+compiles the same source to the same bytes. The server around the compiler is still in Julia.
 
 - **Why:** the system gets its own cycle, and the way through Julia stays as a check.
+- **The server in Julia calls the machine code in its own process** (a proposal). So each test of the compiler and of the server
+  is a test of this code, and a test can read the records of the compiler.
 - **Shown by:** [SelfCompileTest.jl](../../bridge/test/SelfCompileTest.jl).
-- **Rejected:** Rust or C++. Then no edit of the compiler has the cycle of Giulia.
+- **Rejected:** Rust or C++. Then no edit of the compiler has the cycle of Giulia. Also a process of its own for the compiler
+  now, with texts as requests: the tests could then not read the records, and the server in Giulia decides this form.
+- **Limit:** a crash of the compiler ends the server in Julia. The server in Giulia has processes of their own for this work.
 
 ## 11. No global state, and no macros for now
 

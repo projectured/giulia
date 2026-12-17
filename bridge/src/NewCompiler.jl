@@ -1,64 +1,191 @@
 """
-The compiler in the folder `compiler`, which is written in the language itself. Here Julia runs it.
-
-In the language, each function marks its slot when it starts. Julia does not do this, so the module puts a mark at the start of
-each function: the function `n` writes 1 into `PART_MARKS[n]`.
+The compiler in the folder `compiler`, which is written in its own language and compiled by itself. Each function of the compiler is
+a function of this module too, which calls the machine code.
 """
 module NewCompiler
 
+using Libdl: Libdl
 using SHA: sha256
+using ..Giulia: C_COMPILER, CompilerCode, CompilerInJulia, RUNTIME_FOLDER, compile_compiler, get_processor
+using ..CompilerMemory: CompilerMemory, Elements, FIRST_PLACE, Place, RESULT_PLACE, Region, Value, compute_offsets, get_end, set_next!
 
-const FILES = ["Text", "TextTable", "FixedNames", "Token", "Node", "Parser", "JuliaNames", "Reader", "Field", "Question", "Layout",
-               "Checker", "LlvmHelper", "LlvmText", "LlvmOperation", "CFunction", "CodeText"]
-const FOLDER = joinpath(@__DIR__, "..", "..", "compiler")
+const PROCESSOR = get_processor()
+const CODE = compile_compiler(CompilerInJulia, CompilerInJulia.SOURCE)
+const PART_NAMES, PART_TEXTS = CODE.slots, CODE.texts
 
-const PART_MARKS = UInt8[]
-const PART_NAMES = String[]
-const PART_TEXTS = String[]
-const OTHER_TEXTS = String[]                 # the structs and the constants, which each function can depend on
-
-remove_lines(value) = value
-remove_lines(expression::Expr) = Expr(expression.head, (remove_lines(argument) for argument in expression.args if !(argument isa LineNumberNode))...)
-
-function get_signature(expression::Expr)
-    signature = expression.args[1]
-    signature.head === :(::) && (signature = signature.args[1])
-    return string(signature.args[1], "(", join((argument.args[2] for argument in signature.args[2:end]), ", "), ")")
-end
-
-"Put the mark of a function at its start."
-add_mark(expression::Expr, index::Int) =
-    Expr(:function, expression.args[1], Expr(:block, :(@inbounds PART_MARKS[$index] = 0x01), expression.args[2].args...))
-
-"Define what an expression of a file of the compiler says."
-function define_part(expression)
-    expression isa Expr || return
-    if expression.head === :function
-        push!(PART_MARKS, 0x00)
-        push!(PART_NAMES, get_signature(expression))
-        push!(PART_TEXTS, string(remove_lines(expression)))
-        expression = add_mark(expression, length(PART_MARKS))
-    else
-        push!(OTHER_TEXTS, string(remove_lines(expression)))
-    end
-    Core.eval(@__MODULE__, expression)
-end
-
-for file in FILES
-    path = joinpath(FOLDER, file * ".jl")
-    include_dependency(path)
-    foreach(define_part, Meta.parseall(read(path, String); filename = path).args)
-end
-
-compute_part_version(text::String) = bytes2hex(sha256(string(text, "\n", join(OTHER_TEXTS, "\n"))))
+compute_part_version(text::String) = bytes2hex(sha256(string(text, "\n", join(CODE.other_texts, "\n"))))
 const PART_VERSIONS = map(compute_part_version, PART_TEXTS)
+
+const MACHINE_SOURCE = joinpath(@__DIR__, "CompilerMachine.c")
+foreach(include_dependency, (MACHINE_SOURCE, joinpath(RUNTIME_FOLDER, "Machine.c"), joinpath(RUNTIME_FOLDER, "Runtime.h")))
+const MACHINE_LIBRARY = mktempdir() do folder
+    path = joinpath(folder, "machine.so")
+    run(`$C_COMPILER -shared -fPIC -o $path $MACHINE_SOURCE`)
+    read(path)
+end
+
+"The machine code of the compiler in the memory of this process. One task at a time can call it."
+struct LoadedCode
+    lock::ReentrantLock
+    call::Ptr{Cvoid}                         # `call_compiler` in `CompilerMachine.c`
+    get_fault::Ptr{Cvoid}
+    table::Vector{Ptr{UInt8}}                # the marks, then the machine, and then the address of each slot
+    first_entry::Int                         # the place of the machine in `table`
+    callers::Vector{Ptr{UInt8}}
+    shared::Region                           # it holds the array with the marks
+    free::Region                             # for the calls whose arguments and whose result are numbers and texts
+end
+
+const READ_WRITE, READ_EXECUTE, PRIVATE_MEMORY = 3, 5, 0x22
+
+"Put blocks of code into the memory of this process. Return the address of each block."
+function map_code(blocks::Vector{Vector{UInt8}})
+    offsets = cumsum([0; [(length(block) + 63) & -64 for block in blocks]])
+    start = @ccall mmap(C_NULL::Ptr{Cvoid}, last(offsets)::Csize_t, READ_WRITE::Cint, PRIVATE_MEMORY::Cint, -1::Cint, 0::Int)::Ptr{UInt8}
+    start == Ptr{UInt8}(-1) && throw(OutOfMemoryError())
+    foreach((offset, block) -> GC.@preserve(block, unsafe_copyto!(start + offset, pointer(block), length(block))), offsets, blocks)
+    status = @ccall mprotect(start::Ptr{Cvoid}, last(offsets)::Csize_t, READ_EXECUTE::Cint)::Cint
+    status == 0 || error("the system gives no memory for machine code")
+    return start .+ offsets[1:end-1]
+end
+
+const get_loaded_code = OncePerProcess{LoadedCode}() do
+    get_processor() == PROCESSOR || error("the compiler has machine code for another processor; build the package again")
+    library = mktemp() do path, file
+        write(file, MACHINE_LIBRARY)
+        close(file)
+        Libdl.dlopen(path)
+    end
+    count = length(PART_NAMES)
+    mark_entries = cld(count + 1, 8)
+    table = fill(C_NULL, mark_entries + 1 + count)
+    @ccall $(Libdl.dlsym(library, :prepare_table))(pointer(table, mark_entries + 1)::Ptr{Cvoid})::Cvoid
+    table[mark_entries+1+count:-1:mark_entries+2] = map_code(CODE.blocks)
+    signatures = collect(keys(CODE.callers))
+    callers = Dict(zip(signatures, map_code([CODE.callers[signature] for signature in signatures])))
+    return LoadedCode(ReentrantLock(), Libdl.dlsym(library, :call_compiler), Libdl.dlsym(library, :get_fault), table, mark_entries + 1,
+                      [callers[signature] for signature in CODE.signatures], Region(; is_shared = true), Region())
+end
+
+"The marks of the functions of the compiler: the byte `n` is 1 when the function `n` ran."
+function get_part_marks()
+    (; table, first_entry, shared) = get_loaded_code()
+    marks = Elements{UInt8}(shared.start + FIRST_PLACE, shared)
+    CompilerMemory.write_array!(marks.address, Ptr{UInt8}(pointer(table, first_entry)) - length(PART_NAMES), length(PART_NAMES), length(PART_NAMES))
+    return marks
+end
+
+"The place of the address of the function `index` in the table."
+get_part_entry(code::LoadedCode, index::Int) = code.first_entry + length(PART_NAMES) + 1 - index
+get_part_code(index::Int) = (code = get_loaded_code(); code.table[get_part_entry(code, index)])
+
+"Give the function `index` of the compiler other machine code, which `map_code` put into the memory."
+set_part_code!(index::Int, address::Ptr{UInt8}) = (code = get_loaded_code(); code.table[get_part_entry(code, index)] = address)
+
+"Call the function `index` of the compiler. Its arguments are at the start of the region, and it writes its result there too."
+function run_part!(code::LoadedCode, region::Region, index::Int)
+    (; table, first_entry) = code
+    next = Ref(region.next)
+    is_complete = GC.@preserve table @ccall gc_safe = true $(code.call)(
+        pointer(table, first_entry)::Ptr{Cvoid}, code.callers[index]::Ptr{Cvoid}, table[get_part_entry(code, index)]::Ptr{Cvoid},
+        (region.start + RESULT_PLACE)::Ptr{Cvoid}, region.start::Ptr{Cvoid}, next::Ptr{Ptr{UInt8}}, get_end(region)::Ptr{UInt8})::Bool
+    is_complete || stop_call(code)
+    set_next!(region, next[])
+    return nothing
+end
+
+function stop_call(code::LoadedCode)
+    size = Ref(0)
+    text = @ccall $(code.get_fault)(size::Ptr{Int})::Ptr{UInt8}
+    error(unsafe_string(text, size[]))
+end
+
+# The functions below define the structs, the constants and the functions of the compiler in this module.
+
+convert_type(type) = Meta.isexpr(type, :curly) && type.args[1] === :Vector ? :(Elements{$(convert_type(type.args[2]))}) : type === :nothing ? :Nothing : type
+holds_place(type::Type) = type <: Union{Place,Elements,Value}
+
+function define_struct(expression::Expr)
+    is_mutable, name, body = expression.args
+    fields = [field for field in body.args if field isa Expr]
+    names = [field.args[1] for field in fields]
+    types = [convert_type(field.args[2]) for field in fields]
+    if is_mutable
+        Core.eval(NewCompiler, :(struct $name <: Place
+            address::Ptr{UInt8}
+            region::Region
+        end))
+    else
+        Core.eval(NewCompiler, Expr(:struct, false, :($name <: Value), Expr(:block, (:($field::$type) for (field, type) in zip(names, types))...)))
+    end
+    offsets = compute_offsets((Core.eval(NewCompiler, type) for type in types)...)
+    parts = collect(zip(names, types, offsets))
+    if is_mutable
+        Core.eval(NewCompiler, quote
+            function Base.getproperty(place::$name, name::Symbol)
+                address, region = getfield(place, :address), getfield(place, :region)
+                GC.@preserve region begin
+                    $((:(name === $(QuoteNode(field)) && return CompilerMemory.read_value($type, address + $offset, region)) for (field, type, offset) in parts)...)
+                end
+                error("a ", $(string(name)), " has no field ", name)
+            end
+            function Base.setproperty!(place::$name, name::Symbol, value)
+                address, region = getfield(place, :address), getfield(place, :region)
+                GC.@preserve region begin
+                    $((:(name === $(QuoteNode(field)) && return (CompilerMemory.write_value!($type, address + $offset, value, region); value)) for (field, type, offset) in parts)...)
+                end
+                error("a ", $(string(name)), " has no field ", name)
+            end
+            Base.propertynames(::$name) = $(Tuple(names))
+        end)
+    else
+        Core.eval(NewCompiler, quote
+            CompilerMemory.read_value(::Type{$name}, address::Ptr{UInt8}, region::Region) =
+                $name($((:(CompilerMemory.read_value($type, address + $offset, region)) for (_, type, offset) in parts)...))
+            function CompilerMemory.write_value!(::Type{$name}, address::Ptr{UInt8}, value::$name, region::Region)
+                $((:(CompilerMemory.write_value!($type, address + $offset, getfield(value, $(QuoteNode(field))), region)) for (field, type, offset) in parts)...)
+            end
+        end)
+    end
+end
+
+function define_part(index::Int, text::String)
+    signature = Meta.parse(text).args[1]
+    signature.head === :(::) && (signature = signature.args[1])
+    types = [Core.eval(NewCompiler, convert_type(Meta.parse(type))) for type in split(CODE.signatures[index], '\n')]
+    result_type, argument_types = types[1], types[2:end]
+    offsets = compute_offsets(argument_types...)
+    last(offsets) <= RESULT_PLACE && CompilerMemory.get_size(result_type) <= FIRST_PLACE - RESULT_PLACE || error("the arguments or the result of $(PART_NAMES[index]) are too large")
+    arguments = [Symbol(:argument, number) for number in eachindex(argument_types)]
+    Core.eval(NewCompiler, quote
+        function $(signature.args[1])($(arguments...))
+            code = get_loaded_code()
+            @lock code.lock begin
+                known_region = CompilerMemory.find_region(($(arguments...),))
+                region = known_region !== nothing ? known_region : $(holds_place(result_type)) ? Region() : code.free
+                region === code.free && (region.next = region.start + FIRST_PLACE)
+                GC.@preserve region begin
+                    $((:(CompilerMemory.write_value!($type, region.start + $offset, $argument, region)) for (type, offset, argument) in zip(argument_types, offsets, arguments))...)
+                    run_part!(code, region, $index)
+                    return CompilerMemory.read_value($result_type, region.start + RESULT_PLACE, region)
+                end
+            end
+        end
+    end)
+end
+
+for expression in Meta.parseall(CompilerInJulia.SOURCE).args
+    Meta.isexpr(expression, :struct) && define_struct(expression)
+    Meta.isexpr(expression, :const) && Core.eval(NewCompiler, expression)
+end
+foreach(define_part, eachindex(PART_TEXTS), PART_TEXTS)
 
 """
 Make the questions about an empty program, with the functions of this compiler as inputs.
 """
 function make_marked_program()
     program = make_program()
-    program.part_marks = PART_MARKS                # one set of marks, so one task at a time can use the compiler
+    program.part_marks = get_part_marks()          # one set of marks, so one task at a time can use the compiler
     for (name, version) in zip(PART_NAMES, PART_VERSIONS)
         number = get_number!(program.names, name)
         push!(program.part_names, number)

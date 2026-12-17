@@ -1,19 +1,19 @@
 # The keys and the machine code of a program that the new compiler checked.
 
 """
-A program with the check of each definition and the key of each valid function. `records` holds what the last answer about each
-definition read: for a function, the answer with its code, which also read the answer with its check. The programs of one chain of
+A program with the check of each definition and the key of each valid function. `records` says which record the last answer about each
+definition has: for a function, the answer with its code, which also read the answer with its check. The programs of one chain of
 edits share `questions`, which has the last of them.
 """
 struct CheckedProgram
     program::Program
     checks::Dict{String,Check}
     keys::Dict{String,String}
-    records::Dict{String,Vector{Int}}
+    records::Dict{String,Tuple{Int,Ptr{UInt8}}}
     questions::Questions
 end
 
-const EMPTY_PROGRAM = CheckedProgram(Program(Dict()), Dict(), Dict(), Dict(), Questions())
+const EMPTY_PROGRAM = CheckedProgram(Program(Dict()), Dict(), Dict(), Dict(), Questions(nothing))
 
 """
 Check a program and compute its keys. `previous` is a program that is checked already, such as the one before an edit. Its
@@ -21,13 +21,14 @@ answers hold again when all that they read is the same.
 """
 make_checked_program(program::Program, previous::CheckedProgram = EMPTY_PROGRAM) = @lock COMPILER_LOCK begin
     questions = previous === EMPTY_PROGRAM ? Questions() : previous.questions
+    limit_size!(questions)
     change_definitions!(questions, program.definitions)
     NewCompiler.update_program!(questions.program)
     checked = CheckedProgram(program, Dict(), Dict(), Dict(), questions)
     for (slot, definition) in program.definitions
         kind = definition isa FunctionDefinition ? NewCompiler.ASK_CODE : NewCompiler.ASK_LAYOUT
-        record = checked.records[slot] = get_question(questions, kind, slot).reads
-        if get(previous.records, slot, nothing) === record && haskey(previous.keys, slot) &&
+        record = checked.records[slot] = CompilerMemory.get_identity(get_question(questions, kind, slot).reads)
+        if get(previous.records, slot, nothing) == record && haskey(previous.keys, slot) &&
            previous.program.definitions[slot].text == definition.text
             checked.checks[slot] = previous.checks[slot]
             checked.keys[slot] = previous.keys[slot]
@@ -37,6 +38,7 @@ make_checked_program(program::Program, previous::CheckedProgram = EMPTY_PROGRAM)
         end
     end
     foreach(slot -> checked.keys[slot] = compute_function_key(questions, slot), add_c_functions!(checked.checks))
+    set_size_limit!(questions)
     return checked
 end
 

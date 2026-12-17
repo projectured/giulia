@@ -1,8 +1,8 @@
 # The compiler compiles itself
 
 > **Status (2026-12-16):** approved by the owner. Changed on the same day, after the owner agreed to five
-> points: holders, the report of a fault, parts from Julia, C libraries, and documents. Steps 1 to 3 are done
-> (sections 8.1 to 8.3). The first two started before the prototype was complete, on the word of the owner. Step 4
+> points: holders, the report of a fault, parts from Julia, C libraries, and documents. Steps 1 to 4 are done
+> (sections 8.1 to 8.4). The first two started before the prototype was complete, on the word of the owner. Step 5
 > is next.
 
 ## 1. The goal
@@ -386,10 +386,10 @@ the owner does.
   blocks with constants, the C functions, and the copy of small functions into their callers.
   *Done when* each part gives the result of stock Julia, also in the cases that end the run, and the
   compiler accepts its own source. Done, see section 8.3.
-- [ ] **Step 4: the compiler compiles itself.** Julia runs the compiler, which compiles its own source
+- [x] **Step 4: the compiler compiles itself.** Julia runs the compiler, which compiles its own source
   (result 1). Result 1 compiles the same source (result 2).
   *Done when* both results have the same bytes for each function, and result 1 passes each test of the
-  compiler.
+  compiler. Done, see section 8.4.
 - [ ] **Step 5: the report of a fault.** The command `giulia explain agent-a 'test_advance()'`. The step
   begins with a probe, which finds how to compare arrays and long runs at a low cost.
   *Done when* 100 random faults in the compiler give a report, and the first difference is in the changed
@@ -401,6 +401,8 @@ the owner does.
   and a fault in one compile process or in one test stops nothing else.
 - [ ] **Step 7: its own cycle.** An agent changes the compiler with `giulia set`, and the server takes
   the update.
+  [The tools of an agent](the-tools-of-an-agent-are-functions.md), steps 2 to 7, come before this step, because the agents
+  that change the compiler then have these tools.
   *Done when* rows 13 and 14 of section 3 hold for an edit of the real compiler, 8 agents change the
   compiler in 8 branches at the same time, and a compiler with a fault can not become the server.
 - [ ] **Step 8: the proof and the measures.** Section 9, with a report in this plan.
@@ -632,6 +634,54 @@ the reasons in decisions 9, 18 and 34 to 36:
   name.
 
 **The tests** of the new compiler take 24 s after those of the prototype, which take 54 s with it.
+
+### 8.4 What step 4 gave
+
+**The two conditions hold:**
+
+- **Both results have the same bytes** for each of the 355 functions, 205,970 bytes of machine code, and for the 173 blocks
+  that call a function of one signature from outside.
+- **Result 1 passes each test of the compiler.** The package in `bridge/` uses result 1 for all work now: 49,788 checks of the shared
+  tests and 94 of the new compiler pass. The number of the shared checks changes a little from run to run, because a program that
+  runs takes more or fewer edits.
+
+**The way.** Julia runs the source of the compiler one time, when it builds the package. The build stores result 1 in the package.
+When the package runs, it puts the machine code into its own process, and each function of the compiler is a Julia
+function that calls it. A struct or an array of the compiler stays in the memory of the compiler, and Julia reads it there. So the tests
+read the records as before, and no test needed another form but those that change the compiler.
+
+**The marks of the compiler.** The compiler records which of its functions an answer used. With Julia, the bridge added marks to the
+source. Result 1 writes its own marks before the program table, as each program does. The slots have their numbers in the
+other direction, so the same bytes are the array that the compiler reads. The language needed no new feature for this.
+
+**A change of the compiler** now takes the way of a normal edit: the compiler that runs compiles the new text, and the new block
+gets its place in the table. The tests do this with 8 functions of the compiler, in 20 % of the random edits.
+
+**The proof** with result 1, with new seeds: 10,000 edits with 299,313 outcomes of tests, 37,155 states of programs that run, 40
+rounds with 16 agents, 40 rounds with `collect`, and 15,000 random edits of the questions. No difference.
+
+**The speed.** One compile of the compiler without LLVM takes 57 to 58 ms with result 1 and 96 to 101 ms in Julia, the best of 8 runs,
+three repeats. The cycle in the server, the median of 100 edits, in one run:
+
+| | With result 1 | Step 3 | Limit |
+|---|---|---|---|
+| the example | 3.8 ms | 4.1 to 4.2 ms | 50 ms |
+| 10,000 functions, `advance` reaches all | 37 ms | 43 to 117 ms | 100 ms |
+| 10,000 functions, all others reach `wrap` | 18 ms | 22 to 65 ms | 100 ms |
+| 10,000 functions, no other reaches `wrap` | 19 ms | 20 to 60 ms | 100 ms |
+
+Step 3 measured while more other work used the machine, so the two columns are not a comparison of the compilers.
+
+**The memory of the compiler** is a cost that step 6 must look at. The compiler has no garbage collector, so all that it makes stays
+until the end of a run. The first check of 10,000 functions uses 880 MB, 88 kB for each function. Each edit then adds 540 kB in
+this program, and 44 kB in one with 100 functions. The bridge starts the questions again when this is too much. In the server of step 6, a
+request ends its run, so its region is free after it. But one large request still needs the memory for all its functions at the same time.
+
+**A fault of the compiler** is an error in the server, with the text of the fault. A crash ends the server, until step 6 gives this
+work to processes of their own.
+
+**The tests** take 50 s: 29 s for those of the prototype and 21 s for those of the new compiler. Another run took 88 s, while
+other work used the machine. In step 3 they took 78 s in one run.
 
 ## 9. The proof and the measures
 

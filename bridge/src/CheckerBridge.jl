@@ -1,20 +1,42 @@
 # Gives the answers of the new compiler in the data types of the prototype.
 
-"The questions of the new compiler about a program, with the definitions that it has now. `source` is the table that gave them."
+"""
+The questions of the new compiler about a program, with the definitions that it has now. `source` is the table that gave them.
+Each edit uses more memory. When the questions use more than `size_limit` bytes, they start again.
+"""
 mutable struct Questions
-    const program::NewCompiler.Program
     const definitions::Dict{String,Definition}
     source::Dict{String,Definition}
+    size_limit::Int
+    program::NewCompiler.Program
+    Questions(::Nothing) = new(Dict(), Dict(), typemax(Int))          # the questions of no program
 end
 
 # The variable `GIULIA_SETTINGS` of the environment has the settings of the compiler, such as `copy limit=0`. A `,` is between two.
-function Questions()
+Questions() = (questions = Questions(nothing); questions.program = make_program_with_settings(); questions)
+
+function make_program_with_settings()
     program = NewCompiler.make_marked_program()
     for setting in eachsplit(get(ENV, "GIULIA_SETTINGS", ""), ','; keepempty = false)
         name, value = split(setting, '=')
         NewCompiler.set_input!(program, NewCompiler.ASK_SETTING, NewCompiler.get_number!(program.names, String(name)), String(value))
     end
-    return Questions(program, Dict(), Dict())
+    return program
+end
+
+get_used_size(questions::Questions) = CompilerMemory.get_used_size(CompilerMemory.get_region(questions.program))
+
+# What is in the memory of the first check stays, and what the edits add is for the most part not used again.
+set_size_limit!(questions::Questions) = questions.size_limit == typemax(Int) && (questions.size_limit = 2 * get_used_size(questions) + 1 << 28)
+
+"Forget all answers when they use too much memory. The programs of the chain give their definitions again."
+function limit_size!(questions::Questions)
+    get_used_size(questions) > questions.size_limit || return
+    questions.program = make_program_with_settings()
+    questions.size_limit = typemax(Int)
+    empty!(questions.definitions)
+    questions.source = questions.definitions
+    return nothing
 end
 
 "Change the program of the questions into another one."

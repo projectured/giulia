@@ -1,6 +1,6 @@
 # The tests of the store, the server and the programs that run, with the new compiler, and then the tests of the new compiler alone.
 using Giulia
-using Giulia: NewCompiler
+using Giulia: CompilerInJulia, NewCompiler
 using Random: MersenneTwister, shuffle
 using Test
 

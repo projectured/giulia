@@ -1,6 +1,6 @@
 # Compares each part of the language with stock Julia, also where a run ends with an error.
 
-const TEXT_FUNCTIONS = read(joinpath(NewCompiler.FOLDER, "Text.jl"), String)
+const TEXT_FUNCTIONS = read(joinpath(CompilerInJulia.FOLDER, "Text.jl"), String)
 const LANGUAGE_PROGRAM = TEXT_FUNCTIONS * read(joinpath(@__DIR__, "LanguageProgram.jl"), String)
 
 # The functions that get an argument, with the arguments. Each other one gets an empty text.

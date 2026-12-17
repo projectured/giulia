@@ -1,7 +1,5 @@
 # The compiler accepts its own source. Its own machine code then compiles this source too, and gives the same as Julia, which runs the
-# source itself.
-
-const COMPILER_SOURCE = join((read(joinpath(NewCompiler.FOLDER, file * ".jl"), String) for file in NewCompiler.FILES), "\n")
+# source itself. The first test uses the run process, so a fault of the machine code ends only this process.
 
 # Compiles a whole program. The result holds the errors, and the text for LLVM of each function.
 const COMPILE_TEXT = """
@@ -30,12 +28,29 @@ const COMPILE_TEXT = """
     """
 
 @testset "the compiler compiles itself" begin
-    program = compile_program(COMPILER_SOURCE * COMPILE_TEXT)
+    program = compile_program(CompilerInJulia.SOURCE * COMPILE_TEXT)
     @test find_errors(program.questions) == []
     # The last text has errors.
-    texts = [COMPILER_SOURCE, LANGUAGE_PROGRAM, "struct A\nx::\nend\nfunction f()\n return 1 +\nend\nfunction g()\nreturn h()\nend"]
-    julia_module = Core.eval(NewCompiler, Expr(:toplevel, Meta.parse(COMPILE_TEXT), :(compile_text)))
+    texts = [CompilerInJulia.SOURCE, LANGUAGE_PROGRAM, "struct A\nx::\nend\nfunction f()\n return 1 +\nend\nfunction g()\nreturn h()\nend"]
+    julia_module = Core.eval(CompilerInJulia, Expr(:toplevel, Meta.parse(COMPILE_TEXT), :(compile_text)))
     results = run_calls(program, ["compile_text" => text for text in texts]; memory_limit = 2^32)
     @test [result.outcome for result in results] == fill(Giulia.passed, 3)
     @test [result.text for result in results] == [Base.invokelatest(julia_module, text) for text in texts]
+end
+
+# The package has the machine code that the compiler gave when Julia ran its source. The compiler runs with this code everywhere in the
+# tests, so they are tests of this code.
+@testset "the result of the compiler compiles the compiler to the same bytes" begin
+    expected, result = NewCompiler.CODE, Giulia.compile_compiler(NewCompiler, CompilerInJulia.SOURCE)
+    @test result.slots == expected.slots
+    @test [slot for (slot, one, other) in zip(expected.slots, expected.blocks, result.blocks) if one != other] == []
+    @test result.callers == expected.callers
+end
+
+@testset "a fault of the machine code of the compiler is an error in Julia" begin
+    names = NewCompiler.make_names()
+    count = length(names.texts)
+    @test_throws ErrorException("the index 0 is outside, the number of elements is $count") NewCompiler.get_text(names, 0)
+    @test NewCompiler.get_text(names, count) == names.texts[count]
+    @test_throws ErrorException("a value can not hold a value of another region") NewCompiler.make_program().names = names
 end

@@ -7,8 +7,8 @@ updates only what the edit reaches.
 
 The project is at its start. Many agents can already edit, compile, test and merge a program at the same time, and run one
 that takes each edit while it runs. The language of this system has structs, functions, `if`, `Int` and `Bool`, and nothing
-more. A second compiler has a larger language with texts, arrays, loops and calls of C, and it is written in this language.
-`--project=bridge` uses it in the same system:
+more. A second compiler has a larger language with texts, arrays, loops and calls of C. It is written in this language and
+compiles itself. `--project=bridge` uses it in the same system:
 
 ```
 julia --threads=auto --project -m Giulia store &   # the server; it puts the command `giulia` into the folder `store`

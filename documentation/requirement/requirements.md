@@ -22,7 +22,7 @@ projectured editor and a simulation IDE that is built on it.
 | [GR-CORRECT-REUSE](#gr-correct-reuse) | A kept result equals a new one | in part |
 | [GR-LIVE-UPDATE](#gr-live-update) | A running program takes an edit | in part |
 | [GR-FAULT-REPORT](#gr-fault-report) | An agent learns where a fault is | planned |
-| [GR-OWN-CYCLE](#gr-own-cycle) | The system is developed in itself | planned |
+| [GR-OWN-CYCLE](#gr-own-cycle) | The system is developed in itself | in part |
 | [GR-MANY-AGENTS](#gr-many-agents) | Agents do not disturb each other | built |
 | [GR-SHARED-MEMORY](#gr-shared-memory) | Processes share what is equal | in part |
 | [GR-ALL-PROCESSORS](#gr-all-processors) | Work uses each processor that is free | in part |

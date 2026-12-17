@@ -97,7 +97,7 @@ text ── Reader ──> definitions ── Store ──> a new program, and t
 
 The folder [compiler/](../../compiler/) holds a second compiler, for a larger language. It is written in this language, so
 it uses only the parts of Julia that section 4 of [its plan](../../plan/pending/the-compiler-compiles-itself.md) lists.
-It can compile itself. The server uses it only in [bridge/](../../bridge/).
+It compiles itself. The server uses it only in [bridge/](../../bridge/).
 
 It answers questions about one program. A question has a kind and a name, and its answer is a text:
 
@@ -138,9 +138,27 @@ Each answer has a record: the questions that it read, with their answers. `ask` 
 | [LlvmHelper.jl](../../compiler/LlvmHelper.jl), [CodeText.jl](../../compiler/CodeText.jl) | the code that each function can use, such as the check of an index; the whole text of a function, with its copies |
 
 The folder [bridge/](../../bridge/) is a Julia package with the same name as the prototype. It puts the new compiler
-below the store and the server of the prototype, so the same tests run with both compilers. In the language, each
-function will mark its slot. Julia does not do this, so the package adds the marks when it loads the files. These marks
-are in one place, so the new compiler does the work of one task at a time.
+below the store and the server of the prototype, so the same tests run with both compilers:
+
+```
+when Julia builds the package:   compiler/ ──> CompilerInJulia ──> CompilerCode ──> the machine code of the compiler
+                                                                                             │
+when the package runs:           the server ──> the bridge files ──> NewCompiler ────────────┘
+```
+
+| File | What it does |
+| --- | --- |
+| [CompilerInJulia.jl](../../bridge/src/CompilerInJulia.jl) | the source of the compiler as Julia functions, which run only to compile the compiler |
+| [CompilerCode.jl](../../bridge/src/CompilerCode.jl) | compiles the compiler, with Julia or with its own machine code |
+| [NewCompiler.jl](../../bridge/src/NewCompiler.jl) | a Julia function for each function of the compiler, which calls the machine code |
+| [CompilerMemory.jl](../../bridge/src/CompilerMemory.jl) | the regions of memory of the compiler, and its structs, arrays and texts as Julia sees them |
+| [CompilerMachine.c](../../bridge/src/CompilerMachine.c) | calls the compiler, and gives a fault of it as an error |
+| [ReaderBridge.jl](../../bridge/src/ReaderBridge.jl), [CheckerBridge.jl](../../bridge/src/CheckerBridge.jl), [CodeBridge.jl](../../bridge/src/CodeBridge.jl) | the answers of the compiler in the data types of the prototype |
+
+Each function of the compiler marks its slot when it starts, as each function of a program. The compiler reads these marks
+as an array, and so it knows which of its functions an answer used. The marks are in one place, so the compiler does the work of
+one task at a time. The questions about a program have a region of memory, which grows with each edit. When it has two times the size of
+the first check and 256 MB more, the questions start again in a new region.
 
 ## The language
 
@@ -304,10 +322,10 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
 - **Many agents:** 16 agents at the same time get the answers that each one gets alone.
 - **A store that deletes:** after random edits, merges and `collect`, the answers are those of a store that keeps all.
 - **The table of costs:** the real commands give each row of section 5 of the first plan.
-- **The new compiler:** `bridge/` runs all tests again with it, and then its own. The reader agrees with the parser of
-  Julia. Each part of the language, and random programs that use all parts, give the results of stock Julia. After random
-  edits, each answer and each record is equal to a new one. The compiler compiles itself, and its own code gives the same
-  as Julia.
+- **The new compiler:** `bridge/` runs all tests again with it, and then its own. The compiler runs with its own machine code
+  in all of them. The reader agrees with the parser of Julia. Each part of the language, and random programs that use all
+  parts, give the results of stock Julia. After random edits of a program and of the compiler, each answer and each record is
+  equal to a new one. The machine code of the compiler gives the same texts as Julia, and compiles the compiler to the same bytes.
 - **Long comparisons:** [run-long-comparisons.jl](../../test/run-long-comparisons.jl) does the random comparisons with
   much more work, in many processes. Run it by hand after a change of what the server keeps.
 - **The measures:** [run-measures.jl](../../test/run-measures.jl) measures the time of a cycle and the memory of the
@@ -323,5 +341,7 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
 - A program that runs shows its state only as text, and it has no input.
 - Nobody calls `collect` but an agent, and the code file does not become smaller.
 - The parser is an internal part of Julia, so a new version of Julia can change it.
-- The new compiler keeps each answer in memory, also those of old programs, so its process grows with each edit.
+- The new compiler keeps each answer in memory, also those of old programs, until it starts again. One edit adds 44 kB in a
+  program of 100 functions, and 540 kB in one of 10,000. The first check of 10,000 functions uses 880 MB.
+- A crash of the new compiler ends the server.
 - A program that runs does not see that the file of a C library changed.

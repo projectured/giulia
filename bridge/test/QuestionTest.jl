@@ -1,24 +1,43 @@
 # Checks what the system computes again after an edit, and that a kept answer is always the one of a new computation.
 
-"Define a function of the compiler again."
-function replace_part!(name, expression)
-    Base.delete_method(only(methods(getglobal(NewCompiler, Symbol(first(split(name, '(')))))))     # without it, Julia warns
-    Core.eval(NewCompiler, NewCompiler.add_mark(expression, findfirst(==(name), NewCompiler.PART_NAMES)))
-end
+# The compiler as a program, the place of the machine code of its functions by their texts for LLVM, and for each function the number of
+# the answer that its machine code comes from.
+const COMPILER_PROGRAM = ask_about(CompilerInJulia.SOURCE)
+const PART_CODES = Dict{String,Ptr{UInt8}}()
+const PART_ANSWERS = zeros(Int, length(NewCompiler.PART_NAMES))
+const PART_NUMBERS = Dict(name => length(NewCompiler.PART_NAMES) + 1 - index for (index, name) in enumerate(NewCompiler.PART_NAMES))
+find_part(name) = findfirst(==(name), NewCompiler.PART_NAMES)
 
-"Give a function of the compiler another text, and say it to the questions about a program."
+"Give each function of the compiler whose code has another answer now to `action`: its number and its text for LLVM."
+function update_parts!(action)
+    for (index, slot) in enumerate(NewCompiler.PART_NAMES)
+        name = NewCompiler.get_number!(COMPILER_PROGRAM.names, slot)
+        number = NewCompiler.get_question!(COMPILER_PROGRAM, NewCompiler.ASK_CODE, name)
+        NewCompiler.find_answer!(COMPILER_PROGRAM, number)
+        (; answer) = COMPILER_PROGRAM.questions[number]
+        answer == PART_ANSWERS[index] && continue
+        PART_ANSWERS[index] = answer
+        action(index, Giulia.compute_llvm_text(NewCompiler, COMPILER_PROGRAM, name, PART_NUMBERS))
+    end
+end
+update_parts!((index, text) -> PART_CODES[text] = NewCompiler.get_part_code(index))
+
+"""
+Give a function of the compiler another text, and say it to the questions about a program. The compiler that runs compiles this text. The
+function gets new machine code, and so does each function that has a copy of it.
+"""
 function change_compiler!(questions, name, text)
-    replace_part!(name, Meta.parse(text))
-    set_part_version!(questions, name, text)
-end
-
-function set_part_version!(questions, name, text)
+    NewCompiler.set_definition!(COMPILER_PROGRAM, NewCompiler.get_number!(COMPILER_PROGRAM.names, name), text)
+    NewCompiler.update_program!(COMPILER_PROGRAM)
+    update_parts!() do index, llvm_text
+        NewCompiler.set_part_code!(index, get!(() -> only(NewCompiler.map_code([make_block(llvm_text)])), PART_CODES, llvm_text))
+    end
     (; program) = questions
-    version = NewCompiler.PART_VERSIONS[findfirst(==(name), NewCompiler.PART_NAMES)] = NewCompiler.compute_part_version(text)
+    version = NewCompiler.PART_VERSIONS[find_part(name)] = NewCompiler.compute_part_version(text)
     NewCompiler.set_input!(program, NewCompiler.ASK_COMPILER_PART, NewCompiler.get_number!(program.names, name), version)
 end
 
-get_part_text(name) = NewCompiler.PART_TEXTS[findfirst(==(name), NewCompiler.PART_NAMES)]
+get_part_text(name) = NewCompiler.PART_TEXTS[find_part(name)]
 
 "Change a text at one place or more."
 function replace_text(text, change)
@@ -33,10 +52,6 @@ function run_change!(change, server)
     known = get(server.branches, "main", nothing)
     known === nothing || empty!(known.checked.questions.program.computed)
     change()
-    return Base.invokelatest(run_tests!, server, known)                  # `change` can define functions
-end
-
-function run_tests!(server, known)
     number = get_program_number(server.store, "main")
     known === nothing || Giulia.make_branch_state!(server, "main", known, number, get_program(server.store, number))
     report = run_branch_tests!(server, "main")
@@ -118,21 +133,11 @@ const COMPILER_CHANGES = [
     "write_stop_helper()" => ("define " => "define  ")]
 const IS_CHANGED = fill(false, length(COMPILER_CHANGES))
 
-"Define each function of `COMPILER_CHANGES` with both texts. `IS_CHANGED` selects one, so that Julia compiles them only one time."
-function define_both_texts!()
-    for (index, (name, change)) in enumerate(COMPILER_CHANGES)
-        (old, new) = (Meta.parse(text) for text in (get_part_text(name), replace_text(get_part_text(name), change)))
-        body = Expr(:block, Expr(:if, :($IS_CHANGED[$index]), new.args[2], old.args[2]))
-        replace_part!(name, Expr(:function, old.args[1], body))
-    end
-end
-
-"Switch a function of `COMPILER_CHANGES` to its other text, and say it to the questions about a program."
+"Switch a function of `COMPILER_CHANGES` to its other text."
 function switch_compiler!(questions, index)
     name, change = COMPILER_CHANGES[index]
     IS_CHANGED[index] = !IS_CHANGED[index]
-    text = IS_CHANGED[index] ? replace_text(get_part_text(name), change) : get_part_text(name)
-    set_part_version!(questions, name, text)
+    change_compiler!(questions, name, IS_CHANGED[index] ? replace_text(get_part_text(name), change) : get_part_text(name))
 end
 
 "The kind and the name of a question."
@@ -230,7 +235,23 @@ function is_answer_wrong(questions, limit)
 end
 
 @testset "a kept answer is the one of a new computation" begin
-    define_both_texts!()
-    @test Base.invokelatest(compare_questions, MersenneTwister(3), parse(Int, get(ENV, "GIULIA_EDITS", "500"))) == 0
-    foreach(((name, _),) -> change_compiler!(Giulia.Questions(), name, get_part_text(name)), COMPILER_CHANGES)
+    @test compare_questions(MersenneTwister(3), parse(Int, get(ENV, "GIULIA_EDITS", "500"))) == 0
+end
+
+@testset "the questions start again when they use too much memory" begin
+    program = Giulia.make_program(read_definitions(EXAMPLE))
+    first_check = make_checked_program(program)
+    (; questions) = first_check
+    definitions = copy(program.definitions)
+    definitions["wrap(Int)"] = only(read_definitions("function wrap(position::Int)\n    return 0\nend\n"))
+    edited = Giulia.Program(definitions)
+    known = make_checked_program(edited, first_check)
+    old_program, questions.size_limit = questions.program, 0
+    checked = make_checked_program(edited, known)
+    @test questions.program !== old_program && 0 < Giulia.get_used_size(questions) < questions.size_limit
+    @test checked.keys == known.keys
+    describe_checks(checks) = Dict(slot => [getfield(check, name) for name in fieldnames(typeof(check))] for (slot, check) in checks)
+    @test describe_checks(checked.checks) == describe_checks(known.checks)
+    # A program from before the new start gives its definitions again.
+    @test Giulia.compute_function_key(Giulia.use_questions!(first_check), "wrap(Int)") == first_check.keys["wrap(Int)"] != known.keys["wrap(Int)"]
 end

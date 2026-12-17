@@ -85,8 +85,8 @@ const PLACES = [
 "The text of each definition of the compiler."
 function read_compiler_definitions()
     texts = String[]
-    for file in NewCompiler.FILES
-        text = read(joinpath(NewCompiler.FOLDER, file * ".jl"), String)
+    for file in CompilerInJulia.FILES
+        text = read(joinpath(CompilerInJulia.FOLDER, file * ".jl"), String)
         reading = NewCompiler.read_definitions(text, NewCompiler.make_names())
         append!(texts, (String(codeunits(text)[definition.first:definition.last]) for definition in reading.definitions))
     end
