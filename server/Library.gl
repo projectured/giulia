@@ -1,0 +1,21 @@
+# The libraries of C that a program calls.
+
+const LIBRARY_LAZY = 1                       # `RTLD_LAZY`
+const LINK_MAP = 2                           # `RTLD_DI_LINKMAP`
+
+# The hash of the file of a library, or "" when the system finds none.
+function compute_library_version(name::String)
+    library = ccall((:dlopen, LIBC), Int, (Ptr{UInt8}, Int32), name, Int32(LIBRARY_LAZY))
+    if library == 0
+        return ""
+    end
+    map = [0]
+    version = ""
+    if ccall((:dlinfo, LIBC), Int32, (Int, Int32, Ptr{UInt8}), library, Int32(LINK_MAP), map) == Int32(0)
+        # The second field of `struct link_map` is the address of the path.
+        words = read_words(map[1], 2)
+        version = compute_text_sha256(read_file(read_c_text(words[2])))
+    end
+    ccall((:dlclose, LIBC), Int32, (Int,), library)
+    return version
+end

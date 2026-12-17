@@ -25,10 +25,10 @@ typedef struct {
 static ServerHeader header;
 static Program program;
 
-// Lets an array of the program have the marks of the functions of the compiler as its elements. The function `n` has the slot
-// `part_count + 1 - n`, so its mark is the byte `n` of the array.
-void share_marks(Array **array) {
-    **array = (Array){(char *)program.table - header.part_count, header.part_count, header.part_count};
+// The address of the marks of the functions of the compiler. The function `n` has the slot `part_count + 1 - n`, so its mark is the
+// byte `n` at this address.
+char *get_marks(void) {
+    return (char *)program.table - header.part_count;
 }
 
 static void describe_fault(enum Outcome outcome) {

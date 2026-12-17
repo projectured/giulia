@@ -101,6 +101,7 @@ function get_named_things!(bound::BoundProgram, name::Int)
         push!(bound.named_things, NamedThings(Int[], Int[]))
         index = length(bound.named_things)
         set_entry!(bound.name_places, name, index)
+        load_named_things!(bound, name)
     end
     return bound.named_things[index]
 end
@@ -120,7 +121,7 @@ function is_field(thing::Thing)
 end
 
 function mark_changed!(bound::BoundProgram, index::Int)
-    thing = bound.things[index]
+    thing = load_thing!(bound, index)
     if !thing.is_changed
         thing.is_changed = true
         push!(bound.changed_things, index)
@@ -130,7 +131,7 @@ end
 # Forget what the last edit did. The new things get the short numbers after `last_short_number`.
 function start_edit!(bound::BoundProgram, chance::UInt64, last_short_number::Int)
     for index in bound.changed_things
-        thing = bound.things[index]
+        thing = load_thing!(bound, index)
         thing.is_changed = false
     end
     bound.changed_things = Int[]
@@ -154,7 +155,7 @@ end
 
 # Take a thing out of the index of the names, before its name or its kind changes.
 function remove_from_names!(bound::BoundProgram, index::Int)
-    thing = bound.things[index]
+    thing = load_thing!(bound, index)
     if thing.name != 0 && has_global_name(thing)
         entry = get_named_things!(bound, thing.name)
         remove_number!(entry.things, index)
@@ -166,7 +167,7 @@ function remove_from_names!(bound::BoundProgram, index::Int)
 end
 
 function add_to_names!(bound::BoundProgram, index::Int)
-    thing = bound.things[index]
+    thing = load_thing!(bound, index)
     if thing.name != 0 && has_global_name(thing)
         entry = get_named_things!(bound, thing.name)
         push!(entry.things, index)
@@ -182,7 +183,7 @@ function give_constants!(bound::BoundProgram, name::Int)
     entry = get_named_things!(bound, name)
     texts = String[]
     for index in entry.things
-        thing = bound.things[index]
+        thing = load_thing!(bound, index)
         if thing.kind == NODE_CONSTANT
             push!(texts, get_text(bound.program.names, thing.number))
         end
@@ -193,22 +194,26 @@ end
 
 # Give the compiler the name of a thing, or "" when the program does not have the thing.
 function give_name!(bound::BoundProgram, index::Int)
-    thing = bound.things[index]
+    thing = load_thing!(bound, index)
     name = ""
     if is_live(thing) && thing.name != 0
         name = get_text(bound.program.names, thing.name)
     end
     question = bound.program.questions[get_question!(bound.program, ASK_NAME, thing.number)]
-    if question.answer == 0 || get_text(bound.program.answers, question.answer) != name
+    if question.answer == 0 || get_answer_text!(bound.program, question.answer) != name
         set_input!(bound.program, ASK_NAME, thing.number, name)
     end
 end
 
 # Give a thing another name. The number 0 takes its name away.
 function set_name!(bound::BoundProgram, index::Int, name::Int)
-    thing = bound.things[index]
+    thing = load_thing!(bound, index)
     if thing.name != name
         remove_from_names!(bound, index)
+        if name != 0
+            # The index comes from the store before the thing is new in it.
+            get_named_things!(bound, name)
+        end
         thing.name = name
         add_to_names!(bound, index)
         give_name!(bound, index)
@@ -218,10 +223,10 @@ end
 
 # Give a thing another short number. The number 0 takes it away.
 function set_short_number!(bound::BoundProgram, index::Int, number::Int)
-    thing = bound.things[index]
+    thing = load_thing!(bound, index)
     if thing.short_number != number
         # Two things can have one number for a moment, while more than one thing changes.
-        if thing.short_number != 0 && bound.short_places[thing.short_number] == index
+        if thing.short_number != 0 && find_short_thing!(bound, thing.short_number) == index
             bound.short_places[thing.short_number] = 0
         end
         thing.short_number = number
@@ -243,15 +248,15 @@ end
 
 # Put a thing into a group. The group 0 takes its place away.
 function set_place!(bound::BoundProgram, index::Int, group::Int, key::String)
-    thing = bound.things[index]
+    thing = load_thing!(bound, index)
     if thing.group != group || thing.key != key
         if thing.group != 0
-            remove_number!(bound.things[thing.group].members, index)
+            remove_member!(bound, thing.group, index)
         end
         thing.group = group
         thing.key = key
         if group != 0
-            push!(bound.things[group].members, index)
+            add_member!(bound, group, index)
         end
         mark_changed!(bound, index)
     end
@@ -259,9 +264,12 @@ end
 
 # The kind of a thing decides whether the index has its name.
 function set_kind!(bound::BoundProgram, index::Int, kind::Int)
-    thing = bound.things[index]
+    thing = load_thing!(bound, index)
     if thing.kind != kind
         remove_from_names!(bound, index)
+        if thing.name != 0
+            get_named_things!(bound, thing.name)
+        end
         thing.kind = kind
         add_to_names!(bound, index)
         give_name!(bound, index)
@@ -281,7 +289,7 @@ end
 
 # Give a thing another content. The text "" takes it away.
 function set_content!(bound::BoundProgram, index::Int, content::String)
-    thing = bound.things[index]
+    thing = load_thing!(bound, index)
     if thing.content == content
         # A refused edit can end between the kind of a thing and its content.
         if content == ""
@@ -311,7 +319,7 @@ end
 
 # The definition of a content, with its notes.
 function read_content(bound::BoundProgram, index::Int)
-    return read_content_text(bound, bound.things[index].content)
+    return read_content_text(bound, load_thing!(bound, index).content)
 end
 
 function read_content_text(bound::BoundProgram, content::String)
@@ -323,9 +331,9 @@ function read_content_text(bound::BoundProgram, content::String)
 end
 
 function remove_links!(bound::BoundProgram, index::Int)
-    thing = bound.things[index]
+    thing = load_thing!(bound, index)
     for used in thing.uses
-        remove_number!(bound.things[used].users, index)
+        remove_user!(bound, used, index)
         push!(bound.released_things, used)
     end
     thing.uses = Int[]
@@ -336,14 +344,14 @@ function remove_links!(bound::BoundProgram, index::Int)
     thing.open_names = Int[]
     if thing.has_open_field
         thing.has_open_field = false
-        remove_number!(bound.open_field_users, index)
+        remove_number!(load_open_field_users!(bound), index)
     end
     if thing.kind == NODE_STRUCT || thing.kind == NODE_MUTABLE_STRUCT
         methods = Int[]
         for member in thing.members
             # While more than one thing changes, another struct can have the field for a moment. And the next program can have a function in the
             # place of the struct, with its methods here already.
-            other = bound.things[member]
+            other = load_thing!(bound, member)
             if other.owner == index && other.kind == KIND_NONE
                 other.owner = 0
             elseif other.owner == index
@@ -352,12 +360,12 @@ function remove_links!(bound::BoundProgram, index::Int)
         end
         thing.members = methods
     elseif thing.kind == NODE_FUNCTION
-        owner = bound.things[thing.owner]
-        remove_number!(owner.members, index)
+        owner = thing.owner
+        remove_member!(bound, owner, index)
         thing.owner = 0
         # Another method can have the same types for a moment, while more than one thing changes.
-        for other in owner.members
-            method = bound.things[other]
+        for other in load_members!(bound, owner)
+            method = load_thing!(bound, other)
             if method.slot == thing.slot
                 set_definition!(bound.program, method.slot, method.content)
                 thing.slot = 0
@@ -371,14 +379,14 @@ function remove_links!(bound::BoundProgram, index::Int)
 end
 
 function add_links!(bound::BoundProgram, index::Int, definition::Definition)
-    thing = bound.things[index]
+    thing = load_thing!(bound, index)
     names = bound.program.names
     tree = definition.tree
     for use in collect_uses(names, tree)
         name = get_used_name(names, use)
         if use.role == USE_MEMBER
             field = get_thing!(bound, name)
-            other = bound.things[field]
+            other = load_thing!(bound, field)
             other.owner = index
             push!(thing.members, field)
             give_name!(bound, field)
@@ -386,23 +394,23 @@ function add_links!(bound::BoundProgram, index::Int, definition::Definition)
             if tree.kind == NODE_FUNCTION
                 owner = get_thing!(bound, name)
                 thing.owner = owner
-                push!(bound.things[owner].members, index)
+                add_member!(bound, owner, index)
             end
         elseif is_thing_number(get_text(names, name))
             used = get_thing!(bound, name)
             if !has_number(thing.uses, used)
                 push!(thing.uses, used)
-                push!(bound.things[used].users, index)
+                add_user!(bound, used, index)
             end
         elseif use.role == USE_FIELD
             if !thing.has_open_field
+                push!(load_open_field_users!(bound), index)
                 thing.has_open_field = true
-                push!(bound.open_field_users, index)
             end
         elseif !has_number(thing.open_names, name)
-            push!(thing.open_names, name)
             entry = get_named_things!(bound, name)
             push!(entry.users, index)
+            push!(thing.open_names, name)
             push!(bound.changed_names, name)
         end
     end
@@ -415,11 +423,11 @@ end
 
 # The version of the place of a thing: the number of the group and the key, or "".
 function get_place(bound::BoundProgram, index::Int)
-    thing = bound.things[index]
+    thing = load_thing!(bound, index)
     if thing.group == 0
         return ""
     end
-    group = bound.things[thing.group]
+    group = load_thing!(bound, thing.group)
     return combine_texts([get_text(bound.program.names, group.number), " ", thing.key])
 end
 
@@ -468,7 +476,7 @@ function make_thing_number!(bound::BoundProgram)
     names = bound.program.names
     while true
         text = draw_number_text!(bound)
-        if find_number(names, text) == 0
+        if is_new_name(bound.program, text)
             return get_number!(names, text)
         end
     end

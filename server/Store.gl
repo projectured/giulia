@@ -1,0 +1,250 @@
+# The tables of a store, and the texts in it. Each request opens the store for itself, reads from one state of it, and writes at its end.
+#
+# Each text of a store has a number, and equal texts have the same one: names, contents, places and answers. A name in a row is the number of
+# its text. A thing is the number of its long number, such as `~k3f9a2m7qd`. The number of a question is that of its name, times 32, and its kind.
+#
+# A program or a check stands in a line: each one of a line was made from the one before. So a row with the number and the line of its program
+# holds in another program when `is_in_line` says so, and the newest of these rows holds. `ProgramStore.gl` has the lines.
+#
+#   texts      each text
+#   slots      the number in the program table for a slot
+#   programs   `parent` is the program that its changes count from
+#   origins    each program that a program was made from: its parent, and for a merge also the other one
+#   branches   the program of each branch
+#   saves      the hash of the files of each program that `save` wrote or that `load` read
+#   commits    the program of each commit of git that `load` read, for one folder of its repository
+#   changes    the version of a part of a thing from a program on: the number of a text, or a short number; 0 takes the part away
+#   contents   what a content says: its kind, its slot, the function of a method, the things that it uses, the fields of a struct, the names that
+#              no thing had, and whether it has a use of a field without a number
+#   users      which thing used another one, or a name, in any program; a method uses its function, and a struct its fields
+#   places     the key that a thing had in a group in any program
+#   checks     what a compiler knows about a program; `parent` is the check that it was made from
+#   states     the record and the answer of a question from a check on; an input has no record, and the one of a circle has a `-`
+#   records    all known answers: what a question read, with the answers, and what it gives
+#   readers    which question read another one, in any program
+#   lists      what a request must find without a name, in any program; `LIST_…` says what
+#   compilers  the hash of all functions and settings of a compiler
+
+const STORE_FILE = "store.sqlite"
+const STORE_VERSION = 101
+
+const STORE_TABLES = "
+CREATE TABLE texts (number INTEGER PRIMARY KEY AUTOINCREMENT, hash INTEGER NOT NULL, text TEXT NOT NULL);
+CREATE INDEX texts_by_hash ON texts (hash);
+CREATE TABLE slots (number INTEGER PRIMARY KEY, slot INTEGER NOT NULL UNIQUE);
+CREATE TABLE programs (number INTEGER PRIMARY KEY AUTOINCREMENT, parent INTEGER NOT NULL, line INTEGER NOT NULL);
+CREATE INDEX programs_by_line ON programs (line, number);
+CREATE TABLE origins (program INTEGER, origin INTEGER, PRIMARY KEY (program, origin)) WITHOUT ROWID;
+CREATE TABLE branches (name TEXT PRIMARY KEY, program INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE saves (hash TEXT, program INTEGER, PRIMARY KEY (hash, program)) WITHOUT ROWID;
+CREATE TABLE commits (folder TEXT, id TEXT, program INTEGER, PRIMARY KEY (folder, id, program)) WITHOUT ROWID;
+CREATE TABLE changes (thing INTEGER, part INTEGER, program INTEGER, line INTEGER NOT NULL, version INTEGER NOT NULL, PRIMARY KEY (thing, part, program)) WITHOUT ROWID;
+CREATE INDEX changes_by_version ON changes (part, version, thing);
+CREATE INDEX changes_by_program ON changes (program);
+CREATE TABLE contents (content INTEGER PRIMARY KEY, kind INTEGER NOT NULL, slot INTEGER NOT NULL, owner INTEGER NOT NULL, uses BLOB, members BLOB, open_names BLOB,
+    has_open_field INTEGER NOT NULL);
+CREATE TABLE users (used INTEGER, user INTEGER, PRIMARY KEY (used, user)) WITHOUT ROWID;
+CREATE TABLE places (container INTEGER, key TEXT, thing INTEGER, PRIMARY KEY (container, key, thing)) WITHOUT ROWID;
+CREATE TABLE checks (number INTEGER PRIMARY KEY AUTOINCREMENT, program INTEGER NOT NULL, parent INTEGER NOT NULL, line INTEGER NOT NULL, compiler INTEGER NOT NULL);
+CREATE INDEX checks_by_program ON checks (program, number);
+CREATE INDEX checks_by_line ON checks (line, number);
+CREATE TABLE states (question INTEGER, check_number INTEGER, line INTEGER NOT NULL, record INTEGER NOT NULL, answer INTEGER NOT NULL, PRIMARY KEY (question, check_number)) WITHOUT ROWID;
+CREATE TABLE records (number INTEGER PRIMARY KEY AUTOINCREMENT, question INTEGER NOT NULL, first_read INTEGER NOT NULL, first_answer INTEGER NOT NULL,
+    answer INTEGER NOT NULL, reads BLOB);
+CREATE INDEX records_by_start ON records (question, first_read, first_answer);
+CREATE TABLE readers (question INTEGER, reader INTEGER, PRIMARY KEY (question, reader)) WITHOUT ROWID;
+CREATE TABLE lists (list INTEGER, item INTEGER, PRIMARY KEY (list, item)) WITHOUT ROWID;
+CREATE TABLE compilers (number INTEGER PRIMARY KEY, hash TEXT NOT NULL UNIQUE);
+PRAGMA user_version = 101;"
+
+const LIST_GROUPS = 1                        # things that were a group
+const LIST_OPEN_FIELDS = 2                   # things with a use of a field without a number
+const LIST_ERRORS = 3                        # questions whose answer had an error, or needed a definition with one
+const LIST_TESTS = 4                         # methods that can be a test
+
+# The statements that a request prepared. Each constant is the place of one query.
+const QUERY_TEXT = 1
+const QUERY_TEXT_BY_HASH = 2
+const QUERY_ADD_TEXT = 3
+const QUERY_PROGRAM = 4
+const QUERY_CHECK = 5
+const QUERY_LAST_PROGRAM = 6
+const QUERY_LAST_CHECK = 7
+const QUERY_BRANCH = 8
+const QUERY_CHECK_OF_PROGRAM = 9
+const QUERY_STATE = 10
+const QUERY_RECORD = 11
+const QUERY_READERS = 12
+const QUERY_FIRST_READ = 13
+const QUERY_RECORDS = 14
+const QUERY_VERSION = 15
+const QUERY_CONTENT = 16
+const QUERY_USERS = 17
+const QUERY_NAMED = 18
+const QUERY_PLACES = 19
+const QUERY_LAST_PLACES = 20
+const QUERY_LIST = 21
+const QUERY_LAST_SHORT_NUMBER = 22
+const QUERY_ADD_PROGRAM = 23
+const QUERY_SET_PROGRAM_LINE = 24
+const QUERY_ADD_CHECK = 25
+const QUERY_SET_CHECK_LINE = 26
+const QUERY_ADD_ORIGIN = 27
+const QUERY_MOVE_BRANCH = 28
+const QUERY_ADD_CHANGE = 29
+const QUERY_ADD_CONTENT = 30
+const QUERY_ADD_USER = 31
+const QUERY_ADD_PLACE = 32
+const QUERY_ADD_STATE = 33
+const QUERY_ADD_RECORD = 34
+const QUERY_ADD_READER = 35
+const QUERY_ADD_LIST_ITEM = 36
+const QUERY_LAST_ROW = 37
+const QUERY_ADD_BRANCH = 38
+const QUERY_ANCESTOR = 39
+const QUERY_COUNT = 60
+
+mutable struct Store
+    connection::Int                          # the agent that waits for the answer
+    database::Int                            # 0 for a program without a store
+    statements::Vector{Int}                  # the statement of each query, or 0 before its first use
+    compiler::Int                            # the number of the compiler of this server
+    part_numbers::Vector{Int}                # for each function of the compiler, the number of its name
+    part_versions::NumberMap                 # the hash of the version of each function, by the number of its name
+    marks::Int                               # the address of the marks of these functions
+end
+
+function make_store()
+    return Store(0, 0, Int[], 0, Int[], make_number_map(), 0)
+end
+
+# The statement of a query, ready for its values. A function reads all rows of a statement before it calls another one that can need the same query.
+function prepare_query!(store::Store, place::Int, query::String)
+    if store.statements[place] == 0
+        store.statements[place] = prepare_statement(store.database, query)
+    end
+    return store.statements[place]
+end
+
+# Open the store in the working folder.
+function connect_to_store()
+    database = open_database(STORE_FILE)
+    ccall((:sqlite3_busy_timeout, SQLITE), Int32, (Int, Int32), database, Int32(600000))
+    # A loss of power can take the last changes away, and no other one. The keeper brings the log into the database.
+    run_commands!(database, "PRAGMA synchronous = NORMAL; PRAGMA wal_autocheckpoint = 0")
+    return Store(0, database, make_zeros(QUERY_COUNT), 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()))
+end
+
+# The first number of the first row of a query that has no values, or 0.
+function read_first_number(database::Int, query::String)
+    statement = prepare_statement(database, query)
+    number = 0
+    if next_row!(statement)
+        number = read_number_column(statement, 1)
+    end
+    ccall((:sqlite3_finalize, SQLITE), Int32, (Int,), statement)
+    return number
+end
+
+# The first column of the next row of a statement, or 0. The statement is then at its end.
+function take_number!(statement::Int)
+    number = 0
+    if next_row!(statement)
+        number = read_number_column(statement, 1)
+        end_rows!(statement)
+    end
+    return number
+end
+
+# The first column of all rows of a statement.
+function take_numbers!(statement::Int)
+    numbers = Int[]
+    while next_row!(statement)
+        push!(numbers, read_number_column(statement, 1))
+    end
+    return numbers
+end
+
+function start_reading!(store::Store)
+    run_commands!(store.database, "BEGIN")
+end
+
+# Wait for the other requests that write now, and then be the only one. What this request read before is still true, because no row changes.
+function start_writing!(store::Store)
+    run_commands!(store.database, "COMMIT; BEGIN IMMEDIATE")
+end
+
+function end_writing!(store::Store)
+    run_commands!(store.database, "COMMIT; BEGIN")
+end
+
+function cancel_writing!(store::Store)
+    run_commands!(store.database, "ROLLBACK; BEGIN")
+end
+
+# The number of the row that the last command added.
+function get_last_row(store::Store)
+    return ccall((:sqlite3_last_insert_rowid, SQLITE), Int, (Int,), store.database)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- texts
+
+function compute_stored_hash(text::String)
+    return Int(compute_text_hash(text) >>> 1)
+end
+
+function read_text(store::Store, number::Int)
+    statement = prepare_query!(store, QUERY_TEXT, "SELECT text FROM texts WHERE number = ?")
+    bind_number!(statement, 1, number)
+    if !next_row!(statement)
+        error(combine_texts(["the store has no text ", make_number_text(number)]))
+    end
+    text = read_text_column(statement, 1)
+    end_rows!(statement)
+    return text
+end
+
+# The number of a text, or 0 when the store does not have it.
+function find_stored_text(store::Store, text::String)
+    if store.database == 0
+        return 0
+    end
+    statement = prepare_query!(store, QUERY_TEXT_BY_HASH, "SELECT number, text FROM texts WHERE hash = ?")
+    bind_number!(statement, 1, compute_stored_hash(text))
+    while next_row!(statement)
+        if read_text_column(statement, 2) == text
+            number = read_number_column(statement, 1)
+            end_rows!(statement)
+            return number
+        end
+    end
+    return 0
+end
+
+# The number of a text. Only a request that writes can call this.
+function store_text!(store::Store, text::String)
+    number = find_stored_text(store, text)
+    if number == 0
+        statement = prepare_query!(store, QUERY_ADD_TEXT, "INSERT INTO texts (hash, text) VALUES (?, ?)")
+        bind_number!(statement, 1, compute_stored_hash(text))
+        bind_text!(statement, 2, text)
+        run_statement!(statement)
+        number = get_last_row(store)
+    end
+    return number
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- lists
+
+function read_list(store::Store, list::Int)
+    statement = prepare_query!(store, QUERY_LIST, "SELECT item FROM lists WHERE list = ?")
+    bind_number!(statement, 1, list)
+    return take_numbers!(statement)
+end
+
+function add_to_list!(store::Store, list::Int, item::Int)
+    statement = prepare_query!(store, QUERY_ADD_LIST_ITEM, "INSERT OR IGNORE INTO lists VALUES (?, ?)")
+    bind_number!(statement, 1, list)
+    bind_number!(statement, 2, item)
+    run_statement!(statement)
+end

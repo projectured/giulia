@@ -1,0 +1,404 @@
+# What the answers say about the definitions of a program: their names, their errors, what calls them, and which can not run.
+
+# Put names into a text with the long numbers of things. A thing that the program does not have now has the name from before the edit.
+function show_names(bound::BoundProgram, text::String)
+    program = bound.program
+    shown = write_names(bound, text)
+    if find_byte(shown, THING_MARK) == 0
+        return shown
+    end
+    bytes = UInt8[]
+    index = 1
+    while index <= ncodeunits(shown)
+        name = 0
+        if has_thing_number(shown, index)
+            thing = find_known_thing!(bound, get_number!(program.names, get_text_part(shown, index, index + THING_NUMBER_SIZE - 1)))
+            if thing != 0
+                name = get_stored_thing!(bound, thing).name
+            end
+        end
+        if name == 0
+            push!(bytes, codeunit(shown, index))
+            index = index + 1
+        else
+            append_text!(bytes, get_text(program.names, name))
+            index = index + THING_NUMBER_SIZE
+        end
+    end
+    return make_text(bytes)
+end
+
+function show_name(bound::BoundProgram, name::Int)
+    if name == 0
+        return ""
+    end
+    return show_names(bound, get_text(bound.program.names, name))
+end
+
+function show_sorted_names(bound::BoundProgram, names::Vector{Int})
+    texts = String[]
+    for name in names
+        push!(texts, show_name(bound, name))
+    end
+    return sort_shown_texts(texts)
+end
+
+# How an answer names a thing, before it gets its names: a method as `wrap(Int)`, and a field as `State.speed`.
+function get_thing_slot(bound::BoundProgram, index::Int)
+    names = bound.program.names
+    thing = load_thing!(bound, index)
+    stored = get_stored_thing!(bound, index)
+    if thing.content != "" && thing.slot != 0
+        return get_text(names, thing.slot)
+    elseif thing.content == "" && stored.content != "" && stored.slot != 0
+        return get_text(names, stored.slot)
+    elseif is_field(thing)
+        owner = load_thing!(bound, thing.owner)
+        return combine_texts([get_text(names, owner.number), ".", get_text(names, thing.number)])
+    end
+    return get_text(names, thing.number)
+end
+
+# --------------------------------------------------------------------------------------------------------------------------- the checks
+
+# The answer about the function in a slot, as it is now.
+function ask_function_answer(bound::BoundProgram, slot::Int)
+    program = bound.program
+    return read_function_answer(program, ask(program, ASK_FUNCTION, slot))
+end
+
+# The type that a function gives, from the text of the answer about it, or 0.
+function read_result_type(program::Program, text::String)
+    if text == ""
+        return 0
+    end
+    answer = read_function_answer(program, text)
+    return answer.result_type
+end
+
+# The same for the function in a slot before the edit.
+function read_old_result_type(bound::BoundProgram, slot::Int)
+    program = bound.program
+    link = program.store
+    stored = link.questions[get_question!(program, ASK_FUNCTION, slot)]
+    if stored.answer == 0
+        return 0
+    end
+    return read_result_type(program, get_answer_text!(program, stored.answer))
+end
+
+# The slots of the functions that call the function in a slot now.
+function list_callers(bound::BoundProgram, slot::Int)
+    program = bound.program
+    callers = Int[]
+    ask(program, ASK_RESULT_TYPE, slot)
+    for reader in load_readers!(program, get_question!(program, ASK_RESULT_TYPE, slot))
+        question = program.questions[reader]
+        if question.kind == ASK_FUNCTION && question.state == STATE_VALID && is_calling(program, question.answer, slot)
+            push!(callers, question.name)
+        end
+    end
+    return callers
+end
+
+# The same before the edit.
+function list_old_callers(bound::BoundProgram, slot::Int)
+    program = bound.program
+    link = program.store
+    callers = Int[]
+    stored = link.questions[get_question!(program, ASK_RESULT_TYPE, slot)]
+    if stored.number != 0
+        statement = prepare_query!(link.store, QUERY_READERS, "SELECT reader FROM readers WHERE question = ?")
+        bind_number!(statement, 1, stored.number)
+        for reader in take_numbers!(statement)
+            if rem(reader, KIND_ROOM) == ASK_FUNCTION
+                state = read_state(link, reader)
+                if state.answer != 0 && is_calling(program, state.answer, slot)
+                    push!(callers, load_name!(program, div(reader, KIND_ROOM)))
+                end
+            end
+        end
+    end
+    return callers
+end
+
+function is_calling(program::Program, answer::Int, slot::Int)
+    text = get_answer_text!(program, answer)
+    if text == ""
+        return false
+    end
+    function_answer = read_function_answer(program, text)
+    return has_number(function_answer.called_slots, slot)
+end
+
+# A definition with an error, or one that needs such a definition.
+struct Fault
+    slot::Int
+    is_function::Bool
+    has_errors::Bool
+end
+
+function list_faults(bound::BoundProgram)
+    program = bound.program
+    link = program.store
+    faults = Fault[]
+    for item in read_list(link.store, LIST_ERRORS)
+        slot = load_name!(program, div(item, KIND_ROOM))
+        is_function = rem(item, KIND_ROOM) == ASK_FUNCTION
+        if is_function || is_thing_number(get_text(program.names, slot))
+            question = program.questions[load_stored_question!(program, item)]
+            if question.answer != 0 && question.state == STATE_VALID && has_fault(program, question)
+                push!(faults, Fault(slot, is_function, count_errors(bound, slot, is_function) > 0))
+            end
+        end
+    end
+    return faults
+end
+
+function count_errors(bound::BoundProgram, slot::Int, is_function::Bool)
+    if is_function
+        answer = ask_function_answer(bound, slot)
+        return length(answer.error_nodes)
+    end
+    layout = ask_layout(bound.program, slot)
+    return length(layout.error_nodes)
+end
+
+struct ShownError
+    slot::String
+    line::Int
+    message::String
+end
+
+# The errors of the definition in a slot. The lines are those of the text that an agent reads.
+function list_errors(bound::BoundProgram, slot::Int, is_function::Bool)
+    nodes = Int[]
+    messages = String[]
+    if is_function
+        answer = ask_function_answer(bound, slot)
+        nodes = answer.error_nodes
+        messages = answer.error_messages
+    else
+        layout = ask_layout(bound.program, slot)
+        nodes = layout.error_nodes
+        messages = layout.error_messages
+    end
+    errors = ShownError[]
+    if length(nodes) > 0
+        lines = find_shown_lines(bound, find_slot_thing(bound, slot), nodes)
+        for index in 1:length(nodes)
+            push!(errors, ShownError(show_name(bound, slot), lines[index], show_names(bound, messages[index])))
+        end
+    end
+    return errors
+end
+
+# The definition whose error stops a function that is not valid.
+function find_error_slot(bound::BoundProgram, slot::Int)
+    while true
+        is_function = find_function_name(bound.program, slot) != 0
+        if count_errors(bound, slot, is_function) > 0
+            return slot
+        end
+        if is_function
+            answer = ask_function_answer(bound, slot)
+            slot = answer.obstacle
+        else
+            layout = ask_layout(bound.program, slot)
+            slot = layout.obstacle
+        end
+    end
+end
+
+# The functions that can not run, each with the definition whose error stops it. A function can not run when a run of it can reach a function that is
+# not valid. When it can reach more than one, the first one in the order of the names counts.
+mutable struct Obstacles
+    slots::Vector{Int}
+    error_slots::NumberMap
+end
+
+function find_obstacles(bound::BoundProgram, faults::Vector{Fault})
+    obstacles = Obstacles(Int[], make_number_map())
+    names = String[]
+    for fault in faults
+        if fault.is_function
+            push!(obstacles.slots, fault.slot)
+            push!(names, show_name(bound, fault.slot))
+            set_value!(obstacles.error_slots, fault.slot, find_error_slot(bound, fault.slot))
+        end
+    end
+    for index in compute_text_order(names)
+        error_slot = find_value(obstacles.error_slots, obstacles.slots[index])
+        waiting = [obstacles.slots[index]]
+        while length(waiting) > 0
+            for caller in list_callers(bound, pop!(waiting))
+                if find_value(obstacles.error_slots, caller) == 0
+                    set_value!(obstacles.error_slots, caller, error_slot)
+                    push!(obstacles.slots, caller)
+                    push!(waiting, caller)
+                end
+            end
+        end
+    end
+    return obstacles
+end
+
+# Write the errors in the program, and the number of the other functions that can not run because of them.
+function write_faults!(writer::JsonWriter, bound::BoundProgram)
+    faults = list_faults(bound)
+    errors = ShownError[]
+    keys = String[]
+    own_count = 0
+    for fault in faults
+        if fault.is_function && fault.has_errors
+            own_count = own_count + 1
+        end
+        for error in list_errors(bound, fault.slot, fault.is_function)
+            push!(errors, error)
+            push!(keys, make_error_key(error))
+        end
+    end
+    write_key!(writer, "errors")
+    open_list!(writer)
+    for index in compute_text_order(keys)
+        start_value!(writer)
+        open_object!(writer)
+        write_text_field!(writer, "slot", errors[index].slot)
+        write_error!(writer, errors[index])
+        close_object!(writer)
+    end
+    close_list!(writer)
+    obstacles = find_obstacles(bound, faults)
+    write_number_field!(writer, "blocked_count", length(obstacles.slots) - own_count)
+end
+
+function write_error!(writer::JsonWriter, error::ShownError)
+    write_number_field!(writer, "line", error.line)
+    write_text_field!(writer, "message", error.message)
+end
+
+# A text whose order is that of the slot, then of the line, and then of the message.
+function make_error_key(error::ShownError)
+    bytes = UInt8[]
+    append_text!(bytes, error.slot)
+    append_byte!(bytes, 0)
+    line = make_number_text(error.line)
+    for index in (ncodeunits(line) + 1):19
+        append_byte!(bytes, 48)
+    end
+    append_text!(bytes, line)
+    append_byte!(bytes, 0)
+    append_text!(bytes, error.message)
+    return make_text(bytes)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------ the definitions
+
+# Show a program, a group, or definitions. The first line of a text, and the JSON of a definition, have the number of the program.
+function answer_show(store::Store, branch::String, references::Vector{String})
+    number = get_branch_program(store, branch)
+    bound = open_program(store, number)
+    head = combine_texts(["# program ", make_number_text(number)])
+    if length(references) == 0
+        groups = list_groups(bound)
+        if length(groups) > 0
+            head = combine_texts([head, ", groups: ", join_texts(groups, ", ")])
+        end
+        return Answer(true, combine_texts([head, "\n\n", show_program(bound)]))
+    end
+    things = Int[]
+    for reference in references
+        push!(things, find_shown_thing(bound, reference))
+    end
+    writer = make_json_writer()
+    open_object!(writer)
+    write_number_field!(writer, "program", number)
+    if length(things) == 1
+        if load_thing!(bound, things[1]).kind == KIND_GROUP
+            return Answer(true, combine_texts([head, "\n\n", show_group(bound, things[1])]))
+        end
+        write_thing!(writer, bound, things[1])
+    else
+        write_key!(writer, "things")
+        open_list!(writer)
+        for index in things
+            start_value!(writer)
+            open_object!(writer)
+            write_thing!(writer, bound, index)
+            close_object!(writer)
+        end
+        close_list!(writer)
+    end
+    close_object!(writer)
+    return make_answer(true, writer)
+end
+
+# The one thing with a text that a request means.
+function find_shown_thing(bound::BoundProgram, reference::String)
+    link = bound.program.store
+    things = find_things(bound, reference)
+    if length(things) == 0
+        refuse_request(link.store, combine_texts(["the program has no ", reference]))
+    elseif length(things) > 1
+        refuse_request(link.store, combine_texts(["more than one thing has the name ", reference, ": ", list_things(bound, things)]))
+    elseif load_thing!(bound, things[1]).content == ""
+        refuse_request(link.store, combine_texts([reference, " has no text of its own"]))
+    end
+    return things[1]
+end
+
+# Write a thing as `show` answers it: its text, and what the compiler knows about it.
+function write_thing!(writer::JsonWriter, bound::BoundProgram, index::Int)
+    names = bound.program.names
+    thing = load_thing!(bound, index)
+    if thing.kind == KIND_GROUP
+        write_text_field!(writer, "group", show_name(bound, thing.number))
+        write_text_field!(writer, "text", show_group(bound, index))
+        return
+    end
+    methods = Int[]
+    if thing.kind == NODE_FUNCTION_NAME
+        methods = load_members!(bound, index)
+        # A function with one method is this method.
+        if length(methods) == 1 && peek_byte(show_definition(bound, index), 1) != 35
+            index = methods[1]
+            thing = load_thing!(bound, index)
+        end
+    end
+    slot = get_thing_slot(bound, index)
+    group = load_thing!(bound, thing.group)
+    write_text_field!(writer, "slot", show_names(bound, slot))
+    write_text_field!(writer, "group", show_name(bound, group.number))
+    write_text_field!(writer, "text", show_definition(bound, index))
+    if thing.kind == NODE_FUNCTION_NAME
+        slots = String[]
+        for method in methods
+            push!(slots, show_names(bound, get_thing_slot(bound, method)))
+        end
+        write_texts_field!(writer, "methods", sort_shown_texts(slots))
+        return
+    end
+    is_function = thing.kind == NODE_FUNCTION
+    obstacle = 0
+    if is_function
+        answer = ask_function_answer(bound, thing.slot)
+        obstacle = answer.obstacle
+        write_open_field!(writer, "result", show_name(bound, answer.result_type))
+        write_texts_field!(writer, "callers", show_sorted_names(bound, list_callers(bound, thing.slot)))
+    elseif thing.kind != NODE_CONSTANT
+        layout = ask_layout(bound.program, thing.slot)
+        obstacle = layout.obstacle
+    end
+    write_key!(writer, "errors")
+    open_list!(writer)
+    if thing.kind != NODE_CONSTANT
+        for error in list_errors(bound, thing.slot, is_function)
+            start_value!(writer)
+            open_object!(writer)
+            write_error!(writer, error)
+            close_object!(writer)
+        end
+    end
+    close_list!(writer)
+    write_open_field!(writer, "blocked_by", show_name(bound, obstacle))
+end

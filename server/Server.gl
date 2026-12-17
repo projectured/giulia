@@ -9,6 +9,7 @@ const RUNTIME = ""                           # the program `giulia` itself
 struct ServerState
     listener::Int
     events::Int                              # the file of `epoll`, which waits for all others
+    compiler::Int                            # the address of what `load_compiler!` reads
 end
 
 const EVENT_CONNECTION = 0                   # an agent sends a request
@@ -20,12 +21,34 @@ const COMMAND_FILE = "giulia"
 
 function make_state()
     prepare_folder()
+    compiler = run_preparation()
     listener = open_socket()
     events = check_call(Int(ccall((:epoll_create1, LIBC), Int32, (Int32,), Int32(CLOSE_ON_EXEC))), "wait for events")
     add_event!(events, listener, 1, EVENT_CONNECTION)
     folder = get_working_folder()
     write_text(1, combine_texts(["The server is ready. Its command is ", folder, "/", COMMAND_FILE, "\n"]))
-    return ServerState(listener, events)
+    return ServerState(listener, events, compiler)
+end
+
+# Let a copy of this process make the store ready. Keep what it says in memory that the copies of the server share.
+function run_preparation()
+    output = make_memory_file()
+    process = copy_process()
+    if process == 0
+        prepare_store(output)
+        end_process(0)
+    end
+    if wait_for_process(process) != 0
+        error("the store can not be used")
+    end
+    size = get_file_size(output)
+    address = ccall((:malloc, LIBC), Int, (Int,), size)
+    set_file_place(output, 0)
+    bytes = make_bytes(size)
+    read_bytes!(output, bytes, 1, size)
+    close_file(output)
+    ccall((:memcpy, LIBC), Int, (Int, Ptr{UInt8}, Int), address, bytes, size)
+    return address
 end
 
 function get_working_folder()
@@ -123,7 +146,7 @@ function accept_request(state::ServerState)
         close_file(state.listener)
         close_file(state.events)
         replace_file(2, fault)
-        answer_connection(connection)
+        answer_connection(connection, state.compiler)
         end_process(0)
     end
     process_file = check_call(Int(ccall((:pidfd_open, LIBC), Int32, (Int32, UInt32), Int32(process), UInt32(0))), "watch a process")
@@ -157,7 +180,7 @@ end
 
 # A request is its size, the number of its arguments, each argument with a zero byte after it, and the input. An answer is one byte, `0` when the request
 # was good, and then the text.
-function answer_connection(connection::Int)
+function answer_connection(connection::Int, compiler::Int)
     header = read_numbers(connection, 2)
     if length(header) == 0
         return
@@ -174,7 +197,21 @@ function answer_connection(connection::Int)
         place = place + ncodeunits(argument) + 1
     end
     input = read_memory(get_address(request) + place - 1, length(request) - place + 1)
-    send_answer(connection, answer_request(connection, arguments, input))
+    store = connect_to_store()
+    store.connection = connection
+    load_compiler!(store, compiler)
+    start_reading!(store)
+    send_answer(connection, answer_request(store, arguments, input))
+end
+
+# Answer a request that can not go on, and end its process. The store does not get what the request did not end to write.
+function end_request(store::Store, answer::Answer)
+    send_answer(store.connection, answer)
+    end_process(0)
+end
+
+function refuse_request(store::Store, message::String)
+    end_request(store, make_error_answer(message))
 end
 
 struct Answer

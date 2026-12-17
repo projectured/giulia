@@ -19,9 +19,9 @@ function find_things(bound::BoundProgram, reference::String)::Vector{Int}
     dot = find_byte(reference, 46)
     if parenthesis != 0
         for owner in find_things(bound, get_text_part(reference, 1, parenthesis - 1))
-            if bound.things[owner].kind == NODE_FUNCTION_NAME
-                for index in bound.things[owner].members
-                    if is_slot_meant(bound, get_text(names, bound.things[index].slot), get_text_part(reference, parenthesis, ncodeunits(reference)))
+            if load_thing!(bound, owner).kind == NODE_FUNCTION_NAME
+                for index in load_members!(bound, owner)
+                    if is_slot_meant(bound, get_text(names, load_thing!(bound, index).slot), get_text_part(reference, parenthesis, ncodeunits(reference)))
                         push!(found, index)
                     end
                 end
@@ -30,23 +30,23 @@ function find_things(bound::BoundProgram, reference::String)::Vector{Int}
     elseif is_thing_number(reference) || has_short_number(reference)
         index = 0
         if is_thing_number(reference)
-            index = get_entry(bound.thing_places, get_number!(names, reference))
+            index = find_known_thing!(bound, get_number!(names, reference))
         else
             index = find_exact_thing(bound, reference)
         end
-        if index != 0 && (is_live(bound.things[index]) || length(bound.things[index].users) > 0)
+        if index != 0 && (is_live(load_thing!(bound, index)) || length(load_users!(bound, index)) > 0)
             push!(found, index)
         end
     elseif is_group_name(reference)
-        for index in 1:length(bound.things)
-            if bound.things[index].kind == KIND_GROUP && get_thing_name(bound, index) == reference
+        for index in load_groups!(bound)
+            if get_thing_name(bound, index) == reference
                 push!(found, index)
             end
         end
     elseif dot != 0
         for owner in find_things(bound, get_text_part(reference, 1, dot - 1))
-            for index in bound.things[owner].members
-                if is_field(bound.things[index]) && get_thing_name(bound, index) == get_text_part(reference, dot + 1, ncodeunits(reference))
+            for index in load_members!(bound, owner)
+                if is_field(load_thing!(bound, index)) && get_thing_name(bound, index) == get_text_part(reference, dot + 1, ncodeunits(reference))
                     push!(found, index)
                 end
             end
@@ -78,7 +78,7 @@ function find_exact_thing(bound::BoundProgram, reference::String)
     number = read_short_number(start, place)
     index = 0
     if number > 0
-        index = get_entry(bound.short_places, number)
+        index = find_short_thing!(bound, number)
     end
     dot = find_byte(start, 46)
     while dot != 0
@@ -94,7 +94,7 @@ end
 
 # The name of a thing alone, or "" when it has none.
 function get_thing_name(bound::BoundProgram, index::Int)
-    thing = bound.things[index]
+    thing = load_thing!(bound, index)
     if thing.name == 0
         return ""
     end
@@ -214,8 +214,8 @@ function make_group_number!(bound::BoundProgram, name::String)
     while number == 0
         text = draw_number_text!(bound)
         index = get_thing!(bound, get_number!(bound.program.names, text))
-        if !is_live(bound.things[index]) && length(bound.things[index].users) == 0
-            number = bound.things[index].number
+        if !is_live(load_thing!(bound, index)) && length(load_users!(bound, index)) == 0
+            number = load_thing!(bound, index).number
         end
     end
     bound.chance = chance
@@ -230,7 +230,7 @@ function rename_thing!(bound::BoundProgram, reference::String, name::String)
     if index == 0
         return
     end
-    thing = bound.things[index]
+    thing = load_thing!(bound, index)
     if !is_live(thing)
         refuse!(bound, combine_texts([get_exact_name(bound, index), " was deleted"]))
     elseif thing.kind == NODE_FUNCTION
@@ -279,16 +279,16 @@ function delete_thing!(bound::BoundProgram, reference::String)
 end
 
 function delete_found_thing!(bound::BoundProgram, index::Int, reference::String)
-    thing = bound.things[index]
+    thing = load_thing!(bound, index)
     if is_field(thing)
         refuse!(bound, combine_texts([reference, " is a field; write its struct without it"]))
     elseif !is_live(thing)
         refuse!(bound, combine_texts([get_exact_name(bound, index), " was deleted"]))
-    elseif thing.kind == KIND_GROUP && length(thing.members) > 0
+    elseif thing.kind == KIND_GROUP && length(load_members!(bound, index)) > 0
         refuse!(bound, combine_texts(["the group ", reference, " is not empty"]))
     else
         if thing.kind == NODE_FUNCTION_NAME
-            for method in copy(thing.members)
+            for method in copy(load_members!(bound, index))
                 remove_thing!(bound, method)
             end
         end
@@ -308,18 +308,18 @@ function bind_thing!(bound::BoundProgram, reference::String, other::String)
     if bound.fault != ""
         return
     end
-    thing = bound.things[to]
+    thing = load_thing!(bound, to)
     if !is_live(thing)
         refuse!(bound, combine_texts([get_exact_name(bound, to), " was deleted"]))
-    elseif !can_be_used(bound.things[from])
-        refuse!(bound, combine_texts(["no definition uses ", reference, " itself, because it is a ", describe_kind(bound.things[from].kind)]))
+    elseif !can_be_used(load_thing!(bound, from))
+        refuse!(bound, combine_texts(["no definition uses ", reference, " itself, because it is a ", describe_kind(load_thing!(bound, from).kind)]))
     elseif !can_be_used(thing)
         refuse!(bound, combine_texts([other, " is a ", describe_kind(thing.kind), ", so a definition can not use it"]))
     elseif is_used_as_field(bound, from) != is_field(thing)
         refuse!(bound, "a field can take only the uses of another field")
     elseif from != to
-        for user in copy(bound.things[from].users)
-            change_uses!(bound, user, bound.things[from].number, thing.number, is_field(thing))
+        for user in copy(load_users!(bound, from))
+            change_uses!(bound, user, load_thing!(bound, from).number, thing.number, is_field(thing))
         end
     end
 end
@@ -330,14 +330,14 @@ end
 
 # Whether a text can mean a thing as a field, or as something else. Nothing says what a deleted thing without a use was.
 function can_be_meant(bound::BoundProgram, index::Int, as_field::Bool)
-    thing = bound.things[index]
-    return !is_live(thing) && length(thing.users) == 0 || is_used_as_field(bound, index) == as_field
+    thing = load_thing!(bound, index)
+    return !is_live(thing) && length(load_users!(bound, index)) == 0 || is_used_as_field(bound, index) == as_field
 end
 
 # Whether a thing is a field, or was one before it was deleted.
 function is_used_as_field(bound::BoundProgram, index::Int)
-    thing = bound.things[index]
-    if is_live(thing) || length(thing.users) == 0
+    thing = load_thing!(bound, index)
+    if is_live(thing) || length(load_users!(bound, index)) == 0
         return is_field(thing)
     end
     definition = read_content(bound, thing.users[1])
@@ -355,14 +355,14 @@ function move_thing!(bound::BoundProgram, reference::String, group_name::String,
     if index == 0
         return
     end
-    thing = bound.things[index]
+    thing = load_thing!(bound, index)
     if thing.group == 0
         refuse!(bound, combine_texts([reference, " has no place in a group"]))
         return
     end
     moved = [index]
     if thing.kind == NODE_FUNCTION_NAME
-        for method in sort_things(bound, thing.members)
+        for method in sort_things(bound, load_members!(bound, index))
             push!(moved, method)
         end
     end
@@ -378,19 +378,19 @@ function move_thing!(bound::BoundProgram, reference::String, group_name::String,
         other = find_meant_thing!(bound, behind)
         if other == 0
             return
-        elseif bound.things[other].group != group || has_number(moved, other)
+        elseif load_thing!(bound, other).group != group || has_number(moved, other)
             refuse!(bound, combine_texts([behind, " is no other thing in the group ", group_name]))
             return
         end
-        low = bound.things[other].key
+        low = load_thing!(bound, other).key
         # What comes behind a function also comes behind the methods that follow it. Two things with one key stay together.
         is_behind = false
-        for next in sort_things(bound, bound.things[group].members)
+        for next in sort_things(bound, load_members!(bound, group))
             if is_behind && high == "" && !has_number(moved, next)
-                if bound.things[next].owner == other
-                    low = bound.things[next].key
-                elseif bound.things[next].key != low
-                    high = bound.things[next].key
+                if load_thing!(bound, next).owner == other
+                    low = load_thing!(bound, next).key
+                elseif load_thing!(bound, next).key != low
+                    high = load_thing!(bound, next).key
                 end
             end
             is_behind = is_behind || next == other
@@ -434,8 +434,8 @@ function sort_things(bound::BoundProgram, things::Vector{Int})
 end
 
 function is_placed_before(bound::BoundProgram, index::Int, other::Int)
-    first = bound.things[index]
-    second = bound.things[other]
+    first = load_thing!(bound, index)
+    second = load_thing!(bound, other)
     if first.key != second.key
         return is_before(first.key, second.key)
     end

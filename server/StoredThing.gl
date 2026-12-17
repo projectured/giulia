@@ -1,0 +1,372 @@
+# The things of a program in the store. `compiler/NoStore.gl` has the same functions for a program without one.
+#
+# A list, such as the users of a thing, comes from a table that can have too many. So the thing itself says if it belongs to the list, as it is in the
+# memory now. A list that did not come yet has only what the edit added.
+
+# The newest version of a part of a thing that counts in the program, or 0.
+function read_version(link::ProgramStore, thing::Int, part::Int)
+    statement = prepare_query!(link.store, QUERY_VERSION, "SELECT program, line, version FROM changes WHERE thing = ? AND part = ? ORDER BY program DESC")
+    bind_number!(statement, 1, thing)
+    bind_number!(statement, 2, part)
+    while next_row!(statement)
+        if is_in_line(link.program_line, read_number_column(statement, 2), read_number_column(statement, 1))
+            version = read_number_column(statement, 3)
+            end_rows!(statement)
+            return version
+        end
+    end
+    return 0
+end
+
+# What the store has about a thing, with an entry for each thing in the memory.
+function get_stored_thing!(bound::BoundProgram, index::Int)
+    link = bound.program.store
+    while length(link.things) < index
+        push!(link.things, StoredThing(0, false, false, false, 0, 0, 0, "", "", KIND_NONE, 0, 0))
+    end
+    return link.things[index]
+end
+
+function load_thing!(bound::BoundProgram, index::Int)
+    stored = get_stored_thing!(bound, index)
+    if !stored.is_loaded
+        stored.is_loaded = true
+        read_thing!(bound, index, stored)
+    end
+    return bound.things[index]
+end
+
+function read_thing!(bound::BoundProgram, index::Int, stored::StoredThing)
+    program = bound.program
+    link = program.store
+    thing = bound.things[index]
+    if link.program != 0
+        stored.number = find_name_number!(program, thing.number)
+    end
+    if stored.number == 0
+        stored.has_members = true
+        stored.has_users = true
+        return
+    end
+    name = read_version(link, stored.number, PART_NAME)
+    if name != 0
+        thing.name = load_name!(program, name)
+        stored.name = thing.name
+    end
+    thing.short_number = read_version(link, stored.number, PART_SHORT_NUMBER)
+    stored.short_number = thing.short_number
+    if thing.short_number != 0
+        set_entry!(bound.short_places, thing.short_number, index)
+    end
+    place = read_version(link, stored.number, PART_PLACE)
+    if place != 0
+        text = read_text(link.store, place)
+        thing.group = get_thing!(bound, get_number!(program.names, get_text_part(text, 1, THING_NUMBER_SIZE)))
+        thing.key = get_text_part(text, THING_NUMBER_SIZE + 2, ncodeunits(text))
+        stored.group = thing.group
+        stored.key = thing.key
+    end
+    content = read_version(link, stored.number, PART_CONTENT)
+    if content != 0
+        thing.content = read_text(link.store, content)
+        stored.content = thing.content
+        read_links!(bound, thing, content)
+    else
+        thing.owner = find_struct!(bound, index, stored.number)
+    end
+    stored.kind = thing.kind
+    stored.owner = thing.owner
+    stored.slot = thing.slot
+end
+
+# A thing that the program does not have now can have had a name before the edit.
+function find_known_thing!(bound::BoundProgram, number::Int)
+    index = get_entry(bound.thing_places, number)
+    if index == 0 && find_name_number!(bound.program, number) != 0
+        return get_thing!(bound, number)
+    end
+    return index
+end
+
+# The names of a list of numbers from the store.
+function load_names!(program::Program, numbers::Vector{Int})
+    names = Int[]
+    for number in numbers
+        push!(names, load_name!(program, number))
+    end
+    return names
+end
+
+# What a content says. The request that made it wrote this, so nobody reads the content again.
+function read_links!(bound::BoundProgram, thing::Thing, content::Int)
+    program = bound.program
+    statement = prepare_query!(program.store.store, QUERY_CONTENT,
+                               "SELECT kind, slot, owner, has_open_field, uses, members, open_names FROM contents WHERE content = ?")
+    bind_number!(statement, 1, content)
+    if !next_row!(statement)
+        error("the store does not know what a content says")
+    end
+    thing.kind = read_number_column(statement, 1)
+    slot = read_number_column(statement, 2)
+    owner = read_number_column(statement, 3)
+    thing.has_open_field = read_number_column(statement, 4) != 0
+    uses = read_numbers_column(statement, 5)
+    members = read_numbers_column(statement, 6)
+    open_names = read_numbers_column(statement, 7)
+    end_rows!(statement)
+    if slot != 0
+        thing.slot = load_name!(program, slot)
+    end
+    if owner != 0
+        thing.owner = get_thing!(bound, load_name!(program, owner))
+    end
+    for name in load_names!(program, uses)
+        push!(thing.uses, get_thing!(bound, name))
+    end
+    for name in load_names!(program, members)
+        push!(thing.members, get_thing!(bound, name))
+    end
+    thing.open_names = load_names!(program, open_names)
+end
+
+# The things that used a thing or a name in any program.
+function load_old_users!(bound::BoundProgram, number::Int)
+    program = bound.program
+    statement = prepare_query!(program.store.store, QUERY_USERS, "SELECT user FROM users WHERE used = ?")
+    bind_number!(statement, 1, number)
+    users = Int[]
+    for name in load_names!(program, take_numbers!(statement))
+        push!(users, get_thing!(bound, name))
+    end
+    return users
+end
+
+# The struct that has a field, or 0.
+function find_struct!(bound::BoundProgram, field::Int, number::Int)
+    for user in load_old_users!(bound, number)
+        thing = load_thing!(bound, user)
+        if (thing.kind == NODE_STRUCT || thing.kind == NODE_MUTABLE_STRUCT) && has_number(thing.members, field)
+            return user
+        end
+    end
+    return 0
+end
+
+function load_members!(bound::BoundProgram, index::Int)
+    thing = load_thing!(bound, index)
+    stored = get_stored_thing!(bound, index)
+    if !stored.has_members && (thing.kind == NODE_FUNCTION_NAME || thing.kind == KIND_GROUP)
+        stored.has_members = true
+        known = copy(thing.members)
+        candidates = Int[]
+        if thing.kind == KIND_GROUP
+            candidates = load_old_members!(bound, stored.number)
+        else
+            candidates = load_old_users!(bound, stored.number)
+        end
+        for other in candidates
+            member = load_thing!(bound, other)
+            is_member = member.group == index
+            if thing.kind == NODE_FUNCTION_NAME
+                is_member = member.owner == index && member.kind == NODE_FUNCTION
+            end
+            if is_member && !has_number(known, other)
+                push!(thing.members, other)
+            end
+        end
+    end
+    return thing.members
+end
+
+# The things that were in a group at any time.
+function load_old_members!(bound::BoundProgram, number::Int)
+    program = bound.program
+    statement = prepare_query!(program.store.store, QUERY_PLACES, "SELECT DISTINCT thing FROM places WHERE container = ?")
+    bind_number!(statement, 1, number)
+    members = Int[]
+    for name in load_names!(program, take_numbers!(statement))
+        push!(members, get_thing!(bound, name))
+    end
+    return members
+end
+
+function load_users!(bound::BoundProgram, index::Int)
+    thing = load_thing!(bound, index)
+    stored = get_stored_thing!(bound, index)
+    if !stored.has_users
+        stored.has_users = true
+        known = copy(thing.users)
+        for other in load_old_users!(bound, stored.number)
+            user = load_thing!(bound, other)
+            if has_number(user.uses, index) && !has_number(known, other)
+                push!(thing.users, other)
+            end
+        end
+    end
+    return thing.users
+end
+
+function add_member!(bound::BoundProgram, owner::Int, index::Int)
+    thing = load_thing!(bound, owner)
+    push!(thing.members, index)
+end
+
+function remove_member!(bound::BoundProgram, owner::Int, index::Int)
+    thing = load_thing!(bound, owner)
+    remove_number!(thing.members, index)
+end
+
+function add_user!(bound::BoundProgram, used::Int, index::Int)
+    thing = load_thing!(bound, used)
+    push!(thing.users, index)
+end
+
+function remove_user!(bound::BoundProgram, used::Int, index::Int)
+    thing = load_thing!(bound, used)
+    remove_number!(thing.users, index)
+end
+
+# The things that had a version of a part in any program.
+function load_old_things!(bound::BoundProgram, part::Int, version::Int)
+    program = bound.program
+    statement = prepare_query!(program.store.store, QUERY_NAMED, "SELECT DISTINCT thing FROM changes WHERE part = ? AND version = ?")
+    bind_number!(statement, 1, part)
+    bind_number!(statement, 2, version)
+    things = Int[]
+    for name in load_names!(program, take_numbers!(statement))
+        push!(things, get_thing!(bound, name))
+    end
+    return things
+end
+
+function load_named_things!(bound::BoundProgram, name::Int)
+    program = bound.program
+    link = program.store
+    if link.program == 0
+        return
+    end
+    number = find_name_number!(program, name)
+    if number == 0
+        return
+    end
+    entry = bound.named_things[bound.name_places[name]]
+    for index in load_old_things!(bound, PART_NAME, number)
+        thing = load_thing!(bound, index)
+        if thing.name == name && has_global_name(thing)
+            push!(entry.things, index)
+        end
+    end
+    for index in load_old_users!(bound, number)
+        thing = load_thing!(bound, index)
+        if has_number(thing.open_names, name)
+            push!(entry.users, index)
+        end
+    end
+end
+
+function find_short_thing!(bound::BoundProgram, number::Int)
+    link = bound.program.store
+    index = get_entry(bound.short_places, number)
+    if index == 0 && link.program != 0
+        for other in load_old_things!(bound, PART_SHORT_NUMBER, number)
+            thing = load_thing!(bound, other)
+            if thing.short_number == number
+                return other
+            end
+        end
+    end
+    return index
+end
+
+# Some things of a list of the store.
+function load_listed_things!(bound::BoundProgram, list::Int)
+    program = bound.program
+    link = program.store
+    things = Int[]
+    if link.program != 0
+        for name in load_names!(program, read_list(link.store, list))
+            push!(things, get_thing!(bound, name))
+        end
+    end
+    return things
+end
+
+function load_open_field_users!(bound::BoundProgram)
+    link = bound.program.store
+    if !link.has_open_field_users
+        link.has_open_field_users = true
+        for index in load_listed_things!(bound, LIST_OPEN_FIELDS)
+            thing = load_thing!(bound, index)
+            if thing.has_open_field && !has_number(bound.open_field_users, index)
+                push!(bound.open_field_users, index)
+            end
+        end
+    end
+    return bound.open_field_users
+end
+
+function load_groups!(bound::BoundProgram)
+    for index in load_listed_things!(bound, LIST_GROUPS)
+        load_thing!(bound, index)
+    end
+    groups = Int[]
+    for index in 1:length(bound.things)
+        thing = bound.things[index]
+        if thing.kind == KIND_GROUP
+            push!(groups, index)
+        end
+    end
+    return groups
+end
+
+# Each thing of the program is in a group, or it is a field of a struct there, or another thing uses it.
+function load_things!(bound::BoundProgram)
+    for group in load_groups!(bound)
+        load_members!(bound, group)
+    end
+    index = 1
+    while index <= length(bound.things)
+        load_thing!(bound, index)
+        index = index + 1
+    end
+    return length(bound.things)
+end
+
+function find_last_key(bound::BoundProgram, group::Int)::String
+    stored = get_stored_thing!(bound, group)
+    thing = load_thing!(bound, group)
+    last = ""
+    for index in thing.members
+        member = load_thing!(bound, index)
+        if is_before(last, member.key)
+            last = member.key
+        end
+    end
+    if !stored.has_members
+        program = bound.program
+        statement = prepare_query!(program.store.store, QUERY_LAST_PLACES, "SELECT key, thing FROM places WHERE container = ? ORDER BY key DESC LIMIT ?")
+        bind_number!(statement, 1, stored.number)
+        bind_number!(statement, 2, 20)
+        keys = String[]
+        things = Int[]
+        while next_row!(statement)
+            push!(keys, read_text_column(statement, 1))
+            push!(things, read_number_column(statement, 2))
+        end
+        for place in 1:length(keys)
+            member = load_thing!(bound, get_thing!(bound, load_name!(program, things[place])))
+            if member.group == group && member.key == keys[place]
+                if is_before(last, member.key)
+                    last = member.key
+                end
+                return last
+            end
+        end
+        # The last things of the group went away, so each one that stays is needed.
+        if length(keys) > 0
+            load_members!(bound, group)
+            return find_last_key(bound, group)
+        end
+    end
+    return last
+end

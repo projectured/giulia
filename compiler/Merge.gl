@@ -61,7 +61,7 @@ function merge_things!(bound::BoundProgram, numbers::Vector{String}, versions::V
         if read_number_text(merged_number) > bound.last_short_number
             bound.last_short_number = read_number_text(merged_number)
         end
-        short_number = get_short_number_text(bound.things[places[item]])
+        short_number = get_short_number_text(load_thing!(bound, places[item]))
         if short_number != merged_number
             short_number = ""
         end
@@ -103,7 +103,7 @@ function decide!(bound::BoundProgram, removed::Vector{String}, text::String)
     for item in 1:length(removed)
         if bound.fault == "" && is_given(bound, found[item])
             refuse!(bound, combine_texts(["the text defines ", removed[item], ", and the command removes it"]))
-        elseif bound.fault == "" && is_live(bound.things[found[item]])
+        elseif bound.fault == "" && is_live(load_thing!(bound, found[item]))
             # A function that went away took its methods with it.
             delete_found_thing!(bound, found[item], removed[item])
         end
@@ -153,7 +153,7 @@ function choose_versions!(merge::Merge, item::Int)
     end
     name = choose_version!(merge, item, PART_NAME, get_thing_name(bound, index))
     old_name = get_version(merge, item, 1, PART_NAME)
-    if merge.is_request && source == "" && old_name != "" && !is_live(bound.things[index]) && has_new_version(merge, item, PART_NAME)
+    if merge.is_request && source == "" && old_name != "" && !is_live(load_thing!(bound, index)) && has_new_version(merge, item, PART_NAME)
         # The request gives a field another name, and the target has a struct without this field.
         add_conflict!(merge, index, PART_NAME, get_version(merge, item, 0, PART_NAME), "")
         name = old_name
@@ -165,7 +165,7 @@ function choose_versions!(merge::Merge, item::Int)
     push!(merge.merged_versions, name)
     push!(merge.merged_versions, place)
     push!(merge.merged_versions, content)
-    push!(merge.merged_versions, choose_version!(merge, item, PART_SHORT_NUMBER, get_short_number_text(bound.things[index])))
+    push!(merge.merged_versions, choose_version!(merge, item, PART_SHORT_NUMBER, get_short_number_text(load_thing!(bound, index))))
 end
 
 function get_short_number_text(thing::Thing)
@@ -178,10 +178,10 @@ end
 # Give a thing the short number that the merge chose, or a new one when another thing has it.
 function give_short_number!(merge::Merge, item::Int)
     bound = merge.bound
-    thing = bound.things[merge.places[item]]
+    thing = load_thing!(bound, merge.places[item])
     number = read_number_text(get_merged_version(merge, item, PART_SHORT_NUMBER))
     if thing.short_number != number
-        if get_entry(bound.short_places, number) != 0
+        if find_short_thing!(bound, number) != 0
             number = bound.last_short_number + 1
         end
         set_short_number!(bound, merge.places[item], number)
@@ -205,7 +205,7 @@ end
 
 function choose_content!(merge::Merge, item::Int)
     index = merge.places[item]
-    thing = merge.bound.things[index]
+    thing = load_thing!(merge.bound, index)
     source = get_version(merge, item, 0, PART_CONTENT)
     target = thing.content
     if source == target || is_unchanged(merge, item, PART_CONTENT, source)
@@ -341,8 +341,8 @@ function restore_thing!(merge::Merge, index::Int)
     bound = merge.bound
     for item in 1:length(merge.places)
         if merge.places[item] == index
-            set_thing!(bound, get_text(bound.program.names, bound.things[index].number), get_merged_version(merge, item, PART_NAME),
-                       get_version(merge, item, 0, PART_PLACE), get_version(merge, item, 0, PART_CONTENT), get_short_number_text(bound.things[index]))
+            set_thing!(bound, get_text(bound.program.names, load_thing!(bound, index).number), get_merged_version(merge, item, PART_NAME),
+                       get_version(merge, item, 0, PART_PLACE), get_version(merge, item, 0, PART_CONTENT), get_short_number_text(load_thing!(bound, index)))
             push!(merge.emptied_things, item)
         end
     end
@@ -351,12 +351,12 @@ end
 # A function can not have two methods with the same types. The one of the target stays. It is a conflict when they are not equal.
 function drop_double_method!(merge::Merge, index::Int)
     bound = merge.bound
-    method = bound.things[index]
+    method = load_thing!(bound, index)
     if method.kind != NODE_FUNCTION
         return
     end
-    for other_index in copy(bound.things[method.owner].members)
-        other = bound.things[other_index]
+    for other_index in copy(load_members!(bound, method.owner))
+        other = load_thing!(bound, other_index)
         if other_index != index && other.slot == method.slot && method.kind == NODE_FUNCTION
             conflicts = OpenConflict[]
             for conflict in merge.conflicts
@@ -386,8 +386,8 @@ function remove_emptied_things!(merge::Merge)
     for kind in [NODE_FUNCTION_NAME, KIND_GROUP]
         for item in merge.emptied_things
             index = merge.places[item]
-            thing = bound.things[index]
-            if thing.kind == kind && length(thing.members) == 0 && !has_number(bound.given_things, index)
+            thing = load_thing!(bound, index)
+            if thing.kind == kind && length(load_members!(bound, index)) == 0 && !has_number(bound.given_things, index)
                 remove_thing!(bound, index)
             elseif thing.kind == kind && merge.is_request && get_version(merge, item, 0, PART_CONTENT) == ""
                 keep_members!(merge, index)
@@ -399,18 +399,18 @@ end
 # The request deleted a function or a group, and the target put something into it.
 function keep_members!(merge::Merge, owner::Int)
     bound = merge.bound
-    thing = bound.things[owner]
+    thing = load_thing!(bound, owner)
     if thing.kind == KIND_GROUP
         refuse!(bound, combine_texts(["the group ", get_shown_name(bound, owner), " is not empty now"]))
         return
     end
-    for index in thing.members
+    for index in load_members!(bound, owner)
         is_known = false
         for conflict in merge.conflicts
             is_known = is_known || conflict.index == index
         end
         if !is_known
-            add_conflict!(merge, index, PART_CONTENT, "", bound.things[index].content)
+            add_conflict!(merge, index, PART_CONTENT, "", load_thing!(bound, index).content)
         end
     end
 end
@@ -422,7 +422,7 @@ function show_conflicts!(merge::Merge)
     bound = merge.bound
     conflicts = OpenConflict[]
     for conflict in merge.conflicts
-        if merge.is_request || is_live(bound.things[conflict.index]) && !is_given(bound, conflict.index)
+        if merge.is_request || is_live(load_thing!(bound, conflict.index)) && !is_given(bound, conflict.index)
             push!(conflicts, conflict)
         end
     end
@@ -436,7 +436,7 @@ function show_conflicts!(merge::Merge)
             push!(slots, show_slot(bound, conflict.index))
             push!(targets, show_version(bound, conflict, conflict.target))
             source = ""
-            if conflict.part == PART_CONTENT && bound.things[conflict.index].kind != NODE_FUNCTION && bound.things[conflict.index].kind != KIND_GROUP && conflict.source != ""
+            if conflict.part == PART_CONTENT && load_thing!(bound, conflict.index).kind != NODE_FUNCTION && load_thing!(bound, conflict.index).kind != KIND_GROUP && conflict.source != ""
                 # A field that only the source has gets its number here, so the text can bring it back.
                 definition = show_names!(bound, read_content_text(bound, conflict.source), Int[], false)
                 source = print_content(bound.program.names, definition.tree, definition.notes)
@@ -464,7 +464,7 @@ end
 # Whether an agent gave the definition of a thing, or of a method of it, or of the struct of this field.
 function is_given(bound::BoundProgram, index::Int)
     for given in bound.given_things
-        if given == index || bound.things[given].owner == index || is_field(bound.things[index]) && bound.things[index].owner == given
+        if given == index || load_thing!(bound, given).owner == index || is_field(load_thing!(bound, index)) && load_thing!(bound, index).owner == given
             return true
         end
     end
@@ -476,7 +476,7 @@ function show_version(bound::BoundProgram, conflict::OpenConflict, version::Stri
         return version
     elseif conflict.part == PART_PLACE
         return get_shown_name(bound, get_thing!(bound, get_number!(bound.program.names, get_text_part(version, 1, THING_NUMBER_SIZE))))
-    elseif bound.things[conflict.index].kind == KIND_GROUP
+    elseif load_thing!(bound, conflict.index).kind == KIND_GROUP
         return get_group_comment(bound, conflict.index)
     end
     return show_definition(bound, conflict.index)
@@ -484,7 +484,7 @@ end
 
 # How an answer names a thing: a method as `wrap(Int)`, and a field as `State.speed`.
 function show_slot(bound::BoundProgram, index::Int)
-    thing = bound.things[index]
+    thing = load_thing!(bound, index)
     if thing.kind == NODE_FUNCTION
         return write_names(bound, get_text(bound.program.names, thing.slot))
     elseif is_field(thing)

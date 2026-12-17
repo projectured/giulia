@@ -1,6 +1,28 @@
-# The commands of an agent.
+# The commands of an agent. An answer is JSON, or a text: the text of a program or of a group, or the help after a wrong command. A request names a thing as
+# `compiler/Edit.gl` says, and an answer has names and no long numbers of things.
 
 # Answer one request. A request that fails changes nothing.
-function answer_request(connection::Int, arguments::Vector{String}, input::String)
+function answer_request(store::Store, arguments::Vector{String}, input::String)
+    command = get_parameter(arguments, 1, "")
+    parameters = get_texts_behind(arguments, 1)
+    count = length(parameters)
+    if command == "branch" && count == 2
+        return answer_branch(store, parameters[1], parameters[2])
+    elseif command == "delete-branch" && count == 1
+        return answer_branch_end(store, parameters[1])
+    elseif command == "show" && count >= 1
+        return answer_show(store, parameters[1], get_texts_behind(parameters, 1))
+    elseif count >= 3 && parameters[2] == "--from" && is_edit_command(command, count - 3)
+        return answer_edit(store, parameters[1], parameters[3], EditCommand(command, get_texts_behind(parameters, 3), input))
+    end
     return Answer(false, write_usage())
+end
+
+# The texts of a list that come after the first `count` ones.
+function get_texts_behind(texts::Vector{String}, count::Int)
+    others = String[]
+    for index in (count + 1):length(texts)
+        push!(others, texts[index])
+    end
+    return others
 end

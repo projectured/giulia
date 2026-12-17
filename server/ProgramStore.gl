@@ -1,0 +1,174 @@
+# A program in the store, as the compiler uses it: `compiler/EmptyStore.gl` says what this struct is for. A question or a thing has two numbers: its
+# place in the memory of this request, and its number in the store.
+
+# The programs that one was made from, or the checks. Each piece is a line with the last number in it that counts.
+mutable struct ProgramLine
+    lines::Vector{Int}
+    last_numbers::Vector{Int}
+end
+
+# What the store has about a question of this program.
+mutable struct StoredQuestion
+    number::Int                              # 0 when the store has no answer to it in this program
+    record::Int                              # 0 for an input, and below 0 for an answer from a circle
+    answer::Int
+    has_reads::Bool                          # its record is in the memory
+    reads::Vector{Int}                       # this record, as in `Question`
+    has_readers::Bool
+    records_answer::Int                      # the records that start with this answer are in the memory
+end
+
+# What the store has about a thing in this program: its parts before the edit.
+mutable struct StoredThing
+    number::Int                              # 0 when the store does not have the thing
+    is_loaded::Bool
+    has_members::Bool
+    has_users::Bool
+    name::Int                                # as in `Thing`
+    short_number::Int
+    group::Int
+    key::String
+    content::String
+    kind::Int
+    owner::Int
+    slot::Int
+end
+
+mutable struct ProgramStore
+    store::Store
+    program::Int
+    program_line::ProgramLine
+    check::Int                               # 0 when the store has no check of the program
+    check_line::ProgramLine
+    is_checked::Bool                         # the check is from this compiler; otherwise each answer must be compared again
+    name_numbers::Vector{Int}                # the number in the store for each name in the memory; 0 when nobody asked, and -1 when it has none
+    name_places::NumberMap                   # the other direction
+    answer_numbers::Vector{Int}              # the number of each text in `answers`
+    answer_places::NumberMap
+    questions::Vector{StoredQuestion}        # by their places in the memory
+    things::Vector{StoredThing}
+    has_open_field_users::Bool
+end
+
+function make_program_store()
+    return ProgramStore(make_store(), 0, ProgramLine(Int[], Int[]), 0, ProgramLine(Int[], Int[]), true, Int[], make_number_map(), Int[], make_number_map(),
+                        StoredQuestion[], StoredThing[], false)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- lines
+
+const PROGRAM_QUERY = "SELECT parent, line FROM programs WHERE number = ?"
+const CHECK_QUERY = "SELECT parent, line FROM checks WHERE number = ?"
+
+# The line of a program or of a check. `place` is the place of the query.
+function read_line(store::Store, place::Int, query::String, number::Int)
+    line = ProgramLine(Int[], Int[])
+    while number != 0
+        statement = prepare_query!(store, place, query)
+        bind_number!(statement, 1, number)
+        if !next_row!(statement)
+            error(combine_texts(["the store has no program or check ", make_number_text(number)]))
+        end
+        push!(line.lines, read_number_column(statement, 2))
+        push!(line.last_numbers, number)
+        end_rows!(statement)
+        # The first one of a line has its number, and its parent is in another line.
+        bind_number!(statement, 1, line.lines[length(line.lines)])
+        next_row!(statement)
+        number = read_number_column(statement, 1)
+        end_rows!(statement)
+    end
+    return line
+end
+
+# Whether a row of a program counts here.
+function is_in_line(line::ProgramLine, row_line::Int, number::Int)
+    for index in 1:length(line.lines)
+        if line.lines[index] == row_line
+            return number <= line.last_numbers[index]
+        end
+    end
+    return false
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- texts
+
+# The number in the store of a name in the memory, or 0.
+function find_name_number!(program::Program, name::Int)
+    link = program.store
+    while length(link.name_numbers) < name
+        push!(link.name_numbers, 0)
+    end
+    if link.name_numbers[name] == 0
+        number = find_stored_text(link.store, get_text(program.names, name))
+        if number == 0
+            link.name_numbers[name] = 0 - 1
+        else
+            set_name_number!(program, name, number)
+        end
+    end
+    if link.name_numbers[name] < 0
+        return 0
+    end
+    return link.name_numbers[name]
+end
+
+function set_name_number!(program::Program, name::Int, number::Int)
+    link = program.store
+    while length(link.name_numbers) < name
+        push!(link.name_numbers, 0)
+    end
+    link.name_numbers[name] = number
+    set_value!(link.name_places, number, name)
+end
+
+# The name in the memory for a number in the store.
+function load_name!(program::Program, number::Int)
+    link = program.store
+    name = find_value(link.name_places, number)
+    if name == 0
+        name = get_number!(program.names, read_text(link.store, number))
+        set_name_number!(program, name, number)
+    end
+    return name
+end
+
+const NEW_ANSWER = 1099511627776             # an answer that the store does not have has a number above this one
+
+# The number of an answer is that of its text in the store.
+function get_answer_number!(program::Program, text::String)
+    link = program.store
+    place = find_number(program.answers, text)
+    if place != 0
+        return link.answer_numbers[place]
+    end
+    place = get_number!(program.answers, text)
+    number = find_stored_text(link.store, text)
+    if number == 0
+        number = NEW_ANSWER + place
+    end
+    push!(link.answer_numbers, number)
+    set_value!(link.answer_places, number, place)
+    return number
+end
+
+function get_answer_text!(program::Program, answer::Int)
+    link = program.store
+    place = find_value(link.answer_places, answer)
+    if place == 0
+        place = get_number!(program.answers, read_text(link.store, answer))
+        push!(link.answer_numbers, answer)
+        set_value!(link.answer_places, answer, place)
+    end
+    return program.answers.texts[place]
+end
+
+function has_answer_text(program::Program, answer::Int)
+    link = program.store
+    return find_value(link.answer_places, answer) != 0
+end
+
+function is_new_name(program::Program, text::String)
+    link = program.store
+    return find_number(program.names, text) == 0 && find_stored_text(link.store, text) == 0
+end

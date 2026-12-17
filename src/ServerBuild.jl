@@ -1,7 +1,8 @@
 # Makes the server, which is a program in the folders `compiler` and `server`: the executable `giulia`, and beside it the folder `seed`
 # with the machine code.
 
-const SERVER_FILES = ["System", "Sha256", "Json", "Database", "Server", "Usage", "Command"]
+const SERVER_FILES = ["System", "Sha256", "Json", "Database", "NumberMap", "Sort", "Store", "ProgramStore", "StoredQuestion", "StoredThing", "StoreWrite", "OpenProgram",
+                      "Library", "ShowAnswer", "EditAnswer", "BranchAnswer", "Server", "Usage", "Command"]
 const SERVER_FOLDER = joinpath(dirname(@__DIR__), "server")
 
 # The functions of the compiler have the slots before this one, so that a new one changes no number of the server.
@@ -10,9 +11,12 @@ const FIRST_SERVER_SLOT = 2049
 # The server keeps no text, array or struct between two events, so its state holds only numbers.
 const SERVER_STATE = "ServerState"
 
+# The server has a store in the place of these files.
+const COMPILER_PATHS = [joinpath(CompilerInJulia.FOLDER, "$file.gl") for file in CompilerInJulia.FILES if !(file in ("EmptyStore", "NoStore"))]
+
 "The source of the server. `starts` has the first byte of each file, and its path."
 function read_server_source()
-    paths = [[joinpath(CompilerInJulia.FOLDER, "$file.gl") for file in CompilerInJulia.FILES]; [joinpath(SERVER_FOLDER, "$file.gl") for file in SERVER_FILES]]
+    paths = [COMPILER_PATHS; [joinpath(SERVER_FOLDER, "$file.gl") for file in SERVER_FILES]]
     source, starts = IOBuffer(), Pair{Int,String}[]
     for path in paths
         push!(starts, position(source) + 1 => path)
@@ -47,7 +51,8 @@ function write_server(folder::String)
     source, starts = read_server_source()
     program = check_server(source, starts)
     slots = [program.names.texts[slot] for slot in list_server_slots(program)]
-    parts = Set(program.names.texts[definition.slot] for definition in Compiler.read_definitions(CompilerInJulia.SOURCE, program.names).definitions)
+    compiler_source = join((read(path, String) for path in COMPILER_PATHS), '\n')
+    parts = Set(program.names.texts[definition.slot] for definition in Compiler.read_definitions(compiler_source, program.names).definitions)
     numbers = number_slots!(joinpath(folder, "slots"), slots, parts)
 
     get_name(text) = Compiler.get_number!(program.names, text)

@@ -1,0 +1,199 @@
+# Makes the store ready when the server starts, and opens a program of it for a request.
+
+# ------------------------------------------------------------------------------------------------------------------- the start of a server
+
+# What each request must know about the compiler. The server has it in memory that its copies share, and no request changes it: the number of the
+# compiler, the number of its functions, and for each of them the number of its name and the hash of its version.
+function load_compiler!(store::Store, address::Int)
+    head = read_words(address, 2)
+    store.compiler = head[1]
+    words = read_words(address + 16, 2 * head[2])
+    for index in 1:head[2]
+        number = words[2 * index - 1]
+        push!(store.part_numbers, number)
+        if number != 0
+            set_value!(store.part_versions, number, words[2 * index])
+        end
+    end
+end
+
+# Some 64-bit numbers at an address.
+function read_words(address::Int, count::Int)
+    words = make_zeros(count)
+    ccall((:memcpy, LIBC), Int, (Ptr{UInt8}, Int, Int), words, address, 8 * count)
+    return words
+end
+
+# Make the tables of a new store, and give the store the functions of this compiler. A process of its own does this, because the server must not
+# have a connection that its copies get. It writes into `output` what `load_compiler!` reads.
+function prepare_store(output::Int)
+    database = open_database(STORE_FILE)
+    is_new = read_first_number(database, "SELECT COUNT(*) FROM sqlite_master") == 0
+    version = read_first_number(database, "PRAGMA user_version")
+    if !is_new && version != STORE_VERSION
+        error(combine_texts(["the store has the form ", make_number_text(version), ", and this version of Giulia needs the form ", make_number_text(STORE_VERSION),
+                             "; use the version that made it, or a new folder"]))
+    end
+    run_commands!(database, "PRAGMA journal_mode = WAL")
+    if is_new
+        run_commands!(database, combine_texts(["BEGIN;", STORE_TABLES, "COMMIT"]))
+    end
+    store = connect_to_store()
+    start_reading!(store)
+    start_writing!(store)
+    words = store_compiler!(store)
+    if read_first_number(store.database, "SELECT COUNT(*) FROM programs") == 0
+        number = add_program!(store, ProgramLine(Int[], Int[]), Int[])
+        add_check!(store, ProgramLine(Int[], Int[]), number, 0)
+        add_branch!(store, "main", number)
+    end
+    end_writing!(store)
+    bytes = UInt8[]
+    for word in words
+        append_word!(bytes, word)
+    end
+    write_bytes(output, bytes)
+end
+
+# Each line of the file `parts` has the name of a function of the compiler, a tab, and the hash of its code. A function that went away has an empty line.
+function store_compiler!(store::Store)
+    path = read_link("/proc/self/exe")
+    last = ncodeunits(path)
+    while get_byte(path, last) != 47
+        last = last - 1
+    end
+    parts = read_file(combine_texts([get_text_part(path, 1, last), "seed/parts"]))
+    words = [0, 0]
+    first = 1
+    for index in 1:ncodeunits(parts)
+        if get_byte(parts, index) == 10
+            line = get_text_part(parts, first, index - 1)
+            tab = find_byte(line, 9)
+            if tab == 0
+                push!(words, 0)
+                push!(words, 0)
+            else
+                push!(words, store_text!(store, get_text_part(line, 1, tab - 1)))
+                push!(words, compute_stored_hash(get_text_part(line, tab + 1, ncodeunits(line))))
+            end
+            words[2] = words[2] + 1
+            first = index + 1
+        end
+    end
+    words[1] = store_compiler_hash!(store, compute_text_sha256(combine_texts([parts, get_environment("GIULIA_SETTINGS")])))
+    store.compiler = words[1]
+    return words
+end
+
+function store_compiler_hash!(store::Store, hash::String)
+    statement = prepare_statement(store.database, "INSERT OR IGNORE INTO compilers (hash) VALUES (?)")
+    bind_text!(statement, 1, hash)
+    run_statement!(statement)
+    statement = prepare_statement(store.database, "SELECT number FROM compilers WHERE hash = ?")
+    bind_text!(statement, 1, hash)
+    return take_number!(statement)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ branches
+
+# The program of a branch, or 0.
+function find_branch(store::Store, branch::String)
+    statement = prepare_query!(store, QUERY_BRANCH, "SELECT program FROM branches WHERE name = ?")
+    bind_text!(statement, 1, branch)
+    return take_number!(statement)
+end
+
+function get_branch_program(store::Store, branch::String)
+    number = find_branch(store, branch)
+    if number == 0
+        refuse_request(store, combine_texts(["there is no branch ", branch]))
+    end
+    return number
+end
+
+function add_branch!(store::Store, branch::String, program::Int)
+    statement = prepare_query!(store, QUERY_ADD_BRANCH, "INSERT INTO branches VALUES (?, ?)")
+    bind_text!(statement, 1, branch)
+    bind_number!(statement, 2, program)
+    run_statement!(statement)
+end
+
+function move_branch!(store::Store, branch::String, program::Int)
+    statement = prepare_query!(store, QUERY_MOVE_BRANCH, "UPDATE branches SET program = ? WHERE name = ?")
+    bind_number!(statement, 1, program)
+    bind_text!(statement, 2, branch)
+    run_statement!(statement)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ programs
+
+# A program of the store in the memory, with nothing loaded yet.
+function open_program(store::Store, number::Int)::BoundProgram
+    program = make_program()
+    link = program.store
+    link.store = store
+    program.part_names = store.part_numbers
+    set_program_number!(link, number)
+    bound = make_bound_program(program)
+    check = find_check(store, number)
+    if check == 0
+        error(combine_texts(["the store has no check of the program ", make_number_text(number)]))
+    end
+    set_check_number!(link, check)
+    if read_compiler(store, check) != store.compiler
+        check_again!(bound)
+        return open_program(store, number)
+    end
+    return bound
+end
+
+# The newest check of a program, or 0. One from this compiler comes before all others.
+function find_check(store::Store, program::Int)
+    statement = prepare_query!(store, QUERY_CHECK_OF_PROGRAM, "SELECT number FROM checks WHERE program = ? ORDER BY compiler = ? DESC, number DESC LIMIT 1")
+    bind_number!(statement, 1, program)
+    bind_number!(statement, 2, store.compiler)
+    return take_number!(statement)
+end
+
+function read_compiler(store::Store, check::Int)
+    return read_first_number(store.database, combine_texts(["SELECT compiler FROM checks WHERE number = ", make_number_text(check)]))
+end
+
+# Another compiler made the check of the program. So compare each answer with what this compiler reads, and write a check of its own.
+function check_again!(bound::BoundProgram)
+    program = bound.program
+    link = program.store
+    link.is_checked = false
+    for index in 1:load_things!(bound)
+        find_thing_answers!(bound, index)
+    end
+    start_writing!(link.store)
+    # The old check can have answers about what the program does not have now. They must not come back, so the new one starts a line of its own.
+    check = add_check!(link.store, ProgramLine(Int[], Int[]), link.program, 0)
+    program.answered = Int[]
+    for number in 1:length(program.questions)
+        push!(program.answered, number)
+    end
+    write_states!(program, check, check, false)
+    end_writing!(link.store)
+end
+
+# Bring the inputs of a thing into the memory, and find the answers about its definition.
+function find_thing_answers!(bound::BoundProgram, index::Int)
+    program = bound.program
+    thing = load_thing!(bound, index)
+    get_question!(program, ASK_NAME, thing.number)
+    if thing.slot != 0
+        get_question!(program, ASK_SOURCE, thing.slot)
+    end
+    if thing.kind == NODE_FUNCTION_NAME
+        get_question!(program, ASK_METHODS, thing.number)
+    elseif thing.kind == NODE_CONSTANT
+        get_question!(program, ASK_CONSTANTS, thing.name)
+    elseif thing.kind == NODE_FUNCTION
+        find_answer!(program, get_question!(program, ASK_FUNCTION, thing.slot))
+        find_answer!(program, get_question!(program, ASK_CODE, thing.slot))
+    elseif thing.slot != 0
+        find_answer!(program, get_question!(program, ASK_LAYOUT, thing.slot))
+    end
+end

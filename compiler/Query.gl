@@ -52,22 +52,22 @@ end
 function find_uses(bound::BoundProgram, index::Int, groups::Vector{Int}, size_limit::Int)
     used = index
     slot = 0
-    if bound.things[index].kind == NODE_FUNCTION
-        used = bound.things[index].owner
-        if length(bound.things[used].members) > 1
-            slot = bound.things[index].slot
+    if load_thing!(bound, index).kind == NODE_FUNCTION
+        used = load_thing!(bound, index).owner
+        if length(load_members!(bound, used)) > 1
+            slot = load_thing!(bound, index).slot
         end
     end
-    thing = bound.things[used]
+    thing = load_thing!(bound, used)
     searched = SearchedName(thing.number, is_used_as_field(bound, used), slot)
-    return find_name_uses(bound, thing.users, searched, groups, size_limit)
+    return find_name_uses(bound, load_users!(bound, used), searched, groups, size_limit)
 end
 
 # The definitions with a name that has no thing yet. `State.speed` asks for a field, and the use of it can mean a field of another struct.
 function find_open_uses(bound::BoundProgram, reference::String, groups::Vector{Int}, size_limit::Int)
     dot = find_byte(reference, 46)
     name = find_number(bound.program.names, get_text_part(reference, dot + 1, ncodeunits(reference)))
-    users = bound.open_field_users
+    users = load_open_field_users!(bound)
     if name == 0
         return FoundText[]
     elseif dot == 0
@@ -102,7 +102,7 @@ function sort_by_groups(bound::BoundProgram, things::Vector{Int}, groups::Vector
         if is_group_chosen(groups, group.index)
             members = Int[]
             for index in things
-                if bound.things[index].group == group.index
+                if load_thing!(bound, index).group == group.index
                     push!(members, index)
                 end
             end
@@ -117,7 +117,7 @@ end
 # The nodes of a definition that use a name, in the order of the text.
 function find_used_nodes(bound::BoundProgram, index::Int, searched::SearchedName)
     program = bound.program
-    slot = bound.things[index].slot
+    slot = load_thing!(bound, index).slot
     tree = ask_tree(program, slot)
     called_slots = Int[]
     # A struct with an error can have a function in the place of a type.
@@ -280,7 +280,7 @@ end
 function list_definitions!(bound::BoundProgram, group::Int)
     sort_members!(bound, group)
     definitions = Int[]
-    for index in bound.things[group].members
+    for index in load_members!(bound, group)
         if has_shown_text(bound, index)
             push!(definitions, index)
         end
@@ -301,8 +301,8 @@ end
 
 # The first line of the comment above a definition or of the comment of a group, or "".
 function get_first_comment(bound::BoundProgram, index::Int)
-    text = bound.things[index].content
-    if bound.things[index].kind == KIND_GROUP
+    text = load_thing!(bound, index).content
+    if load_thing!(bound, index).kind == KIND_GROUP
         text = show_group_comment(bound, index)
     end
     if peek_byte(text, 1) != 35

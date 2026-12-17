@@ -74,3 +74,26 @@ function read_text_column(statement::Int, column::Int)
     address = ccall((:sqlite3_column_text, SQLITE), Int, (Int, Int32), statement, Int32(column - 1))
     return read_memory(address, Int(ccall((:sqlite3_column_bytes, SQLITE), Int32, (Int, Int32), statement, Int32(column - 1))))
 end
+
+# A list of numbers below 2^31 is one value, with 4 bytes for each number.
+function bind_numbers!(statement::Int, place::Int, numbers::Vector{Int})
+    words = Int32[]
+    for number in numbers
+        push!(words, Int32(number))
+    end
+    ccall((:sqlite3_bind_blob, SQLITE), Int32, (Int, Int32, Ptr{UInt8}, Int32, Int), statement, Int32(place), words, Int32(4 * length(words)), 0)
+end
+
+function read_numbers_column(statement::Int, column::Int)
+    count = div(Int(ccall((:sqlite3_column_bytes, SQLITE), Int32, (Int, Int32), statement, Int32(column - 1))), 4)
+    words = Int32[]
+    numbers = Int[]
+    for index in 1:count
+        push!(words, Int32(0))
+    end
+    ccall((:memcpy, LIBC), Int, (Ptr{UInt8}, Int, Int), words, ccall((:sqlite3_column_blob, SQLITE), Int, (Int, Int32), statement, Int32(column - 1)), 4 * count)
+    for word in words
+        push!(numbers, Int(word))
+    end
+    return numbers
+end

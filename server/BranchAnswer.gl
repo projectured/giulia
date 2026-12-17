@@ -1,0 +1,35 @@
+# The commands that make and delete a branch.
+
+function answer_branch(store::Store, branch::String, source::String)
+    start_writing!(store)
+    if find_branch(store, branch) != 0
+        refuse_request(store, combine_texts(["the branch ", branch, " exists"]))
+    end
+    number = get_branch_program(store, source)
+    add_branch!(store, branch, number)
+    end_writing!(store)
+    writer = make_json_writer()
+    open_object!(writer)
+    write_text_field!(writer, "branch", branch)
+    write_number_field!(writer, "program", number)
+    close_object!(writer)
+    return make_answer(true, writer)
+end
+
+# Remove a branch. Its program stays until `collect`.
+function answer_branch_end(store::Store, branch::String)
+    start_writing!(store)
+    get_branch_program(store, branch)
+    if read_first_number(store.database, "SELECT COUNT(*) FROM branches") == 1
+        refuse_request(store, combine_texts([branch, " is the only branch"]))
+    end
+    statement = prepare_statement(store.database, "DELETE FROM branches WHERE name = ?")
+    bind_text!(statement, 1, branch)
+    run_statement!(statement)
+    end_writing!(store)
+    writer = make_json_writer()
+    open_object!(writer)
+    write_text_field!(writer, "deleted", branch)
+    close_object!(writer)
+    return make_answer(true, writer)
+end

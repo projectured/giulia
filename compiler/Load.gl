@@ -64,8 +64,8 @@ function load_files!(bound::BoundProgram, names::Vector{String}, texts::Vector{S
         for item in file.items
             if item > 0
                 give_definition_name!(load, file.definitions[item], file.things[item])
-            elseif bound.things[0 - item].kind == NODE_FUNCTION
-                give_function_line!(load, bound.things[0 - item].owner)
+            elseif load_thing!(bound, 0 - item).kind == NODE_FUNCTION
+                give_function_line!(load, load_thing!(bound, 0 - item).owner)
             end
         end
     end
@@ -82,7 +82,7 @@ function load_files!(bound::BoundProgram, names::Vector{String}, texts::Vector{S
     end
     # A thing that was deleted has its name only in its uses.
     for place in 1:length(load.used_things)
-        if !is_live(bound.things[load.used_things[place]])
+        if !is_live(load_thing!(bound, load.used_things[place]))
             set_name!(bound, load.used_things[place], load.used_names[place])
         end
     end
@@ -153,7 +153,7 @@ function read_numbers!(load::FileLoad)
         end
         index = get_line_thing!(load, line)
         if has_types
-            load.states[bound.short_places[line.number]] = LOAD_WITH_METHOD
+            load.states[find_short_thing!(bound, line.number)] = LOAD_WITH_METHOD
         else
             set_entry!(load.line_starts, line.number, first)
             set_short_number!(bound, index, line.number)
@@ -171,9 +171,9 @@ end
 # The thing of a line. Mostly the program has it already with this short number, and then no text is made.
 function get_line_thing!(load::FileLoad, line::NumberLine)
     bound = load.bound
-    index = get_entry(bound.short_places, line.number)
+    index = find_short_thing!(bound, line.number)
     if line.types_last >= line.types_first
-        for method in bound.things[index].members
+        for method in load_members!(bound, index)
             if is_long_number_at(load, method, line.long_first)
                 return method
             end
@@ -186,7 +186,7 @@ function get_line_thing!(load::FileLoad, line::NumberLine)
 end
 
 function is_long_number_at(load::FileLoad, index::Int, first::Int)
-    number = get_text(load.bound.program.names, load.bound.things[index].number)
+    number = get_text(load.bound.program.names, load_thing!(load.bound, index).number)
     for place in 1:LONG_SIZE
         if get_byte(number, place + 1) != get_byte(load.numbers, first + place - 1)
             return false
@@ -198,7 +198,7 @@ end
 # The method of a function with a slot, from its line behind that of the function. It is 0 when there is none.
 function find_listed_method!(load::FileLoad, owner::Int, slot::Int)
     bound = load.bound
-    number = bound.things[owner].short_number
+    number = load_thing!(bound, owner).short_number
     bytes = UInt8[]
     append_short_types!(bytes, bound, get_text(bound.program.names, slot))
     types = make_text(bytes)
@@ -292,11 +292,11 @@ function find_old_part!(bound::BoundProgram, text::String, first::Int, last::Int
     number = read_short_number(text, place)
     thing = 0
     if number != 0
-        index = get_entry(bound.short_places, number)
+        index = find_short_thing!(bound, number)
         if index != 0 && has_old_text(bound, index, text, first, last)
             thing = index
-        elseif index != 0 && bound.things[index].kind == NODE_FUNCTION_NAME
-            for method in bound.things[index].members
+        elseif index != 0 && load_thing!(bound, index).kind == NODE_FUNCTION_NAME
+            for method in load_members!(bound, index)
                 if thing == 0 && has_old_text(bound, method, text, first, last)
                     thing = method
                 end
@@ -308,7 +308,7 @@ end
 
 # Whether the text of a thing in its file is a part of another text. The end of the last line does not count.
 function has_old_text(bound::BoundProgram, index::Int, text::String, first::Int, last::Int)
-    if bound.things[index].content == "" || bound.things[index].kind == KIND_GROUP
+    if load_thing!(bound, index).content == "" || load_thing!(bound, index).kind == KIND_GROUP
         return false
     end
     saved = get_thing_text!(bound, index)
@@ -342,7 +342,7 @@ function read_file!(load::FileLoad, file::LoadedFile)
     for part in file.parts
         if bound.fault == "" && is_kept(load, part)
             push!(file.items, 0 - part.thing)
-            if bound.things[part.thing].kind != NODE_FUNCTION
+            if load_thing!(bound, part.thing).kind != NODE_FUNCTION
                 load.states[part.thing] = LOAD_PLACED
             end
         elseif bound.fault == ""
@@ -357,10 +357,10 @@ function is_kept(load::FileLoad, part::FilePart)
         return false
     end
     named = part.thing
-    if load.bound.things[named].kind == NODE_FUNCTION
-        named = load.bound.things[named].owner
+    if load_thing!(load.bound, named).kind == NODE_FUNCTION
+        named = load_thing!(load.bound, named).owner
     end
-    return get_state(load, named) != LOAD_MISSING && load.bound.things[named].short_number == part.number
+    return get_state(load, named) != LOAD_MISSING && load_thing!(load.bound, named).short_number == part.number
 end
 
 # Read the definitions of a part.
@@ -419,7 +419,7 @@ function get_shown_thing(load::FileLoad, name::String)
     if place == 0
         return 0
     end
-    index = get_entry(load.bound.short_places, read_short_number(name, place))
+    index = find_short_thing!(load.bound, read_short_number(name, place))
     if index == 0 || get_state(load, index) == LOAD_MISSING
         return 0
     end
@@ -432,8 +432,8 @@ end
 # does not stand there now.
 function remove_missing_things!(load::FileLoad)
     bound = load.bound
-    for index in 1:length(bound.things)
-        thing = bound.things[index]
+    for index in 1:load_things!(bound)
+        thing = load_thing!(bound, index)
         state = get_state(load, index)
         is_gone = state == LOAD_MISSING
         if state == LOAD_LISTED && thing.group != 0 && thing.kind != NODE_FUNCTION
@@ -454,7 +454,7 @@ end
 function give_definition_name!(load::FileLoad, definition::Definition, index::Int)
     bound = load.bound
     names = bound.program.names
-    thing = bound.things[index]
+    thing = load_thing!(bound, index)
     kind = definition.tree.kind
     if kind == NODE_FUNCTION
         kind = NODE_FUNCTION_NAME
@@ -473,7 +473,7 @@ end
 # Give a function the content without a comment, when it is new, and when it has no line of its own now.
 function give_function_line!(load::FileLoad, index::Int)
     bound = load.bound
-    thing = bound.things[index]
+    thing = load_thing!(bound, index)
     has_old_comment = find_byte(thing.content, 35) != 0 && get_state(load, index) != LOAD_PLACED && !is_in_other_file(load, index)
     if !is_live(thing) || has_old_comment
         set_content!(bound, index, print_content(bound.program.names, make_node(NODE_FUNCTION_NAME, thing.number, Node[]), Note[]))
@@ -482,7 +482,7 @@ end
 
 # Whether a function stays in a group whose file was not read.
 function is_in_other_file(load::FileLoad, index::Int)
-    group = load.bound.things[index].group
+    group = load_thing!(load.bound, index).group
     return group != 0 && get_state(load, group) == LOAD_WITH_METHOD
 end
 
@@ -501,7 +501,7 @@ function load_definition!(load::FileLoad, file::LoadedFile, definition::Definiti
         name = get_used_name(names, use)
         shown = get_text(names, name)
         if use.role == USE_OWNER
-            tree.name = bound.things[owner].number
+            tree.name = load_thing!(bound, owner).number
         elseif find_short_number(shown) != 0
             index = get_shown_thing(load, shown)
             if index == 0
@@ -514,11 +514,11 @@ function load_definition!(load::FileLoad, file::LoadedFile, definition::Definiti
                 push!(load.used_things, index)
                 push!(load.used_names, get_name_before_number!(names, name))
             end
-            set_used_name!(names, use, bound.things[index].number)
+            set_used_name!(names, use, load_thing!(bound, index).number)
         elseif use.role != USE_FIELD
             entry = get_named_things!(bound, name)
             if length(entry.things) == 1
-                set_used_name!(names, use, bound.things[entry.things[1]].number)
+                set_used_name!(names, use, load_thing!(bound, entry.things[1]).number)
             end
         end
     end
@@ -536,7 +536,7 @@ end
 
 # Add a thing to the order of a file. A function without a line of its own stands directly before its first method.
 function add_to_order!(load::FileLoad, file::LoadedFile, index::Int)
-    thing = load.bound.things[index]
+    thing = load_thing!(load.bound, index)
     if thing.kind == NODE_FUNCTION && get_state(load, thing.owner) != LOAD_PLACED && !is_in_other_file(load, thing.owner)
         load.states[thing.owner] = LOAD_PLACED
         push!(file.order, thing.owner)
@@ -557,7 +557,7 @@ function order_group!(bound::BoundProgram, group::Int, order::Vector{Int})
         high = ""
         if next <= length(kept)
             last = kept[next] - 1
-            high = bound.things[order[kept[next]]].key
+            high = load_thing!(bound, order[kept[next]]).key
         end
         count = START_COUNT
         start = ""
@@ -582,15 +582,11 @@ function take_places!(bound::BoundProgram, numbers::Vector{String}, places::Vect
     names = bound.program.names
     groups = Int[]
     for place in 1:length(numbers)
-        number = find_number(names, numbers[place])
-        index = 0
-        if number != 0
-            index = get_entry(bound.thing_places, number)
-        end
-        if index != 0 && bound.things[index].group != 0
-            thing = bound.things[index]
+        index = find_known_thing!(bound, get_number!(names, numbers[place]))
+        if index != 0 && load_thing!(bound, index).group != 0
+            thing = load_thing!(bound, index)
             key = get_text_part(places[place], THING_NUMBER_SIZE + 2, ncodeunits(places[place]))
-            if get_text(names, bound.things[thing.group].number) == get_text_part(places[place], 1, THING_NUMBER_SIZE) && thing.key != key
+            if get_text(names, load_thing!(bound, thing.group).number) == get_text_part(places[place], 1, THING_NUMBER_SIZE) && thing.key != key
                 if !has_number(groups, thing.group)
                     push!(groups, thing.group)
                     sort_members!(bound, thing.group)
@@ -602,7 +598,7 @@ function take_places!(bound::BoundProgram, numbers::Vector{String}, places::Vect
         end
     end
     for group in groups
-        order_group!(bound, group, copy(bound.things[group].members))
+        order_group!(bound, group, copy(load_members!(bound, group)))
     end
 end
 
@@ -624,14 +620,14 @@ function find_rising_places(bound::BoundProgram, group::Int, order::Vector{Int})
     ends = Int[]
     befores = Int[]
     for place in 1:length(order)
-        thing = bound.things[order[place]]
+        thing = load_thing!(bound, order[place])
         before = 0
         if thing.group == group
             low = 0
             high = length(ends) + 1
             while high - low > 1
                 middle = low + div(high - low, 2)
-                if is_before(bound.things[order[ends[middle]]].key, thing.key)
+                if is_before(load_thing!(bound, order[ends[middle]]).key, thing.key)
                     low = middle
                 else
                     high = middle

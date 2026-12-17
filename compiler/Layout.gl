@@ -200,7 +200,11 @@ end
 
 # The layout of a struct that exists.
 function ask_layout(program::Program, name::Int)
-    reader = TextReader(ask(program, ASK_LAYOUT, name), 1)
+    return read_layout(program, ask(program, ASK_LAYOUT, name))
+end
+
+function read_layout(program::Program, text::String)
+    reader = TextReader(text, 1)
     layout = make_layout(false)
     read_errors!(reader, layout.error_nodes, layout.error_messages)
     layout.obstacle = read_name_field!(reader, program)

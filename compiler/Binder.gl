@@ -11,7 +11,7 @@ function split_name!(bound::BoundProgram, name::Int)
     names = bound.program.names
     text = get_text(names, name)
     if is_thing_number(text)
-        return SplitName(0, find_numbered_thing!(bound, name, get_entry(bound.thing_places, name)))
+        return SplitName(0, find_numbered_thing!(bound, name, find_known_thing!(bound, name)))
     end
     place = find_short_number(text)
     if place == 0
@@ -20,7 +20,7 @@ function split_name!(bound::BoundProgram, name::Int)
     number = read_short_number(text, place)
     index = 0
     if number > 0
-        index = get_entry(bound.short_places, number)
+        index = find_short_thing!(bound, number)
     end
     return SplitName(get_number!(names, get_text_part(text, 1, place - 1)), find_numbered_thing!(bound, name, index))
 end
@@ -84,7 +84,7 @@ function make_group_content(bound::BoundProgram, group::Int, comment::String)
     if comment != ""
         print_comment_lines!(printer, comment)
     end
-    thing = bound.things[group]
+    thing = load_thing!(bound, group)
     print!(printer, combine_texts(["# ", get_text(names, thing.number)]))
     return make_text(printer.bytes)
 end
@@ -125,7 +125,7 @@ end
 # A use has the name of its thing before the number. So a wrong number does not give another thing without a message.
 function check_written_name!(bound::BoundProgram, parts::SplitName)
     if parts.name != 0 && parts.thing != 0
-        thing = bound.things[parts.thing]
+        thing = load_thing!(bound, parts.thing)
         if thing.name != parts.name
             refuse!(bound, combine_texts(["the number of ", get_exact_name(bound, parts.thing), " stands behind the name ", get_text(bound.program.names, parts.name)]))
         end
@@ -142,7 +142,7 @@ end
 # The thing at `index`, when a text can mean it by its number. `name` is the name in the text. A thing that was deleted counts while it has a
 # name: something uses it, or the source of a merge has it.
 function find_numbered_thing!(bound::BoundProgram, name::Int, index::Int)
-    if index != 0 && (is_live(bound.things[index]) || bound.things[index].name != 0)
+    if index != 0 && (is_live(load_thing!(bound, index)) || load_thing!(bound, index).name != 0)
         return index
     end
     refuse!(bound, combine_texts(["there is no thing with the number of ", get_text(bound.program.names, name)]))
@@ -182,7 +182,7 @@ function find_defined_thing!(edit::TextEdit, definition::Definition)
         index = get_thing!(bound, make_thing_number!(bound))
         name_new_thing!(bound, index, parts.name)
     end
-    thing = bound.things[index]
+    thing = load_thing!(bound, index)
     if !is_live(thing)
         check_no_field!(bound, index)
         if bound.fault != ""
@@ -209,7 +209,7 @@ end
 
 # Give a thing the name that stands before its number in a text.
 function give_written_name!(bound::BoundProgram, index::Int, name::Int)
-    thing = bound.things[index]
+    thing = load_thing!(bound, index)
     if name != 0 && name != thing.name
         check_new_name!(bound, thing, get_text(bound.program.names, name))
         if bound.fault == ""
@@ -251,17 +251,6 @@ function add_to_group!(edit::TextEdit, index::Int, group::Int)
     set_place!(bound, index, group, make_counted_key(start, rem(edit.place - 1, START_COUNT) + 1))
 end
 
-function find_last_key(bound::BoundProgram, group::Int)
-    last = ""
-    for index in bound.things[group].members
-        thing = bound.things[index]
-        if is_before(last, thing.key)
-            last = thing.key
-        end
-    end
-    return last
-end
-
 # Bind each name of a definition, and give the thing its content. `owner` is the struct, the constant or the function.
 function set_definition_text!(edit::TextEdit, definition::Definition, owner::Int)
     bound = edit.bound
@@ -269,7 +258,7 @@ function set_definition_text!(edit::TextEdit, definition::Definition, owner::Int
     tree = definition.tree
     for use in collect_uses(names, tree)
         if use.role == USE_OWNER
-            thing = bound.things[owner]
+            thing = load_thing!(bound, owner)
             tree.name = thing.number
         elseif use.role == USE_MEMBER
             use.node.name = find_defined_field!(bound, owner, use.node)
@@ -278,7 +267,7 @@ function set_definition_text!(edit::TextEdit, definition::Definition, owner::Int
         else
             index = find_used_thing!(bound, get_used_name(names, use))
             if index != 0
-                thing = bound.things[index]
+                thing = load_thing!(bound, index)
                 set_used_name!(names, use, thing.number)
             end
         end
@@ -305,8 +294,8 @@ end
 # The method of a function with a slot. A new one goes into the group that the request names, or beside its function.
 function find_method!(edit::TextEdit, owner::Int, slot::Int)
     bound = edit.bound
-    for index in bound.things[owner].members
-        method = bound.things[index]
+    for index in load_members!(bound, owner)
+        method = load_thing!(bound, index)
         if method.slot == slot
             return index
         end
@@ -314,7 +303,7 @@ function find_method!(edit::TextEdit, owner::Int, slot::Int)
     index = get_thing!(bound, make_thing_number!(bound))
     group = edit.group
     if !edit.is_group_named
-        group = bound.things[owner].group
+        group = load_thing!(bound, owner).group
     end
     add_to_group!(edit, index, group)
     return index
@@ -328,7 +317,7 @@ function find_defined_field!(bound::BoundProgram, owner::Int, node::Node)
         return 0
     elseif parts.thing != 0
         index = parts.thing
-        field = bound.things[index]
+        field = load_thing!(bound, index)
         if !can_be_meant(bound, index, true) || field.owner != 0 && field.owner != owner
             refuse!(bound, combine_texts([get_text(names, node.name), " is no field of this struct"]))
             return 0
@@ -337,8 +326,8 @@ function find_defined_field!(bound::BoundProgram, owner::Int, node::Node)
         return field.number
     end
     found = Int[]
-    for index in bound.things[owner].members
-        field = bound.things[index]
+    for index in load_members!(bound, owner)
+        field = load_thing!(bound, index)
         if field.name == node.name
             push!(found, index)
         end
@@ -347,7 +336,7 @@ function find_defined_field!(bound::BoundProgram, owner::Int, node::Node)
         refuse_shared_name!(bound, node.name, found)
         return 0
     elseif length(found) == 1
-        field = bound.things[found[1]]
+        field = load_thing!(bound, found[1])
         return field.number
     end
     number = make_thing_number!(bound)
@@ -374,7 +363,7 @@ function bind_field_number!(bound::BoundProgram, node::Node)
         if !can_be_meant(bound, parts.thing, true)
             refuse!(bound, combine_texts([get_text(bound.program.names, node.name), " is no field"]))
         end
-        node.name = bound.things[parts.thing].number
+        node.name = load_thing!(bound, parts.thing).number
     end
 end
 
@@ -398,7 +387,7 @@ function bind_open_names!(bound::BoundProgram)
         name = pop!(bound.changed_names)
         entry = get_named_things!(bound, name)
         if length(entry.things) == 1
-            thing = bound.things[entry.things[1]]
+            thing = load_thing!(bound, entry.things[1])
             for user in copy(entry.users)
                 change_uses!(bound, user, name, thing.number, false)
             end
@@ -409,14 +398,14 @@ end
 # The answer of the compiler about a method.
 function read_method_answer(bound::BoundProgram, index::Int)
     program = bound.program
-    question = program.questions[get_question!(program, ASK_FUNCTION, bound.things[index].slot)]
-    return read_function_answer(program, get_text(program.answers, question.answer))
+    question = program.questions[get_question!(program, ASK_FUNCTION, load_thing!(bound, index).slot)]
+    return read_function_answer(program, get_answer_text!(program, question.answer))
 end
 
 # Bind the uses of fields whose object has a type with exactly one field of this name. Return whether a content changed.
 function bind_open_fields!(bound::BoundProgram)
     has_changed = false
-    for index in copy(bound.open_field_users)
+    for index in copy(load_open_field_users!(bound))
         answer = read_method_answer(bound, index)
         definition = Definition(0, make_node(NODE_NONE, 0, Node[]), 0, 0, 0, Note[])
         for place in 1:length(answer.field_nodes)
@@ -433,7 +422,7 @@ function bind_open_fields!(bound::BoundProgram)
         end
         if definition.tree.kind != NODE_NONE
             content = print_content(bound.program.names, definition.tree, definition.notes)
-            has_changed = has_changed || content != bound.things[index].content
+            has_changed = has_changed || content != load_thing!(bound, index).content
             set_content!(bound, index, content)
         end
     end
@@ -470,10 +459,10 @@ end
 # A function can not have two methods with the same types.
 function check_methods!(bound::BoundProgram)
     for index in bound.changed_things
-        thing = bound.things[index]
+        thing = load_thing!(bound, index)
         if thing.kind == NODE_FUNCTION
-            for other in bound.things[thing.owner].members
-                if other != index && bound.things[other].slot == thing.slot
+            for other in load_members!(bound, thing.owner)
+                if other != index && load_thing!(bound, other).slot == thing.slot
                     refuse!(bound, combine_texts(["the function has another method ", get_exact_name(bound, index), " already"]))
                 end
             end
@@ -493,8 +482,8 @@ function forget_names!(bound::BoundProgram)
 end
 
 function forget_name!(bound::BoundProgram, index::Int)
-    thing = bound.things[index]
-    if !is_live(thing) && length(thing.users) == 0
+    thing = load_thing!(bound, index)
+    if !is_live(thing) && length(load_users!(bound, index)) == 0
         set_name!(bound, index, 0)
         set_short_number!(bound, index, 0)
     end
