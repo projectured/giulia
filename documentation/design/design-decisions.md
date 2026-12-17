@@ -820,7 +820,9 @@ arguments of the command line. The function gives the exit code.
 
 - **Why:** the tests check the form of code that people run, and a second build compiles only what changed.
 - **Rejected:** direct calls. Each proof must then cover two forms of code.
-- **Cost:** in the program of [call-speed.c](../../probe/call-speed.c), direct calls need 9.8 to 10.3 ms and the table 12.1 to 12.3 ms. Nobody measured it for a real program. The plan begins with this measure.
+- **Cost:** the compiler needs 5 to 6 % fewer cycles of the processor with direct calls, and 9 to 10 % fewer when LLVM also sees the whole program and no function has a mark. The small program of
+  [call-speed.c](../../probe/call-speed.c) needs 9.8 to 10.3 ms with direct calls and 12.1 to 12.3 ms with the table.
+- **Shown by:** [direct-calls.jl](../../probe/direct-calls.jl), for the cost.
 
 ## 68. An executable is the run process with a program behind its end
 

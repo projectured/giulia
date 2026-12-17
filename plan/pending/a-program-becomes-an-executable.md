@@ -1,7 +1,7 @@
 # A program becomes an executable
 
-> **Status (2026-12-17):** approved by the owner, who decided its main points in a discussion on the same day. No step is
-> done. Step 1 can start at any time. The other steps start after step 3 of [the system that needs no Julia](the-system-needs-no-julia.md), so the
+> **Status (2026-12-17):** approved by the owner, who decided its main points in a discussion on the same day. Step 1 is
+> done ([section 13](#13-what-step-1-gave)). The other steps start after step 3 of [the system that needs no Julia](the-system-needs-no-julia.md), so the
 > server and the code that writes a program into a file are written one time.
 
 ## 1. The goal
@@ -61,11 +61,12 @@ starts. The command `strip` removes the code.
 library, in version 2.34 or later. Version 2.34 is from August 2021.
 
 **The machine code of a whole program runs without a server.** The probe of [the system that needs no Julia](the-system-needs-no-julia.md#3-what-the-probes-showed)
-ran the compiler in this way. Its 285 kB of code for each x86-64 processor took 5.0 s in LLVM on one core. This code compiled the compiler in
+ran the compiler in this way. Its 285 kB of code for each x86-64 processor took 5.0 s on one core, and this time also holds the check of the source in Julia. This code compiled the compiler in
 0.113 s, and the code for the processor of this machine did it in 0.110 s.
 
-**What direct calls save is not known for a real program.** In the small C program of [call-speed.c](../../probe/call-speed.c), they took 9.8 to
-10.3 ms, against 12.1 to 12.3 ms through the table with copies of small functions.
+**Direct calls save little in a real program.** In the small C program of [call-speed.c](../../probe/call-speed.c), they took 9.8 to
+10.3 ms, against 12.1 to 12.3 ms through the table with copies of small functions. In the compiler, they save 5 to 6 % of the cycles of the processor
+([section 13](#13-what-step-1-gave)).
 
 ## 4. The command
 
@@ -166,7 +167,7 @@ The general codes work for all types. So an executable never needs the compiler.
 
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit.
 
-- [ ] **Step 1: the probe of the direct calls.** The compiler, with all its calls direct and all its functions in one module of LLVM, against the normal form. Both compile the source of the compiler.
+- [x] **Step 1: the probe of the direct calls** (2026-12-17, section 13). The compiler, with all its calls direct and all its functions in one module of LLVM, against the normal form. Both compile the source of the compiler.
   *Done when* this plan has the time, the size of the code and the time of LLVM for both. The result changes no other step. If direct calls save a lot, the owner decides about a plan of their own.
 - [ ] **Step 2: the build and the start.** The command, the file of section 5, and steps 1 to 4 of section 6, with the exit code of a good run.
   *Done when* `count_words` runs in a container that has no Giulia, no LLVM and no SQLite, a second build compiles only what an edit changed, and two builds give the same bytes.
@@ -193,7 +194,7 @@ After step 4, agents can make small tools. The editor needs step 5.
 
 | | Measure | Known today | Limit |
 |---|---|---|---|
-| 1 | first build of the compiler, 8 cores | LLVM alone needs 5.0 s on one core | 2 s |
+| 1 | first build of the compiler, 8 cores | LLVM alone needs 2.0 to 2.2 s on one core, for the 392 functions of step 1 | 2 s |
 | 2 | build of the compiler after an edit of one function | one function needs about 1 ms in LLVM | 50 ms |
 | 3 | size of an executable that only gives a number | the run process has 65 kB | 80 kB |
 | 4 | from start to end of this executable | 0.2 ms in the probe | 1 ms |
@@ -229,3 +230,39 @@ If a limit does not hold, the report names the cause, and the owner decides.
 - **`collect` can delete the program of an executable.** An agent must keep a branch at it.
 - **Code from other projects.** When the library of plan A has copies from Julia, people who get an executable must also get the notices of these parts. Step 5 decides how.
 - **An open call brings in many methods.** The editor can then have nearly all its methods in one file. Step 5 reports the size.
+
+## 13. What step 1 gave
+
+[direct-calls.jl](../../probe/direct-calls.jl) made three forms of one program, the compiler with a function that compiles a text. The program has 392 functions. Each form
+compiled the source of the compiler, and all results had the same 3,366,075 bytes.
+
+| Form | What it is |
+|---|---|
+| table | the code of the tests: copies of small functions, and each other call through the table |
+| direct | the same, but each other call goes directly to its function. LLVM still optimizes each function alone. |
+| module | all functions in one module of LLVM, with direct calls. LLVM decides which functions it copies. |
+
+Each number is the range of three runs of the probe, with LLVM 23 and while other work used the machine. The cycles and the time are the medians of 30 rounds. The time holds the start of the process:
+
+| Form | Code | LLVM, one core | Instructions, million | Cycles, million | Time of a run | Cycles against the table |
+|---|---|---|---|---|---|---|
+| table | 224 kB | 2.0 to 2.2 s | 1,040 | 333 to 336 | 102 to 105 ms | 1 |
+| direct | 212 kB | 1.6 to 1.8 s | 1,038 | 313 to 316 | 97 to 100 ms | 0.94 to 0.95 |
+| module | 202 kB | 1.7 s | 973 | 304 to 307 | 95 to 99 ms | 0.91 to 0.92 |
+| table, no marks | 217 kB | 1.9 to 2.0 s | 1,016 | 329 to 334 | 102 to 104 ms | 0.99 to 1.00 |
+| direct, no marks | 206 kB | 1.6 s | 1,001 | 311 to 313 | 98 to 99 ms | 0.93 to 0.94 |
+| module, no marks | 194 kB | 1.6 to 1.8 s | 946 | 300 to 303 | 96 to 98 ms | 0.90 to 0.91 |
+
+- **The whole gain is 9 to 10 % of the cycles, and 6 to 7 % of the time.** More than a third of the time goes into the system, and no form changes this. A run touches 47,360 new pages
+  of memory, each one with 4 kB.
+- **5 to 6 % comes from the direct calls alone.** A call through the table is one instruction too, so the number of instructions stays nearly the same. This form could keep the code of each function in the
+  store, but a build must then write the distance to each called function into the code.
+- **One module adds 2 to 3 %.** Each build then compiles the whole program again.
+- **The marks cost about 1 %.**
+
+**What this says about decision 2:** the form of the tests loses little in this program, so nothing in this plan changes. The assistant proposes no plan for direct calls now.
+
+**What it does not say:**
+
+- It is one program, which works with texts and memory. A program that spends its time in calls can gain more, as the 18 % of the small C program show.
+- The plans B to E change how a program calls and how it gets memory. The editor must be measured again after them.
