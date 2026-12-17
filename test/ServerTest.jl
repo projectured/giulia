@@ -26,8 +26,9 @@ load_helpers("Example", "JuliaComparison", "NamedProgram", "RandomProgram", "Ser
                 make_branch("agent-b")
                 check_row("agent-b", ["make_state()"], get_tests("make_state", "second_step"); changes = ["State(0, 2)" => "State(10, 2)"])  # 4
                 make_branch("merged", "agent-a")
-                @test first(send("merge", "agent-b", "merged")) == 0
-                check_row("merged", [], get_tests("second_step"); input = "")                                               # 5
+                exit_code, answer = send("merge", "agent-b", "merged")                                                      # 5
+                @test exit_code == 0 && contains(answer, "\"tests\": {\"passed\": 4, \"problems\": [], \"blocked\": [], \"compiled_count\": 0, \"ran_count\": 1}")
+                check_row("merged", [], Set(); input = "")
                 check_row("agent-a", [], Set())                                                                             # 6
                 make_branch("fault")
                 check_row("fault", ["wrap(Int)"], get_tests("wrap", "advance", "second_step");
@@ -80,13 +81,14 @@ load_helpers("Example", "JuliaComparison", "NamedProgram", "RandomProgram", "Ser
             @test hide_numbers(last(ask("delete", "agent-a", "wrap"))) == string(
                        """{"program": 4, "changes": [{"slot": "wrapₙ(Int)", "change": "removed", "result": {"old": "Bool", "new": null}, """,
                        """"callers": ["advance(State)", "test_wrap()"]}], "errors": [{"slot": "advance(State)", "line": 2, "message": "wrapₙ was deleted"}, """,
-                       """{"slot": "test_wrap()", "line": 2, "message": "wrapₙ was deleted"}], "blocked_count": 2}""")
+                       """{"slot": "test_wrap()", "line": 2, "message": "wrapₙ was deleted"}], "blocked_count": 2, "tests": {$test_results, "compiled_count": 0, "ran_count": 0}}""")
             # Both branches change `wrap`. The merge stops, and its repeat gives the definition that holds.
             set_wrap(limit) = "function wrap(position::Int)\n    if position < $limit\n        return position\n    end\n    return 0\nend"
             ask("set", "main"; input = set_wrap(60))
             @test ask("merge", "agent-a", "main") == (false, """{"program": 5, "conflicts": [{"slot": "wrap(Int)", "part": "content", "from": null, "into": $(sprint(write_json, set_wrap(60)))}]}""")
             @test ask("merge", "agent-a", "main", "-"; input = set_wrap(70)) ==
-                (true, """{"program": 6, "changes": [{"slot": "wrap(Int)", "change": "changed", "result": {"old": "Int", "new": "Int"}}], "errors": [], "blocked_count": 0}""")
+                (true, """{"program": 6, "changes": [{"slot": "wrap(Int)", "change": "changed", "result": {"old": "Int", "new": "Int"}}], "errors": [], "blocked_count": 0, """ *
+                       """"tests": {"passed": 4, "problems": [], "blocked": [], "compiled_count": 1, "ran_count": 3}}""")
             ask("merge", "main", "agent-a"), ask("set", "agent-a"; input = set_wrap(80)), ask("set", "main"; input = set_wrap(90))
             @test first(ask("merge", "agent-a", "main", "wrap(Int)"))
             @test ask("show", "main", "wrap(Int)") == (false, """{"error": "the program has no wrap(Int)"}""")

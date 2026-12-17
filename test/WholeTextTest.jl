@@ -237,6 +237,26 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
             @test ask_server(server, "set", "main"; input = replace(EXAMPLE, "< 100" => "< 4")).is_good
             @test !contains(ask_server(server, "rename", "main", "wrap", "turn").text, "\"tests\"")
         end
+        # The other edits that can change a result have the results too.
+        with_server() do server
+            ask(arguments...; input = "") = (answer = ask_server(server, arguments...; input).text; (match(r", \"tests\": (.*)\}\n", answer)[1], answer))
+            count_results(answer) = [parse(Int, match(Regex("\"$name\": (\\d+)"), first(answer))[1]) for name in ("passed", "compiled_count", "ran_count")]
+            ask("set", "main"; input = EXAMPLE)
+            ask_server(server, "branch", "other", "main")
+            @test count_results(ask("delete", "main", "test_wrap")) == [3, 0, 0]
+            deleted = ask("delete", "main", "wrap")
+            @test count_results(deleted) == [1, 0, 0] && contains(first(deleted), "\"blocked\": [{\"test\": \"test_advance()\", \"error_in\": \"advance(State)\"}, ")
+            number = match(r"wrap([₀-₉]+) was deleted", last(deleted))[1]
+            ask("set", "main"; input = "function keep(x::Int)\n    return 0 * x\nend")
+            bound = ask("bind", "main", "wrap$number", "keep")
+            @test count_results(bound) == [2, 4, 2] && contains(first(bound), "{\"test\": \"test_advance()\", \"outcome\": \"failed\"")
+            ask("set", "other"; input = "function make_state()\n    return State(1, 2)\nend")
+            # `test_second_step` uses the new `make_state` of one branch and the new `advance` of the other one. The other tests have their results from the branches.
+            @test count_results(ask("merge", "other", "main")) == [2, 1, 1]
+            @test count_results(ask("merge", "other", "main")) == [2, 0, 0]                                                          # nothing is left to merge
+            # The exit code says only whether the edit is in the store.
+            @test ask_server(server, "merge", "main", "other").is_good && !ask_server(server, "test", "other").is_good
+        end
     end
 end
 

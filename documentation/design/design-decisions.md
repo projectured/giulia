@@ -937,11 +937,13 @@ makes the program equal to such a text, so a definition that is not in it is del
 - **Cost:** a definition can not have a comment that starts with such a line.
 - **Shown by:** [WholeTextTest.jl](../../test/WholeTextTest.jl) and [WholeTextComparison.jl](../../test/WholeTextComparison.jl).
 
-## 76. `set` runs the tests
+## 76. An edit runs the tests
 
-**Built. A proposal in the plan that the owner approved.** `set` stores the program, runs the tests that the edit reaches, and puts their results into its answer.
+**Built. For `set`, a proposal in the plan that the owner approved. For the three others, a proposal that the owner accepted.** `set`, `delete`, `bind` and `merge` store the program, run the tests that the edit
+reaches, and put their results into the answer.
 
 - **Why:** an agent wants the results after each edit. One request in place of two saves the agent a step of thought, which needs more time than the tests.
+- **Why these four:** they can change the result of a test. `rename` and `move` can not, so they stay as fast as they are.
 - **Why the program is stored first:** nothing is lost when a test has no end or the agent ends the command. The exit code is 0 as soon as the edit is stored, because the edit is what the request wanted.
 - **Rejected:** a program that is stored only when its tests pass. An agent then can not store half of a change, and another agent can not see it.
 - **Cost:** an agent that makes many edits before it wants a result waits for the tests of each one. One text with all of them has no such cost.
