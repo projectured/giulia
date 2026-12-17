@@ -15,7 +15,7 @@ const LANGUAGE_ARGUMENTS = Dict(
 @testset "the language" begin
     names = [String(m.captures[1]) for m in eachmatch(r"^function ((?:run|fail)_\w+)\(text::String\)"m, LANGUAGE_PROGRAM)]
     calls = [name => argument for name in names for argument in get(LANGUAGE_ARGUMENTS, name, [""])]
-    for copy_limit in (NewCompiler.COPY_LIMIT, 0)
+    for copy_limit in (Compiler.COPY_LIMIT, 0)
         @test find_differences(LANGUAGE_PROGRAM, calls; copy_limit) == []
     end
 end
@@ -143,14 +143,14 @@ const C_PROGRAM = """
     @test startswith(results[2].text, "libnothing.so: cannot open") && contains(results[3].text, "undefined symbol: nothing")
 
     questions = ask_about(program)
-    is_pure(slot) = NewCompiler.is_c_function_pure(questions, NewCompiler.get_number!(questions.names, slot))
+    is_pure(slot) = Compiler.is_c_function_pure(questions, Compiler.get_number!(questions.names, slot))
     @test [is_pure("ccall((:$name, SMALL))") for name in ("shift", "sum", "choose")] == [true, false, false]
     # A new version of a library changes the code in the slots of its functions, and no function of the program.
     slots = ["ccall((:sum, SMALL))", "ccall((:strlen, NO_LIBRARY))", "run_types(String)"]
-    get_codes() = [get_answer(questions, NewCompiler.ASK_CODE, slot) for slot in slots]
+    get_codes() = [get_answer(questions, Compiler.ASK_CODE, slot) for slot in slots]
     codes = get_codes()
-    NewCompiler.set_input!(questions, NewCompiler.ASK_LIBRARY, NewCompiler.get_number!(questions.names, library), "another version")
-    NewCompiler.update_program!(questions)
+    Compiler.set_input!(questions, Compiler.ASK_LIBRARY, Compiler.get_number!(questions.names, library), "another version")
+    Compiler.update_program!(questions)
     @test (get_codes() .== codes) == [false, true, true]
 end
 

@@ -90,7 +90,7 @@ end
 
 read_address(address::Ptr{UInt8}) = unsafe_load(Ptr{Ptr{UInt8}}(address))
 
-# The caller keeps the region alive. `NewCompiler.jl` adds the structs.
+# The caller keeps the region alive. `Compiler.jl` adds the structs.
 read_value(::Type{T}, address::Ptr{UInt8}, ::Region) where {T<:Number} = unsafe_load(Ptr{T}(address))
 read_value(::Type{Bool}, address::Ptr{UInt8}, ::Region) = unsafe_load(address) != 0
 read_value(::Type{Nothing}, ::Ptr{UInt8}, ::Region) = nothing

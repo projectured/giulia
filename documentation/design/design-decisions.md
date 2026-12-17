@@ -50,9 +50,8 @@ function calls another one through the program table, at the number of its slot.
 
 ## 4. The key of machine code is the hash of its only input
 
-**Built. A proposal.** One object holds the content of a function, its types, the slots that it calls, the
-structs that it handles, and the version of the compiler. The step that makes machine code gets nothing else,
-and the hash of the object is the key.
+**Built. A proposal.** The step that makes machine code gets one object and nothing else, and the hash of this object is the
+key. Decision 29 says what the object is.
 
 - **Why:** the key can not forget a fact that the code depends on.
 - **Rejected:** a key from a written list of dependencies. The first such list forgot the layout of a
@@ -70,7 +69,7 @@ has the same answer there.
   edit of the compiler itself. A function without global state has no other way to read a fact.
 - **Rejected:** the live cells of projectured. A cell has one current value in the memory of one process, and
   here many versions need answers at the same time.
-- **Shown by:** [QuestionTest.jl](../../bridge/test/QuestionTest.jl). It gives the table of costs without a written
+- **Shown by:** [QuestionTest.jl](../../test/QuestionTest.jl). It gives the table of costs without a written
   rule. After 50,000 random edits of a program and of the compiler, each answer and each record was equal to a new one.
 
 ## 6. After an edit, mark first and then go up
@@ -105,7 +104,7 @@ debugger and no table of line numbers. A place in the code is the text of an exp
 - **Rejected:** debug information in the machine code. It answers where the program is, and not which value
   is wrong.
 - **Limit:** a test that reads a clock or calls C can do something else in the second run. The report says this.
-- **Shown by:** [ExplanationTest.jl](../../bridge/test/ExplanationTest.jl).
+- **Shown by:** [ExplanationTest.jl](../../test/ExplanationTest.jl).
 
 ## 9. A library is a definition
 
@@ -118,20 +117,22 @@ on its arguments. Only then is the result of a test that calls it kept.
   `const LIBC_strlen_is_pure = true`. It is valid Julia, and it needs no new syntax. The text of the C function's code has
   it, so a result that was kept with the declaration does not hold without it.
 - **Rejected:** no kept result for each test that calls C. Most tests of an editor would then run each time.
-- **Shown by:** [LanguageServerTest.jl](../../bridge/test/LanguageServerTest.jl). It builds a library again and changes no
+- **Shown by:** [LanguageServerTest.jl](../../test/LanguageServerTest.jl). It builds a library again and changes no
   definition. Only the test that used the library runs.
 
 ## 10. The compiler is written in Giulia, and Julia runs it first
 
 **In part**, in [the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md). **The owner.** The
 compiler is in the language that it compiles, so stock Julia can run it. Julia does this one time, when it builds the
-package in `bridge/`. This run compiles the compiler, and all other work uses the machine code that it gave. This code
+package. This run compiles the compiler, and all other work uses the machine code that it gave. This code
 compiles the same source to the same bytes. The server around the compiler is still in Julia.
 
 - **Why:** the system gets its own cycle, and the way through Julia stays as a check.
 - **The server in Julia calls the machine code in its own process** (a proposal). So each test of the compiler and of the server
   is a test of this code, and a test can read the records of the compiler.
-- **Shown by:** [SelfCompileTest.jl](../../bridge/test/SelfCompileTest.jl).
+- **Shown by:** [SelfCompileTest.jl](../../test/SelfCompileTest.jl).
+- **Rejected:** a second compiler in Julia beside it (a proposal). Each feature of the language then needs two
+  implementations, and the store of the bound database needs the reader and the printer of this one.
 - **Rejected:** Rust or C++. Then no edit of the compiler has the cycle of Giulia. Also a process of its own for the compiler
   now, with texts as requests: the tests could then not read the records, and the server in Giulia decides this form.
 - **Limit:** a crash of the compiler ends the server in Julia. The server in Giulia has processes of their own for this work.
@@ -350,11 +351,11 @@ functions that find another answer on the way do not belong to the record of the
 - **Why:** the record is then the same each time. An edit of one function of the compiler computes only the answers that
   used it.
 - **Rejected:** all functions that ran. The record then depended on which answers were there before.
-- **Shown by:** [QuestionTest.jl](../../bridge/test/QuestionTest.jl), which compares the records too.
+- **Shown by:** [QuestionTest.jl](../../test/QuestionTest.jl), which compares the records too.
 
 ## 29. The text for LLVM is the key of the machine code
 
-**Built in [compiler/](../../compiler/). A proposal, and it replaces decision 4 when the server uses the new compiler.**
+**Built in [compiler/](../../compiler/). A proposal, and it replaces decision 4.**
 The text has no names of the program and no numbers of slots. The key is the hash of the text, of the slots that it
 calls, of the version of LLVM, and of the kind of processor.
 
@@ -373,7 +374,7 @@ name with other letters, or `in` as a name.
   languages needs large tables, and the sources of projectured use other letters nearly only for operators.
 - **Rejected:** a copy of the parser of Julia. It uses many features that the language does not have.
 - **Open:** operators such as `÷`, which the editor uses.
-- **Shown by:** [ReaderComparisonTest.jl](../../bridge/test/ReaderComparisonTest.jl).
+- **Shown by:** [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl).
 
 ## 31. Each request has a task of its own, and one lock guards the store
 
@@ -425,7 +426,7 @@ whole region is free. A run can use 4 GB, and this number is the same on each ma
 - **Rejected for now:** a garbage collector. The editor needs one, or regions that live longer.
 - **Cost:** the state of a program that runs can hold only numbers, `Bool` values and structs of them. One compile of the
   compiler's own source, 222 kB, uses 129 MiB.
-- **Shown by:** [LanguageTest.jl](../../bridge/test/LanguageTest.jl).
+- **Shown by:** [LanguageTest.jl](../../test/LanguageTest.jl).
 
 ## 35. A C function has a slot with code of its own
 
@@ -440,7 +441,7 @@ process to open the library, and the process keeps the address.
   with each program, and the compiler could not say what a version of a library changes.
 - **Cost:** each call first gets the address from the process. A program that runs keeps each library that it opened, so it
   takes another library after an edit, but not a new file with the same name.
-- **Shown by:** [LanguageServerTest.jl](../../bridge/test/LanguageServerTest.jl).
+- **Shown by:** [LanguageServerTest.jl](../../test/LanguageServerTest.jl).
 
 ## 36. A program that ends its run says why
 
@@ -449,9 +450,9 @@ empty array, too much memory, and a missing C function end the run. The outcome 
 `the index 4 is outside, the number of elements is 3`. The store does not keep this outcome.
 
 - **Why:** the reason is what an agent needs first. The same programs stop in stock Julia with an exception.
-- **Rejected:** a crash by a signal, as in the first prototype. It can not be told from a fault of the compiler.
+- **Rejected:** a crash by a signal, as in the prototype. It can not be told from a fault of the compiler.
 - **More:** the report of a fault (decision 8) gives the calls that waited when the run ended.
-- **Shown by:** [LanguageTest.jl](../../bridge/test/LanguageTest.jl), which compares each such case with stock Julia.
+- **Shown by:** [LanguageTest.jl](../../test/LanguageTest.jl), which compares each such case with stock Julia.
 
 ## 37. The code of a request runs in the instance, and a copy is the backup
 
@@ -491,7 +492,7 @@ changed function. The process then compares the result of the call and the place
 - **Limit:** when a changed function gives something else and an unchanged function uses it, the report names this call, also when the
   difference does not matter for the test.
 - **Shown by:** [compare-runs.jl](../../probe/compare-runs.jl) for the cost, and
-  [ExplanationTest.jl](../../bridge/test/ExplanationTest.jl) with random faults in the compiler.
+  [ExplanationTest.jl](../../test/ExplanationTest.jl) with random faults in the compiler.
 
 ## 39. A comment stands beside the tree
 
@@ -507,7 +508,7 @@ comments and the spelling of some numbers, such as `1_000`. Each entry has the n
 - **Rejected:** a place for a comment before an `else`. Of the 26,253 comments in lines of their own in the Julia sources of the projectured editor,
   3 stand there. They become the last lines of the block before it.
 - **Limit:** empty lines in a function are lost. In the same sources, 569 of 8,160 functions have one.
-- **Shown by:** [PrinterTest.jl](../../bridge/test/PrinterTest.jl).
+- **Shown by:** [PrinterTest.jl](../../test/PrinterTest.jl).
 
 ## 40. The tree alone decides how the code looks
 
@@ -523,7 +524,7 @@ which the owner approved.** The printer makes each line end and each space. The 
   because few people know this order.
 - **Rejected:** one element of a list in each line. The database does the merge, so a merge by lines does not decide the form.
 - **Result:** of the 6,546 lines of the compiler, 353 change, and nearly all of them were longer than 100 characters.
-- **Shown by:** [PrinterTest.jl](../../bridge/test/PrinterTest.jl): the reader makes the same tree of the printed text, and Julia reads the same program.
+- **Shown by:** [PrinterTest.jl](../../test/PrinterTest.jl): the reader makes the same tree of the printed text, and Julia reads the same program.
 
 ## Open decisions
 

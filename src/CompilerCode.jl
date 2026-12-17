@@ -17,7 +17,7 @@ end
 make_block(llvm_text::String, machine::Ptr{Cvoid}) = make_code_block(compile_llvm_text(llvm_text, machine))
 
 """
-Compile the source of the compiler with `compiler`: the module `CompilerInJulia`, or the module `NewCompiler`, which runs the
+Compile the source of the compiler with `compiler`: the module `CompilerInJulia`, or the module `Compiler`, which runs the
 machine code that this function made.
 """
 function compile_compiler(compiler::Module, source::String)

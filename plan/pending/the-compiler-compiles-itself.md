@@ -537,8 +537,9 @@ that agreed again later.
 
 **The code.** [compiler/](../../compiler/) has the new compiler: 216 functions and 16 structs in 3,442 lines. The same
 parts of the prototype have 1,153 lines, but the parser of Julia is not in this count. The package in
-[bridge/](../../bridge/) runs the new compiler in Julia, below the store and the server of the prototype. It goes away
-in step 6.
+`bridge/` runs the new compiler in Julia, below the store and the server of the prototype. Step 3 of
+[the bound database](the-program-is-a-bound-database.md) removed the compiler of the prototype, and `bridge/` became a part of
+the main package.
 
 **The three conditions hold:**
 
@@ -740,7 +741,7 @@ first difference was in the changed function or in one that calls it. Another 38
 A run with 1,000 other faults, before the change below that makes traced code for fewer functions, also gave 1,000 right reports.
 
 A crash (`abort` of C), a full stack and a loop without an end have tests of their own in
-[ExplanationTest.jl](../../bridge/test/ExplanationTest.jl).
+[ExplanationTest.jl](../../test/ExplanationTest.jl).
 
 **No false difference.** Another test puts one more array into one of four functions of the compiler, so the objects of the two runs lie at
 other places. Each call of these functions is compared, and none differs. The same test with all functions of the compiler also passed (`GIULIA_HARMLESS_STEP=1`).

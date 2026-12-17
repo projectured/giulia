@@ -1,11 +1,11 @@
-# Compiles programs in the new language with the new compiler, and runs them in the run process. A program has functions that get a
+# Compiles programs of the whole language, and runs them in the run process. A program has functions that get a
 # text and give a text, so the tests compare these texts with those of stock Julia.
 
 using Giulia: compile_llvm_text, make_code_block, build_runtime, with_target_machine
 
 "A compiled program. The run process gets the code file and the numbers."
 struct CompiledProgram
-    questions::NewCompiler.Program
+    questions::Compiler.Program
     code_path::String
     slot_numbers::Dict{String,Int}
     offsets::Dict{String,Int}
@@ -19,39 +19,39 @@ struct CallResult
     used_slots::Set{String}
 end
 
-"The questions of the new compiler about a program, with the settings of the compiler."
+"The questions of the compiler about a program, with the settings of the compiler."
 function ask_about(text::String; settings...)
-    program = NewCompiler.make_program()
+    program = Compiler.make_program()
     names = program.names
-    foreach(((name, value),) -> NewCompiler.set_input!(program, NewCompiler.ASK_SETTING, NewCompiler.get_number!(names, replace(string(name), '_' => ' ')), string(value)), collect(settings))
-    reading = NewCompiler.read_definitions(text, names)
+    foreach(((name, value),) -> Compiler.set_input!(program, Compiler.ASK_SETTING, Compiler.get_number!(names, replace(string(name), '_' => ' ')), string(value)), collect(settings))
+    reading = Compiler.read_definitions(text, names)
     isempty(reading.error_lines) || error(join(("line $line: $message" for (line, message) in zip(reading.error_lines, reading.error_messages)), '\n'))
     for definition in reading.definitions
-        NewCompiler.set_definition!(program, definition.slot, String(codeunits(text)[definition.first:definition.last]))
+        Compiler.set_definition!(program, definition.slot, String(codeunits(text)[definition.first:definition.last]))
     end
-    NewCompiler.update_program!(program)
+    Compiler.update_program!(program)
     return program
 end
 
 function get_answer(program, kind, slot)
-    name = NewCompiler.get_number!(program.names, slot)
-    NewCompiler.find_answer!(program, NewCompiler.get_question!(program, kind, name))
-    return NewCompiler.ask(program, kind, name)
+    name = Compiler.get_number!(program.names, slot)
+    Compiler.find_answer!(program, Compiler.get_question!(program, kind, name))
+    return Compiler.ask(program, kind, name)
 end
 
 "The slots of the definitions of a program."
 get_slots(program) = [program.names.texts[question.name] for question in program.questions
-                      if question.kind == NewCompiler.ASK_SOURCE && question.answer > 0 && program.answers.texts[question.answer] != ""]
+                      if question.kind == Compiler.ASK_SOURCE && question.answer > 0 && program.answers.texts[question.answer] != ""]
 
 "Each error of the checker: the slot, the line in the definition, and the message."
 function find_errors(program)
     errors = Tuple{String,Int,String}[]
     for slot in get_slots(program)
-        number = NewCompiler.get_number!(program.names, slot)
-        text = get_answer(program, endswith(slot, ')') ? NewCompiler.ASK_FUNCTION : NewCompiler.ASK_LAYOUT, slot)
+        number = Compiler.get_number!(program.names, slot)
+        text = get_answer(program, endswith(slot, ')') ? Compiler.ASK_FUNCTION : Compiler.ASK_LAYOUT, slot)
         text == "" && continue
-        answer = endswith(slot, ')') ? NewCompiler.read_function_answer(program, text) : NewCompiler.ask_layout(program, number)
-        for (line, message) in zip(NewCompiler.find_lines(program, number, answer.error_nodes), answer.error_messages)
+        answer = endswith(slot, ')') ? Compiler.read_function_answer(program, text) : Compiler.ask_layout(program, number)
+        for (line, message) in zip(Compiler.find_lines(program, number, answer.error_nodes), answer.error_messages)
             push!(errors, (slot, line, message))
         end
     end
@@ -80,12 +80,12 @@ function compile_program(text::String; settings...)
         end
         slots = filter(endswith(')'), get_slots(program))
         for slot in slots
-            code = NewCompiler.read_code(program, get_answer(program, NewCompiler.ASK_CODE, slot))
+            code = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot))
             numbers = [number_slot!(program.names.texts[name]) for name in code.slots]
-            offsets[slot] = add_block!(NewCompiler.fill_slot_numbers(code.text, numbers))
+            offsets[slot] = add_block!(Compiler.fill_slot_numbers(code.text, numbers))
             append!(slots, filter(name -> startswith(name, "ccall(") && !(name in slots), keys(slot_numbers)))         # the loop also comes to them
         end
-        caller_offset = add_block!(get_answer(program, NewCompiler.ASK_CALLER, "String\nString"))
+        caller_offset = add_block!(get_answer(program, Compiler.ASK_CALLER, "String\nString"))
     end
     return CompiledProgram(program, code_path, slot_numbers, offsets, caller_offset)
 end

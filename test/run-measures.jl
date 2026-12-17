@@ -1,10 +1,8 @@
-# Measures the limits of the prototype with a real server and the real commands: the time from an edit to the results of
+# Measures the limits of the first plan with a real server and the real commands: the time from an edit to the results of
 # its tests, the time to the report of a fault, the memory of one more program that runs, and the copies of the machine code
 # in memory. The exit code is 1 when a limit does not hold. Other work on the machine makes the times longer.
 #
 #   julia --project test/run-measures.jl [<functions>]
-#
-# `--project=bridge` measures the compiler that is written in its own language.
 
 const PROJECT = dirname(Base.active_project())
 
@@ -137,10 +135,8 @@ println("load of the machine: ", round(Sys.loadavg()[1]; digits = 1), " of ", Sy
 time, _, compiled, ran = measure_cycles(EXAMPLE)
 report("1. from the edit to its results, the example", round(time; digits = 1), 50, "ms")
 println("   compiled: ", join(compiled, ", "), "; tests that ran: ", join(ran, ", "))
-# The compiler that is written in its own language copies a small function into its callers.
-const IS_NEW_COMPILER = basename(PROJECT) == "bridge"
-const EDITED = IS_NEW_COMPILER ? ["advance(State)", "test_wrap()", "wrap(Int)"] : ["wrap(Int)"]
-compiled == EDITED || push!(FAILURES, "the example compiles other functions")
+# The compiler copies a small function into its callers.
+compiled == ["advance(State)", "test_wrap()", "wrap(Int)"] || push!(FAILURES, "the example compiles other functions")
 programs = make_large_programs()
 for (name, program) in programs
     local time, first_test, large_compiled, large_ran = measure_cycles(program)
@@ -159,7 +155,7 @@ for (name, program) in ["the example" => EXAMPLE, "$FUNCTION_COUNT functions" =>
     println("   the code file has ", cld(file_size, 1024), " kB, and each program touches ", touched, " kB of it")
 end
 # The runs of these tests are short, so the time is that of the report.
-for (name, program) in (IS_NEW_COMPILER ? ["the example" => EXAMPLE; programs] : [])
+for (name, program) in ["the example" => EXAMPLE; programs]
     local time, first_time = measure_reports(program)
     report("5. from a failed test to its report, $name", round(time; digits = 1), 100, "ms")
     println("   the first report took ", round(first_time; digits = 1), " ms")

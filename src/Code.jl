@@ -101,16 +101,6 @@ add_offset!(use::CodeUse, ::SignatureInput, offset::Int) = push!(use.callers, of
 
 release_code!(store::Store, use::CodeUse) = @lock store.lock delete!(store.code_uses, use)
 
-function make_compile_work(store::Store, checked::CheckedProgram, key::String, slot::String)
-    names = (slot, values((checked.checks[slot]::FunctionCheck).called_slots)...)
-    slot_numbers = SlotNumbers(name => get_slot_number!(store, name) for name in names)
-    write_text() = write_llvm_function(make_compile_input(checked.program, checked.checks, slot), slot_numbers)
-    return CompileWork(key, write_text, Base.Event(), nothing)
-end
-
-make_compile_work(::Store, ::CheckedProgram, key::String, signature::SignatureInput) =
-    CompileWork(key, () -> write_llvm_signature(signature), Base.Event(), nothing)
-
 "Make the code on all threads. The works of other agents get their turn after each function."
 function start_works(works::Vector{CompileWork})
     next_index = Threads.Atomic{Int}(1)

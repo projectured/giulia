@@ -4,40 +4,40 @@
 # the answer that its machine code comes from.
 const COMPILER_PROGRAM = ask_about(CompilerInJulia.SOURCE)
 const PART_CODES = Dict{String,Ptr{UInt8}}()
-const PART_ANSWERS = zeros(Int, length(NewCompiler.PART_NAMES))
-const PART_NUMBERS = Dict(name => length(NewCompiler.PART_NAMES) + 1 - index for (index, name) in enumerate(NewCompiler.PART_NAMES))
-find_part(name) = findfirst(==(name), NewCompiler.PART_NAMES)
+const PART_ANSWERS = zeros(Int, length(Compiler.PART_NAMES))
+const PART_NUMBERS = Dict(name => length(Compiler.PART_NAMES) + 1 - index for (index, name) in enumerate(Compiler.PART_NAMES))
+find_part(name) = findfirst(==(name), Compiler.PART_NAMES)
 
 "Give each function of the compiler whose code has another answer now to `action`: its number and its text for LLVM."
 function update_parts!(action)
-    for (index, slot) in enumerate(NewCompiler.PART_NAMES)
-        name = NewCompiler.get_number!(COMPILER_PROGRAM.names, slot)
-        number = NewCompiler.get_question!(COMPILER_PROGRAM, NewCompiler.ASK_CODE, name)
-        NewCompiler.find_answer!(COMPILER_PROGRAM, number)
+    for (index, slot) in enumerate(Compiler.PART_NAMES)
+        name = Compiler.get_number!(COMPILER_PROGRAM.names, slot)
+        number = Compiler.get_question!(COMPILER_PROGRAM, Compiler.ASK_CODE, name)
+        Compiler.find_answer!(COMPILER_PROGRAM, number)
         (; answer) = COMPILER_PROGRAM.questions[number]
         answer == PART_ANSWERS[index] && continue
         PART_ANSWERS[index] = answer
-        action(index, Giulia.compute_llvm_text(NewCompiler, COMPILER_PROGRAM, name, PART_NUMBERS))
+        action(index, Giulia.compute_llvm_text(Compiler, COMPILER_PROGRAM, name, PART_NUMBERS))
     end
 end
-update_parts!((index, text) -> PART_CODES[text] = NewCompiler.get_part_code(index))
+update_parts!((index, text) -> PART_CODES[text] = Compiler.get_part_code(index))
 
 """
 Give a function of the compiler another text, and say it to the questions about a program. The compiler that runs compiles this text. The
 function gets new machine code, and so does each function that has a copy of it.
 """
 function change_compiler!(questions, name, text)
-    NewCompiler.set_definition!(COMPILER_PROGRAM, NewCompiler.get_number!(COMPILER_PROGRAM.names, name), text)
-    NewCompiler.update_program!(COMPILER_PROGRAM)
+    Compiler.set_definition!(COMPILER_PROGRAM, Compiler.get_number!(COMPILER_PROGRAM.names, name), text)
+    Compiler.update_program!(COMPILER_PROGRAM)
     update_parts!() do index, llvm_text
-        NewCompiler.set_part_code!(index, get!(() -> only(NewCompiler.map_code([make_block(llvm_text)])), PART_CODES, llvm_text))
+        Compiler.set_part_code!(index, get!(() -> only(Compiler.map_code([make_block(llvm_text)])), PART_CODES, llvm_text))
     end
     (; program) = questions
-    version = NewCompiler.PART_VERSIONS[find_part(name)] = NewCompiler.compute_part_version(text)
-    NewCompiler.set_input!(program, NewCompiler.ASK_COMPILER_PART, NewCompiler.get_number!(program.names, name), version)
+    version = Compiler.PART_VERSIONS[find_part(name)] = Compiler.compute_part_version(text)
+    Compiler.set_input!(program, Compiler.ASK_COMPILER_PART, Compiler.get_number!(program.names, name), version)
 end
 
-get_part_text(name) = NewCompiler.PART_TEXTS[find_part(name)]
+get_part_text(name) = Compiler.PART_TEXTS[find_part(name)]
 
 "Change a text at one place or more."
 function replace_text(text, change)
@@ -58,7 +58,7 @@ function run_change!(change, server)
     (; definitions, program) = server.branches["main"].checked.questions
     questions = [program.questions[number] for number in program.computed]
     return (; analysed = Set(get_name(program, question) for question in questions
-                             if question.kind == NewCompiler.ASK_FUNCTION && haskey(definitions, get_name(program, question))),
+                             if question.kind == Compiler.ASK_FUNCTION && haskey(definitions, get_name(program, question))),
             compiled = Set(report.compiled), ran = Set(report.ran), stopped = Set(keys(report.obstacles)),
             failed = Set(result.test for result in report.results if result.outcome != Giulia.passed))
 end
@@ -152,21 +152,21 @@ function collect_answers(questions)
     answers = Dict()
     function describe_read(number)
         kind, name = describe_question(program, number)
-        kind == NewCompiler.ASK_COMPILER_PARTS || return kind, name
+        kind == Compiler.ASK_COMPILER_PARTS || return kind, name
         return kind, join(sort!([program.names.texts[parse(Int, part)] for part in split(name, '\n'; keepempty = false)]), '\n')
     end
-    get_number(kind, slot) = NewCompiler.get_question!(program, kind, NewCompiler.get_number!(program.names, slot))
+    get_number(kind, slot) = Compiler.get_question!(program, kind, Compiler.get_number!(program.names, slot))
     waiting = [get_number(Giulia.get_answer_kind(slot), slot) for slot in keys(questions.definitions)]
-    append!(waiting, (get_number(NewCompiler.ASK_CODE, slot) for slot in keys(questions.definitions) if endswith(slot, ')')))
-    foreach(number -> NewCompiler.find_answer!(program, number), waiting)
+    append!(waiting, (get_number(Compiler.ASK_CODE, slot) for slot in keys(questions.definitions) if endswith(slot, ')')))
+    foreach(number -> Compiler.find_answer!(program, number), waiting)
     while !isempty(waiting)
         number = pop!(waiting)
         question = program.questions[number]
         key = describe_read(number)
         haskey(answers, key) && continue
         reads = question.reads[1:2:end]
-        answer = question.kind == NewCompiler.ASK_COMPILER_PARTS ? "" : program.answers.texts[question.answer]
-        is_current = question.state == NewCompiler.STATE_VALID && (question.is_in_circle || all(program.questions[question.reads[index]].answer == question.reads[index + 1] for index in 1:2:length(question.reads)))
+        answer = question.kind == Compiler.ASK_COMPILER_PARTS ? "" : program.answers.texts[question.answer]
+        is_current = question.state == Compiler.STATE_VALID && (question.is_in_circle || all(program.questions[question.reads[index]].answer == question.reads[index + 1] for index in 1:2:length(question.reads)))
         answers[key] = (answer, is_current, question.is_in_circle, Set(map(describe_read, reads)))
         append!(waiting, reads)
     end
@@ -218,14 +218,14 @@ function compare_questions(random, edit_count)
 end
 
 set_copy_limit!((; program), limit) =
-    NewCompiler.set_input!(program, NewCompiler.ASK_SETTING, NewCompiler.get_number!(program.names, "copy limit"), limit)
+    Compiler.set_input!(program, Compiler.ASK_SETTING, Compiler.get_number!(program.names, "copy limit"), limit)
 
 function is_answer_wrong(questions, limit)
-    NewCompiler.update_program!(questions.program)
+    Compiler.update_program!(questions.program)
     expected = Giulia.Questions()
     set_copy_limit!(expected, limit)
     Giulia.change_definitions!(expected, questions.definitions)
-    NewCompiler.update_program!(expected.program)
+    Compiler.update_program!(expected.program)
     kept, new = collect_answers(questions), collect_answers(expected)
     kept == new && return false
     for key in union(keys(kept), keys(new))

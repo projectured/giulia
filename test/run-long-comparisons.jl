@@ -7,13 +7,11 @@
 #   programs  50 edits in a round: a program that runs has the states of Julia, while another agent deletes old code
 #   agents    16 agents at the same time, with 10 edits each: each one gets the answers that it gets alone
 #   collect   300 commands in a round: a server that deletes gives the answers of a server that keeps all
-#
-# `--project=bridge` does this with the compiler that is written in its own language.
 
 push!(LOAD_PATH, "@stdlib")
 
 using Giulia
-using Giulia: Changes, CodeError, FunctionCheck, FunctionDefinition, MergeException, ReadException, StoreException,
+using Giulia: Changes, CodeError, Compiler, FunctionCheck, FunctionDefinition, MergeException, ReadException, StoreException,
               StructDefinition, check_slot!, find_ancestors, find_reached_slots, get_program_number, get_slot_number!,
               make_signature_input
 using Random: MersenneTwister, shuffle

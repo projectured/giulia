@@ -41,16 +41,16 @@ end
 # The package has the machine code that the compiler gave when Julia ran its source. The compiler runs with this code everywhere in the
 # tests, so they are tests of this code.
 @testset "the result of the compiler compiles the compiler to the same bytes" begin
-    expected, result = NewCompiler.CODE, Giulia.compile_compiler(NewCompiler, CompilerInJulia.SOURCE)
+    expected, result = Compiler.CODE, Giulia.compile_compiler(Compiler, CompilerInJulia.SOURCE)
     @test result.slots == expected.slots
     @test [slot for (slot, one, other) in zip(expected.slots, expected.blocks, result.blocks) if one != other] == []
     @test result.callers == expected.callers
 end
 
 @testset "a fault of the machine code of the compiler is an error in Julia" begin
-    names = NewCompiler.make_names()
+    names = Compiler.make_names()
     count = length(names.texts)
-    @test_throws ErrorException("the index 0 is outside, the number of elements is $count") NewCompiler.get_text(names, 0)
-    @test NewCompiler.get_text(names, count) == names.texts[count]
-    @test_throws ErrorException("a value can not hold a value of another region") NewCompiler.make_program().names = names
+    @test_throws ErrorException("the index 0 is outside, the number of elements is $count") Compiler.get_text(names, 0)
+    @test Compiler.get_text(names, count) == names.texts[count]
+    @test_throws ErrorException("a value can not hold a value of another region") Compiler.make_program().names = names
 end

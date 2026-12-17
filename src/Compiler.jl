@@ -2,7 +2,7 @@
 The compiler in the folder `compiler`, which is written in its own language and compiled by itself. Each function of the compiler is
 a function of this module too, which calls the machine code.
 """
-module NewCompiler
+module Compiler
 
 using Libdl: Libdl
 using SHA: sha256
@@ -111,17 +111,17 @@ function define_struct(expression::Expr)
     names = [field.args[1] for field in fields]
     types = [convert_type(field.args[2]) for field in fields]
     if is_mutable
-        Core.eval(NewCompiler, :(struct $name <: Place
+        Core.eval(Compiler, :(struct $name <: Place
             address::Ptr{UInt8}
             region::Region
         end))
     else
-        Core.eval(NewCompiler, Expr(:struct, false, :($name <: Value), Expr(:block, (:($field::$type) for (field, type) in zip(names, types))...)))
+        Core.eval(Compiler, Expr(:struct, false, :($name <: Value), Expr(:block, (:($field::$type) for (field, type) in zip(names, types))...)))
     end
-    offsets = compute_offsets((Core.eval(NewCompiler, type) for type in types)...)
+    offsets = compute_offsets((Core.eval(Compiler, type) for type in types)...)
     parts = collect(zip(names, types, offsets))
     if is_mutable
-        Core.eval(NewCompiler, quote
+        Core.eval(Compiler, quote
             function Base.getproperty(place::$name, name::Symbol)
                 address, region = getfield(place, :address), getfield(place, :region)
                 GC.@preserve region begin
@@ -139,7 +139,7 @@ function define_struct(expression::Expr)
             Base.propertynames(::$name) = $(Tuple(names))
         end)
     else
-        Core.eval(NewCompiler, quote
+        Core.eval(Compiler, quote
             CompilerMemory.read_value(::Type{$name}, address::Ptr{UInt8}, region::Region) =
                 $name($((:(CompilerMemory.read_value($type, address + $offset, region)) for (_, type, offset) in parts)...))
             function CompilerMemory.write_value!(::Type{$name}, address::Ptr{UInt8}, value::$name, region::Region)
@@ -152,12 +152,12 @@ end
 function define_part(index::Int, text::String)
     signature = Meta.parse(text).args[1]
     signature.head === :(::) && (signature = signature.args[1])
-    types = [Core.eval(NewCompiler, convert_type(Meta.parse(type))) for type in split(CODE.signatures[index], '\n')]
+    types = [Core.eval(Compiler, convert_type(Meta.parse(type))) for type in split(CODE.signatures[index], '\n')]
     result_type, argument_types = types[1], types[2:end]
     offsets = compute_offsets(argument_types...)
     last(offsets) <= RESULT_PLACE && CompilerMemory.get_size(result_type) <= FIRST_PLACE - RESULT_PLACE || error("the arguments or the result of $(PART_NAMES[index]) are too large")
     arguments = [Symbol(:argument, number) for number in eachindex(argument_types)]
-    Core.eval(NewCompiler, quote
+    Core.eval(Compiler, quote
         function $(signature.args[1])($(arguments...))
             code = get_loaded_code()
             @lock code.lock begin
@@ -176,7 +176,7 @@ end
 
 for expression in Meta.parseall(CompilerInJulia.SOURCE).args
     Meta.isexpr(expression, :struct) && define_struct(expression)
-    Meta.isexpr(expression, :const) && Core.eval(NewCompiler, expression)
+    Meta.isexpr(expression, :const) && Core.eval(Compiler, expression)
 end
 foreach(define_part, eachindex(PART_TEXTS), PART_TEXTS)
 

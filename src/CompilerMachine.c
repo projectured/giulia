@@ -1,7 +1,7 @@
 // Calls the compiler, which is written in its own language, inside of a Julia process. The call uses the stack of Julia. Each call
 // gets its region of memory, and what the call made stays in the region.
 
-#include "../../runtime/Machine.c"
+#include "../runtime/Machine.c"
 #include <errno.h>
 #include <setjmp.h>
 

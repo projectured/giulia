@@ -7,8 +7,8 @@ function describe_reading(reading)
     return reading.comment, [(describe_node(reading.names, definition.tree), map(describe, definition.notes)) for definition in reading.definitions]
 end
 
-read_text(text) = NewCompiler.read_definitions(text, NewCompiler.make_names())
-print_text(text) = NewCompiler.print_definitions(read_text(text))
+read_text(text) = Compiler.read_definitions(text, Compiler.make_names())
+print_text(text) = Compiler.print_definitions(read_text(text))
 
 # A new line is possible after these tokens.
 const BREAK_TOKENS = [",", "+", "-", "*", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "&", "|", "<<", ">>>"]
@@ -26,7 +26,7 @@ function find_wrong_lines(text)
         parts = split(token, '\n')
         line *= parts[1]
         for part in parts[2:end]
-            has_place && length(rstrip(line)) > NewCompiler.LINE_LIMIT && push!(wrong_lines, line)
+            has_place && length(rstrip(line)) > Compiler.LINE_LIMIT && push!(wrong_lines, line)
             line, has_place = part, false
         end
     end
@@ -38,11 +38,11 @@ find_comment_words(text) = sort!([String(word.match) for (token, is_comment) in 
 "What is wrong with the printed form of a text, or `nothing`. The reader accepts the text."
 function find_printer_fault(text)
     reading = read_text(text)
-    printed = NewCompiler.print_definitions(reading)
+    printed = Compiler.print_definitions(reading)
     result = read_text(printed)
     isempty(result.error_lines) || return "the reader rejects the printed text: $(first(result.error_messages))"
     describe_reading(reading) == describe_reading(result) || return "the tree or the notes are others"
-    NewCompiler.print_definitions(result) == printed || return "the bytes are others"
+    Compiler.print_definitions(result) == printed || return "the bytes are others"
     JuliaReader.describe_definitions(text) == JuliaReader.describe_definitions(printed) || return "Julia reads another program"
     find_comment_words(text) == find_comment_words(printed) || return "a comment is lost, or there two times"
     isempty(find_wrong_lines(printed)) || return "a line is too long: $(first(find_wrong_lines(printed)))"
@@ -252,7 +252,7 @@ function find_wrong_limits(length)
         is_block = occursin(r"^    (if|while|for)", line)
         text = "$head\n$line\n$(is_block ? "        f()\n    end\n" : "")end\n"
         printed = print_text(text)
-        return length <= NewCompiler.LINE_LIMIT ? printed != text : printed == text || !isempty(find_wrong_lines(printed))
+        return length <= Compiler.LINE_LIMIT ? printed != text : printed == text || !isempty(find_wrong_lines(printed))
     end
 end
 
@@ -261,7 +261,7 @@ end
     print_value(text) = chopsuffix(chopprefix(print_text("function f()\n    return $text\nend\n"), "function f()\n    return "), "\nend\n")
     @test [text => print_value(text) for (text, printed) in (entry isa Pair ? entry : entry => entry for entry in EXPRESSIONS) if print_value(text) != printed] == []
     reading = read_text(WRITTEN_TEXT)
-    @test "# The motion\n# of one body.\n\n" * join([NewCompiler.print_definition(reading.names, definition.tree, definition.notes) for definition in reading.definitions], '\n') ==
+    @test "# The motion\n# of one body.\n\n" * join([Compiler.print_definition(reading.names, definition.tree, definition.notes) for definition in reading.definitions], '\n') ==
           replace(PRINTED_TEXT, "\nconst START" => "\n\nconst START", "\nconst NAMES" => "\n\nconst NAMES")
     @test [length => find_wrong_limits(length) for length in 99:103 if !isempty(find_wrong_limits(length))] == []
     @test print_text(LONG_TEXT) == BROKEN_TEXT

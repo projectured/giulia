@@ -17,15 +17,15 @@ function find_julia_names()
 end
 
 @testset "the names of the compiler" begin
-    table = NewCompiler.make_names()
-    constants = [string(name)[6:end] => getglobal(NewCompiler, name) for name in names(NewCompiler; all = true) if startswith(string(name), "NAME_")]
+    table = Compiler.make_names()
+    constants = [string(name)[6:end] => getglobal(Compiler, name) for name in names(Compiler; all = true) if startswith(string(name), "NAME_")]
     @test length(constants) > 60
     has_text(constant, text) = text == get(SIGN_TEXTS, constant, lowercase(constant)) || text == titlecase(constant)
     @test [constant => table.texts[number] for (constant, number) in constants if !has_text(constant, table.texts[number])] == []
-    @test filter(!isempty, split(NewCompiler.JULIA_NAMES, ' ')) == find_julia_names()
+    @test filter(!isempty, split(Compiler.JULIA_NAMES, ' ')) == find_julia_names()
     # Two operators have the same order as in Julia. `<|` is not in the language, so its rank only has to be close.
-    signs = filter(sign -> sign != "<|" && Base.operator_precedence(Symbol(sign)) > 0 && NewCompiler.get_rank(NewCompiler.find_number(table, sign)) > 0, table.texts)
+    signs = filter(sign -> sign != "<|" && Base.operator_precedence(Symbol(sign)) > 0 && Compiler.get_rank(Compiler.find_number(table, sign)) > 0, table.texts)
     @test length(signs) > 45
-    @test all(sign(NewCompiler.get_rank(NewCompiler.find_number(table, one)) - NewCompiler.get_rank(NewCompiler.find_number(table, other))) ==
+    @test all(sign(Compiler.get_rank(Compiler.find_number(table, one)) - Compiler.get_rank(Compiler.find_number(table, other))) ==
               sign(Base.operator_precedence(Symbol(one)) - Base.operator_precedence(Symbol(other))) for one in signs, other in signs)
 end

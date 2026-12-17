@@ -5,9 +5,9 @@
 This document says what Giulia is made of today and how an edit goes through it. It describes only what is on
 the branch `main`.
 
-The system has two parts. A Julia package holds the compiler, the store and the server. A small program in C,
-`giulia`, sends the commands of an agent to the server, and it also runs the tests and the programs. An agent can
-edit a program, test it, merge branches, and run a program that takes each edit.
+The system has three parts. The compiler is written in the language itself. A Julia package compiles it one time, and has the
+store and the server. A small program in C, `giulia`, sends the commands of an agent to the server, and it also runs the
+tests and the programs. An agent can edit a program, test it, merge branches, and run a program that takes each edit.
 
 ## The processes
 
@@ -42,7 +42,7 @@ stays.
 | `giulia delete-branch <branch>` | removes a branch, when no program runs with it |
 | `giulia show <branch> [<slot>]` | prints the program as a text, or one definition with its result type and its callers |
 | `giulia test <branch>` | gives the result of each test, and says what compiled and what ran |
-| `giulia explain <branch> <test>` | says why a test does not pass, only with the new compiler |
+| `giulia explain <branch> <test>` | says why a test does not pass |
 | `giulia run <branch> [<milliseconds>]` | runs the program until the command ends, and prints each state and each edit that it takes |
 | `giulia merge <from> <into> [<slot>...] [-]` | brings the edits of one branch into another one |
 | `giulia collect` | deletes what no branch and no process needs |
@@ -55,29 +55,27 @@ test passes, 1 when something is wrong in the request or in the program, and 100
 ```
 text ── Reader ──> definitions ── Store ──> a new program, and the branch moves
                                                │
-                                            Checker ──> types, or errors
+                                           Questions ──> types, or errors, and the text for LLVM
                                                │
-                                          CompileInput ──> the key
+                                        CheckedProgram ──> the key
                                                │  the store has no code with this key
-                                            LlvmText ──> Llvm ──> CodeBlock ──> the code file
-                                                                                    │
+                                              Code ──> Llvm ──> CodeBlock ──> the code file
+                                                                                  │
                                           TestResults ── no kept result ──> TestRun ──> the result
 ```
 
 | File | What it does |
 | --- | --- |
-| [Definition.jl](../../src/Definition.jl) | the parts of a program: definitions, statements, expressions |
-| [Reader.jl](../../src/Reader.jl) | makes definitions from a text, with the parser in `Base` of Julia, and rejects what is not in the language |
-| [Checker.jl](../../src/Checker.jl) | finds the type of each expression and the result type of each function |
-| [CompileInput.jl](../../src/CompileInput.jl) | the only input of the step that makes machine code, and its hash, the key |
-| [LlvmText.jl](../../src/LlvmText.jl) | writes the LLVM text of a function |
-| [Llvm.jl](../../src/Llvm.jl) | makes an object file from the text, with the LLVM library of Julia |
+| [Definition.jl](../../src/Definition.jl), [Reader.jl](../../src/Reader.jl) | the head of a definition with its text; reads a text with the compiler, and rejects what is not in the language |
+| [Program.jl](../../src/Program.jl) | a set of definitions, the check of each one, and what follows from the checks, such as the functions that can not run |
+| [Questions.jl](../../src/Questions.jl) | the questions of the compiler about a program, and its answers as checks |
+| [CheckedProgram.jl](../../src/CheckedProgram.jl) | the checks and the keys of a whole program, and how an edit keeps most of them |
+| [Llvm.jl](../../src/Llvm.jl) | makes an object file from a text for LLVM, with the LLVM library of Julia |
 | [CodeBlock.jl](../../src/CodeBlock.jl) | takes the code and its constants out of the object file, as one block without an address |
 | [Code.jl](../../src/Code.jl) | makes the code that the store does not have, on all processors, and puts each block into the code file, one time for each key |
 | [Database.jl](../../src/Database.jl) | a thin layer over the SQLite library |
 | [Store.jl](../../src/Store.jl) | definitions, programs and branches |
 | [Merge.jl](../../src/Merge.jl) | brings the edits of one branch into another one |
-| [CheckedProgram.jl](../../src/CheckedProgram.jl) | the checks and the keys of a whole program, and how an edit keeps most of them |
 | [TestRun.jl](../../src/TestRun.jl) | starts the run process and reads its answers |
 | [TestResults.jl](../../src/TestResults.jl) | keeps the results of tests in the store |
 | [ProgramRun.jl](../../src/ProgramRun.jl) | what a program that runs gets at its start and after an edit |
@@ -89,17 +87,16 @@ text ── Reader ──> definitions ── Store ──> a new program, and t
 | [Client.c](../../runtime/Client.c) | sends a command and prints the answer |
 | [Program.c](../../runtime/Program.c) | maps the code file and holds the program table |
 | [Call.c](../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit |
-| [Machine.c](../../runtime/Machine.c) | what the code of the larger language needs from its process: the region of memory, arrays and texts, C functions, and a way to end the run |
+| [Machine.c](../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, and a way to end the run |
 | [TestRun.c](../../runtime/TestRun.c) | runs each test in a copy of the process |
 | [FunctionRun.c](../../runtime/FunctionRun.c) | `giulia run-functions`: runs functions that get a text and give a text, for the tests of the compiler |
 | [TracedRun.c](../../runtime/TracedRun.c), [Comparison.c](../../runtime/Comparison.c) | `giulia compare-test-runs`: runs a test in two programs side by side, and finds the first call that gives something else |
 | [ProgramRun.c](../../runtime/ProgramRun.c) | runs a program, and takes its edits between two steps |
 
-## The new compiler
+## The compiler
 
-The folder [compiler/](../../compiler/) holds a second compiler, for a larger language. It is written in this language, so
-it uses only the parts of Julia that section 4 of [its plan](../../plan/pending/the-compiler-compiles-itself.md) lists.
-It compiles itself. The server uses it only in [bridge/](../../bridge/).
+The folder [compiler/](../../compiler/) holds the compiler. It is written in its own language, so it uses only the parts of Julia
+that section 4 of [its plan](../../plan/pending/the-compiler-compiles-itself.md) lists. It compiles itself.
 
 It answers questions about one program. A question has a kind and a name, and its answer is a text:
 
@@ -141,24 +138,22 @@ Each answer has a record: the questions that it read, with their answers. `ask` 
 | [LlvmText.jl](../../compiler/LlvmText.jl), [LlvmOperation.jl](../../compiler/LlvmOperation.jl), [CFunction.jl](../../compiler/CFunction.jl) | the code of statements and calls; of operators and functions of the language; of C functions |
 | [LlvmHelper.jl](../../compiler/LlvmHelper.jl), [CodeText.jl](../../compiler/CodeText.jl) | the code that each function can use, such as the check of an index; the whole text of a function, with its copies |
 
-The folder [bridge/](../../bridge/) is a Julia package with the same name as the prototype. It puts the new compiler
-below the store and the server of the prototype, so the same tests run with both compilers:
+The Julia package runs the compiler as machine code:
 
 ```
 when Julia builds the package:   compiler/ ──> CompilerInJulia ──> CompilerCode ──> the machine code of the compiler
                                                                                              │
-when the package runs:           the server ──> the bridge files ──> NewCompiler ────────────┘
+when the package runs:           the server ──> Reader, Questions, CheckedProgram ──> Compiler
 ```
 
 | File | What it does |
 | --- | --- |
-| [CompilerInJulia.jl](../../bridge/src/CompilerInJulia.jl) | the source of the compiler as Julia functions, which run only to compile the compiler |
-| [CompilerCode.jl](../../bridge/src/CompilerCode.jl) | compiles the compiler, with Julia or with its own machine code |
-| [NewCompiler.jl](../../bridge/src/NewCompiler.jl) | a Julia function for each function of the compiler, which calls the machine code |
-| [CompilerMemory.jl](../../bridge/src/CompilerMemory.jl) | the regions of memory of the compiler, and its structs, arrays and texts as Julia sees them |
-| [CompilerMachine.c](../../bridge/src/CompilerMachine.c) | calls the compiler, and gives a fault of it as an error |
-| [ReaderBridge.jl](../../bridge/src/ReaderBridge.jl), [CheckerBridge.jl](../../bridge/src/CheckerBridge.jl), [CodeBridge.jl](../../bridge/src/CodeBridge.jl) | the answers of the compiler in the data types of the prototype |
-| [Explanation.jl](../../bridge/src/Explanation.jl) | the command `giulia explain` |
+| [CompilerInJulia.jl](../../src/CompilerInJulia.jl) | the source of the compiler as Julia functions, which run only to compile the compiler |
+| [CompilerCode.jl](../../src/CompilerCode.jl) | compiles the compiler, with Julia or with its own machine code |
+| [Compiler.jl](../../src/Compiler.jl) | a Julia function for each function of the compiler, which calls the machine code |
+| [CompilerMemory.jl](../../src/CompilerMemory.jl) | the regions of memory of the compiler, and its structs, arrays and texts as Julia sees them |
+| [CompilerMachine.c](../../src/CompilerMachine.c) | calls the compiler, and gives a fault of it as an error |
+| [Explanation.jl](../../src/Explanation.jl) | the command `giulia explain` |
 
 Each function of the compiler marks its slot when it starts, as each function of a program. The compiler reads these marks
 as an array, and so it knows which of its functions an answer used. The marks are in one place, so the compiler does the work of
@@ -167,28 +162,18 @@ the first check and 256 MB more, the questions start again in a new region.
 
 ## The language
 
-A program has `struct` and `function` definitions. The types are `Int`, `Bool` and structs that can not
-change. Section 3 of [the first plan](../../plan/done/the-smallest-language-runs-the-whole-cycle.md) has the
-full table.
-
-The language of the new compiler has more: constants, structs that can change, texts, arrays, five types of numbers,
-loops, calls of C, and `error`. Section 4 of [its plan](../../plan/pending/the-compiler-compiles-itself.md) has the table.
-Each program that it accepts gives the result of stock Julia, also when the run ends with an error.
+A program has structs, functions and constants. The language has structs that can change, texts, arrays, five types of numbers, loops,
+calls of C, and `error`. Section 4 of [the plan of the compiler](../../plan/pending/the-compiler-compiles-itself.md) has the table.
+Each program that the compiler accepts gives the result of stock Julia, also when the run ends with an error.
 
 An error belongs to one definition. A definition that needs one with an error is *blocked*: it has no error
 of its own, and it can not run.
 
 ## The check after an edit
 
-The server keeps the checked program of each branch. After an edit it visits each function of the new program, in
-the order of the last check, callees first. A function keeps its check and its key when four things are true:
-
-- its check is valid, and its text is the same;
-- each name in its text means the same as before;
-- each function that it calls has the same result type as before;
-- no struct of these types changed.
-
-Each other function is checked as in a new program.
+The server keeps the checked program of each branch. All branches share the questions of one compiler, which then have the program of
+the last edit. The server gives them the definitions that differ, and the compiler answers again only what these can
+reach. A function keeps its check and its key when the record of its answer is the same.
 
 ## The store
 
@@ -254,7 +239,7 @@ Each function gets the address of the **program table** as a hidden first argume
 A block starts at a multiple of 64 bytes in the code file. Other programs reach a function through a small
 piece of code for its signature, which reads the arguments from memory and writes the result there.
 
-The new compiler adds three things:
+Three more things belong to the code:
 
 - **Copies.** A function holds a copy of each small function that it calls. The copy marks the slot of the small function.
 - **The machine.** The entry of slot 0 holds the address of the machine of the process: the free part of the region of
@@ -372,8 +357,7 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
 - **Many agents:** 16 agents at the same time get the answers that each one gets alone.
 - **A store that deletes:** after random edits, merges and `collect`, the answers are those of a store that keeps all.
 - **The table of costs:** the real commands give each row of section 5 of the first plan.
-- **The new compiler:** `bridge/` runs all tests again with it, and then its own. The compiler runs with its own machine code
-  in all of them. The reader agrees with the parser of Julia. Each part of the language, and random programs that use all
+- **The compiler:** it runs with its own machine code in all tests. The reader agrees with the parser of Julia. Each part of the language, and random programs that use all
   parts, give the results of stock Julia. After random edits of a program and of the compiler, each answer and each record is
   equal to a new one. The machine code of the compiler gives the same texts as Julia, and compiles the compiler to the same bytes.
 - **The printer:** the text that it makes of a definition gives the same tree, the same comments and the same bytes again, and Julia reads
@@ -395,10 +379,9 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
 - Two requests that test the same new program at the same time both run its tests.
 - A program that runs shows its state only as text, and it has no input.
 - Nobody calls `collect` but an agent, and the code file does not become smaller.
-- The parser is an internal part of Julia, so a new version of Julia can change it.
-- The new compiler keeps each answer in memory, also those of old programs, until it starts again. One edit adds 44 kB in a
+- The compiler keeps each answer in memory, also those of old programs, until it starts again. One edit adds 44 kB in a
   program of 100 functions, and 540 kB in one of 10,000. The first check of 10,000 functions uses 880 MB.
-- A crash of the new compiler ends the server.
+- A crash of the compiler ends the server.
 - The report of a fault names the first call that gives something else. When more than one edit gives something else, the others come
   after the first one is right. An object counts as another one when only its identity differs.
 - `collect` deletes programs, so the report can find only an older program where the test passed, or none.

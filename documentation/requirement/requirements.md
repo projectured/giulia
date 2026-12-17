@@ -41,13 +41,13 @@ projectured editor and a simulation IDE that is built on it.
 After an edit, the system compiles, tests and updates only what depends on the change. The size of the
 program does not decide the time. Today the server compiles only changed functions and runs only the tests that an
 edit reaches. It still visits each function of the program, but it checks again only what the edit can reach. An edit with
-its tests takes 4 ms in the example, and 12 to 53 ms in a program of 10,000 functions.
+its tests takes 4 ms in the example, and 17 to 41 ms in a program of 10,000 functions.
 
 ### GR-CORRECT-REUSE
 
 A result that the system keeps is equal to the result that it would compute now. This holds for types,
 machine code and test results. A plan that keeps a new kind of result proves this with random edits, against
-a system with an empty store and against stock Julia. This is proved for the language of today, with both compilers:
+a system with an empty store and against stock Julia. This is proved for the language of today:
 10,000 random edits gave no difference.
 
 ### GR-LIVE-UPDATE
@@ -119,13 +119,12 @@ open decision; see [design-decisions.md](../design/design-decisions.md#1-a-subse
 ### GR-FAST-CODE
 
 LLVM makes the machine code, and a program is as fast as the same program in Julia. The owner named this on
-2026-12-16 as a condition for the compiler in Giulia. The new compiler is such a program. When it compiles its own source,
+2026-12-16 as a condition for the compiler in Giulia. The compiler is such a program. When it compiles its own source,
 its code needs 0.6 to 0.7 times the time of Julia; see
-[design-decisions.md](../design/design-decisions.md#18-a-small-function-is-copied-into-its-callers). The server does not
-use the new compiler yet.
+[design-decisions.md](../design/design-decisions.md#18-a-small-function-is-copied-into-its-callers).
 
 ### GR-C-LIBRARIES
 
 A program can call external C and C++ libraries, as Julia can. The owner named this as important on
-2026-12-16. The new compiler can call C functions with numbers, pointers, arrays and texts. C code that calls a function of
+2026-12-16. A program can call C functions with numbers, pointers, arrays and texts. C code that calls a function of
 Giulia, and structs that C takes by value, are open.

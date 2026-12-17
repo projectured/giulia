@@ -12,7 +12,7 @@ const FORM_RULES = r"a name holds only the letters|a text has the form|write a l
 const STRICTER_TEXTS = r"\b(in|isa|where)\b|::\s*(break|return|continue|function)\b|\.\s*(:|\n\s*\n)|\d[a-zA-Z_(]|([)\]}]|true|false)[\w(]"
 
 is_stricter(text, messages) = occursin(STRICTER_TEXTS, text) || any(message -> occursin(LANGUAGE_RULES, message) || occursin(FORM_RULES, message), messages)
-find_messages(text) = NewCompiler.read_definitions(text, NewCompiler.make_names()).error_messages
+find_messages(text) = Compiler.read_definitions(text, Compiler.make_names()).error_messages
 
 """
 Read texts with the new reader and with the parser of Julia. Return how many texts both accept with equal trees, both reject, only the
@@ -87,7 +87,7 @@ function read_compiler_definitions()
     texts = String[]
     for file in CompilerInJulia.FILES
         text = read(joinpath(CompilerInJulia.FOLDER, file * ".jl"), String)
-        reading = NewCompiler.read_definitions(text, NewCompiler.make_names())
+        reading = Compiler.read_definitions(text, Compiler.make_names())
         append!(texts, (String(codeunits(text)[definition.first:definition.last]) for definition in reading.definitions))
     end
     return texts

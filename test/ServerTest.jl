@@ -156,7 +156,7 @@ end
                 (true, """{"program": 3, "changes": [{"slot": "wrap(Int)", "change": "changed", "result": {"old": "Int", "new": "Bool"}, """ *
                        """"callers": ["advance(State)", "test_wrap()"]}], """ *
                        """"errors": [{"slot": "advance(State)", "line": 2, "message": "field position needs Int, wrap(Int) gives Bool"}, """ *
-                       """{"slot": "test_wrap()", "line": 2, "message": "`==` needs $EQUAL_TYPES, it gets Bool and Int"}], "blocked_count": 2}""")
+                       """{"slot": "test_wrap()", "line": 2, "message": "`==` needs two numbers, two Bool or two texts, it gets Bool and Int"}], "blocked_count": 2}""")
             @test ask("test", "agent-a") ==
                 (false, """{"passed": 1, "problems": [], "blocked": [{"test": "test_advance()", "error_in": "advance(State)"}, """ *
                         """{"test": "test_second_step()", "error_in": "advance(State)"}, {"test": "test_wrap()", "error_in": "test_wrap()"}], """ *
@@ -182,8 +182,8 @@ end
             @test ask("show", "main", "wrap(Int)") == (false, """{"error": "the branch main has no wrap(Int)"}""")
 
             @test ask("set", "main"; input = "x = 1\ny = 2") ==
-                (false, """{"errors": [{"line": 1, "message": "`x = 1`: the top level holds only $TOP_LEVEL_FORMS"}, """ *
-                        """{"line": 2, "message": "`y = 2`: the top level holds only $TOP_LEVEL_FORMS"}]}""")
+                (false, """{"errors": [{"line": 1, "message": "`x = 1`: the top level holds only `struct`, `function` and `const`"}, """ *
+                        """{"line": 2, "message": "`y = 2`: the top level holds only `struct`, `function` and `const`"}]}""")
             # An edit gives a function another type, and it adds a caller.
             caller = "function use_number()\n return number() + 1\nend\n"
             @test first(ask("set", "main"; input = "function number()\n return 1\nend"))

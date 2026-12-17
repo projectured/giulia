@@ -1,4 +1,4 @@
-# The example program of the plan. Each step of the prototype uses it.
+# The example program of the plans.
 const EXAMPLE = """
 struct State
     position::Int

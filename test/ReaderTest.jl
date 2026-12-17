@@ -1,3 +1,5 @@
+# The rules of the reader that the comparison with the parser of Julia can not check, and the words of its messages.
+
 find_read_errors(text) =
     try
         read_definitions(text)
@@ -30,16 +32,25 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                      "return (a < 3) == b", "return +(a, 1)", "return f(a, b)", "return make().x.y", "return make(a).x",
                      "if b\nx = 1\nelse\nx = 2\nend\nreturn x", "if b\nreturn 1\nend\nreturn 2",
                      "if b\nreturn 1\nelseif a < 3\nx = 3\nelse\nreturn 3\nend\nreturn x",
-                     "return -9223372036854775808", "return 9223372036854775807")
+                     "return -9223372036854775808", "return 9223372036854775807",
+                     "while b\na = a + 1\nif a > 5\nbreak\nend\nend\nreturn a", "for i in 1:a\na = a - i\nend\nreturn a",
+                     "for x in [1, 2]\nif b\ncontinue\nend\na = x\nend\nreturn a", "while true\nif b\nreturn 1\nend\nend",
+                     "v = Int[]\npush!(v, a)\nv[1] = 3\nv[1].x[2] = pop!(v)\nreturn v", "if b\nerror(\"a \\\"text\\\"\")\nend\nreturn !b && a >= 3 || a != 2",
+                     "f(a)\nreturn UInt8(a & 255) >>> 3", "return String(copy(a))", "return ccall((:strlen, LIBC), Int, (Ptr{UInt8},), \"text\")",
+                     "for a in a:3\nf(a)\nend\nreturn a", "return LIMIT + a", "return [a, 1][1] + length([b])")
             @test isempty(find_read_errors(in_function(body)))
         end
         @test isempty(find_read_errors("struct Empty\nend"))
         @test isempty(find_read_errors("struct A; x::Int; end; struct B; a::A; end"))
         @test isempty(find_read_errors("function f(a::Int)::Bool\n return a < 1\nend"))
+        @test isempty(find_read_errors("function f(a::Vector{Vector{UInt8}})::Vector{Int}\n return g(a)\nend"))
+        @test isempty(find_read_errors("function f(a::Int)\n if a < 1\n return\n end\n g(a)\nend"))
+        @test isempty(find_read_errors("mutable struct A\n x::Int\n list::Vector{A}\nend"))
+        @test get_slot.(read_definitions("const A = 1\nconst B = -5\nconst C = true\nconst D = \"text\"")) == ["A", "B", "C", "D"]
     end
 
     @testset "the top level holds only struct and function" begin
-        for text in ("x = 1", "const x = 1", "f(1)", "abstract type A end", "macro m() end", "@show 1", "import A", "module A end", "if true\nend")
+        for text in ("x = 1", "f(1)", "abstract type A end", "macro m() end", "@show 1", "import A", "module A end", "if true\nend")
             @test is_rejected(text, 1, "the top level holds only")
         end
         @test is_rejected("f(x::Int) = 1", 1, "write the function with")
@@ -51,14 +62,23 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test isempty(find_read_errors("function f(x::Int)\n return 1\nend\nfunction f(y::Bool)\n return 2\nend"))
     end
 
-    @testset "a struct has typed fields and can not change" begin
-        @test is_rejected("mutable struct A\n x::Int\nend", 1, "mutable")
+    @testset "a constant has a literal value" begin
+        for value in ("1 + 1", "[1]", "f()", "B", "-B", "1.5", "nothing")
+            @test is_rejected("const A = $value", 1, "write a constant as")
+        end
+        @test is_rejected("const A = 1\nconst A = 2", 2, "two times")
+        @test is_rejected("const A = 1\nstruct A\nend", 2, "two times")
+        @test is_rejected("const Int = 1", 1, "is a type of the language")
+        @test is_rejected("const eval = 1", 1, "a constant can not have the name")
+    end
+
+    @testset "a struct has typed fields" begin
         @test is_rejected("struct A{T}\nend", 1, "without type parameters")
         @test is_rejected("struct A <: B\nend", 1, "without a supertype")
         @test is_rejected("struct A\n x\nend", 2, "`name::Type`")
         @test is_rejected("struct A\n x::Int\n const y::Int\nend", 3, "`name::Type`")
         @test is_rejected("struct A\n x::Int\n A() = new(1)\nend", 3, "`name::Type`")
-        @test is_rejected("struct A\n x::Vector{Int}\nend", 2, "a type is")
+        @test is_rejected("struct A\n x::Dict{Int}\nend", 2, "a type is")
         @test is_rejected("struct A\n x::Int\n x::Bool\nend", 3, "two fields")
         @test is_rejected("struct Int\nend", 1, "is a type of the language")
     end
@@ -72,7 +92,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         end
         @test is_rejected("function f end", 1, "write a function as")
         @test is_rejected("function f(x::Int, x::Bool)\n return 1\nend", 1, "two arguments")
-        @test is_rejected("function f()::Vector{Int}\n return 1\nend", 1, "a type is")
+        @test is_rejected("function f()::Ptr{Int}\n return 1\nend", 1, "a type is")
         @test is_rejected("function f(State::State)::State\n return State\nend", 1, "is a variable here")
     end
 
@@ -87,48 +107,52 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         end
         @test is_rejected(in_function("g = 3\nreturn g(g)"), 3, "g is a variable here")
         @test is_rejected(in_function("return a(1)"), 2, "a is a variable here")
-        @test is_rejected(in_function("return position"), 2, "no variable position")
+        for name in ("push!", "length", "error", "div", "codeunit")
+            @test is_rejected("function $name(x::Int)\n return 1\nend", 1, "$name is a function of the language")
+        end
     end
 
-    @testset "a statement is an assignment, an if or a return" begin
-        @test is_rejected(in_function("while b\nend\nreturn 1"), 2, "no loops")
-        @test is_rejected(in_function("for i in a\nend\nreturn 1"), 2, "no loops")
+    @testset "a statement is in the table of the language" begin
         @test is_rejected(in_function("a += 1\nreturn a"), 2, "write the whole assignment")
         @test is_rejected(in_function("x::Int = 1\nreturn 1"), 2, "only a variable")
         @test is_rejected(in_function("x, y = a\nreturn 1"), 2, "only a variable")
-        @test is_rejected(in_function("f(a).x = 1\nreturn 1"), 2, "only a variable")
-        @test is_rejected(in_function("f(a, b)\nreturn 1"), 2, "nothing uses this value")
-        @test is_rejected(in_function("return"), 2, "needs a value")
-        for statement in ("global x", "local x", "try\nfinally\nend", "let\nend", "begin\nend", "@show a", "throw(a)")
+        @test is_rejected(in_function("a + 1\nreturn 1"), 2, "nothing uses this value")
+        @test is_rejected(in_function("if b\nbreak\nend\nreturn 1"), 3, "no loop is around")
+        @test is_rejected(in_function("if b\ncontinue\nend\nreturn 1"), 3, "no loop is around")
+        @test is_rejected(in_function("if b\nreturn\nend\nreturn 1"), 3, "`return` needs a value")
+        @test is_rejected(in_function("for i = 1:3\nend\nreturn 1"), 2, "write a loop as")
+        @test is_rejected(in_function("for i in 1:3, j in 1:2\nend\nreturn 1"), 2, "write a loop as")
+        for statement in ("global x", "local x", "try\nfinally\nend", "let\nend", "begin\nend", "@show a", "const x = 1")
             @test any(error -> error.line == 2, find_read_errors(in_function("$statement\nreturn 1")))
         end
     end
 
     @testset "an expression is in the table of the language" begin
         for (expression, message) in (
-                "a / 2" => "the operators are", "a > 2" => "the operators are", "a != 2" => "the operators are",
-                "!b" => "the operators are", "a in a" => "the operators are", "a'" => "the operators are",
+                "a / 2" => "the operators are", "a % 2" => "the operators are", "a in a" => "", "a'" => "the operators are",
                 "-a" => "`0 - value`", "+a" => "two values", "==(a, a, a)" => "two values", "<(a)" => "two values",
-                "1 < a < 3" => "two values at a time", "b && b" => "write an `if`", "b || b" => "write an `if`",
-                "b ? 1 : 2" => "gives no value", "(x = 1)" => "gives no value",
+                "1 < a < 3" => "two values at a time", "b ? 1 : 2" => "gives no value", "(x = 1)" => "gives no value",
                 "1.5" => "decimal `Int`", "1.5f0" => "decimal `Int`", "0x10" => "decimal `Int`", "0b1" => "decimal `Int`",
-                "\"text\"" => "no text values", "'c'" => "no text values",
-                "2a" => "not in the language", "[a]" => "not in the language", "(a, a)" => "not in the language",
-                "f(a...)" => "not in the language", "f(a; b)" => "not in the language", "f(a = 1)" => "gives no value",
-                "a .+ a" => "not in the language", "x -> x" => "not in the language", ":a" => "not in the language",
-                "Base.f(a)" => "not in the language", "a[1]" => "not in the language", "f{Int}(a)" => "not in the language",
+                "'c'" => "", "2a" => "", "(a, a)" => "", "f(a...)" => "", "f(a; b)" => "", "f(a = 1)" => "gives no value", "a .+ a" => "", "x -> x" => "",
+                ":a" => "", "Base.f(a)" => "", "f{Int}(a)" => "", "[a b]" => "", "[x for x in a]" => "", "a[1, 2]" => "", "a[1:2]" => "", "a[]" => "",
+                "\"\$a\"" => "", "String(a)" => "empties the array", "1:3" => "", "div(a)" => "`div` needs 2 values", "length()" => "`length` needs 1 value",
+                "ccall(:strlen, Int, (Ptr{UInt8},), a)" => "", "ccall((:f, LIBC), Int, (Int,), a, a)" => "number of values",
                 "9223372036854775808" => "64 bits", "-9223372036854775809" => "64 bits")
             @test is_rejected(in_function("return $expression"), 2, message)
         end
     end
 
     @testset "each path returns, and each statement can run" begin
-        @test is_rejected("function f()\nend", 1, "ends without `return`")
-        @test is_rejected(in_function("x = 1"), 1, "ends without `return`")
+        @test isempty(find_read_errors("function f()\nend"))
+        @test is_rejected("function f()::Int\nend", 1, "ends without `return`")
         @test is_rejected(in_function("if b\nreturn 1\nend"), 1, "ends without `return`")
         @test is_rejected(in_function("if b\nreturn 1\nelseif b\nx = 1\nelse\nreturn 2\nend"), 1, "ends without `return`")
         @test is_rejected(in_function("return 1\nreturn 2"), 3, "can never run")
         @test is_rejected(in_function("if b\nreturn 1\nelse\nreturn 2\nend\nx = 3"), 7, "can never run")
+        @test is_rejected(in_function("while true\nend\nreturn 1"), 4, "can never run")
+        @test is_rejected(in_function("while b\nbreak\na = 1\nend\nreturn 1"), 4, "can never run")
+        @test is_rejected(in_function("error(\"\")\nreturn 1"), 3, "can never run")
+        @test is_rejected(in_function("while true\nif b\nbreak\nend\nreturn 1\nend"), 1, "ends without `return`")
     end
 
     @testset "each path gives a variable its value before a read" begin
@@ -138,6 +162,10 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("x = x\nreturn x"), 2, "before it has a value")
         @test is_rejected(in_function("if b\nx = 1\nelse\nreturn x\nend\nreturn x"), 5, "before it has a value")
         @test isempty(find_read_errors(in_function("if b\nx = 1\nelse\nreturn 0\nend\nreturn x")))
+        # Julia has a new variable in each pass of a loop.
+        @test is_rejected(in_function("while b\nx = 1\nend\nreturn x"), 5, "before it has a value")
+        @test is_rejected(in_function("for i in 1:3\nx = 1\nend\nreturn x"), 5, "before it has a value")
+        @test is_rejected(in_function("for i in 1:3\nif i > 1\na = x\nend\nx = 1\nend\nreturn 1"), 4, "before it has a value")
     end
 
     @testset "a text with an error gives each error with its line" begin
@@ -167,7 +195,6 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
             "# the head of the text\n\n# about A, é\nstruct A end", "struct B end # about B",
             "#= a comment\non two lines =#\nfunction f() # in f\n    # é\n    return 1\nend ; # after f"]
         @test [definition.line for definition in definitions] == [4, 1, 3]
-        @test definitions[3].body[1].line == 5
         for definition in definitions
             @test only(read_definitions(definition.text)).text == definition.text
         end

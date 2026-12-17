@@ -314,7 +314,7 @@ The number of steps is fixed. Each step ends with its tests green and one commit
 ### 9.1 What step 1 gave
 
 - **The code.** [Reader.jl](../../src/Reader.jl) makes definitions from a text.
-  [Checker.jl](../../src/Checker.jl) finds the types. The parser is the one in `Base` of Julia
+  `src/Checker.jl` finds the types. The parser is the one in `Base` of Julia
   (`Base.JuliaSyntax`), so the package needs no other package. It is an internal part of Julia, so a
   new version of Julia can change it.
 - **The check of one function reads only what the key of section 5 holds:** its definition, the
@@ -336,7 +336,7 @@ The number of steps is fixed. Each step ends with its tests green and one commit
 
 ### 9.2 What step 2 gave
 
-- **The code.** [CompileInput.jl](../../src/CompileInput.jl) makes the object of section 5 and its key.
+- **The code.** `src/CompileInput.jl` makes the object of section 5 and its key.
   [Store.jl](../../src/Store.jl) holds the definitions, the programs and the branches, and
   [Merge.jl](../../src/Merge.jl) merges two branches. [Database.jl](../../src/Database.jl) is a thin
   layer over the SQLite library, which comes from the package `SQLite_jll`.
@@ -362,7 +362,7 @@ The number of steps is fixed. Each step ends with its tests green and one commit
 
 ### 9.3 What step 3 gave
 
-- **The code.** [LlvmText.jl](../../src/LlvmText.jl) writes the LLVM text of a function.
+- **The code.** `src/LlvmText.jl` writes the LLVM text of a function.
   [Llvm.jl](../../src/Llvm.jl) compiles it with the LLVM library of Julia.
   [CodeBlock.jl](../../src/CodeBlock.jl) takes the block out of the object file, and
   [Code.jl](../../src/Code.jl) puts it into the code file, one time for each key.

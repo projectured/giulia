@@ -85,8 +85,8 @@ end
 
 @testset "a check after an edit" begin
     @testset "random edits give the checks and the keys of a new check" begin
-        # The bridge has a test of its own that also changes the compiler, so it makes fewer edits here.
-        edit_count = LANGUAGE_TESTS == (@__DIR__) ? 5000 : 1000
+        # `QuestionTest.jl` has random edits that also change the compiler, so there are fewer edits here.
+        edit_count = 1000
         kept_count, difference_count, _ = compare_edits(MersenneTwister(8), edit_count)
         @test difference_count == 0
         @test kept_count > 4 * edit_count

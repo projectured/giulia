@@ -131,43 +131,43 @@ end
 
 end
 
-"The definitions of a text as the new compiler reads them, or `nothing` when it rejects the text."
+"The definitions of a text as the compiler reads them, or `nothing` when it rejects the text."
 function describe_definitions(text::String)
-    names = NewCompiler.make_names()
-    reading = NewCompiler.read_definitions(text, names)
+    names = Compiler.make_names()
+    reading = Compiler.read_definitions(text, names)
     isempty(reading.error_lines) || return nothing
     return [describe_node(names, definition.tree) for definition in reading.definitions]
 end
 
 function describe_node(names, node)
     (; kind, children) = node
-    name = kind in (NewCompiler.NODE_INTEGER, NewCompiler.NODE_BOOL) || node.name == 0 ? "" : names.texts[node.name]
+    name = kind in (Compiler.NODE_INTEGER, Compiler.NODE_BOOL) || node.name == 0 ? "" : names.texts[node.name]
     parts = [describe_node(names, child) for child in children]
     join_parts = JuliaReader.join_parts
-    kind == NewCompiler.NODE_STRUCT && return join_parts("struct", name, parts...)
-    kind == NewCompiler.NODE_MUTABLE_STRUCT && return join_parts("mutable", name, parts...)
-    kind == NewCompiler.NODE_CONSTANT && return join_parts("const", name, parts...)
-    kind == NewCompiler.NODE_FUNCTION && return join_parts("function", name, parts...)
-    kind == NewCompiler.NODE_LIST && return join_parts(parts...)
-    kind == NewCompiler.NODE_NONE && return "-"
-    kind == NewCompiler.NODE_TYPED_NAME && return join_parts(name, parts...)
-    kind == NewCompiler.NODE_BLOCK && return join_parts("block", parts...)
-    kind == NewCompiler.NODE_ASSIGNMENT && return join_parts("=", parts...)
-    kind == NewCompiler.NODE_IF && return join_parts("if", parts...)
-    kind == NewCompiler.NODE_RETURN && return join_parts("return", parts...)
-    kind == NewCompiler.NODE_INTEGER && return repr(node.name)
-    kind == NewCompiler.NODE_BOOL && return repr(node.name == 1)
-    kind == NewCompiler.NODE_TEXT && return repr(name)
-    kind == NewCompiler.NODE_NAME && return name
-    kind == NewCompiler.NODE_CALL && return join_parts(name, parts...)
-    kind == NewCompiler.NODE_FIELD && return join_parts(".", parts..., name)
-    kind == NewCompiler.NODE_ARRAY && return join_parts("array", parts...)
-    kind == NewCompiler.NODE_EMPTY_ARRAY && return join_parts("empty", parts...)
-    kind == NewCompiler.NODE_INDEX && return join_parts("index", parts...)
-    kind == NewCompiler.NODE_WHILE && return join_parts("while", parts...)
-    kind == NewCompiler.NODE_FOR && return join_parts("for", name, parts...)
-    kind == NewCompiler.NODE_BREAK && return "(break)"
-    kind == NewCompiler.NODE_CONTINUE && return "(continue)"
-    kind == NewCompiler.NODE_C_CALL && return join_parts("ccall", name, parts...)
+    kind == Compiler.NODE_STRUCT && return join_parts("struct", name, parts...)
+    kind == Compiler.NODE_MUTABLE_STRUCT && return join_parts("mutable", name, parts...)
+    kind == Compiler.NODE_CONSTANT && return join_parts("const", name, parts...)
+    kind == Compiler.NODE_FUNCTION && return join_parts("function", name, parts...)
+    kind == Compiler.NODE_LIST && return join_parts(parts...)
+    kind == Compiler.NODE_NONE && return "-"
+    kind == Compiler.NODE_TYPED_NAME && return join_parts(name, parts...)
+    kind == Compiler.NODE_BLOCK && return join_parts("block", parts...)
+    kind == Compiler.NODE_ASSIGNMENT && return join_parts("=", parts...)
+    kind == Compiler.NODE_IF && return join_parts("if", parts...)
+    kind == Compiler.NODE_RETURN && return join_parts("return", parts...)
+    kind == Compiler.NODE_INTEGER && return repr(node.name)
+    kind == Compiler.NODE_BOOL && return repr(node.name == 1)
+    kind == Compiler.NODE_TEXT && return repr(name)
+    kind == Compiler.NODE_NAME && return name
+    kind == Compiler.NODE_CALL && return join_parts(name, parts...)
+    kind == Compiler.NODE_FIELD && return join_parts(".", parts..., name)
+    kind == Compiler.NODE_ARRAY && return join_parts("array", parts...)
+    kind == Compiler.NODE_EMPTY_ARRAY && return join_parts("empty", parts...)
+    kind == Compiler.NODE_INDEX && return join_parts("index", parts...)
+    kind == Compiler.NODE_WHILE && return join_parts("while", parts...)
+    kind == Compiler.NODE_FOR && return join_parts("for", name, parts...)
+    kind == Compiler.NODE_BREAK && return "(break)"
+    kind == Compiler.NODE_CONTINUE && return "(continue)"
+    kind == Compiler.NODE_C_CALL && return join_parts("ccall", name, parts...)
     error("a tree holds a node of kind $kind")
 end
