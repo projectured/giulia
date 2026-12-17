@@ -922,6 +922,31 @@ language. The server only writes their answers as JSON.
   text is still right, and this is most of its time.
 - **Shown by:** [QueryTest.jl](../../test/QueryTest.jl) and [QueryComparison.jl](../../test/QueryComparison.jl).
 
+## 75. A whole text makes the program equal to it
+
+**Built. That text is always a fallback, also for the whole program: the owner. The form and the rules: a proposal.** `show` prints the program with the line `# group motion.gl` before each group. `set --whole`
+makes the program equal to such a text, so a definition that is not in it is deleted.
+
+- **Why:** a large change of many definitions, or of their order, is one text and one request. An agent can make it with any tool that changes a text.
+- **Why `--whole` is a word of the request:** the system can not know that a text is complete. Without the word, no text deletes a definition.
+- **Why a line and not a word of the language:** stock Julia reads the text too, and the line is in no file of git, because each group has a file of its own there. The same line gives a plain `set` the groups of
+  new definitions.
+- **The refusals:** an empty text, and a whole program without the line of a group. A shell command that fails can make an empty text, and it must not delete a program. An agent that wants an empty group sends its line alone.
+- **`--numbers`:** without its number, a definition with another name is a new thing, and each use of the old one gets an error. With it, the same text is a new name.
+- **Rejected:** a text with the numbers as the normal form. An agent reads them in each definition, and needs them only for this one case.
+- **Cost:** a definition can not have a comment that starts with such a line.
+- **Shown by:** [WholeTextTest.jl](../../test/WholeTextTest.jl) and [WholeTextComparison.jl](../../test/WholeTextComparison.jl).
+
+## 76. `set` runs the tests
+
+**Built. A proposal in the plan that the owner approved.** `set` stores the program, runs the tests that the edit reaches, and puts their results into its answer.
+
+- **Why:** an agent wants the results after each edit. One request in place of two saves the agent a step of thought, which needs more time than the tests.
+- **Why the program is stored first:** nothing is lost when a test has no end or the agent ends the command. The exit code is 0 as soon as the edit is stored, because the edit is what the request wanted.
+- **Rejected:** a program that is stored only when its tests pass. An agent then can not store half of a change, and another agent can not see it.
+- **Cost:** an agent that makes many edits before it wants a result waits for the tests of each one. One text with all of them has no such cost.
+- **Shown by:** [WholeTextTest.jl](../../test/WholeTextTest.jl).
+
 ## Open decisions
 
 | Question | Used now |

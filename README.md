@@ -14,10 +14,12 @@ The compiler is written in this language, and it compiles itself:
 julia --threads=auto --project -m Giulia store &   # the server; it puts the command `giulia` into the folder `store`
 
 store/giulia branch agent-a main
-store/giulia set agent-a --from 1 < program.gl   # {"program": 2, "changes": [...], "errors": [], "blocked_count": 0}
-store/giulia test agent-a                        # {"passed": 4, "problems": [], "blocked": [], "compiled": [...], "ran": [...]}
+store/giulia set agent-a --from 1 < program.gl   # {"program": 2, "changes": [...], "errors": [], ..., "tests": {"passed": 4, "problems": [], ...}}
+store/giulia test agent-a                        # the results again, with the names of what compiled and of what ran
 store/giulia rename agent-a --from 2 wrap turn   # compiles nothing and runs no test; 2 is the program that the agent read
 store/giulia show agent-a turn                   # the definition with its result type, its callers and its errors
+store/giulia show agent-a > all                  # the whole program as one text
+store/giulia set agent-a --from 3 --whole < all  # makes the program equal to this text
 store/giulia uses agent-a turn                   # each definition that uses it, with the lines
 store/giulia list agent-a "a screen"             # each definition that contains a text, with the lines
 store/giulia compare main agent-a                # each definition that differs, with the lines that changed

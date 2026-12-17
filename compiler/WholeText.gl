@@ -112,19 +112,16 @@ end
 
 # Whether each line of a text is empty or a comment.
 function has_only_comments(text::String)
-    is_start = true
     is_inside = false
     for place in 1:ncodeunits(text)
         byte = get_byte(text, place)
         if byte == 10
-            is_start = true
             is_inside = false
-        elseif is_start && byte == 35
+        elseif byte == 35
             is_inside = true
         elseif byte != 32 && !is_inside
             return false
         end
-        is_start = is_start && (byte == 10 || byte == 32)
     end
     return true
 end
@@ -138,9 +135,10 @@ function read_text_part(bound::BoundProgram, text::String, part::TextPart)
     end
     # The reader takes a comment only with a definition.
     reading = read_definitions(combine_texts([code, "\n\nconst A = 1\n"]), names)
-    definition = reading.definitions[1]
-    if length(definition.notes) > 0
-        add_error!(reading, definition.line, "no definition is below this comment; write a comment above its definition")
+    if length(reading.definitions[1].notes) > 0
+        # Only the first comment is the one of the group.
+        comments = read_tokens(code, names).comments
+        add_error!(reading, comments[length(comments)].line, "no definition is below this comment; write a comment above its definition")
     end
     reading.definitions = Definition[]
     return reading

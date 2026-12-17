@@ -135,6 +135,38 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
         end
     end
 
+    @testset "the line of a function" begin
+        with_two_groups() do server, ask, show
+            set_whole(text, group...) = find_changes(ask("set", "main", group..., "--whole"; input = text))
+            files() = drop_numbers(show("--numbers"))
+            method = "function solve(x::Int)\n    return x\nend\n"
+            # A function without a method is only a line.
+            @test set_whole("# group one.gl\n\nfunction solve end\n") |> length == 10 && show() == "# group one.gl\n\nfunction solve end\n"
+            @test set_whole("# group one.gl\n\nconst A = 1\n") == ["added A", "removed solve"] && show() == "# group one.gl\n\nconst A = 1\n"
+            # The line goes before the first method that the text gives, also when it was in another group.
+            set_whole("# group one.gl\nconst A = 1\n# group two.gl\nfunction solve end\nconst B = 1")
+            @test set_whole("const A = 1\n\n$method", "one.gl") == ["added solve(Int)", "moved solve"]
+            @test files() == "# group one.gl\n\nconst A = 1\n\n$method\n# group two.gl\n\nconst B = 1\n"
+            set_whole("# group one.gl\nfunction solve end\nconst A = 1")
+            @test set_whole("# group one.gl\n\nconst A = 1\n\n$method") == ["added solve(Int)", "moved A"] && files() == "# group one.gl\n\nconst A = 1\n\n$method"
+            # The function goes with its last method, when no text shows its line. A comment shows it.
+            for (comment, rest, changes) in (("", "\n", ["removed solve(Int)"]), ("# For each number.\n", "\n\n# For each number.\nfunction solve end\n", ["removed solve(Int)"]))
+                set_whole("# group one.gl\nconst A = 1\n# group two.gl\n$(comment)function solve end")
+                ask("set", "main", "one.gl"; input = method)
+                @test set_whole("const A = 1", "one.gl") == changes && show() == "# group one.gl\n\nconst A = 1\n\n# group two.gl$rest"
+            end
+        end
+    end
+
+    @testset "spaces and empty lines" begin
+        with_two_groups() do server, ask, show
+            set_whole(text) = find_changes(ask("set", "main", "--whole"; input = text))
+            @test set_whole("\n  \n" * replace(show(), ".gl\n" => ".gl  \n")) == []
+            @test set_whole(show() * "\n# group a.gl\n   \n\n# group b.gl\n \n") == ["added a.gl", "added b.gl"]
+            @test set_whole(show() * "\n# gr") == """{"errors": [{"line": 31, "message": "no definition is below this comment; write a comment above its definition"}]}"""
+        end
+    end
+
     @testset "the lines of the groups without `--whole`" begin
         with_two_groups() do server, ask, show
             set(text, group...) = find_changes(ask("set", "main", group...; input = text))
@@ -163,7 +195,7 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
             @test refuse("# group state.gl\nconst A = 1", "motion.gl") == refuse("# group state.gl\nconst A = 1", "motion.gl", "--whole") ==
                   "the request is about the group motion.gl, and the text has a line for the group state.gl"
             @test refuse("# group a.gl\nconst A = 1\n# group b.gl\nconst B = 1\n# group a.gl\nconst C = 1") == "the text has two parts for the group a.gl"
-            @test refuse("# group a.gl\n# One.\n\n# Two.\n", "--whole") == "no definition is below this comment; write a comment above its definition"
+            @test contains(ask("set", "main", "--whole"; input = "# group a.gl\n# One.\n\n# Two.\n"), """{"line": 4, "message": "no definition is below this comment; write a comment above its definition"}""")
             number, other = find_number(server, "wrap"), find_number(server, "advance")
             @test refuse("# group a.gl\n" * replace(wrap, "wrap" => "turn$number") * replace(wrap, "wrap" => "wrap$number", "Int" => "Bool"), "--whole") == "the text gives wrapₙ the name turn too"
             # A new thing can not have the name of one that stays.

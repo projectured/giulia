@@ -1,7 +1,8 @@
 # Measures the limits of the first plan with a real server and the real commands: the time from an edit to the results of
 # its tests, the time to the report of a fault, the memory of one more program that runs, the copies of the machine code
-# in memory, the time of a rename, the time of an edit from an older program, the times of `save` and `load`, and the times of the queries. The exit code is 1
-# when a limit does not hold. Other work on the machine makes the times longer.
+# in memory, the time of a rename, the time of an edit from an older program, the times of `save` and `load`, the times
+# of the queries, and the time of an edit with the whole text. The exit code is 1 when a limit does not hold. Other work
+# on the machine makes the times longer.
 #
 #   julia --project test/run-measures.jl [<functions>]
 
@@ -72,19 +73,36 @@ function make_large_programs()
     return ["`advance` reaches all" => reaching, "all others reach `wrap`" => callers, "no other reaches `wrap`" => strangers]
 end
 
-"Make the edit many times. Return the median time of `set` with `test`, and what was compiled and what ran."
+"A number in the answer of `set` about its tests, such as `compiled_count`."
+find_count(answer, name) = parse(Int, match(Regex("\"$name\": (\\d+)"), answer)[1])
+
+"""
+Make the edit many times. Return the median time of `set`, which also runs the tests, the time of the first one, and how many functions compiled and how many
+tests ran.
+"""
 function measure_cycles(program)
     with_server_process() do folder, _
-        edit_program(folder, "set"; input = program)
-        first_test = @elapsed run_command(folder, "test", "main")
+        first_time = @elapsed edit_program(folder, "set"; input = program)
         local answer
-        times = map(1:20+CYCLE_COUNT) do index
-            @elapsed begin
-                edit_program(folder, "set"; input = make_edit(1000 + index))
-                answer = run_command(folder, "test", "main")
-            end
+        times = [@elapsed(answer = edit_program(folder, "set"; input = make_edit(1000 + index))) for index in 1:20+CYCLE_COUNT]
+        return 1000get_median(times[21:end]), first_time, find_count(answer, "compiled_count"), find_count(answer, "ran_count")
+    end
+end
+
+"""
+Print a program, change one function in its text, and send the whole text back, many times. Return the median times of `show` and of `set --whole`.
+"""
+function measure_whole_texts(program)
+    with_server_process() do folder, _
+        edit_program(folder, "set"; input = program)
+        times = map(1:5+REPORT_COUNT) do index
+            show_time = @elapsed text = run_command(folder, "show", "main")
+            changed = replace(text, r"if position < \d+" => "if position < $(1000 + index)"; count = 1)
+            set_time = @elapsed answer = edit_program(folder, "set", "--whole"; input = changed)
+            length(collect(eachmatch(r"\"change\": ", answer))) == 1 || push!(FAILURES, "a whole text changes more than one function")
+            return show_time, set_time
         end
-        return 1000get_median(times[21:end]), first_test, find_slots(answer, "compiled"), find_slots(answer, "ran")
+        return 1000get_median(first.(times[6:end])), 1000get_median(last.(times[6:end]))
     end
 end
 
@@ -97,7 +115,6 @@ function measure_renames()
     program = EXAMPLE * join("function work_$index(x::Int)\n    return $(get_body(index))\nend\n" for index in 1:FUNCTION_COUNT-8)
     with_server_process() do folder, _
         edit_program(folder, "set"; input = program)
-        run_command(folder, "test", "main")
         names = ["wrap", "wrap_position"]
         times = map(1:10+REPORT_COUNT) do _
             time = @elapsed edit_program(folder, "rename", names...)
@@ -111,20 +128,15 @@ function measure_renames()
 end
 
 """
-Make the edit many times, each time from a program after which another agent made `edit_count` edits. Return the median time of `set` with `test`.
+Make the edit many times, each time from a program after which another agent made `edit_count` edits. Return the median time of `set`, which also runs the tests.
 """
 function measure_late_edits(program, edit_count)
     with_server_process() do folder, _
         edit_program(folder, "set"; input = program)
-        run_command(folder, "test", "main")
         times = map(1:10+REPORT_COUNT) do index
             from = PROGRAM_NUMBERS[folder]
             foreach(number -> edit_program(folder, "set"; input = "function work_2(x::Int)\n    return x + $(100index + number)\nend"), 1:edit_count)
-            run_command(folder, "test", "main")
-            return @elapsed begin
-                edit_program(folder, "set"; input = make_edit(1000 + index), from)
-                run_command(folder, "test", "main")
-            end
+            return @elapsed edit_program(folder, "set"; input = make_edit(1000 + index), from)
         end
         return 1000get_median(times[11:end])
     end
@@ -134,12 +146,9 @@ end
 function measure_reports(program)
     with_server_process() do folder, _
         edit_program(folder, "set"; input = program)
-        run_command(folder, "test", "main")
         times = map(1:5+REPORT_COUNT) do index
             edit_program(folder, "set"; input = make_edit(1000 + index))
-            run_command(folder, "test", "main")
             edit_program(folder, "set"; input = make_edit(-index))
-            run_command(folder, "test", "main")
             @elapsed begin
                 answer = run_command(folder, "explain", "main", "test_advance()")
                 occursin("\"first_difference\": {\"call\": \"wrap(", answer) || push!(FAILURES, "a report names another call: $answer")
@@ -244,17 +253,17 @@ end
 println("load of the machine: ", round(Sys.loadavg()[1]; digits = 1), " of ", Sys.CPU_THREADS, " hardware threads")
 time, _, compiled, ran = measure_cycles(EXAMPLE)
 report("1. from the edit to its results, the example", round(time; digits = 1), 50, "ms")
-println("   compiled: ", join(compiled, ", "), "; tests that ran: ", join(ran, ", "))
-# The compiler copies a small function into its callers.
-compiled == ["advance(State)", "test_wrap()", "wrap(Int)"] || push!(FAILURES, "the example compiles other functions")
+println("   functions that compiled: $compiled, tests that ran: $ran")
+# `wrap`, and the two functions with a copy of it: `advance` and `test_wrap`.
+compiled == 3 || push!(FAILURES, "the example compiles other functions")
 programs = make_large_programs()
 for (name, program) in programs
-    local time, first_test, large_compiled, large_ran = measure_cycles(program)
+    local time, first_time, large_compiled, large_ran = measure_cycles(program)
     report("2. the same with $FUNCTION_COUNT functions, $name", round(time; digits = 1), 100, "ms")
     is_same = (compiled, ran) == (large_compiled, large_ran)
     is_same || push!(FAILURES, "the same edit does other work in a large program")
     println("   ", is_same ? "the same functions compile and the same tests run" : "compiled: $large_compiled, ran: $large_ran",
-            "; the first test took ", round(first_test; digits = 2), " s")
+            "; the first edit with its tests took ", round(first_time; digits = 2), " s")
 end
 for (name, program) in ["the example" => EXAMPLE, "$FUNCTION_COUNT functions" => last(first(programs))]
     private, code, file_size = measure_memory(program)
@@ -282,4 +291,7 @@ println("   `load` of one more commit takes ", round(load_time; digits = 1), " m
 for (query, time) in measure_queries(last(programs[2]))
     report("10. `$query`, $FUNCTION_COUNT functions", round(time; digits = 1), 10, "ms")
 end
+show_time, set_time = measure_whole_texts(last(programs[2]))
+report("11. `set --whole` after a change of one function, $FUNCTION_COUNT functions", round(set_time; digits = 1), 250, "ms")
+println("   `show` of the whole program takes ", round(show_time; digits = 1), " ms")
 isempty(FAILURES) || (println("does not hold: ", join(FAILURES, "; ")); exit(1))
