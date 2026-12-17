@@ -49,6 +49,7 @@ stays.
 | `giulia run <branch> [<milliseconds>]` | runs the program until the command ends, and prints each state and each edit that it takes |
 | `giulia merge <from> <into> [<thing>...] [-]` | brings the edits of one branch into another one |
 | `giulia save <branch> <folder>` | writes the program as files into a folder of a git repository |
+| `giulia load <folder> <branch> [<commit>]` | lets a branch have the program of a commit, which is `HEAD` when the command names none |
 | `giulia collect` | deletes what no branch, no file in git and no process needs |
 
 `--from` is the number of the program in which the agent read the names and the text. Each answer has this number. When the branch has
@@ -132,6 +133,7 @@ text ── Binder ──> contents with numbers ── Store ──> a new prog
 | [ProgramRun.jl](../../src/ProgramRun.jl) | what a program that runs gets at its start and after an edit |
 | [Collect.jl](../../src/Collect.jl) | deletes what nobody needs |
 | [Save.jl](../../src/Save.jl) | writes the files of a program into a folder of git |
+| [Git.jl](../../src/Git.jl), [Load.jl](../../src/Load.jl) | reads commits and files with the command `git`; gives each commit its program |
 | [Server.jl](../../src/Server.jl) | the state of each branch in memory, and the socket |
 | [Commands.jl](../../src/Commands.jl) | the answer to each command |
 | [Json.jl](../../src/Json.jl) | writes an answer as JSON |
@@ -190,7 +192,7 @@ Each answer has a record: the questions that it read, with their answers. `ask` 
 | [Thing.gl](../../compiler/Thing.gl), [Use.gl](../../compiler/Use.gl), [Place.gl](../../compiler/Place.gl) | the things of a program with their parts, and which thing uses which other one; the uses in a tree; the keys of the places |
 | [Binder.gl](../../compiler/Binder.gl), [Edit.gl](../../compiler/Edit.gl) | puts a text into a program; the edits without a text, such as another name |
 | [ShownText.gl](../../compiler/ShownText.gl) | the text that an agent sees |
-| [SavedText.gl](../../compiler/SavedText.gl) | the texts of the files in git |
+| [SavedText.gl](../../compiler/SavedText.gl), [Load.gl](../../compiler/Load.gl) | the texts of the files in git; the way back from them to the things |
 | [Merge.gl](../../compiler/Merge.gl) | brings the edits of one program into another one: of a branch, or of a request that names an older program |
 | [Question.gl](../../compiler/Question.gl), [Field.gl](../../compiler/Field.gl) | the questions, the records, and the way of an edit; the parts of an answer |
 | [Layout.gl](../../compiler/Layout.gl), [Checker.gl](../../compiler/Checker.gl) | the answers about structs and types |
@@ -247,7 +249,8 @@ process at a time can open it.
 | `origins` | a program, and one program that it was made from: its parent, or the second program of a merge |
 | `changes` | what a program changes against its parent: a thing, one of its parts, and the new version of it. This is a name, a place, the hash of a content, or nothing. |
 | `branches` | a name, and the program that it points to |
-| `saves` | the hash of the files that `giulia save` wrote, and the program that they have |
+| `saves` | the hash of the files that `giulia save` wrote or that `giulia load` read, and the program that they have |
+| `commits` | a commit of git, a folder in its repository, and the program that it has there |
 | `code` | a key, and the place, the size and the hash of its block in the code file |
 | `test_runs` | the key of a test, and one set of slots that ran for it |
 | `results` | one such set, a hash of the keys in these slots and of the run process, and the outcome |
@@ -329,11 +332,32 @@ end
   has both versions, so the save writes over the files.
 - **The compiler keeps the text of each thing** with the names that are in it. So a save after one edit prints one definition. In a program of 10,000 functions, it needs 27 ms.
 
+`giulia load` goes the other way. When `git merge` stops, an agent brings both programs together in the store:
+
+```
+git merge other                        # stops at the file `hash`
+store/giulia load . theirs MERGE_HEAD  # a new branch with the program of the other side
+store/giulia merge theirs main
+store/giulia save main .
+git add -A && git commit
+```
+
+- **Each commit gets a program in the store,** made from those of its parents. So `giulia merge` finds the last common program, and `giulia explain` finds the edit that broke a test.
+- **A commit can have a program that the store has already,** because it saved it. This is the one with the same hash that was made from the programs of all parents.
+- **Only the files that differ are read.** Then the compiler prints the new program, and compares its files with those of the commit. When another file differs, because a name in it
+  means another thing now, the load reads this file too. So each load ends with equal files, or it is refused.
+- **A thing that did not move keeps its place.** The files have only the order. The load keeps the keys of the longest list of things in the right order, and the others get new
+  ones.
+- **A branch loses no edit.** It gets the program of the commit only when this has all edits of the branch. Otherwise the load is refused, and the agent loads the commit into another
+  branch.
+- **A commit whose files do not fit to `hash`** has no program, because somebody changed them by hand. The answer lists it under `skipped`, and the commits behind it are still good.
+  When the command asks for this commit, it is refused.
+
 ## What `collect` deletes
 
 | What | What stays |
 | --- | --- |
-| programs | the program of each branch, each program that `giulia save` wrote, and each program from which a merge of two of these can start. The changes of a program that goes are joined with those of the next one. |
+| programs | the program of each branch, each program that git has, and each program from which a merge of two of these can start. The changes of a program that goes are joined with those of the next one. |
 | contents | those of these programs |
 | machine code | the code of each function in the program of a branch, and all code that a process can call |
 | results | each result that holds for a test of a branch |

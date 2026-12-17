@@ -268,7 +268,10 @@ end
 # A space and the long number of a thing without its `~`.
 function append_long_number!(bytes::Vector{UInt8}, bound::BoundProgram, index::Int)
     append_byte!(bytes, 32)
-    append_text!(bytes, get_text_part(get_text(bound.program.names, bound.things[index].number), 2, THING_NUMBER_SIZE))
+    number = get_text(bound.program.names, bound.things[index].number)
+    for place in 2:THING_NUMBER_SIZE
+        push!(bytes, codeunit(number, place))
+    end
 end
 
 function find_file_name(groups::Vector{GroupFile}, index::Int)
@@ -281,13 +284,14 @@ function find_file_name(groups::Vector{GroupFile}, index::Int)
 end
 
 function append_methods!(bytes::Vector{UInt8}, bound::BoundProgram, owner::Thing)
+    if length(owner.members) == 1
+        append_method!(bytes, bound, owner, owner.members[1])
+        return
+    end
     lines = String[]
     for index in owner.members
         line = UInt8[]
-        append_number!(line, owner.short_number)
-        append_text!(line, write_short_types(bound, get_text(bound.program.names, bound.things[index].slot)))
-        append_long_number!(line, bound, index)
-        append_byte!(line, 10)
+        append_method!(line, bound, owner, index)
         push!(lines, make_text(line))
     end
     sort_texts!(lines)
@@ -296,9 +300,15 @@ function append_methods!(bytes::Vector{UInt8}, bound::BoundProgram, owner::Thing
     end
 end
 
+function append_method!(bytes::Vector{UInt8}, bound::BoundProgram, owner::Thing, index::Int)
+    append_number!(bytes, owner.short_number)
+    append_short_types!(bytes, bound, get_text(bound.program.names, bound.things[index].slot))
+    append_long_number!(bytes, bound, index)
+    append_byte!(bytes, 10)
+end
+
 # The types in a slot, with a small number in the place of each long one.
-function write_short_types(bound::BoundProgram, slot::String)
-    bytes = UInt8[]
+function append_short_types!(bytes::Vector{UInt8}, bound::BoundProgram, slot::String)
     index = find_byte(slot, 40)
     while index <= ncodeunits(slot)
         if has_thing_number(slot, index)
@@ -311,5 +321,4 @@ function write_short_types(bound::BoundProgram, slot::String)
             index = index + 1
         end
     end
-    return make_text(bytes)
 end

@@ -5,15 +5,19 @@ const HASH_FILE = "hash"
 const UNFINISHED_HASH = "a `giulia save` did not end\n"           # the file `hash` while the others change
 
 "The texts of the files of a program by their names, without the file `hash`."
-get_files(checked::CheckedProgram) = @lock COMPILER_LOCK begin
-    Dict{String,String}(file.name => file.text for file in Compiler.print_files!(use_questions!(checked).bound))
+get_files(checked::CheckedProgram) = get_files(checked.questions, checked.program)
+get_files(questions::Questions, program::Program) = @lock COMPILER_LOCK begin
+    Dict{String,String}(file.name => file.text for file in Compiler.print_files!(use_program!(questions, program).bound))
 end
 
 """
-The hash of some files. It is the SHA-256 of the list that `sha256sum` gives for them, in the order of their names. So a program with another text has
-another hash, and git stops at each merge where both sides changed the program.
+The hash of the files of a program, from the SHA-256 of each one by its name. It is the SHA-256 of the list that `sha256sum` gives for them, in the order of their
+names. So a program with another text has another hash, and git stops at each merge where both sides changed the program.
 """
-compute_files_hash(files::Dict{String,String}) = compute_hash(join("$(compute_hash(text))  $name\n" for (name, text) in sort!(collect(files); by = first)))
+compute_list_hash(hashes::Dict{String,String}) = compute_hash(join("$hash  $name\n" for (name, hash) in sort!(collect(hashes); by = first)))
+
+compute_hashes(files::Dict{String,String}) = Dict{String,String}(name => compute_hash(text) for (name, text) in files)
+compute_files_hash(files::Dict{String,String}) = compute_list_hash(compute_hashes(files))
 
 is_program_file(name::AbstractString) = endswith(name, ".gl") || name == Compiler.NUMBERS_FILE || name == HASH_FILE
 

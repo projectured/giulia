@@ -315,7 +315,7 @@ can start at any time. The others start after step 5 of the plan of the compiler
   refuse a file that a person changed.
   - [x] Part A: the small numbers (2026-12-17, section 21).
   - [x] Part B: `giulia save` (2026-12-17, section 21).
-  - [ ] Part C: `giulia load`.
+  - [x] Part C: `giulia load` (2026-12-17, section 21).
   - [ ] Part D: the exchange of two stores through git, and the measures.
 - [ ] **Step 7: the proof and the measures.** Section 10, with a report in this plan.
 
@@ -835,7 +835,7 @@ what git has          wrap₄₁₂             at each definition
 
 ## 21. What step 6 gave
 
-**Status (2026-12-17):** parts A and B are done.
+**Status (2026-12-17):** parts A, B and C are done.
 
 ### Part A: the small numbers
 
@@ -876,3 +876,45 @@ All files have 2.27 MB. The file `numbers` has 371 kB of it (16 %), and the digi
 
 Checks: 67,407 in 27 files. Random comparisons without a difference: 20 rounds of the binder with 14,753 edits, which compare the files of the kept compiler with those of a new one, and 20 rounds
 of `collect`.
+
+### Part C: `giulia load`
+
+Four choices of section 20 changed. All are proposals of the assistant.
+
+| Section 20 | Now |
+|---|---|
+| A commit that can not be read stops the load, and nothing changes in the store. | Each commit is one change of the store, and the branch moves at the end. A load that stops leaves the branch as it was, and the next load goes on from there. |
+| The same rule for each commit. | A bad commit in the middle of the history is passed over, and the answer names it under `skipped`. A bad commit at the end refuses the load. Otherwise one bad commit would close the history for all later ones. |
+| The load reads each file that changed. | It reads only the definitions with another text in these files. The comparison of all files at the end is the same. |
+| A branch gets the program when the commit was made from its own. | It also gets it when a program with the same files as its own is before the commit. This occurs when an edit was made and taken back before the save. |
+
+**A merge without a common program** starts from the empty program. Two repositories that begin apart can so come together, and each thing that both have in another form is a conflict.
+
+**A thing that only gets another small number** after a merge is "renumbered" in the answer, with the old and the new number. This is a new word in the answers, and a proposal of the assistant.
+
+The random comparisons and their tests found five faults in the first form of the load:
+
+- A field that was deleted kept its old name when its struct stood in a later file.
+- A load was refused after an edit that was made and taken back. The fourth row of the table comes from it.
+- A load was refused when a method kept its text but not its types, and a new method got the old types. Now a load refuses a commit only after it has read all files completely.
+- `giulia merge` failed when a group got only another small number.
+- After a merge of git, each thing of the second parent got a new key for its place. So the next `giulia merge` said that it moved, and it could give a conflict that nobody made. Now the load
+  takes the keys from all programs that the commit was made from.
+
+Measures in the process of the server, without the client, in a program with 10,000 functions that have comments. Other work ran on the machine.
+
+| What | Result |
+|---|---|
+| One commit into an empty store (the limit is 5 s) | 2.0 to 2.5 s, and 3.5 s at a high load of the machine |
+| A commit that the same store saved | 13 to 27 ms |
+| One more commit with one edit, 100 groups, the median | 99 to 150 ms |
+| The same with one group | 206 ms |
+| Each commit of a history of 200, 100 groups | 57 to 76 ms |
+| Each commit of a history of 100, one group | 141 ms |
+| What the store grows for each commit | 0.6 kB |
+
+In the history with 100 groups, the comparison of all files takes 19 ms of each commit, and the files that changed take 10 ms.
+
+Checks: 67,462 in 28 files. Random comparisons without a difference, with the last form of the code: 1,000 rounds of `loads` (224,682 loads of random programs into other ones), and 100 rounds of
+`exchange` (12,201 edits, 2,434 exchanges, 891 stops of git). Random faults in `Load.gl`: the checks found 84 of 104 faults. The other 20 change no result, because the load then takes its slower way, or
+the comparison at the end corrects it.

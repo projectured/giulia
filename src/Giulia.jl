@@ -39,6 +39,8 @@ include("ProgramRun.jl")
 include("Collect.jl")
 include("Server.jl")
 include("Save.jl")
+include("Git.jl")
+include("Load.jl")
 include("Commands.jl")
 include("Explanation.jl")
 

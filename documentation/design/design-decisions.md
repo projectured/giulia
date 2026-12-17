@@ -31,8 +31,6 @@ that it means. This too is a decision of the **owner**.
 - **Rejected:** text files with a folder for each agent. The system would have to find out from the files
   what changed.
 - **Why the numbers:** a rename compiles nothing, and a merge can not change the meaning of a call.
-- **In part:** `giulia save` writes a program for git (decision 70). The way back is planned in
-  [the-program-is-a-bound-database.md](../../plan/pending/the-program-is-a-bound-database.md).
 - **Shown by:** a model with 105,583 random edits and merges, [bound-database-edits.jl](../../probe/bound-database-edits.jl), and
   [BinderTest.jl](../../test/BinderTest.jl) and [MergeTest.jl](../../test/MergeTest.jl) with the real commands.
 
@@ -874,7 +872,7 @@ the file `hash` has the hash of all others.
 - **Why the hash:** git puts two changed texts together line by line. Both sides can be right, and the result can give a call another meaning. With the hash, git stops at each such merge, and `giulia merge` makes it.
 - **Rejected:** the long numbers in the text. Nobody can read `wrap~k3f9a2m7qd`. **Rejected:** a driver for the merges of git, because each copy of the repository must install it.
 - **Cost:** in a program of 10,000 functions, the file `numbers` has 16 % of all bytes, and the digits below the line have 5 %.
-- **Shown by:** [SaveTest.jl](../../test/SaveTest.jl).
+- **Shown by:** [SaveTest.jl](../../test/SaveTest.jl), and [ExchangeComparison.jl](../../test/ExchangeComparison.jl) with two servers that edit one program in two copies of a repository.
 
 ## 71. A save writes only over its own files
 
@@ -884,6 +882,27 @@ the file `hash` has the hash of all others.
 - **Rejected:** a save that always writes, because nobody sees the loss. **Rejected:** a list of the saved files in the store, because the files can come from another machine.
 - **Cost:** a save reads all files of the folder. This needs 0.4 ms for 100 files, and their hash needs 4 ms for 2.27 MB.
 - **Shown by:** [SaveTest.jl](../../test/SaveTest.jl).
+
+## 72. Each commit gets a program
+
+**Built. A proposal.** `giulia load` reads a commit and all commits before it that the store does not know. Each one becomes a program that was made from the programs of its parents.
+
+- **Why:** a merge needs the last common program of both sides. Without it, each difference is a conflict.
+- **Why not all at once:** each commit is one change of the store, and the branch moves at the end. So a load that stops leaves the branch as it was, and the next one goes on from there.
+- **Rejected:** only the programs at the two ends and at their last common commit. Then a later merge can need a commit that nobody read, and git can not have it any more.
+- **Cost:** in a program of 10,000 functions, 57 to 76 ms for each commit in a history of 200 commits, and 0.6 kB in the store for each one.
+- **Shown by:** [LoadTest.jl](../../test/LoadTest.jl) and [ExchangeComparison.jl](../../test/ExchangeComparison.jl).
+
+## 73. A load compares what it made with all files
+
+**Built. A proposal.** The load reads the files that changed. Then it prints the new program and compares each file with the one in git.
+
+- **Why:** a plain name in a file that did not change can mean another thing after the change of another file. The comparison finds each such file, and no rule has to list the cases.
+- **Why it is enough:** the files say all about a program but the keys of the places. So two programs with equal files have the same things.
+- **The keys of the places** come from the programs that the commit was made from. After a merge of git, a thing that came from the second parent keeps the key that it had there. So
+  `giulia merge` does not see it as a thing that moved.
+- **Rejected:** a load that reads all files each time, because a program of 10,000 functions then needs about 0.5 s for each commit.
+- **Shown by:** [LoadComparison.jl](../../test/LoadComparison.jl), which loads the files of random programs into other ones.
 
 ## Open decisions
 

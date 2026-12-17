@@ -40,6 +40,8 @@ const USAGE = """
                                                 a thing in the command is removed
       giulia save <branch> <folder>             write the program into a folder of a git repository: a file for each
                                                 group, and the files `numbers` and `hash`
+      giulia load <folder> <branch> [<commit>]  let a branch have the program of a commit of git, which is HEAD when the
+                                                command names none; the folder is the one that `save` wrote into
       giulia collect                            delete each old definition, code and result that no branch and no
                                                 program that runs needs
 
@@ -90,6 +92,8 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
         return answer_merge!(server, parameters[1], parameters[2], Resolutions("-" in parameters ? input : "", removed))
     elseif command == "save" && length(parameters) == 2
         return answer_save!(server, parameters...)
+    elseif command == "load" && length(parameters) in (2, 3)
+        return answer_load!(server, parameters[1], parameters[2], get(parameters, 3, "HEAD"))
     elseif command == "collect" && isempty(parameters)
         return answer_collect!(server)
     end
@@ -128,6 +132,12 @@ function answer_save!(server::Server, branch::String, folder::String)
         throw(RequestException("the folder $folder can not have the files: $(sprint(showerror, exception))"))
     end
     return make_answer(true, (; program = number, written, deleted))
+end
+
+function answer_load!(server::Server, folder::String, branch::String, commit::String)
+    (; state, commit_count, skipped) = load_branch!(server, folder, branch, commit)
+    answer = (; branch, program = state.number, commits = commit_count, describe_faults(state.checked)...)
+    return make_answer(true, isempty(skipped) ? answer : (; answer..., skipped))
 end
 
 "Start a program. `answer_connection!` serves it and takes it out of `server.runs`."
@@ -207,11 +217,16 @@ end
 function answer_changes(before::CheckedProgram, state::BranchState, edited::EditedProgram)
     after = state.checked
     changes = show_names(after, describe_changes(before, after, edited), before.program)
-    errors = [(; error.slot, error.line, error.message) for (slot, check) in after.checks if !isempty(check.errors) for error in describe_errors(after, slot)]
-    blocked_count = length(find_obstacles(after)) - count(check -> check isa FunctionCheck && !isempty(check.errors), values(after.checks))
-    answer = (; program = state.number, changes = sort!(changes; by = change -> change.slot), errors = sort!(errors; by = Tuple), blocked_count)
+    answer = (; program = state.number, changes = sort!(changes; by = change -> change.slot), describe_faults(after)...)
     same_names = find_same_names(before, after, edited.changes)
     return make_answer(true, isempty(same_names) ? answer : (; answer..., same_names))
+end
+
+"The errors in a program, and the number of the other functions that can not run because of them."
+function describe_faults(checked::CheckedProgram)
+    errors = [(; error.slot, error.line, error.message) for (slot, check) in checked.checks if !isempty(check.errors) for error in describe_errors(checked, slot)]
+    blocked_count = length(find_obstacles(checked)) - count(check -> check isa FunctionCheck && !isempty(check.errors), values(checked.checks))
+    return (; errors = sort!(errors; by = Tuple), blocked_count)
 end
 
 """
@@ -239,10 +254,11 @@ function describe_changes(before::CheckedProgram, after::CheckedProgram, edited:
     old_callers, new_callers = find_callers(before.checks, new_result_slots), find_callers(after.checks, new_result_slots)
     kinds = Dict{String,String}()
     for thing in things
-        (old_content, new_content), (old_name, new_name) = versions(thing, PART_CONTENT), versions(thing, PART_NAME)
+        (old_content, new_content), (old_name, new_name), (old_number, new_number) = (versions(thing, part) for part in (PART_CONTENT, PART_NAME, PART_SHORT_NUMBER))
         kinds[thing] = old_content === nothing && new_content !== nothing ? "added" : old_content !== nothing && new_content === nothing ? "removed" :
                        old_content != new_content ? (thing in edited.given ? "changed" : "bound") :
-                       old_name != new_name && old_name !== nothing !== new_name ? "renamed" : old_name == new_name ? "moved" : ""
+                       old_name != new_name ? (old_name !== nothing !== new_name ? "renamed" : "") :
+                       ==(versions(thing, PART_PLACE)...) ? (old_number !== nothing !== new_number ? "renumbered" : "") : "moved"
     end
     # A field that is new or that goes away is in the content of its struct.
     said = Set((get_thing(content.definition), kinds[thing]) for thing in things for content in (get_content(after, before, thing),)
@@ -251,6 +267,11 @@ function describe_changes(before::CheckedProgram, after::CheckedProgram, edited:
         slot, change, result = slots[thing], kinds[thing], results[thing]
         change == "renamed" && return (; slot, change, old_name = before.program.names[thing])
         change == "moved" && return (; slot, change, group = get_group(after.program, thing))
+        # The other agent worked in another store, where the thing got another number after a merge.
+        if change == "renumbered"
+            old_number, number = (parse(Int, checked.program.short_numbers[thing]) for checked in (before, after))
+            return (; slot, change, old_number, number)
+        end
         get(after.checks, slot, get(before.checks, slot, nothing)) isa FunctionCheck || return (; slot, change)
         result.old == result.new && return (; slot, change, result)
         callers = filter(caller -> haskey(after.checks, caller), union(old_callers[slot], new_callers[slot]))

@@ -1,0 +1,657 @@
+# Reads the files of a program in git, which `print_files!` wrote. The program that is there before is one that the new one was made from, so most of it
+# stays. The load reads the file `numbers` and the definitions that have another text. A name in another definition can mean another thing now. So the
+# caller prints the files again, and loads them completely when one of them differs.
+
+# What a load knows about a thing, by its place in `things`.
+const LOAD_MISSING = 0                       # the new program does not have it
+const LOAD_LISTED = 1                        # the file `numbers` has it; it can be a deleted thing that something uses
+const LOAD_WITH_METHOD = 2                   # it is a function with a method, or a group
+const LOAD_PLACED = 3                        # a file that was read has its definition, or it is the group of such a file
+
+# A part of the text of a file: one definition, or more.
+struct FilePart
+    first::Int
+    last::Int
+    number::Int                              # the short number behind the first name that it defines
+    thing::Int                               # the thing that had this text before the load, or 0
+end
+
+# A file that the load reads.
+mutable struct LoadedFile
+    name::String
+    text::String
+    comment_last::Int                        # the last byte of the comment of the group, which stands first; or 0
+    parts::Vector{FilePart}
+    group::Int
+    items::Vector{Int}                       # each definition in the order of the text: its index in `definitions`, or a negative thing that keeps its content
+    definitions::Vector{Definition}
+    things::Vector{Int}                      # the struct, the constant or the function of each one in `definitions`
+    order::Vector{Int}                       # the things of the group in their new order
+end
+
+mutable struct FileLoad
+    bound::BoundProgram
+    numbers::String                          # the text of the file `numbers`
+    line_starts::Vector{Int}                 # the place of the line of each short number in it, or 0
+    states::Vector{Int}
+    groups::Vector{GroupFile}                # each group of the new program
+    files::Vector{LoadedFile}
+    used_things::Vector{Int}                 # the things that a file names with their numbers
+    used_names::Vector{Int}                  # the names that stand there
+end
+
+# Bring a program to the one that some files have. `names` and `texts` are the files that differ, in the order of the names, and `numbers` is the text of
+# the file `numbers`. With `is_complete`, each definition in these files is read, also when its text is the old one. When the files do not fit together,
+# the edit is refused.
+function load_files!(bound::BoundProgram, names::Vector{String}, texts::Vector{String}, numbers::String, is_complete::Bool)
+    load = FileLoad(bound, numbers, Int[], Int[], GroupFile[], LoadedFile[], Int[], Int[])
+    # The old texts are compared before the program changes.
+    for index in 1:length(names)
+        push!(load.files, split_file!(bound, names[index], texts[index], is_complete))
+    end
+    read_numbers!(load)
+    for file in load.files
+        if bound.fault == ""
+            read_file!(load, file)
+        end
+    end
+    if bound.fault != ""
+        return
+    end
+    remove_missing_things!(load)
+    # Each name has its thing before the first use gets its thing.
+    for file in load.files
+        for item in file.items
+            if item > 0
+                give_definition_name!(load, file.definitions[item], file.things[item])
+            elseif bound.things[0 - item].kind == NODE_FUNCTION
+                give_function_line!(load, bound.things[0 - item].owner)
+            end
+        end
+    end
+    for file in load.files
+        for item in file.items
+            if bound.fault != ""
+                return
+            elseif item > 0
+                load_definition!(load, file, file.definitions[item], file.things[item])
+            else
+                add_to_order!(load, file, 0 - item)
+            end
+        end
+    end
+    # A thing that was deleted has its name only in its uses.
+    for place in 1:length(load.used_things)
+        if !is_live(bound.things[load.used_things[place]])
+            set_name!(bound, load.used_things[place], load.used_names[place])
+        end
+    end
+    for file in load.files
+        order_group!(bound, file.group, file.order)
+    end
+end
+
+function get_state(load::FileLoad, index::Int)
+    return get_entry(load.states, index)
+end
+
+# -------------------------------------------------------------------------------------------------------------------- the file `numbers`
+
+# A line such as `412(Int, 12) p8w4c6t1xz`, or `50 a7w3k9p2ds motion.gl`. The numbers are places in the text.
+struct NumberLine
+    number::Int                              # the short number, or 0 for a line that is wrong
+    types_first::Int                         # the place of the `(`
+    types_last::Int                          # the place of the `)`; it is before `types_first` when the line has no types
+    long_first::Int
+    name_first::Int                          # the name of the file of a group; it is after `last` when the line has none
+    last::Int
+end
+
+const LONG_SIZE = 10                         # a long number without its `~`
+
+function read_number_line(text::String, first::Int)
+    number = 0
+    place = first
+    while is_digit(peek_byte(text, place)) && place < first + 15
+        number = 10 * number + get_byte(text, place) - 48
+        place = place + 1
+    end
+    last = place
+    while last < ncodeunits(text) && get_byte(text, last + 1) != 10
+        last = last + 1
+    end
+    types_first = place
+    if peek_byte(text, place) == 40
+        while place <= last && get_byte(text, place) != 41
+            place = place + 1
+        end
+        place = place + 1
+    end
+    long_last = place + LONG_SIZE
+    is_right = long_last <= last && get_byte(text, place) == 32 && (long_last == last || get_byte(text, long_last + 1) == 32)
+    for index in (place + 1):long_last
+        is_right = is_right && (is_digit(get_byte(text, index)) && index > place + 1 || get_byte(text, index) >= 97 && get_byte(text, index) <= 122)
+    end
+    if !is_right
+        number = 0
+    end
+    return NumberLine(number, types_first, place - 1, place + 1, long_last + 2, last)
+end
+
+# Find the thing of each line, give it its short number, and list the groups.
+function read_numbers!(load::FileLoad)
+    bound = load.bound
+    text = load.numbers
+    first = 1
+    last_number = 0
+    while first <= ncodeunits(text) && bound.fault == ""
+        line = read_number_line(text, first)
+        has_types = line.types_last >= line.types_first
+        if line.number == 0 || line.number < last_number || (line.number == last_number) != has_types
+            refuse!(bound, combine_texts([NUMBERS_FILE, " has a wrong line: ", get_text_part(text, first, line.last)]))
+            return
+        end
+        index = get_line_thing!(load, line)
+        if has_types
+            load.states[bound.short_places[line.number]] = LOAD_WITH_METHOD
+        else
+            set_entry!(load.line_starts, line.number, first)
+            set_short_number!(bound, index, line.number)
+        end
+        set_entry!(load.states, index, LOAD_LISTED)
+        if line.name_first <= line.last
+            load.states[index] = LOAD_WITH_METHOD
+            push!(load.groups, GroupFile(get_text_part(text, line.name_first, line.last), index))
+        end
+        last_number = line.number
+        first = line.last + 2
+    end
+end
+
+# The thing of a line. Mostly the program has it already with this short number, and then no text is made.
+function get_line_thing!(load::FileLoad, line::NumberLine)
+    bound = load.bound
+    index = get_entry(bound.short_places, line.number)
+    if line.types_last >= line.types_first
+        for method in bound.things[index].members
+            if is_long_number_at(load, method, line.long_first)
+                return method
+            end
+        end
+    elseif index != 0 && is_long_number_at(load, index, line.long_first)
+        return index
+    end
+    names = bound.program.names
+    return get_thing!(bound, get_number!(names, combine_texts(["~", get_text_part(load.numbers, line.long_first, line.long_first + LONG_SIZE - 1)])))
+end
+
+function is_long_number_at(load::FileLoad, index::Int, first::Int)
+    number = get_text(load.bound.program.names, load.bound.things[index].number)
+    for place in 1:LONG_SIZE
+        if get_byte(number, place + 1) != get_byte(load.numbers, first + place - 1)
+            return false
+        end
+    end
+    return true
+end
+
+# The method of a function with a slot, from its line behind that of the function. It is 0 when there is none.
+function find_listed_method!(load::FileLoad, owner::Int, slot::Int)
+    bound = load.bound
+    number = bound.things[owner].short_number
+    bytes = UInt8[]
+    append_short_types!(bytes, bound, get_text(bound.program.names, slot))
+    types = make_text(bytes)
+    line = read_number_line(load.numbers, get_entry(load.line_starts, number))
+    while line.last < ncodeunits(load.numbers) - 1
+        line = read_number_line(load.numbers, line.last + 2)
+        if line.number != number
+            return 0
+        elseif get_text_part(load.numbers, line.types_first, line.types_last) == types
+            return get_line_thing!(load, line)
+        end
+    end
+    return 0
+end
+
+# --------------------------------------------------------------------------------------------------------------------------- the files
+
+# Find the parts of a file. An empty line is between two definitions, but not between two constants. A part with the text that a thing had before gets this
+# thing.
+function split_file!(bound::BoundProgram, name::String, text::String, is_complete::Bool)
+    file = LoadedFile(name, text, 0, FilePart[], 0, Int[], Definition[], Int[], Int[])
+    size = ncodeunits(text)
+    first = 1
+    while first <= size
+        last = first
+        while last < size && !(get_byte(text, last) == 10 && is_part_end(text, first, last))
+            last = last + 1
+        end
+        if first == 1 && is_comment(text, first, last)
+            file.comment_last = last
+        elseif is_complete
+            push!(file.parts, FilePart(first, size, 0, 0))
+            return file
+        else
+            push!(file.parts, find_old_part!(bound, text, first, last))
+        end
+        first = last + 1
+        while peek_byte(text, first) == 10
+            first = first + 1
+        end
+    end
+    return file
+end
+
+# Whether a part ends with the line that ends at `last`.
+function is_part_end(text::String, first::Int, last::Int)
+    if peek_byte(text, last + 1) == 10
+        return true
+    elseif !is_constant_at(text, last + 1)
+        return false
+    end
+    line = last
+    while line > first && get_byte(text, line - 1) != 10
+        line = line - 1
+    end
+    return is_constant_at(text, line)
+end
+
+function is_constant_at(text::String, first::Int)
+    word = "const "
+    for index in 1:ncodeunits(word)
+        if peek_byte(text, first + index - 1) != get_byte(word, index)
+            return false
+        end
+    end
+    return true
+end
+
+# Whether each line of a part is a comment.
+function is_comment(text::String, first::Int, last::Int)
+    return skip_comment_lines(text, first, last) > last
+end
+
+function skip_comment_lines(text::String, first::Int, last::Int)
+    place = first
+    while place <= last && get_byte(text, place) == 35
+        while place <= last && get_byte(text, place) != 10
+            place = place + 1
+        end
+        place = place + 1
+    end
+    return place
+end
+
+# A part with the thing that has the same text now.
+function find_old_part!(bound::BoundProgram, text::String, first::Int, last::Int)
+    place = skip_comment_lines(text, first, last)
+    while place < last && !has_low_digit(text, place) && get_byte(text, place) != 10
+        place = place + 1
+    end
+    number = read_short_number(text, place)
+    thing = 0
+    if number != 0
+        index = get_entry(bound.short_places, number)
+        if index != 0 && has_old_text(bound, index, text, first, last)
+            thing = index
+        elseif index != 0 && bound.things[index].kind == NODE_FUNCTION_NAME
+            for method in bound.things[index].members
+                if thing == 0 && has_old_text(bound, method, text, first, last)
+                    thing = method
+                end
+            end
+        end
+    end
+    return FilePart(first, last, number, thing)
+end
+
+# Whether the text of a thing in its file is a part of another text. The end of the last line does not count.
+function has_old_text(bound::BoundProgram, index::Int, text::String, first::Int, last::Int)
+    if bound.things[index].content == "" || bound.things[index].kind == KIND_GROUP
+        return false
+    end
+    saved = get_thing_text!(bound, index)
+    size = ncodeunits(saved.text)
+    if first + size - 1 != last && !(first + size == last && get_byte(text, last) == 10)
+        return false
+    end
+    for place in 1:size
+        if codeunit(saved.text, place) != codeunit(text, first + place - 1)
+            return false
+        end
+    end
+    return true
+end
+
+# Find the thing of each definition in a file. Its group gets its name and its comment.
+function read_file!(load::FileLoad, file::LoadedFile)
+    bound = load.bound
+    for group in load.groups
+        if group.name == file.name
+            file.group = group.index
+        end
+    end
+    if file.group == 0
+        refuse!(bound, combine_texts([NUMBERS_FILE, " has no line for the file ", file.name]))
+        return
+    end
+    load.states[file.group] = LOAD_PLACED
+    set_name!(bound, file.group, get_number!(bound.program.names, remove_group_number(file.name)))
+    set_content!(bound, file.group, make_group_content(bound, file.group, read_group_comment(bound, get_text_part(file.text, 1, file.comment_last))))
+    for part in file.parts
+        if bound.fault == "" && is_kept(load, part)
+            push!(file.items, 0 - part.thing)
+            if bound.things[part.thing].kind != NODE_FUNCTION
+                load.states[part.thing] = LOAD_PLACED
+            end
+        elseif bound.fault == ""
+            read_part!(load, file, part)
+        end
+    end
+end
+
+# Whether the thing with the text of a part has its numbers in the new program too.
+function is_kept(load::FileLoad, part::FilePart)
+    if part.thing == 0 || get_state(load, part.thing) == LOAD_MISSING
+        return false
+    end
+    named = part.thing
+    if load.bound.things[named].kind == NODE_FUNCTION
+        named = load.bound.things[named].owner
+    end
+    return get_state(load, named) != LOAD_MISSING && load.bound.things[named].short_number == part.number
+end
+
+# Read the definitions of a part.
+function read_part!(load::FileLoad, file::LoadedFile, part::FilePart)
+    bound = load.bound
+    names = bound.program.names
+    reading = read_definitions(get_text_part(file.text, part.first, part.last), names)
+    if length(reading.error_lines) > 0
+        line = reading.error_lines[1]
+        for index in 1:(part.first - 1)
+            if get_byte(file.text, index) == 10
+                line = line + 1
+            end
+        end
+        refuse!(bound, combine_texts([file.name, ", line ", make_number_text(line), ": ", reading.error_messages[1]]))
+        return
+    end
+    for definition in reading.definitions
+        shown = get_text(names, definition.tree.name)
+        index = get_shown_thing(load, shown)
+        if index == 0
+            refuse!(bound, combine_texts([file.name, " has a definition of ", shown, ", and ", NUMBERS_FILE, " has no such number"]))
+            return
+        end
+        push!(file.definitions, definition)
+        push!(file.things, index)
+        push!(file.items, length(file.definitions))
+        if definition.tree.kind != NODE_FUNCTION
+            load.states[index] = LOAD_PLACED
+        end
+    end
+end
+
+# The text of the comment of a group, without its signs. The reader takes a comment only with a definition.
+function read_group_comment(bound::BoundProgram, text::String)
+    if text == ""
+        return ""
+    end
+    reading = read_definitions(combine_texts([text, "\n\nconst A = 1\n"]), bound.program.names)
+    return reading.comment
+end
+
+# `motion.gl` for `motion₅₀.gl`.
+function remove_group_number(name::String)
+    start = remove_group_ending(name)
+    place = find_short_number(start)
+    if place == 0
+        return name
+    end
+    return combine_texts([get_text_part(start, 1, place - 1), ".gl"])
+end
+
+# The thing with the number behind a name, when the file `numbers` has it. Otherwise 0.
+function get_shown_thing(load::FileLoad, name::String)
+    place = find_short_number(name)
+    if place == 0
+        return 0
+    end
+    index = get_entry(load.bound.short_places, read_short_number(name, place))
+    if index == 0 || get_state(load, index) == LOAD_MISSING
+        return 0
+    end
+    return index
+end
+
+# ----------------------------------------------------------------------------------------------------------------------------- the things
+
+# Remove what the new program does not have: the things without a line in `numbers`, and those whose definition stood in a file that was read and
+# does not stand there now.
+function remove_missing_things!(load::FileLoad)
+    bound = load.bound
+    for index in 1:length(bound.things)
+        thing = bound.things[index]
+        state = get_state(load, index)
+        is_gone = state == LOAD_MISSING
+        if state == LOAD_LISTED && thing.group != 0 && thing.kind != NODE_FUNCTION
+            group_state = get_state(load, thing.group)
+            is_gone = group_state == LOAD_PLACED || group_state == LOAD_MISSING
+        end
+        if is_gone && thing.content != ""
+            remove_thing!(bound, index)
+        end
+        # A use of it then has another text than the file, so this file is read too.
+        if state == LOAD_MISSING
+            set_short_number!(bound, index, 0)
+        end
+    end
+end
+
+# Give the thing of a definition its name and its kind. The content comes later.
+function give_definition_name!(load::FileLoad, definition::Definition, index::Int)
+    bound = load.bound
+    names = bound.program.names
+    thing = bound.things[index]
+    kind = definition.tree.kind
+    if kind == NODE_FUNCTION
+        kind = NODE_FUNCTION_NAME
+    end
+    set_name!(bound, index, get_name_before_number!(names, definition.tree.name))
+    if is_live(thing) && describe_kind(thing.kind) != describe_kind(kind)
+        remove_thing!(bound, index)
+    end
+    if kind == NODE_FUNCTION_NAME
+        give_function_line!(load, index)
+    elseif !is_live(thing)
+        set_kind!(bound, index, kind)
+    end
+end
+
+# Give a function the content without a comment, when it is new, and when it has no line of its own now.
+function give_function_line!(load::FileLoad, index::Int)
+    bound = load.bound
+    thing = bound.things[index]
+    has_old_comment = find_byte(thing.content, 35) != 0 && get_state(load, index) != LOAD_PLACED && !is_in_other_file(load, index)
+    if !is_live(thing) || has_old_comment
+        set_content!(bound, index, print_content(bound.program.names, make_node(NODE_FUNCTION_NAME, thing.number, Node[]), Note[]))
+    end
+end
+
+# Whether a function stays in a group whose file was not read.
+function is_in_other_file(load::FileLoad, index::Int)
+    group = load.bound.things[index].group
+    return group != 0 && get_state(load, group) == LOAD_WITH_METHOD
+end
+
+# The name `wrap` of `wrap₄₁₂`.
+function get_name_before_number!(names::TextTable, name::Int)
+    text = get_text(names, name)
+    return get_number!(names, get_text_part(text, 1, find_short_number(text) - 1))
+end
+
+# Bind each name of a definition, and give the thing its content. `owner` is the struct, the constant or the function.
+function load_definition!(load::FileLoad, file::LoadedFile, definition::Definition, owner::Int)
+    bound = load.bound
+    names = bound.program.names
+    tree = definition.tree
+    for use in collect_uses(names, tree)
+        name = get_used_name(names, use)
+        shown = get_text(names, name)
+        if use.role == USE_OWNER
+            tree.name = bound.things[owner].number
+        elseif find_short_number(shown) != 0
+            index = get_shown_thing(load, shown)
+            if index == 0
+                refuse!(bound, combine_texts([NUMBERS_FILE, " has no line for ", shown]))
+                return
+            end
+            if use.role == USE_MEMBER
+                set_name!(bound, index, get_name_before_number!(names, name))
+            else
+                push!(load.used_things, index)
+                push!(load.used_names, get_name_before_number!(names, name))
+            end
+            set_used_name!(names, use, bound.things[index].number)
+        elseif use.role != USE_FIELD
+            entry = get_named_things!(bound, name)
+            if length(entry.things) == 1
+                set_used_name!(names, use, bound.things[entry.things[1]].number)
+            end
+        end
+    end
+    index = owner
+    if tree.kind == NODE_FUNCTION
+        index = find_listed_method!(load, owner, find_slot(names, tree))
+        if index == 0
+            refuse!(bound, combine_texts([NUMBERS_FILE, " has no line for the method ", write_names(bound, get_text(names, find_slot(names, tree)))]))
+            return
+        end
+    end
+    set_content!(bound, index, print_content(names, tree, definition.notes))
+    add_to_order!(load, file, index)
+end
+
+# Add a thing to the order of a file. A function without a line of its own stands directly before its first method.
+function add_to_order!(load::FileLoad, file::LoadedFile, index::Int)
+    thing = load.bound.things[index]
+    if thing.kind == NODE_FUNCTION && get_state(load, thing.owner) != LOAD_PLACED && !is_in_other_file(load, thing.owner)
+        load.states[thing.owner] = LOAD_PLACED
+        push!(file.order, thing.owner)
+    end
+    push!(file.order, index)
+end
+
+# ----------------------------------------------------------------------------------------------------------------------------- the places
+
+# Give the things of a group an order. Each thing keeps its key when the others of the longest list of such things allow it. So a merge sees
+# only the things that moved.
+function order_group!(bound::BoundProgram, group::Int, order::Vector{Int})
+    kept = find_rising_places(bound, group, order)
+    low = ""
+    place = 1
+    for next in 1:(length(kept) + 1)
+        last = length(order)
+        high = ""
+        if next <= length(kept)
+            last = kept[next] - 1
+            high = bound.things[order[kept[next]]].key
+        end
+        count = START_COUNT
+        start = ""
+        while place <= last
+            if count == START_COUNT
+                start = make_start_between!(bound, low, high)
+                count = 0
+            end
+            count = count + 1
+            low = make_counted_key(start, count)
+            set_place!(bound, order[place], group, low)
+            place = place + 1
+        end
+        low = high
+        place = last + 2
+    end
+end
+
+# Give things the places that other programs have for them, where the order in the files allows it. The files do not have the keys. So a load gives a new key to
+# each thing that the program before it does not have, also when another program has one. `numbers` are the long numbers of the things.
+function take_places!(bound::BoundProgram, numbers::Vector{String}, places::Vector{String})
+    names = bound.program.names
+    groups = Int[]
+    for place in 1:length(numbers)
+        number = find_number(names, numbers[place])
+        index = 0
+        if number != 0
+            index = get_entry(bound.thing_places, number)
+        end
+        if index != 0 && bound.things[index].group != 0
+            thing = bound.things[index]
+            key = get_text_part(places[place], THING_NUMBER_SIZE + 2, ncodeunits(places[place]))
+            if get_text(names, bound.things[thing.group].number) == get_text_part(places[place], 1, THING_NUMBER_SIZE) && thing.key != key
+                if !has_number(groups, thing.group)
+                    push!(groups, thing.group)
+                    sort_members!(bound, thing.group)
+                end
+                # The members keep the order of the files until `order_group!` reads it.
+                thing.key = key
+                mark_changed!(bound, index)
+            end
+        end
+    end
+    for group in groups
+        order_group!(bound, group, copy(bound.things[group].members))
+    end
+end
+
+# The start of keys between two others. The things that one load adds at one place stay together after a merge, because the start has digits by chance.
+function make_start_between!(bound::BoundProgram, low::String, high::String)
+    chance = draw_chance!(bound, KEY_BASE * KEY_BASE)
+    if high == ""
+        return make_key_start(low, chance)
+    end
+    bytes = UInt8[]
+    append_text!(bytes, make_middle_key(low, high))
+    append_key_digits!(bytes, chance, CHANCE_SIZE)
+    return make_text(bytes)
+end
+
+# The places in `order` of the longest list of things that are in the group already, with keys that rise.
+function find_rising_places(bound::BoundProgram, group::Int, order::Vector{Int})
+    # `ends[size]` is the place of the lowest last key of a list with this size, and `befores` has the place before each one in its list.
+    ends = Int[]
+    befores = Int[]
+    for place in 1:length(order)
+        thing = bound.things[order[place]]
+        before = 0
+        if thing.group == group
+            low = 0
+            high = length(ends) + 1
+            while high - low > 1
+                middle = low + div(high - low, 2)
+                if is_before(bound.things[order[ends[middle]]].key, thing.key)
+                    low = middle
+                else
+                    high = middle
+                end
+            end
+            if low > 0
+                before = ends[low]
+            end
+            set_entry!(ends, low + 1, place)
+        end
+        push!(befores, before)
+    end
+    places = make_zeros(length(ends))
+    place = 0
+    for size in 1:length(ends)
+        place = ends[size]
+    end
+    for size in 1:length(ends)
+        places[length(ends) + 1 - size] = place
+        place = befores[place]
+    end
+    return places
+end

@@ -49,13 +49,15 @@ end
 
 """
 The programs that two others were made from, for a merge of the first one into the second one. It is `nothing` when the second one has all edits already. When
-it is only the second one, the first one is the result of the merge, unless there are resolutions.
+it is only the second one, the first one is the result of the merge, unless there are resolutions. Two programs from two git repositories were made from no
+common one, and then it is the program 0, which is empty.
 """
 function find_merge_bases(store::Store, source_number::Int, target_number::Int, can_move::Bool)
     source_ancestors, target_ancestors = find_ancestors(store, source_number), find_ancestors(store, target_number)
     haskey(target_ancestors, source_number) && return nothing
     haskey(source_ancestors, target_number) && can_move && return [target_number]
-    return find_bases(source_ancestors, target_ancestors)
+    bases = find_bases(source_ancestors, target_ancestors)
+    return isempty(bases) ? [0] : bases
 end
 
 "The programs that a program was made from, and the program: each number with the numbers it was made from."

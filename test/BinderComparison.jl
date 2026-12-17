@@ -34,6 +34,8 @@ function make_random_text(random, checked)
         choice == 4 && return "x"
         return "$(make_name("function"))($(join((make_value(depth - 1) for _ in 1:rand(random, 0:2)), ", ")))"
     end
+    # A comment belongs to the definition below it. A function without a method can have one too.
+    rand(random) < 0.1 && return "# Note $(rand(random, 1:3)).\n" * (rand(random) < 0.3 ? "function $(make_name("function", 0.1)) end" : make_random_text(random, checked))
     choice = rand(random, 1:7)
     choice == 1 && return "const $(make_name("constant", 0.1)) = $(rand(random, 0:9))"
     choice <= 3 && return "struct $(make_name("struct", 0.1))\n" * join(" $field::$(type())\n" for field in shuffle(random, RANDOM_NAMES["field"])[1:rand(random, 0:3)]) * "end"
