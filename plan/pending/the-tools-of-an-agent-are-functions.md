@@ -1,7 +1,8 @@
 # The tools of an agent are functions
 
-> **Status (2026-12-17):** approved by the owner, who decided the main points in a discussion. Step 1 is done (section 10.1).
-> The owner accepted the change of the four queries that it proposed. The other steps start after step 6 of
+> **Status (2026-12-17):** approved by the owner, who decided the main points in a discussion. Steps 1 and 2 are done (sections 10.1 and 10.2).
+> The owner accepted the change of the four queries that step 1 proposed. Steps 2 and 3 do not wait for the server in Giulia
+> ([section 10](#10-the-steps)). Steps 4 to 7 start after step 6 of
 > [the compiler that compiles itself](the-compiler-compiles-itself.md), so the server is written one time.
 
 ## 1. The goal
@@ -99,6 +100,8 @@ documents and records, and not code. Section 10.1 has the count for the steps th
   line for each definition of these groups: its name, the types of its arguments, its result type, and the first line of its
   comment. With a text, it gives the definitions that contain this text, and below each one the lines that contain it.
 - **`--in` limits a query to some groups.** A group is what a file is in git. The function has the same limit as an argument.
+
+Section 10.2 has the rules that step 2 added. [The anatomy](../../documentation/design/system-anatomy.md#the-queries) has an example of each answer.
 
 ### Change the program
 
@@ -252,7 +255,8 @@ An answer is JSON, as today. It goes into the memory of an agent, so its size ha
  "newer": ["sum_column(Table, Int)"]}
 ```
 
-- **An answer has at most 10,000 characters.** It says how much it left out. `--all` gives everything.
+- **The entries of an answer of `uses`, `list` and `compare` have at most 10,000 characters.** The answer says how many entries it left out. `--all` gives
+  everything. `show` has no limit, because an agent that changes a cut text and sends it back loses the rest.
 - **A large value is cut in its middle:** the first and the last elements, and the number of all of them.
 - **An error in the code** gives the reason, the text of the expression, and that nothing took effect.
 
@@ -271,6 +275,11 @@ An answer is JSON, as today. It goes into the memory of an agent, so its size ha
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit. Steps 2 to 7
 come before step 7 of the plan of the compiler, because the agents that change the compiler then have these tools.
 
+**The order.** The owner agreed on 2026-12-17 that step 2 starts before the server in Giulia exists. The things of a program, with
+all their uses, are in the compiler, and the compiler is in Giulia. So the queries are functions of the language now, and only the lines
+of Julia that read a command and write its answer are written again with the new server. The same holds for step 3. Two parts of step 2 need
+the tools as a program of their own, so they come with step 4: the one table of section 7 with its help, and the calls of the queries from the code of an agent.
+
 - [x] **Step 1: the probe.** It has two parts, and no compiler.
   *The instance:* the program of section 5, with deliberate kills at random moments, also between the last steps of a
   request.
@@ -280,10 +289,11 @@ come before step 7 of the plan of the compiler, because the agents that change t
   the report names what is missing, and the owner decides.
   *Done 2026-12-17*, see section 10.1. The first condition holds. The second one did not, and the owner accepted a change of
   the queries, with which they answer 90 to 91 %.
-- [ ] **Step 2: the queries.** `uses`, `compare`, `list` and `show` with more things, in the forms of section 4, as functions of the
-  tools and as commands, with the table and the help of section 7.
-  *Done when* each command and its function give the same answer in 1,000 random programs, `find_uses` agrees with a search in
-  the trees of the whole program, and the changed lines of `compare` make one text from the other.
+- [x] **Step 2: the queries.** `uses`, `compare`, `list` and `show` with more things, in the forms of section 4, as functions of the
+  compiler and as commands. The table and the help of section 7, and the same answer from a command and from the code of an agent, come with step 4.
+  *Done when* `find_uses` agrees with a search in the contents of the whole program in 1,000 random programs, and the changed lines of `compare` make one
+  text from the other.
+  *Done 2026-12-17*, see section 10.2. Both conditions hold.
 - [ ] **Step 3: the edits by text.** The results of the tests in the answer of `set`, `set --whole`, and `show --numbers`.
   *Done when* `show` and then `set --whole` change nothing in 1,000 random programs, and random changes of the whole text
   give the program of this text.
@@ -357,6 +367,39 @@ points, the queries answer 90 % of the steps for the first judge and 91 % for th
 4. **`compare` prints the changed lines of each definition,** and not both texts. `show` gives the whole text.
 
 The scripts of this count and the 300 steps are not in the repository, because the records hold private text.
+
+### 10.2 What step 2 gave
+
+The four queries are functions in [Query.gl](../../compiler/Query.gl). [Query.jl](../../src/Query.jl) reads the words of a command and writes the JSON, and only this part is written again
+with the new server.
+
+**The rules that step 2 added.** They are proposals of the assistant:
+
+- **A method has its own uses.** `uses main wrap` gives the calls of each method, and `uses main 'wrap(Int)'` only those that call this one. A call with an error counts for each method,
+  because the checker does not know which one it means.
+- **A name with more than one meaning is no error in `uses`.** The answer has an entry for each thing with this name. Under `unbound` are the definitions where the name has no thing yet.
+- **`compare` goes from the first branch to the second one.** A definition is `changed`, or `bound` when its text is equal and a name in it means another thing. The definitions that only use
+  a renamed thing are not in the answer.
+- **A text in `list` is a part of one line,** with large and small letters as they are. It can stand in a comment, also in the one of a group.
+
+**The proof.** 30,000 random programs, after random edits in which many things have the same name: 638,000 uses agree with a search in all contents that the parser of Julia reads, and 189,000
+definitions with a random text agree with a search in all texts. The lines of `compare` made 77,000 changed definitions from the old ones. The random programs found two faults that the examples did not show:
+`compare` did not say a new comment of a function when a method of this function changed too, and it gave a removed thing a name that another thing has now.
+
+**The measures.** The median time of a request in a program with 10,000 functions:
+
+| Request | What it reads | Time |
+|---|---|---|
+| `show` of one or three definitions | these definitions | 0.3 to 0.4 ms |
+| `uses` of a function with 9 callers | the definitions that use it | 0.4 ms |
+| `uses` of a constant with 9,000 users, in the server alone | the first 200 of them, and the number of the others | 6 to 12 ms |
+| `list` | the groups | 1.2 ms |
+| `list --in` with a group of 10,000 definitions | the first 200 of them | 1.6 ms |
+| `list` with a text | each text | 3.8 ms |
+| `compare` with 100 changed definitions | all contents, and the texts of these | 4.7 ms |
+
+The limit of section 11 is 10 ms. [run-measures.jl](../../test/run-measures.jl) has these requests as number 10, but not the third one. The three that read much of the program need more time when other work fills the cache of the processor:
+`list` with a text then needed up to 18 ms and `compare` up to 22 ms. The first search after the start of the compiler prints each definition, and needs about 0.15 s.
 
 ## 11. The proof and the measures
 

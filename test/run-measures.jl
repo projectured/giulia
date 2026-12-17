@@ -1,7 +1,7 @@
 # Measures the limits of the first plan with a real server and the real commands: the time from an edit to the results of
 # its tests, the time to the report of a fault, the memory of one more program that runs, the copies of the machine code
-# in memory, the time of a rename, the time of an edit from an older program, and the times of `save` and `load`. The exit code is 1 when a limit does not
-# hold. Other work on the machine makes the times longer.
+# in memory, the time of a rename, the time of an edit from an older program, the times of `save` and `load`, and the times of the queries. The exit code is 1
+# when a limit does not hold. Other work on the machine makes the times longer.
 #
 #   julia --project test/run-measures.jl [<functions>]
 
@@ -183,6 +183,26 @@ function measure_git(program)
     end
 end
 
+"""
+Ask each query many times, about a program with another branch that has 100 other definitions. Return the median times. `list` with a text reads the text of
+each definition.
+"""
+function measure_queries(program)
+    with_server_process() do folder, _
+        edit_program(folder, "set"; input = program)
+        run_command(folder, "branch", "other", "main")
+        changed = join("function work_$index(x::Int)\n    return x - $index\nend\n" for index in 100:199)
+        occursin("\"program\": ", run_command(folder, "set", "other", "--from", PROGRAM_NUMBERS[folder]; input = changed)) || push!(FAILURES, "the other branch has no changes")
+        queries = [("show", "main", "wrap"), ("show", "main", "wrap", "State", "work_1"), ("uses", "main", "wrap"), ("list", "main"), ("list", "main", "--in", "main.gl"),
+                   ("list", "main", "position"), ("compare", "main", "other")]
+        return map(queries) do query
+            answers = [@timed(run_command(folder, query...)) for _ in 1:5+REPORT_COUNT]
+            occursin("\"error\"", last(answers).value) && push!(FAILURES, "a query has an error: $(last(answers).value)")
+            return join(query, ' ') => 1000get_median([answer.time for answer in answers[6:end]])
+        end
+    end
+end
+
 "The numbers in kB of each mapping of a process whose line in `smaps` ends with a text."
 function read_mapping_sizes(process, ending)
     sizes, is_inside = Dict{String,Int}(), false
@@ -259,4 +279,7 @@ save_time, load_time, first_load, many_loads = measure_git(last(first(programs))
 report("8. `save` after an edit, $FUNCTION_COUNT functions in one file", round(save_time; digits = 1), 50, "ms")
 report("9. `load` into an empty store, $FUNCTION_COUNT functions in one file", round(first_load; digits = 2), 5, "s")
 println("   `load` of one more commit takes ", round(load_time; digits = 1), " ms, and ", round(many_loads; digits = 1), " ms for each of $CYCLE_COUNT commits in one command")
+for (query, time) in measure_queries(last(programs[2]))
+    report("10. `$query`, $FUNCTION_COUNT functions", round(time; digits = 1), 10, "ms")
+end
 isempty(FAILURES) || (println("does not hold: ", join(FAILURES, "; ")); exit(1))

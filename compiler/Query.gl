@@ -1,0 +1,425 @@
+# What an agent asks about a program: where a thing is used, what the groups hold, where a text stands, and which lines of a definition are
+# new. A query changes no part of a thing.
+
+# A definition or a group, and lines of its text. Lines that belong together are one text, without the spaces before the first one.
+struct FoundText
+    thing::Int
+    lines::Vector{String}
+end
+
+# The answer of a query, in the order of the program. After `size_limit` letters, each other thing comes without its lines.
+mutable struct FoundTexts
+    texts::Vector{FoundText}
+    size::Int
+    size_limit::Int
+end
+
+const SMALLEST_FOUND_TEXT = 28               # an answer has at least this many letters for a thing, without its lines
+
+function make_found_texts(size_limit::Int)
+    return FoundTexts(FoundText[], 0, size_limit)
+end
+
+function is_full(found::FoundTexts)
+    return found.size > found.size_limit
+end
+
+function add_found_text!(found::FoundTexts, index::Int, lines::Vector{String})
+    found.size = found.size + SMALLEST_FOUND_TEXT
+    for line in lines
+        found.size = found.size + count_letters(line)
+    end
+    push!(found.texts, FoundText(index, lines))
+end
+
+# Whether a query asks for a group. An empty list asks for each one.
+function is_group_chosen(groups::Vector{Int}, group::Int)
+    return length(groups) == 0 || has_number(groups, group)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- uses
+
+# The name of a use in a content: the number of a thing, or a name that has no thing yet. The same name can be that of a field and of
+# something else. `slot` is the one of a method, or 0.
+struct SearchedName
+    name::Int
+    is_field::Bool
+    slot::Int
+end
+
+# The definitions that use a thing, with the lines of each use. The call of a function counts for each of its methods, unless the compiler
+# knows which one it calls.
+function find_uses(bound::BoundProgram, index::Int, groups::Vector{Int}, size_limit::Int)
+    used = index
+    slot = 0
+    if bound.things[index].kind == NODE_FUNCTION
+        used = bound.things[index].owner
+        if length(bound.things[used].members) > 1
+            slot = bound.things[index].slot
+        end
+    end
+    thing = bound.things[used]
+    searched = SearchedName(thing.number, is_used_as_field(bound, used), slot)
+    return find_name_uses(bound, thing.users, searched, groups, size_limit)
+end
+
+# The definitions with a name that has no thing yet. `State.speed` asks for a field, and the use of it can mean a field of another struct.
+function find_open_uses(bound::BoundProgram, reference::String, groups::Vector{Int}, size_limit::Int)
+    dot = find_byte(reference, 46)
+    name = find_number(bound.program.names, get_text_part(reference, dot + 1, ncodeunits(reference)))
+    users = bound.open_field_users
+    if name == 0
+        return FoundText[]
+    elseif dot == 0
+        users = get_named_things!(bound, name).users
+    end
+    return find_name_uses(bound, users, SearchedName(name, dot != 0, 0), groups, size_limit)
+end
+
+function find_name_uses(bound::BoundProgram, users::Vector{Int}, searched::SearchedName, groups::Vector{Int}, size_limit::Int)
+    found = make_found_texts(size_limit)
+    # Each user uses the thing with the number. Only the checker knows the method, and only the tree knows the open field.
+    is_sure = searched.slot == 0 && (!searched.is_field || is_thing_number(get_text(bound.program.names, searched.name)))
+    for user in sort_by_groups(bound, users, groups)
+        if is_full(found) && is_sure
+            add_found_text!(found, user, String[])
+        else
+            nodes = find_used_nodes(bound, user, searched)
+            if length(nodes) > 0 && is_full(found)
+                add_found_text!(found, user, String[])
+            elseif length(nodes) > 0
+                add_found_text!(found, user, find_node_lines(bound, user, nodes))
+            end
+        end
+    end
+    return found.texts
+end
+
+# The things of some groups in the order of the program.
+function sort_by_groups(bound::BoundProgram, things::Vector{Int}, groups::Vector{Int})
+    sorted = Int[]
+    for group in list_group_files(bound)
+        if is_group_chosen(groups, group.index)
+            members = Int[]
+            for index in things
+                if bound.things[index].group == group.index
+                    push!(members, index)
+                end
+            end
+            for index in sort_things(bound, members)
+                push!(sorted, index)
+            end
+        end
+    end
+    return sorted
+end
+
+# The nodes of a definition that use a name, in the order of the text.
+function find_used_nodes(bound::BoundProgram, index::Int, searched::SearchedName)
+    program = bound.program
+    slot = bound.things[index].slot
+    tree = ask_tree(program, slot)
+    called_slots = Int[]
+    # A struct with an error can have a function in the place of a type.
+    if searched.slot != 0 && tree.kind == NODE_FUNCTION
+        checker = check_function(program, slot, tree)
+        called_slots = checker.called_slots
+    end
+    nodes = Int[]
+    for use in collect_uses(program.names, tree)
+        node = use.node
+        is_found = use.role != USE_OWNER && use.role != USE_MEMBER && get_used_name(program.names, use) == searched.name
+        is_found = is_found && (use.role == USE_FIELD) == searched.is_field
+        # The checker does not know the method when an argument has an error.
+        if is_found && searched.slot != 0 && node.target != 0
+            is_found = called_slots[node.target] == searched.slot
+        end
+        if is_found
+            push!(nodes, node.number)
+        end
+    end
+    return nodes
+end
+
+# The lines of some nodes of a definition. Nodes that share a line are in one text.
+function find_node_lines(bound::BoundProgram, index::Int, nodes::Vector{Int})
+    text = show_definition(bound, index)
+    tree = read_shown_tree(bound, text)
+    lines = String[]
+    first = 0
+    last = 0
+    for number in nodes
+        node = find_node(tree, number)
+        start = find_line_start(text, node.first)
+        if start > last
+            if last != 0
+                push!(lines, get_lines(text, first, last))
+            end
+            first = start
+        end
+        stop = find_line_end(text, node.last)
+        if stop > last
+            last = stop
+        end
+    end
+    push!(lines, get_lines(text, first, last))
+    return lines
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- lines
+
+# The place of the first byte of the line with a place.
+function find_line_start(text::String, place::Int)
+    start = place
+    while start > 1 && get_byte(text, start - 1) != 10
+        start = start - 1
+    end
+    return start
+end
+
+# The place of the last byte of this line, without its end. An empty line has none, and then it is the place before it.
+function find_line_end(text::String, place::Int)
+    stop = place
+    while stop <= ncodeunits(text) && get_byte(text, stop) != 10
+        stop = stop + 1
+    end
+    return stop - 1
+end
+
+# Whole lines of a text. Each one loses as many spaces as the first one has before its code.
+function get_lines(text::String, first::Int, last::Int)
+    indent = 0
+    while first + indent <= last && get_byte(text, first + indent) == 32
+        indent = indent + 1
+    end
+    bytes = UInt8[]
+    column = 0
+    for place in first:last
+        byte = get_byte(text, place)
+        if byte != 32 || column >= indent
+            append_byte!(bytes, byte)
+            column = indent
+        else
+            column = column + 1
+        end
+        if byte == 10
+            column = 0
+        end
+    end
+    return make_text(bytes)
+end
+
+# The number of the letters of a text. The bytes 128 to 191 continue a letter.
+function count_letters(text::String)
+    count = 0
+    for index in 1:ncodeunits(text)
+        byte = get_byte(text, index)
+        if byte < 128 || byte > 191
+            count = count + 1
+        end
+    end
+    return count
+end
+
+# The place of a part in a text, from the place `first` on, or 0.
+function find_part(text::String, part::String, first::Int)
+    start = codeunit(part, 1)
+    for place in first:(ncodeunits(text) - ncodeunits(part) + 1)
+        if codeunit(text, place) == start
+            size = 1
+            while size < ncodeunits(part) && codeunit(text, place + size) == codeunit(part, size + 1)
+                size = size + 1
+            end
+            if size == ncodeunits(part)
+                return place
+            end
+        end
+    end
+    return 0
+end
+
+# The lines of a text that contain a part, which has no line end.
+function find_lines_with(text::String, part::String)
+    lines = String[]
+    place = find_part(text, part, 1)
+    while place != 0
+        stop = find_line_end(text, place)
+        push!(lines, get_lines(text, find_line_start(text, place), stop))
+        place = find_part(text, part, stop + 1)
+    end
+    return lines
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- lists
+
+# The definitions and the comments of some groups that contain a text, with the lines that contain it.
+function find_definitions(bound::BoundProgram, part::String, groups::Vector{Int}, size_limit::Int)
+    found = make_found_texts(size_limit)
+    for group in list_group_files(bound)
+        if is_group_chosen(groups, group.index)
+            add_lines_with!(found, group.index, show_group_comment(bound, group.index), part)
+            for index in list_definitions!(bound, group.index)
+                add_lines_with!(found, index, show_definition(bound, index), part)
+            end
+        end
+    end
+    return found.texts
+end
+
+function add_lines_with!(found::FoundTexts, index::Int, text::String, part::String)
+    if find_part(text, part, 1) != 0
+        lines = String[]
+        if !is_full(found)
+            lines = find_lines_with(text, part)
+        end
+        add_found_text!(found, index, lines)
+    end
+end
+
+# The definitions in the text of a group, in their order.
+function list_definitions!(bound::BoundProgram, group::Int)
+    sort_members!(bound, group)
+    definitions = Int[]
+    for index in bound.things[group].members
+        if has_shown_text(bound, index)
+            push!(definitions, index)
+        end
+    end
+    return definitions
+end
+
+# The comment of a group as its text shows it, or "".
+function show_group_comment(bound::BoundProgram, group::Int)
+    comment = get_group_comment(bound, group)
+    if comment == ""
+        return ""
+    end
+    printer = Printer(bound.program.names, Note[], UInt8[], 0, 0, false)
+    print_comment_lines!(printer, comment)
+    return get_text_part(make_text(printer.bytes), 1, length(printer.bytes) - 1)
+end
+
+# The first line of the comment above a definition or of the comment of a group, or "".
+function get_first_comment(bound::BoundProgram, index::Int)
+    text = bound.things[index].content
+    if bound.things[index].kind == KIND_GROUP
+        text = show_group_comment(bound, index)
+    end
+    if peek_byte(text, 1) != 35
+        return ""
+    end
+    return get_text_part(text, 3, find_line_end(text, 1))
+end
+
+# --------------------------------------------------------------------------------------------------------------------------- new lines
+
+# The lines `old` of the first text, which start at `line`, are not in the second text, and `new` stands in their place. When `old` is empty,
+# `new` stands before `line`.
+struct LineChange
+    line::Int
+    old::Vector{String}
+    new::Vector{String}
+end
+
+# Two texts whose lines are equal before `first`, and after `old_last` and `new_last`.
+mutable struct TextPair
+    old::Vector{String}
+    new::Vector{String}
+    first::Int
+    old_last::Int
+    new_last::Int
+    shared_counts::Vector{Int}               # how many lines two rests share, for each line and the one after the last; or empty
+end
+
+const LARGEST_LINE_TABLE = 4000000           # with more pairs of lines, the changes can have more lines than necessary
+
+# The changes of the lines from one text to another one, in their order. The two texts keep as many lines as possible.
+function compare_texts(old_text::String, new_text::String)
+    pair = make_text_pair(split_lines(old_text), split_lines(new_text))
+    changes = LineChange[]
+    old_place = pair.first
+    new_place = pair.first
+    while old_place <= pair.old_last || new_place <= pair.new_last
+        change = LineChange(old_place, String[], String[])
+        while (old_place <= pair.old_last || new_place <= pair.new_last) && !is_same_line(pair, old_place, new_place)
+            is_old = old_place <= pair.old_last
+            if is_old && new_place <= pair.new_last
+                is_old = count_shared_lines(pair, old_place + 1, new_place) >= count_shared_lines(pair, old_place, new_place + 1)
+            end
+            if is_old
+                push!(change.old, pair.old[old_place])
+                old_place = old_place + 1
+            else
+                push!(change.new, pair.new[new_place])
+                new_place = new_place + 1
+            end
+        end
+        push!(changes, change)
+        while is_same_line(pair, old_place, new_place)
+            old_place = old_place + 1
+            new_place = new_place + 1
+        end
+    end
+    return changes
+end
+
+function make_text_pair(old::Vector{String}, new::Vector{String})
+    first = 1
+    while first <= length(old) && first <= length(new) && old[first] == new[first]
+        first = first + 1
+    end
+    pair = TextPair(old, new, first, length(old), length(new), Int[])
+    while pair.old_last >= first && pair.new_last >= first && old[pair.old_last] == new[pair.new_last]
+        pair.old_last = pair.old_last - 1
+        pair.new_last = pair.new_last - 1
+    end
+    if (pair.old_last - first + 2) * (pair.new_last - first + 2) <= LARGEST_LINE_TABLE
+        pair.shared_counts = make_zeros((pair.old_last - first + 2) * (pair.new_last - first + 2))
+        old_place = pair.old_last
+        while old_place >= first
+            new_place = pair.new_last
+            while new_place >= first
+                count = count_shared_lines(pair, old_place + 1, new_place + 1) + 1
+                if old[old_place] != new[new_place]
+                    count = count_shared_lines(pair, old_place + 1, new_place)
+                    other = count_shared_lines(pair, old_place, new_place + 1)
+                    if other > count
+                        count = other
+                    end
+                end
+                pair.shared_counts[find_pair_place(pair, old_place, new_place)] = count
+                new_place = new_place - 1
+            end
+            old_place = old_place - 1
+        end
+    end
+    return pair
+end
+
+function find_pair_place(pair::TextPair, old_place::Int, new_place::Int)
+    return (old_place - pair.first) * (pair.new_last - pair.first + 2) + new_place - pair.first + 1
+end
+
+# How many lines the texts share from two lines on.
+function count_shared_lines(pair::TextPair, old_place::Int, new_place::Int)
+    if length(pair.shared_counts) == 0
+        return 0
+    end
+    return pair.shared_counts[find_pair_place(pair, old_place, new_place)]
+end
+
+function is_same_line(pair::TextPair, old_place::Int, new_place::Int)
+    return old_place <= pair.old_last && new_place <= pair.new_last && pair.old[old_place] == pair.new[new_place]
+end
+
+# The lines of a text. An empty text has none.
+function split_lines(text::String)
+    lines = String[]
+    first = 1
+    while first <= ncodeunits(text)
+        last = find_line_end(text, first)
+        push!(lines, get_text_part(text, first, last))
+        first = last + 2
+    end
+    return lines
+end

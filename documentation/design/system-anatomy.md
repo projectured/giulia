@@ -37,7 +37,10 @@ stays.
 | Command | What it does |
 | --- | --- |
 | `giulia branch <new branch> <branch>` | makes a branch from another one |
-| `giulia show <branch> [<thing>]` | prints the program or one group as a text, or one definition with its result type and its callers |
+| `giulia show <branch> [<thing>...]` | prints the program or one group as a text, or definitions with their result types and their callers |
+| `giulia uses <branch> <thing>... [--in <group>...]` | gives each definition that uses a thing, with the lines of the uses |
+| `giulia list <branch> [<text>] [--in <group>...]` | gives the groups, the definitions of some groups, or the definitions that contain a text |
+| `giulia compare <branch> <branch>` | gives what the second branch has in another way than the first one, with the lines that changed |
 | `giulia set <branch> --from <program> [<group>]` | puts the definitions of the input into a branch; new ones go to the end of the group |
 | `giulia rename <branch> --from <program> <thing> <name>` | gives a thing another name |
 | `giulia move <branch> --from <program> <thing> <group> [<thing>]` | puts a thing at the end of a group, or behind another thing |
@@ -65,6 +68,35 @@ history of the branch. When another agent changed the same part of a definition,
 
 An answer is JSON, but a whole program, a group and the help are text. The exit code is 0 when the request is good and each
 test passes, 1 when something is wrong in the request or in the program, and 100 when there is no answer.
+
+### The queries
+
+`uses`, `list`, `compare` and `show` change nothing. An agent asks them in place of a search in files. The text of a line is the one that `show` prints:
+
+```
+giulia uses main State.speed --in motion.gl
+{"program": 2, "uses": [{"thing": "State.speed", "definitions": [{"slot": "advance(State)", "lines": ["return State(wrap(state.position + state.speed), state.speed)"]}, …]}]}
+giulia list main
+{"program": 2, "groups": [{"group": "motion.gl", "definitions": 8, "comment": "A point that moves."}]}
+giulia list main --in motion.gl
+{"program": 2, "definitions": [{"slot": "State", "kind": "struct"}, {"slot": "make_state()", "result": "State"}, {"slot": "wrap(Int)", "result": "Int", "comment": "The point stays on the screen."}, …]}
+giulia list main screen
+{"program": 2, "definitions": [{"slot": "wrap(Int)", "lines": ["# The point stays on the screen."]}]}
+giulia compare main agent-a
+{"old_program": 2, "program": 3, "changes": [{"slot": "wrap(Int)", "change": "changed", "lines": [{"line": 3, "old": ["    if position < 100"], "new": ["    if position < 640"]}]}]}
+```
+
+- **`uses`** gives a call with all its lines. The name of a function means all its methods. `wrap(Int)` means one method, and then only the calls of this method count. A
+  call with an error counts for each method, because the checker does not know which one it means. When a name means more than one thing, the answer has an entry for each one. Under `unbound` are
+  the definitions where the same name has no thing yet.
+- **`list`** with a text searches the definitions with their comments, and the comments of the groups. The text is a part of one line.
+- **`compare`** says for each thing one of these: `added` and `removed`, with the whole text; `changed`, with the lines; `bound`, when the text is equal and a name in it means another thing;
+  `renamed`, `moved` and `renumbered`. `line` is the line in the first branch. The definitions that only use a renamed thing are not in the answer. A removed
+  thing has the name of the first branch.
+- **The limit.** The entries of an answer of `uses`, `list` and `compare` have at most 10,000 characters together. `left_out` is the number of the entries that did not fit, and `--all` gives
+  each entry. `show` has no limit, because an agent changes its text and sends it back.
+
+The queries are functions of the compiler, in [Query.gl](../../compiler/Query.gl). They read the things of the program and their uses, so no query reads a text to find a name.
 
 ## Things, names and places
 
@@ -136,7 +168,7 @@ text ── Binder ──> contents with numbers ── Store ──> a new prog
 | [Save.jl](../../src/Save.jl) | writes the files of a program into a folder of git |
 | [Git.jl](../../src/Git.jl), [Load.jl](../../src/Load.jl) | reads commits and files with the command `git`; gives each commit its program |
 | [Server.jl](../../src/Server.jl) | the state of each branch in memory, and the socket |
-| [Commands.jl](../../src/Commands.jl) | the answer to each command |
+| [Commands.jl](../../src/Commands.jl), [Query.jl](../../src/Query.jl) | the answer to each command; the answers of `uses`, `list` and `compare` |
 | [Json.jl](../../src/Json.jl) | writes an answer as JSON |
 | [Main.c](../../runtime/Main.c) | the start of `giulia`, and small helpers |
 | [Client.c](../../runtime/Client.c) | sends a command and prints the answer |
@@ -192,8 +224,9 @@ Each answer has a record: the questions that it read, with their answers. `ask` 
 | [Printer.gl](../../compiler/Printer.gl) | a tree and its notes to a text. It decides each line end and each space of a content. |
 | [Thing.gl](../../compiler/Thing.gl), [Use.gl](../../compiler/Use.gl), [Place.gl](../../compiler/Place.gl) | the things of a program with their parts, and which thing uses which other one; the uses in a tree; the keys of the places |
 | [Binder.gl](../../compiler/Binder.gl), [Edit.gl](../../compiler/Edit.gl) | puts a text into a program; the edits without a text, such as another name |
-| [ShownText.gl](../../compiler/ShownText.gl) | the text that an agent sees |
-| [SavedText.gl](../../compiler/SavedText.gl), [Load.gl](../../compiler/Load.gl) | the texts of the files in git; the way back from them to the things |
+| [ShownText.gl](../../compiler/ShownText.gl) | the names that an agent sees, and the text of a group with them |
+| [SavedText.gl](../../compiler/SavedText.gl), [Load.gl](../../compiler/Load.gl) | the text of each thing for an agent and for git, which is made again only when a part of it changed; the way back from the files to the things |
+| [Query.gl](../../compiler/Query.gl) | where a thing is used, what the groups hold, where a text stands, and which lines of a text are new |
 | [Merge.gl](../../compiler/Merge.gl) | brings the edits of one program into another one: of a branch, or of a request that names an older program |
 | [Question.gl](../../compiler/Question.gl), [Field.gl](../../compiler/Field.gl) | the questions, the records, and the way of an edit; the parts of an answer |
 | [Layout.gl](../../compiler/Layout.gl), [Checker.gl](../../compiler/Checker.gl) | the answers about structs and types |
@@ -527,7 +560,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `JuliaComparison.jl`, `JuliaReader.jl` | the same program in stock Julia, and the same text with the parser of Julia |
 | `LanguageRun.jl`, `MachineCode.jl` | the calls of compiled functions, in the run process and in the test process |
 | `RandomProgram.jl`, `RandomLanguageProgram.jl`, `RandomEdit.jl` | random programs, and random changes of a text and of a definition |
-| `LanguageComparison.jl`, `QuestionComparison.jl`, `BinderComparison.jl`, `MergeComparison.jl`, `SystemComparison.jl` | the random comparisons: of the language, of the kept answers of the compiler, of the names of things, of the merge, and of the whole system |
+| `LanguageComparison.jl`, `QuestionComparison.jl`, `BinderComparison.jl`, `MergeComparison.jl`, `QueryComparison.jl`, `SystemComparison.jl` | the random comparisons: of the language, of the kept answers of the compiler, of the names of things, of the merge, of the queries, and of the whole system |
 | `CompilerFaults.jl` | random faults in the compiler, and the report of each one |
 | `Workers.jl`, `TestFiles.jl` | not a helper of a test: the processes of the three commands, and the list of the test files |
 
@@ -551,6 +584,8 @@ Some kinds of tests are special:
   thing before means the same one, the text that an agent sees gives the same program again, and each check is equal to a new one.
 - **The merge:** random edits, merges of three branches, and edits from older programs. A second description of the rules in the test says for each part which version must
   hold and where a conflict is. Each use keeps the thing that it meant in the program of its text.
+- **The queries:** after random edits, `uses` gives what a search in the contents of the whole program gives, and `list` finds each line with a random text. The
+  lines of `compare` make each definition of one program from the one of the other program.
 - **Random faults:** a program of the store holds the whole compiler with tests of its own. Each random fault that breaks a test gets a
   report, and the report must name the changed function or one that calls it.
 - **The measures:** [run-measures.jl](../../test/run-measures.jl) measures the time of a cycle and the memory of the
@@ -586,6 +621,7 @@ what it printed. The second line has the sum of what the rounds counted, so it a
 | `questions` | 500 edits: each kept answer is equal to a new one | the questions of the compiler, what an answer reads |
 | `binder` | 1,500 edits: each name keeps its thing | the binder, the commands |
 | `merges` | 1,000 edits, merges and edits from older programs: each part has the version that the rules say | the merge, the binder |
+| `queries` | 100 edits: `uses`, `list` and `compare` give what a search in all texts gives | the queries, the texts that an agent sees |
 | `reports` | 5 faults in the compiler: the report names the changed function, or one that calls it | `explain` |
 
 The seeds start at 1000, or at `--seed <number>`. A round can take 120 s (`--limit`), and a process ends after at most 5 rounds. When a
