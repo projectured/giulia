@@ -38,6 +38,7 @@ This plan answers one question:
 | 9 | One more file holds the hash of all others. A load accepts files only when the hash is right. | a proposal after step 1; the owner agreed, 2026-12-17 |
 | 10 | `set` says from which program the agent read the text. The server binds the names there, and merges the result into the branch. | a proposal after step 1; the owner agreed, 2026-12-17 |
 | 11 | The number of a thing is a part of its name, and not a comment. The text for an agent shows it only where the name alone is not clear, in definitions and in uses. The files in git show it at each definition. The number has a form that no ordinary name can have. | the owner, 2026-12-17, in the session about the port of the editor, which sent it here |
+| 12 | The number in a name is a small one: `wrap₄₁₂`. The long number `k3f9a2m7qd` stays inside the store, and one more file in git has the long number of each small one. | the owner, 2026-12-17, about the form `var"wrap~k3f9a2m7qd"`, which the owner did not like |
 
 All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
 
@@ -46,9 +47,12 @@ All other choices in this plan are proposals of the assistant, which the owner a
 ### A thing
 
 A **thing** is what a name can mean: a struct, a field, a function, a method of a function, a constant, a
-library, or a group. It has a **number** that never changes. The number has 10 characters, such as `k3f9a2m7qd`,
-and it is random. Two stores that know nothing of each other then do not give one number to two things. The
+library, or a group. It has a **long number** that never changes. The long number has 10 characters, such as `k3f9a2m7qd`,
+and it is random. Two stores that know nothing of each other then do not give one long number to two things. The
 chance of one clash among 100,000 things is about 1 in 200,000.
+
+No person and no agent reads a long number. Each thing except a method has a small **number** too, such as 412, and a name with its number is `wrap₄₁₂`
+([section 20](#20-the-design-of-step-6)).
 
 Arguments and variables are no things. They belong to one definition, which holds a list of their names.
 
@@ -117,7 +121,7 @@ the language of the editor, such a use keeps the name of the field.
 What the old version of the definition used under this name does not matter. If two things have the name, `show` writes the
 number, so an agent that changes one line of the text keeps all the other uses.
 
-The number can be written in a name: `var"wrap~k3f9a2m7qd"`. Julia has this form for a name with any characters.
+The number can be written in a name: `wrap₄₁₂`. An ordinary name can not have this form, because a name in Giulia has only plain letters, digits, `_` and `!`.
 
 | Command | What it does |
 |---|---|
@@ -162,26 +166,26 @@ giulia set agent-a --from 12 < new-advance        `wrap` in this text still mean
 ```julia
 # The motion of one body.
 
-struct var"State~h5n2r9v3bk"
-    var"position~c6j3u8e5hf"::Int
-    var"speed~z1y7d4g8sm"::Int
+struct State₁₂
+    position₁₃::Int
+    speed₁₄::Int
 end
 
 # Back to the start after 100 steps.
-function var"wrap~k3f9a2m7qd~p8w4c6t1xz"(position::Int)
+function wrap₄₁₂(position::Int)
     return rem(position, 100)
 end
 ```
 
-- **The number is a part of the name** (decision 11). So it stays with the name when a person or an agent moves or copies a line, and a definition and its uses have the
-  same form. Another name with the old number is a rename: `function var"turn~k3f9a2m7qd"(position::Int)`. Before, the plan had the number in a comment at the end of the line.
+- **The number is a part of the name** (decisions 11 and 12). So it stays with the name when a person or an agent moves or copies a line, and a definition and its uses have the
+  same form. Another name with the old number is a rename: `function turn₄₁₂(position::Int)`.
 - **An empty line after a comment** says that it belongs to the file and not to the first definition.
 - **The order in the file is the place.** The text has no other mark for it.
-- **A use is only a name.** It gets its number, as `var"wrap~k3f9a2m7qd"`, where the name would not lead back to
+- **A use is only a name.** It gets its number, as `wrap₄₁₂`, where the name would not lead back to
   the same thing: when two things have the name, when a variable of the definition has it, or when the thing was
   deleted. A field needs it when the struct of the object has no such field, or two.
-- **The syntax is that of Julia, but not always the meaning,** because two functions can have one name. To run a program in
-  stock Julia, the printer writes the number into each name.
+- **Stock Julia can not run this text,** because two functions can have one name. To compare a program with stock Julia, a test takes the contents of the store, which have a
+  long number in the place of each name.
 - **The answers of `giulia show` have no numbers,** except where a name needs one, in a definition or in a use. An agent pays for each character. This is built
   ([decision 44](../../documentation/design/design-decisions.md#44-a-name-has-its-number-only-where-the-name-is-not-enough)).
 - **A made thing is never written.**
@@ -189,18 +193,11 @@ end
 How rare is a name that needs its number? In projectured, 2 of about 11,100 public names belong to more than one
 module, and 207 of about 8,300 private ones (count of 2026-12-10).
 
-**Three points are open.** The example shows what the assistant proposes for each. The owner decides them before step 6.
-
-| | Question | Proposal | Other ways |
-|---|---|---|---|
-| 1 | Which form has a name with its number? | `var"wrap~k3f9a2m7qd"`. The commands, the answers and the store have it already, and Julia reads it, so a test can compare a file with stock Julia. | `wrap~k3f9a2m7qd` without `var"…"`. It is 5 characters shorter and easier to read, but a parser of Julia refuses it. |
-| 2 | Where is the number of a method? It has no name of its own. | Behind the number of its function: `var"wrap~k3f9a2m7qd~p8w4c6t1xz"`. It must be in the file, because a method keeps its number when its types change. | In a comment, which is against decision 11. Or a line `function wrap end` for each function, and then each method has only its own number. |
-| 3 | Where is the number of a group? | In the name of the file, and only when the name does not give the number: `motion~a7w3k9p2ds.gl`. A new group gets its number from the hash of its name, so this happens only after a rename of the group. | In the name of each file. |
-
 ### Save and load
 
 - **One commit is one program,** and the store knows which one.
 - **`save` writes only files that changed.** An agent makes the commit with git.
+- **`save` also writes the file `numbers`.** It has one line for each thing: its number and its long number. No person has to read it.
 - **`save` also writes the file `hash`.** It has one line: the SHA-256 of a list with the name and the SHA-256 of each other
   file. The folder `macro/` of the macro program has a file of its own.
 - **`load` reads each commit that the store does not know,** in the order of git, and makes one program from each.
@@ -310,7 +307,7 @@ can start at any time. The others start after step 5 of the plan of the compiler
 - [x] **Step 5: the merge** (2026-12-17, sections 18 and 19).
   *Done when* each row of section 6 has a test, and both merges of section 7 give the column "bound". 1,000 random texts from
   older programs give no use that means another thing than in the program of the text.
-- [ ] **Step 6: git.** The commands `save` and `load`, the number in the name at each definition (decision 11), and the file `hash`.
+- [ ] **Step 6: git.** The commands `save` and `load`, the small numbers (decisions 11 and 12), and the files `numbers` and `hash`.
   Step 1 of [the system that needs no Julia](the-system-needs-no-julia.md) comes before this step, because `save` writes the names of the
   groups as files into git, and they must then end in `.gl`.
   *Done when* two stores exchange 100 random edits through one git repository and have equal programs after each
@@ -770,3 +767,64 @@ These are proposals of the assistant, beside those of section 18.
 - **A merge can be refused with "the function has another method h(a) already".** A new name in one branch then gives two methods of the other branch the same types. This
   came 4 times in 14,927 merges. An agent must change one branch first. The same rule holds for a new name without a merge.
 - **An open name with two possible things** has the error "there is no function …". It must say that there are two.
+
+## 20. The design of step 6
+
+The small numbers are the decision of the owner. All other choices here are proposals of the assistant.
+
+### The small numbers
+
+```
+in the store          ~k3f9a2m7qd         never changes, random
+in each program       412                 a part of the thing, like its name
+what an agent reads   wrap                and wrap₄₁₂ where the name is not clear
+what git has          wrap₄₁₂             at each definition
+```
+
+- **The number is the fourth part of a thing,** with versions of its own. A content still holds long numbers, so a new small number compiles nothing.
+- **One counter for each store.** The server gives each new thing the next number. So in one store no two things get the same number, and the number of a thing never changes.
+- **A field takes its number from this counter too,** and not from its struct. A use shows the number of a field exactly when the object has another type by now. Then `x.speed₂` can
+  not say whose second field it means, but `x.speed₁₄` can.
+- **A method has no number.** It is `wrap₄₁₂(Int)`.
+- **Two machines can give one number to two things.** They work on the same git repository, and both take 413. This shows only when `giulia merge` brings them together. The thing of
+  the target keeps its number, and the other one gets a new one. This is the one case in which a number changes.
+- **`var"wrap~k3f9a2m7qd"` goes away** in all answers and in all texts of an agent.
+
+### The files
+
+| File | What it has |
+|---|---|
+| `motion.gl`, one for each group | the definitions, in the order of their places |
+| `numbers` | the long number of each small number, of each method, and of each group with the name of its file |
+| `hash` | one line: the SHA-256 of the list that `sha256sum` gives for all other files, in the order of their names |
+
+```
+12 h5n2r9v3bk
+13 c6j3u8e5hf
+412 k3f9a2m7qd
+412(Int) p8w4c6t1xz
+50 a7w3k9p2ds motion.gl
+```
+
+- **A function has a line of its own,** `function wrap₄₁₂ end`, only when it has a comment or no method, or when it does not stand directly before its first method. Otherwise the load puts it there.
+- **Two groups with one name** have their numbers in the names of their files, as in `motion₅₀.gl`.
+- **The keys of the places are not in the files.** The load keeps the key of each thing that did not move, for the longest list of such things, and makes new ones for the others.
+
+### `giulia save <branch> <folder>`
+
+- It prints only the definitions whose text can be another one. The compiler keeps each text with what it was made from: the content and the shown names.
+- It writes only files with other bytes, and deletes the files of groups that went away.
+- **It must not destroy the work of a person.** When the folder has files that end in `.gl` and that `save` did not write, or that a person changed after `save`, the command is refused and names them.
+  After a merge of git that stopped, `hash` has the marks of the conflict. Then `save` writes over the files, because git has both versions.
+
+### `giulia load <folder> <branch> [<commit>]`
+
+- Without a commit it takes the one that the folder has now. During a merge of git, the agent loads the other side with `MERGE_HEAD`.
+- A new branch gets the program of the commit. A branch that exists gets it when its own program is empty, or when the commit was made from it. When the branch has the commit already, nothing
+  changes. Otherwise the command is refused: the agent loads the commit into another branch, and uses `giulia merge`. So there is one way to merge.
+- **The store knows the program of a commit** by the name of the commit. A commit that it did not load can still be a program that it saved: the one with the same hash that was made from the
+  programs of the parents.
+- **`giulia collect` keeps each program that `save` wrote or `load` read,** because a later commit can start from it.
+- **One commit after the other.** The load gives the program of the first parent the files that changed. Then it prints the whole program again and compares it with all files of the commit. A file that
+  is not equal is read too. So a name in a file that did not change can not keep a wrong thing.
+- A commit that can not be read stops the load, and nothing changes in the store.
