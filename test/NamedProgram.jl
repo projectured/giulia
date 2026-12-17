@@ -15,6 +15,17 @@ make_named_program(checked::CheckedProgram) = make_named_program(write_program(c
 get_checked_program(store, branch) = make_checked_program(get_program(store, branch))
 get_named_program(store, branch) = make_named_program(get_checked_program(store, branch))
 
+"""
+The program of a checked one with the number in each name, such as `wrap₄₁₂(State₃)`. So each use says which thing it means, and no rule for names decides it.
+"""
+function make_exact_program(checked)
+    texts = [replace(content.text, r"var\"(~\w+)\"" => s"~\1") for content in values(checked.program.contents) if content.definition !== nothing]
+    return isempty(texts) ? make_program(Giulia.Definition[]) : make_program(join(show_names(checked, texts), "\n\n"))
+end
+
+"The slots of a checked program with the number in each name. Two `~` ask for it."
+make_exact_slots(checked, slots) = show_names(checked, [replace(slot, "~" => "~~") for slot in slots])
+
 "The text of some definitions as the printer writes it."
 function format_text(text)
     reading = Compiler.read_definitions(text, Compiler.make_names())

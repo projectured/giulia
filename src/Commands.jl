@@ -258,7 +258,9 @@ function describe_changes(before::CheckedProgram, after::CheckedProgram, edited:
         kinds[thing] = old_content === nothing && new_content !== nothing ? "added" : old_content !== nothing && new_content === nothing ? "removed" :
                        old_content != new_content ? (thing in edited.given ? "changed" : "bound") :
                        old_name != new_name ? (old_name !== nothing !== new_name ? "renamed" : "") :
-                       ==(versions(thing, PART_PLACE)...) ? (old_number !== nothing !== new_number ? "renumbered" : "") : "moved"
+                       !=(versions(thing, PART_PLACE)...) ? "moved" :
+                       # Two branches can make the same group, each with a number of its own. This says nothing to an agent.
+                       old_number !== nothing !== new_number && !is_group(after.program, thing) ? "renumbered" : ""
     end
     # A field that is new or that goes away is in the content of its struct.
     said = Set((get_thing(content.definition), kinds[thing]) for thing in things for content in (get_content(after, before, thing),)
