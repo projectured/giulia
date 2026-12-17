@@ -78,18 +78,19 @@ function write_names(bound::BoundProgram, text::String)::String
     return make_text(bytes)
 end
 
-# The definition of a thing with names in the place of numbers. The numbers of its nodes are those of the content.
-function make_shown_definition(bound::BoundProgram, index::Int)
+# The definition of a thing with names in the place of numbers. The numbers of its nodes are those of the content. In a file of git, what the text
+# defines has its number.
+function make_shown_definition(bound::BoundProgram, index::Int, is_for_file::Bool)
     unfit = Int[]
     if bound.things[index].kind == NODE_FUNCTION
         answer = read_method_answer(bound, index)
         unfit = answer.field_nodes
     end
-    return show_names!(bound, read_content(bound, index), unfit)
+    return show_names!(bound, read_content(bound, index), unfit, is_for_file)
 end
 
 # Put names into a definition. `unfit` are the nodes with the uses of fields that do not fit their objects.
-function show_names!(bound::BoundProgram, definition::Definition, unfit::Vector{Int})
+function show_names!(bound::BoundProgram, definition::Definition, unfit::Vector{Int}, is_for_file::Bool)
     names = bound.program.names
     variables = collect_definition_variables(definition.tree)
     for use in collect_uses(names, definition.tree)
@@ -97,8 +98,9 @@ function show_names!(bound::BoundProgram, definition::Definition, unfit::Vector{
         if is_thing_number(get_text(names, name))
             thing = get_thing!(bound, name)
             shown = get_number!(names, get_shown_name(bound, thing))
-            is_hidden = use.role != USE_OWNER && use.role != USE_MEMBER && use.role != USE_FIELD && has_number(variables, shown)
-            if is_hidden || use.role == USE_FIELD && has_number(unfit, use.node.number)
+            is_defined = use.role == USE_OWNER || use.role == USE_MEMBER
+            is_hidden = !is_defined && use.role != USE_FIELD && has_number(variables, shown)
+            if is_hidden || is_defined && is_for_file || use.role == USE_FIELD && has_number(unfit, use.node.number)
                 shown = get_number!(names, get_exact_name(bound, thing))
             end
             set_used_name!(names, use, shown)
@@ -109,7 +111,7 @@ end
 
 # The text of a definition, as `giulia show` prints it, without the end of its last line.
 function show_definition(bound::BoundProgram, index::Int)
-    definition = make_shown_definition(bound, index)
+    definition = make_shown_definition(bound, index, false)
     return print_content(bound.program.names, definition.tree, definition.notes)
 end
 
@@ -175,7 +177,7 @@ function show_members!(bound::BoundProgram, reading::Reading, group::Int)
     for index in sort_things(bound, bound.things[group].members)
         # The line of a function says nothing that its methods do not say.
         thing = bound.things[index]
-        definition = make_shown_definition(bound, index)
+        definition = make_shown_definition(bound, index, false)
         if thing.kind != NODE_FUNCTION_NAME || length(thing.members) == 0 || length(definition.notes) > 0
             push!(reading.definitions, definition)
         end

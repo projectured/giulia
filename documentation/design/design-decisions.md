@@ -31,7 +31,7 @@ that it means. This too is a decision of the **owner**.
 - **Rejected:** text files with a folder for each agent. The system would have to find out from the files
   what changed.
 - **Why the numbers:** a rename compiles nothing, and a merge can not change the meaning of a call.
-- **In part:** git is planned in
+- **In part:** `giulia save` writes a program for git (decision 70). The way back is planned in
   [the-program-is-a-bound-database.md](../../plan/pending/the-program-is-a-bound-database.md).
 - **Shown by:** a model with 105,583 random edits and merges, [bound-database-edits.jl](../../probe/bound-database-edits.jl), and
   [BinderTest.jl](../../test/BinderTest.jl) and [MergeTest.jl](../../test/MergeTest.jl) with the real commands.
@@ -864,6 +864,26 @@ branch uses.
 - **Why:** a new server does not check the whole program again, and its memory holds only what it needs now.
 - **Rejected:** only the answers that cost much time. The others are made again after each restart, and somebody must keep the list correct.
 - **Cost:** space on the disk. Nobody measured it.
+
+## 70. Git has the program as text, with the numbers
+
+**Built. That git has the text: the owner. The form of the files: a proposal,** in [the plan](../../plan/pending/the-program-is-a-bound-database.md#the-files). A file for each group has the definitions, the file `numbers` has the long numbers, and
+the file `hash` has the hash of all others.
+
+- **Why:** a person reads the program on a web page of git, and another store gets the same things from it, not only things with the same names.
+- **Why the hash:** git puts two changed texts together line by line. Both sides can be right, and the result can give a call another meaning. With the hash, git stops at each such merge, and `giulia merge` makes it.
+- **Rejected:** the long numbers in the text. Nobody can read `wrap~k3f9a2m7qd`. **Rejected:** a driver for the merges of git, because each copy of the repository must install it.
+- **Cost:** in a program of 10,000 functions, the file `numbers` has 16 % of all bytes, and the digits below the line have 5 %.
+- **Shown by:** [SaveTest.jl](../../test/SaveTest.jl).
+
+## 71. A save writes only over its own files
+
+**Built. A proposal.** `giulia save` compares the files in the folder with the file `hash`. When they do not fit, it is refused and names the files that changed.
+
+- **Why:** a person can change a file by hand, and git does not have this change yet. A save would destroy it.
+- **Rejected:** a save that always writes, because nobody sees the loss. **Rejected:** a list of the saved files in the store, because the files can come from another machine.
+- **Cost:** a save reads all files of the folder. This needs 0.4 ms for 100 files, and their hash needs 4 ms for 2.27 MB.
+- **Shown by:** [SaveTest.jl](../../test/SaveTest.jl).
 
 ## Open decisions
 

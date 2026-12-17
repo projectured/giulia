@@ -24,6 +24,7 @@ struct Server
     runtime_version::String
     branches::Dict{String,BranchState}
     runs::Vector{ProgramRun}
+    folder_lock::ReentrantLock             # a task holds it while it writes the files of a program
 end
 
 """
@@ -33,7 +34,7 @@ function open_server(folder::String; time_limit::Real = 1.0, draw_seed::Function
     get_llvm_version()                                           # without LLVM the server ends here, and not at the first edit
     store = open_store(folder)
     runtime_path = build_runtime(joinpath(abspath(folder), "giulia"))
-    return Server(store, time_limit, draw_seed, runtime_path, compute_runtime_version(), Dict(), [])
+    return Server(store, time_limit, draw_seed, runtime_path, compute_runtime_version(), Dict(), [], ReentrantLock())
 end
 
 close_server!(server::Server) = close_store!(server.store)

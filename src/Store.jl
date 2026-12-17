@@ -56,7 +56,8 @@ end
 # `programs.parent` is the program that `changes` counts from. A change has a thing, one of its parts and the
 # new version of this part: a name, a place, the hash of a content, or a short number. A change without a version
 # takes the part away. `origins` holds each program that a program was made from: its parent, and for a merge also the
-# other one. The number of a program is greater than those of its origins. `test_runs` holds each set of
+# other one. The number of a program is greater than those of its origins. `saves` holds the hash of the files of each
+# program that `giulia save` wrote into a folder. `test_runs` holds each set of
 # slots that ran for a test, where `test` is the key of the test. `results` has an outcome for one set of
 # keys in these slots.
 const STORE_VERSION = 5
@@ -72,6 +73,7 @@ const STORE_TABLES = """
     CREATE TABLE IF NOT EXISTS changes (program INTEGER, thing TEXT, part INTEGER, version TEXT, PRIMARY KEY (program, thing, part)) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS changes_of_things ON changes (thing, part);
     CREATE TABLE IF NOT EXISTS branches (name TEXT PRIMARY KEY, program INTEGER NOT NULL) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS saves (hash TEXT, program INTEGER, PRIMARY KEY (hash, program)) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS code (key TEXT PRIMARY KEY, offset INTEGER NOT NULL, size INTEGER NOT NULL, hash TEXT NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS test_runs (number INTEGER PRIMARY KEY, test TEXT NOT NULL, slots TEXT NOT NULL, UNIQUE (test, slots));
     CREATE TABLE IF NOT EXISTS results (run INTEGER, keys TEXT, outcome INTEGER NOT NULL, PRIMARY KEY (run, keys)) WITHOUT ROWID;

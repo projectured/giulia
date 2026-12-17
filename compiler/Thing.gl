@@ -33,6 +33,16 @@ mutable struct NamedThings
     users::Vector{Int}                       # the things whose content has this name without a number
 end
 
+# The text of a thing or of a group in its file of git, and all that it was made from. When nothing of this changed, the text is the same. So a save
+# after one edit prints one definition.
+mutable struct SavedText
+    content::String
+    answer::Int                              # the answer about a method, which says where the use of a field does not fit; or 0
+    sources::Vector{Int}                     # for a thing: the names that it has; for a group: its things, each with the version of its text
+    version::Int                             # 0 before the text is made
+    text::String
+end
+
 mutable struct BoundProgram
     program::Program                         # the questions of the compiler about the contents
     things::Vector{Thing}
@@ -50,10 +60,12 @@ mutable struct BoundProgram
     fault::String                            # why the last edit is refused, or ""
     error_lines::Vector{Int}                 # the errors in the text of the last edit
     error_messages::Vector{String}
+    saved_texts::Vector{SavedText}           # the texts of the things in the files of git, by their places in `things`
+    last_text_version::Int
 end
 
 function make_bound_program(program::Program)
-    return BoundProgram(program, Thing[], Int[], Int[], 0, NamedThings[], Int[], Int[], Int[], Int[], Int[], Int[], UInt64(0), "", Int[], String[])
+    return BoundProgram(program, Thing[], Int[], Int[], 0, NamedThings[], Int[], Int[], Int[], Int[], Int[], Int[], UInt64(0), "", Int[], String[], SavedText[], 0)
 end
 
 # The entry of a list that grows, or 0.

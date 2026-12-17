@@ -38,6 +38,8 @@ const USAGE = """
                                                 bring the edits of one branch into another one; for a definition
                                                 that both changed, the input after `-` has the one that holds, and
                                                 a thing in the command is removed
+      giulia save <branch> <folder>             write the program into a folder of a git repository: a file for each
+                                                group, and the files `numbers` and `hash`
       giulia collect                            delete each old definition, code and result that no branch and no
                                                 program that runs needs
 
@@ -86,6 +88,8 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
     elseif command == "merge" && length(parameters) >= 2
         removed = filter(!=("-"), parameters[3:end])
         return answer_merge!(server, parameters[1], parameters[2], Resolutions("-" in parameters ? input : "", removed))
+    elseif command == "save" && length(parameters) == 2
+        return answer_save!(server, parameters...)
     elseif command == "collect" && isempty(parameters)
         return answer_collect!(server)
     end
@@ -114,6 +118,16 @@ function answer_collect!(server::Server)
         checked_programs = [get_branch_state!(server, branch).checked for branch in get_branches(server.store)]
         return make_answer(true, collect_garbage!(server.store, checked_programs, server.runtime_version))
     end
+end
+
+function answer_save!(server::Server, branch::String, folder::String)
+    number, written, deleted = try
+        save_branch!(server, branch, folder)
+    catch exception
+        exception isa Union{SystemError,Base.IOError} || rethrow()
+        throw(RequestException("the folder $folder can not have the files: $(sprint(showerror, exception))"))
+    end
+    return make_answer(true, (; program = number, written, deleted))
 end
 
 "Start a program. `answer_connection!` serves it and takes it out of `server.runs`."

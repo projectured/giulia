@@ -1,6 +1,6 @@
 # The random comparison of the binder: after random edits with each command, each name has the thing that it had.
 
-using Giulia: EditException, edit_program, show_names
+using Giulia: EditException, edit_program, get_files, show_names
 
 load_helpers("NamedProgram")
 
@@ -90,7 +90,10 @@ function check_edited_program(checked)
     end
     (; names, short_numbers) = checked.program
     keys(names) == keys(short_numbers) && allunique(values(short_numbers)) || error("not each name has a number of its own: $names $short_numbers")
-    is_same(checked, make_checked_program(checked.program)) || error("the checks are not those of a new compiler")
+    other = make_checked_program(checked.program)
+    is_same(checked, other) || error("the checks are not those of a new compiler")
+    # The compiler keeps the text of each thing, and uses it again when nothing of it changed.
+    get_files(checked) == get_files(other) || error("the files for git are not those of a new compiler")
 end
 
 """

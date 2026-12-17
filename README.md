@@ -21,6 +21,7 @@ store/giulia show agent-a turn                   # the definition with its resul
 store/giulia explain agent-a test_wrap           # the first call that gives another result than before
 store/giulia merge agent-a main
 store/giulia run main                            # a line for each state, and for each edit of `main` that it takes
+store/giulia save main ~/project/program            # writes the program as files into a folder of a git repository
 store/giulia collect                             # deletes what no branch and no program that runs needs
 ```
 

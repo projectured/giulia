@@ -314,7 +314,7 @@ can start at any time. The others start after step 5 of the plan of the compiler
   load. Git must stop at each merge where both sides changed the program, also at the one of section 7, and the load must
   refuse a file that a person changed.
   - [x] Part A: the small numbers (2026-12-17, section 21).
-  - [ ] Part B: `giulia save`.
+  - [x] Part B: `giulia save` (2026-12-17, section 21).
   - [ ] Part C: `giulia load`.
   - [ ] Part D: the exchange of two stores through git, and the measures.
 - [ ] **Step 7: the proof and the measures.** Section 10, with a report in this plan.
@@ -835,7 +835,7 @@ what git has          wrap₄₁₂             at each definition
 
 ## 21. What step 6 gave
 
-**Status (2026-12-17):** part A is done.
+**Status (2026-12-17):** parts A and B are done.
 
 ### Part A: the small numbers
 
@@ -856,3 +856,23 @@ The random edits now give a definition the number of any thing, and they name me
 
 Checks: 67,372 in 26 files. Random comparisons without a difference: 120 rounds of merges (17,968 merges, 16,363 requests), 40 rounds of the binder with 29,077 edits, 20 rounds of the proof with
 2,000 edits, and the comparisons `questions`, `agents`, `collect` and `programs`.
+
+### Part B: `giulia save`
+
+- **The line `function wrap₄₁₂ end`** goes by the order of all files, and not of one group. The first method of a function can stand in another group than the function.
+- **A save that ends in the middle** leaves a text in `hash` that says so. The next save writes over these files.
+- **The program of a save stays in the store,** in the table `saves`.
+- **The client makes the folder a whole path,** because the server has another working folder.
+
+Measures in the process of the server, without the client, in a program with 10,002 functions. One edit of one function comes before each save, and each save writes two files.
+
+| What | With 100 groups | With one group |
+|---|---|---|
+| A save after one edit, the median (the limit is 50 ms) | 27 ms | 35 ms |
+| The same, the longest of the saves | 31 ms | 48 ms |
+| The first save | 0.33 s | 0.15 s |
+
+All files have 2.27 MB. The file `numbers` has 371 kB of it (16 %), and the digits below the line have 117 kB (5 %).
+
+Checks: 67,407 in 27 files. Random comparisons without a difference: 20 rounds of the binder with 14,753 edits, which compare the files of the kept compiler with those of a new one, and 20 rounds
+of `collect`.

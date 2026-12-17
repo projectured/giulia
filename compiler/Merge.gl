@@ -438,7 +438,7 @@ function show_conflicts!(merge::Merge)
             source = ""
             if conflict.part == PART_CONTENT && bound.things[conflict.index].kind != NODE_FUNCTION && bound.things[conflict.index].kind != KIND_GROUP && conflict.source != ""
                 # A field that only the source has gets its number here, so the text can bring it back.
-                definition = show_names!(bound, read_content_text(bound, conflict.source), Int[])
+                definition = show_names!(bound, read_content_text(bound, conflict.source), Int[], false)
                 source = print_content(bound.program.names, definition.tree, definition.notes)
             end
             push!(sources, source)
