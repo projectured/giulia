@@ -1,7 +1,6 @@
 # The language gets the values of Julia, and a library of its own
 
-> **Status (2026-12-17):** the owner decided where the library comes from, in a discussion on the same day. The other points are
-> proposals, and the owner did not approve the plan yet. No step is done. It is the first of five language plans for the port of the
+> **Status (2026-12-17):** approved by the owner, who decided where the library comes from in a discussion on the same day. No step is done. It is the first of five language plans for the port of the
 > projectured editor. Step 1 can start at any time. The other steps start after step 6 of
 > [the compiler that compiles itself](the-compiler-compiles-itself.md) and after the steps that section 9 names.
 
@@ -38,7 +37,7 @@ threads.
 | 7 | Keyword arguments: one small code for each set of keywords that callers give. It fills in the default values. | the same |
 | 8 | Print works as in Julia, but a name has no module. | the same |
 
-All other choices in this plan are proposals of the assistant.
+All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
 
 ## 3. What the measures showed
 
