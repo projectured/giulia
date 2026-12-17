@@ -35,7 +35,7 @@ refuse(reason) = throw(Refused(reason))
 # ── uses ────────────────────────────────────────────────────────────────────
 struct Object; expression::Any; end      # the place of a use of a field; the others are :outside (a head, a type) and :inside
 change_uses(change, e) = e isa Use ? change(e, :inside) : e isa Expr ?
-    e.head === :. ? Expr(:., change_uses(change, e.args[1]), change(e.args[2], Object(e.args[1]))) :
+    e.head === :. && e.args[2] isa Use ? Expr(:., change_uses(change, e.args[1]), change(e.args[2], Object(e.args[1]))) :
     Expr(e.head, Any[change_uses(change, a) for a in e.args]...) : e
 change_type(change, t) = t isa Use ? change(t, :outside) : t
 change_uses(change, c::Content) = c
@@ -54,7 +54,8 @@ collect_variables(::Content) = Set{Symbol}()
 # ── questions about a program ───────────────────────────────────────────────
 is_group(p, id) = get(p.contents, id, nothing) isa Group
 has_name(c) = !(c isa Method_ || c isa Group)
-find_fields(p) = Dict{Id,Id}(f => s for (s, c) in p.contents if c isa Struct for (f, _) in c.fields)
+get_definitions(id, c) = Pair{Id,Content}[id => c]      # a content can hold more than one, such as a macro call (macro-programs.jl)
+find_fields(p) = Dict{Id,Id}(f => s for (id, c) in p.contents for (s, d) in get_definitions(id, c) if d isa Struct for (f, _) in d.fields)
 find_group(p, id) = (for (g, l) in p.order; id in l && return g; end; nothing)
 function make_index(p)               # the live things with a name; a field is not here, because its struct gives it a meaning
     index = Dict{String,Vector{Id}}()
@@ -88,7 +89,7 @@ function find_variables(t, c)
     walk(e) = e isa Expr && (e.head === :(=) ? get!(() -> find_type(t, variables, e.args[2]), variables, e.args[1]) : foreach(walk, e.args))
     walk(c.body); return variables
 end
-const OPERATORS = (:+, :-, :*, :<, :(==))
+const OPERATORS = (:+, :-, :*, :<, :<=, :(==))
 function find_type(t, variables, e)
     e isa Bool && return :Bool
     e isa Int && return :Int
@@ -99,7 +100,7 @@ function find_type(t, variables, e)
         for (f, x) in t.p.contents[s].fields; f == e.args[2].id && return get_type(t.p, x); end
         return nothing
     end
-    f = e.args[1]; f in OPERATORS && return f in (:<, :(==)) ? :Bool : :Int
+    f = e.args[1]; f in OPERATORS && return f in (:<, :<=, :(==)) ? :Bool : :Int
     f isa Use && !is_open(f) || return nothing
     get(t.p.contents, f.id, nothing) isa Struct && return f.id
     types = Any[find_type(t, variables, a) for a in e.args[2:end]]
@@ -131,9 +132,11 @@ function bind_open(p)
     end
     return p
 end
+find_live(p) = Set{Id}(x for (id, c) in p.contents for (x, _) in get_definitions(id, c))
 function forget_names!(p)            # of deleted things that nothing uses
     used = Set{Id}(u.id for c in values(p.contents) for u in collect_uses(c)); fields = find_fields(p)
-    filter!(((id, _),) -> haskey(p.contents, id) || haskey(fields, id) || id in used, p.names); return p
+    live = find_live(p)
+    filter!(((id, _),) -> id in live || haskey(fields, id) || id in used, p.names); return p
 end
 # Each edit ends here: open uses can now have a thing, and no function can have two methods with the same types.
 function finish(p)
@@ -349,7 +352,7 @@ function set_text(before, text, group)          # the number of a thing that the
     return p
 end
 function rename(p, id, name)
-    haskey(p.contents, id) || haskey(find_fields(p), id) || refuse("no such thing")
+    haskey(p.contents, id) || id in find_live(p) || haskey(find_fields(p), id) || refuse("no such thing")
     p = copy(p); p.names[id] = name; return FAULT === :no_bind ? forget_names!(p) : finish(p)
 end
 function delete_thing(p, id)
