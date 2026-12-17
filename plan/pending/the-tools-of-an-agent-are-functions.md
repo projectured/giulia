@@ -1,0 +1,341 @@
+# The tools of an agent are functions
+
+> **Status (2026-12-17):** approved by the owner, who decided the main points in a discussion. No step started. Step 1 can
+> start at any time. The other steps start after step 6 of [the compiler that compiles itself](the-compiler-compiles-itself.md), so the server is written one time.
+
+## 1. The goal
+
+An agent reads a program, changes it, tries it, and repeats this. The compile and the tests of one edit take 4 to 53 ms
+today. This plan gives the agent the tools for all the other work.
+
+It answers one question:
+
+**Can an agent do all its work with few commands and with code, and is the program never left in a half-done state?**
+
+The tools know nothing about any project. They work in the same way for each program of Giulia.
+
+### Where the time goes now
+
+These counts come from the records of agent sessions on this machine, made on 2026-12-17:
+
+| Fact | Number |
+|---|---|
+| The two sessions that built Giulia, about 7 hours together | 54 % of the time in commands, 46 % in the thought and the text of the agent |
+| The part of the agent's own time before commands that change files | about 80 % |
+| Text replacements in these two sessions | 1,279, and half of the text that the agents sent for them was old text |
+| The mean size of such a replacement, and of a whole function of the compiler | 353 and 499 characters |
+
+These agents worked with files and with Julia, because the compiler does not run in its own system yet. When it does, the
+time in commands becomes small, and the agent's own time stays.
+
+An edit by whole definitions needs no old text and no file, and it is not much longer. So `giulia set` stays the normal
+way to edit, and this plan adds no command that changes a part of a definition.
+
+## 2. What is decided
+
+| | Decision | Source |
+|---|---|---|
+| 1 | There are few commands, and the agent can use the same functions in its code. | the owner, 2026-12-17 |
+| 2 | Text is always a fallback, also for the whole program: print, edit, parse. | the owner, 2026-12-17 |
+| 3 | An instance is like a REPL. The agent manages its state. | the owner, 2026-12-17 |
+| 4 | A request takes effect completely, or not at all. | the owner, 2026-12-17 |
+| 5 | An instance takes new versions when the agent asks. The system only checks that no old value of a changed struct exists and that no changed function runs. It converts nothing, and it makes no value again without a request. | the owner, 2026-12-17, in the discussion about the port of the editor |
+| 6 | Giulia is for programs of any kind, and has no knowledge of projectured. | the owner, 2026-12-17 |
+
+All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
+
+**What decision 4 replaced.** At first, code from an agent could only return a result. This does not fit a REPL, where code
+must change the state. It also asked for a special form of code for an edit in many places.
+
+## 3. An example
+
+The program of the branch `agent-a` reads a large file and adds up a column. The sum is wrong.
+
+```
+giulia uses agent-a sum_column                                  which functions use it
+giulia start agent-a work                                       an instance with the name `work`
+giulia evaluate work 'table = read_table("large.csv")'          3 s; the instance keeps `table`
+giulia evaluate work 'remove_empty_rows!(table)'                `table` stays changed
+giulia evaluate work 'sum_column(table, 2)'                     the wrong sum
+giulia set agent-a < new-text                                   a new body, and the results of the tests
+giulia update work                                              the instance takes the new body
+giulia evaluate work 'sum_column(table, 2)'                     the correct sum; nobody read the file again
+giulia stop work
+```
+
+The second example gives a new argument to 40 callers of `sum_column`. It is one request and one edit:
+
+```julia
+for caller in find_callers(program, "sum_column")
+    text = get_text(program, caller)
+    set_text!(program, replace_text(text, "sum_column(table, ", "sum_column(table, limit, "))
+end
+```
+
+If the code stops at caller 25, the branch is as it was before the request.
+
+## 4. The tools
+
+### Query the program
+
+The shares are from 10,492 steps in which agents read something, in 11 sessions in all our projects. Many of them read
+documents and records, and not code. Step 1 counts the steps that read code.
+
+| What the agent wants to know | Share | Command | Function |
+|---|---|---|---|
+| Where is this used or defined? | 31 % | `giulia uses <branch> <thing>` | `find_uses`, `find_callers` |
+| What does this code say? | 34 % | `giulia show <branch> [<thing>...]` | `get_text` |
+| What changed? | 22 % | `giulia compare <branch> <branch>` | `compare_programs` |
+| What is there? | 12 % | `giulia list <branch> [<text>]` | `find_definitions` |
+
+- **`uses`** gives each place that uses a function, a struct, a field or a constant: the definition, and the text of the
+  expression. Today `show` gives only the callers of one function.
+- **`show`** takes more than one thing. Today it takes one, or prints the whole program.
+- **`compare`** gives each definition that differs, with both texts.
+- **`list`** gives a line for each definition: its name, the types of its arguments, its result type, and the first line
+  of its comment. With a text, it gives only the definitions that contain this text.
+
+### Change the program
+
+| Command | State | Function |
+|---|---|---|
+| `giulia set <branch>` | exists; its answer also gets the results of the tests | `set_text!` |
+| `giulia set <branch> --whole` | new | none |
+| `giulia delete <branch> <thing>` | exists | `delete_definition!` |
+| `giulia rename`, `bind`, `move` | come with [the bound database](the-program-is-a-bound-database.md) | `rename!`, `bind!`, `move!` |
+| `giulia branch`, `merge`, `take`, `delete-branch` | exist, or come with [the macros](the-macros-are-a-program-of-their-own.md) | none, because they are about more than one program |
+
+- **`set` gives the results of the tests.** It stores the program first, so nothing is lost when the agent ends the command.
+  The answer counts the tests that passed, and names each other one. `giulia test` stays.
+- **`set --whole` is the fallback for the whole program.** The text is the whole program, so a definition that is not in it
+  is deleted. The answer lists each deleted one. Without `--whole`, a text can not delete anything, because the system can
+  not know that it is complete.
+- **`show --numbers`** prints the form that git holds, with the number of each thing. A definition that gets another name in
+  such a text is then still the same thing.
+
+### Control the instances
+
+| Command | What it does |
+|---|---|
+| `giulia start <branch> <name>` | starts an instance with the program that the branch has now |
+| `giulia evaluate <name> <code>` | runs code in the instance; with `-`, the code is the input of the command |
+| `giulia update <name>` | gives the instance the newest program of its branch |
+| `giulia forget <name> <variable>...` | removes variables |
+| `giulia stop <name>` | ends the instance |
+| `giulia instances` | lists each instance and each program of `giulia run`: its branch, its program, its age, its memory, its variables with their types, and what runs now |
+
+`giulia run` does not change. It is for a program that runs alone and follows its branch.
+
+## 5. A request takes effect completely, or not at all
+
+A request can change two things: the instance in which it runs, and the branch of this instance.
+
+- **The instance.** Before the code runs, the process makes a copy of itself (`fork`). The copy is a backup, and it only
+  waits. The code runs in the instance. When it ends well, the backup is thrown away. In each other case the instance ends,
+  and the backup takes its place. The other cases are an error, a full stack, a limit, a crash, and an agent that ends the
+  command.
+- **The branch.** The server holds the changed program in memory until the code ends. Then it stores one program and moves
+  the branch. So 40 changes are one edit, with one check, one compile and one run of the tests.
+- **Both together.** The instance first says that the code ended, and it runs no more code of the agent. Then the server
+  stores the edit, and then the backup ends. If the instance dies after the server stored the edit, the backup does not take
+  its place. The instance is then gone, as after `stop`, and the answer says so.
+- **Another agent changed the branch in this time.** A request that changes the program then fails, and nothing takes
+  effect. The agent sends it again. A request that only reads goes on with the program that it started with.
+- **An update of the instance** is a request too, and follows the same rule.
+
+**Why a copy is necessary.** `error` or a wrong index already leaves the code without an end of the process. But the
+code can have changed half of the data before this point. Decision 25 of
+[the design decisions](../../documentation/design/design-decisions.md#25-a-step-that-breaks-a-limit-does-not-end-the-program)
+names this limit.
+
+**What the rule can not cover:** the world outside. A file that the code wrote and a message that it sent stay. The answer
+of a request that failed names each C function that ran and has no declaration that it depends only on its arguments.
+
+### Three ways to use the copy
+
+The owner proposed the second way on 2026-12-17. Its main point is that the instance stays the same process, with its
+threads, its windows and its open libraries. The third way keeps this point and runs the code only once. That choice is a
+proposal of the assistant.
+
+| Way | Runs of the code | The instance after a good request | After a request that failed |
+|---|---|---|---|
+| The code runs in the copy, and the copy becomes the instance | 1 | a new process | the same process |
+| The code runs in the copy as a trial. The copy is thrown away, and the code runs again in the instance | 2 | the same process | the same process |
+| **The code runs in the instance, and the copy is a backup** | 1 | the same process | a new process |
+
+The second run of a trial costs the same time again. It also writes each file and sends each message two times. It can end
+in another way than the trial, for example when the code reads a clock or a file that changed. Then the half-done state is
+there again.
+
+A small program in C compared the three ways. An instance held a region of memory, and each request changed 1 MB of it. Each
+sixth request crashed. The table has the medians as the range of four runs, three of them with 200 good requests and 40
+crashes and one with 50 and 10, while other work used the machine:
+
+| Memory of the instance | The copy takes over | Trial | Backup | Backup, after a crash |
+|---|---|---|---|---|
+| 10 MB | 0.5 to 1.7 ms | 0.8 to 2.0 ms | 0.4 to 0.9 ms | 0.5 to 1.3 ms |
+| 100 MB | 1.4 to 6.7 ms | 3.4 to 12 ms | 1.3 to 5.9 ms | 2.0 to 12 ms |
+| 1,000 MB | 22 to 34 ms | 46 to 96 ms | 44 to 80 ms | 67 to 130 ms |
+| 100 MB, and the code computes for 100 ms (one run) | 106 ms | 211 ms | 107 ms | 110 ms |
+
+The state was correct at the end of each run. Step 1 puts this program into `probe/`.
+
+## 6. An instance
+
+- **A request is a function.** Its arguments are the variables of the instance, and its result is the value of the last
+  expression with each new variable. So the language gets no global state, and the compiler checks a request as each other
+  function. An error in the types is found before the code runs.
+- **The variables belong to the instance,** and not to the program. A new request can give a variable another type.
+- **A request holds no definitions.** A function or a struct goes into the branch, with `set`. A function that an agent
+  needs for one hour is deleted later.
+- **The memory is one region,** as for each run. It stays until the instance ends. `forget` gives no memory back, because
+  there is no garbage collector. `instances` shows the memory, and an agent that needs it starts a new instance. The limit
+  is 4 GB, as for each run.
+- **The limit of the time** is 10 s of processor time, or the seconds that the agent gives with `--time`.
+- **One request at a time.** A second request for the same instance waits. Instances do not wait for each other.
+- **Nothing is kept in the store.** The value of a request depends on what the agent did before, so no other program can
+  use it.
+- **An instance that nobody uses ends** one hour after its last request, or when its branch is deleted or the server stops.
+  The next request then says why the instance is gone.
+
+### The update
+
+The server applies the rule of decision 5. Between two requests no function runs, so only the structs matter. The type of
+each variable is known. An update is refused when the type of a variable is or holds a struct that changed. The answer
+names the variable and the way to the struct, such as `table.rows[...]`. The agent then does this:
+
+```
+giulia evaluate work 'saved = get_cells(table)'       arrays of numbers and texts
+giulia forget work table
+giulia update work
+giulia evaluate work 'table = make_table(saved)'      a value of the new struct
+```
+
+**The system says what is old, and does nothing about it.** After a `set`, each answer of `evaluate` lists the functions that
+the branch has in a newer version, until the agent sends `update`. The answer of `update` lists the functions that changed.
+A variable that old code computed keeps its value.
+
+## 7. The commands are functions
+
+- **The tools are a program of their own,** written in Giulia. The server chooses its version, as it chooses the compiler.
+  So a program does not name its tools, and no tool is in the program of an agent.
+- **One table** gives each command of section 4 its function. The client sends the words of the command, and the server
+  calls the function with them. The help is made from this table and from the comment above each function, so nobody writes
+  it twice.
+- **A request binds a name** in the program of the agent and in the tools. When both have the name, the request is refused.
+  The error gives both numbers, as in the rules of the bound database.
+- **`program` is a variable that each instance has.** It means the newest program of the branch. `get_program("main")` gives
+  the one of another branch, which a request can only read.
+- **A thing is a text,** such as `"sum_column"` or `"State.speed"`, as in the commands. The language has no functions as
+  values yet.
+- **The process asks the server** for each question and each change, through one connection. Only the server opens the store.
+- **Text first, trees later.** `get_text` and `set_text!` need nothing new in the language. Functions that change a tree,
+  such as `add_argument!`, use the type `Code` of the plan of the macros, and come after it.
+- **The commands for instances have no function.** Code in an instance controls only this instance.
+
+## 8. The answers
+
+An answer is JSON, as today. It goes into the memory of an agent, so its size has a price:
+
+```json
+{"value": 4950, "type": "Int", "changed": ["total"], "milliseconds": 1.3,
+ "newer": ["sum_column(Table, Int)"]}
+```
+
+- **An answer has at most 10,000 characters.** It says how much it left out. `--all` gives everything.
+- **A large value is cut in its middle:** the first and the last elements, and the number of all of them.
+- **An error in the code** gives the reason, the text of the expression, and that nothing took effect.
+
+## 9. What changes in the system
+
+- **The run process** gets a new way to work: it waits for requests, keeps its region between them, and makes a
+  backup before each one.
+- **The server** gets a list of the instances. `collect` keeps the code and the program of each one.
+- **The store** does not change.
+- **The documents** get a requirement for the tools of an agent, and a decision for each of these: the backup of an
+  instance, the request as a function, the tools as a program, and the edit that waits for the end of the code. The entry
+  of decision 23 says why `giulia run` has no such commands, and must name this plan.
+
+## 10. The steps
+
+The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit. Steps 2 to 7
+come before step 7 of the plan of the compiler, because the agents that change the compiler then have these tools.
+
+- [ ] **Step 1: the probe.** It has two parts, and no compiler.
+  *The instance:* the program of section 5, with deliberate kills at random moments, also between the last steps of a
+  request.
+  *The queries:* 300 random steps in which agents read code, from the records of the sessions. For each one, which of the
+  four queries answers it, and with how many characters.
+  *Done when* no kill leaves a half-done state, and the four queries answer at least 80 % of the steps. If they answer less,
+  the report names what is missing, and the owner decides.
+- [ ] **Step 2: the queries.** `uses`, `compare`, `list` and `show` with more things, as functions of the tools and as
+  commands, with the table and the help of section 7.
+  *Done when* each command and its function give the same answer in 1,000 random programs, and `find_uses` agrees with a
+  search in the trees of the whole program.
+- [ ] **Step 3: the edits by text.** The results of the tests in the answer of `set`, `set --whole`, and `show --numbers`.
+  *Done when* `show` and then `set --whole` change nothing in 1,000 random programs, and random changes of the whole text
+  give the program of this text.
+- [ ] **Step 4: the instances.** `start`, `evaluate`, `forget`, `stop` and `instances`.
+  *Done when* the example of section 3 runs without its `update`, and each case of section 5 that ends a request leaves the
+  variables as they were.
+- [ ] **Step 5: the update of an instance.**
+  *Done when* the two examples with `update` run, and a struct that changed is refused in each place where a variable can
+  hold it: a field, an array, and an array in a field.
+- [ ] **Step 6: code that reads and changes the program.** The variable `program`, with the functions of section 4.
+  *Done when* the second example of section 3 makes one program, an error at caller 25 makes none, and two agents on one
+  branch never lose an edit.
+- [ ] **Step 7: the proof, the measures and the comparison.** Section 11, with a report in this plan.
+
+## 11. The proof and the measures
+
+**The proof.** 10,000 random requests to instances: new variables, changes in place, edits of the branch, errors, crashes,
+kills and updates. After each request, three things must hold:
+
+1. the variables and the branch are both those from before the request, or both those from after it, or the
+   instance is gone and the branch has the whole edit;
+2. each value is the one that the Julia REPL gives for the same code, with the same program;
+3. an edit by code gives the same program and the same test results as `set` with the same texts.
+
+One difference stops the plan until its cause is known.
+
+**The measures.** The limits are proposals of the assistant. Nobody measured them, except the copy in section 5.
+
+| | Measure, as the median of 100 | Limit |
+|---|---|---|
+| 1 | a query in a program with 10,000 functions | 10 ms |
+| 2 | `evaluate` of a new expression in an instance with 100 MB, with its compile | 20 ms |
+| 3 | the same with 1,000 MB | 100 ms |
+| 4 | memory that a new instance has alone | 0.5 MB |
+| 5 | an edit of 100 definitions by code, against `set` with the same texts | 20 ms more |
+| 6 | the size of the answers, against what the agents read today for the same questions | a report |
+
+**The comparison.** Agents solve ten prepared tasks in one program, once with these tools, and once with text files and
+Julia. The report gives the number of requests, the characters that the agent sent and read, and the time. This step uses
+a model, so it starts only on the word of the owner.
+
+If a limit does not hold, the report names the cause. The owner then decides how to continue.
+
+## 12. Not in this plan
+
+- **The report of a fault.** It is step 5 of the plan of the compiler. A request that failed can use it later, because the
+  instance is still in the state from before the request.
+- **An instance that starts from a program of `giulia run`,** to look at its state without a stop of the program. The copy of
+  section 5 makes it possible.
+- **Code that controls instances,** or that runs the tests of a program that it changed and did not store.
+- **Tasks and background work.** The discussion about the port of the editor decides them.
+- **Documents.** The database holds only the program. An agent reads documents as files.
+
+## 13. Risks
+
+- **The outside world.** A request that failed can leave a file behind. The answer names the C functions that ran, but it can
+  not undo their work.
+- **C libraries with threads.** A copy of a process keeps only one thread. So such a library works until a request fails, and
+  it can stop in the backup that takes over. Step 4 tests a library that starts no thread, and the documents name the limit.
+- **Memory that stays.** A request that makes many values fills the region, also when it keeps none of them. The garbage
+  collector of the plan of the editor solves this.
+- **A large instance.** With 1,000 MB, each request costs 44 to 80 ms for the backup. An agent feels no difference, but a loop of
+  a thousand requests does. Such a loop is better as code in one request.
+- **The name of a tool in a program.** An agent that changes the tools has each of their names in its own program, and must
+  write the numbers.
+- **The habit of agents.** They know files and shell commands well. The comparison of section 11 shows if they use these tools,
+  and if the tools help.
