@@ -181,6 +181,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - [ ] **Step 3: the seed.** The three files, `giulia write-seed`, and the start with an empty store.
   *Done when* a clone starts with the seed, and the compiler that it makes compiles itself to the same bytes. A change that needs a new seed must
   fail the test, and the two commits of section 4 must make it pass.
+  The functions that select the code and write it into files are also for [the executables](a-program-becomes-an-executable.md).
 - [ ] **Step 4: the tests of the compiler,** and `comparison/` for the reader, the language, the names and the compiler.
   *Done when* measure 4 holds for 1,000 random faults in the compiler.
 - [ ] **Step 5: the tests of the server.** Then `src/` and the package go away.

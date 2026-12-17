@@ -43,6 +43,7 @@ It serves the goals of the project in this way:
 | 10 | A probe with a measure decides a hard question. If the answer is still not clear, the owner decides. | the owner, 2026-12-16 |
 | 11 | The code of Giulia must be as fast as that of Julia: "bootstrapping the compiler only works if it's on par with the Julia execution speed". Section 5 has the way and section 9 the limit. | the owner, 2026-12-16; the way and the limit are proposals |
 | 12 | The compiler finds the type of a call that selects its method when the program runs. A promise of one type for all methods of a function is possible, and not necessary. | the owner, 2026-12-16, who agreed to this proposal |
+| 13 | The store keeps all answers of the compiler, and not only those that cost much time. Section 3 has the rule. | the owner, 2026-12-17 |
 
 The decisions of the first plan stay, and also its two open points. All other choices in this plan are
 proposals of the assistant.
@@ -109,6 +110,18 @@ Four results follow:
 - **The compiler is an input too.** Giulia marks each function that runs. So the record of an answer
   also holds the compiler functions that made it, each with the hash of its bytes. Many answers have
   the same set of functions, so the store keeps each set one time.
+
+### Which answers the store keeps
+
+**All answers that have a record.** The server in Julia keeps them only in its memory. So after a restart, and each time when they fill the memory,
+it checks the whole program again. From step 6 on, they are in the store:
+
+- **After a restart,** the compiler makes no answer again that the store has. The memory of the server holds only what it needs now.
+- **An answer of an input** is the program itself, so it is not stored a second time. An answer from a circle of calls has no record, so it is made again.
+- **`collect` keeps** each answer that the program of a branch uses, with its record, and deletes the others. This is the rule for machine code too.
+
+**Rejected:** only the answers that cost much time, such as the text for LLVM. The store is smaller then. But the others are made again after each restart, and
+somebody must keep the list correct. Measure 6 shows how much space all answers need. Today nobody knows it.
 
 ### Why not the cells of projectured
 
@@ -438,7 +451,8 @@ the owner does.
   in Julia.
   [The bound database](the-program-is-a-bound-database.md) comes before this step, because this step writes the store again.
   *Done when* the commands of the first plan give the same answers as before, no Julia process runs,
-  and a fault in one compile process or in one test stops nothing else.
+  and a fault in one compile process or in one test stops nothing else. The store has all answers (section 3): in 10,000 random edits with
+  restarts and with `collect` between them, the compiler makes no answer that the store has, and each stored answer is equal to a new one.
 - [ ] **Step 7: its own cycle.** An agent changes the compiler with `giulia set`, and the server takes
   the update.
   [The system needs no Julia](the-system-needs-no-julia.md), steps 3 to 6, come directly after step 6 and before this step, because
@@ -818,7 +832,7 @@ to those of stock Julia. One difference stops the plan until its cause is known.
 | 3 | memory that the server has alone between two requests | 40 MB |
 | 4 | first compile of the whole compiler with an empty store, with 16 processes against 1 | 8 times faster |
 | 5 | compile of the compiler by itself, without the time in LLVM, against the same compiler in Julia after its first run | 1.2 times the time of Julia |
-| 6 | growth of the store for each edit of the compiler, mean of 200 | a report |
+| 6 | growth of the store for each edit of the compiler, mean of 200; the size of all answers with their records, for the compiler and for a program with 10,000 functions | a report |
 | 7 | questions that were computed again with an equal answer, for each question | a report, which finds questions that read too much |
 | 8 | memory that one more test process has alone, and one more compile process before its work | 0.5 MB |
 | 9 | time from a test that failed to its report, without the time of the two runs | 100 ms |

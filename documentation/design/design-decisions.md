@@ -630,14 +630,15 @@ system finds the data that the program can still reach. Then it moves the live v
 are beside the data. A search starts only after the program used a set amount of memory, such as 256 MB, and never because of time.
 
 - **Why moves:** a page is free only when no value in it is alive. With 80 million small values of which 1 % stay alive, the heap of Julia has 41 MB when they lie
-  together and 696 MB when each one lies alone.
+  together and 696 MB when each one lies alone. A C program with the moves has 37 MB in the second case.
 - **Why beside the data:** a process that shares pages with another one does not write into them. Most tests end before the first search.
 - **What does not move:** a value that a running function can point to, a value that the program declared as fixed because C keeps its address, and a
   page that the process shares with its parent. `objectid` is a stored number, so a move does not change it.
 - **Rejected:** to count the users of a value, because values in a circle never become free. Also a search beside the program that runs, because each write then costs
   time. **Rejected:** to move nothing, as Julia does, and to move all values each time.
-- **Not measured:** the time of the moves. Step 1 of the plan measures it.
-- **Shown by:** [editor-memory.jl](../../probe/editor-memory.jl) for the need: the projectured editor makes 4.7 MB with each key.
+- **The time:** a search of the live values of one document of the projectured editor takes about 4 ms, and one of 51 documents takes 59 to 87 ms.
+- **Shown by:** [editor-memory.jl](../../probe/editor-memory.jl) for the need: the projectured editor makes 4.7 MB with each key. [search-memory.c](../../probe/search-memory.c)
+  for the time and the memory, with the values that [write-live-values.jl](../../probe/write-live-values.jl) wrote.
 
 ## 48. Scoped values, and no other global state
 
@@ -666,7 +667,8 @@ full stack. Full memory ends the process. An exception holds the list of the cal
 - **Why no lines:** decision 8. An expression says the place, and a comment above it changes nothing.
 - **The way is a proposal:** `try` saves a few registers, and `throw` goes back to them. Each function keeps the address of the call before it, so the list needs no search.
 - **Rejected:** each function tells its caller if it failed, which costs each call one more test. **Rejected:** tables as in C++, with which a throw is slow.
-- **Shown by:** [exception-and-dictionary-costs.jl](../../probe/exception-and-dictionary-costs.jl) for Julia: 5 ns for a `try`, and 3.5 µs for a throw that is 10 calls deep.
+- **Shown by:** [exception-and-dictionary-costs.jl](../../probe/exception-and-dictionary-costs.jl) for Julia: 5 ns for a `try`, and 3.5 µs for a throw that is 10 calls deep. [exception-costs.c](../../probe/exception-costs.c)
+  for the form of the plan: 1.2 ns and 0.03 µs.
 
 ## 51. An update looks at the real values
 
@@ -686,7 +688,8 @@ the key. `==` ignores the order.
 - **Rejected:** the order of Julia for texts and numbers. Giulia must then copy the hash and the growth of its tables exactly.
 - **Cost:** the same look-up in small tables. The Julia package with this order needs two times as long in a table with 10,000 texts. For a delete in a
   table with 100 texts, it needs six times as long. The plan has limits for its own form.
-- **Shown by:** [exception-and-dictionary-costs.jl](../../probe/exception-and-dictionary-costs.jl).
+- **Shown by:** [exception-and-dictionary-costs.jl](../../probe/exception-and-dictionary-costs.jl) for Julia, and [dictionary-in-order.c](../../probe/dictionary-in-order.c) for the form of the
+  plan. With 10,000 texts, it needs 0.8 of the time of `Dict` to look one up, and the same memory.
 
 ## 53. An open use of a field keeps its name
 
@@ -818,6 +821,42 @@ system has, or the file that the variable `GIULIA_LLVM` names. Another version i
   compiled its own source in 0.113 s with this code, and in 0.110 s with code for the processor of the machine (the median of 15 runs each).
 - **Cost:** while the server is in Julia, its process has two copies of LLVM, because Julia has one of its own.
 - **Shown by:** [LibraryTest.jl](../../test/LibraryTest.jl), and the plan for the runs with each version.
+
+## 66. The command names the function that starts an executable
+
+**Planned** in [a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md). **The owner.** `giulia build main 'count_words(Vector{String})' count-words` makes a file that calls this function with the
+arguments of the command line. The function gives the exit code.
+
+- **Why:** one program can give many executables, and no name of a function is special.
+- **Rejected:** a function with the fixed name `main`. **Rejected:** `make_state` and `advance`, as in `giulia run`. They exist so that a running program can take an edit, and an executable takes none.
+
+## 67. An executable has the same form of code as the tests
+
+**Planned** in the same plan. **The owner.** A call goes through the program table, as in a test. LLVM makes the code again for each x86-64 processor, from the same text.
+
+- **Why:** the tests check the form of code that people run, and a second build compiles only what changed.
+- **Rejected:** direct calls. Each proof must then cover two forms of code.
+- **Cost:** the compiler needs 5 to 6 % fewer cycles of the processor with direct calls, and 9 to 10 % fewer when LLVM also sees the whole program and no function has a mark. The small program of
+  [call-speed.c](../../probe/call-speed.c) needs 9.8 to 10.3 ms with direct calls and 12.1 to 12.3 ms with the table.
+- **Shown by:** [direct-calls.jl](../../probe/direct-calls.jl), for the cost.
+
+## 68. An executable is the run process with a program behind its end
+
+**Planned** in the same plan. **A proposal,** but for the libraries: that an executable uses the C libraries of the system is a decision of the **owner**. The run process looks at the end of its own file. When a program is there, it starts it.
+
+- **Why:** there is no linker, no C compiler at the build, and no second runtime.
+- **Rejected:** a folder with the executable and its C libraries. It can come later without another form of the file.
+- **Cost:** `strip` removes the program. A person must install the libraries that the program uses.
+- **Shown by:** [program-in-own-file.c](../../probe/program-in-own-file.c), which needs 0.2 ms from start to end.
+
+## 69. The store keeps all answers of the compiler
+
+**Planned** in [the compiler compiles itself](../../plan/pending/the-compiler-compiles-itself.md#which-answers-the-store-keeps), step 6. **The owner.** Each answer goes into the store with its record. `collect` keeps those that the program of a
+branch uses.
+
+- **Why:** a new server does not check the whole program again, and its memory holds only what it needs now.
+- **Rejected:** only the answers that cost much time. The others are made again after each restart, and somebody must keep the list correct.
+- **Cost:** space on the disk. Nobody measured it.
 
 ## Open decisions
 

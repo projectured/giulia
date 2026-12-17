@@ -34,6 +34,7 @@ projectured editor and a simulation IDE that is built on it.
 | [GR-JULIA-SYNTAX](#gr-julia-syntax) | The syntax is a subset of Julia | built |
 | [GR-FAST-CODE](#gr-fast-code) | Machine code from LLVM, as fast as Julia | in part |
 | [GR-C-LIBRARIES](#gr-c-libraries) | A program uses C and C++ libraries | in part |
+| [GR-EXECUTABLE](#gr-executable) | A program runs without Giulia | planned |
 
 ## The cycle
 
@@ -137,3 +138,9 @@ its code needs 0.6 to 0.7 times the time of Julia; see
 A program can call external C and C++ libraries, as Julia can. The owner named this as important on
 2026-12-16. A program can call C functions with numbers, pointers, arrays and texts. C code that calls a function of
 Giulia, and structs that C takes by value, are open.
+
+### GR-EXECUTABLE
+
+An agent can make one file from a program, and a person starts it on a Linux system that has no Giulia. The owner asked for this on 2026-12-17. The system must
+have the C libraries that the program uses. It is planned in
+[a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md).

@@ -37,6 +37,6 @@ for (kind, make_key) in (("numbers", i -> i * 7919), ("texts", i -> "field_" * s
         table = fill_table(Table, keys)
         println(count, " ", kind, ", ", name, ": fill ", measure(() -> fill_table(Table, keys), rounds, count), " ns, look up ", measure(() -> look_up(table, keys), rounds, count),
                 " ns, walk ", measure(() -> walk(table), rounds, count), " ns, delete and put ", measure(() -> delete_and_put(table, keys), rounds, count),
-                " ns, ", round((Base.summarysize(table) - Base.summarysize(keys)) / count; digits = 1), " bytes for each entry without the keys")
+                " ns, ", round((Base.summarysize(table) - Base.summarysize(keys) + sizeof(keys)) / count; digits = 1), " bytes for each entry without the memory of its key")
     end
 end
