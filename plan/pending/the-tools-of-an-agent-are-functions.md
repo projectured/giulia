@@ -1,8 +1,7 @@
 # The tools of an agent are functions
 
 > **Status (2026-12-17):** approved by the owner, who decided the main points in a discussion. Step 1 is done (section 10.1).
-> Its second condition does not hold: the four queries answer 71 to 78 % of the steps, and not 80 %. Section 10.1 proposes a
-> change of the queries, and the owner decides it. The other steps start after step 6 of
+> The owner accepted the change of the four queries that it proposed. The other steps start after step 6 of
 > [the compiler that compiles itself](the-compiler-compiles-itself.md), so the server is written one time.
 
 ## 1. The goal
@@ -43,6 +42,7 @@ way to edit, and this plan adds no command that changes a part of a definition.
 | 4 | A request takes effect completely, or not at all. | the owner, 2026-12-17 |
 | 5 | An instance takes new versions when the agent asks. The system only checks that no old value of a changed struct exists and that no changed function runs. It converts nothing, and it makes no value again without a request. | the owner, 2026-12-17, in the discussion about the port of the editor |
 | 6 | Giulia is for programs of any kind, and has no knowledge of projectured. | the owner, 2026-12-17 |
+| 7 | `list` with a text prints the lines that contain it, a group limits a query, `uses` takes more than one name, and `compare` prints only the changed lines. | the owner, 2026-12-17, who accepted this proposal after step 1 |
 
 All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
 
@@ -81,22 +81,24 @@ If the code stops at caller 25, the branch is as it was before the request.
 ### Query the program
 
 The shares are from 10,492 steps in which agents read something, in 11 sessions in all our projects. Many of them read
-documents and records, and not code. Section 10.1 has the count for the steps that read code, and proposes a change of this
-table.
+documents and records, and not code. Section 10.1 has the count for the steps that read code.
 
 | What the agent wants to know | Share | Command | Function |
 |---|---|---|---|
-| Where is this used or defined? | 31 % | `giulia uses <branch> <thing>` | `find_uses`, `find_callers` |
+| Where is this used or defined? | 31 % | `giulia uses <branch> <thing>... [--in <group>...]` | `find_uses`, `find_callers` |
 | What does this code say? | 34 % | `giulia show <branch> [<thing>...]` | `get_text` |
 | What changed? | 22 % | `giulia compare <branch> <branch>` | `compare_programs` |
-| What is there? | 12 % | `giulia list <branch> [<text>]` | `find_definitions` |
+| What is there, and where is this text? | 12 % | `giulia list <branch> [<text>] [--in <group>...]` | `get_groups`, `find_definitions` |
 
 - **`uses`** gives each place that uses a function, a struct, a field or a constant: the definition, and the text of the
-  expression. Today `show` gives only the callers of one function.
-- **`show`** takes more than one thing. Today it takes one, or prints the whole program.
-- **`compare`** gives each definition that differs, with both texts.
-- **`list`** gives a line for each definition: its name, the types of its arguments, its result type, and the first line
-  of its comment. With a text, it gives only the definitions that contain this text.
+  expression. It takes more than one thing. Today `show` gives only the callers of one function.
+- **`show`** takes more than one thing, and a group is a thing too. Today it takes one, or prints the whole program.
+- **`compare`** gives each definition that differs, with its changed lines. A definition that only one branch has comes with
+  its whole text. `show` gives the whole text of the others.
+- **`list`** has three forms. Alone, it gives the groups, each one with the number of its definitions. With `--in`, it gives a
+  line for each definition of these groups: its name, the types of its arguments, its result type, and the first line of its
+  comment. With a text, it gives the definitions that contain this text, and below each one the lines that contain it.
+- **`--in` limits a query to some groups.** A group is what a file is in git. The function has the same limit as an argument.
 
 ### Change the program
 
@@ -275,11 +277,12 @@ come before step 7 of the plan of the compiler, because the agents that change t
   four queries answers it, and with how many characters.
   *Done when* no kill leaves a half-done state, and the four queries answer at least 80 % of the steps. If they answer less,
   the report names what is missing, and the owner decides.
-  *Done 2026-12-17*, see section 10.1. The first condition holds. The second one does not, and the decision is open.
-- [ ] **Step 2: the queries.** `uses`, `compare`, `list` and `show` with more things, as functions of the tools and as
-  commands, with the table and the help of section 7.
-  *Done when* each command and its function give the same answer in 1,000 random programs, and `find_uses` agrees with a
-  search in the trees of the whole program.
+  *Done 2026-12-17*, see section 10.1. The first condition holds. The second one did not, and the owner accepted a change of
+  the queries, with which they answer 90 to 91 %.
+- [ ] **Step 2: the queries.** `uses`, `compare`, `list` and `show` with more things, in the forms of section 4, as functions of the
+  tools and as commands, with the table and the help of section 7.
+  *Done when* each command and its function give the same answer in 1,000 random programs, `find_uses` agrees with a search in
+  the trees of the whole program, and the changed lines of `compare` make one text from the other.
 - [ ] **Step 3: the edits by text.** The results of the tests in the answer of `set`, `set --whole`, and `show --numbers`.
   *Done when* `show` and then `set --whole` change nothing in 1,000 random programs, and random changes of the whole text
   give the program of this text.
@@ -315,7 +318,7 @@ times. Three runs gave this:
 - **It is a model.** It has no compiler and no C library, and its store is one file. Steps 4 to 6 must show the same for the real
   system.
 
-**The four queries answer 71 to 78 % of the steps.** The records of 14 days have 38,253 steps in which an agent read code. From
+**The four queries answered 71 to 78 % of the steps,** in the form that this plan had before step 1. The records of 14 days have 38,253 steps in which an agent read code. From
 320 random ones, 20 did not read code after all. Two judges looked at the other 300: the assistant, and a smaller model that did
 not see the first judgement. They agree on 260 steps:
 
@@ -343,8 +346,8 @@ not measured.
 | `compare`, 120 commits of projectured | 11,177 and 39,117, for the diff of git | 35,817 and 266,763, for both texts of each definition |
 | `compare` with only the changed lines of each definition | | 8,792 and 31,279 |
 
-**The proposal.** It adds no command. With its first two points, the queries answer 90 % of the steps for the first judge and
-91 % for the second one. The owner did not decide it yet.
+**The change of the queries.** The owner accepted it on 2026-12-17, and section 4 has it. It adds no command. With its first two
+points, the queries answer 90 % of the steps for the first judge and 91 % for the second one.
 
 1. **`list <text>` also prints each line that contains the text,** below the name of its definition.
 2. **A group limits a query.** `uses` and `list` take `--in <group>`. `list --in <group>` gives the definitions of this group, and
