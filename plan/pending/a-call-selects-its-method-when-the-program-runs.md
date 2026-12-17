@@ -1,7 +1,7 @@
 # A call selects its method when the program runs
 
-> **Status (2026-12-17):** written after a discussion with the owner, who decided the main points on the same day. It waits
-> for the approval of the owner. It is the second of five language plans for the port of the projectured editor. Step 1
+> **Status (2026-12-17):** approved by the owner, who decided its main points in a discussion on the same day. No step is
+> done. It is the second of five language plans for the port of the projectured editor. Step 1
 > can start at any time. The other steps start after step 6 of
 > [the compiler that compiles itself](the-compiler-compiles-itself.md), so the server and the run process are written one
 > time.
@@ -38,7 +38,7 @@ faults, with a garbage collector; D. fields by name; E. the outside, such as fil
 | 5 | The compiler finds the type of a call that selects its method at run time. A promise is possible, and not necessary. | the owner, 2026-12-16 ([decision 22](../../documentation/design/design-decisions.md#22-the-compiler-finds-the-type-of-an-open-call-and-a-promise-is-possible)) |
 | 6 | A call goes to a slot that is named by what the caller knows. A closure is named by its place. The use of a field reads only this field. | proposals of step 1 of the plan of the compiler (decisions 19 to 21) |
 
-All other choices in this plan are proposals of the assistant.
+All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
 
 ## 3. What the two measures showed
 
