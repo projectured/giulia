@@ -7,15 +7,17 @@ const RUN_LOCKS = "runs"                     # a file for each branch with a pro
 const STATE_REFUSAL = "a state holds only numbers, Bool values and structs of them that can not change, so it can not hold "
 const WAIT_FOR_READ = 1                      # `POLLIN`
 
-# A program that runs, as its request knows it. `numbers` and `places` are the code that its process can call. `state_key` has the numbers and the types of the
-# fields of each struct in the state, so an equal key means an equal state. The names of the fields in the text of a state are those at the start of the run.
+# A program that runs, as its request knows it. `numbers` and `keys` are the code that its process can call: the number of each slot, and the key of its
+# block in the code file `code_file`. `state_key` has the numbers and the types of the fields of each struct in the state, so an equal key means an equal
+# state. The names of the fields in the text of a state are those at the start of the run.
 mutable struct ProgramRun
     branch::String
     number::Int
     state_type::String
     state_key::String
     numbers::Vector{Int}
-    places::Vector{Int}
+    keys::Vector{Int}
+    code_file::Int
 end
 
 # The functions that a run calls, or the reason why the program can not run. The texts have the long numbers of things.
@@ -51,18 +53,20 @@ function answer_run(store::Store, branch::String, pause_text::String)
     places = Int[]
     text = UInt8[]
     write_state_text!(text, places, bound, state_type, 0)
+    name = make_code_path(use.file)
     bytes = UInt8[]
     append_byte!(bytes, 114)                 # `r`: the client runs the program
     for word in [find_slot_number(use, reached, entries.first_slot), use.callers[2], find_slot_number(use, reached, entries.advance_slot), use.callers[1], pause,
-                 TEST_TIME_LIMIT, compute_state_layout(program, state_type).size, length(places), length(text)]
+                 TEST_TIME_LIMIT, compute_state_layout(program, state_type).size, length(places), length(text), ncodeunits(name)]
         append_word!(bytes, word)
     end
     for place in places
         append_word!(bytes, place)
     end
     append_bytes!(bytes, text)
-    append_bytes!(bytes, make_run_message(use.numbers, use.places, make_changed_line(bound, number, reached)))
-    run = ProgramRun(branch, number, state_type, compute_state_key(program, state_type), use.numbers, use.places)
+    append_text!(bytes, name)
+    append_bytes!(bytes, make_run_message(use.numbers, use.places, make_changed_line(bound, number, reached), "", 0))
+    run = ProgramRun(branch, number, state_type, compute_state_key(program, state_type), use.numbers, use.keys, use.file)
     serve_run!(store, run, bytes)
     close_file(lock)
     end_process(0)
@@ -289,8 +293,9 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------- messages
 
-# A message of a new program: the number of each slot whose code changed, and the place of its code, and the line that the process prints.
-function make_run_message(numbers::Vector{Int}, places::Vector{Int}, line::JsonWriter)
+# A message of a new program: the number of each slot whose code changed, and the place of its code, and the line that the process prints. With the name of a
+# new code file, the message has each slot of the run, and the place of the code that calls `advance` in the new file.
+function make_run_message(numbers::Vector{Int}, places::Vector{Int}, line::JsonWriter, name::String, advance_caller::Int)
     bytes = UInt8[]
     largest = 0
     for number in numbers
@@ -301,6 +306,9 @@ function make_run_message(numbers::Vector{Int}, places::Vector{Int}, line::JsonW
     append_word!(bytes, largest)
     append_word!(bytes, length(numbers))
     append_word!(bytes, length(line.bytes))
+    append_word!(bytes, ncodeunits(name))
+    append_word!(bytes, advance_caller)
+    append_text!(bytes, name)
     for index in 1:length(numbers)
         append_word!(bytes, numbers[index])
         append_word!(bytes, places[index])
@@ -383,8 +391,18 @@ function serve_run!(store::Store, run::ProgramRun, start::Vector{UInt8})
     end
 end
 
-# The message for a new program of the branch of a run. A copy of the request makes it, so a fault ends only the copy, and the run takes no memory for it.
+# The message for a new program of the branch of a run.
 function find_run_update(store::Store, run::ProgramRun, number::Int)
+    message = try_to_find_run_update(store, run, number)
+    while length(message) == 0
+        message = try_to_find_run_update(store, run, number)
+    end
+    return message
+end
+
+# The same, or no byte when `collect` deleted the code file of the update before this request had its lock. A copy of the request makes the message, so a fault
+# ends only the copy, and the run takes no memory for it.
+function try_to_find_run_update(store::Store, run::ProgramRun, number::Int)
     output = make_memory_file()
     fault = make_memory_file()
     process = copy_process()
@@ -405,18 +423,29 @@ function find_run_update(store::Store, run::ProgramRun, number::Int)
         if reason == ""
             reason = combine_texts(["the process of the update ended with ", describe_process_end(code)])
         end
-        return make_run_message(Int[], Int[], make_refused_line(number, combine_texts(["a fault in the server: ", reason])))
+        return make_run_message(Int[], Int[], make_refused_line(number, combine_texts(["a fault in the server: ", reason])), "", 0)
     end
     close_file(fault)
-    # The words of a copy: the count of the slots of the code after the update, or -1 for a refusal; the number and the place of each; and the message.
+    # The words of a copy: the count of the slots of the code after the update, or -1 for a refusal; the code file; the number and the key of each slot; and
+    # the message.
     count = read_number(words, 0, 8)
     place = 8
     if count >= 0
+        file = read_number(words, 8, 8)
+        place = 16
+        # The process of the run opens a new file by its name. So this request holds the lock of the file until the process has the file.
+        if file != run.code_file
+            if !open_code_file!(store, file)
+                return UInt8[]
+            end
+            close_other_code_files!(store, file)
+            run.code_file = file
+        end
         run.numbers = Int[]
-        run.places = Int[]
+        run.keys = Int[]
         for index in 1:count
             push!(run.numbers, read_number(words, place, 8))
-            push!(run.places, read_number(words, place + 8, 8))
+            push!(run.keys, read_number(words, place + 8, 8))
             place = place + 16
         end
     end
@@ -440,7 +469,7 @@ function make_run_update(bound::BoundProgram, run::ProgramRun)
     end
     if reason != ""
         append_word!(words, -1)
-        append_bytes!(words, make_run_message(Int[], Int[], make_refused_line(link.program, show_names(bound, reason))))
+        append_bytes!(words, make_run_message(Int[], Int[], make_refused_line(link.program, show_names(bound, reason)), "", 0))
         return words
     end
     reached = find_reached_slots(program, [entries.advance_slot])
@@ -449,27 +478,39 @@ function make_run_update(bound::BoundProgram, run::ProgramRun)
         error(use.fault)
     end
     append_word!(words, length(reached))
+    append_word!(words, use.file)
+    # In a new code file, each block has another place. So the process gets a whole table, and the line names the slots whose code changed.
+    is_new_file = use.file != run.code_file
     numbers = Int[]
     places = Int[]
     slots = Int[]
     for index in 1:length(reached)
         append_word!(words, use.numbers[index])
-        append_word!(words, use.places[index])
-        if find_old_place(run, use.numbers[index]) != use.places[index]
+        append_word!(words, use.keys[index])
+        is_changed = find_old_key(run, use.numbers[index]) != use.keys[index]
+        if is_changed || is_new_file
             push!(numbers, use.numbers[index])
             push!(places, use.places[index])
+        end
+        if is_changed
             push!(slots, reached[index])
         end
     end
-    append_bytes!(words, make_run_message(numbers, places, make_changed_line(bound, link.program, slots)))
+    name = ""
+    advance_caller = 0
+    if is_new_file
+        name = make_code_path(use.file)
+        advance_caller = use.callers[1]
+    end
+    append_bytes!(words, make_run_message(numbers, places, make_changed_line(bound, link.program, slots), name, advance_caller))
     return words
 end
 
-# The place of the code of a slot number in the run before the update, or -1.
-function find_old_place(run::ProgramRun, number::Int)
+# The key of the block of a slot number in the run before the update, or -1.
+function find_old_key(run::ProgramRun, number::Int)
     for index in 1:length(run.numbers)
         if run.numbers[index] == number
-            return run.places[index]
+            return run.keys[index]
         end
     end
     return -1

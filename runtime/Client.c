@@ -83,7 +83,7 @@ int run_client(int argument_count, char **arguments) {
     write_bytes(connection, request.bytes, request.size);
     char kind;
     if (!read_bytes(connection, &kind, 1)) fail("the server gave no answer");
-    if (kind == 'r') run_program(connection, make_store_path("code"));
+    if (kind == 'r') run_program(connection, make_store_path(""));
     Buffer answer = {0};
     read_all(&answer, connection);
     write_bytes(STDOUT_FILENO, answer.bytes, answer.size);

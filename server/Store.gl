@@ -24,9 +24,10 @@
 #   readers    which question read another one, in any program
 #   lists      what a request must find without a name, in any program; `LIST_…` says what
 #   compilers  the hash of all functions and settings of a compiler
+#   code_file  the number of the code file, which holds the blocks of the table `code`: `code-1`, `code-2`, and so on
 
 const STORE_FILE = "store.sqlite"
-const STORE_VERSION = 102
+const STORE_VERSION = 103
 
 const STORE_TABLES = "
 CREATE TABLE texts (number INTEGER PRIMARY KEY AUTOINCREMENT, hash INTEGER NOT NULL, text TEXT NOT NULL);
@@ -57,11 +58,13 @@ CREATE TABLE lists (list INTEGER, item INTEGER, PRIMARY KEY (list, item)) WITHOU
 CREATE TABLE compilers (number INTEGER PRIMARY KEY, hash TEXT NOT NULL UNIQUE);
 CREATE TABLE code (answer INTEGER, machine INTEGER, place INTEGER NOT NULL, size INTEGER NOT NULL, hash INTEGER NOT NULL, PRIMARY KEY (answer, machine)) WITHOUT ROWID;
 CREATE INDEX code_by_place ON code (place);
+CREATE TABLE code_file (number INTEGER NOT NULL);
+INSERT INTO code_file VALUES (1);
 CREATE TABLE runs (number INTEGER PRIMARY KEY AUTOINCREMENT, test INTEGER NOT NULL, slots BLOB NOT NULL);
 CREATE UNIQUE INDEX runs_by_test ON runs (test, slots);
 CREATE TABLE results (run INTEGER, codes BLOB, outcome INTEGER NOT NULL, PRIMARY KEY (run, codes)) WITHOUT ROWID;
 CREATE TABLE libraries (path TEXT PRIMARY KEY, size INTEGER NOT NULL, seconds INTEGER NOT NULL, nanoseconds INTEGER NOT NULL, version INTEGER NOT NULL) WITHOUT ROWID;
-PRAGMA user_version = 102;"
+PRAGMA user_version = 103;"
 
 const LIST_GROUPS = 1                        # things that were a group
 const LIST_OPEN_FIELDS = 2                   # things with a use of a field without a number
@@ -152,6 +155,13 @@ const QUERY_DELETE_CHECK_STATES = 79
 const QUERY_MOVE_CHECK = 80
 const QUERY_MOVE_STATES = 81
 const QUERY_LINE_STATES = 82
+const QUERY_CODE_FILE = 83
+const QUERY_SET_CODE_FILE = 84
+const QUERY_KEPT_CODE = 85
+const QUERY_MOVE_CODE = 86
+const QUERY_CHANGED_CONTENTS = 87
+const QUERY_CHANGED_PLACES = 88
+const QUERY_ALL_RECORDS = 89
 const QUERY_COUNT = 100
 
 mutable struct Store
@@ -164,10 +174,12 @@ mutable struct Store
     part_versions::NumberMap                 # the hash of the version of each function, by the number of its name
     marks::Int                               # the address of the marks of these functions
     has_news::Bool                           # the transaction that writes gave a branch another program
+    code_numbers::Vector{Int}                # the code files that this process holds a shared lock of
+    code_files::Vector{Int}
 end
 
 function make_store()
-    return Store(0, 0, Int[], 0, 0, Int[], make_number_map(), 0, false)
+    return Store(0, 0, Int[], 0, 0, Int[], make_number_map(), 0, false, Int[], Int[])
 end
 
 # The statement of a query, ready for its values. A function reads all rows of a statement before it calls another one that can need the same query.
@@ -185,7 +197,7 @@ function connect_to_store()
     # A loss of power can take the last changes away, and no other one. The keeper brings the log into the database. After that, the log gets smaller again
     # when it is larger than 16 MB.
     run_commands!(database, "PRAGMA synchronous = NORMAL; PRAGMA wal_autocheckpoint = 0; PRAGMA journal_size_limit = 16777216")
-    return Store(0, database, make_zeros(QUERY_COUNT), 0, 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()), false)
+    return Store(0, database, make_zeros(QUERY_COUNT), 0, 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()), false, Int[], Int[])
 end
 
 # Give a copy of a request a connection of its own, because a process must not use a connection that another process opened.

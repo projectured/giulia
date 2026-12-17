@@ -53,8 +53,8 @@ machine code of the files in `compiler/` and `server/`. `giulia start <folder>` 
 - The environment variable `GIULIA_SEED` is for the tests: with it, the random keys and numbers of an edit are the same as those of the server in Julia.
 
 - The server opens the newest LLVM of the system with `RTLD_GLOBAL` before it makes copies, so its copies share it (`server/Llvm.gl`). A request that needs
-  machine code makes a copy of itself for each processor, and each copy compiles a share of the functions (`server/Code.gl`). The blocks go into the file
-  `code` behind the last one. The key of a block is the answer `ASK_CODE` of its slot, with the machine: the version of LLVM, the processor, the run process and
+  machine code makes a copy of itself for each processor, and each copy compiles a share of the functions (`server/Code.gl`). The blocks go into the code
+  file behind the last one. The key of a block is the answer `ASK_CODE` of its slot, with the machine: the version of LLVM, the processor, the run process and
   the files that make a block.
 - A copy of the request runs the tests with `giulia run-tests`, so a fault in the run ends only the copy, and the answer of the edit says why under `tests`
   (`server/TestRun.gl`). A result of a test that passed or failed holds for the answers `ASK_CODE` of the functions that ran.
@@ -71,9 +71,13 @@ machine code of the files in `compiler/` and `server/`. `giulia start <folder>` 
   a time write (`server/SaveAnswer.gl`).
 - `load` runs `git rev-parse` and `git rev-list`, and reads the objects through one process of `git cat-file --batch`. Each new commit gets its program in
   a transaction of its own (`server/LoadAnswer.gl`).
+- `collect` deletes the programs, contents, blocks and results that the server in Julia deletes (`server/Collect.gl`). The table `code_file` has the number
+  of the code file: `code-1`, `code-2`, and so on. When a block went away, `collect` writes the blocks that stay into a new file. A request holds a shared
+  lock of the file of its blocks until its end, and `collect` deletes an older file only when nobody holds its lock. A program that runs takes a new file
+  with the next program of its branch ([decision 80](design-decisions.md#80-the-code-file-has-a-number-and-collect-writes-a-new-one)).
 
 It now answers `branch`, `delete-branch`, `show`, `test`, `set`, `rename`, `delete`, `move`, `bind`, `merge`, `uses`, `list`, `compare`, `run`,
-`explain`, `save` and `load`, with the results of the tests.
+`explain`, `save`, `load` and `collect`, with the results of the tests.
 
 ## The commands
 

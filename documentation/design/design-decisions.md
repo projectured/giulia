@@ -989,6 +989,25 @@ of the server that stays with its client. No request knows the others, so a requ
 - **Cost:** each edit that moves a branch wakes each run, also the runs of other branches. Each of them then reads one row.
 - **Shown by:** the test "a program runs, takes each new program of its branch, and refuses another state" in [NewServerTest.jl](../../test/NewServerTest.jl).
 
+## 80. The code file has a number, and `collect` writes a new one
+
+**Built in the server in the language, for `collect`. A proposal** in [step 6 of the plan](../../plan/pending/the-compiler-compiles-itself.md#86-the-design-of-step-6). The server in Julia
+knows each process that can call a block, because it has them in its memory, so it gives a free place to new code. No request of the server in the language knows the others, so no
+request can know whether another one still calls a block.
+
+- **The number:** the table `code_file` has the number of the code file: `code-1`, `code-2`, and so on. A block keeps its place until `collect` writes a new file.
+- **A request** reads the places of its blocks and the number of their file in one state of the store. It opens the file with a shared lock (`flock`), and holds the lock until its end. So the
+  processes that it starts can open the file by its name. When `collect` took the file or a block away after this state, the request gets its code again in a newer state.
+- **`collect`** writes the blocks that stay into a new file, one after the other, and gives the store the new number and the new places in its transaction. After its transaction, it deletes
+  each older file whose lock it gets alone without a wait. It deletes a file while it has this lock, so a request that gets a shared lock of a file without a name knows that the file is gone.
+- **A program that runs** takes a new file only with a new program of its branch. The message then names the file, gives an entry for each slot that the run can call, and the place of the code
+  that calls `advance`. Until then its old file stays. The line of the message names only the functions whose block has another key.
+- **Rejected:** one file `code`, which `collect` replaces. A request whose state of the store is older than the replacement reads a block that `collect` took away.
+- **Rejected:** the blocks that stay at their old places in the new file. The file then never gets smaller, and a request must read all its places in one state anyway.
+- **Cost:** a collect that deletes a block copies each block that stays. A program that runs keeps one old file until the next program of its branch.
+- **Shown by:** the tests "collect deletes what no branch and no save needs", "a program that runs keeps its code file until it takes a new program" and "requests that run tests give
+  good answers while other requests collect" in [NewServerTest.jl](../../test/NewServerTest.jl). The tests do not reach the repeat of a request whose block went away.
+
 ## Open decisions
 
 | Question | Used now |

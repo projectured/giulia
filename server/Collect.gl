@@ -1,5 +1,6 @@
-# The command `collect`: delete what no branch needs: old programs and their checks, contents, machine code, and results of tests. What stays gives the
-# same answers as before. Only an edit that brings back an old content compiles and tests again.
+# The command `collect`: delete what no branch needs: old programs and their checks, contents, machine code, and results of tests. The tables `users`,
+# `places` and `readers` get only the rows of what stays. What stays gives the same answers as before. Only an edit that brings back an old content compiles
+# and tests again.
 
 # The answers whose blocks stay, and the results that stay, by their runs and the numbers of their code.
 struct KeptWork
@@ -38,10 +39,17 @@ function answer_collect(store::Store)
     statement = prepare_query!(store, QUERY_DELETE_CONTENTS, "DELETE FROM contents WHERE content NOT IN (SELECT version FROM changes WHERE part = ?)")
     bind_number!(statement, 1, PART_CONTENT)
     run_statement!(statement)
+    collect_users!(store)
+    collect_places!(store)
+    collect_readers!(store)
     collect_code!(store, work)
     collect_results!(store, work)
     after = count_collected_rows(store)
+    if after[3] < before[3]
+        write_code_file!(store)
+    end
     end_writing!(store)
+    delete_old_code_files!(store)
     writer = make_json_writer()
     open_object!(writer)
     write_key!(writer, "deleted")
@@ -156,6 +164,148 @@ function collect_code!(store::Store, work::KeptWork)
             run_statement!(statement)
         end
     end
+end
+
+# Make the table `users` again from the contents of the programs that stay: a thing uses each thing and name that its content names, and a method its function.
+function collect_users!(store::Store)
+    statement = prepare_query!(store, QUERY_CHANGED_CONTENTS, "SELECT changes.thing, contents.owner, contents.uses, contents.members, contents.open_names FROM changes
+        JOIN contents ON contents.content = changes.version WHERE changes.part = ?")
+    bind_number!(statement, 1, PART_CONTENT)
+    useds = Int[]
+    users = Int[]
+    while next_row!(statement)
+        user = read_number_column(statement, 1)
+        owner = read_number_column(statement, 2)
+        if owner != 0
+            push!(useds, owner)
+            push!(users, user)
+        end
+        for column in 3:5
+            for used in read_numbers_column(statement, column)
+                push!(useds, used)
+                push!(users, user)
+            end
+        end
+    end
+    run_commands!(store.database, "DELETE FROM users")
+    for index in 1:length(users)
+        write_user!(store, useds[index], users[index])
+    end
+end
+
+# Make the table `places` again from the places of the things in the programs that stay. The text of a place is the long number of the group, a space, and
+# the key.
+function collect_places!(store::Store)
+    statement = prepare_query!(store, QUERY_CHANGED_PLACES, "SELECT changes.thing, texts.text FROM changes JOIN texts ON texts.number = changes.version
+        WHERE changes.part = ? AND changes.version != 0")
+    bind_number!(statement, 1, PART_PLACE)
+    things = Int[]
+    places = String[]
+    while next_row!(statement)
+        push!(things, read_number_column(statement, 1))
+        push!(places, read_text_column(statement, 2))
+    end
+    run_commands!(store.database, "DELETE FROM places")
+    for index in 1:length(things)
+        place = places[index]
+        space = find_byte(place, 32)
+        statement = prepare_query!(store, QUERY_ADD_PLACE, "INSERT OR IGNORE INTO places VALUES (?, ?, ?)")
+        bind_number!(statement, 1, find_stored_text(store, get_text_part(place, 1, space - 1)))
+        bind_text!(statement, 2, get_text_part(place, space + 1, ncodeunits(place)))
+        bind_number!(statement, 3, things[index])
+        run_statement!(statement)
+    end
+end
+
+# Make the table `readers` again from the records that stay: a question read each stored question in the list of its record.
+function collect_readers!(store::Store)
+    statement = prepare_query!(store, QUERY_ALL_RECORDS, "SELECT question, reads FROM records")
+    questions = Int[]
+    lists = Vector{Int}[]
+    while next_row!(statement)
+        push!(questions, read_number_column(statement, 1))
+        push!(lists, read_numbers_column(statement, 2))
+    end
+    run_commands!(store.database, "DELETE FROM readers")
+    for index in 1:length(questions)
+        reads = lists[index]
+        place = 1
+        while place < length(reads)
+            if is_stored(reads[place] - KIND_ROOM * div(reads[place], KIND_ROOM))
+                write_reader!(store, reads[place], questions[index])
+            end
+            place = place + 2
+        end
+    end
+end
+
+# Write the blocks that stay into a new code file, one after the other in the order of their places. Give the store the new file and the new places.
+function write_code_file!(store::Store)
+    number = read_code_file_number(store)
+    old_file = check_call(open_file(make_code_path(number), OPEN_READ), "open the code file")
+    # A collect that did not end can have left a file with the next number. No state of the store names it.
+    new_file = check_call(open_file(make_code_path(number + 1), OPEN_WRITE | OPEN_CREATE | OPEN_EMPTY), "make a code file")
+    statement = prepare_query!(store, QUERY_KEPT_CODE, "SELECT answer, machine, place, size FROM code ORDER BY place")
+    answers = Int[]
+    machines = Int[]
+    places = Int[]
+    sizes = Int[]
+    while next_row!(statement)
+        push!(answers, read_number_column(statement, 1))
+        push!(machines, read_number_column(statement, 2))
+        push!(places, read_number_column(statement, 3))
+        push!(sizes, read_number_column(statement, 4))
+    end
+    place = 0
+    for index in 1:length(answers)
+        place = BLOCK_ALIGNMENT * div(place + BLOCK_ALIGNMENT - 1, BLOCK_ALIGNMENT)
+        write_at(new_file, place, read_at(old_file, places[index], sizes[index]))
+        statement = prepare_query!(store, QUERY_MOVE_CODE, "UPDATE code SET place = ? WHERE answer = ? AND machine = ?")
+        bind_number!(statement, 1, place)
+        bind_number!(statement, 2, answers[index])
+        bind_number!(statement, 3, machines[index])
+        run_statement!(statement)
+        place = place + sizes[index]
+    end
+    # The rows must not tell of a block that the file does not have yet.
+    ccall((:fdatasync, LIBC), Int32, (Int32,), Int32(new_file))
+    close_file(new_file)
+    close_file(old_file)
+    statement = prepare_query!(store, QUERY_SET_CODE_FILE, "UPDATE code_file SET number = ?")
+    bind_number!(statement, 1, number + 1)
+    run_statement!(statement)
+end
+
+# Delete each code file before the one of the store, when this process gets its lock alone without a wait. A request, or a program that runs, holds a shared
+# lock of the file that it uses, so its file stays until a later collect.
+function delete_old_code_files!(store::Store)
+    number = read_code_file_number(store)
+    for entry in list_folder(".")
+        older = read_code_file_name(entry.name)
+        if older > 0 && older < number
+            file = open_file(entry.name, OPEN_READ)
+            if file >= 0
+                if lock_file(file, LOCK_ALONE | LOCK_NO_WAIT)
+                    delete_file(entry.name)
+                end
+                close_file(file)
+            end
+        end
+    end
+end
+
+# The number of a code file from its name, or 0 for another file.
+function read_code_file_name(name::String)
+    start = ncodeunits(CODE_FILE_START)
+    if ncodeunits(name) <= start || ncodeunits(name) > start + 18 || get_text_part(name, 1, start) != CODE_FILE_START
+        return 0
+    end
+    for index in (start + 1):ncodeunits(name)
+        if !is_digit(get_byte(name, index))
+            return 0
+        end
+    end
+    return read_number_text(get_text_part(name, start + 1, ncodeunits(name)))
 end
 
 # Delete the results that answer no test of a branch, and the runs that have no result then.

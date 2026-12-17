@@ -1,8 +1,8 @@
-# The machine code of the functions of a program. It lies in the file `code` of the store, and the table `code` has the place of each block. The key of a block
-# is the number of the answer `ASK_CODE` of its slot, or `ASK_CALLER` of its signature, with the number of the machine. The numbers of the slots that the code
-# calls never change in a store, so the answer gives all bytes of the block.
+# The machine code of the functions of a program. It lies in the code file of the store, whose number the table `code_file` has, and the table `code` has the
+# place of each block. The key of a block is the number of the answer `ASK_CODE` of its slot, or `ASK_CALLER` of its signature, with the number of the
+# machine. The numbers of the slots that the code calls never change in a store, so the answer gives all bytes of the block.
 
-const CODE_FILE = "code"
+const CODE_FILE_START = "code-"
 const AFFINITY_SIZE = 128                    # bytes for the processors that this process can use
 
 # What makes the machine code and what runs it. A block holds only for the same text. `block_source` is the hash of the files that make a block.
@@ -31,13 +31,16 @@ function count_processors()
 end
 
 # The machine code that a run needs: the number of each slot in the program table, the place of its block, and the place of the code that calls a function of
-# each signature from outside. `compiled` has the slots, as names in the memory, whose code this request made.
+# each signature from outside. `compiled` has the slots, as names in the memory, whose code this request made. `keys` has the key of the block of each slot,
+# and `file` is the number of the code file, which this process holds a lock of, or 0 when a newer state of the store must give the code.
 struct CodeUse
     numbers::Vector{Int}
     places::Vector{Int}
     callers::Vector{Int}
     compiled::Vector{Int}
+    keys::Vector{Int}
     fault::String
+    file::Int
 end
 
 # A block that a request must make: its key, its text for LLVM, and its slot, or 0 for the code that calls a function of a signature.
@@ -81,7 +84,7 @@ function get_slot_number!(program::Program, slot::Int)
     return number
 end
 
-# The place of the block with a key in the file `code`, or -1.
+# The place of the block with a key in the code file, or -1.
 function find_code_place(store::Store, key::Int)
     statement = prepare_query!(store, QUERY_CODE, "SELECT place FROM code WHERE answer = ? AND machine = ?")
     bind_number!(statement, 1, key)
@@ -111,23 +114,31 @@ end
 
 # The same for the code of a kind: `ASK_CODE`, or `ASK_TRACED_CODE` for a traced run.
 function use_code_of_kind!(program::Program, kind::Int, slots::Vector{Int}, signatures::Vector{String})
+    use = try_to_use_code!(program, kind, slots, signatures)
+    while use.fault == "" && use.file == 0
+        use = try_to_use_code!(program, kind, slots, signatures)
+    end
+    return use
+end
+
+# Make the blocks that the store does not have, and then read the places of all blocks and the number of their file in one state of the store. When `collect`
+# took the file or a block away after this state, the use has no file.
+function try_to_use_code!(program::Program, kind::Int, slots::Vector{Int}, signatures::Vector{String})
     store = program.store.store
-    use = CodeUse(Int[], Int[], Int[], Int[], "")
-    works = CodeWork[]
+    numbers = Int[]
     keys = Int[]
-    places = Int[]
+    compiled = Int[]
     caller_keys = Int[]
+    works = CodeWork[]
     start_writing!(store)
     for slot in slots
-        push!(use.numbers, get_slot_number!(program, slot))
+        push!(numbers, get_slot_number!(program, slot))
         key = store_question_answer!(program, kind, slot)
         push!(keys, key)
-        place = find_code_place(store, key)
-        if place < 0 && !has_code_work(works, key)
+        if find_code_place(store, key) < 0 && !has_code_work(works, key)
             push!(works, CodeWork(key, make_code_text!(program, kind, slot), slot))
-            push!(use.compiled, slot)
+            push!(compiled, slot)
         end
-        push!(places, place)
     end
     for text in signatures
         signature = get_number!(program.names, text)
@@ -141,20 +152,34 @@ function use_code_of_kind!(program::Program, kind::Int, slots::Vector{Int}, sign
     if length(works) > 0
         made = make_blocks(program, works)
         if made.fault != ""
-            return CodeUse(use.numbers, use.places, use.callers, use.compiled, made.fault)
+            return CodeUse(numbers, Int[], Int[], compiled, keys, made.fault, 0)
         end
         add_blocks!(store, works, made.blocks)
     end
-    for index in 1:length(slots)
-        if places[index] < 0
-            places[index] = find_code_place(store, keys[index])
+    file = read_code_file_number(store)
+    places = find_code_places(store, keys)
+    callers = find_code_places(store, caller_keys)
+    if has_no_place(places) || has_no_place(callers) || !open_code_file!(store, file)
+        file = 0
+    end
+    return CodeUse(numbers, places, callers, compiled, keys, "", file)
+end
+
+function find_code_places(store::Store, keys::Vector{Int})
+    places = Int[]
+    for key in keys
+        push!(places, find_code_place(store, key))
+    end
+    return places
+end
+
+function has_no_place(places::Vector{Int})
+    for place in places
+        if place < 0
+            return true
         end
-        push!(use.places, places[index])
     end
-    for key in caller_keys
-        push!(use.callers, find_code_place(store, key))
-    end
-    return use
+    return false
 end
 
 function has_code_work(works::Vector{CodeWork}, key::Int)
@@ -167,8 +192,9 @@ function has_code_work(works::Vector{CodeWork}, key::Int)
 end
 
 function add_blocks!(store::Store, works::Vector{CodeWork}, blocks::Vector{Vector{UInt8}})
-    file = check_call(open_file(CODE_FILE, OPEN_READ_WRITE | OPEN_CREATE), "open the file `code`")
     start_writing!(store)
+    # Only `collect` makes a new code file, and it writes too. So the file of this state is the newest one until the end of the transaction.
+    file = check_call(open_file(make_code_path(read_code_file_number(store)), OPEN_READ_WRITE | OPEN_CREATE), "open the code file")
     statement = prepare_query!(store, QUERY_CODE_END, "SELECT MAX(place + size) FROM code")
     place = take_number!(statement)
     for index in 1:length(works)
@@ -189,6 +215,56 @@ function add_blocks!(store::Store, works::Vector{CodeWork}, blocks::Vector{Vecto
     ccall((:fdatasync, LIBC), Int32, (Int32,), Int32(file))
     end_writing!(store)
     close_file(file)
+end
+
+# ----------------------------------------------------------------------------------------------------------------------------- code files
+
+# The name of a code file in the folder of the store.
+function make_code_path(number::Int)
+    return combine_texts([CODE_FILE_START, make_number_text(number)])
+end
+
+# The number of the code file in the state of the store that this request reads.
+function read_code_file_number(store::Store)
+    return take_number!(prepare_query!(store, QUERY_CODE_FILE, "SELECT number FROM code_file"))
+end
+
+# Open a code file with a shared lock, which this process holds until its end or until `close_other_code_files!`. Return false when `collect` deleted the file.
+function open_code_file!(store::Store, number::Int)
+    for held in store.code_numbers
+        if held == number
+            return true
+        end
+    end
+    file = open_file(make_code_path(number), OPEN_READ)
+    if file < 0
+        return false
+    end
+    lock_file(file, LOCK_SHARED)
+    # `collect` deletes a file while it holds the lock alone. So a file that has no name after the lock is deleted.
+    if count_file_names(file) == 0
+        close_file(file)
+        return false
+    end
+    push!(store.code_numbers, number)
+    push!(store.code_files, file)
+    return true
+end
+
+# Close each code file of this process except one.
+function close_other_code_files!(store::Store, number::Int)
+    numbers = Int[]
+    files = Int[]
+    for index in 1:length(store.code_numbers)
+        if store.code_numbers[index] == number
+            push!(numbers, number)
+            push!(files, store.code_files[index])
+        else
+            close_file(store.code_files[index])
+        end
+    end
+    store.code_numbers = numbers
+    store.code_files = files
 end
 
 # The blocks of some works, or the reason why one of them could not be made.

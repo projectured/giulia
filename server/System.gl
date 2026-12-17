@@ -350,6 +350,14 @@ function read_file_state(path::String)
     return [numbers[7], numbers[12], numbers[13]]
 end
 
+# The number of the names of an open file. A deleted file has none.
+function count_file_names(file::Int)
+    numbers = make_zeros(18)
+    # On this kind of processor, `struct stat` has the number of the names at byte 16.
+    check_call(Int(ccall((:fstat, LIBC), Int32, (Int32, Ptr{UInt8}), Int32(file), numbers)), "read the state of a file")
+    return numbers[3]
+end
+
 const LOCK_SHARED = 1
 const LOCK_ALONE = 2
 const LOCK_NO_WAIT = 4

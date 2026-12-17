@@ -9,6 +9,36 @@ has_same_main(one, other) = all(([], ["--numbers"])) do words
     return show(one) == show(other)
 end
 
+"The code files in the folder of a store of the server in the language, in the order of their numbers."
+list_code_files(folder) = sort!(filter(startswith("code-"), readdir(folder)); by = name -> parse(Int, chopprefix(name, "code-")))
+
+"The path of the code file of a store of the server in the language, when no request holds an older one."
+get_code_path(folder) = joinpath(folder, only(list_code_files(folder)))
+
+"The blocks of a store of the server in the language whose bytes are not those of their row, or whose place is in another block."
+function find_block_faults(folder)
+    database = Giulia.open_database(joinpath(folder, "store.sqlite"))
+    rows = try
+        run_query!(database, "SELECT answer, place, size, hash FROM code ORDER BY place")
+    finally
+        Giulia.close_database!(database)
+    end
+    bytes = read(get_code_path(folder))
+    hash(block) = Int(Giulia.CompilerInJulia.compute_text_hash(String(block)) >>> 1)
+    faults = ["$answer has other bytes" for (answer, place, size, stored) in rows if hash(bytes[place+1:place+size]) != stored]
+    return append!(faults, ["$(rows[index][1]) has a place of another block" for index in 2:length(rows) if rows[index][2] < rows[index-1][2] + rows[index-1][3]])
+end
+
+"The number of the rows of some tables in a store of the server in the language."
+function read_row_counts(folder, tables)
+    database = Giulia.open_database(joinpath(folder, "store.sqlite"))
+    try
+        return [only(only(run_query!(database, "SELECT COUNT(*) FROM $table"))) for table in tables]
+    finally
+        Giulia.close_database!(database)
+    end
+end
+
 "Call a function with the folder of a new git repository and some servers in the language, each with a store of its own."
 function with_new_stores(action, count)
     mktempdir() do folder
@@ -322,12 +352,17 @@ end
                 ask(arguments...; input = "") = chomp(ask_text(send, arguments...; input))
                 set_wrap(branch, limit) = (ask("set", branch; input = "function wrap(x::Int)\n return x - $limit\nend"); ask("test", branch))
                 ask("set", "main"; input = EXAMPLE), ask("test", "main")
+                first_size = filesize(get_code_path(folder))
                 foreach(limit -> set_wrap("main", limit), 1:5)
                 # The program of `main` stays, with a group, a struct, 7 functions with a method each, and 4 results. The functions that are copied into others
                 # give more blocks of code.
                 @test ask("collect") == """{"deleted": {"programs": 6, "contents": 5, "code": 15, "results": 15}, "kept": {"programs": 1, "contents": 16, "code": 8, "results": 4}}"""
                 @test ask("collect") == """{"deleted": {"programs": 0, "contents": 0, "code": 0, "results": 0}, "kept": {"programs": 1, "contents": 16, "code": 8, "results": 4}}"""
                 text = ask("show", "main")
+                # Each collect that deletes a block writes the blocks that stay into a new code file, so the file stays small.
+                foreach(limit -> (set_wrap("main", limit); ask("collect")), 6:30)
+                @test filesize(get_code_path(folder)) < 2first_size
+                @test isempty(find_block_faults(folder))
                 # A merge needs the program from which two branches started. It goes when the branches need it no more.
                 ask("branch", "agent-a", "main"), ask("branch", "agent-b", "main")
                 set_wrap("agent-a", 40), set_wrap("agent-b", 50), set_wrap("agent-b", 60)
@@ -343,6 +378,68 @@ end
                 without_number(text) = replace(text, r"^# program \d+" => "# program")
                 @test without_number(ask("show", "main")) == without_number(replace(text, "x - 5\n" => "x - 40\n")) * "\n\nfunction unused()\n    return 1\nend"
                 @test contains(ask("test", "main"), """"compiled": [], "ran": []""")
+                @test isempty(find_block_faults(folder))
+                # A branch that went away leaves no row of its things and questions.
+                tables = ("users", "places", "readers")
+                ask("collect")
+                counts = read_row_counts(folder, tables)
+                ask("branch", "temp", "main")
+                ask("set", "temp"; input = "function gone_a()\n return 1\nend\nfunction gone_b()\n return gone_a()\nend\nfunction test_gone()\n return gone_b() == 1\nend")
+                @test all(read_row_counts(folder, tables) .> counts)
+                ask("delete-branch", "temp")
+                ask("collect")
+                @test read_row_counts(folder, tables) == counts
+            end
+        end
+    end
+
+    @testset "a program that runs keeps its code file until it takes a new program" begin
+        mktempdir() do folder
+            read_message(process) = (while is_state((line = readline(process);)) end; line)
+            deletes_code(answer) = contains(answer, r"\"deleted\": \{[^}]*\"code\": [1-9]")
+            with_new_server(folder) do send
+                send("set", "main"; input = EXAMPLE)
+                send("branch", "other", "main")
+                process = open(pipeline(`$(joinpath(folder, "giulia")) run main 10`; stderr = devnull))
+                @test endswith(readline(process), """"changed": ["advance(State)", "make_state()", "wrap(Int)"]}""")
+                @test [readline(process) for _ in 0:3] == ["{\"step\": $step, \"state\": {\"position\": $(2step), \"speed\": 2}}" for step in 0:3]
+                # The code of `other` goes away, so collect writes a new code file. The run holds the old one.
+                send("set", "other"; input = replace(EXAMPLE, "< 100" => "< 50"))
+                send("delete-branch", "other")
+                @test deletes_code(last(send("collect")))
+                @test list_code_files(folder) == ["code-1", "code-2"]
+                # A new program brings the whole table of the new file. Its line names only the functions whose code changed.
+                send("set", "main"; input = replace(EXAMPLE, "< 100" => "< 60"))
+                @test endswith(read_message(process), """"changed": ["advance(State)", "wrap(Int)"]}""")
+                @test all(is_state, [readline(process) for _ in 1:5])
+                @test deletes_code(last(send("collect")))
+                @test list_code_files(folder) == ["code-2", "code-3"]
+                kill(process)
+                wait(process)
+                @test !deletes_code(last(send("collect")))
+                @test list_code_files(folder) == ["code-3"]
+                @test isempty(find_block_faults(folder))
+            end
+        end
+    end
+
+    @testset "requests that run tests give good answers while other requests collect" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                send("set", "main"; input = EXAMPLE)
+                # One agent edits and collects, so each collect deletes the code of the program before. Three agents test at the same time.
+                answers = Tuple{Int,String}[]
+                @sync begin
+                    @async for limit in 1:20
+                        push!(answers, send("set", "main"; input = "function wrap(x::Int)\n return x - $limit\nend"), send("collect"))
+                    end
+                    foreach(_ -> @async(foreach(_ -> push!(answers, send("test", "main")), 1:15)), 1:3)
+                end
+                @test length(answers) == 85 && filter(answer -> startswith(last(answer), "{\"error\""), answers) == []
+                # The last collect deletes each older code file, because no request holds one now.
+                @test first(send("collect")) == 0
+                @test isempty(find_block_faults(folder))
+                @test length(list_code_files(folder)) == 1
             end
         end
     end

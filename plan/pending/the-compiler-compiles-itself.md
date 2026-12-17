@@ -913,7 +913,7 @@ Each part ends with its tests green and at least one commit. The server in Julia
 3. **The questions in the store — done on 2026-12-17:** the checks, and the errors in the answers. What parts 2 and 3 gave is below the list.
 4. **The machine code and the tests — done on 2026-12-17:** LLVM, the blocks, the compile processes, `test`. What part 4 gave is below its design.
 5. **`merge`, `uses`, `list`, `compare`, `run`, `explain` — done on 2026-12-17.** What part 5 gave is below what part 4 gave.
-6. **`save`, `load`, `collect`.**
+6. **`save`, `load`, `collect` — done on 2026-12-18.** What part 6 gave is below what part 5 gave.
 7. **The proof:** the same random commands to both servers give the same answers; the 10,000 random edits of step 6; faults in each kind of process; the measures of section 9 and of the first plan; the documents.
 
 #### What parts 2 and 3 gave
@@ -982,7 +982,7 @@ The design held, with these changes and facts. They are proposals of the assista
 - **Each compile is in a copy,** also for one function. So a fault of LLVM or of the block never ends the request.
 - **The tests run in a copy of the request,** which opens a connection of its own. A fault in the run then ends only this copy, and the answer of the edit has `"tests": {"error": "a fault in the server: …"}`,
   as the server in Julia gives. The program is in the store before the copy starts.
-- **A new block goes behind the last one** in the file `code`. No row is deleted before `collect` of part 6, so the file has no free place to take. The request writes the file to the disk before it adds
+- **A new block goes behind the last one** in the code file. Only `collect` of part 6 deletes a row, and it writes a new file, so a file has no free place to take. The request writes the file to the disk before it adds
   the rows, so a row never names a block that a loss of power took away, and the server needs no check of the blocks at its start.
 - **The list `LIST_TESTS`** has each function without arguments, which a request adds when it writes the state of its answer `ASK_FUNCTION`. A rename does not change the slot, so a function that gets
   the name `test_…` is in the list.
@@ -1045,8 +1045,24 @@ All choices are proposals of the assistant, made in the work.
 - **`collect`, points 1 to 5 of its design below,** gives the answers of the server in Julia. The count of the blocks depends on the copies of functions: the first
   case of `CollectTest.jl` deletes 5 blocks without copies and 15 with them, in both servers. The comparison collects after 1 % of the commands. After a start with
   other settings, the server in the language has other blocks and other results, so the comparison then removes their counts from the answer, as it does the
-  counts of compiled functions. A collect can delete the newest program, and the next program then takes its number again in both stores. 40 rounds of 300
-  commands from seed 11000 gave no difference in 72 s, with 115 `collect` that deleted 3,510 programs.
+  counts of compiled functions. 40 rounds of 300 commands from seed 11000 gave no difference in 72 s, with 115 `collect` that deleted 3,510 programs.
+- **The numbered code files** (point 6 of the design below, [decision 80](../../documentation/design/design-decisions.md#80-the-code-file-has-a-number-and-collect-writes-a-new-one)):
+  - The start of a run names the code file, and a message can name a new one. So `runtime/ProgramRun.c` and the server in Julia change: the server in Julia names its file
+    `code` at the start, and its messages name no new file.
+  - A message with a new file gives each slot of the run, and the place of the code that calls `advance`. The run compares the keys of the blocks, not their places, to name
+    the functions whose code changed.
+  - `explain` makes its four uses of code again when they come from two files. A new store makes `code-1` when the server starts. The store has the form 103.
+  - Two deviations from the rule of section 8, which says that the blocks keep their old places and that a process that runs keeps the old file until it ends: the blocks
+    get new places one after the other, so the file gets smaller; and a program that runs takes the new file with the next program of its branch, so the old file can go
+    before the run ends. No block is written over while a process can call it, which is the reason of the rule.
+- **`users`, `places` and `readers`** get only the rows of what stays, as section 8 says: `collect` writes them again from the contents and the places of the changes that
+  stay, and from the records that stay. The server in Julia has no such tables. A test shows that a branch that went away leaves no row in them. The whole suite of tests
+  passes: 31 files, 68,364 checks.
+  - Tests: in the first case of `CollectTest.jl`, the code file stays smaller than twice its first size after 25 more collects, and each block has its bytes. A run keeps its
+    file until it takes a new program, and the next collect deletes the file. Three agents test while one edits and collects, and no request is refused. A probe showed that
+    these tests do not reach the repeat of a request whose block went away: the time between the read of the places and the lock is too short.
+  - The comparison: 40 rounds of 300 commands from seed 12000 gave no difference in 185 s, with 118 `collect`. The rounds from seed 11000 gave no difference again, with
+    the same commands, in 135 s. The load average of the machine was 64 at the start of this run, so the time does not compare with the 72 s before the code files.
 
 #### The design of `collect`
 
@@ -1065,15 +1081,18 @@ went away and that stay.
 4. **The code.** A block stays when it is the code of a function of a branch, or the code that calls the tests. So `collect` asks for the answer `ASK_CODE`
    of each slot of the table `slots` in the program of each branch. A slot that never had code has no block, so it needs no answer.
 5. **The results** stay when they answer a test of a branch with the code that the branch has. The runs without a result go away.
-6. **The code file.** The store names the code file with a number: `code-1`, `code-2`, and so on. `collect` writes the blocks that stay into the next file,
-   each in its old place, and gives the store the new number in its transaction. A request reads the number in its state of the store, and opens its file
-   with a shared lock. It holds the lock until its end, so the processes that it starts, also a program that runs, can open the file by its name. After
-   its transaction, `collect` deletes each older file whose lock it gets without a wait. A request that finds no file goes on with a newer state of the
-   store. A program that runs gets the number with each new program, and maps a new file next to the old one.
+6. **The code file.** The table `code_file` of the store has the number of its code file: `code-1`, `code-2`, and so on. A request reads the places of its
+   blocks and the number of the file in one state of the store. It opens the file with a shared lock, and holds the lock until its end, so the processes
+   that it starts, also a program that runs, can open the file by its name. When `collect` deleted a block, it writes the blocks that stay into a new file,
+   one after the other, and gives the store the new number and the new places in its transaction. After its transaction, it deletes each older file whose
+   lock it gets without a wait. A request whose file or block went away gets its code again in a newer state. A program that runs takes a new file only
+   with a new program of its branch: the message then names the file and gives the whole table. Until then, its old file stays.
 
 **Rejected:** one file `code`, which `collect` replaces. A request whose state of the store is older than the replacement then reads a block that
 `collect` took away, at a place that is empty in the new file. Also rejected: places that a later block takes again, as the server in Julia does. A
 process that runs can still use the old block, and only the server in Julia knows these processes, because it has them in its memory.
+Also rejected: the blocks that stay at their old places in the new file. The file then never gets smaller, and a request must read all its places in
+one state anyway.
 
 #### What can go wrong
 

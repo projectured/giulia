@@ -76,6 +76,7 @@ enum Outcome { COMPLETE, PASSED = COMPLETE, FAILED, STACK_FULL, TIME_OVER, STOPP
 
 Program open_program(const char *code_path, int64_t slot_count);
 Program copy_program(const Program *program);
+void replace_code(Program *program, const char *code_path, int64_t slot_count);
 void grow_table(Program *program, int64_t slot_count);
 void read_entries(Program *program, int file, int64_t entry_count);
 const char *get_code(Program *program, int64_t offset);
@@ -94,7 +95,7 @@ void run_tests(const char *code_path);
 void run_functions(const char *code_path);
 void compare_test_runs(const char *code_path);
 int run_client(int argument_count, char **arguments);
-_Noreturn void run_program(int connection, const char *code_path);
+_Noreturn void run_program(int connection, const char *folder);
 _Noreturn void start_server(const char *folder);
 
 bool read_bytes(int file, void *bytes, size_t size);

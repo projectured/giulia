@@ -44,8 +44,7 @@ function compare_servers(random, command_count)
                     counts[:different] += !compare_results("in the program $new_number, after $(join(arguments, ' ')), with the input\n$input",
                                                            sort_parts(setdiff(parts, expected_parts)), sort_parts(setdiff(expected_parts, parts)))
                 end
-                # A collect can delete the newest program. Then the next program takes its number again.
-                programs[] = number
+                programs[] = max(programs[], number)
                 return expected
             end
             try
