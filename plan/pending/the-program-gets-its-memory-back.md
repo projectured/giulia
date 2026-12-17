@@ -1,0 +1,349 @@
+# The program gets its memory back, and goes on after a fault
+
+> **Status (2026-12-17):** the owner decided its main points in a discussion on the same day. The steps, the limits and the details are
+> proposals, and the owner did not approve them yet. No step is done. It is the third of five language plans for the port of the
+> projectured editor. Step 1 can start at any time. The other steps start after the steps of
+> [the calls that select their method](a-call-selects-its-method-when-the-program-runs.md) that section 11 names.
+
+## 1. The goal
+
+A Giulia program never gives memory back before its end, and each fault ends it. This is enough for a test and for a compile, because
+they end soon. The editor does not end. One key press in its JSON example makes 4.7 MB of new data in Julia, so in Giulia it would
+stop after about 870 keys. And one wrong index in one part of the picture would close the window.
+
+This plan answers one question:
+
+**Can a program run for days, with memory that stays near its live data, and go on after a fault, while a short test pays almost
+nothing for this?**
+
+| Goal | What this plan gives |
+|---|---|
+| memory | The system finds the data that the program can not reach any more, and gives its memory back. A few live values do not keep many pages. |
+| shared memory | The search writes nothing into the data, so processes still share their equal pages. |
+| short cycle | A test that needs less than 256 MB has no search. |
+| the port of the editor | Exceptions, dictionaries, weak references and scoped values, and the check that the update of a running editor needs. |
+
+**The five language plans for the port:** A. values, such as tuples, symbols and keyword arguments; B. types and functions; C. this
+plan; D. fields by name; E. the outside, such as files, tasks and threads.
+
+## 2. What is decided
+
+The owner agreed to each of these points on 2026-12-17.
+
+| | Decision |
+|---|---|
+| 1 | All tasks stop while the system searches for free memory, as in Julia. |
+| 2 | The marks of the search are beside the data, and not in it. |
+| 3 | The search starts late, only after a process used a set amount of memory, such as 256 MB. |
+| 4 | After a search, the system moves live values out of nearly empty pages. Four rules: a value that a running function can point to stays; the program declares a value as fixed when C keeps its address after a call; `objectid` is a stored number and not the address; a page that the process shares with its parent stays. |
+| 5 | Scoped values, and no other global state. Three rules: the program declares each one with its type and its first value; only `with` sets it, only for the call inside; a new task gets the values of the task that started it. |
+| 6 | `WeakRef` as in Julia. The start of a search depends only on how much memory the program used, and never on time. There are no finalizers. |
+| 7 | Exceptions as in Julia. Three rules: each fault with a reason becomes an exception with this reason; a full stack is an exception, and full memory ends the process; an exception holds the list of the calls that waited, each with its function and the text of its expression. |
+| 8 | The update of a running program looks at the real values. Three rules: only values that the program can reach count, and not one that only a `WeakRef` names; a refusal names each old struct, the number of its values and the way to the first few; a value on the stack of a task counts too. |
+| 9 | `Dict`, `IdDict` and `Set` give their entries in the order in which the program put them in. A new value for a key keeps the place of the key. `==` ignores the order. |
+
+All other choices in this plan are proposals of the assistant.
+
+## 3. What the measures showed
+
+All numbers come from Julia 1.14, because Giulia can not run the editor yet.
+
+**The heap of the editor.** [editor-memory.jl](../../probe/editor-memory.jl) compares the live data with the heap, which is the memory that the collector
+holds after a full search:
+
+| State | Live data | Heap | A full search, median of 7 |
+|---|---|---|---|
+| packages loaded, no document | 134 MB | 545 MB | 211 ms |
+| one JSON document, 100 keys | 152 MB | 717 MB | 255 ms |
+| 50 more documents | 251 MB | 768 MB | 358 ms |
+| 1,000 more keys | 251 MB | 769 MB | 359 ms |
+| the 50 documents are closed | 153 MB | 718 MB | 254 ms |
+
+- **The 50 documents and the later keys left almost no waste.** Most of it was there before the first document. It probably comes from the load of the
+  packages and from the compiler. The probe does not measure the two apart. The compiler of Giulia has memory of its own, which becomes
+  free as a whole.
+- **A program can still make such waste.** A page is free only when no value in it is alive. The issue
+  [#65763](https://github.com/JuliaLang/julia/issues/65763) of Julia has an example with 80 million small values, of which 1 % stay alive. The
+  heap has 41 MB when the live values lie together, and 696 MB when each one lies alone. This is why point 4 of section 2 moves values.
+
+**The pauses.** 1,000 key presses with 51 documents had 14 quick searches with 632 ms in all, and no full one. With one document they had 21, with 595 ms. A
+quick search looks mostly at new data. A full search takes 211 ms with no document, because it goes through the loaded packages. One document with 18 MB of live
+data adds 44 ms. Giulia keeps its code outside of this memory, so its full search has only the documents to look at.
+
+**What this means for Giulia.** A key makes 4.7 MB in 63,000 values, so a search starts after about 54 keys, and 18 times in 1,000 keys. If each search
+takes 44 ms, all of them take 0.8 s. This is near the 0.6 s of Julia, so step 1 must measure it.
+
+**Exceptions and dictionaries.** [exception-and-dictionary-costs.jl](../../probe/exception-and-dictionary-costs.jl), three runs:
+
+| In Julia | Time |
+|---|---|
+| enter and leave a `try` | 5 ns |
+| throw and catch, 1 / 10 / 100 / 1,000 calls deep | 2.9 / 3.5 / 9.3 / 65 µs |
+| look up a text among 100 / 10,000, in a `Dict` | 4.2 / 5.8 ns |
+| the same in an `OrderedDict`, a package with the order of point 9 | 4.7 / 12.3 ns |
+| delete an entry and put it again, `Dict` / `OrderedDict`, 100 texts | 14 / 83 ns |
+| memory for each entry without the key, `Dict` / `OrderedDict`, 10,000 entries | 20 / 56 bytes |
+
+A `Dict` with six objects as keys gave another order in each of the three runs, because the hash of an object comes from its address.
+
+## 4. What the language gets
+
+The last column says how often the editor uses a part. It is a text count in its sources on 2026-12-17.
+
+| Part | Syntax | In the editor |
+|---|---|---|
+| exceptions | `try`, `catch exception`, `finally`, `throw(...)`, `rethrow()`, `error(...)` | about 370 `try`, 365 `throw`, 467 `error` |
+| the calls that waited | `catch_backtrace()` | 35 |
+| dictionaries | `Dict`, `IdDict`, `Set`, `IdSet`, `hash`, `isequal`, `objectid` | about 750 places with `Dict`, 190 with `IdDict`, 240 with `Set` |
+| scoped values | `const DEPTH = ScopedValue(0)`, `DEPTH[]`, `with(DEPTH => 1) do ... end` | 12 values, and 2 that are in the storage of a task now |
+| weak references | `WeakRef(x)`, `reference.value`, `WeakKeyDict` | 4 uses |
+| a fixed value | `fix_address!(x)`, `free_address!(x)` | the window and the font library |
+| a search that the program asks for | `GC.gc()` | 22 places in its tests |
+
+**Where a program gives something else than in stock Julia.** The rule "each accepted program gives the result of stock Julia" has these
+limits, and no other one from this plan:
+
+- the order of the entries of a dictionary, and the values of `hash` and `objectid`;
+- the moment when a `WeakRef` becomes empty;
+- the form of the list from `catch_backtrace()`;
+- full memory, which no `catch` sees.
+
+## 5. The search for free memory
+
+**The memory of a run is a list of pages** of 64 KB in its region. New values lie one after the other in a free page, as today. A large value gets pages of
+its own.
+
+**The search has three parts:**
+
+1. **Mark.** It starts at the places from which the program can reach data: the stacks of the tasks, the scoped values, the variables of an
+   instance, and the fixed values. It follows each pointer and marks each value that it finds. The marks are one bit for each 8 bytes,
+   in memory beside the region.
+2. **Move.** A page with less than half of its bytes alive is nearly empty. The search copies its live values into free pages, one after the other, and
+   then corrects each pointer to them. It skips a page that a stack can point into, that holds a fixed value, or that the process
+   shares with its parent.
+3. **Free.** A page without a live value is free. It is cleared before its next use. The system gets its memory back, but for some pages
+   that the process keeps for the next values.
+
+So after a search, the pages in use hold at most two times the live data, without the pages that can not move. Step 1 measures other
+numbers than one half.
+
+**How the search knows the pointers.** The plan of the calls puts the number of the type before each value, and a description of the type
+says where its pointers are. For the stack there is no description. So each word of a stack and of the registers that could be an address in the region
+counts as a pointer, also when it points into the middle of a value. This is never wrong, but it can keep a dead value alive. A word that points
+to a value that was dead at the last search counts for nothing.
+
+**When it starts.** A search starts when the program took 256 MB since the last one, or as much as was alive after the last one when this is more. An
+instance also does this between two requests. No function runs then, so nothing on a stack stops a move.
+
+**Processes that share memory.** When a process makes a copy of itself, both treat all pages in use as shared. The pages are free for moves again when the
+copy ends. An instance is in this state only during a request, while its backup waits.
+
+**`objectid`** is a number that a value gets when the program asks for the first time. It is in the 4 bytes that the plan of the calls keeps free before
+each value. After 4 billion values the numbers start again. This does no harm, because an `IdDict` compares the values too. A small value without an
+address gets its number from its contents, as in Julia.
+
+**C functions.** During a call of C, its arguments are on the stack of the caller, so they stay. When C keeps an address after the call, the program
+calls `fix_address!(x)` first and `free_address!(x)` later. In stock Julia, both do nothing but keep the value alive.
+
+**One task.** The search can start only where the program makes a value. Plan E adds tasks, and with them the places where a thread stops for the
+search of another one.
+
+**Rejected:** to count the users of each value, because two values that point to each other never become free. **Rejected:** a search beside the
+program that runs. Each write then costs time, and the proof is hard. **Rejected:** to move all values at each search. It copies all live data, and processes
+share less. **Rejected:** to move nothing, as Julia does, because of the issue of section 3.
+
+## 6. Weak references
+
+```julia
+mutable struct Source
+    value::Int
+    readers::Vector{WeakRef}                        # a reader that nobody else holds can go
+end
+```
+
+- **After a search, a `WeakRef` of a dead value gives `nothing`.** When the value moves, the `WeakRef` follows it.
+- **`WeakKeyDict` is ordinary code** in the library.
+- **A result of a test is not kept** when a search made a `WeakRef` empty in this test. The general code and the exact code of a method can use
+  different amounts of memory, so their searches start at other places. Such a test runs each time. The other tests keep their results.
+
+## 7. Exceptions
+
+```julia
+function print_part(part)
+    try
+        return print_document(part)                 # reads element 4 of 3
+    catch exception
+        return make_fault_mark(exception)           # only this part shows a mark
+    end
+end
+```
+
+- **Each fault that ends a run with a reason now** throws the exception that Julia throws, such as `BoundsError` or `DivideError`, with the same
+  fields. `error(text)` throws an `ErrorException`.
+- **Without a `catch`,** the run ends with the outcome `stopped` and the reason, as now. The answer also names the type of the
+  exception.
+- **A full stack** throws a `StackOverflowError`. When this occurs inside a C function, the run ends as today, because the C library is then in an unknown
+  state. The store keeps no result of a test whose stack was full, because the size of a stack depends on the machine code.
+- **Full memory and the limit of time** end the run. No `catch` sees them.
+- **`try` saves a few registers, and `throw` goes back to them.** Between the two, no function has anything to clean, but for `finally`, which is a `try`
+  too.
+
+**The list of the calls that waited.** Each function keeps the address of the call before it at a fixed place of its stack. So `throw` follows a
+chain, and it needs no search in tables. It stores only addresses. The text is made when somebody reads the list:
+
+```json
+[{"function": "print_document", "expression": "items[index]"},
+ {"function": "print_part", "expression": "print_document(part)"}]
+```
+
+For this, the store has a small table beside each block of machine code: which call in the block is which expression. A process loads it only when it
+reads a list. The table has no lines and no files, so
+[decision 8](../../documentation/design/design-decisions.md#8-the-fault-report-runs-the-test-again) stays.
+
+**The report of a fault** compares how each call ended: with a value, or with an exception. An exception that only one of the two runs has is a difference, and
+the report shows its type and its reason.
+
+**Rejected:** each function tells its caller if it failed, as in Rust. Each call then has one more test. **Rejected:** tables that say how to leave each
+function, as in C++. `try` then costs nothing, but a throw is slow, and the editor throws in its normal work.
+
+## 8. Scoped values
+
+```julia
+const COMPUTING_CELL = ScopedValue{Union{Cell,Nothing}}(nothing)
+
+with(COMPUTING_CELL => label) do
+    make_label(document)                            # each function below sees `label`
+end                                                 # here it is `nothing` again, also after an exception
+```
+
+- **A scoped value is a definition with a slot.** A read marks the slot, as a call does. So the record of a test names each scoped value that it read, and a
+  new first value repeats only these tests.
+- **The rule "no global state" keeps its purpose.** A test starts with the first values, and only code of the same run can set them. So a second run
+  does the same as the first.
+- **Each scoped value has a fixed place in the memory of its task,** so a read needs no search.
+- **The report of a fault** compares the scoped values that a `with` sets, as it compares the arguments of a call. An unchanged function can now give another
+  result for the same arguments.
+- **The seven facts of the process** in the editor, such as the density of the display, become one value that `main` makes and gives to the
+  backend. They need nothing new.
+
+**Rejected:** one more argument for each function that can reach the read of a cell. **Rejected:** a global variable, because a test could then depend on
+what ran before it.
+
+## 9. Dictionaries
+
+They are ordinary code in the library of Giulia, with type parameters.
+
+- **The form:** a list of the entries in their order, and a small table that says where each key is in this list. A walk reads only the list. A
+  delete leaves a gap, and the next growth closes the gaps.
+- **`hash` is a function of the contents,** and it is the same in each process and on each machine. For a value that can change, it comes from `objectid`.
+- **The comparison with stock Julia** uses a dictionary with the same order there, so that the proof also covers the order.
+
+**Rejected:** the order of Julia. It comes from the hash and the growth of the table, so it says nothing to a reader, and one more entry can change all of it.
+For objects, it differs from process to process. The editor sorts the entries first in 44 places.
+
+## 10. The check before an update
+
+An update of an instance gives it new versions of structs and functions. [The tools of an agent](the-tools-of-an-agent-are-functions.md) looks at the
+types of the variables. In the editor, most fields can hold a value of any type, so this check would refuse each update of a struct. This plan replaces it:
+
+1. **Which types are old?** A struct whose fields or their types changed, and each type that holds it in its own memory. A closure that uses other variables is
+   such a struct too. If no type is old, there is no search.
+2. **Count.** The update starts one full search. It counts the live values of the old types.
+3. **Refuse or update.** If there is one, the update is refused, and nothing changes. A second search finds the ways to the first few:
+
+```json
+{"update": "refused", "old_values": [
+  {"struct": "Label", "count": 214, "places": ["editor.tabs[3].document.title", "editor.clipboard"]}]}
+```
+
+A word on the stack of a task that could point to an old value counts too. The answer then names the task, and the agent stops it. The check
+that no task runs a changed function comes with the tasks, in plan E.
+
+**The number of a type stays the same in the new version,** because no old value exists. So a type that the program keeps as a value, such as a key of a
+`Dict`, means the new struct after the update.
+
+**The system converts nothing.** The agent saves what it needs in numbers and texts, removes the old values, updates, and makes the new ones.
+
+## 11. The steps
+
+The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit.
+
+- [ ] **Step 1: the probe.** Small C programs beside the same programs in Julia, and no compiler.
+  *The search:* pages, marks, stacks and moves. They run with the example of the issue, and with the live values of the editor, which a Julia program writes as a
+  list of sizes and pointers, for one document and for 51.
+  *The exceptions:* the chain of the calls, `try` and `throw`, and what the chain costs code that throws nothing.
+  *The others:* the form of section 9, the read of a scoped value, and one test of the editor that checks that a value is gone.
+  *Done when* this plan has the numbers for measures 1 to 8 of section 12. **If measure 1, 2 or 3 does not hold, the plan stops for a decision of the owner.**
+- [ ] **Step 2: the search.** Sections 5 and 6, with `GC.gc()`, `objectid` and the fixed values.
+  *Done when* the proof of section 12 holds for 1,000 random programs, and a program that makes 100 GB of short-lived values ends with the right result.
+  *Needs* step 2 of the plan of the calls.
+- [ ] **Step 3: exceptions.** Section 7, with the report of a fault.
+  *Done when* each fault that ends a run today has a test that compares the exception with stock Julia, and a random fault that throws in one of two runs gives
+  a report that names the changed function or one that calls it, 100 of 100 times.
+  *Needs* step 2 of the plan of the calls.
+- [ ] **Step 4: scoped values and dictionaries.** Sections 8 and 9.
+  *Done when* 10,000 random series of edits of a dictionary give the result of Julia with the same order, and an edit of the first value of a scoped value repeats only
+  the tests that read it.
+  *Needs* steps 3 and 4 of the plan of the calls.
+- [ ] **Step 5: the check before an update.** Section 10.
+  *Done when* an old value is found in each place where a value can be: a variable, a field, an array, a dictionary, a closure, a scoped value and the stack; and
+  an old value that only a `WeakRef` names does not stop the update.
+  *Needs* step 5 of the plan of the tools.
+- [ ] **Step 6: the proof and the measures.** Section 12, with a report in this plan.
+
+## 12. The proof and the measures
+
+**The proof.** 10,000 random programs with all parts of section 4, and 10,000 random edits of them. Five things must hold:
+
+1. a program gives the same result with no search, with a search after each 100 new values, and with the normal start;
+2. the same, when each page that can move moves at each search. Free memory is filled with a fixed pattern, so a read of it shows;
+3. each program gives the result of stock Julia, but for the limits of section 4;
+4. each kept result is equal to one of an empty store;
+5. two runs of one program have their searches at the same places, and the same values live after each one.
+
+One difference stops the plan until its cause is known.
+
+**The measures.** The limits are proposals of the assistant. Nobody measured them.
+
+| | Measure | Limit |
+|---|---|---|
+| 1 | memory after a search, for the example of the issue with each live value alone (33 MB live) | 80 MB |
+| 2 | the pause of one search with the live values of the editor, with one JSON document | 50 ms |
+| 3 | all pauses of 1,000 key presses, from the new data of a key and measure 2 | 630 ms, the time of Julia |
+| 4 | a program without new parts: the number before each value, and the chain of the calls | 5 % slower than before this plan |
+| 5 | throw and catch, 10 calls deep | 1 µs |
+| 6 | enter and leave a `try` | the time of Julia |
+| 7 | the read of a scoped value | 2 ns |
+| 8 | a dictionary with 10,000 texts, against the `Dict` of Julia: look up / delete and put / memory | 1.2 / 2 / 1.5 times |
+| 9 | memory that a search adds to a process that shares 100 MB of live data with its parent | 3 MB |
+| 10 | the compile of the compiler by itself | 5 % slower than before this plan |
+
+If a limit does not hold, the report names the cause. The owner then decides how to continue.
+
+## 13. What changes in the system
+
+- **The machine of the process** gets the pages, the marks and the search. `Machine.c` does not have its one free end of the region any more.
+- **The compiler** writes the place of each call into a table beside the code, keeps the chain of the calls, and gets `try`, scoped values and a question for the types
+  that an update makes old.
+- **The store** keeps the table of the calls beside the machine code. It keeps no result of a test that section 6 or 7 excludes.
+- **The report of a fault** compares exceptions and scoped values. During its two runs, the search moves nothing, because the comparison pairs the values by their places.
+- **The documents** get the new parts in the anatomy. Decisions 47 to 52 become "built", and decisions 11, 34 and 36 change.
+
+## 14. Not in this plan
+
+- **Tasks and threads:** the places where a running thread stops, a search with more than one thread, the scoped values of a new task, and the check that no task runs a changed
+  function. Plan E.
+- **A stop by a person** of code that computes. Julia can not do this safely. It is a proposal for plan E, with the same places.
+- **A quick search that looks mostly at new data,** as Julia has. It needs more work at each write. Measures 2 and 3 show if the editor needs it.
+- **More than 4 GB** for one process.
+
+## 15. Risks
+
+- **The pauses.** This plan has only full searches. If the live data of the editor is larger than expected, a pause is visible to the user. Step 1 measures it before
+  the first line of the compiler changes, and the plan stops if it is too long.
+- **The address that LLVM keeps.** LLVM can keep only an address behind the end of a value, and then the search does not see that the value is alive. The
+  second point of the proof looks for this. If it occurs, each value gets some unused bytes at its end.
+- **An old address on a stack** keeps a dead value alive. A test that checks that a value is gone can then fail. Step 1 tries one such test of the editor.
+- **A value that C keeps, and that nobody declared as fixed.** The program then crashes, and only sometimes. A run of the tests in which each page moves at each search finds such a
+  place more often.
+- **Other orders in the port.** A test of the editor that depends on the order of a `Dict` gives another result than in Julia. Each one needs a look.

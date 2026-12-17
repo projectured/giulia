@@ -24,8 +24,8 @@ compiler?**
 | speed | An agent asks for one code for each type where it matters. A command finds these places with a measure. |
 | the port of the editor | With plan A and this plan, the language has the features of about 79 % of the methods of the editor. |
 
-**The five language plans for the port:** A. values, such as tuples, symbols and keyword arguments; B. this plan; C. memory and
-faults, with a garbage collector; D. fields by name; E. the outside, such as files, tasks and threads.
+**The five language plans for the port:** A. values, such as tuples, symbols and keyword arguments; B. this plan; C. [memory and
+faults](the-program-gets-its-memory-back.md); D. fields by name; E. the outside, such as files, tasks and threads.
 
 ## 2. What is decided
 
@@ -327,7 +327,7 @@ If a limit does not hold, the report names the cause. The owner then decides how
 
 ## 14. Not in this plan
 
-- **A garbage collector, dictionaries and `try`.** Plan C. Until then a box stays in the region of its run.
+- **A garbage collector, dictionaries and `try`.** [Plan C](the-program-gets-its-memory-back.md). Until then a box stays in the region of its run.
 - **Tuples, keyword arguments and a variable number of arguments.** Plan A. 1,483 methods of the editor have a variable number of
   arguments.
 - **A type parameter that is no type,** such as the names of a `NamedTuple`. It comes with plan A.
