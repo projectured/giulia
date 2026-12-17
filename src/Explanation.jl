@@ -199,10 +199,11 @@ function write_program!(io::IO, store::Store, traced::TracedProgram, type_names:
                         normal_offsets::Dict{String,Int}, traced_offsets::Dict{String,Int}, changed_slots::Vector{String})
     (; program, checks) = traced.checked
     types = String[]
-    get_number!(name) = get_slot_number!(store, name)
+    get_number!(slot) = get_slot_number!(store, slot)
+    get_type_number!(type) = get_number!(Compiler.TYPE_SLOT_START * type)
     function write_fields(fields)
         write(io, length(fields))
-        foreach(field -> (write_text(io, get(type_names, field.name, field.name)); write(io, get_number!(field.type))), fields)
+        foreach(field -> (write_text(io, get(type_names, field.name, field.name)); write(io, get_type_number!(field.type))), fields)
     end
     write(io, length(traced.slots))
     foreach(slot -> write(io, get_number!(slot), get(normal_offsets, slot, -1), get(traced_offsets, slot, -1), Int(slot in changed_slots)), traced.slots)
@@ -214,14 +215,14 @@ function write_program!(io::IO, store::Store, traced::TracedProgram, type_names:
         definition = get(program.definitions, type, nothing)
         is_array = startswith(type, "Vector{")
         kind = definition === nothing ? get(TYPE_KINDS, type, KIND_ARRAY) : definition.is_mutable ? KIND_MUTABLE_STRUCT : KIND_STRUCT
-        write(io, get_number!(type))
+        write(io, get_type_number!(type))
         write_text(io, replace(type, r"~\w+" => number -> get(type_names, number, number)))
-        write(io, kind, is_array ? get_number!(get_element_type(type)) : 0)
+        write(io, kind, is_array ? get_type_number!(get_element_type(type)) : 0)
         write_fields(definition === nothing ? [] : definition.fields)
     end
     write(io, length(slots))
     for slot in slots
-        write(io, get_number!(slot), get_number!(checks[slot].result_type))
+        write(io, get_number!(slot), get_type_number!(checks[slot].result_type))
         write_fields(program.definitions[slot].arguments)
     end
 end

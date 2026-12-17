@@ -287,7 +287,8 @@ end
 function write_new_text!(writer::LlvmWriter, node::Node)
     bytes = node.children[1]
     array = write_value!(writer, bytes.children[1])
-    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_TEXT), "(ptr %table, ptr ", array, ")"])
+    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_TEXT), "(ptr %table, ptr ", array, ", i64 ",
+        get_type_number!(writer, NAME_STRING), ")"])
 end
 
 # A text is the address of its length, and its bytes are after it.

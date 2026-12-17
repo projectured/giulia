@@ -6,7 +6,7 @@
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
 #   5      grow(table, array, size)                      gives an array room for more elements of a size
 #   6      copy(table, array, size)                      gives a new array with the same elements
-#   7      make_text(table, array)                       gives a text with the bytes of an array
+#   7      make_text(table, array, type)                 gives a text with the bytes of an array
 #   8      compare(bytes, other_bytes, count)            gives 0 when the bytes are equal
 #   9      find_c_function(table, slot, library, name)   gives the address of a C function, or ends the run
 # Only the code for a traced run uses the last three:
@@ -14,6 +14,9 @@
 #   11     end_call(table, call)                         after the result is at its address
 #   12     note_write(table, object, index, type)        after a write into an array or a struct
 # `runtime/Machine.c` has these functions.
+#
+# A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
+# which is the number of a slot.
 
 # Functions of the C library must not be called, because the code can hold no address. A function with a large frame touches
 # each page of it, so that a full stack always reaches the pages without access at its end.
@@ -30,21 +33,22 @@ const HELPER_STOP = 1
 const HELPER_CHECK = 2
 const HELPER_CHECK_INDEX = 3
 const HELPER_ALLOCATE = 4
-const HELPER_MAKE_ARRAY = 5
-const HELPER_ADD_ELEMENT = 6
-const HELPER_REMOVE_ELEMENT = 7
-const HELPER_COPY_ARRAY = 8
-const HELPER_MAKE_TEXT = 9
-const HELPER_EQUAL_TEXTS = 10
-const HELPER_SHIFT_LEFT = 11
-const HELPER_SHIFT_RIGHT = 12
-const HELPER_START_CALL = 13
-const HELPER_END_CALL = 14
-const HELPER_NOTE_WRITE = 15
-const HELPER_COUNT = 15
+const HELPER_MAKE_OBJECT = 5
+const HELPER_MAKE_ARRAY = 6
+const HELPER_ADD_ELEMENT = 7
+const HELPER_REMOVE_ELEMENT = 8
+const HELPER_COPY_ARRAY = 9
+const HELPER_MAKE_TEXT = 10
+const HELPER_EQUAL_TEXTS = 11
+const HELPER_SHIFT_LEFT = 12
+const HELPER_SHIFT_RIGHT = 13
+const HELPER_START_CALL = 14
+const HELPER_END_CALL = 15
+const HELPER_NOTE_WRITE = 16
+const HELPER_COUNT = 16
 
 function get_helper_name(helper::Int)
-    names = ["@stop", "@check", "@check_index", "@allocate", "@make_array", "@add_element", "@remove_element", "@copy_array", "@make_text",
+    names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@remove_element", "@copy_array", "@make_text",
              "@equal_texts", "@shift_left", "@shift_right", "@start_call", "@end_call", "@note_write"]
     return names[helper]
 end
@@ -55,8 +59,10 @@ function get_needed_helpers(helper::Int)
         return [HELPER_STOP]
     elseif helper == HELPER_CHECK_INDEX || helper == HELPER_REMOVE_ELEMENT
         return [HELPER_CHECK, HELPER_STOP]
-    elseif helper == HELPER_MAKE_ARRAY
+    elseif helper == HELPER_MAKE_OBJECT
         return [HELPER_ALLOCATE]
+    elseif helper == HELPER_MAKE_ARRAY
+        return [HELPER_ALLOCATE, HELPER_MAKE_OBJECT]
     end
     return Int[]
 end
@@ -70,6 +76,8 @@ function write_helper(helper::Int)::String
         return write_check_index_helper()
     elseif helper == HELPER_ALLOCATE
         return write_allocate_helper()
+    elseif helper == HELPER_MAKE_OBJECT
+        return write_make_object_helper()
     elseif helper == HELPER_MAKE_ARRAY
         return write_make_array_helper()
     elseif helper == HELPER_ADD_ELEMENT
@@ -144,12 +152,24 @@ free:
 "])
 end
 
+# Give memory for the data of an object, with the number of its type before it.
+function write_make_object_helper()
+    return "define internal ptr @make_object(ptr %table, i64 %type, i64 %size) alwaysinline #0 {
+  %large = add i64 %size, 8
+  %memory = call ptr @allocate(ptr %table, i64 %large)
+  store i64 %type, ptr %memory
+  %object = getelementptr i8, ptr %memory, i64 8
+  ret ptr %object
+}
+"
+end
+
 # An array has three numbers: the address of its elements, how many there are, and how many have room.
 function write_make_array_helper()
-    return "define internal ptr @make_array(ptr %table, i64 %count, i64 %size) alwaysinline #0 {
+    return "define internal ptr @make_array(ptr %table, i64 %type, i64 %count, i64 %size) alwaysinline #0 {
   %elements_size = mul i64 %count, %size
   %elements = call ptr @allocate(ptr %table, i64 %elements_size)
-  %array = call ptr @allocate(ptr %table, i64 24)
+  %array = call ptr @make_object(ptr %table, i64 %type, i64 24)
   store ptr %elements, ptr %array
   %count_address = getelementptr i64, ptr %array, i64 1
   store i64 %count, ptr %count_address
@@ -200,8 +220,8 @@ function write_copy_array_helper()
 end
 
 function write_make_text_helper()
-    return combine_texts(["define internal ptr @make_text(ptr %table, ptr %array) alwaysinline #0 {\n", read_machine(7),
-        "  %text = call ptr %f(ptr %table, ptr %array)\n  ret ptr %text\n}\n"])
+    return combine_texts(["define internal ptr @make_text(ptr %table, ptr %array, i64 %type) alwaysinline #0 {\n", read_machine(7),
+        "  %text = call ptr %f(ptr %table, ptr %array, i64 %type)\n  ret ptr %text\n}\n"])
 end
 
 function write_equal_texts_helper()

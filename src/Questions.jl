@@ -123,7 +123,8 @@ function make_check(questions::Questions, slot::String)
     errors = map(CodeError, Compiler.find_lines(program, number, answer.error_nodes), answer.error_messages)
     obstacle = find_name(questions, answer.obstacle)
     definition isa StructDefinition && return StructCheck(errors, obstacle)
-    return FunctionCheck(find_name(questions, answer.result_type), [program.names.texts[name] for name in answer.called_slots], errors, obstacle)
+    called_slots = filter!(!is_type_slot, [program.names.texts[name] for name in answer.called_slots])
+    return FunctionCheck(find_name(questions, answer.result_type), called_slots, errors, obstacle)
 end
 
 function read_answer(questions::Questions, slot::String)
@@ -134,6 +135,7 @@ end
 get_error_nodes(questions::Questions, slot::String) = read_answer(questions, slot).error_nodes
 
 is_c_slot(slot::String) = startswith(slot, Compiler.C_SLOT_START)
+is_type_slot(slot::String) = startswith(slot, Compiler.TYPE_SLOT_START)
 
 "The slots of the C functions that the functions in some slots call."
 get_c_slots(checks::Dict{String,Check}, slots) =

@@ -9,7 +9,7 @@ mutable struct FunctionChecker
     variable_types::Vector{Int}              # 0 when an error hides the type
     layout_names::Vector{Int}                # the structs that the function already asked for
     layouts::Vector{Layout}
-    called_slots::Vector{Int}
+    called_slots::Vector{Int}                # the functions that it calls, and the types whose numbers its code needs
     error_nodes::Vector{Int}
     error_messages::Vector{String}
     result_type::Int                         # 0 when it is not known
@@ -24,13 +24,12 @@ mutable struct FunctionCode
     constants::String                        # the literal texts
     signature::String
     body::String
-    callers::Vector{String}                  # for each called slot, the code that calls it through the program table
+    callers::Vector{String}                  # for each called slot, the code that calls it through the program table, or "" for a type
     helpers::Vector{Int}                     # the numbers of the functions of `LlvmHelper.gl` that it calls
-    written_types::Vector{Int}               # only in the code for a traced run: the types whose numbers it needs
 end
 
 function make_function_code()
-    return FunctionCode("", "", "", String[], Int[], Int[])
+    return FunctionCode("", "", "", String[], Int[])
 end
 
 # The answer about a function: the types, the calls and the errors. `field_nodes` holds the uses of two kinds. The first kind has no
@@ -694,14 +693,18 @@ function find_called_type!(checker::FunctionChecker, node::Node, slot::Int)
 end
 
 function add_call!(checker::FunctionChecker, node::Node, slot::Int)
+    node.target = add_slot!(checker, slot)
+end
+
+# The place in `called_slots` of a slot that the code of the function needs.
+function add_slot!(checker::FunctionChecker, slot::Int)
     for index in 1:length(checker.called_slots)
         if checker.called_slots[index] == slot
-            node.target = index
-            return
+            return index
         end
     end
     push!(checker.called_slots, slot)
-    node.target = length(checker.called_slots)
+    return length(checker.called_slots)
 end
 
 function add_missing_function!(checker::FunctionChecker, node::Node, slot::Int)

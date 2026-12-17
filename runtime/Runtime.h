@@ -21,6 +21,10 @@ typedef struct {
     size_t marks_size;
 } Program;
 
+// A struct that can change, an array and a text is the address of its data. The 8 bytes before the data start with the number of the type,
+// which is the number of a slot.
+enum { HEADER_SIZE = 8 };
+
 // A text of the language. A zero byte is after the bytes.
 typedef struct {
     int64_t count;
@@ -49,7 +53,7 @@ typedef struct {
     char *(*allocate)(char **table, int64_t size);
     void (*grow)(char **table, Array *array, int64_t size);
     Array *(*copy)(char **table, const Array *array, int64_t size);
-    Text *(*make_text)(char **table, const Array *bytes);
+    Text *(*make_text)(char **table, const Array *bytes, int64_t type);
     int (*compare)(const void *bytes, const void *other, size_t count);
     void *(*find_c_function)(char **table, int64_t slot, const char *library, const char *name);
     // Only the code of a traced run uses these three.

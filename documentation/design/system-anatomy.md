@@ -319,6 +319,8 @@ Three more things belong to the code:
 - **Copies.** A function holds a copy of each small function that it calls. The copy marks the slot of the small function.
 - **The machine.** The entry of slot 0 holds the address of the machine of the process: the free part of the region of
   memory, and some functions, such as the one that ends the run with a reason.
+- **Objects.** A struct that can change, an array and a text is the address of its data. The 8 bytes before the data start with the number of the
+  type. This is the number of a slot with a name such as `type Vector{Int}`, so it is the same in each program of a store.
 - **C functions.** A C function has a slot, such as `ccall((:strlen, LIBC))`. Its block gives the address of the function.
   The text of this block has the version of the library, so a new library gives it another key.
 

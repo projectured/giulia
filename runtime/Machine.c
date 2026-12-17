@@ -63,6 +63,15 @@ static char *allocate_memory(char **table, int64_t size) {
     return memory;
 }
 
+// Gives memory for the data of an object, with the number of its type before it.
+static char *make_object(char **table, int64_t type, int64_t size) {
+    char *memory = allocate_memory(table, HEADER_SIZE + size);
+    *(int64_t *)memory = type;
+    return memory + HEADER_SIZE;
+}
+
+static int64_t get_type(const void *object) { return ((const int64_t *)object)[-1]; }
+
 static int64_t get_larger_room(const Array *array) { return array->room < 4 ? 8 : 2 * array->room; }
 
 // Gives the array room for two times as many elements at another place.
@@ -86,15 +95,15 @@ static void grow_array(char **table, Array *array, int64_t size) {
 }
 
 static Array *copy_array(char **table, const Array *array, int64_t size) {
-    Array *copy = (Array *)allocate_memory(table, sizeof *copy);
+    Array *copy = (Array *)make_object(table, get_type(array), sizeof *copy);
     *copy = (Array){allocate_memory(table, array->count * size), array->count, array->count};
     if (array->count > 0) memcpy(copy->elements, array->elements, array->count * size);
     return copy;
 }
 
 // A zero byte is after the text, as C needs it.
-static Text *make_text(char **table, const Array *bytes) {
-    Text *text = (Text *)allocate_memory(table, sizeof *text + bytes->count + 1);
+static Text *make_text(char **table, const Array *bytes, int64_t type) {
+    Text *text = (Text *)make_object(table, type, sizeof *text + bytes->count + 1);
     text->count = bytes->count;
     if (bytes->count > 0) memcpy(text->bytes, bytes->elements, bytes->count);
     text->bytes[text->count] = 0;
