@@ -79,6 +79,16 @@ end
             ask("set", "main"; input = "const LIBC_abs_is_pure = false")
             ask("test", "main")
             @test read_tests(ask("test", "main")).ran == Set(["test_absolute()", "test_parent()"])
+            # It counts again when it comes back, and not when its constant is deleted or gets another name.
+            is_kept() = (ask("test", "main"); read_tests(ask("test", "main")).ran == Set(["test_parent()"]))
+            ask("set", "main"; input = "const LIBC_abs_is_pure = true")
+            @test is_kept()
+            ask("rename", "main", "LIBC_abs_is_pure", "abs_is_pure")
+            @test !is_kept()
+            ask("rename", "main", "abs_is_pure", "LIBC_abs_is_pure")
+            @test is_kept()
+            ask("delete", "main", "LIBC_abs_is_pure")
+            @test !is_kept()
         end
     end
 

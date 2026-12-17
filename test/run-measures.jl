@@ -1,6 +1,6 @@
 # Measures the limits of the first plan with a real server and the real commands: the time from an edit to the results of
-# its tests, the time to the report of a fault, the memory of one more program that runs, and the copies of the machine code
-# in memory. The exit code is 1 when a limit does not hold. Other work on the machine makes the times longer.
+# its tests, the time to the report of a fault, the memory of one more program that runs, the copies of the machine code
+# in memory, and the time of a rename. The exit code is 1 when a limit does not hold. Other work on the machine makes the times longer.
 #
 #   julia --project test/run-measures.jl [<functions>]
 
@@ -10,6 +10,7 @@ include("Example.jl")
 
 const FUNCTION_COUNT = parse(Int, get(ARGS, 1, "10000"))
 const CYCLE_COUNT, REPORT_COUNT, PROGRAM_COUNT, PAGE_SIZE = 100, 20, 16, 4096
+const CALLER_COUNT = min(1000, FUNCTION_COUNT ÷ 2)
 
 "Start a server in a new folder, call the function with the folder, and stop the server."
 function with_server_process(action)
@@ -83,6 +84,28 @@ function measure_cycles(program)
             end
         end
         return 1000get_median(times[21:end]), first_test, find_slots(answer, "compiled"), find_slots(answer, "ran")
+    end
+end
+
+"""
+Give `wrap` another name many times, in a program of `FUNCTION_COUNT` functions where `CALLER_COUNT` of them call it. Return the median time. A
+rename must compile nothing and run no test.
+"""
+function measure_renames()
+    get_body(index) = index <= CALLER_COUNT ? "wrap(x) + $index" : "x + $index"
+    program = EXAMPLE * join("function work_$index(x::Int)\n    return $(get_body(index))\nend\n" for index in 1:FUNCTION_COUNT-8)
+    with_server_process() do folder, _
+        edit_program(folder, "set"; input = program)
+        run_command(folder, "test", "main")
+        names = ["wrap", "wrap_position"]
+        times = map(1:10+REPORT_COUNT) do _
+            time = @elapsed edit_program(folder, "rename", names...)
+            reverse!(names)
+            answer = run_command(folder, "test", "main")
+            isempty(find_slots(answer, "compiled")) && isempty(find_slots(answer, "ran")) || push!(FAILURES, "a rename compiles or runs a test")
+            return time
+        end
+        return 1000get_median(times[11:end])
     end
 end
 
@@ -172,4 +195,5 @@ for (name, program) in ["the example" => EXAMPLE; programs]
     report("5. from a failed test to its report, $name", round(time; digits = 1), 100, "ms")
     println("   the first report took ", round(first_time; digits = 1), " ms")
 end
+report("6. a rename of a function with $CALLER_COUNT callers, $FUNCTION_COUNT functions", round(measure_renames(); digits = 1), 10, "ms")
 isempty(FAILURES) || (println("does not hold: ", join(FAILURES, "; ")); exit(1))

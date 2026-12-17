@@ -3,6 +3,7 @@
 """
 The program `known` in the memory of the compiler: its questions are `program`, and its things are `bound`. `before` is the program that the
 compiler had before, and `changed_things` are the things that have another part in one of the two. A report goes from one to the other some times.
+The compiler lists each question that got another answer since it had the program `listed`.
 Each edit uses more memory. When the questions use more than `size_limit` bytes, they start again.
 """
 mutable struct Questions
@@ -12,6 +13,7 @@ mutable struct Questions
     program::Compiler.Program
     before::Program
     changed_things::Set{String}
+    listed::Program
     Questions(::Nothing) = new(Program(Dict{String,Definition}()), typemax(Int))          # the questions of no program
 end
 
@@ -19,7 +21,7 @@ Questions() = restart!(Questions(nothing))
 
 "Forget all that the compiler knows."
 function restart!(questions::Questions)
-    questions.known = questions.before = Program(Dict{String,Definition}())
+    questions.known = questions.before = questions.listed = Program(Dict{String,Definition}())
     questions.changed_things = Set()
     questions.size_limit = typemax(Int)
     questions.program = make_program_with_settings()
@@ -88,6 +90,23 @@ function get_question(questions::Questions, kind::Int, slot::String)
     return program.questions[Compiler.get_question!(program, kind, Compiler.get_number!(program.names, slot))]
 end
 
+"""
+The slots where another answer or another definition can be than in the program `previous`, also when no definition is there now; or `nothing` when
+the compiler does not know. The next call counts from the program that the compiler has now.
+"""
+function find_answered_slots!(questions::Questions, previous::Program)
+    (; program) = questions
+    slots = nothing
+    if questions.listed === previous
+        kinds = (Compiler.ASK_SOURCE, Compiler.ASK_LAYOUT, Compiler.ASK_FUNCTION, Compiler.ASK_CODE)
+        names = Set(question.name for question in program.questions[program.answered] if question.kind in kinds)
+        slots = [program.names.texts[name] for name in names]
+    end
+    empty!(program.answered)
+    questions.listed = questions.known
+    return slots
+end
+
 get_answer_kind(slot::String) = endswith(slot, ')') ? Compiler.ASK_FUNCTION : Compiler.ASK_LAYOUT
 get_answer_question(questions::Questions, slot::String) = get_question(questions, get_answer_kind(slot), slot)
 get_answer_text(questions::Questions, slot::String) = questions.program.answers.texts[get_answer_question(questions, slot).answer]
@@ -116,12 +135,12 @@ get_error_nodes(questions::Questions, slot::String) = read_answer(questions, slo
 
 is_c_slot(slot::String) = startswith(slot, Compiler.C_SLOT_START)
 
+"The slots of the C functions that the functions in some slots call."
+get_c_slots(checks::Dict{String,Check}, slots) =
+    Set(called_slot for slot in slots for check in (checks[slot],) if check isa FunctionCheck for called_slot in check.called_slots if is_c_slot(called_slot))
+
 "Add a check without errors for each C function that the functions of a program call, because its code has a key and a slot too."
-function add_c_functions!(checks::Dict{String,Check})
-    called_slots = Set(slot for check in values(checks) if check isa FunctionCheck for slot in check.called_slots if is_c_slot(slot))
-    foreach(slot -> checks[slot] = C_FUNCTION_CHECK, called_slots)
-    return called_slots
-end
+add_c_functions!(checks::Dict{String,Check}) = foreach(slot -> checks[slot] = C_FUNCTION_CHECK, get_c_slots(checks, collect(keys(checks))))
 
 const C_FUNCTION_CHECK = FunctionCheck(nothing, [], [], nothing)
 

@@ -57,12 +57,13 @@ mutable struct Program
     changed_slots::Vector{Int}
     waiting::Vector{Int}                     # the readers of the answers that changed
     computed::Vector{Int}                    # the questions that were computed since the caller emptied this list
+    answered::Vector{Int}                    # the questions that got another record or another input since the caller emptied this list
     part_marks::Vector{UInt8}                # a function of the compiler writes 1 into its byte when it starts
     part_names::Vector{Int}                  # the names of these functions
 end
 
 function make_program()
-    return Program(make_names(), make_text_table(), Int[], Question[], Vector{Int}[], 0, Int[], Int[], Int[], Int[], Int[], UInt8[], Int[])
+    return Program(make_names(), make_text_table(), Int[], Question[], Vector{Int}[], 0, Int[], Int[], Int[], Int[], Int[], Int[], UInt8[], Int[])
 end
 
 # A function can wait for the result type of another one through a long chain of calls. So these questions do not call each
@@ -249,6 +250,7 @@ function set_answer!(program::Program, number::Int, reads::Vector{Int}, answer::
         index = index + 2
     end
     question.reads = reads
+    push!(program.answered, number)
     question.is_in_circle = is_in_circle
     question.state = STATE_VALID
     if question.answer != answer
@@ -316,6 +318,7 @@ function set_input!(program::Program, kind::Int, name::Int, text::String)
     if question.answer != answer
         question.answer = answer
         push!(program.changed_inputs, number)
+        push!(program.answered, number)
     end
 end
 

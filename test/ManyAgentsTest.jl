@@ -5,8 +5,8 @@ function make_agent_commands(random, branch, definitions, edit_count)
     return [(["branch", branch, "main"], ""); collect(Iterators.flatten(edits)); (["merge", "other", branch], ""); (["test", branch], ""); (["show", branch], "")]
 end
 
-"An answer without the number of the program, and without what depends on the work of other agents."
-remove_order(text) = replace(remove_work(text), r"(# |\")program\"?:? \d+" => "")
+"An answer without the number of the program, without the numbers of things, and without what depends on the work of other agents."
+remove_order(text) = replace(hide_numbers(remove_work(text)), r"(# |\")program\"?:? \d+" => "")
 
 """
 Start agents that work at the same time, each in its own branch, while another one sends `collect` again and again.

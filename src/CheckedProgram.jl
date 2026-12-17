@@ -2,29 +2,38 @@
 
 """
 A program with the check of each definition and the key of each valid function. `records` says which record the last answer about each
-definition has: for a function, the answer with its code, which also read the answer with its check. The programs of one chain of
-edits share `questions`, which has the last of them.
+definition has: for a function, the answer with its code, which also read the answer with its check. `c_callers` are the functions that call a
+function of C. The programs of one chain of edits share `questions`, which has the last of them.
 """
 struct CheckedProgram
     program::Program
     checks::Dict{String,Check}
     keys::Dict{String,String}
     records::Dict{String,Tuple{Int,Ptr{UInt8}}}
+    c_callers::Set{String}
     questions::Questions
 end
 
-const EMPTY_PROGRAM = CheckedProgram(Program(Dict{String,Definition}()), Dict(), Dict(), Dict(), Questions(nothing))
+const EMPTY_PROGRAM = CheckedProgram(Program(Dict{String,Definition}()), Dict(), Dict(), Dict(), Set(), Questions(nothing))
 
 """
 Check a program and compute its keys. `previous` is a program that is checked already, such as the one before an edit. Its
-answers hold again when all that they read is the same.
+answers hold again when all that they read is the same. When the compiler had this program before, only the slots with another answer are visited.
 """
 make_checked_program(program::Program, previous::CheckedProgram = EMPTY_PROGRAM) = @lock COMPILER_LOCK begin
     questions = previous === EMPTY_PROGRAM ? Questions() : previous.questions
     limit_size!(questions)
     use_program!(questions, program)
-    checked = CheckedProgram(program, Dict(), Dict(), Dict(), questions)
-    for (slot, definition) in program.definitions
+    slots = find_answered_slots!(questions, previous.program)
+    checked = slots === nothing ? CheckedProgram(program, Dict(), Dict(), Dict(), Set(), questions) :
+              CheckedProgram(program, map(copy, (previous.checks, previous.keys, previous.records, previous.c_callers))..., questions)
+    if slots !== nothing
+        c_slots = get_c_slots(previous.checks, previous.c_callers)
+        foreach(table -> foreach(slot -> delete!(table, slot), Iterators.flatten((slots, c_slots))), (checked.checks, checked.keys, checked.records, checked.c_callers))
+    end
+    for slot in something(slots, keys(program.definitions))
+        haskey(program.definitions, slot) || continue
+        definition = program.definitions[slot]
         kind = definition isa FunctionDefinition ? Compiler.ASK_CODE : Compiler.ASK_LAYOUT
         record = checked.records[slot] = CompilerMemory.get_identity(get_question(questions, kind, slot).reads)
         if get(previous.records, slot, nothing) == record && haskey(previous.keys, slot) &&
@@ -35,8 +44,12 @@ make_checked_program(program::Program, previous::CheckedProgram = EMPTY_PROGRAM)
             check = checked.checks[slot] = make_check(questions, slot)
             check isa FunctionCheck && is_valid(check) && (checked.keys[slot] = compute_function_key(questions, slot))
         end
+        isempty(get_c_slots(checked.checks, (slot,))) || push!(checked.c_callers, slot)
     end
-    foreach(slot -> checked.keys[slot] = compute_function_key(questions, slot), add_c_functions!(checked.checks))
+    for slot in get_c_slots(checked.checks, checked.c_callers)
+        checked.checks[slot] = C_FUNCTION_CHECK
+        checked.keys[slot] = compute_function_key(questions, slot)
+    end
     set_size_limit!(questions)
     return checked
 end
@@ -85,7 +98,7 @@ end
 
 "Whether a library of C has another version than at the check of the program. An agent can build a library and change no definition."
 function has_new_library(checked::CheckedProgram)
-    slots = filter(is_c_slot, keys(checked.checks))
+    slots = get_c_slots(checked.checks, checked.c_callers)
     isempty(slots) && return false
     @lock COMPILER_LOCK begin
         questions = use_questions!(checked)
