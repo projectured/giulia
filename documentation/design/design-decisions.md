@@ -22,17 +22,19 @@ reject a Julia program, but a program that it accepts gives the result that stoc
 
 ## 2. The program is in a database
 
-**Built. The owner.** A store holds definitions, programs and branches. A program is the difference from its
-parent. An edit adds rows and moves one branch.
+**Built. The owner.** A store holds contents, programs and branches. A program is the difference from its
+parent. An edit adds rows and moves one branch. Each name is stored once, in the thing that has it, and a use holds the number of the thing
+that it means. This too is a decision of the **owner**.
 
 - **Why:** an edit of one agent can not change what another agent uses, and each version stays until nobody
   needs it.
 - **Rejected:** text files with a folder for each agent. The system would have to find out from the files
   what changed.
-- **Planned**, in [the-program-is-a-bound-database.md](../../plan/pending/the-program-is-a-bound-database.md): each name is
-  stored once, and a use holds the thing that it means. **The owner.** A rename then compiles nothing, and a merge can
-  not change the meaning of a call. A model with 105,583 random edits and merges shows it:
-  [bound-database-edits.jl](../../probe/bound-database-edits.jl).
+- **Why the numbers:** a rename compiles nothing, and a merge can not change the meaning of a call.
+- **In part:** git, and the merge of a text from an older program, are planned in
+  [the-program-is-a-bound-database.md](../../plan/pending/the-program-is-a-bound-database.md).
+- **Shown by:** a model with 105,583 random edits and merges, [bound-database-edits.jl](../../probe/bound-database-edits.jl), and
+  [BinderTest.jl](../../test/BinderTest.jl) with the real commands.
 
 ## 3. A call goes through a table
 
@@ -202,18 +204,18 @@ test.
 - **Rejected:** a test in the process of the server, because a crash would end it. A Julia process for the tests,
   because its own memory hides what we measure.
 
-## 16. After an edit, the server visits each function and keeps most checks
+## 16. After an edit, the server visits only the slots with another answer
 
-**Built, until decision 5 takes its place. A proposal.** The visit goes in the order of the last check. A function
-keeps its check only after it compared each answer that the check read with the new one.
+**Built. A proposal.** The compiler lists each question that got another answer or another record. The server checks again only the slots of
+these questions, and it copies all other checks and keys from the program before.
 
-- **Why:** the rule is small, and it gives the result of a new check in each case. Two functions that begin to call
-  each other can not both keep an old answer, because one of them has a new text and asks for the other.
-- **Rejected:** a check of each function after each edit, which takes about 190 ms with the keys for 10,000
-  functions. The visit takes 6 ms.
-- **Cost:** the time still grows with the program.
-- **Shown by:** [CheckedProgramTest.jl](../../test/CheckedProgramTest.jl). 200,000 random edits kept 1.5 million
-  checks, and all were equal to new ones.
+- **Why:** an edit with 10,000 functions reaches a few of them. A visit of all of them took 10 ms and 0.3 MB, also for a new name that
+  changes no function.
+- **The list counts from one program.** When the server compares with another one, such as for another branch, it visits each function.
+- **Rejected:** a check of each function after each edit, which takes about 190 ms with the keys for 10,000 functions.
+- **Cost:** the copies of the tables still grow with the program.
+- **Shown by:** [BinderTest.jl](../../test/BinderTest.jl), [ProofTest.jl](../../test/ProofTest.jl) and
+  [run-long-comparisons.jl](../../test/run-long-comparisons.jl): after 10,000 random edits, all checks and keys were equal to new ones.
 
 ## 17. The command lies in the folder of its store
 
@@ -525,6 +527,53 @@ which the owner approved.** The printer makes each line end and each space. The 
 - **Rejected:** one element of a list in each line. The database does the merge, so a merge by lines does not decide the form.
 - **Result:** of the 6,546 lines of the compiler, 353 change, and nearly all of them were longer than 100 characters.
 - **Shown by:** [PrinterTest.jl](../../test/PrinterTest.jl): the reader makes the same tree of the printed text, and Julia reads the same program.
+
+## 41. A content is a text with numbers in the place of names
+
+**Built in [Binder.jl](../../compiler/Binder.jl). A proposal.** The store holds the text of a definition, as the printer writes it, and each name in it that
+means a thing is the number of this thing. The compiler gets this text.
+
+- **Why:** the compiler sees no name, so a new name compiles nothing and makes no test run. Each definition has one text, so equal contents have one
+  hash. A person can read the store, and stock Julia can run a content.
+- **Rejected:** a tree in the store, as the plan said first. It needs a form of its own on the disk, and it holds the same.
+- **Rejected:** a text with names, and a table with their numbers beside it. A new name then changes the text, and the compiler must
+  know that this is no change.
+- **The numbers are random,** with 10 characters, so two stores do not give one number to two things. But the number of a group comes from its
+  name. So two branches that make a group with one name make the same group.
+- **Cost:** a content is longer than the text with names, and each text that an agent sees must be made. One definition needs 0.04 ms.
+
+## 42. A name has its number only where the name is not enough
+
+**Built in [ShownText.jl](../../compiler/ShownText.jl). The owner agreed to the rule** that a name without a number means the only thing that has
+this name. The answers of the server follow from it, as a proposal: they write `wrap` when one thing has this name, and
+`var"wrap~k3f9a2m7qd"` when more than one has it.
+
+- **Why:** an agent can send each text back that it read, and each use means the same thing as before. In a normal program, no name has a number.
+- **Rejected:** a number in each name, because an agent reads and writes it in each edit.
+- **Rejected:** the thing that the old version of a definition used under this name. The probe of step 1 of the plan found texts in which a name then
+  changed its meaning without a message.
+- **Shown by:** [BinderTest.jl](../../test/BinderTest.jl), which sends the text of each definition back after random edits.
+
+## 43. Each edit names the program that it was made from
+
+**Built. The owner agreed to this for `set`, and the other commands are a proposal.** `set`, `rename`, `move`, `delete` and `bind` have
+`--from <program>`. When the branch has another program now, the server refuses the edit.
+
+- **Why:** a name in a request means what it meant when the agent read it. Without the number, `giulia delete main wrap` can delete another
+  `wrap` than the one that the agent saw.
+- **Rejected:** a number only when a name is not clear. The server can not know what the agent read.
+- **In part:** the plan merges an edit of an older program into the newest one. Until then, the agent reads the program again.
+
+## 44. A place is a group and a key between two others
+
+**Built in [Place.jl](../../compiler/Place.jl). A proposal.** The key of a thing is a text, and the order of the keys is the order of the things in
+the group. A new key between two others is longer than they are when there is no shorter one. It also has some random digits.
+
+- **Why:** a thing that moves gets one new version, and nothing else changes. Two agents that put a thing into one group change no common part,
+  so their merge has no conflict.
+- **Rejected:** a list of the things in each group. Each new thing changes it, so two agents always meet there.
+- **Rejected:** a number for each place. Between 3 and 4 there is no other one, so things that do not move get new numbers.
+- **Shown by:** [BinderTest.jl](../../test/BinderTest.jl), with 8,000 random keys and 200 moves.
 
 ## Open decisions
 

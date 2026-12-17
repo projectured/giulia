@@ -112,6 +112,8 @@ end
                 program = get_program(store, number, known_number, programs[known_number])
                 @test isempty(Giulia.find_changes(program, programs[number]))
                 @test keys(program.definitions) == keys(programs[number].definitions)
+                get_order(changes) = sort!([(change.thing, change.part, something(change.version, "")) for change in changes])
+                @test get_order(Giulia.get_changes(store, known_number, number)) == get_order(Giulia.find_changes(programs[known_number], programs[number]))
             end
             # The number of a program that was deleted.
             @test isempty(Giulia.find_changes(get_program(store, 5, 1000, programs[5]), programs[5]))

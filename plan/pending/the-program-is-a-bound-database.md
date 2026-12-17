@@ -3,7 +3,8 @@
 > **Status (2026-12-16):** approved by the owner. The owner decided its main points in a discussion about the
 > port of the projectured editor. Step 1 is done (2026-12-17). It found three rules of this plan that did not work. The
 > owner agreed to a new rule for each one on the same day, and [section 13](#13-what-step-1-gave) has the reasons. Step 2 is done
-> too (2026-12-17, [section 14](#14-what-step-2-gave)), and step 3 is next. The plan comes before step 6 of [the compiler that compiles itself](the-compiler-compiles-itself.md), which writes the server and the
+> too (2026-12-17, [section 14](#14-what-step-2-gave)), and step 3 (2026-12-17, [section 16](#16-what-step-3-gave)). Step 4 is
+> next. The plan comes before step 6 of [the compiler that compiles itself](the-compiler-compiles-itself.md), which writes the server and the
 > store again. Steps 2 to 5 of that plan do not change.
 
 ## 1. The goal
@@ -120,9 +121,10 @@ The number can be written in a name: `var"wrap~k3f9a2m7qd"`. Julia has this form
 | Command | What it does |
 |---|---|
 | `giulia set <branch> --from <program> [<group>]` | puts a text into a branch that was read in this program; new things go to the end of the group, in the order of the text |
-| `giulia rename <branch> <thing> <name>` | changes one name |
-| `giulia bind <branch> <thing> <thing>` | lets each use of the first thing mean the second one |
-| `giulia move <branch> <thing> <group> [<thing>]` | changes the place, to the end of a group or behind a thing |
+| `giulia rename <branch> --from <program> <thing> <name>` | changes one name |
+| `giulia bind <branch> --from <program> <thing> <thing>` | lets each use of the first thing mean the second one |
+| `giulia move <branch> --from <program> <thing> <group> [<thing>]` | changes the place, to the end of a group or behind a thing |
+| `giulia delete <branch> --from <program> <thing>` | removes a thing; a function goes with its methods |
 | `giulia save <branch> <folder>` | writes the files of a program |
 | `giulia load <folder> <branch>` | reads the commit that git has in this folder |
 
@@ -263,7 +265,7 @@ text too.
 
 ## 8. What changes in the system
 
-- **The store.** A definition is a tree under the hash of its content, in place of a text under its hash. A
+- **The store.** A definition is a text with numbers in the place of names, under its hash (section 15). A
   change has a program, a thing, a part and a version.
 - **A slot** is a function with a list of types. It holds their numbers and not their names. It keeps its small
   number in the program table, which belongs to one store.
@@ -290,11 +292,11 @@ can start at any time. The others start after step 5 of the plan of the compiler
   writes a tree as text.
   *Done when* text that the printer wrote gives the same tree and the same bytes again, for 10,000 random programs
   and for each source file of the compiler.
-- [ ] **Step 3: the store and the binder.** Things, parts and programs on disk, and the commands `set`, `rename`,
+- [x] **Step 3: the store and the binder** (2026-12-17, sections 15 and 16). Things, parts and programs on disk, and the commands `set`, `rename`,
   `bind`, `move` and `delete`.
   *Done when* each rule of section 4 has a test, and each command gives the edit that section 7 says. A `set` from an older
   program is refused until step 5 gives it the merge.
-  The design is in section 15. The compiler of the prototype went away before this step.
+  The compiler of the prototype went away before this step.
 - [ ] **Step 4: the compiler asks for things.** The questions of section 8.
   *Done when* the two tables of costs hold, and the tests of the compiler pass.
 - [ ] **Step 5: the merge.**
@@ -487,7 +489,7 @@ in [decision 40](../../documentation/design/design-decisions.md#40-the-tree-alon
 
 ## 15. The design of step 3
 
-Step 3 is in work on the branch `store-and-binder`. All choices here are proposals of the assistant.
+All choices here are proposals of the assistant.
 
 **One compiler.** The binder needs the reader and the printer of the compiler in our own language. So the compiler of the prototype went
 away first, and `bridge/` became a part of the main package.
@@ -517,3 +519,76 @@ is refused, until step 5 merges it.
 
 **Two things wait for later steps.** The number at the end of a line comes with the form for git in step 6. The merge of this step works on
 the three parts, and it has only the rules of section 6 that the tests of today need.
+
+## 16. What step 3 gave
+
+Step 3 ran on 2026-12-17. The store holds things with three parts, and the binder is written in the language of the compiler, in six files:
+`Thing.jl`, `Use.jl`, `Place.jl`, `Binder.jl`, `Edit.jl` and `ShownText.jl`. The compiler sees no name of a program.
+
+### The result
+
+Each rule of section 4 has a test, and the real commands give each row of the column "bound" in section 7, also for the two merges.
+
+| Check | Number | Faults |
+|---|---|---|
+| random edits with all commands, in a program where many things have one name: each use keeps its thing, the text of each definition leads back to it, and the checks are those of a new compiler | 20,000 | 0 |
+| random edits: the server, an empty store and stock Julia give the same outcome of each test | 12,000 | 0 |
+| random edits of a program and of the compiler: each kept answer is equal to a new one | 20,000 | 0 |
+| states of programs that run while other agents edit: equal to those of Julia | 147,455 | 0 |
+| rounds with 16 agents at the same time: the same answers as one after the other | 100 | 0 |
+
+The tests find 440 of 500 random faults in the new files. I read the other 60. I found no effect on an answer: they do the same in another way, or they
+change a random number, a key that keeps the same order, or a check that never fails.
+
+**The speed,** the median of 100 edits, with the real commands on a machine with other work:
+
+| | Before step 3 | Step 3 | Limit |
+|---|---|---|---|
+| from a new body to its results, the example | 4.1 ms | 3.6 ms | 50 ms |
+| the same with 10,000 functions, `advance` reaches all | 41 ms | 30 ms | 100 ms |
+| the same, all others reach `wrap` | 18 ms | 12 ms | 100 ms |
+| the same, no other reaches `wrap` | 17 ms | 8 ms | 100 ms |
+| from a failed test to its report, 10,000 functions | 35 to 68 ms | 10 to 53 ms | 100 ms |
+| a rename of a function with 1,000 callers, 10,000 functions | not possible | 1.2 ms | 10 ms |
+
+The first form of step 3 was slower than before. A profile showed two causes: the server visited each function after each edit, and it read whole
+programs to compare two of them. Now the compiler lists the questions with another answer
+([decision 16](../../documentation/design/design-decisions.md#16-after-an-edit-the-server-visits-only-the-slots-with-another-answer)), and the
+store reads only the parts that differ.
+
+**The memory of the compiler** grows by 0.1 to 0.6 MB for an edit of one function, and by 3 kB for a rename. It does not depend on the size of
+the program. Before, it was 0.5 MB with 10,000 functions.
+
+### What the work decided
+
+All of these are proposals of the assistant.
+
+- **The number of a new group comes from the hash of its name.** Two branches that make `motion.jl` then make one group.
+- **A name has its number only where the name is not enough**
+  ([decision 42](../../documentation/design/design-decisions.md#42-a-name-has-its-number-only-where-the-name-is-not-enough)).
+- **The comment of a file** belongs to a group. `set` without the name of a group refuses a text that starts with such a comment.
+- **The order of a text** is the order of its new things, also when structs, functions and constants are mixed.
+- **A merge compares each part of each thing.** A name or a content that both sides changed is a conflict. For a place and for the comment of a group,
+  the version of the second branch holds.
+- **`show`** gives a whole program, one group, or one definition. The first line of a text is `# program 12`, and `set` does not read this line.
+
+### What an agent must know
+
+- A thing that comes back without its number is another thing. Its users keep their error until `bind`. After this `bind`, the old name goes away too.
+- `delete 'wrap(Int)'` deletes one method, and `delete wrap` deletes the function with all its methods.
+- A method can not go to another function with `bind`, and `set` can not make a constant of a struct.
+- A program that runs prints the names of the fields that it had at its start. It takes a new name of a field, but it refuses a field that came back
+  without its number.
+- A new name of a library ends the declaration that its functions are pure, because this declaration is a name.
+- `set` can change the comment of a group, but it can not remove it.
+- A test that gets its old name again finds its kept result.
+
+### For the next steps
+
+- **Step 4 is smaller now.** The compiler gets only numbers, and it has the question for the name of a thing. Open are the tables of costs of both plans.
+- **Step 5 writes the merge in the language.** The one in Julia works on parts. It does not merge an edit of an older program, and it does not give the
+  longest common part of two lists of places.
+- **An older version of a definition** can not be set again by its text, because the edit names an older program. Step 5 gives this too.
+- **The text of a whole program** is made again for each `show`. With 10,000 functions this takes 0.1 s and 110 MB of the memory of the compiler,
+  which is free only when the compiler starts again. Step 6 of the plan of the compiler gives each request a region of its own.
+- **The first request of each kind** waits 0.7 to 1.5 s, because Julia compiles the server at that moment. The server in Giulia has no such time.

@@ -28,6 +28,7 @@ projectured editor and a simulation IDE that is built on it.
 | [GR-ALL-PROCESSORS](#gr-all-processors) | Work uses each processor that is free | in part |
 | [GR-LOCAL-CRASH](#gr-local-crash) | A crash ends one task | in part |
 | [GR-AGENTS-WRITE](#gr-agents-write) | Agents write the code, and people read it | in part |
+| [GR-FIXED-MEANING](#gr-fixed-meaning) | A name keeps its meaning until somebody changes it | in part |
 | [GR-ONLY-DEFINITIONS](#gr-only-definitions) | A program is a set of definitions | built |
 | [GR-VERSIONS](#gr-versions) | A definition never changes | built |
 | [GR-JULIA-SYNTAX](#gr-julia-syntax) | The syntax is a subset of Julia | built |
@@ -40,8 +41,8 @@ projectured editor and a simulation IDE that is built on it.
 
 After an edit, the system compiles, tests and updates only what depends on the change. The size of the
 program does not decide the time. Today the server compiles only changed functions and runs only the tests that an
-edit reaches. It still visits each function of the program, but it checks again only what the edit can reach. An edit with
-its tests takes 4 ms in the example, and 17 to 41 ms in a program of 10,000 functions.
+edit reaches. It checks again only what the edit can reach. An edit with its tests takes 4 ms in the example, and 8 to 30 ms in a
+program of 10,000 functions. A new name of a function with 1,000 callers takes 1.2 ms, compiles nothing and runs no test.
 
 ### GR-CORRECT-REUSE
 
@@ -100,6 +101,13 @@ happened. This is built for tests and for programs that run.
 
 Agents read and write the code. People only read it. So an answer of the system is data, an error names its
 definition, and the language needs no comfort for a person who types.
+
+### GR-FIXED-MEANING
+
+A name in a definition means one thing, and only a request changes this. Another agent that renames, deletes or writes a thing can not give the name
+another meaning, also not through a merge. The owner decided on 2026-12-16 that each name is stored once, in the thing that has it, and that
+names are read only when a text comes in. This is built for the commands and for a merge in the database. Git and a text
+from an older program are planned.
 
 ### GR-ONLY-DEFINITIONS
 

@@ -37,23 +37,58 @@ stays.
 | Command | What it does |
 | --- | --- |
 | `giulia branch <new branch> <branch>` | makes a branch from another one |
-| `giulia set <branch>` | puts the definitions of the input into a branch |
-| `giulia delete <branch> <slot>` | removes a definition |
+| `giulia show <branch> [<thing>]` | prints the program or one group as a text, or one definition with its result type and its callers |
+| `giulia set <branch> --from <program> [<group>]` | puts the definitions of the input into a branch; new ones go to the end of the group |
+| `giulia rename <branch> --from <program> <thing> <name>` | gives a thing another name |
+| `giulia move <branch> --from <program> <thing> <group> [<thing>]` | puts a thing at the end of a group, or behind another thing |
+| `giulia delete <branch> --from <program> <thing>` | removes a thing; a function goes with its methods |
+| `giulia bind <branch> --from <program> <thing> <thing>` | lets each use of the first thing mean the second one |
 | `giulia delete-branch <branch>` | removes a branch, when no program runs with it |
-| `giulia show <branch> [<slot>]` | prints the program as a text, or one definition with its result type and its callers |
 | `giulia test <branch>` | gives the result of each test, and says what compiled and what ran |
 | `giulia explain <branch> <test>` | says why a test does not pass |
 | `giulia run <branch> [<milliseconds>]` | runs the program until the command ends, and prints each state and each edit that it takes |
-| `giulia merge <from> <into> [<slot>...] [-]` | brings the edits of one branch into another one |
+| `giulia merge <from> <into> [<thing>...] [-]` | brings the edits of one branch into another one |
 | `giulia collect` | deletes what no branch and no process needs |
 
-An answer is JSON, but a whole program and the help are text. The exit code is 0 when the request is good and each
+`--from` is the number of the program in which the agent read the names and the text. Each answer has this number. When the branch has
+another program now, the edit is refused and changes nothing, and the agent reads the program again.
+
+An answer is JSON, but a whole program, a group and the help are text. The exit code is 0 when the request is good and each
 test passes, 1 when something is wrong in the request or in the program, and 100 when there is no answer.
+
+## Things, names and places
+
+A program is a set of things. A **thing** is a struct, a field, a function, a method of a function, a constant or a group. It has a
+**number** that never changes, such as `~k3f9a2m7qd`, and up to three parts. Each part has versions of its own:
+
+| Part | What it is |
+| --- | --- |
+| name | one text. A method has none, because its function has it. |
+| place | a group, and a key in it. A field has none. |
+| content | the text of the definition, with the numbers of things in the place of their names. A field has none. |
+
+```julia
+function var"~k3f9a2m7qd"(position::Int)            # the content of the method `wrap(Int)`
+    if position < var"~m4t8x2c6wz"                  # the constant `LIMIT`
+```
+
+- **A name is read one time,** when a text comes in. The binder finds the thing that each name means, and writes its number. So a new name
+  changes only the thing that has it. The compiler reads contents, so it sees no name of the program.
+- **A use that no thing fits** keeps its name, and its definition has an error. It gets its number as soon as exactly one thing has this name.
+- **A deleted thing** stays an error in each use, also when another thing gets its name. `giulia bind` gives these uses the other thing.
+- **The field of a use** depends on the type of its object. So the compiler checks the function first, and then the binder writes the number of
+  the field. The number stays when the object gets another type, and then the use has an error.
+- **What an agent sees** has names. A name has its number, as in `var"wrap~k3f9a2m7qd"`, only when the name alone does not lead back to the
+  same thing: more than one thing has it, a variable hides it, or the thing is deleted. An agent can always write the number.
+- **A group** is a list of things, with a name such as `motion.jl` and a comment. New things without a group go into `main.jl`. A
+  new method goes to its function.
+- **A key** is a text of letters and digits, and the order of the keys is the order of the things. Between two keys there is always another
+  one, so a thing that moves changes no other thing.
 
 ## The way of an edit
 
 ```
-text ── Reader ──> definitions ── Store ──> a new program, and the branch moves
+text ── Binder ──> contents with numbers ── Store ──> a new program, and the branch moves
                                                │
                                            Questions ──> types, or errors, and the text for LLVM
                                                │
@@ -67,14 +102,15 @@ text ── Reader ──> definitions ── Store ──> a new program, and t
 | File | What it does |
 | --- | --- |
 | [Definition.jl](../../src/Definition.jl), [Reader.jl](../../src/Reader.jl) | the head of a definition with its text; reads a text with the compiler, and rejects what is not in the language |
-| [Program.jl](../../src/Program.jl) | a set of definitions, the check of each one, and what follows from the checks, such as the functions that can not run |
+| [Program.jl](../../src/Program.jl) | a set of things with their parts, the check of each definition, and what follows from the checks, such as the functions that can not run |
+| [Edit.jl](../../src/Edit.jl) | an edit of a checked program with the binder, and the names in what an agent reads |
 | [Questions.jl](../../src/Questions.jl) | the questions of the compiler about a program, and its answers as checks |
 | [CheckedProgram.jl](../../src/CheckedProgram.jl) | the checks and the keys of a whole program, and how an edit keeps most of them |
 | [Llvm.jl](../../src/Llvm.jl) | makes an object file from a text for LLVM, with the LLVM library of Julia |
 | [CodeBlock.jl](../../src/CodeBlock.jl) | takes the code and its constants out of the object file, as one block without an address |
 | [Code.jl](../../src/Code.jl) | makes the code that the store does not have, on all processors, and puts each block into the code file, one time for each key |
 | [Database.jl](../../src/Database.jl) | a thin layer over the SQLite library |
-| [Store.jl](../../src/Store.jl) | definitions, programs and branches |
+| [Store.jl](../../src/Store.jl) | contents, programs and branches |
 | [Merge.jl](../../src/Merge.jl) | brings the edits of one branch into another one |
 | [TestRun.jl](../../src/TestRun.jl) | starts the run process and reads its answers |
 | [TestResults.jl](../../src/TestResults.jl) | keeps the results of tests in the store |
@@ -112,6 +148,7 @@ ASK_LIBRARY ──────────────────────�
 | Kind | Answer |
 | --- | --- |
 | `ASK_SOURCE`, `ASK_METHODS` | the text in a slot; the slots with a name. Both are inputs. |
+| `ASK_NAME`, `ASK_CONSTANTS` | the name of a thing, which only an error and a declaration about a function of C need; the constants with a name. Both are inputs. |
 | `ASK_SETTING`, `ASK_LIBRARY` | a setting of the compiler; the version of a library of C. Both are inputs. |
 | `ASK_TREE` | the definition in a slot, without comments and places |
 | `ASK_LAYOUT` | the fields of a struct and its type in LLVM, or its errors |
@@ -132,7 +169,10 @@ Each answer has a record: the questions that it read, with their answers. `ask` 
 | [FixedNames.jl](../../compiler/FixedNames.jl), [JuliaNames.jl](../../compiler/JuliaNames.jl) | the names that the compiler knows; the names that Julia has already |
 | [Token.jl](../../compiler/Token.jl), [Node.jl](../../compiler/Node.jl), [Parser.jl](../../compiler/Parser.jl) | a text to tokens; a tree and its text; tokens to trees |
 | [Reader.jl](../../compiler/Reader.jl), [Note.jl](../../compiler/Note.jl) | the rules of one definition alone; the comments and the spelling of the numbers, which stand beside the tree |
-| [Printer.jl](../../compiler/Printer.jl) | a tree and its notes to a text. No command uses it yet; `show` gives the text that an agent wrote. |
+| [Printer.jl](../../compiler/Printer.jl) | a tree and its notes to a text. It decides each line end and each space of a content. |
+| [Thing.jl](../../compiler/Thing.jl), [Use.jl](../../compiler/Use.jl), [Place.jl](../../compiler/Place.jl) | the things of a program with their parts, and which thing uses which other one; the uses in a tree; the keys of the places |
+| [Binder.jl](../../compiler/Binder.jl), [Edit.jl](../../compiler/Edit.jl) | puts a text into a program; the edits without a text, such as another name |
+| [ShownText.jl](../../compiler/ShownText.jl) | the text that an agent sees |
 | [Question.jl](../../compiler/Question.jl), [Field.jl](../../compiler/Field.jl) | the questions, the records, and the way of an edit; the parts of an answer |
 | [Layout.jl](../../compiler/Layout.jl), [Checker.jl](../../compiler/Checker.jl) | the answers about structs and types |
 | [LlvmText.jl](../../compiler/LlvmText.jl), [LlvmOperation.jl](../../compiler/LlvmOperation.jl), [CFunction.jl](../../compiler/CFunction.jl) | the code of statements and calls; of operators and functions of the language; of C functions |
@@ -172,8 +212,8 @@ of its own, and it can not run.
 ## The check after an edit
 
 The server keeps the checked program of each branch. All branches share the questions of one compiler, which then have the program of
-the last edit. The server gives them the definitions that differ, and the compiler answers again only what these can
-reach. A function keeps its check and its key when the record of its answer is the same.
+the last edit. The server gives them the things that differ, and the compiler answers again only what these can
+reach. It lists the questions that got another answer, and the server visits only these slots. All other functions keep their check and their key.
 
 ## The store
 
@@ -182,11 +222,11 @@ process at a time can open it.
 
 | Table | What a row is |
 | --- | --- |
-| `slots` | the number of a slot, such as `wrap(Int)`. It is the same in each program and never changes. |
-| `definitions` | the text of one version, under the hash of the text |
+| `slots` | the number of a slot, such as `~k3f9a2m7qd(Int)`. It is the same in each program and never changes. |
+| `contents` | one content, under its hash |
 | `programs` | a program, with its parent |
 | `origins` | a program, and one program that it was made from: its parent, or the second program of a merge |
-| `changes` | what a program changes against its parent: a slot and its new definition, or none |
+| `changes` | what a program changes against its parent: a thing, one of its parts, and the new version of it. This is a name, a place, the hash of a content, or nothing. |
 | `branches` | a name, and the program that it points to |
 | `code` | a key, and the place, the size and the hash of its block in the code file |
 | `test_runs` | the key of a test, and one set of slots that ran for it |
@@ -196,10 +236,12 @@ When the store opens, it removes each block whose bytes do not have their hash. 
 block again. The store has a number for its form. A server refuses a store with another number, because there is no
 way yet to change an old store into the new form.
 
+A program can come from any other one: the store reads only the parts that changed between the two. The two programs share all other parts in memory.
+
 ## Many agents
 
 Each request has a task of its own. A task holds the one lock of the server while it reads or writes the store or the
-states of the branches. An edit of a program with 10,000 functions holds it for 0.15 ms. A task does not hold the lock
+states of the branches. An edit of a program with 10,000 functions holds it for 0.3 ms. A task does not hold the lock
 during the three long works:
 
 - **The check of a program** starts from the state of the branch before the edit.
@@ -207,14 +249,17 @@ during the three long works:
   large compile does not hold a small one. When another request already makes a piece of code, a request waits for it.
 - **The tests** run in processes of their own.
 
-Two agents can edit one branch. Each edit then starts from the program that the branch has at that moment.
+Two agents can edit one branch. When one of them was faster, the edit of the other one is refused, because it names an older program.
+
+A merge compares each part of each thing. So one agent can rename a struct while another one adds a field. When both changed one part, the
+merge is refused, and the answer has both versions. But for a place and for the comment of a group, the version of the second branch holds.
 
 ## What `collect` deletes
 
 | What | What stays |
 | --- | --- |
 | programs | the program of each branch, and each program from which a merge of two branches can start. The changes of a program that goes are joined with those of the next one. |
-| definitions | the texts of these programs |
+| contents | those of these programs |
 | machine code | the code of each function in the program of a branch, and all code that a process can call |
 | results | each result that holds for a test of a branch |
 
@@ -338,7 +383,7 @@ line to print. So the agent that edits does not wait for the programs. A program
 To give it only good code, let it follow a branch of its own, and merge into this branch after the tests pass.
 
 A program refuses an edit when `advance` has an error, when it is missing or gives another type, or when a struct in
-the state changed. It stops when the command ends, when the server stops, or with exit code 1 when `make_state`
+the state changed. It takes a new name of a struct or of a field, and prints the state with the names of its start. It stops when the command ends, when the server stops, or with exit code 1 when `make_state`
 breaks a limit.
 
 The process maps a range of 64 GB of addresses for the code file, so it sees code that comes later. One program has
@@ -363,6 +408,9 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
 - **The printer:** the text that it makes of a definition gives the same tree, the same comments and the same bytes again, and Julia reads
   the same program. The test uses the sources of the compiler and random programs with random spaces, lines and comments.
   `GIULIA_PRINTED_PROGRAMS=10000` makes more of them.
+- **The binder:** random edits with each command, in programs where many things have the same name. After each edit, each use that meant a
+  thing before means the same one, the text that an agent sees gives the same program again, and each check is equal to a new one.
+  `GIULIA_EDITS=10000` makes more of them.
 - **Random faults:** a program of the store holds the whole compiler with tests of its own. Each random fault that breaks a test gets a
   report, and the report must name the changed function or one that calls it. `GIULIA_FAULTS=100` makes more of them, and `GIULIA_SEED` other ones.
 - **Long comparisons:** [run-long-comparisons.jl](../../test/run-long-comparisons.jl) does the random comparisons with
@@ -374,13 +422,17 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
 ## Limits of today
 
 - It runs on Linux with an x86-64 processor only.
-- The server visits each function of a program after an edit: 6 ms for 10,000 functions.
-- `collect` holds the lock until its end. With 15,000 functions in 18 branches, this takes 0.4 s.
+- The server copies the tables of a program after an edit, and looks at each check for errors: about 1 ms for 10,000 functions.
+- `collect` holds the lock until its end. With 15,000 functions in 18 branches, this takes 0.1 s, and 0.4 s after the first edit of a store.
 - Two requests that test the same new program at the same time both run its tests.
 - A program that runs shows its state only as text, and it has no input.
 - Nobody calls `collect` but an agent, and the code file does not become smaller.
-- The compiler keeps each answer in memory, also those of old programs, until it starts again. One edit adds 44 kB in a
-  program of 100 functions, and 540 kB in one of 10,000. The first check of 10,000 functions uses 880 MB.
+- The compiler keeps each answer in memory, also those of old programs, until it starts again. An edit of one function adds 0.1 to 0.6 MB, and a
+  new name 3 kB. The text of a whole program with 10,000 functions adds 110 MB each time. The first check of such a program uses 470 to 1,030 MB.
+- A thing that comes back without its number is another thing. The definitions that used the old one keep their error until `giulia bind`.
+- An agent can not edit a program that is not the newest one of its branch.
+- A declaration about a library, such as `LIBC_strlen_is_pure`, holds by the name of its constant. So a new name of the library ends it.
+- `set` can change the comment of a group, but it can not remove it.
 - A crash of the compiler ends the server.
 - The report of a fault names the first call that gives something else. When more than one edit gives something else, the others come
   after the first one is right. An object counts as another one when only its identity differs.

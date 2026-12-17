@@ -3,7 +3,8 @@
 A programming language, a compiler and an environment for programs that agents write and people
 only read. The syntax is a subset of Julia. A program is a set of definitions in a database, not a
 set of text files. An edit adds a new version of a definition, and the system compiles, tests and
-updates only what the edit reaches.
+updates only what the edit reaches. Each name is stored once, and each use points to the thing that it means, so
+a new name compiles nothing.
 
 The project is at its start. Many agents can already edit, compile, test and merge a program at the same time, and run one
 that takes each edit while it runs. The language has structs, texts, arrays, loops, five types of numbers, and calls of C.
@@ -13,15 +14,17 @@ The compiler is written in this language, and it compiles itself:
 julia --threads=auto --project -m Giulia store &   # the server; it puts the command `giulia` into the folder `store`
 
 store/giulia branch agent-a main
-store/giulia set agent-a < program.jl        # {"program": 2, "changes": [...], "errors": [], "blocked_count": 0}
-store/giulia test agent-a                    # {"passed": 4, "problems": [], "blocked": [], "compiled": [...], "ran": [...]}
-store/giulia explain agent-a 'test_wrap()'   # the first call that gives another result than before
+store/giulia set agent-a --from 1 < program.jl   # {"program": 2, "changes": [...], "errors": [], "blocked_count": 0}
+store/giulia test agent-a                        # {"passed": 4, "problems": [], "blocked": [], "compiled": [...], "ran": [...]}
+store/giulia rename agent-a --from 2 wrap turn   # compiles nothing and runs no test; 2 is the program that the agent read
+store/giulia show agent-a turn                   # the definition with its result type, its callers and its errors
+store/giulia explain agent-a test_wrap           # the first call that gives another result than before
 store/giulia merge agent-a main
-store/giulia run main                        # a line for each state, and for each edit of `main` that it takes
-store/giulia collect                         # deletes what no branch and no program that runs needs
+store/giulia run main                            # a line for each state, and for each edit of `main` that it takes
+store/giulia collect                             # deletes what no branch and no program that runs needs
 ```
 
-After an edit of one function, the results of its tests come in 4 ms, and in 17 to 41 ms in a program of 10,000 functions.
+After an edit of one function, the results of its tests come in 4 ms, and in 8 to 30 ms in a program of 10,000 functions.
 10,000 random edits gave the same results as a new compile and as stock Julia.
 
 It needs Linux on an x86-64 processor, Julia 1.14 and a C compiler with the name `cc`.

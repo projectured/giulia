@@ -185,30 +185,43 @@ function get_parts(store::Store, number::Int)
 end
 
 """
+The parts that can differ between the programs with two numbers, each with its version in the first one. A part can differ when a program that is in only
+one of the two lines of parents changed it. The program 0 is empty.
+"""
+function find_changed_parts(store::Store, number::Int, other_number::Int)
+    rows = run_query!(store.database, """
+        WITH RECURSIVE
+            line(program) AS (
+                SELECT ? UNION ALL
+                SELECT programs.parent FROM line JOIN programs ON programs.number = line.program WHERE programs.parent IS NOT NULL),
+            other_line(program) AS (
+                SELECT ? UNION ALL
+                SELECT programs.parent FROM other_line JOIN programs ON programs.number = other_line.program WHERE programs.parent IS NOT NULL),
+            parts(thing, part) AS (
+                SELECT DISTINCT thing, part FROM changes
+                WHERE program IN (SELECT program FROM line EXCEPT SELECT program FROM other_line)
+                   OR program IN (SELECT program FROM other_line EXCEPT SELECT program FROM line))
+        SELECT thing, part, (
+            SELECT version FROM changes WHERE changes.thing = parts.thing AND changes.part = parts.part AND program IN line
+            ORDER BY program DESC LIMIT 1)
+        FROM parts""", number, other_number)
+    return PartChange[PartChange(thing, part, version) for (thing, part, version) in rows]
+end
+
+"The changes from one program to another."
+function get_changes(store::Store, old_number::Int, new_number::Int)
+    old_versions = Dict((change.thing, change.part) => change.version for change in find_changed_parts(store, old_number, new_number))
+    return filter(change -> change.version != old_versions[(change.thing, change.part)], find_changed_parts(store, new_number, old_number))
+end
+
+"""
 The program with a number. `known` is the program with the number `known_number`, and only the parts that differ from it are read. So the
 two programs share the other parts, and a comparison of them is short.
 """
 function get_program(store::Store, number::Int, known_number::Int, known::Program)
     number == known_number && return known
     isempty(run_query!(store.database, "SELECT 1 FROM programs WHERE number = ?", known_number)) && return get_program(store, number)
-    # A part can differ when a program that is in only one of the two lines of parents changed it.
-    rows = run_query!(store.database, """
-        WITH RECURSIVE
-            line(program) AS (
-                SELECT ? UNION ALL
-                SELECT programs.parent FROM line JOIN programs ON programs.number = line.program WHERE programs.parent IS NOT NULL),
-            known_line(program) AS (
-                SELECT ? UNION ALL
-                SELECT programs.parent FROM known_line JOIN programs ON programs.number = known_line.program WHERE programs.parent IS NOT NULL),
-            parts(thing, part) AS (
-                SELECT DISTINCT thing, part FROM changes
-                WHERE program IN (SELECT program FROM line EXCEPT SELECT program FROM known_line)
-                   OR program IN (SELECT program FROM known_line EXCEPT SELECT program FROM line))
-        SELECT thing, part, (
-            SELECT version FROM changes WHERE changes.thing = parts.thing AND changes.part = parts.part AND program IN line
-            ORDER BY program DESC LIMIT 1)
-        FROM parts""", number, known_number)
-    changes = [PartChange(thing, part, version) for (thing, part, version) in rows if version != get_version(known, thing, part)]
+    changes = filter(change -> change.version != get_version(known, change.thing, change.part), find_changed_parts(store, number, known_number))
     return apply_changes(change -> get_content!(store, change.version), known, changes)
 end
 

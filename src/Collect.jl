@@ -81,13 +81,6 @@ function find_kept_origins(origins::Dict{Int,Vector{Int}}, kept::Set{Int})
     return kept_origins
 end
 
-"The changes from one program to another. The program 0 is empty."
-function get_changes(store::Store, old_number::Int, new_number::Int)
-    old, new = (Dict((change.thing, change.part) => change for change in get_parts(store, number)) for number in (old_number, new_number))
-    changes = [change for (key, change) in new if get(old, key, nothing) !== change]
-    return append!(changes, [PartChange(thing, part, nothing) for (thing, part) in keys(old) if !haskey(new, (thing, part))])
-end
-
 # A block stays when it belongs to a function of a branch, or when a process uses it.
 function collect_code!(store::Store, checked_programs::Vector{CheckedProgram})
     used_keys = Set([compute_key(TEST_SIGNATURE)])
