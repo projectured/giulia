@@ -29,6 +29,10 @@ parent. An edit adds rows and moves one branch.
   needs it.
 - **Rejected:** text files with a folder for each agent. The system would have to find out from the files
   what changed.
+- **Planned**, in [the-program-is-a-bound-database.md](../../plan/pending/the-program-is-a-bound-database.md): each name is
+  stored once, and a use holds the thing that it means. **The owner.** A rename then compiles nothing, and a merge can
+  not change the meaning of a call. A model with 105,583 random edits and merges shows it:
+  [bound-database-edits.jl](../../probe/bound-database-edits.jl).
 
 ## 3. A call goes through a table
 

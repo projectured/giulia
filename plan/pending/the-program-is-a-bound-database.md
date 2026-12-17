@@ -1,9 +1,10 @@
 # The program is a bound database
 
 > **Status (2026-12-16):** approved by the owner. The owner decided its main points in a discussion about the
-> port of the projectured editor. No step started. It comes before step 6 of
-> [the compiler that compiles itself](the-compiler-compiles-itself.md), which writes the server and the store
-> again. Steps 2 to 5 of that plan do not change.
+> port of the projectured editor. Step 1 is done (2026-12-17). It found three rules of this plan that do not work, and
+> [section 13](#13-what-step-1-gave) has a proposal for each one. The owner did not decide about them yet. The plan comes
+> before step 6 of [the compiler that compiles itself](the-compiler-compiles-itself.md), which writes the server and the
+> store again. Steps 2 to 5 of that plan do not change.
 
 ## 1. The goal
 
@@ -57,7 +58,7 @@ A program gives each thing up to three parts, and each part has versions of its 
 | content | the definition as a tree, without its own name | the arguments and the body |
 
 So one agent can rename a struct while another one adds a field, and nothing is in conflict. A method has no
-name, because its function has it.
+name, because its function has it. A function and its method have a place each.
 
 A **group** is a list of things that belong together. It becomes one file. It gives a name no meaning: there are
 no modules, and two things can have the same name.
@@ -88,6 +89,9 @@ names of the arguments: state
 - **Comments are a part of the tree,** each one at a definition, a field or a statement. Spaces and line ends are
   not stored.
 
+**The type of the object decides the field.** If `advance` later gives another struct, the use in
+`advance(state).speed` still means the field of `State`, and it has an error until an agent writes it again.
+
 A use of a field whose object has no known type can not be bound. The language of this plan knows each type. In
 the language of the editor, such a use keeps the name of the field.
 
@@ -104,11 +108,13 @@ the language of the editor, such a use keeps the name of the field.
 4. **No thing has the name:** the use stays unbound. It binds as soon as exactly one thing has the name. This
    breaks no binding, because there was none.
 
+Step 1 showed that the first sentence of rule 2 is wrong. Section 13 has the proposal.
+
 The number can be written in a name: `var"wrap~k3f9a2m7qd"`. Julia has this form for a name with any characters.
 
 | Command | What it does |
 |---|---|
-| `giulia set <branch> [<group>]` | as today; new things go to the end of the group |
+| `giulia set <branch> [<group>]` | as today; new things go to the end of the group, in the order of the text |
 | `giulia rename <branch> <thing> <name>` | changes one name |
 | `giulia bind <branch> <thing> <thing>` | lets each use of the first thing mean the second one |
 | `giulia move <branch> <thing> <group> [<thing>]` | changes the place, to the end of a group or behind a thing |
@@ -118,7 +124,8 @@ The number can be written in a name: `var"wrap~k3f9a2m7qd"`. Julia has this form
 An agent names a thing as today: `wrap`, `wrap(Int)`, `State.speed`, `motion.jl`, or by its number.
 
 `bind` is for two cases. An agent deleted a function and wrote another one with the same name. Or two agents wrote
-the same helper, and one of the two must go.
+the same helper, and one of the two must go. A method can not go over to a struct in this way, so such a request is
+refused.
 
 ## 5. The text in git
 
@@ -126,6 +133,7 @@ the same helper, and one of the two must go.
 
 ```julia
 # The motion of one body.
+# ~a7w3k9p2ds
 
 struct State                                         # ~h5n2r9v3bk
     position::Int                                    # ~c6j3u8e5hf
@@ -137,11 +145,16 @@ function wrap(position::Int)                         # ~k3f9a2m7qd p8w4c6t1xz
 ```
 
 - **The number is the last thing in the first line.** A function with one method has one line for both, with two
-  numbers: the function, then the method. A function with more methods, or with a comment of its own, has the line
-  `function wrap end` with its number, and each method has one number.
+  numbers: the function, then the method. A function has a line of its own, `function wrap end`, when it has more
+  methods or a comment, or when its method stands in another place. Each method then has one number.
+- **The number of the group** is the last line of the first comment in the file. If two groups have one name, the number is in
+  the names of their files too.
+- **The order in the file is the place.** The text has no other mark for it.
 - **A use is only a name.** It gets its number, as `var"wrap~k3f9a2m7qd"`, where the name would not lead back to
-  the same thing: when two things have the name, or when a variable of the definition has it. The text is then
-  still a correct program of Julia.
+  the same thing: when two things have the name, when a variable of the definition has it, or when the thing was
+  deleted. A field needs it when the struct of the object has no such field, or two.
+- **The syntax is that of Julia, but not always the meaning,** because two functions can have one name. To run a program in
+  stock Julia, the printer writes the number into each name.
 - **The answers of `giulia show` have no numbers,** except where a name needs one. An agent pays for each character.
 - **A made thing is never written.**
 
@@ -155,7 +168,8 @@ module, and 207 of about 8,300 private ones (count of 2026-12-10).
 - **`load` reads each commit that the store does not know,** in the order of git, and makes one program from each.
   So the store knows the common programs that a later merge needs.
 - **`load` reads only what `save` wrote.** It prints what it read, and each byte must be equal. If a person changed
-  a file, the load stops and names the file. `giulia set` is the way for such a text.
+  a file, the load stops and names the file. `giulia set` is the way for such a text. Step 1 showed that the bytes are
+  not enough for this: section 13.
 - **If the store is lost,** the commits give each program back. The versions between two commits are lost, and
   the made things are made again.
 
@@ -164,6 +178,8 @@ module, and 207 of about 8,300 private ones (count of 2026-12-10).
 A commit with two parents can come from a button on a web page. The load then makes the merge of the two programs
 itself. If the files of the commit are equal to its result, the load goes on. If not, it stops and reports each
 thing that differs. The agent then uses `giulia merge` and commits the result.
+
+Step 1 showed that the load can not do this for most merges. Section 13 has the proposal.
 
 ## 6. The merge
 
@@ -176,25 +192,32 @@ The merge compares each part of each thing with the last common programs, as tod
 | both moved the thing | the place of the target branch |
 | one side deleted the thing, the other one changed its content | a conflict, as today |
 | one side deleted the thing, the other one wrote a new use of it | the use has an error, and the answer names it |
+| one side deleted a group, the other one put a thing into it | the group stays |
 | both gave one function a method with the same types | a conflict |
 | both made a thing with the same name | both stay, and the answer lists them |
 | both put a thing at the same position | both stay, in the order of their numbers |
 
 The last two rows are no conflict, because no call changes its meaning.
 
+The places are one list for each group, so the merge of the places is the merge of two lists: it keeps the longest common
+part.
+
 ## 7. The cost of an edit
 
 The column "today" was measured on 2026-12-16 with the server of step 6 of the first plan, on its example. The
-column "bound" follows from this design. **Step 1 must give it.** Each cell has the new versions / the functions
-that compile / the tests that run.
+column "bound" comes from the model of step 1 ([bound-database-costs.jl](../../probe/bound-database-costs.jl)), on the same
+example. Each cell has the new versions / the functions that compile / the tests that run.
 
 | Edit | Today | Bound |
 |---|---|---|
 | the function `wrap` gets another name | 3 / 3 / 3 | 1 / 0 / 0 |
 | the field `speed` gets another name | 4 / 5 / 3 | 1 / 0 / 0 |
 | an argument of `wrap` gets another name | 1 / 1 / 3 | 1 / 0 / 0 |
-| a thing moves to another group | no groups | 1 / 0 / 0 |
-| each edit of the table of the first plan | as there | as there |
+| a struct moves to another group | no groups | 1 / 0 / 0 |
+| a function and its method move to another group | no groups | 2 / 0 / 0 |
+| each edit of the table of the first plan, rows 1 to 9 | as there | the same functions compile and the same tests run |
+| `wrap` is deleted, and comes back with its number | nothing compiles, no test runs | the same |
+| `wrap` comes back without its number | nothing compiles, no test runs | it is another thing: the callers keep their error until `bind`, and then 3 tests run |
 
 Two merges, where agent A gave `wrap` another name and agent B wrote a new function that calls the old `wrap`:
 
@@ -203,7 +226,8 @@ Two merges, where agent A gave `wrap` another name and agent B wrote a new funct
 | A did nothing else | the function of B has an error: "there is no function or struct wrap" | the function of B calls the same function as before |
 | A also wrote another function with the name `wrap` | **the function of B calls the wrong `wrap`, and the answer has no error** | the function of B calls the same function as before |
 
-A line merge of git gives the same wrong call without a conflict (tried on the same day).
+A line merge of git gives the same wrong call without a conflict. The model of step 1 shows this with the new form of the
+text too.
 
 ## 8. What changes in the system
 
@@ -225,8 +249,8 @@ of the compiler then takes them without a change. The store stays in Julia until
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit. Step 1
 can start at any time. The others start after step 5 of the plan of the compiler.
 
-- [ ] **Step 1: the probe.** A small model in Julia of the things, the parts, the rules of sections 4 to 6 and the
-  form of section 5, without a compiler.
+- [x] **Step 1: the probe** (2026-12-17, section 13). A small model in Julia of the things, the parts, the rules of
+  sections 4 to 6 and the form of section 5, without a compiler.
   *Done when* it gives the column "bound" of section 7. 100,000 random edits and merges must show three things: a
   bound use never changes its thing without a request, save and load give the same program, and a name that is
   written without a number always leads back to its thing.
@@ -256,7 +280,7 @@ each branch over, without its history.
 1. each use that was bound before has the same thing, when the edit did not ask for another one;
 2. `save` into an empty folder and `load` into an empty store give the same program and the same files;
 3. the kept results are equal to those of an empty store;
-4. the saved text gives the same test results in stock Julia.
+4. the program, printed with the number in each name, gives the same test results in stock Julia.
 
 One difference stops the plan until its cause is known.
 
@@ -291,3 +315,73 @@ If a limit does not hold, the report names the cause. The owner then decides how
   This is the price of text that people can read.
 - **Load reads the whole history.** The first load of a long history reads each commit. Step 6 measures it for
   1,000 commits.
+
+## 13. What step 1 gave
+
+Step 1 ran on 2026-12-17. It is a model in Julia with three files:
+
+| File | What it does |
+|---|---|
+| [bound-database.jl](../../probe/bound-database.jl) | the things, the rules for names, the text for git, and the merge |
+| [bound-database-edits.jl](../../probe/bound-database-edits.jl) | random edits and merges, with the checks |
+| [bound-database-costs.jl](../../probe/bound-database-costs.jl) | a small compiler that asks for things; it gives the table and the two merges of section 7 |
+
+### The design holds
+
+The run had 88,375 random edits that changed a program, and 17,208 merges, in 700 separate histories with four branches
+each. A program had 42 things in the median and 80 at most. All names came from a list of 14 words, so two things often
+had the same name. Real programs have far fewer such cases.
+
+| Claim | Wrong results |
+|---|---|
+| a bound use never changes its thing without a request | 0 |
+| save and load give the same program | 0 |
+| a name without a number leads back to its thing; a search that knows only the text found this for 123,709 names | 0 |
+
+The checks can fail. Eight copies of the model have one deliberate fault each, and the checks found each fault within
+10,000 steps. So 0 is a result.
+
+### Three rules do not work
+
+The owner must decide about these three. The right column has the proposals of the assistant.
+
+| | The rule now | What happened | Proposal |
+|---|---|---|---|
+| 1 | A name in a new text means the thing that the old version of the same definition used under this name (section 4, rule 2). | `wrap` was deleted, and another agent wrote a new `wrap`. The caller is written again with the call `wrap`. The rule takes the deleted one. The checks found wrong results in each of 50 histories. | A name without a number means the only thing with this name. If two things have it, the text is refused, and the error lists them. |
+| 2 | The load makes a merge of git again, and compares (section 5). | The load stopped at 11,665 of 17,208 correct merges. In 10,642 of them an agent had decided a conflict, and the load does not know the decision. | `save` writes one more file, with the hash of all others. The load accepts a commit when the hash is right. |
+| 3 | The text of `set` is read in the newest program of the branch (section 4). | An agent read a definition, others changed the program, and the agent sent the definition again. In 410 of 6,867 tries a name then meant another thing, and no error showed it. | `set` says from which program the agent read the text. The server binds it there, and merges it into the branch. |
+
+**More about proposal 2.** When two sides change the program, both change the line with the hash. So git always stops with a
+conflict, and the database makes the merge. The probe made 1,470 of the merges with git, line by line:
+
+| Result of git | Merges | With the file of the hash |
+|---|---|---|
+| a conflict | 1,311 | a conflict |
+| clean, and both sides had changed the program in different ways | 137 | a conflict |
+| clean, because only one side had changed it, or both in the same way | 22 | clean, and the hash is right |
+
+Of the 159 clean merges, 25 gave another program than the database, and the form of the text did not show it. In one of these, a
+use meant another thing. The hash also finds a text that a person changed in a correct form, such as `100` to `50`. With
+the rule now, the load accepts such a text. The price: a button for a merge on a web page works only when one side did not change.
+
+**More about proposal 3.** The probe also tried the proposal, for 6,864 of these texts: no name changed its meaning, and no text
+was refused. The answer of `show` then needs the number of its program, and `set` gets it back. Code of an agent in a
+request needs nothing, because a request works with one program.
+
+### Smaller corrections
+
+These are in the sections above now:
+
+- the number of a group in its file, and two groups with one name (section 5);
+- the line of a function whose method stands in another place (section 5);
+- a deleted thing always has its number in a use, so a plain name never means it (section 5);
+- a saved text has the syntax of Julia, but stock Julia can run only the form with a number in each name (sections 5 and 10);
+- a deleted group stays when the other side put a thing into it (section 6).
+
+### What step 1 did not show
+
+- **The speed.** The model looks at the whole program after each edit. Step 7 measures the real one.
+- **How often a name needs its number** in a normal program. In the example of section 7, no use needs one.
+- **One conflict too many.** A name that meant nothing gets its thing by itself when an agent writes this thing. If the other
+  side changed the same definition, the merge calls this a conflict. It occurred in 210 merges. Step 5 must treat it as
+  no change.
