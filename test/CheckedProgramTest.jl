@@ -126,5 +126,12 @@ end
         checks = check_program(make_program(text))
         @test is_valid(checks["test_valid()"])
         @test Giulia.find_obstacles(checks) == Dict("broken()" => "broken()", "valid()" => "broken()", "test_valid()" => "broken()")
+        # Of two definitions with errors, the first one counts, whatever the order in a table is.
+        random = MersenneTwister(5)
+        names = shuffle(random, ["broken_$(Char('a' + index))" for index in 0:19])
+        text = join("function $name()::Int\n return true\nend\n" for name in names) *
+               join("function use_$index()\n return $(names[index])() + $(names[index+10])()\nend\n" for index in 1:10)
+        obstacles = Giulia.find_obstacles(check_program(make_program(text)))
+        @test all(index -> obstacles["use_$index()"] == minimum(names[[index, index + 10]]) * "()", 1:10)
     end
 end

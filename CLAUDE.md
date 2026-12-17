@@ -42,5 +42,6 @@ A change of what the server keeps also needs `julia --project test/run-long-comp
 the cycle needs `julia --project test/run-measures.jl`.
 `julia test/DocumentationTest.jl` runs the check of the documents alone, and needs no package.
 
-The files in `compiler/` use only the part of Julia that the language will have. A test checks this. If the compiler needs
-a feature more, stop and name it.
+The files in `compiler/` use only the part of Julia that the language has, and the tests compile them with themselves. If the
+compiler needs a feature more, stop and name it. `GIULIA_SETTINGS="copy limit=0"` is a setting for a test that must see
+which functions an edit alone compiles: no function then holds a copy of another one.

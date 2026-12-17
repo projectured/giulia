@@ -5,8 +5,10 @@ only read. The syntax is a subset of Julia. A program is a set of definitions in
 set of text files. An edit adds a new version of a definition, and the system compiles, tests and
 updates only what the edit reaches.
 
-The project is at its start. The language has structs, functions, `if`, `Int` and `Bool`, and nothing more. Many agents
-can already edit, compile, test and merge a program at the same time, and run one that takes each edit while it runs:
+The project is at its start. Many agents can already edit, compile, test and merge a program at the same time, and run one
+that takes each edit while it runs. The language of this system has structs, functions, `if`, `Int` and `Bool`, and nothing
+more. A second compiler has a larger language with texts, arrays, loops and calls of C, and it is written in this language.
+`--project=bridge` uses it in the same system:
 
 ```
 julia --threads=auto --project -m Giulia store &   # the server; it puts the command `giulia` into the folder `store`

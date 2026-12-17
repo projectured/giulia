@@ -86,7 +86,8 @@ has_same_signature(definition::Definition, other::Union{Definition,Nothing}) =
 
 """
 The functions that can not run, each with the definition whose error stops it. A function can not run
-when a run of it can reach a function that is not valid.
+when a run of it can reach a function that is not valid. When it can reach more than one, the first one in the
+order of the slots counts, so the answer does not depend on the edits before.
 """
 function find_obstacles(checks::Dict{String,Check})
     obstacles = Dict{String,String}()
@@ -97,13 +98,14 @@ function find_obstacles(checks::Dict{String,Check})
         is_valid(check) || (obstacles[slot] = find_error_slot(checks, slot))
         foreach(called_slot -> push!(get!(() -> String[], callers, called_slot), slot), values(check.called_slots))
     end
-    waiting = collect(keys(obstacles))
-    while !isempty(waiting)
-        slot = pop!(waiting)
-        for caller in get(callers, slot, String[])
-            haskey(obstacles, caller) && continue
-            obstacles[caller] = obstacles[slot]
-            push!(waiting, caller)
+    for invalid_slot in sort!(collect(keys(obstacles)))
+        waiting = [invalid_slot]
+        while !isempty(waiting)
+            for caller in get(callers, pop!(waiting), String[])
+                haskey(obstacles, caller) && continue
+                obstacles[caller] = obstacles[invalid_slot]
+                push!(waiting, caller)
+            end
         end
     end
     return obstacles

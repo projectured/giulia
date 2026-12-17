@@ -88,31 +88,38 @@ text ── Reader ──> definitions ── Store ──> a new program, and t
 | [Client.c](../../runtime/Client.c) | sends a command and prints the answer |
 | [Program.c](../../runtime/Program.c) | maps the code file and holds the program table |
 | [Call.c](../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit |
+| [Machine.c](../../runtime/Machine.c) | what the code of the larger language needs from its process: the region of memory, arrays and texts, C functions, and a way to end the run |
 | [TestRun.c](../../runtime/TestRun.c) | runs each test in a copy of the process |
+| [FunctionRun.c](../../runtime/FunctionRun.c) | `giulia run-functions`: runs functions that get a text and give a text, for the tests of the compiler |
 | [ProgramRun.c](../../runtime/ProgramRun.c) | runs a program, and takes its edits between two steps |
 
 ## The new compiler
 
-The folder [compiler/](../../compiler/) holds a second compiler for the same language. It is written in the language that
-it will compile, so it uses only the parts of Julia that section 4 of
-[its plan](../../plan/pending/the-compiler-compiles-itself.md) lists. The server does not use it yet.
+The folder [compiler/](../../compiler/) holds a second compiler, for a larger language. It is written in this language, so
+it uses only the parts of Julia that section 4 of [its plan](../../plan/pending/the-compiler-compiles-itself.md) lists.
+It can compile itself. The server uses it only in [bridge/](../../bridge/).
 
 It answers questions about one program. A question has a kind and a name, and its answer is a text:
 
 ```
 ASK_SOURCE ──> ASK_TREE ──> ASK_LAYOUT ──┐
                    │                     ├──> ASK_FUNCTION <──> ASK_RESULT_TYPE
-                   └─────────────────────┘         │
-ASK_METHODS ───────────────────────────────────────┘
+                   └─────────────────────┘      │      │
+ASK_METHODS ────────────────────────────────────┘      ├──> ASK_COPY ──> ASK_CODE
+ASK_SETTING ───────────────────────────────────────────┘                    │
+ASK_LIBRARY ────────────────────────────────────────────────────────────────┘
 ```
 
 | Kind | Answer |
 | --- | --- |
 | `ASK_SOURCE`, `ASK_METHODS` | the text in a slot; the slots with a name. Both are inputs. |
+| `ASK_SETTING`, `ASK_LIBRARY` | a setting of the compiler; the version of a library of C. Both are inputs. |
 | `ASK_TREE` | the definition in a slot, without comments and places |
 | `ASK_LAYOUT` | the fields of a struct and its type in LLVM, or its errors |
-| `ASK_FUNCTION` | the result type, the called slots and the text for LLVM of a function, or its errors |
+| `ASK_FUNCTION` | the result type, the called slots and the parts of the code of a function, or its errors |
 | `ASK_RESULT_TYPE` | only the type that a function gives |
+| `ASK_COPY` | for a small function the answer of `ASK_FUNCTION`, and for each other function an empty text |
+| `ASK_CODE` | the whole text for LLVM of a function, with the copies of the small functions that it calls |
 | `ASK_CALLER` | the text for LLVM of the code that calls a function of a signature from outside |
 | `ASK_COMPILER_PART`, `ASK_COMPILER_PARTS` | the version of one function of the compiler, which is an input; the versions of a set of them |
 
@@ -126,7 +133,9 @@ Each answer has a record: the questions that it read, with their answers. `ask` 
 | [Token.jl](../../compiler/Token.jl), [Node.jl](../../compiler/Node.jl), [Parser.jl](../../compiler/Parser.jl) | a text to tokens; a tree and its text; tokens to trees |
 | [Reader.jl](../../compiler/Reader.jl) | the rules of one definition alone, and the place of each comment |
 | [Question.jl](../../compiler/Question.jl), [Field.jl](../../compiler/Field.jl) | the questions, the records, and the way of an edit; the parts of an answer |
-| [Layout.jl](../../compiler/Layout.jl), [Checker.jl](../../compiler/Checker.jl), [LlvmText.jl](../../compiler/LlvmText.jl) | the answers about structs, types and code |
+| [Layout.jl](../../compiler/Layout.jl), [Checker.jl](../../compiler/Checker.jl) | the answers about structs and types |
+| [LlvmText.jl](../../compiler/LlvmText.jl), [LlvmOperation.jl](../../compiler/LlvmOperation.jl), [CFunction.jl](../../compiler/CFunction.jl) | the code of statements and calls; of operators and functions of the language; of C functions |
+| [LlvmHelper.jl](../../compiler/LlvmHelper.jl), [CodeText.jl](../../compiler/CodeText.jl) | the code that each function can use, such as the check of an index; the whole text of a function, with its copies |
 
 The folder [bridge/](../../bridge/) is a Julia package with the same name as the prototype. It puts the new compiler
 below the store and the server of the prototype, so the same tests run with both compilers. In the language, each
@@ -138,6 +147,10 @@ are in one place, so the new compiler does the work of one task at a time.
 A program has `struct` and `function` definitions. The types are `Int`, `Bool` and structs that can not
 change. Section 3 of [the first plan](../../plan/done/the-smallest-language-runs-the-whole-cycle.md) has the
 full table.
+
+The language of the new compiler has more: constants, structs that can change, texts, arrays, five types of numbers,
+loops, calls of C, and `error`. Section 4 of [its plan](../../plan/pending/the-compiler-compiles-itself.md) has the table.
+Each program that it accepts gives the result of stock Julia, also when the run ends with an error.
 
 An error belongs to one definition. A definition that needs one with an error is *blocked*: it has no error
 of its own, and it can not run.
@@ -218,9 +231,19 @@ Each function gets the address of the **program table** as a hidden first argume
 A block starts at a multiple of 64 bytes in the code file. Other programs reach a function through a small
 piece of code for its signature, which reads the arguments from memory and writes the result there.
 
+The new compiler adds three things:
+
+- **Copies.** A function holds a copy of each small function that it calls. The copy marks the slot of the small function.
+- **The machine.** The entry of slot 0 holds the address of the machine of the process: the free part of the region of
+  memory, and some functions, such as the one that ends the run with a reason.
+- **C functions.** A C function has a slot, such as `ccall((:strlen, LIBC))`. Its block gives the address of the function.
+  The text of this block has the version of the library, so a new library gives it another key.
+
+Texts and other constants lie in the block, after the code.
+
 ## The run of a test
 
-The run process makes a copy of itself for each test, and some copies run at the same time. A test has five
+The run process makes a copy of itself for each test, and some copies run at the same time. A test has six
 outcomes:
 
 | Outcome | What happened |
@@ -228,12 +251,15 @@ outcomes:
 | `passed`, `failed` | The test gave `true` or `false`. |
 | `stack_full` | The program calls too deep. Each test has a stack of 8 MB. |
 | `time_over` | The test used more than 1 s of processor time. |
-| `crashed` | The test ended with a signal. A program of the language has no way to do this, so the fault is in the compiler or in the machine. |
+| `stopped` | The program ended its run, such as with `error`, with an index outside of an array, or after it used 4 GB of memory. The answer has the reason. |
+| `crashed` | The test ended with a signal. The fault is in the compiler, in the machine or in a C function. |
 
 The marks lie in memory that the copy shares with the run process, so they are known after each outcome.
 
 The store keeps the outcomes `passed` and `failed`. A kept result holds in each program in which the slots that ran
-have the same keys. The other outcomes can come from the machine, so these tests run each time.
+have the same keys. The other outcomes can come from the machine, so these tests run each time. A test that called a C
+function also runs each time. But the program can declare that the function depends only on its arguments, with a constant
+such as `const LIBC_strlen_is_pure = true`.
 
 ## A program that runs
 
@@ -248,7 +274,10 @@ of JSON for each of these events:
 {"program": 3, "changed": ["wrap(Int)"]}                     it took an edit; an empty list is an edit that it does not use
 {"program": 4, "refused": "State, or a struct in it, changed; the program runs with the old one"}
 {"step": 2, "fault": "stack_full"}                           it waits for an edit, and then it does step 2 again
+{"step": 2, "fault": "stopped", "reason": "…"}               the same, for a program that ended its run
 ```
+
+The state holds numbers, `Bool` values and structs of them that can not change. The memory of a step is free after it.
 
 After an edit, the server compares the newest program of the branch with the one that the program that runs
 has. When they differ, it compiles what `advance` reaches and sends the entries of the table that changed, with the
@@ -275,8 +304,10 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
 - **Many agents:** 16 agents at the same time get the answers that each one gets alone.
 - **A store that deletes:** after random edits, merges and `collect`, the answers are those of a store that keeps all.
 - **The table of costs:** the real commands give each row of section 5 of the first plan.
-- **The new compiler:** `bridge/` runs all tests again with it, and then its own: the files use only the language, the
-  reader agrees with the parser of Julia, and after random edits each answer and each record is equal to a new one.
+- **The new compiler:** `bridge/` runs all tests again with it, and then its own. The reader agrees with the parser of
+  Julia. Each part of the language, and random programs that use all parts, give the results of stock Julia. After random
+  edits, each answer and each record is equal to a new one. The compiler compiles itself, and its own code gives the same
+  as Julia.
 - **Long comparisons:** [run-long-comparisons.jl](../../test/run-long-comparisons.jl) does the random comparisons with
   much more work, in many processes. Run it by hand after a change of what the server keeps.
 - **The measures:** [run-measures.jl](../../test/run-measures.jl) measures the time of a cycle and the memory of the
@@ -292,3 +323,5 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
 - A program that runs shows its state only as text, and it has no input.
 - Nobody calls `collect` but an agent, and the code file does not become smaller.
 - The parser is an internal part of Julia, so a new version of Julia can change it.
+- The new compiler keeps each answer in memory, also those of old programs, so its process grows with each edit.
+- A program that runs does not see that the file of a C library changed.

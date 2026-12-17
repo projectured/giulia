@@ -104,19 +104,26 @@ debugger and no table of line numbers. A place in the code is the text of an exp
 
 ## 9. A library is a definition
 
-**Planned**, in the same plan. **The owner**, who agreed to it. A C library has a name and the hash of its
-file, and the hash is part of each record that used the library. An agent can declare that a C function
-depends only on its arguments. Only then is the result of a test that calls it kept.
+**Built in [compiler/](../../compiler/). The owner**, who agreed to it. A C library is a constant with its name, and the
+hash of its file is part of the code of each C function (decision 35). An agent can declare that a C function depends only
+on its arguments. Only then is the result of a test that calls it kept.
 
 - **Why:** a new version of a library repeats the work that used it, and nothing else.
+- **The form of the declaration, a proposal:** a constant with the names of the library and of the function, such as
+  `const LIBC_strlen_is_pure = true`. It is valid Julia, and it needs no new syntax. The text of the C function's code has
+  it, so a result that was kept with the declaration does not hold without it.
 - **Rejected:** no kept result for each test that calls C. Most tests of an editor would then run each time.
+- **Shown by:** [LanguageServerTest.jl](../../bridge/test/LanguageServerTest.jl). It builds a library again and changes no
+  definition. Only the test that used the library runs.
 
 ## 10. The compiler is written in Giulia, and Julia runs it first
 
-**In part**, in the same plan. **The owner.** Julia runs the new compiler. It can not compile itself yet. The compiler is in the subset that it compiles, so stock Julia
-can run it. It compiles itself, and the result must compile the same source to the same bytes.
+**In part**, in [the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md). **The owner.** The
+compiler is in the language that it compiles, so stock Julia can run it. It accepts its own source. Its own machine code
+compiles this source too, and it gives the same text for LLVM as Julia. The server still runs the compiler in Julia.
 
 - **Why:** the system gets its own cycle, and the way through Julia stays as a check.
+- **Shown by:** [SelfCompileTest.jl](../../bridge/test/SelfCompileTest.jl).
 - **Rejected:** Rust or C++. Then no edit of the compiler has the cycle of Giulia.
 
 ## 11. No global state, and no macros for now
@@ -203,15 +210,20 @@ through its own place.
 
 ## 18. A small function is copied into its callers
 
-**Planned**, in [the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md). **A
-proposal**, for the speed that the owner asked for. The caller asks for the body of a small function, so the
-record of the caller holds it. All other calls go through the table.
+**Built in [compiler/](../../compiler/). A proposal**, for the speed that the owner asked for. A function is small when its
+tree has at most 20 nodes. The caller asks for the body of a small function, so the record of the caller holds it. All
+other calls go through the table, also those in the copy.
 
-- **Why:** it brings the code from 2.1 to 2.2 times the time of Julia to 1.1 to 1.2 times.
+- **Why:** without copies, the part of the compiler with the most small functions, its reader, needs 1.4 times the time of
+  Julia. With them it needs 1.0 times. The whole compiler needs 0.7 times the time of Julia in both cases.
+- **The limit of 20 nodes:** a limit of 40 makes the reader 7 % faster and the code 1.5 times as large.
+- **Rejected:** copies in the copies. They gave no more speed. But in a program of 10,000 small functions, one edit
+  compiled nearly all of them again, and the server used more than 3 GB of memory.
 - **Rejected for now:** two kinds of code, a quick one after an edit and a fast one later. It keeps each edit
   local, but the proof must then cover both.
-- **Cost:** a new body of a small function reaches its callers.
-- **Shown by:** [call-speed.jl](../../probe/call-speed.jl).
+- **Cost:** a new body of a small function reaches the functions that call it. In the compiler itself, an edit of one
+  function compiles 2.3 functions in the mean, 1 in the median, 3 at 90 %, and 71 at most.
+- **Shown by:** [call-speed.jl](../../probe/call-speed.jl), and the measures in section 8.3 of the plan.
 
 ## 19. A slot is named by what the caller knows
 
@@ -385,6 +397,46 @@ can start. It joins the programs between them. An agent that needs an old versio
   exactly what somebody still needs.
 - **Cost:** an agent that brings back an old text compiles and tests it again.
 - **Shown by:** [CollectTest.jl](../../test/CollectTest.jl), which compares with a store that keeps all.
+
+## 34. One region of memory for each run
+
+**Built in [compiler/](../../compiler/) and [Machine.c](../../runtime/Machine.c). A proposal.** Texts, arrays and structs
+that can change lie one after the other in one region. Nothing becomes free before the end of the run, and then the
+whole region is free. A run can use 4 GB, and this number is the same on each machine.
+
+- **Why:** the compiler and a test end soon, so they need no garbage collector. A process that takes over the next run
+  uses the same pages again.
+- **Why a limit:** a run that takes more and more memory must end, and it must end in the same way on each machine.
+- **Rejected for now:** a garbage collector. The editor needs one, or regions that live longer.
+- **Cost:** the state of a program that runs can hold only numbers, `Bool` values and structs of them. One compile of the
+  compiler's own source, 222 kB, uses 129 MiB.
+- **Shown by:** [LanguageTest.jl](../../bridge/test/LanguageTest.jl).
+
+## 35. A C function has a slot with code of its own
+
+**Built in [compiler/](../../compiler/). A proposal.** The slot has the name that the source gives, such as
+`ccall((:strlen, LIBC))`. Its code is a small block, which gives the address of the function. The first call asks the
+process to open the library, and the process keeps the address.
+
+- **Why:** a C function then has a key, a mark and a version, as each other function. So the keys, the records, the
+  results of the tests and the programs that run needed no new rule.
+- **The same end as in Julia:** a library or a function that is missing ends the run only when the program calls it.
+- **Rejected:** the address of the function in the program table. The server must then send the names of the libraries
+  with each program, and the compiler could not say what a version of a library changes.
+- **Cost:** each call first gets the address from the process. A program that runs keeps each library that it opened, so it
+  takes another library after an edit, but not a new file with the same name.
+- **Shown by:** [LanguageServerTest.jl](../../bridge/test/LanguageServerTest.jl).
+
+## 36. A program that ends its run says why
+
+**Built. A proposal.** `error`, an index outside of an array, a division by zero, a number that does not fit, `pop!` of an
+empty array, too much memory, and a missing C function end the run. The outcome is `stopped`, with a reason, such as
+`the index 4 is outside, the number of elements is 3`. The store does not keep this outcome.
+
+- **Why:** the reason is what an agent needs first. The same programs stop in stock Julia with an exception.
+- **Rejected:** a crash by a signal, as in the first prototype. It can not be told from a fault of the compiler.
+- **Open:** the report of a fault (decision 8) will also give the calls before it.
+- **Shown by:** [LanguageTest.jl](../../bridge/test/LanguageTest.jl), which compares each such case with stock Julia.
 
 ## Open decisions
 

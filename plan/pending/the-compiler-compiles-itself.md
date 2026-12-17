@@ -1,9 +1,9 @@
 # The compiler compiles itself
 
 > **Status (2026-12-16):** approved by the owner. Changed on the same day, after the owner agreed to five
-> points: holders, the report of a fault, parts from Julia, C libraries, and documents. Steps 1 and 2 are done
-> (sections 8.1 and 8.2). Both started before the prototype was complete, on the word of the owner. Step 3 is
-> next.
+> points: holders, the report of a fault, parts from Julia, C libraries, and documents. Steps 1 to 3 are done
+> (sections 8.1 to 8.3). The first two started before the prototype was complete, on the word of the owner. Step 4
+> is next.
 
 ## 1. The goal
 
@@ -189,7 +189,7 @@ holds the program in memory as numbers, so the time of the store comes on top.
 
 The list holds what a compiler needs, and no more. If the compiler needs a feature that is not in
 this list, the work stops and the report names the feature. Step 2 found three small parts that the first list
-missed, and the table marks them. The compiler in `compiler/` uses nothing else: a test checks each file.
+missed, and the table marks them. The compiler in `compiler/` uses nothing else: a test compiles it with itself.
 
 | Part | New in the language |
 |---|---|
@@ -234,15 +234,15 @@ from a text to a number, as a normal struct with functions.
   function. The code reaches them by the distance, so the block still holds no address. The probe
   [code-block.jl](../../probe/code-block.jl) showed this: a block of 153 bytes with a text and a table
   of jumps gave correct results at two places.
-- **C functions.** A C function has an entry in the program table, as each other function. The run
-  process writes its address there at the start.
+- **C functions.** A C function has an entry in the program table, as each other function. The entry leads to a
+  small block of code, which gives the address of the function (section 8.3).
 - **C libraries.** A library is a definition: its name, and the hash of its file. A record that used the
   library holds this hash, so a new version of the library repeats only the work that used it. The files
   can be those that the packages of Julia use. A C++ library needs a small layer in C, as in Julia.
 - **Tests that call C.** The store can not see what C read. So an agent can declare that a C function
   depends only on its arguments. The result of a test is kept when all C functions that ran have this
-  declaration. Each other test runs each time that the agent asks, and the report counts it. Step 3
-  decides the form of the declaration, which must also be valid Julia. The proof of section 9 runs
+  declaration. Each other test runs each time that the agent asks, and the report names it. The
+  declaration is a constant, such as `const LIBC_strlen_is_pure = true`. The proof of section 9 runs
   kept tests again, so it finds a wrong declaration.
 - **Not in this plan:** structs that C takes by value, and C code that calls a function of Giulia. The
   window of the editor needs both.
@@ -382,10 +382,10 @@ the owner does.
   *Done when* the tests of the prototype pass with the new compiler, it gives the 14 rows of section 3,
   and its reader agrees with the parser of Julia on 10,000 random programs.
   *Done 2026-12-16*, see section 8.2.
-- [ ] **Step 3: the new language.** Each part of section 4 with its machine code, the region, the
+- [x] **Step 3: the new language.** Each part of section 4 with its machine code, the region, the
   blocks with constants, the C functions, and the copy of small functions into their callers.
   *Done when* each part gives the result of stock Julia, also in the cases that end the run, and the
-  compiler accepts its own source.
+  compiler accepts its own source. Done, see section 8.3.
 - [ ] **Step 4: the compiler compiles itself.** Julia runs the compiler, which compiles its own source
   (result 1). Result 1 compiles the same source (result 2).
   *Done when* both results have the same bytes for each function, and result 1 passes each test of the
@@ -552,6 +552,86 @@ The limit of measure 2 is 10 ms. All questions, answers and records of these fun
 allows 40 MB for the whole server, so step 6 must keep a part of them only in the store.
 
 **The tests** of the new compiler take 12 s, after the 22 to 40 s of those of the prototype.
+
+### 8.3 What step 3 gave
+
+**The code.** [compiler/](../../compiler/) has the whole language of section 4 now: 355 functions and 19 structs in 5,575
+lines. The machine in C has 152 lines more. The table of section 4 did not grow in this step.
+
+**The two conditions hold:**
+
+- **Each part gives the result of stock Julia,** also in the cases that end the run. A test program has a function for
+  each rule, and one for each end. 3,000 random programs that use all parts together gave 18,000 equal results. Four faults
+  that I put into the code on purpose, such as `<=` in the place of `<`, were all found.
+- **The compiler accepts its own source.** Its machine code then compiled this source too, in 70 ms, and gave the same
+  2,251,862 bytes as Julia. So the first half of step 4 is also done: the result that Julia makes can run.
+
+**The proof of the kept answers** ran again with the new language, with changes of the compiler and of its settings: 15,000
+random edits with no difference. The proof with the real server ran three times, each with 10,000 edits and more than 280,000
+outcomes of tests. The second run found one fault, which the prototype has too: when a test can reach two functions with
+errors, the one that the report names depended on the order of a hash table. The order is fixed now, and the same edits
+gave no difference in the third run.
+
+**The speed,** with the compiler as the program, the best of 3 runs of each, three repeats, while other work used the machine.
+The time of our code has the start of the run process in it:
+
+| Work | Giulia | Julia | Giulia against Julia |
+|---|---|---|---|
+| compile the compiler, one time | 68 to 70 ms | 111 to 112 ms | 0.61 to 0.63 |
+| the same, 10 times | 712 to 739 ms | 1,010 to 1,029 ms | 0.70 to 0.72 |
+| only read the source, 40 times | 238 to 244 ms | 247 to 277 ms | 0.88 to 0.99 |
+
+Section 5 expected 1.1 to 1.2. One reason is the region of memory, which needs no garbage collector.
+
+**The copies of small functions.** The probe used the compiler as the program, and each row is one run. A function had at
+most 10 copies, and in the last row at most 20. Without this limit, the numbers for 20 nodes are equal, so it went away:
+
+| Limit of the copies | Code | 10 compiles | 40 reads | Functions that an edit compiles: mean, 90 %, most |
+|---|---|---|---|---|
+| no copies | 179 kB | 0.72 | 1.38 | 1.0, 1, 1 |
+| 20 nodes | 213 kB | 0.67 | 0.99 | 2.2, 3, 68 |
+| 20 nodes, also in the copies | 221 kB | 0.65 | 0.99 | 2.4, 3, 74 |
+| 30 nodes | 255 kB | 0.65 | 0.98 | 2.8, 5, 68 |
+| 40 nodes | 306 kB | 0.64 | 0.95 | 3.2, 6, 68 |
+| 60 nodes | 404 kB | 0.62 | 0.92 | 3.7, 8, 71 |
+
+So a function copies each function with at most 20 nodes that it calls, and the copy calls others through the table. At
+first a copy also held copies. In real code this makes nearly no difference. But in the program of the measures, where
+10,000 small functions lead to one, an edit of this one compiled nearly all of them, and the server needed more than
+3 GB.
+
+**The cycle with the new compiler** in the server of the prototype, the median of 100 edits, five runs while other work used
+the machine:
+
+| | With copies | Limit |
+|---|---|---|
+| the example, two runs | 4.1 to 4.2 ms | 50 ms |
+| 10,000 functions, `advance` reaches all | 43 to 117 ms | 100 ms |
+| 10,000 functions, all others reach `wrap` | 22 to 65 ms | 100 ms |
+| 10,000 functions, no other reaches `wrap` | 20 to 60 ms | 100 ms |
+
+One of the five runs broke the limit, with 117 ms. The other work makes the range wide: the median of one program was 43 ms
+in one run and 117 ms in another. The first compiler had 13 to 45 ms for the same three programs, in one run. Step 8
+measures this again with the server in Giulia.
+
+**What the work decided.** All are proposals, and [design-decisions.md](../../documentation/design/design-decisions.md) has
+the reasons in decisions 9, 18 and 34 to 36:
+
+- A C function has a slot with a small block of code of its own. So the version of its library is in a key, and the server
+  got no new rule.
+- A run has 4 GB of memory. One compile of the compiler uses 129 MiB of it.
+- A run that ends with an error has the outcome `stopped` and a reason. The store does not keep it.
+- The state of a program that runs holds also the new types of numbers.
+- A function calls itself directly. So LLVM can make a loop from a simple recursion, and an endless recursion can end with
+  `time_over` and not with `stack_full`.
+
+**What is open:**
+
+- The compiler keeps each answer in memory, also those of old programs. Step 6 puts them into the store.
+- A program that runs keeps each library of C that it opened. It takes another library, but not a new file with the same
+  name.
+
+**The tests** of the new compiler take 24 s after those of the prototype, which take 54 s with it.
 
 ## 9. The proof and the measures
 
