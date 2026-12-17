@@ -1,9 +1,9 @@
 # The compiler compiles itself
 
 > **Status (2026-12-16):** approved by the owner. Changed on the same day, after the owner agreed to five
-> points: holders, the report of a fault, parts from Julia, C libraries, and documents. Steps 1 to 4 are done
-> (sections 8.1 to 8.4), and step 5 is done on its branch (section 8.5). The first two started before the prototype was
-> complete, on the word of the owner. Step 6 is next.
+> points: holders, the report of a fault, parts from Julia, C libraries, and documents. Steps 1 to 5 are done
+> (sections 8.1 to 8.5). The first two started before the prototype was complete, on the word of the owner. Step 6 comes after
+> the plan of [the bound database](the-program-is-a-bound-database.md).
 
 ## 1. The goal
 

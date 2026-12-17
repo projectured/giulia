@@ -7,6 +7,7 @@ mutable struct Definition
     line::Int                                # the first line of its text
     first::Int                               # the bytes of its text, with its comments
     last::Int
+    notes::Vector{Note}                      # its comments, and the spelling of its numbers
 end
 
 const TYPES_ARE = "a type is `Int`, `UInt8`, `Int32`, `UInt32`, `UInt64`, `Bool`, `String`, `Ptr{UInt8}`, the name of a struct, or `Vector{T}`"
@@ -15,6 +16,7 @@ const TYPES_ARE = "a type is `Int`, `UInt8`, `Int32`, `UInt32`, `UInt64`, `Bool`
 mutable struct Reading
     text::String
     names::TextTable
+    comment::String                          # the one of the whole text: it stands first, with an empty line after it
     definitions::Vector{Definition}
     error_lines::Vector{Int}                 # they grow
     error_messages::Vector{String}
@@ -29,7 +31,7 @@ mutable struct PathReader
 end
 
 function read_definitions(text::String, names::TextTable)
-    reading = Reading(text, names, Definition[], Int[], String[])
+    reading = Reading(text, names, "", Definition[], Int[], String[])
     lexer = read_tokens(text, names)
     parser = make_parser(text, names, lexer.tokens)
     has_fault = false
@@ -47,7 +49,7 @@ function read_definitions(text::String, names::TextTable)
             has_fault = true
         else
             check_definition!(reading, node)
-            push!(reading.definitions, Definition(0, node, start.line, start.first, parser.tokens[parser.place - 1].last))
+            push!(reading.definitions, Definition(0, node, start.line, start.first, parser.tokens[parser.place - 1].last, Note[]))
         end
     end
     if length(reading.definitions) == 0 && length(reading.error_lines) == 0
@@ -56,7 +58,20 @@ function read_definitions(text::String, names::TextTable)
         add_comments!(reading, lexer.comments)
     end
     find_slots!(reading)
+    if length(reading.error_lines) == 0
+        read_notes!(reading, lexer.comments)
+    end
     return reading
+end
+
+# Give the nodes their numbers, and each definition its notes.
+function read_notes!(reading::Reading, comments::Vector{Token})
+    reader = NoteReader(reading.text, comments, 1, Note[])
+    reading.comment = take_text_comment!(reader, reading.definitions[1].tree)
+    for definition in reading.definitions
+        number_nodes!(definition.tree, 1)
+        definition.notes = read_definition_notes!(reader, definition.tree, definition.last + 1)
+    end
 end
 
 # Insert the error after those of the lines before it.
@@ -146,12 +161,7 @@ end
 
 # Whether no new line is between the end of a definition and a comment. A comment in between can hold one.
 function is_on_line(text::String, definition::Definition, comment::Token)
-    for place in (definition.last + 1):(comment.first - 1)
-        if get_byte(text, place) == 10
-            return false
-        end
-    end
-    return true
+    return !has_new_line(text, definition.last + 1, comment.first - 1)
 end
 
 function find_slots!(reading::Reading)

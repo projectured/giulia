@@ -4,7 +4,7 @@ module only to make the machine code of the compiler.
 """
 module CompilerInJulia
 
-const FILES = ["Text", "TextTable", "FixedNames", "Token", "Node", "Parser", "JuliaNames", "Reader", "Field", "Question", "Layout",
+const FILES = ["Text", "TextTable", "FixedNames", "Token", "Node", "Note", "Parser", "JuliaNames", "Reader", "Printer", "Field", "Question", "Layout",
                "Checker", "LlvmHelper", "LlvmText", "LlvmOperation", "CFunction", "CodeText"]
 const FOLDER = joinpath(@__DIR__, "..", "..", "compiler")
 

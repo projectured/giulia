@@ -493,6 +493,38 @@ changed function. The process then compares the result of the call and the place
 - **Shown by:** [compare-runs.jl](../../probe/compare-runs.jl) for the cost, and
   [ExplanationTest.jl](../../bridge/test/ExplanationTest.jl) with random faults in the compiler.
 
+## 39. A comment stands beside the tree
+
+**Built in [Note.jl](../../compiler/Note.jl). A proposal.** A tree holds only what the compiler needs. A list beside it holds the
+comments and the spelling of some numbers, such as `1_000`. Each entry has the number of a node.
+
+- **Why:** the tree, the numbers of its nodes and the keys of the machine code are the same with and without comments. So a new comment
+  compiles nothing, and no part of the compiler has to go over a comment.
+- **A comment has one of three places:** above a definition, a field or a statement; behind it in the same line; or in the last lines of a
+  block. A comment in an expression goes above its statement, and one behind an `end` into the last line of the block.
+- **Rejected:** a node of its own for each comment. The numbers of the nodes then change with a comment, and an error names its place
+  with such a number.
+- **Rejected:** a place for a comment before an `else`. Of the 26,253 comments in lines of their own in the Julia sources of the projectured editor,
+  3 stand there. They become the last lines of the block before it.
+- **Limit:** empty lines in a function are lost. In the same sources, 569 of 8,160 functions have one.
+- **Shown by:** [PrinterTest.jl](../../bridge/test/PrinterTest.jl).
+
+## 40. The tree alone decides how the code looks
+
+**Built in [Printer.jl](../../compiler/Printer.jl). A proposal in the plan of [the bound database](../../plan/pending/the-program-is-a-bound-database.md),
+which the owner approved.** The printer makes each line end and each space. The same definition always has the same text.
+
+- **A line has at most 100 characters.** A statement that is longer goes on below the place where its list or its operation starts. When
+  this place is right of column 51, the next line starts 8 spaces after the statement.
+- **Longer lines stay** for a comment, whose lines belong to its writer, and for a name or a text that is too long. A long text with line ends
+  in it keeps them as line ends.
+- **A comment behind code starts in column 46.** It does not depend on the lines around it, so a change of one line changes no other one.
+- **Parentheses** stand where the order of the operators needs them, and always around an operation with bits beside another operator,
+  because few people know this order.
+- **Rejected:** one element of a list in each line. The database does the merge, so a merge by lines does not decide the form.
+- **Result:** of the 6,546 lines of the compiler, 353 change, and nearly all of them were longer than 100 characters.
+- **Shown by:** [PrinterTest.jl](../../bridge/test/PrinterTest.jl): the reader makes the same tree of the printed text, and Julia reads the same program.
+
 ## Open decisions
 
 | Question | Used now |

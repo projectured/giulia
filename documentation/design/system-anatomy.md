@@ -134,7 +134,8 @@ Each answer has a record: the questions that it read, with their answers. `ask` 
 | [Text.jl](../../compiler/Text.jl), [TextTable.jl](../../compiler/TextTable.jl) | texts as bytes; a table that gives each text a number |
 | [FixedNames.jl](../../compiler/FixedNames.jl), [JuliaNames.jl](../../compiler/JuliaNames.jl) | the names that the compiler knows; the names that Julia has already |
 | [Token.jl](../../compiler/Token.jl), [Node.jl](../../compiler/Node.jl), [Parser.jl](../../compiler/Parser.jl) | a text to tokens; a tree and its text; tokens to trees |
-| [Reader.jl](../../compiler/Reader.jl) | the rules of one definition alone, and the place of each comment |
+| [Reader.jl](../../compiler/Reader.jl), [Note.jl](../../compiler/Note.jl) | the rules of one definition alone; the comments and the spelling of the numbers, which stand beside the tree |
+| [Printer.jl](../../compiler/Printer.jl) | a tree and its notes to a text. No command uses it yet; `show` gives the text that an agent wrote. |
 | [Question.jl](../../compiler/Question.jl), [Field.jl](../../compiler/Field.jl) | the questions, the records, and the way of an edit; the parts of an answer |
 | [Layout.jl](../../compiler/Layout.jl), [Checker.jl](../../compiler/Checker.jl) | the answers about structs and types |
 | [LlvmText.jl](../../compiler/LlvmText.jl), [LlvmOperation.jl](../../compiler/LlvmOperation.jl), [CFunction.jl](../../compiler/CFunction.jl) | the code of statements and calls; of operators and functions of the language; of C functions |
@@ -375,6 +376,9 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
   in all of them. The reader agrees with the parser of Julia. Each part of the language, and random programs that use all
   parts, give the results of stock Julia. After random edits of a program and of the compiler, each answer and each record is
   equal to a new one. The machine code of the compiler gives the same texts as Julia, and compiles the compiler to the same bytes.
+- **The printer:** the text that it makes of a definition gives the same tree, the same comments and the same bytes again, and Julia reads
+  the same program. The test uses the sources of the compiler and random programs with random spaces, lines and comments.
+  `GIULIA_PRINTED_PROGRAMS=10000` makes more of them.
 - **Random faults:** a program of the store holds the whole compiler with tests of its own. Each random fault that breaks a test gets a
   report, and the report must name the changed function or one that calls it. `GIULIA_FAULTS=100` makes more of them, and `GIULIA_SEED` other ones.
 - **Long comparisons:** [run-long-comparisons.jl](../../test/run-long-comparisons.jl) does the random comparisons with

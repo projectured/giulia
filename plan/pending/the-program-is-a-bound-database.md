@@ -2,8 +2,8 @@
 
 > **Status (2026-12-16):** approved by the owner. The owner decided its main points in a discussion about the
 > port of the projectured editor. Step 1 is done (2026-12-17). It found three rules of this plan that did not work. The
-> owner agreed to a new rule for each one on the same day, and [section 13](#13-what-step-1-gave) has the reasons. The plan
-> comes before step 6 of [the compiler that compiles itself](the-compiler-compiles-itself.md), which writes the server and the
+> owner agreed to a new rule for each one on the same day, and [section 13](#13-what-step-1-gave) has the reasons. Step 2 is done
+> too (2026-12-17, [section 14](#14-what-step-2-gave)), and step 3 is next. The plan comes before step 6 of [the compiler that compiles itself](the-compiler-compiles-itself.md), which writes the server and the
 > store again. Steps 2 to 5 of that plan do not change.
 
 ## 1. The goal
@@ -89,8 +89,8 @@ names of the arguments: state
 - **A use that nothing fits** holds its name and is *unbound*. Its definition has an error. This is the only use
   that holds a name.
 - **A deleted thing keeps its name while something uses it.** The users then have the error "`wrap` was deleted".
-- **Comments are a part of the tree,** each one at a definition, a field or a statement. Spaces and line ends are
-  not stored.
+- **Comments stand beside the tree,** each one with the number of its definition, field or statement. So does the spelling of a number,
+  such as `1_000`. Spaces and line ends are not stored.
 
 **The type of the object decides the field.** If `advance` later gives another struct, the use in
 `advance(state).speed` still means the field of `State`, and it has an error until an agent writes it again.
@@ -172,7 +172,8 @@ function wrap(position::Int)                         # ~k3f9a2m7qd p8w4c6t1xz
 - **The number is the last thing in the first line.** A function with one method has one line for both, with two
   numbers: the function, then the method. A function has a line of its own, `function wrap end`, when it has more
   methods or a comment, or when its method stands in another place. Each method then has one number.
-- **The number of the group** is the last line of the first comment in the file. If two groups have one name, the number is in
+- **The number of the group** is the last line of the first comment in the file. An empty line after a comment says that it belongs to the
+  file and not to the first definition. If two groups have one name, the number is in
   the names of their files too.
 - **The order in the file is the place.** The text has no other mark for it.
 - **A use is only a name.** It gets its number, as `var"wrap~k3f9a2m7qd"`, where the name would not lead back to
@@ -285,7 +286,7 @@ can start at any time. The others start after step 5 of the plan of the compiler
   *Done when* it gives the column "bound" of section 7. 100,000 random edits and merges must show three things: a
   bound use never changes its thing without a request, save and load give the same program, and a name that is
   written without a number always leads back to its thing.
-- [ ] **Step 2: the tree and the printer.** The reader keeps comments and the spelling of numbers, and the printer
+- [x] **Step 2: the tree and the printer** (2026-12-17, section 14). The reader keeps comments and the spelling of numbers, and the printer
   writes a tree as text.
   *Done when* text that the printer wrote gives the same tree and the same bytes again, for 10,000 random programs
   and for each source file of the compiler.
@@ -343,7 +344,7 @@ If a limit does not hold, the report names the cause. The owner then decides how
 ## 12. Risks
 
 - **The printer decides how all code looks.** Text that an agent wrote with care comes back in another form. The
-  sources of the compiler in step 2 show how good the form is.
+  sources of the compiler show how good the form is (section 14).
 - **Two things with one name.** After a merge, two equal helpers can stay side by side, and no error shows this. The
   answer of the merge lists them, and an agent must act on it.
 - **A rename is small in the store and large in git.** The text of each caller changes, because it shows the name.
@@ -426,3 +427,59 @@ These are in the sections above now:
 - **One conflict too many.** A name that meant nothing gets its thing by itself when an agent writes this thing. If the other
   side changed the same definition, the merge calls this a conflict. It occurred in 210 merges. Step 5 must treat it as
   no change.
+
+## 14. What step 2 gave
+
+Step 2 ran on 2026-12-17. It added two files to the compiler, in its own language: [Note.jl](../../compiler/Note.jl) for the comments and the
+spelling of the numbers, and [Printer.jl](../../compiler/Printer.jl). The server does not use the printer before step 3.
+
+### The result
+
+For each text of this table, the printed text gives the same tree, the same comments and the same bytes again. Julia also reads the same program
+from both texts, and no comment is lost.
+
+| Texts | Number | Faults |
+|---|---|---|
+| the source files of the compiler | 19 | 0 |
+| random programs | 10,000 | 0 |
+| random programs and definitions of the compiler, with random comments, lines and spaces | 59,415 | 0 |
+
+The tests find 441 of 500 random faults in the two new files. The other 59 are 52 different ones. Most of them have no effect on the text, and some
+only break a line one letter too early.
+
+**The speed** with the machine code of the compiler, on one core: it reads its own source, 678 definitions in 6,554 lines, in 8.6 ms, and
+prints it in 1.5 ms. One definition needs 0.004 ms in the median. The notes cost little: for 4,124 lines the reader needs 7.0 ms, and 5.4 to
+6.0 ms without them. For one function of 34 lines, it needs about 0.05 ms in both cases. So the cycle of an edit does not change.
+
+### The form
+
+Of 6,546 lines of the compiler, 353 change. Nearly all of them were longer than 100 characters. The rules are
+in [decision 40](../../documentation/design/design-decisions.md#40-the-tree-alone-decides-how-the-code-looks). Two examples:
+
+```julia
+    return parser.is_in_brackets && !is_adjacent(parser) &&
+           token.last + 1 == parser.tokens[parser.place + 1].first &&
+           parser.tokens[parser.place + 1].kind != TOKEN_NEW_LINE &&
+           (is_prefix_operator(token.name) || token.name == NAME_COLON)
+
+        add_check_error!(checker, node,
+                         combine_texts([user, " needs an array, ", describe_value(checker, node),
+                                        " gives ", get_text(names, type)]))
+```
+
+### What the work decided
+
+- **A comment is no node of the tree.** Then a new comment changes no number of a node and no key
+  ([decision 39](../../documentation/design/design-decisions.md#39-a-comment-stands-beside-the-tree)).
+- **A long text with line ends in it** keeps them as line ends. With `\n` for each one, the helpers of the machine code became lines of up to 800
+  characters.
+- **The lines of a comment do not change.** Their spaces can have a meaning, as in a table. So a line with a comment can be longer than 100 characters.
+- **Some comments move.** One in an expression goes above its statement. One behind an `end` becomes the last line of the block. A comment
+  before an `else` becomes the last line of the block before it.
+- **Empty lines in a function are lost,** as section 3 says. In the Julia sources of the editor, 569 of 8,160 functions have one. An empty line between
+  two constants is lost too. A comment above the second one keeps them apart.
+
+### For the next steps
+
+- **The comment of a file.** `set` without the name of a group can get a text that starts with such a comment. Step 3 must say where it goes.
+- **A printed text has the places of the nodes** after the reader reads it. So an error can name its line without the text that an agent wrote.
