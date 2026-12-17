@@ -1,6 +1,6 @@
 # The system needs no Julia
 
-> **Status (2026-12-17):** written on the word of the owner, not approved yet. No step is done. Steps 1 and 2 can start when
+> **Status (2026-12-17):** approved by the owner. No step is done. Steps 1 and 2 can start when
 > [the tests in many processes](the-tests-run-in-many-processes.md) are on `main`. Steps 3 to 6 come directly after step 6 of
 > [the compiler that compiles itself](the-compiler-compiles-itself.md), and before its step 7.
 
