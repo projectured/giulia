@@ -78,11 +78,11 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------ the groups
 
-function get_kept_text!(bound::BoundProgram, index::Int)
-    while length(bound.saved_texts) < index
-        push!(bound.saved_texts, SavedText("", 0, Int[], 0, ""))
+function get_kept_text!(texts::Vector{SavedText}, index::Int)
+    while length(texts) < index
+        push!(texts, SavedText("", 0, Int[], 0, ""))
     end
-    return bound.saved_texts[index]
+    return texts[index]
 end
 
 function set_kept_text!(bound::BoundProgram, saved::SavedText, text::String)
@@ -93,7 +93,7 @@ end
 
 # The text of the file of a group.
 function get_group_text!(bound::BoundProgram, group::Int, first_methods::Vector{Int})
-    saved = get_kept_text!(bound, group)
+    saved = get_kept_text!(bound.saved_texts, group)
     is_kept = saved.version != 0 && saved.content == bound.things[group].content
     sources = Int[]
     members = bound.things[group].members
@@ -165,7 +165,18 @@ end
 
 # The text of a thing in its file, without the end of its last line.
 function get_thing_text!(bound::BoundProgram, index::Int)
-    saved = get_kept_text!(bound, index)
+    return keep_thing_text!(bound, bound.saved_texts, index, true)
+end
+
+# The text of a definition, as `giulia show` prints it, without the end of its last line.
+function show_definition(bound::BoundProgram, index::Int)
+    kept = keep_thing_text!(bound, bound.shown_texts, index, false)
+    return kept.text
+end
+
+# The text of a thing in one of two forms. `texts` has the last one that was made.
+function keep_thing_text!(bound::BoundProgram, texts::Vector{SavedText}, index::Int, is_for_file::Bool)
+    saved = get_kept_text!(texts, index)
     if saved.version == 0 || !is_text_right(bound, index, saved)
         saved.content = bound.things[index].content
         saved.answer = get_method_answer(bound, index)
@@ -178,7 +189,7 @@ function get_thing_text!(bound::BoundProgram, index::Int)
             push!(saved.sources, count_name_parts(bound, named))
             place = place + 1
         end
-        definition = make_shown_definition(bound, index, true)
+        definition = make_shown_definition(bound, index, is_for_file)
         set_kept_text!(bound, saved, print_content(bound.program.names, definition.tree, definition.notes))
     end
     return saved

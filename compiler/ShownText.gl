@@ -109,12 +109,6 @@ function show_names!(bound::BoundProgram, definition::Definition, unfit::Vector{
     return definition
 end
 
-# The text of a definition, as `giulia show` prints it, without the end of its last line.
-function show_definition(bound::BoundProgram, index::Int)
-    definition = make_shown_definition(bound, index, false)
-    return print_content(bound.program.names, definition.tree, definition.notes)
-end
-
 # The line of each of some nodes in this text.
 function find_shown_lines(bound::BoundProgram, index::Int, nodes::Vector{Int})
     tree = read_shown_tree(bound, show_definition(bound, index))
@@ -175,13 +169,16 @@ end
 
 function show_members!(bound::BoundProgram, reading::Reading, group::Int)
     for index in sort_things(bound, bound.things[group].members)
-        # The line of a function says nothing that its methods do not say.
-        thing = bound.things[index]
-        definition = make_shown_definition(bound, index, false)
-        if thing.kind != NODE_FUNCTION_NAME || length(thing.members) == 0 || length(definition.notes) > 0
-            push!(reading.definitions, definition)
+        if has_shown_text(bound, index)
+            push!(reading.definitions, make_shown_definition(bound, index, false))
         end
     end
+end
+
+# Whether the text of a group has a thing. The line of a function without a comment says nothing that its methods do not say.
+function has_shown_text(bound::BoundProgram, index::Int)
+    thing = bound.things[index]
+    return thing.kind != NODE_FUNCTION_NAME || length(thing.members) == 0 || find_byte(thing.content, 35) != 0
 end
 
 # The name of each group, sorted.

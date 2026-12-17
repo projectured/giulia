@@ -18,8 +18,15 @@ const USAGE = """
     usage:
       giulia branch <new branch> <branch>       make a branch from another one
       giulia delete-branch <branch>             remove a branch; its own edits are lost
-      giulia show <branch> [<thing>]            print the program, a group such as motion.gl, or one definition and
-                                                what calls it
+      giulia show <branch> [<thing>...]         print the program, a group such as motion.gl, or definitions and what
+                                                calls them
+      giulia uses <branch> <thing>... [--in <group>...]
+                                                give each definition that uses a thing, with the lines of the uses
+      giulia list <branch> [<text>] [--in <group>...]
+                                                give the groups, the definitions of some groups, or the definitions with
+                                                a text and the lines that contain it
+      giulia compare <branch> <branch>          give each definition that the second branch has in another way than the
+                                                first one, with the lines that changed
       giulia set <branch> --from <program> [<group>]
                                                 put the definitions of the input into a branch; new ones go to the
                                                 end of the group
@@ -50,6 +57,8 @@ const USAGE = """
     definition, nothing changes, and the answer has the texts of both under "conflicts".
     <thing> is a name, such as wrap, 'wrap(Int)' or State.speed. When more than one thing has the name, the answer
     lists them with their numbers, such as wrap₄₁₂.
+    An answer of uses, list and compare has at most 10,000 characters of entries, and says how many entries it left
+    out. With --all, it has each one.
     """
 
 """
@@ -77,8 +86,14 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
     elseif command in ("set", "rename", "delete", "move", "bind") && length(parameters) >= 3 && parameters[2] == "--from"
         edit = make_edit(command, parameters[4:end], input)
         edit === nothing || return answer_edit!(edit, server, parameters[1], parameters[3])
-    elseif command == "show" && length(parameters) in (1, 2)
-        return answer_text!(server, parameters...)
+    elseif command == "show" && length(parameters) >= 1
+        return answer_text!(server, parameters[1], parameters[2:end])
+    elseif command in ("uses", "list", "compare") && length(parameters) >= 1
+        query = read_query_parameters(parameters[2:end])
+        count = query === nothing ? -1 : length(query.references)
+        command == "uses" && count >= 1 && return answer_query!(find_uses, server, parameters[1], query)
+        command == "list" && count in (0, 1) && return answer_query!(list_program, server, parameters[1], query)
+        command == "compare" && count == 1 && isempty(query.groups) && return answer_comparison!(server, parameters[1], only(query.references), query)
     elseif command == "test" && length(parameters) == 1
         return answer_tests!(server, parameters[1])
     elseif command == "explain" && length(parameters) == 2
@@ -242,37 +257,50 @@ function find_same_names(before::CheckedProgram, after::CheckedProgram, changes:
 end
 
 """
-What an edit changed in each thing. The callers matter when the result type changed, because their types can change too. A function without its methods is
-in the list only when its methods do not say the same.
+How each thing changed: the thing, its slot before it gets its names, and the kind of the change. A thing with more than one new part has the most important
+change. A function without its methods is in the list only when its methods do not say the same.
 """
-function describe_changes(before::CheckedProgram, after::CheckedProgram, edited::EditedProgram)
+function find_change_kinds(before::CheckedProgram, after::CheckedProgram, edited::EditedProgram)
     things = unique(change.thing for change in edited.changes)
     versions(thing, part) = get_version(before.program, thing, part), get_version(after.program, thing, part)
-    slots = Dict(thing => get_thing_slot(haskey(after.program.contents, thing) || !haskey(before.program.contents, thing) ? after.program : before.program, thing) for thing in things)
-    results = Dict(thing => (; old = get_result_type(get(before.checks, slots[thing], nothing)), new = get_result_type(get(after.checks, slots[thing], nothing))) for thing in things)
-    new_result_slots = String[slots[thing] for thing in things if results[thing].old != results[thing].new]
-    old_callers, new_callers = find_callers(before.checks, new_result_slots), find_callers(after.checks, new_result_slots)
-    kinds = Dict{String,String}()
-    for thing in things
+    kinds = map(things) do thing
         (old_content, new_content), (old_name, new_name), (old_number, new_number) = (versions(thing, part) for part in (PART_CONTENT, PART_NAME, PART_SHORT_NUMBER))
-        kinds[thing] = old_content === nothing && new_content !== nothing ? "added" : old_content !== nothing && new_content === nothing ? "removed" :
-                       old_content != new_content ? (thing in edited.given ? "changed" : "bound") :
-                       old_name != new_name ? (old_name !== nothing !== new_name ? "renamed" : "") :
-                       ==(versions(thing, PART_PLACE)...) ? (old_number !== nothing !== new_number ? "renumbered" : "") : "moved"
+        change = old_content === nothing && new_content !== nothing ? "added" : old_content !== nothing && new_content === nothing ? "removed" :
+                 old_content != new_content ? (thing in edited.given ? "changed" : "bound") :
+                 old_name != new_name ? (old_name !== nothing !== new_name ? "renamed" : "") :
+                 ==(versions(thing, PART_PLACE)...) ? (old_number !== nothing !== new_number ? "renumbered" : "") : "moved"
+        slot = get_thing_slot(haskey(after.program.contents, thing) || !haskey(before.program.contents, thing) ? after.program : before.program, thing)
+        return (; thing, slot, change)
     end
-    # A field that is new or that goes away is in the content of its struct.
-    said = Set((get_thing(content.definition), kinds[thing]) for thing in things for content in (get_content(after, before, thing),)
+    # A field that is new or that goes away is in the content of its struct. A method says the change of its function too, but not the comment of the function.
+    said = Set((get_thing(content.definition), change) for (; thing, change) in kinds for content in (get_content(after, before, thing),)
                if content !== nothing && content.definition isa FunctionDefinition)
-    return map(filter(thing -> kinds[thing] != "" && !((thing, kinds[thing]) in said), things)) do thing
-        slot, change, result = slots[thing], kinds[thing], results[thing]
-        change == "renamed" && return (; slot, change, old_name = before.program.names[thing])
-        change == "moved" && return (; slot, change, group = get_group(after.program, thing))
-        # The other agent worked in another store, where the thing got another number after a merge.
-        if change == "renumbered"
-            old_number, number = (parse(Int, checked.program.short_numbers[thing]) for checked in (before, after))
-            return (; slot, change, old_number, number)
-        end
+    has_comment(thing) = startswith(get_content(after, before, thing).text, '#')
+    is_said(thing, change) = change != "changed" && (thing, change) in said && !(change in ("added", "removed") && has_comment(thing))
+    return filter(((; thing, change),) -> change != "" && !is_said(thing, change), kinds)
+end
+
+"What an answer says about another name, another place or another short number of a thing."
+function describe_part_change(before::CheckedProgram, after::CheckedProgram, (; thing, change))
+    change == "renamed" && return (; old_name = before.program.names[thing])
+    change == "moved" && return (; group = get_group(after.program, thing))
+    # The other agent worked in another store, where the thing got another number after a merge.
+    old_number, number = (parse(Int, checked.program.short_numbers[thing]) for checked in (before, after))
+    return (; old_number, number)
+end
+
+"What an edit changed in each thing. The callers matter when the result type changed, because their types can change too."
+function describe_changes(before::CheckedProgram, after::CheckedProgram, edited::EditedProgram)
+    kinds = find_change_kinds(before, after, edited)
+    get_result(checked, slot) = get_result_type(get(checked.checks, slot, nothing))
+    results = Dict(slot => (; old = get_result(before, slot), new = get_result(after, slot)) for (; slot) in kinds)
+    new_result_slots = String[slot for (slot, result) in results if result.old != result.new]
+    old_callers, new_callers = find_callers(before.checks, new_result_slots), find_callers(after.checks, new_result_slots)
+    return map(kinds) do kind
+        (; slot, change) = kind
+        change in ("renamed", "moved", "renumbered") && return (; slot, change, describe_part_change(before, after, kind)...)
         get(after.checks, slot, get(before.checks, slot, nothing)) isa FunctionCheck || return (; slot, change)
+        result = results[slot]
         result.old == result.new && return (; slot, change, result)
         callers = filter(caller -> haskey(after.checks, caller), union(old_callers[slot], new_callers[slot]))
         return (; slot, change, result, callers = sort_by_names!(after, collect(String, callers)))
@@ -299,37 +327,53 @@ end
 describe_conflict(conflict::MergeConflict) =
     (; conflict.slot, part = ("name", "place", "content")[conflict.part], from = conflict.source, into = conflict.target)
 
-"Show a program, a group, or one definition. The first line of a text, and the JSON of a definition, have the number of the program."
-function answer_text!(server::Server, branch::String, reference::Union{String,Nothing} = nothing)
+"Show a program, a group, or definitions. The first line of a text, and the JSON of a definition, have the number of the program."
+function answer_text!(server::Server, branch::String, references::Vector{String})
     (; number, checked) = get_branch_state!(server, branch)
-    if reference === nothing
+    if isempty(references)
         groups = sort!(show_names(checked, [thing for (thing, content) in checked.program.contents if is_group(content)]))
         head = isempty(groups) ? "# program $number" : "# program $number, groups: $(join(groups, ", "))"
         return Answer(true, string(head, "\n\n", write_program(checked)))
     end
+    things = map(reference -> find_shown_thing(checked, reference), references)
+    if length(things) > 1
+        return make_answer(true, (; program = number, things = map(thing -> describe_thing(checked, thing), things)))
+    elseif is_group(checked.program, only(things))
+        return Answer(true, string("# program $number\n\n", show_text(checked, only(things))))
+    end
+    return make_answer(true, (; program = number, describe_thing(checked, only(things))...))
+end
+
+"The one thing with a text that a request means."
+function find_shown_thing(checked::CheckedProgram, reference::String)
     things = find_things(checked, reference)
     isempty(things) && throw(EditException("the program has no $reference"))
     length(things) == 1 || throw(EditException("more than one thing has the name $reference: $(join(sort!(show_names(checked, "~" .* things)), ", "))"))
-    thing = only(things)
-    is_group(checked.program, thing) && return Answer(true, string("# program $number\n\n", show_text(checked, thing)))
-    haskey(checked.program.contents, thing) || throw(EditException("$reference has no text of its own"))
-    return answer_definition(number, checked, thing)
+    haskey(checked.program.contents, only(things)) || throw(EditException("$reference has no text of its own"))
+    return only(things)
 end
 
-function answer_definition(number::Int, checked::CheckedProgram, thing::String)
+"A thing as `show` answers it: its text, and what the compiler knows about it."
+function describe_thing(checked::CheckedProgram, thing::String)
     (; program, checks) = checked
-    methods = [method for (method, content) in program.contents if method != thing && get_function(program, method) == thing]
+    is_group(program, thing) && return (; group = only(show_names(checked, [thing])), text = show_text(checked, thing))
+    methods, users = use_things(checked) do bound
+        (; kind, members, owner, users) = bound.things[get_index(bound, thing)]
+        show(indices) = [get_text(bound, bound.things[index].number) for index in indices]
+        show(kind == Compiler.NODE_FUNCTION_NAME ? members : Int[]), show(kind == Compiler.NODE_FUNCTION ? bound.things[owner].users : users)
+    end
     # A function with one method is this method.
     length(methods) == 1 && !startswith(show_text(checked, thing), '#') && (thing = only(methods); methods = String[])
     slot, text, group = get_thing_slot(program, thing), show_text(checked, thing), get_group(program, thing)
-    if !haskey(checks, slot)
-        return make_answer(true, show_names(checked, (; program = number, slot, group, text, methods = sort_by_names!(checked, [get_thing_slot(program, method) for method in methods]))))
-    end
+    haskey(checks, slot) || return show_names(checked, (; slot, group, text, methods = sort_by_names!(checked, [get_thing_slot(program, method) for method in methods])))
     check = checks[slot]
     errors = [(; error.line, error.message) for error in describe_errors(checked, slot)]
-    check isa StructCheck && return make_answer(true, show_names(checked, (; program = number, slot, group, text, errors, check.blocked_by)))
-    callers = sort_by_names!(checked, collect(String, only(values(find_callers(checks, [slot])))))
-    return make_answer(true, show_names(checked, (; program = number, slot, group, text, result = check.result_type, callers, errors, check.blocked_by)))
+    check isa StructCheck && return show_names(checked, (; slot, group, text, errors, check.blocked_by))
+    # A struct with an error can name a function in the place of a type.
+    is_caller(user) = (user_check = get(checks, user, nothing); user_check isa FunctionCheck && slot in user_check.called_slots)
+    callers = filter(is_caller, [get_thing_slot(program, user) for user in users])
+    sort_by_names!(checked, callers)
+    return show_names(checked, (; slot, group, text, result = check.result_type, callers, errors, check.blocked_by))
 end
 
 function answer_tests!(server::Server, branch::String)

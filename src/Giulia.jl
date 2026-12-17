@@ -42,6 +42,7 @@ include("Save.jl")
 include("Git.jl")
 include("Load.jl")
 include("Commands.jl")
+include("Query.jl")
 include("Explanation.jl")
 
 export read_definitions, make_program, check_program, compute_keys, get_slot, is_valid, is_test

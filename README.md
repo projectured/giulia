@@ -18,6 +18,9 @@ store/giulia set agent-a --from 1 < program.gl   # {"program": 2, "changes": [..
 store/giulia test agent-a                        # {"passed": 4, "problems": [], "blocked": [], "compiled": [...], "ran": [...]}
 store/giulia rename agent-a --from 2 wrap turn   # compiles nothing and runs no test; 2 is the program that the agent read
 store/giulia show agent-a turn                   # the definition with its result type, its callers and its errors
+store/giulia uses agent-a turn                   # each definition that uses it, with the lines
+store/giulia list agent-a "a screen"             # each definition that contains a text, with the lines
+store/giulia compare main agent-a                # each definition that differs, with the lines that changed
 store/giulia explain agent-a test_wrap           # the first call that gives another result than before
 store/giulia merge agent-a main
 store/giulia run main                            # a line for each state, and for each edit of `main` that it takes
