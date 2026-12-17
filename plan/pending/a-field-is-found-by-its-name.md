@@ -1,7 +1,6 @@
 # A field is found by its name when the program runs
 
-> **Status (2026-12-17):** the owner decided its main points in a discussion on the same day. The steps, the limits and the details are
-> proposals, and the owner did not approve them yet. No step is done. It is the fourth of five language plans for the port of the
+> **Status (2026-12-17):** approved by the owner, who decided its main points in a discussion on the same day. No step is done. It is the fourth of five language plans for the port of the
 > projectured editor. Step 1 can start at any time. The other steps start after the steps of other plans that section 10 names.
 
 ## 1. The goal
@@ -42,7 +41,7 @@ The owner agreed to each of these points on 2026-12-17. An **open use** is `item
 | 8 | If the struct has a field with this name, `x.title` and `getfield(x, :title)` hold the number of the field, also when the struct has its own `getproperty`. |
 | 9 | If the struct has no such field, the use stays open. |
 
-All other choices in this plan are proposals of the assistant.
+All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
 
 ## 3. What the measures showed
 
