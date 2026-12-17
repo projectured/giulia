@@ -49,7 +49,8 @@ program of 10,000 functions. A new name of a function with 1,000 callers takes 1
 A result that the system keeps is equal to the result that it would compute now. This holds for types,
 machine code and test results. A plan that keeps a new kind of result proves this with random edits, against
 a system with an empty store and against stock Julia. This is proved for the language of today:
-10,000 random edits gave no difference.
+10,000 random edits gave no difference. Tests with tasks, files and clocks are planned: each test is then
+deterministic ([decision 61](../design/design-decisions.md#61-each-test-is-deterministic)).
 
 ### GR-LIVE-UPDATE
 

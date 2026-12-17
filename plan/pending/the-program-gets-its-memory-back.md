@@ -23,7 +23,7 @@ nothing for this?**
 | the port of the editor | Exceptions, dictionaries, weak references and scoped values, and the check that the update of a running editor needs. |
 
 **The five language plans for the port:** A. [values](the-language-gets-the-values-of-julia.md), such as tuples, symbols and keyword arguments;
-B. [types and functions](a-call-selects-its-method-when-the-program-runs.md); C. this plan; D. [fields by name](a-field-is-found-by-its-name.md); E. the outside, such as files, tasks and threads.
+B. [types and functions](a-call-selects-its-method-when-the-program-runs.md); C. this plan; D. [fields by name](a-field-is-found-by-its-name.md); E. [the outside](a-program-has-tasks-files-and-processes.md), such as files, tasks and threads.
 
 ## 2. What is decided
 
@@ -331,8 +331,8 @@ If a limit does not hold, the report names the cause. The owner then decides how
 ## 14. Not in this plan
 
 - **Tasks and threads:** the places where a running thread stops, a search with more than one thread, the scoped values of a new task, and the check that no task runs a changed
-  function. Plan E.
-- **A stop by a person** of code that computes. Julia can not do this safely. It is a proposal for plan E, with the same places.
+  function. [Plan E](a-program-has-tasks-files-and-processes.md).
+- **A stop by a person** of code that computes. Julia can not do this safely. [Plan E](a-program-has-tasks-files-and-processes.md) does it, with the same places.
 - **A quick search that looks mostly at new data,** as Julia has. It needs more work at each write. Measures 2 and 3 show if the editor needs it.
 - **More than 4 GB** for one process.
 

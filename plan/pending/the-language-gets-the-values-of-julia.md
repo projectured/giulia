@@ -21,7 +21,7 @@ This plan answers one question:
 | the port of the editor | With the plans A and B, the language has the features of about 79 % of the methods of the editor. |
 
 **The five language plans for the port:** A. this plan; B. [types and functions](a-call-selects-its-method-when-the-program-runs.md);
-C. [memory and faults](the-program-gets-its-memory-back.md); D. [fields by name](a-field-is-found-by-its-name.md); E. the outside, such as files, tasks and
+C. [memory and faults](the-program-gets-its-memory-back.md); D. [fields by name](a-field-is-found-by-its-name.md); E. [the outside](a-program-has-tasks-files-and-processes.md), such as files, tasks and
 threads.
 
 ## 2. What is decided
@@ -108,7 +108,7 @@ pointer to memory that starts with the number of its type, as each value of unkn
 a struct. Its names are no fields of the database, so a new name of a field does not change them.
 
 **Print.** A struct prints as `Label(2)`, with its name and its values. Julia writes the module before the name, and Giulia has no modules. The comparison with Julia removes the modules.
-The result of `print` goes into a text in memory. Files and the terminal come with plan E.
+The result of `print` goes into a text in memory. Files and the terminal come with [plan E](a-program-has-tasks-files-and-processes.md).
 
 ## 6. Keyword arguments
 
@@ -247,7 +247,7 @@ If a limit does not hold, the report names the cause. The owner then decides how
 ## 11. Not in this plan
 
 - **Dictionaries and sets.** Plan C.
-- **Files, the terminal, processes, and the clock.** Plan E. A date from a text is here, and the date of now is there.
+- **Files, the terminal, processes, and the clock.** [Plan E](a-program-has-tasks-files-and-processes.md). A date from a text is here, and the date of now is there.
 - **A struct that is called as a function.** Plan B has this point.
 - **The packages of Julia that the editor uses,** such as HTTP and JSON3. Step 5 of the port decides each one.
 
