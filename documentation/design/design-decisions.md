@@ -806,6 +806,42 @@ system has, or the file that the variable `GIULIA_LLVM` names. Another version i
 - **Cost:** while the server is in Julia, its process has two copies of LLVM, because Julia has one of its own.
 - **Shown by:** [LibraryTest.jl](../../test/LibraryTest.jl), and the plan for the runs with each version.
 
+## 66. The command names the function that starts an executable
+
+**Planned** in [a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md). **The owner.** `giulia build main 'count_words(Vector{String})' count-words` makes a file that calls this function with the
+arguments of the command line. The function gives the exit code.
+
+- **Why:** one program can give many executables, and no name of a function is special.
+- **Rejected:** a function with the fixed name `main`. **Rejected:** `make_state` and `advance`, as in `giulia run`. They exist so that a running program can take an edit, and an executable takes none.
+
+## 67. An executable has the same form of code as the tests
+
+**Planned** in the same plan. **The owner.** A call goes through the program table, as in a test. LLVM makes the code again for each x86-64 processor, from the same text.
+
+- **Why:** the tests check the form of code that people run, and a second build compiles only what changed.
+- **Rejected:** direct calls. Each proof must then cover two forms of code.
+- **Cost:** the compiler needs 5 to 6 % fewer cycles of the processor with direct calls, and 9 to 10 % fewer when LLVM also sees the whole program and no function has a mark. The small program of
+  [call-speed.c](../../probe/call-speed.c) needs 9.8 to 10.3 ms with direct calls and 12.1 to 12.3 ms with the table.
+- **Shown by:** [direct-calls.jl](../../probe/direct-calls.jl), for the cost.
+
+## 68. An executable is the run process with a program behind its end
+
+**Planned** in the same plan. **A proposal,** but for the libraries: that an executable uses the C libraries of the system is a decision of the **owner**. The run process looks at the end of its own file. When a program is there, it starts it.
+
+- **Why:** there is no linker, no C compiler at the build, and no second runtime.
+- **Rejected:** a folder with the executable and its C libraries. It can come later without another form of the file.
+- **Cost:** `strip` removes the program. A person must install the libraries that the program uses.
+- **Shown by:** [program-in-own-file.c](../../probe/program-in-own-file.c), which needs 0.2 ms from start to end.
+
+## 69. The store keeps all answers of the compiler
+
+**Planned** in [the compiler compiles itself](../../plan/pending/the-compiler-compiles-itself.md#which-answers-the-store-keeps), step 6. **The owner.** Each answer goes into the store with its record. `collect` keeps those that the program of a
+branch uses.
+
+- **Why:** a new server does not check the whole program again, and its memory holds only what it needs now.
+- **Rejected:** only the answers that cost much time. The others are made again after each restart, and somebody must keep the list correct.
+- **Cost:** space on the disk. Nobody measured it.
+
 ## Open decisions
 
 | Question | Used now |
