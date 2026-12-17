@@ -1,0 +1,564 @@
+# The command `collect`: delete what no branch needs: old programs and their checks, contents, machine code, and results of tests. What stays gives the
+# same answers as before. Only an edit that brings back an old content compiles and tests again.
+
+# The answers whose blocks stay, and the results that stay, by their runs and the numbers of their code.
+struct KeptWork
+    answers::NumberMap
+    runs::Vector{Int}
+    codes::Vector{Vector{Int}}
+end
+
+# The rows of a program or of a check in the order of their numbers: the parent, the line, and the origins of each one.
+struct StoredLines
+    numbers::Vector{Int}
+    parents::Vector{Int}
+    lines::Vector{Int}
+    places::NumberMap                        # the place of each number in the lists
+end
+
+# The newest versions of the parts of the things of a program, or of the questions of a check, by a key: `thing * 8 + part`, or the question.
+struct NewestRows
+    keys::Vector{Int}
+    places::NumberMap                        # the place of each key in the lists
+    numbers::Vector{Int}                     # the program or the check of the row
+    values::Vector{Int}                      # the version, or the record
+    answers::Vector{Int}                     # the answer of a question
+end
+
+const PART_ROOM = 8                          # a key of a part is `thing * PART_ROOM + part`
+
+# Delete what no branch needs, and say how many programs, contents, blocks and results went away and how many stay.
+function answer_collect(store::Store)
+    # A program of a branch can need a new check, which a request writes itself. So this part comes before the transaction.
+    work = find_kept_work(store)
+    start_writing!(store)
+    before = count_collected_rows(store)
+    collect_programs!(store)
+    collect_checks!(store)
+    statement = prepare_query!(store, QUERY_DELETE_CONTENTS, "DELETE FROM contents WHERE content NOT IN (SELECT version FROM changes WHERE part = ?)")
+    bind_number!(statement, 1, PART_CONTENT)
+    run_statement!(statement)
+    collect_code!(store, work)
+    collect_results!(store, work)
+    after = count_collected_rows(store)
+    end_writing!(store)
+    writer = make_json_writer()
+    open_object!(writer)
+    write_key!(writer, "deleted")
+    write_collected_counts!(writer, before, after, true)
+    write_key!(writer, "kept")
+    write_collected_counts!(writer, before, after, false)
+    close_object!(writer)
+    return make_answer(true, writer)
+end
+
+# The tables whose rows the answer counts.
+function list_collected_tables()
+    return ["programs", "contents", "code", "results"]
+end
+
+function count_collected_rows(store::Store)
+    counts = Int[]
+    for table in list_collected_tables()
+        push!(counts, read_first_number(store.database, combine_texts(["SELECT COUNT(*) FROM ", table])))
+    end
+    return counts
+end
+
+function write_collected_counts!(writer::JsonWriter, before::Vector{Int}, after::Vector{Int}, is_deleted::Bool)
+    open_object!(writer)
+    tables = list_collected_tables()
+    for index in 1:length(tables)
+        count = after[index]
+        if is_deleted
+            count = before[index] - after[index]
+        end
+        write_number_field!(writer, tables[index], count)
+    end
+    close_object!(writer)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- code and results
+
+# The code and the results that the programs of the branches use: the code of each function, the code that calls the tests, and the results of the tests
+# with this code.
+function find_kept_work(store::Store)
+    work = KeptWork(make_number_map(), Int[], Vector{Int}[])
+    statement = prepare_query!(store, QUERY_BRANCH_PROGRAMS, "SELECT DISTINCT program FROM branches")
+    for number in take_numbers!(statement)
+        bound = open_program(store, number)
+        program = bound.program
+        keep_answer!(work, find_question_answer!(program, ASK_CALLER, get_number!(program.names, TEST_SIGNATURE)))
+        count = load_things!(bound)
+        for index in 1:count
+            thing = load_thing!(bound, index)
+            if is_live(thing) && thing.kind == NODE_FUNCTION && thing.slot != 0
+                keep_answer!(work, find_question_answer!(program, ASK_CODE, thing.slot))
+            end
+        end
+        add_kept_results!(work, program)
+    end
+    return work
+end
+
+function keep_answer!(work::KeptWork, answer::Int)
+    if answer > 0
+        set_value!(work.answers, answer, 1)
+    end
+end
+
+# The results of each function without arguments of a program, also of one that is no test now, with the code of the program.
+function add_kept_results!(work::KeptWork, program::Program)
+    store = program.store.store
+    for number in read_list(store, LIST_TESTS)
+        slot = load_name!(program, number)
+        if ask(program, ASK_SOURCE, slot) != ""
+            key = find_question_answer!(program, ASK_CODE, slot)
+            statement = prepare_query!(store, QUERY_RUNS, "SELECT number, slots FROM runs WHERE test = ?")
+            bind_number!(statement, 1, key)
+            runs = Int[]
+            lists = Vector{Int}[]
+            while next_row!(statement)
+                push!(runs, read_number_column(statement, 1))
+                push!(lists, read_numbers_column(statement, 2))
+            end
+            for index in 1:length(runs)
+                codes = [store.machine]
+                is_complete = true
+                for used in lists[index]
+                    used_slot = load_name!(program, used)
+                    is_complete = is_complete && ask(program, ASK_SOURCE, used_slot) != ""
+                    push!(codes, find_question_answer!(program, ASK_CODE, used_slot))
+                end
+                if is_complete
+                    push!(work.runs, runs[index])
+                    push!(work.codes, codes)
+                end
+            end
+        end
+    end
+end
+
+# Delete the blocks that no branch uses. A process that uses one has the file of the code open, so the bytes stay for it.
+function collect_code!(store::Store, work::KeptWork)
+    statement = prepare_query!(store, QUERY_ALL_CODE, "SELECT answer, machine FROM code")
+    answers = Int[]
+    machines = Int[]
+    while next_row!(statement)
+        push!(answers, read_number_column(statement, 1))
+        push!(machines, read_number_column(statement, 2))
+    end
+    for index in 1:length(answers)
+        if find_value(work.answers, answers[index]) == 0
+            statement = prepare_query!(store, QUERY_DELETE_CODE, "DELETE FROM code WHERE answer = ? AND machine = ?")
+            bind_number!(statement, 1, answers[index])
+            bind_number!(statement, 2, machines[index])
+            run_statement!(statement)
+        end
+    end
+end
+
+# Delete the results that answer no test of a branch, and the runs that have no result then.
+function collect_results!(store::Store, work::KeptWork)
+    statement = prepare_query!(store, QUERY_ALL_RESULTS, "SELECT run, codes FROM results")
+    runs = Int[]
+    lists = Vector{Int}[]
+    while next_row!(statement)
+        push!(runs, read_number_column(statement, 1))
+        push!(lists, read_numbers_column(statement, 2))
+    end
+    for index in 1:length(runs)
+        if !is_kept_result(work, runs[index], lists[index])
+            statement = prepare_query!(store, QUERY_DELETE_RESULT, "DELETE FROM results WHERE run = ? AND codes = ?")
+            bind_number!(statement, 1, runs[index])
+            bind_numbers!(statement, 2, lists[index])
+            run_statement!(statement)
+        end
+    end
+    run_commands!(store.database, "DELETE FROM runs WHERE number NOT IN (SELECT run FROM results)")
+end
+
+function is_kept_result(work::KeptWork, run::Int, codes::Vector{Int})
+    for index in 1:length(work.runs)
+        if work.runs[index] == run && is_same_list(work.codes[index], codes)
+            return true
+        end
+    end
+    return false
+end
+
+# ----------------------------------------------------------------------------------------------------------------------------------- programs
+
+# Delete the programs between those that a branch needs. A branch needs its own program, and each program that a merge can start from. A program that git
+# has stays like the one of a branch, because a later commit can start from it. A program whose parent goes away gets its changes from its new parent.
+function collect_programs!(store::Store)
+    stored = read_stored_lines(store, "SELECT number, parent, line FROM programs ORDER BY number")
+    origins = Vector{Int}[]
+    for number in stored.numbers
+        push!(origins, Int[])
+    end
+    statement = prepare_query!(store, QUERY_ALL_ORIGINS, "SELECT program, origin FROM origins")
+    while next_row!(statement)
+        place = find_value(stored.places, read_number_column(statement, 1))
+        if place > 0
+            push!(origins[place], read_number_column(statement, 2))
+        end
+    end
+    statement = prepare_query!(store, QUERY_HEADS, "SELECT program FROM branches UNION SELECT program FROM saves")
+    kept = find_needed_programs(stored, origins, take_numbers!(statement))
+    # The nearest kept programs that each one was made from.
+    kept_origins = Vector{Int}[]
+    parents = Int[]
+    for place in 1:length(stored.numbers)
+        found = Int[]
+        for origin in origins[place]
+            origin_place = find_value(stored.places, origin)
+            if kept[origin_place]
+                add_new_number!(found, origin)
+            else
+                for other in kept_origins[origin_place]
+                    add_new_number!(found, other)
+                end
+            end
+        end
+        push!(kept_origins, found)
+        parent = stored.parents[place]
+        if parent != 0 && !kept[find_value(stored.places, parent)]
+            parent = find_largest(found)
+        end
+        push!(parents, parent)
+    end
+    # The new changes are computed before any row changes.
+    rewritten = Int[]
+    new_rows = NewestRows[]
+    for place in 1:length(stored.numbers)
+        if kept[place] && parents[place] != stored.parents[place]
+            push!(rewritten, place)
+            push!(new_rows, compute_program_difference(store, parents[place], stored.numbers[place]))
+        end
+    end
+    lines = make_lines(stored, kept, parents)
+    mark_kept_numbers!(store, stored, kept)
+    run_commands!(store.database, "DELETE FROM changes WHERE program NOT IN (SELECT number FROM kept_numbers);
+        DELETE FROM origins WHERE program NOT IN (SELECT number FROM kept_numbers); DELETE FROM programs WHERE number NOT IN (SELECT number FROM kept_numbers)")
+    for index in 1:length(rewritten)
+        place = rewritten[index]
+        statement = prepare_query!(store, QUERY_DELETE_PROGRAM_CHANGES, "DELETE FROM changes WHERE program = ?")
+        bind_number!(statement, 1, stored.numbers[place])
+        run_statement!(statement)
+        rows = new_rows[index]
+        for row in 1:length(rows.keys)
+            statement = prepare_query!(store, QUERY_ADD_CHANGE, "INSERT INTO changes VALUES (?, ?, ?, ?, ?)")
+            bind_number!(statement, 1, div(rows.keys[row], PART_ROOM))
+            bind_number!(statement, 2, rem(rows.keys[row], PART_ROOM))
+            bind_number!(statement, 3, stored.numbers[place])
+            bind_number!(statement, 4, lines[place])
+            bind_number!(statement, 5, rows.values[row])
+            run_statement!(statement)
+        end
+    end
+    for place in 1:length(stored.numbers)
+        if kept[place]
+            number = stored.numbers[place]
+            if lines[place] != stored.lines[place] || parents[place] != stored.parents[place]
+                statement = prepare_query!(store, QUERY_MOVE_PROGRAM, "UPDATE programs SET parent = ?, line = ? WHERE number = ?")
+                bind_number!(statement, 1, parents[place])
+                bind_number!(statement, 2, lines[place])
+                bind_number!(statement, 3, number)
+                run_statement!(statement)
+                statement = prepare_query!(store, QUERY_MOVE_CHANGES, "UPDATE changes SET line = ? WHERE program = ?")
+                bind_number!(statement, 1, lines[place])
+                bind_number!(statement, 2, number)
+                run_statement!(statement)
+            end
+            if !is_same_set(kept_origins[place], origins[place])
+                statement = prepare_query!(store, QUERY_DELETE_ORIGINS, "DELETE FROM origins WHERE program = ?")
+                bind_number!(statement, 1, number)
+                run_statement!(statement)
+                for origin in kept_origins[place]
+                    statement = prepare_query!(store, QUERY_ADD_ORIGIN, "INSERT INTO origins VALUES (?, ?)")
+                    bind_number!(statement, 1, number)
+                    bind_number!(statement, 2, origin)
+                    run_statement!(statement)
+                end
+            end
+        end
+    end
+end
+
+# A merge of two branches starts from the last programs that both were made from. Such a program is in the line of more branches than each program that was
+# made from it. So a program can go when a program that was made from it is in the lines of the same branches. `heads` are the programs that stay anyway.
+function find_needed_programs(stored::StoredLines, origins::Vector{Vector{Int}}, heads::Vector{Int})
+    needed = Bool[]
+    users = Vector{Int}[]                    # the heads that were made from each program, by their places in `heads`, in their order
+    made = Vector{Int}[]                     # the places of the programs that were made from each program
+    for number in stored.numbers
+        push!(needed, false)
+        push!(users, Int[])
+        push!(made, Int[])
+    end
+    for index in 1:length(heads)
+        place = find_value(stored.places, heads[index])
+        if place > 0
+            needed[place] = true
+            push!(users[place], index)
+        end
+    end
+    place = length(stored.numbers)
+    while place > 0
+        for other in made[place]
+            users[place] = merge_numbers(users[place], users[other])
+        end
+        if length(users[place]) > 0
+            is_same = false
+            for other in made[place]
+                is_same = is_same || is_same_list(users[other], users[place])
+            end
+            if !is_same
+                needed[place] = true
+            end
+            for origin in origins[place]
+                push!(made[find_value(stored.places, origin)], place)
+            end
+        end
+        place = place - 1
+    end
+    return needed
+end
+
+# Two lists of numbers that rise, as one list that rises.
+function merge_numbers(numbers::Vector{Int}, others::Vector{Int})
+    merged = Int[]
+    first = 1
+    second = 1
+    while first <= length(numbers) || second <= length(others)
+        if second > length(others) || first <= length(numbers) && numbers[first] < others[second]
+            push!(merged, numbers[first])
+            first = first + 1
+        elseif first > length(numbers) || others[second] < numbers[first]
+            push!(merged, others[second])
+            second = second + 1
+        else
+            push!(merged, numbers[first])
+            first = first + 1
+            second = second + 1
+        end
+    end
+    return merged
+end
+
+function add_new_number!(numbers::Vector{Int}, number::Int)
+    if !has_number(numbers, number)
+        push!(numbers, number)
+    end
+end
+
+function find_largest(numbers::Vector{Int})
+    largest = 0
+    for number in numbers
+        if number > largest
+            largest = number
+        end
+    end
+    return largest
+end
+
+function is_same_set(numbers::Vector{Int}, others::Vector{Int})
+    if length(numbers) != length(others)
+        return false
+    end
+    for number in numbers
+        if !has_number(others, number)
+            return false
+        end
+    end
+    return true
+end
+
+# The changes of a program from another one: for each part that differs, its version in the program, or 0 when the program does not have the part.
+function compute_program_difference(store::Store, parent::Int, number::Int)
+    old = make_newest_rows()
+    if parent != 0
+        old = read_newest_changes(store, parent)
+    end
+    new = read_newest_changes(store, number)
+    difference = make_newest_rows()
+    for index in 1:length(new.keys)
+        place = find_value(old.places, new.keys[index])
+        old_version = 0
+        if place > 0
+            old_version = old.values[place]
+        end
+        if new.values[index] != old_version
+            add_newest_row!(difference, new.keys[index], number, new.values[index], 0)
+        end
+    end
+    for index in 1:length(old.keys)
+        if old.values[index] != 0 && find_value(new.places, old.keys[index]) == 0
+            add_newest_row!(difference, old.keys[index], number, 0, 0)
+        end
+    end
+    return difference
+end
+
+function make_newest_rows()
+    return NewestRows(Int[], make_number_map(), Int[], Int[], Int[])
+end
+
+# Keep a row when it is newer than the one with the same key.
+function add_newest_row!(rows::NewestRows, key::Int, number::Int, value::Int, answer::Int)
+    place = find_value(rows.places, key)
+    if place == 0
+        push!(rows.keys, key)
+        push!(rows.numbers, number)
+        push!(rows.values, value)
+        push!(rows.answers, answer)
+        set_value!(rows.places, key, length(rows.keys))
+    elseif rows.numbers[place] < number
+        rows.numbers[place] = number
+        rows.values[place] = value
+        rows.answers[place] = answer
+    end
+end
+
+# The newest version of each part of each thing in a program.
+function read_newest_changes(store::Store, number::Int)
+    rows = make_newest_rows()
+    line = read_line(store, QUERY_PROGRAM, PROGRAM_QUERY, number)
+    for index in 1:length(line.lines)
+        statement = prepare_query!(store, QUERY_LINE_CHANGES, "SELECT thing, part, program, version FROM changes WHERE line = ? AND program <= ?")
+        bind_number!(statement, 1, line.lines[index])
+        bind_number!(statement, 2, line.last_numbers[index])
+        while next_row!(statement)
+            add_newest_row!(rows, read_number_column(statement, 1) * PART_ROOM + read_number_column(statement, 2), read_number_column(statement, 3),
+                            read_number_column(statement, 4), 0)
+        end
+    end
+    return rows
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------------- lines
+
+function read_stored_lines(store::Store, query::String)
+    stored = StoredLines(Int[], Int[], Int[], make_number_map())
+    statement = prepare_statement(store.database, query)
+    while next_row!(statement)
+        push!(stored.numbers, read_number_column(statement, 1))
+        push!(stored.parents, read_number_column(statement, 2))
+        push!(stored.lines, read_number_column(statement, 3))
+        set_value!(stored.places, stored.numbers[length(stored.numbers)], length(stored.numbers))
+    end
+    ccall((:sqlite3_finalize, SQLITE), Int32, (Int,), statement)
+    return stored
+end
+
+# The line of each kept row, in the order of the numbers, as the rows got them when they were written: a row goes on with the line of its parent when
+# the parent is the last one there. The first one of a line gives the line its number.
+function make_lines(stored::StoredLines, kept::Vector{Bool}, parents::Vector{Int})
+    lines = Int[]
+    last_numbers = make_number_map()
+    for place in 1:length(stored.numbers)
+        line = stored.numbers[place]
+        if kept[place]
+            parent = parents[place]
+            if parent != 0
+                parent_line = lines[find_value(stored.places, parent)]
+                if find_value(last_numbers, parent_line) == parent
+                    line = parent_line
+                end
+            end
+            set_value!(last_numbers, line, stored.numbers[place])
+        end
+        push!(lines, line)
+    end
+    return lines
+end
+
+# Put the kept numbers into a table of this connection, so that one query deletes the others.
+function mark_kept_numbers!(store::Store, stored::StoredLines, kept::Vector{Bool})
+    run_commands!(store.database, "CREATE TEMP TABLE IF NOT EXISTS kept_numbers (number INTEGER PRIMARY KEY); DELETE FROM kept_numbers")
+    for place in 1:length(stored.numbers)
+        if kept[place]
+            statement = prepare_query!(store, QUERY_ADD_KEPT, "INSERT INTO kept_numbers VALUES (?)")
+            bind_number!(statement, 1, stored.numbers[place])
+            run_statement!(statement)
+        end
+    end
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------------- checks
+
+# Delete the checks of the programs that went away. A check whose parent went away gets all states of its questions, as the first check of a store has,
+# and no parent. The records that no state names go away.
+function collect_checks!(store::Store)
+    stored = read_stored_lines(store, "SELECT number, parent, line FROM checks ORDER BY number")
+    kept = Bool[]
+    statement = prepare_query!(store, QUERY_CHECK_IS_KEPT, "SELECT COUNT(*) FROM checks WHERE number = ? AND program IN (SELECT number FROM programs)")
+    for number in stored.numbers
+        bind_number!(statement, 1, number)
+        push!(kept, take_number!(statement) > 0)
+    end
+    parents = Int[]
+    whole = Int[]
+    states = NewestRows[]
+    for place in 1:length(stored.numbers)
+        parent = stored.parents[place]
+        if kept[place] && parent != 0 && !kept[find_value(stored.places, parent)]
+            parent = 0
+            push!(whole, place)
+            push!(states, read_newest_states(store, stored.numbers[place]))
+        end
+        push!(parents, parent)
+    end
+    lines = make_lines(stored, kept, parents)
+    mark_kept_numbers!(store, stored, kept)
+    run_commands!(store.database, "DELETE FROM states WHERE check_number NOT IN (SELECT number FROM kept_numbers);
+        DELETE FROM checks WHERE number NOT IN (SELECT number FROM kept_numbers)")
+    for index in 1:length(whole)
+        number = stored.numbers[whole[index]]
+        statement = prepare_query!(store, QUERY_DELETE_CHECK_STATES, "DELETE FROM states WHERE check_number = ?")
+        bind_number!(statement, 1, number)
+        run_statement!(statement)
+        rows = states[index]
+        for row in 1:length(rows.keys)
+            statement = prepare_query!(store, QUERY_ADD_STATE, "INSERT INTO states VALUES (?, ?, ?, ?, ?)")
+            bind_number!(statement, 1, rows.keys[row])
+            bind_number!(statement, 2, number)
+            bind_number!(statement, 3, lines[whole[index]])
+            bind_number!(statement, 4, rows.values[row])
+            bind_number!(statement, 5, rows.answers[row])
+            run_statement!(statement)
+        end
+    end
+    for place in 1:length(stored.numbers)
+        if kept[place] && (lines[place] != stored.lines[place] || parents[place] != stored.parents[place])
+            statement = prepare_query!(store, QUERY_MOVE_CHECK, "UPDATE checks SET parent = ?, line = ? WHERE number = ?")
+            bind_number!(statement, 1, parents[place])
+            bind_number!(statement, 2, lines[place])
+            bind_number!(statement, 3, stored.numbers[place])
+            run_statement!(statement)
+            statement = prepare_query!(store, QUERY_MOVE_STATES, "UPDATE states SET line = ? WHERE check_number = ?")
+            bind_number!(statement, 1, lines[place])
+            bind_number!(statement, 2, stored.numbers[place])
+            run_statement!(statement)
+        end
+    end
+    # The record of an answer from a circle has a `-` in its state.
+    run_commands!(store.database, "DELETE FROM records WHERE number NOT IN (SELECT record FROM states UNION SELECT 0 - record FROM states)")
+end
+
+# The newest record and answer of each question in a check.
+function read_newest_states(store::Store, number::Int)
+    rows = make_newest_rows()
+    line = read_line(store, QUERY_CHECK, CHECK_QUERY, number)
+    for index in 1:length(line.lines)
+        statement = prepare_query!(store, QUERY_LINE_STATES, "SELECT question, check_number, record, answer FROM states WHERE line = ? AND check_number <= ?")
+        bind_number!(statement, 1, line.lines[index])
+        bind_number!(statement, 2, line.last_numbers[index])
+        while next_row!(statement)
+            add_newest_row!(rows, read_number_column(statement, 1), read_number_column(statement, 2), read_number_column(statement, 3),
+                            read_number_column(statement, 4))
+        end
+    end
+    return rows
+end

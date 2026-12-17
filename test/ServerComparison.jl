@@ -26,7 +26,7 @@ function compare_servers(random, command_count)
                 text = replace(text, new_files => old_files)
                 # The search for a program where the test passed has a limit of time, so a slow search can find another program in each server.
                 arguments[1] == "explain" && time > 2 && (counts[:slow_explain] = get(counts, :slow_explain, 0) + 1)
-                # With other settings, the compiler makes other code, so the counts of the compiled functions and of the tests that ran can differ.
+                # With other settings, the compiler makes other code, so the counts of the compiled functions, of the tests that ran, of the blocks of code and of the results can differ.
                 if has_other_settings[]
                     text, expected_text = remove_counts(text), remove_counts(expected.text)
                 else
@@ -37,14 +37,15 @@ function compare_servers(random, command_count)
                 number = last_number[]()
                 # An edit that stored no program can have drawn numbers for new things. The next edit draws the same ones, and the server in Julia would take others when
                 # it remembers these.
-                arguments[1] in ("show", "test", "uses", "list", "compare", "explain", "save") || number > programs[] || empty!(server.branches)
+                arguments[1] in ("show", "test", "uses", "list", "compare", "explain", "save", "collect") || number > programs[] || empty!(server.branches)
                 # A load can write a program for each commit.
                 for new_number in (programs[] + 1):number
                     parts, expected_parts = read_new_parts(folder, new_number), read_parts(server.store, new_number)
                     counts[:different] += !compare_results("in the program $new_number, after $(join(arguments, ' ')), with the input\n$input",
                                                            sort_parts(setdiff(parts, expected_parts)), sort_parts(setdiff(expected_parts, parts)))
                 end
-                programs[] = max(programs[], number)
+                # A collect can delete the newest program. Then the next program takes its number again.
+                programs[] = number
                 return expected
             end
             try
@@ -91,6 +92,11 @@ function compare_servers(random, command_count)
                             counts[:skipped] = get(counts, :skipped, 0) + count("\"commit\": ", answer.text)
                             counts[:loaded] = get(counts, :loaded, 0) + answer.is_good
                             answer.is_good && !(target in branches) && push!(branches, target)
+                        end
+                        if rand(random) < 0.01
+                            counts[:collect] = get(counts, :collect, 0) + 1
+                            answer = compare(["collect"])
+                            counts[:collected] = get(counts, :collected, 0) + parse(Int, match(r"\"programs\": (\d+)", answer.text)[1])
                         end
                         compare(["show", branch, ["--numbers"; String[]][1:rand(random, 0:1)]...])
                         references = choose_references(random, get_branch_state!(server, branch).checked)
@@ -211,8 +217,8 @@ function count_outcomes!(counts, text)
     counts[:conflicts] = get(counts, :conflicts, 0) + contains(text, "\"conflicts\": ")
 end
 
-"An answer without the counts and the names of the compiled functions and of the tests that ran."
-remove_counts(text) = replace(text, r", \"compiled_count\": \d+, \"ran_count\": \d+" => "", r", \"compiled\": \[[^\]]*\], \"ran\": \[[^\]]*\]" => "")
+"An answer without the counts and the names of the compiled functions and of the tests that ran, and without the counts of the blocks of code and of the results."
+remove_counts(text) = replace(text, r", \"compiled_count\": \d+, \"ran_count\": \d+" => "", r", \"compiled\": \[[^\]]*\], \"ran\": \[[^\]]*\]" => "", r", \"code\": \d+, \"results\": \d+" => "")
 
 "Names of one to three things of a program, each as an agent can write it."
 function choose_references(random, checked)

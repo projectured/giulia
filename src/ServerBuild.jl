@@ -2,7 +2,7 @@
 # with the machine code.
 
 const SERVER_FILES = ["System", "Sha256", "Json", "Database", "NumberMap", "Sort", "Store", "ProgramStore", "StoredQuestion", "StoredThing", "StoreWrite", "OpenProgram",
-                      "Library", "Llvm", "CodeBlock", "Code", "TestRun", "ShowAnswer", "EditAnswer", "MergeAnswer", "QueryAnswer", "ProgramRun", "Explanation", "SaveAnswer", "LoadAnswer", "BranchAnswer", "Keeper", "Server", "Usage", "Command"]
+                      "Library", "Llvm", "CodeBlock", "Code", "TestRun", "ShowAnswer", "EditAnswer", "MergeAnswer", "QueryAnswer", "ProgramRun", "Explanation", "SaveAnswer", "LoadAnswer", "Collect", "BranchAnswer", "Keeper", "Server", "Usage", "Command"]
 # The files that make a block of machine code from a text for LLVM. A block holds only for their version.
 const BLOCK_FILES = ["Llvm", "CodeBlock"]
 const SERVER_FOLDER = joinpath(dirname(@__DIR__), "server")

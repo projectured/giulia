@@ -1042,6 +1042,38 @@ All choices are proposals of the assistant, made in the work.
   save, the agent takes a folder without files. Two testsets of `NewServerTest.jl` have the cases of `LoadTest.jl`: two stores, a merge of git, the places of the second parent, files that
   are no program, a skipped commit, and a folder in the repository. 40 rounds of 300 commands from seed 10000 gave no difference in 134 s, with 440 `load`: 221 good ones, 6 skipped
   commits, and 31 commits with two parents. The whole suite of tests passes: 31 files, 68,334 checks.
+- **`collect`, points 1 to 5 of its design below,** gives the answers of the server in Julia. The count of the blocks depends on the copies of functions: the first
+  case of `CollectTest.jl` deletes 5 blocks without copies and 15 with them, in both servers. The comparison collects after 1 % of the commands. After a start with
+  other settings, the server in the language has other blocks and other results, so the comparison then removes their counts from the answer, as it does the
+  counts of compiled functions. A collect can delete the newest program, and the next program then takes its number again in both stores. 40 rounds of 300
+  commands from seed 11000 gave no difference in 72 s, with 115 `collect` that deleted 3,510 programs.
+
+#### The design of `collect`
+
+The design above fixes two rules: `collect` keeps each answer that the program of a branch uses, and it writes a new code file, which a process that runs keeps
+until it ends. All other choices are proposals of the assistant. The answer is that of the server in Julia: the programs, contents, blocks and results that
+went away and that stay.
+
+1. **The programs.** The kept programs are those of the server in Julia: the program of each branch and of each save, and each program from which a merge can
+   start (`find_needed_programs`). A kept program gets the nearest kept programs that it was made from as its origins, and the largest of them as its parent.
+   When the parent changed, its changes are computed again from the parent: one row for each part that differs. All of them are computed before a row
+   changes. Then the lines are made again in the order of the numbers: a program goes on with the line of its parent when the parent is the last one there,
+   as a new program does. The rows of a program whose line changed get the new line. The other programs, their origins and their changes go away.
+2. **The checks.** The checks of a kept program stay. A check whose parent went away gets all states of its questions and no parent, as the first check
+   of a store has. The lines of the checks are made again as those of the programs. The records that no state names go away.
+3. **The contents** that no change names go away. The texts stay, because many tables name them.
+4. **The code.** A block stays when it is the code of a function of a branch, or the code that calls the tests. So `collect` asks for the answer `ASK_CODE`
+   of each slot of the table `slots` in the program of each branch. A slot that never had code has no block, so it needs no answer.
+5. **The results** stay when they answer a test of a branch with the code that the branch has. The runs without a result go away.
+6. **The code file.** The store names the code file with a number: `code-1`, `code-2`, and so on. `collect` writes the blocks that stay into the next file,
+   each in its old place, and gives the store the new number in its transaction. A request reads the number in its state of the store, and opens its file
+   with a shared lock. It holds the lock until its end, so the processes that it starts, also a program that runs, can open the file by its name. After
+   its transaction, `collect` deletes each older file whose lock it gets without a wait. A request that finds no file goes on with a newer state of the
+   store. A program that runs gets the number with each new program, and maps a new file next to the old one.
+
+**Rejected:** one file `code`, which `collect` replaces. A request whose state of the store is older than the replacement then reads a block that
+`collect` took away, at a place that is empty in the new file. Also rejected: places that a later block takes again, as the server in Julia does. A
+process that runs can still use the old block, and only the server in Julia knows these processes, because it has them in its memory.
 
 #### What can go wrong
 

@@ -316,4 +316,34 @@ end
             @test ask_text(other, "load", joinpath(folder, "one"), "one") == make_load_answer(3, 5; branch = "one")
         end
     end
+    @testset "collect deletes what no branch and no save needs" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                ask(arguments...; input = "") = chomp(ask_text(send, arguments...; input))
+                set_wrap(branch, limit) = (ask("set", branch; input = "function wrap(x::Int)\n return x - $limit\nend"); ask("test", branch))
+                ask("set", "main"; input = EXAMPLE), ask("test", "main")
+                foreach(limit -> set_wrap("main", limit), 1:5)
+                # The program of `main` stays, with a group, a struct, 7 functions with a method each, and 4 results. The functions that are copied into others
+                # give more blocks of code.
+                @test ask("collect") == """{"deleted": {"programs": 6, "contents": 5, "code": 15, "results": 15}, "kept": {"programs": 1, "contents": 16, "code": 8, "results": 4}}"""
+                @test ask("collect") == """{"deleted": {"programs": 0, "contents": 0, "code": 0, "results": 0}, "kept": {"programs": 1, "contents": 16, "code": 8, "results": 4}}"""
+                text = ask("show", "main")
+                # A merge needs the program from which two branches started. It goes when the branches need it no more.
+                ask("branch", "agent-a", "main"), ask("branch", "agent-b", "main")
+                set_wrap("agent-a", 40), set_wrap("agent-b", 50), set_wrap("agent-b", 60)
+                ask("set", "main"; input = "function unused()\n return 1\nend")
+                @test contains(ask("collect"), """"kept": {"programs": 4, """)
+                @test contains(ask("merge", "agent-a", "main"), "wrap(Int)")
+                @test contains(ask("merge", "agent-b", "main"), """"conflicts": [{"slot": "wrap(Int)",""")
+                @test ask("delete-branch", "agent-b") == """{"deleted": "agent-b"}"""
+                @test contains(ask("collect"), """"kept": {"programs": 2, """)                             # `main`, and `agent-a` before it
+                ask("delete-branch", "agent-a")
+                @test contains(ask("collect"), """"kept": {"programs": 1, """)
+                # The program that stays has its whole text, and its tests run again with the code that stays.
+                without_number(text) = replace(text, r"^# program \d+" => "# program")
+                @test without_number(ask("show", "main")) == without_number(replace(text, "x - 5\n" => "x - 40\n")) * "\n\nfunction unused()\n    return 1\nend"
+                @test contains(ask("test", "main"), """"compiled": [], "ran": []""")
+            end
+        end
+    end
 end
