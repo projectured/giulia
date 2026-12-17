@@ -303,6 +303,8 @@ can start at any time. The others start after step 5 of the plan of the compiler
   *Done when* each row of section 6 has a test, and both merges of section 7 give the column "bound". 1,000 random texts from
   older programs give no use that means another thing than in the program of the text.
 - [ ] **Step 6: git.** The commands `save` and `load`, and the file `hash`.
+  Step 1 of [the system that needs no Julia](the-system-needs-no-julia.md) comes before this step, because `save` writes the names of the
+  groups as files into git, and they must then end in `.gl`.
   *Done when* two stores exchange 100 random edits through one git repository and have equal programs after each
   load. Git must stop at each merge where both sides changed the program, also at the one of section 7, and the load must
   refuse a file that a person changed.
