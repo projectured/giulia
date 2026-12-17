@@ -23,7 +23,7 @@ another name?**
 
 **The five language plans for the port:** A. [values](the-language-gets-the-values-of-julia.md), such as tuples, symbols and keyword arguments;
 B. [types and functions](a-call-selects-its-method-when-the-program-runs.md); C. [memory and faults](the-program-gets-its-memory-back.md);
-D. this plan; E. the outside, such as files, tasks and threads.
+D. this plan; E. [the outside](a-program-has-tasks-files-and-processes.md), such as files, tasks and threads.
 
 ## 2. What is decided
 

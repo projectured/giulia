@@ -394,7 +394,7 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **An instance that starts from a program of `giulia run`,** to look at its state without a stop of the program. The copy of
   section 5 makes it possible.
 - **Code that controls instances,** or that runs the tests of a program that it changed and did not store.
-- **Tasks and background work.** The discussion about the port of the editor decides them.
+- **Tasks and background work.** The plan [a program has tasks, files and processes](a-program-has-tasks-files-and-processes.md) says what they do during a request, and it changes the risk with the outside world below.
 - **Documents.** The database holds only the program. An agent reads documents as files.
 
 ## 13. Risks

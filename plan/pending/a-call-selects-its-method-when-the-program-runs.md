@@ -27,7 +27,7 @@ compiler?**
 **The five language plans for the port:** A. [values](the-language-gets-the-values-of-julia.md), such as tuples, symbols and keyword arguments;
 B. this plan; C. [memory and
 faults](the-program-gets-its-memory-back.md); D. [fields by
-name](a-field-is-found-by-its-name.md); E. the outside, such as files, tasks and threads.
+name](a-field-is-found-by-its-name.md); E. [the outside](a-program-has-tasks-files-and-processes.md), such as files, tasks and threads.
 
 ## 2. What is decided
 
@@ -335,7 +335,7 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **A type parameter that is no type,** such as the names of a `NamedTuple`. It comes with plan A.
 - **A struct that is called as a function.** 12 methods of the editor do this, and their source can get another form.
 - **`which`, `methods` and `invoke`.** They read the program or leave the rule of section 6. The port gives these places another form.
-- **Two threads that use one table of selections.** Plan E.
+- **Two threads that use one table of selections.** [Plan E](a-program-has-tasks-files-and-processes.md).
 
 ## 15. Risks
 

@@ -105,7 +105,7 @@ debugger and no table of line numbers. A place in the code is the text of an exp
 - **Why:** an agent needs values and not a place to stop. Normal code pays nothing.
 - **Rejected:** debug information in the machine code. It answers where the program is, and not which value
   is wrong.
-- **Limit:** a test that reads a clock or calls C can do something else in the second run. The report says this.
+- **Limit:** a test that reads a clock or calls C can do something else in the second run. The report says this. [Decision 61](#61-each-test-is-deterministic) plans tests that can not differ.
 - **Shown by:** [ExplanationTest.jl](../../test/ExplanationTest.jl).
 
 ## 9. A library is a definition
@@ -119,6 +119,7 @@ on its arguments. Only then is the result of a test that calls it kept.
   `const LIBC_strlen_is_pure = true`. It is valid Julia, and it needs no new syntax. The text of the C function's code has
   it, so a result that was kept with the declaration does not hold without it.
 - **Rejected:** no kept result for each test that calls C. Most tests of an editor would then run each time.
+- **Planned:** a test that calls a C function without a declaration fails, unless it allows the outside ([decision 61](#61-each-test-is-deterministic)).
 - **Shown by:** [LanguageServerTest.jl](../../test/LanguageServerTest.jl). It builds a library again and changes no
   definition. Only the test that used the library runs.
 
@@ -733,7 +734,57 @@ Julia with many random arguments.
 - **Why:** an accepted program gives the result of stock Julia, and a result that is nearly equal hides other faults.
 - **Cost:** a function of the library must add a list in the same order as Julia.
 
-## 59. A file of Giulia ends in `.gl`
+## 59. A thread stops at a check
+
+**Planned** in [a program has tasks, files and processes](../../plan/pending/a-program-has-tasks-files-and-processes.md). **The owner.** A thread looks for a stop at the start of each function, in each loop, and when it takes memory. A
+short loop without calls looks after each 1,024 passes. The search for free memory, the backup, an update and the stop by a person use the same places. A stop by a person is an `InterruptException`, and
+`disable_sigint` protects a part of the code.
+
+- **Why:** Julia can not stop code that computes. A thread in a long loop also holds each search for memory.
+- **Rejected:** a signal that stops a thread at any instruction. An exception could then come in the middle of a change of a dictionary.
+- **Cost:** a check in each pass makes a sum of integers 10 times slower. After 1,024 passes, it costs 0.02 ns for each pass, and other loops show no difference.
+- **Shown by:** [stop-place-costs.jl](../../probe/stop-place-costs.jl), in Julia.
+
+## 60. An instance keeps its background tasks
+
+**Planned** in the same plan. **The owner.** All tasks stop for the copy before a request, and then they continue. When the request fails, the backup continues all tasks from the time of the copy. A task
+that was inside a C function gets an exception there, and the answer names it.
+
+- **Why:** a copy of a process has only one thread. After one request that fails, the editor would lose each watcher and each connection.
+- **Rejected:** the tasks stand still during a request, because a request that waits for one never ends. **Rejected:** no backup while tasks run.
+- **Limit:** what a task did outside of the process after the copy stays.
+- **Shown by:** [task-copy.c](../../probe/task-copy.c). 100 copies continued 64 tasks each, with no wrong result.
+
+## 61. Each test is deterministic
+
+**Planned** in the same plan. **The owner,** who asked if all tests can be deterministic. A test that reaches a process, the network or an environment variable fails, unless it declares
+this. The system gives each test a fixed order of its tasks, a clock of its own and a fixed start for random numbers.
+
+- **Why:** the store can then keep the result of nearly each test, and the report of a fault compares two runs that are equal but for the change.
+- **Rejected:** only the tests change, and nobody checks them. A test can not order the tasks that the code under test starts. **Rejected:** a test with a clock or a second thread runs each time.
+- **Limit:** a fault that needs two threads at the same moment needs `giulia test --threads`, which keeps no result.
+- **The form of the declaration, a proposal:** a call of `allow_outside!` with the reason.
+- **Shown by:** [count-outside.jl](../../probe/count-outside.jl) for the need. Nobody measured the rest.
+
+## 62. A file that a test reads is an input of its result
+
+**Planned** in the same plan. **The owner.** The record of a test holds the path and a hash of what the test read. A list of a folder and the answer "it does not exist" are inputs too. Each run of a test has an empty
+temporary folder, and what is in it is no input.
+
+- **Why:** 107 of the 741 test files of projectured use files and nothing else from outside.
+- **Rejected:** a test that reads a file runs each time.
+- **Limit:** the system sees only files that the library of Giulia opens. A C library that opens a file is the outside.
+- **Shown by:** [count-outside.jl](../../probe/count-outside.jl).
+
+## 63. The waits are our own code on the functions of Linux
+
+**Planned** in the same plan. **The owner.** One list holds each task that waits for a timer, a process, a socket or a file. The functions of the library keep the names and the meaning of Julia.
+
+- **Why:** the same code serves the tasks, the backup of an instance and the clock of a test.
+- **Rejected:** the library libuv, which Julia uses. It gives each result through a call from C into Giulia, and its copy in a backup needs a special function.
+- **Limit:** Linux only, as all of Giulia today.
+
+## 64. A file of Giulia ends in `.gl`
 
 **Built. The owner.** A file in the language of Giulia ends in `.gl`. So does the name of a group, because a group becomes a file in git. A file of Julia never has this ending.
 
@@ -742,7 +793,7 @@ Julia with many random arguments.
 - **Cost:** no tool knows `.gl`. The files `.gitattributes` and `.vscode/settings.json` give it the colors of Julia on GitHub and in VS Code.
 - **Shown by:** [BinderTest.jl](../../test/BinderTest.jl), where a group with another ending is refused.
 
-## 60. LLVM and SQLite are the libraries of the system
+## 65. LLVM and SQLite are the libraries of the system
 
 **Built in [Library.jl](../../src/Library.jl). A proposal in the plan of [the system that needs no Julia](../../plan/pending/the-system-needs-no-julia.md).** The server takes the newest LLVM from version 20 to 23 that the
 system has, or the file that the variable `GIULIA_LLVM` names. Another version is refused. When a library is missing, the server does not start, and the error names the package of Ubuntu.
