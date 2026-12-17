@@ -28,8 +28,7 @@ make_long_program(function_count) = string("function f0(x::Int)\n return x\nend\
         mktempdir() do folder
             with_server_process(folder) do send
                 send("branch", "shared", "main"), send("set", "main"; input = EXAMPLE), send("branch", "large", "main"), send("test", "main")
-                send("set", "large"; input = make_long_program(1000))
-                large = @async send("test", "large")
+                large = @async send("set", "large"; input = make_long_program(1000))
                 send("set", "main"; input = replace(EXAMPLE, "< 100" => "< 50"))
                 @test first(send("test", "main")) == 0
                 @test !istaskdone(large)

@@ -191,9 +191,16 @@ function check_group_name!(bound::BoundProgram, name::String)
     return true
 end
 
-# The group with a name. Make it when the program does not have it.
+# Whether a text is the name of a group with its number, such as `motion₅₀.gl`.
+function is_exact_group_name(name::String)
+    return has_short_number(name) && remove_group_ending(name) != name
+end
+
+# The group with a name. Make it when the program does not have it and the name has no number.
 function find_group!(bound::BoundProgram, name::String)
-    if !check_group_name!(bound, name)
+    if is_exact_group_name(name)
+        return find_meant_thing!(bound, name)
+    elseif !check_group_name!(bound, name)
         return 0
     end
     found = find_things(bound, name)

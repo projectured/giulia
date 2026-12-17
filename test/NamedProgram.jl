@@ -11,7 +11,10 @@ end
 
 "The program of a text that the server shows. Each definition is in the slot with its names, such as `wrap(Int)`."
 make_named_program(text::String) = isempty(strip(replace(text, r"^#.*"m => ""))) ? make_program(Giulia.Definition[]) : make_program(text)
-make_named_program(checked::CheckedProgram) = make_named_program(write_program(checked))
+make_named_program(checked::CheckedProgram) = make_named_program(remove_group_lines(write_program(checked)))
+
+"The definitions of a whole program as it is shown, without the line and the comment of each group."
+remove_group_lines(text) = replace(text, r"^# group \S+\.gl\n(#.*\n)*\n?"m => "")
 get_checked_program(store, branch) = make_checked_program(get_program(store, branch))
 get_named_program(store, branch) = make_named_program(get_checked_program(store, branch))
 
@@ -23,7 +26,7 @@ function format_text(text)
 end
 
 get_texts(program::Giulia.Program) = Dict(slot => definition.text for (slot, definition) in program.definitions)
-get_texts(text::String) = get_texts(make_program(format_text(Giulia.remove_head(text))))
+get_texts(text::String) = get_texts(make_program(format_text(remove_group_lines(Giulia.remove_head(text)))))
 get_texts(store, branch::String) = get_texts(get_named_program(store, branch))
 
 show_slots(checked, slots) = Set(show_names(checked, collect(String, slots)))
@@ -63,4 +66,18 @@ add_program_number(get_number, arguments...) =
 function ask_server(server, arguments...; input = "")
     get_number(branch) = branch in Giulia.get_branches(server.store) ? get_program_number(server.store, branch) : 0
     return answer_request!(server, isempty(arguments) ? String[] : add_program_number(get_number, arguments...), input)
+end
+
+"""
+Put a text into a branch without a run of its tests, so that the answer to `test` says what this edit compiles and which tests it runs. Return whether the
+edit is not refused.
+"""
+function set_without_tests(server, branch, text; from = get_program_number(server.store, branch))
+    try
+        Giulia.edit_branch!(Giulia.make_edit("set", String[], text), server, branch, string(from))
+        return true
+    catch exception
+        exception isa Union{EditException,MergeException,ReadException} || rethrow()
+        return false
+    end
 end

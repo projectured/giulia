@@ -84,7 +84,7 @@ end
 
     @testset "a test that runs keeps its code" begin
         with_open_server() do server, send
-            send("set", "main"; input = count_calls(1) * "function test_calls()\n return count_calls(35) == 14930352\nend")
+            set_without_tests(server, "main", count_calls(1) * "function test_calls()\n return count_calls(35) == 14930352\nend")
             send("branch", "other", "main")
             testing = @async send("test", "main")
             @test wait_until(() -> !isempty(server.store.code_uses) && count_rows(server.store, "code") == 3)

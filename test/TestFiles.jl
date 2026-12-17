@@ -2,7 +2,7 @@
 
 # The file that takes the longest comes first.
 const TEST_FILES = ["ExplanationTest", "QuestionTest", "ProgramRunTest", "WorkersTest", "ManyAgentsTest", "FaultsTest", "SelfCompileTest", "ProofTest", "CollectTest",
-                    "LanguageServerTest", "CodeTest", "LanguageTest", "CheckerTest", "QueryTest", "ServerTest", "MergeTest", "BinderTest", "SaveTest", "LoadTest", "TestRunTest", "PrinterTest",
+                    "LanguageServerTest", "CodeTest", "LanguageTest", "CheckerTest", "QueryTest", "WholeTextTest", "ServerTest", "MergeTest", "BinderTest", "SaveTest", "LoadTest", "TestRunTest", "PrinterTest",
                     "ReaderComparisonTest", "LibraryTest", "StoreTest", "CheckedProgramTest", "MutationTest", "NamesTest", "DocumentationTest", "ReaderTest"]
 
 # These tests say which functions an edit compiles. They hold when no function is copied into another.

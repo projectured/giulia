@@ -12,17 +12,7 @@ end
 # The files of the program.
 function print_files!(bound::BoundProgram)
     groups = list_group_files(bound)
-    # A thing stands in the order of the files, and then in the order of their things. So each function has a first method.
-    first_methods = make_zeros(length(bound.things))
-    for group in groups
-        sort_members!(bound, group.index)
-        for index in bound.things[group.index].members
-            thing = bound.things[index]
-            if thing.kind == NODE_FUNCTION && first_methods[thing.owner] == 0
-                first_methods[thing.owner] = index
-            end
-        end
-    end
+    first_methods = find_first_methods!(bound, groups)
     files = SavedFile[]
     for group in groups
         push!(files, SavedFile(group.name, get_group_text!(bound, group.index, first_methods)))
@@ -34,6 +24,21 @@ end
 struct GroupFile
     name::String
     index::Int
+end
+
+# The first method of each function, by its place in `things`, or 0. A thing stands in the order of the files, and then in the order of their things.
+function find_first_methods!(bound::BoundProgram, groups::Vector{GroupFile})
+    first_methods = make_zeros(length(bound.things))
+    for group in groups
+        sort_members!(bound, group.index)
+        for index in bound.things[group.index].members
+            thing = bound.things[index]
+            if thing.kind == NODE_FUNCTION && first_methods[thing.owner] == 0
+                first_methods[thing.owner] = index
+            end
+        end
+    end
+    return first_methods
 end
 
 # The groups in the order of the names of their files. The name of a file has the number of the group when another group has this name too.
@@ -96,10 +101,12 @@ function get_group_text!(bound::BoundProgram, group::Int, first_methods::Vector{
     saved = get_kept_text!(bound.saved_texts, group)
     is_kept = saved.version != 0 && saved.content == bound.things[group].content
     sources = Int[]
+    things = Int[]
     members = bound.things[group].members
     for place in 1:length(members)
         if has_line(bound, members, place, first_methods)
             text = get_thing_text!(bound, members[place])
+            push!(things, members[place])
             push!(sources, members[place])
             push!(sources, text.version)
         end
@@ -109,7 +116,7 @@ function get_group_text!(bound::BoundProgram, group::Int, first_methods::Vector{
     end
     saved.content = bound.things[group].content
     saved.sources = sources
-    set_kept_text!(bound, saved, print_group(bound, group, sources))
+    set_kept_text!(bound, saved, print_group(bound, group, things, true))
     return saved.text
 end
 
@@ -138,8 +145,8 @@ function has_line(bound::BoundProgram, members::Vector{Int}, place::Int, first_m
     return true
 end
 
-# The same form as that of `print_definitions`. `sources` are the things with a text.
-function print_group(bound::BoundProgram, group::Int, sources::Vector{Int})
+# The same form as that of `print_definitions`. `things` are those with a text. With `is_for_file`, each one has its number.
+function print_group(bound::BoundProgram, group::Int, things::Vector{Int}, is_for_file::Bool)
     printer = Printer(bound.program.names, Note[], UInt8[], 0, 0, false)
     comment = get_group_comment(bound, group)
     if comment != ""
@@ -147,14 +154,13 @@ function print_group(bound::BoundProgram, group::Int, sources::Vector{Int})
         end_line!(printer)
     end
     is_after_constant = false
-    for place in 1:div(length(sources), 2)
-        index = sources[2 * place - 1]
-        text = get_thing_text!(bound, index)
+    for index in things
+        text = show_thing(bound, index, is_for_file)
         is_constant = bound.things[index].kind == NODE_CONSTANT
-        if place > 1 && (!is_after_constant || !is_constant || peek_byte(text.text, 1) == 35)
+        if index != things[1] && (!is_after_constant || !is_constant || peek_byte(text, 1) == 35)
             end_line!(printer)
         end
-        print!(printer, text.text)
+        print!(printer, text)
         end_line!(printer)
         is_after_constant = is_constant
     end
@@ -172,6 +178,14 @@ end
 function show_definition(bound::BoundProgram, index::Int)
     kept = keep_thing_text!(bound, bound.shown_texts, index, false)
     return kept.text
+end
+
+function show_thing(bound::BoundProgram, index::Int, is_for_file::Bool)
+    if is_for_file
+        saved = get_thing_text!(bound, index)
+        return saved.text
+    end
+    return show_definition(bound, index)
 end
 
 # The text of a thing in one of two forms. `texts` has the last one that was made.

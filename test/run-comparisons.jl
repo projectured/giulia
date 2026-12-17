@@ -17,6 +17,7 @@
 #   merges     1,000 edits, requests from older programs and merges: each part has the version that the rules of the merge say
 #   loads      200 edits: the files for git give the same program again, whatever program was there before
 #   queries    100 edits: `uses`, `list` and `compare` give what a plain walk over the texts gives
+#   texts      60 edits: the whole text of a program changes nothing, and a changed text gives the program of this text
 #   exchange   60 steps: two servers edit one program in two copies of a git repository, and have the same program after each exchange
 #   reports    5 faults in the compiler: the report names the changed function, or one that calls it
 #
@@ -39,6 +40,7 @@ const COMPARISONS = Dict(
     "merges" => ("MergeComparison", random -> compare_merges(random, 1000)),
     "loads" => ("LoadComparison", random -> compare_loads(random, 200)),
     "queries" => ("QueryComparison", random -> compare_queries(random, 100)),
+    "texts" => ("WholeTextComparison", random -> compare_whole_texts(random, 60)),
     "exchange" => ("ExchangeComparison", random -> compare_exchanges(random, 60)),
     "reports" => ("CompilerFaults", random -> check_random_reports(random, 5)))
 
