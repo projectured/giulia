@@ -565,7 +565,7 @@ All of these are proposals of the assistant.
 
 - **The number of a new group comes from the hash of its name.** Two branches that make `motion.jl` then make one group.
 - **A name has its number only where the name is not enough**
-  ([decision 42](../../documentation/design/design-decisions.md#42-a-name-has-its-number-only-where-the-name-is-not-enough)).
+  ([decision 44](../../documentation/design/design-decisions.md#44-a-name-has-its-number-only-where-the-name-is-not-enough)).
 - **The comment of a file** belongs to a group. `set` without the name of a group refuses a text that starts with such a comment.
 - **The order of a text** is the order of its new things, also when structs, functions and constants are mixed.
 - **A merge compares each part of each thing.** A name or a content that both sides changed is a conflict. For a place and for the comment of a group,

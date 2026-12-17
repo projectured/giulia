@@ -245,7 +245,8 @@ other calls go through the table, also those in the copy.
 
 ## 19. A slot is named by what the caller knows
 
-**Planned for the language of the editor. A proposal.** A call of `width` with an `Item` goes to the slot "`width`
+**Planned** for the language of the editor, in [its plan](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md).
+**A proposal.** A call of `width` with an `Item` goes to the slot "`width`
 for an `Item`". What is behind the slot is one method, or the code that selects one when the program runs.
 
 - **Why:** a new method changes a slot, and no caller.
@@ -255,7 +256,8 @@ for an `Item`". What is behind the slot is one method, or the code that selects 
 
 ## 20. A closure is named by its place
 
-**Planned for the language of the editor. A proposal.** The type of a closure is its function and its number there,
+**Planned** for the language of the editor, in [its plan](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md).
+**A proposal.** The type of a closure is its function and its number there,
 with the types that it captures. Its value holds the slot of its code.
 
 - **Why:** a new body of a closure changes one function. The code of a function that takes closures is the same
@@ -266,7 +268,8 @@ with the types that it captures. Its value holds the slot of its code.
 
 ## 21. The use of a field reads only this field
 
-**Planned for the language of the editor. A proposal.** A function that uses a field reads its place and its type.
+**Planned** for the language of the editor, in [its plan](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md).
+**A proposal.** A function that uses a field reads its place and its type.
 Data that can change, and a struct of more than two words, is behind a pointer.
 
 - **Why:** a new field at the end reaches only the functions that make the value. In 400 commits of projectured,
@@ -277,7 +280,8 @@ Data that can change, and a struct of more than two words, is behind a pointer.
 
 ## 22. The compiler finds the type of an open call, and a promise is possible
 
-**Planned for the language of the editor. The owner**, who agreed to it. A call is open when the program selects its
+**Planned** for the language of the editor, in [its plan](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md).
+**The owner**, who agreed to it. A call is open when the program selects its
 method. Its type is the one that all methods give, or `Any` when they differ. An agent can write a promise: each
 method of the function gives this type.
 
@@ -528,7 +532,36 @@ which the owner approved.** The printer makes each line end and each space. The 
 - **Result:** of the 6,546 lines of the compiler, 353 change, and nearly all of them were longer than 100 characters.
 - **Shown by:** [PrinterTest.jl](../../test/PrinterTest.jl): the reader makes the same tree of the printed text, and Julia reads the same program.
 
-## 41. A content is a text with numbers in the place of names
+## 41. One machine code for each method, and more only where the program asks
+
+**Planned** in
+[the plan of the calls that select their method](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md).
+**The owner.** A method has one machine code for its declared types. An agent asks for
+one code for each type with a type parameter: `f(a::A) where {A<:Item}` in place of `f(a::Item)`. Both define the same method.
+
+- **Why:** a method needs less work and less memory. Julia has 65,840 codes for 15,214 methods of projectured. And the choice is in the
+  program, so it never changes alone.
+- **Rejected:** one code for each list of exact types, as in Julia. An edit of one method then compiles many codes.
+- **Rejected:** a rule of the compiler that selects the methods. The 50 methods that matter most in projectured have no common sign.
+- **Cost:** with one code for each method, a key press in projectured needs 4.5 times the time of Julia. With exact codes for 50 of its
+  methods it needs 1.3 times, and the print of another document 1.4 times. So an agent must find these methods, and the planned command `codes` measures
+  them.
+- **Shown by:** [one-code-costs.jl](../../probe/one-code-costs.jl), with the editor in Julia.
+
+## 42. A type that the compiler did not know runs general code
+
+**Planned** in the same plan. **The owner.** A method with a type parameter has an exact code for each type that the text
+of the program or its tests use, and one general code for all others. The general code reads the types while it runs.
+
+- **Why:** a program never waits for the compiler, and it needs no compiler when a user gets it. Which codes exist depends only on the
+  program and its tests.
+- **Rejected:** the program waits until the code exists, as in Julia. The first key press is then late.
+- **Rejected:** an error for a type that the compiler did not know. A correct Julia program then fails.
+- **Cost:** two kinds of code must give the same result, so the proof must cover both.
+- **Shown by:** [general-code-costs.jl](../../probe/general-code-costs.jl). After 8 other documents, a document of projectured uses a new list of types
+  in 0.05 % of its calls, in the median.
+
+## 43. A content is a text with numbers in the place of names
 
 **Built in [Binder.jl](../../compiler/Binder.jl). A proposal.** The store holds the text of a definition, as the printer writes it, and each name in it that
 means a thing is the number of this thing. The compiler gets this text.
@@ -542,7 +575,7 @@ means a thing is the number of this thing. The compiler gets this text.
   name. So two branches that make a group with one name make the same group.
 - **Cost:** a content is longer than the text with names, and each text that an agent sees must be made. One definition needs 0.04 ms.
 
-## 42. A name has its number only where the name is not enough
+## 44. A name has its number only where the name is not enough
 
 **Built in [ShownText.jl](../../compiler/ShownText.jl). The owner agreed to the rule** that a name without a number means the only thing that has
 this name. The answers of the server follow from it, as a proposal: they write `wrap` when one thing has this name, and
@@ -554,7 +587,7 @@ this name. The answers of the server follow from it, as a proposal: they write `
   changed its meaning without a message.
 - **Shown by:** [BinderTest.jl](../../test/BinderTest.jl), which sends the text of each definition back after random edits.
 
-## 43. Each edit names the program that it was made from
+## 45. Each edit names the program that it was made from
 
 **Built. The owner agreed to this for `set`, and the other commands are a proposal.** `set`, `rename`, `move`, `delete` and `bind` have
 `--from <program>`. When the branch has another program now, the server refuses the edit.
@@ -564,7 +597,7 @@ this name. The answers of the server follow from it, as a proposal: they write `
 - **Rejected:** a number only when a name is not clear. The server can not know what the agent read.
 - **In part:** the plan merges an edit of an older program into the newest one. Until then, the agent reads the program again.
 
-## 44. A place is a group and a key between two others
+## 46. A place is a group and a key between two others
 
 **Built in [Place.jl](../../compiler/Place.jl). A proposal.** The key of a thing is a text, and the order of the keys is the order of the things in
 the group. A new key between two others is longer than they are when there is no shorter one. It also has some random digits.
@@ -580,6 +613,5 @@ the group. A new key between two others is longer than they are when there is no
 | Question | Used now |
 | --- | --- |
 | Who writes the result type of a function? | The compiler finds it. An agent can write it. |
-| Is a function compiled for its declared types, or for the exact types of each call? | Not in the language yet. A measure of the speed must decide. |
 | Must an accepted program give the result of stock Julia? | Yes |
 | Which name has the project in public? | `giulia`, which is close to the name of another tool for agents |

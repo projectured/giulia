@@ -530,7 +530,8 @@ that agreed again later.
 - **exact or declared types?** Both stay local. Julia has code for 65,840 lists of types for 15,214 methods of the
   editor, with a median of 1 and a largest count of 6,252. One code for each method needs less work and memory, but
   its calls are slower. A measure of the speed must decide it. The compiler of this plan has no abstract type, so
-  it does not need the answer.
+  it does not need the answer. *The owner decided it on 2026-12-17, after two measures. The plan of
+  [the calls that select their method](a-call-selects-its-method-when-the-program-runs.md) has the answer.*
 - **A generic function with many types** costs one compile for each type when its text names other types.
 
 ### 8.2 What step 2 gave
