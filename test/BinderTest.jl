@@ -71,6 +71,9 @@ const MOTION = """
         number = get_exact_name(start, "slow")[5:end]
         checked, edited = change(start, "set"; input = "function slower$number(speed::Int)\n return speed - 1\nend")
         @test count_parts(edited) == 1 && contains(show_thing(checked, "move(Car, Boat)"), "return slower(car.speed)")
+        # A name that the compiler had before is a new name too.
+        checked, edited = change(checked, "set"; input = "function slow$number(speed::Int)\n return speed - 1\nend")
+        @test count_parts(edited) == 1 && contains(show_thing(checked, "move(Car, Boat)"), "return slow(car.speed)")
         number = get_exact_name(start, "Car.speed")[6:end]
         checked, edited = change(start, "set"; input = "struct Car\n pace$number::Int\nend")
         @test count_parts(edited) == 1 && contains(show_thing(checked, "move(Car, Boat)"), "return slow(car.pace) + boat.speed + LIMIT")
@@ -356,6 +359,7 @@ end
             "function Car(x::Bool)\n return 1\nend" => "Car is a struct, and the text has a function with this name",
             "const A = 1\nconst B = 2\nfunction f(c::Car)\n return 1\nend\nfunction f(car::Car)\n return 1\nend" => "the text defines f(Car) two times",
             "function f()\n return f₄₁₂()\nend" => "there is no thing with the number of fₙ",
+            "function f()\n return f₀()\nend" => "there is no thing with the number of fₙ",
             "function f(c::Car)\n return c.speed₄₁₂\nend" => "there is no thing with the number of speedₙ",
             "struct Boat\n speed₄₁₂::Int\nend" => "there is no thing with the number of speedₙ",
             "struct Boat\n $(get_exact_name(checked, "Car.speed"))::Int\nend" => "speedₙ is no field of this struct",

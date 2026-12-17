@@ -126,7 +126,8 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
   is in an answer.
 - **A use needs the name and the number of one thing.** `warp₄₁₂` is an error when 412 is `wrap`. In a definition, another name before the number is a new name.
 - **The numbers of a store** come from one counter, so no two things of a store have the same one, and the number of a thing stays. Two stores can give one
-  number to two things. When a merge brings these together, the one of the source gets a new number.
+  number to two things. When a merge brings these together, the one of the source gets a new number. Two branches can also make one group, such as
+  `motion.gl`, and each gives it a number of its own. A merge then takes one of them.
 - **A group** is a list of things, with a name such as `motion.gl` or `model/motion.gl`, and a comment. The name always ends in `.gl`. New things without a group go into `main.gl`. A
   new method goes to its function.
 - **A key** is a text of letters and digits, and the order of the keys is the order of the things. Between two keys there is always another

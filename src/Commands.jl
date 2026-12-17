@@ -297,7 +297,9 @@ function find_change_kinds(before::CheckedProgram, after::CheckedProgram, edited
         change = old_content === nothing && new_content !== nothing ? "added" : old_content !== nothing && new_content === nothing ? "removed" :
                  old_content != new_content ? (thing in edited.given ? "changed" : "bound") :
                  old_name != new_name ? (old_name !== nothing !== new_name ? "renamed" : "") :
-                 ==(versions(thing, PART_PLACE)...) ? (old_number !== nothing !== new_number ? "renumbered" : "") : "moved"
+                 !=(versions(thing, PART_PLACE)...) ? "moved" :
+                 # Two branches can make the same group, each with a number of its own. This says nothing to an agent.
+                 old_number !== nothing !== new_number && !is_group(after.program, thing) ? "renumbered" : ""
         slot = get_thing_slot(haskey(after.program.contents, thing) || !haskey(before.program.contents, thing) ? after.program : before.program, thing)
         return (; thing, slot, change)
     end

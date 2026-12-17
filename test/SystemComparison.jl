@@ -3,7 +3,7 @@
 
 using Giulia: StructCheck, close_server!, find_obstacles, get_branch_state!, open_server, run_branch_tests!, write_json, write_program
 
-load_helpers("JuliaComparison", "NamedProgram", "RandomEdit", "RandomProgram", "ServerUse", "StoreUse")
+load_helpers("BinderComparison", "JuliaComparison", "LoadComparison", "NamedProgram", "RandomEdit", "RandomProgram", "ServerUse", "StoreUse")
 
 "Print two results when they differ. Return whether they are equal."
 function compare_results(place, result, expected)
@@ -59,11 +59,23 @@ get_random_key(random, dict) = rand(random, sort!(collect(keys(dict))))
 can_call_itself(checks, slot) = slot in find_reached_slots(checks, values(checks[slot].called_slots))
 
 """
-A text that changes one function: a new body, sometimes with another result type or other arguments, or a new test. It uses nothing whose name needs the
-number of a thing.
+The definitions of a program that a random text can use: those without an error in which no name needs the number of a thing, and which need no other struct.
 """
+function find_usable_definitions(program, checks)
+    usable = filter(((_, definition),) -> !contains(definition.text, r"[₀-₉]"), remove_errors(program, checks).definitions)
+    is_usable(type) = (name = get_innermost_type(type); haskey(usable, name) || name in ("Int", "Bool"))
+    find_needed_types(slot, definition) = definition isa FunctionDefinition ? [find_types(definition); checks[slot].result_type] : find_types(definition)
+    # A struct that goes away can be the type of a field in another one.
+    while true
+        count = length(usable)
+        filter!(((slot, definition),) -> all(is_usable, find_needed_types(slot, definition)), usable)
+        length(usable) == count && return usable
+    end
+end
+
+"A text that changes one function: a new body, sometimes with another result type or other arguments, or a new test."
 function make_function_edit(random, program, checks)
-    valid = Giulia.Program(filter(((_, definition),) -> !contains(definition.text, r"[₀-₉]"), remove_errors(program, checks).definitions))
+    valid = Giulia.Program(find_usable_definitions(program, checks))
     result_types = Dict(slot => checks[slot].result_type for (slot, definition) in valid.definitions if definition isa FunctionDefinition && !is_test(definition))
     isempty(result_types) && return nothing
     slot = get_random_key(random, result_types)
@@ -107,13 +119,60 @@ function make_struct_edit(random, program)
     return join([text; replace.(others, Regex("\\b$name\\((?!\\))") => "$name($(rand(random, 0:9)), ")], "\n")
 end
 
+"The arguments of a command that gives a thing another name, or another group."
+function choose_name_edit(random, branch, checked)
+    (; contents, names) = checked.program
+    if rand(random) < 0.4
+        slots = [Giulia.get_thing_slot(checked.program, thing) for (thing, content) in contents if !Giulia.is_group(content)]
+        isempty(slots) && return nothing
+        return ["move", branch, rand(random, sort!(make_exact_slots(checked, slots))), rand(random, ["main.gl", "other.gl"])]
+    end
+    things = filter(thing -> !(haskey(contents, thing) && Giulia.is_group(contents[thing])), collect(keys(names)))
+    isempty(things) && return nothing
+    thing = rand(random, sort!(things))
+    # A test stays one. Sometimes two things get one name, and then the names in the texts have numbers.
+    name = rand(random) < 0.1 ? names[rand(random, sort!(things))] : "r$(rand(random, 1:999))"
+    startswith(names[thing], "test_") && !startswith(name, "test_") && (name = "test_$name")
+    return ["rename", branch, only(make_exact_slots(checked, [Giulia.get_thing_slot(checked.program, thing)])), name]
+end
+
 """
-Make random edits, merges and deletions in three branches of a server. Some edits are from an older program of the branch. After each one, compare the outcome of each test
-of the branch, and the functions that ran for it, in the three systems. Sometimes the server starts again, and it deletes
-what it does not need. With `known_store`, the second system keeps its code, which is much faster. Return what happened.
+Stop when a use means another thing than before an edit. `sources` are the programs that the new one was made from. Only a name without a thing can get one. The
+things in `given` came with a text of the agent, which says what its names mean.
+"""
+function check_kept_uses(sources, after, given)
+    is_same_use(old_name, name) = old_name == name ||
+        !contains(old_name, '~') && contains(name, '~') && after.program.names[match(r"~\w+", name).match] == lstrip(old_name, '.')
+    for (thing, content) in after.program.contents
+        # A group and the name of a function use nothing.
+        (thing in given || content.definition === nothing) && continue
+        old_contents = [program.contents[thing] for program in sources if haskey(program.contents, thing)]
+        names = find_content_names(content)
+        any(old_contents) do old_content
+            old_names = find_content_names(old_content)
+            return length(old_names) == length(names) && all(splat(is_same_use), zip(old_names, names))
+        end || error("a use in $(content.text) means another thing than in $(join((old_content.text for old_content in old_contents), " and "))")
+    end
+    for program in sources, (thing, number) in program.short_numbers
+        # Two branches can make the same group, each with a number of its own.
+        haskey(program.contents, thing) && Giulia.is_group(program.contents[thing]) && continue
+        get(after.program.short_numbers, thing, number) == number || error("the thing $thing has another small number")
+    end
+end
+
+"""
+Make random edits, merges and deletions in three branches of a server. Some edits are from an older program of the branch. After each one, four things must hold:
+
+1. Each use means the same thing as before, when the edit did not ask for another one.
+2. The files for git give the same program again in an empty store.
+3. A server with an empty store gives the same outcome of each test, and the same functions run for it.
+4. Stock Julia gives them too, for the program with the number in each name.
+
+Sometimes the server starts again, and it deletes what it does not need. With `known_store`, the second system keeps its code, which is much faster. Return what
+happened.
 """
 function compare_three_systems(random, edit_count; known_store = nothing)
-    counts = Dict(name => 0 for name in (:different, :edits, :outcomes, :passed, :failed, :no_end, :crashed, :blocked, :kept, :ran, :compiled, :changed, :merges, :late, :restarts))
+    counts = Dict(name => 0 for name in (:different, :edits, :outcomes, :passed, :failed, :no_end, :crashed, :blocked, :kept, :ran, :compiled, :changed, :merges, :late, :restarts, :renames, :moves))
     folder = mktempdir()
     cp(get_runtime_path(), joinpath(folder, "giulia"))
     draw_seed = make_seed_source(1)
@@ -126,24 +185,32 @@ function compare_three_systems(random, edit_count; known_store = nothing)
     foreach(branch -> ask("branch", branch, "main"), branches[2:end])
     old_texts, old_outcomes = String[], Dict(branch => Dict() for branch in branches)
     while counts[:edits] < edit_count
-        branch, choice, edit_answer = rand(random, branches), rand(random), ""
+        branch, choice = rand(random, branches), rand(random)
         before = get_checked(branch)
         program = make_named_program(before)
         checks = check_program(program)
+        sources, has_text = [before.program], false
         if choice < 0.12
             source = rand(random, branches)
+            push!(sources, get_checked(source).program)
             answer = ask("merge", source, branch)
             if !answer.is_good
                 definitions = get_definitions(source)
                 slots = [match[1] for match in eachmatch(r"\{\"slot\": \"([^\"]*)\"", answer.text)]
                 removed = filter(slot -> !haskey(definitions, slot), slots)
-                ask("merge", source, branch, removed..., "-"; input = join((definitions[slot].text for slot in setdiff(slots, removed)), "\n"))
+                answer = ask("merge", source, branch, removed..., "-"; input = join((definitions[slot].text for slot in setdiff(slots, removed)), "\n"))
+                has_text = true
             end
             counts[:merges] += 1
         elseif choice < 0.17
             slot = get_random_key(random, program.definitions)
             # A function goes with its methods, or only one method goes.
-            ask("delete", branch, choice < 0.145 ? slot : program.definitions[slot].name)
+            answer = ask("delete", branch, choice < 0.145 ? slot : program.definitions[slot].name)
+        elseif choice < 0.27
+            arguments = choose_name_edit(random, branch, before)
+            arguments === nothing && continue
+            answer = ask(arguments...)
+            answer.is_good && (counts[arguments[1] == "move" ? :moves : :renames] += 1)
         else
             # Sometimes the agent read an older program of the branch.
             number = get_program_number(server.store, branch)
@@ -151,17 +218,21 @@ function compare_three_systems(random, edit_count; known_store = nothing)
             read_program = from == number ? program : make_named_program(make_checked_program(get_program(server.store, from)))
             isempty(read_program.definitions) && continue
             read_checks = from == number ? checks : check_program(read_program)
-            input = choice < 0.40 ? make_edit(random, read_program.definitions[get_random_key(random, read_program.definitions)]) :
-                    choice < 0.45 ? "# a comment\n" * read_program.definitions[get_random_key(random, read_program.definitions)].text :
-                    choice < 0.55 && !isempty(old_texts) ? rand(random, old_texts) :
-                    choice < 0.65 ? make_struct_edit(random, read_program) : make_function_edit(random, read_program, read_checks)
+            input = choice < 0.47 ? make_edit(random, read_program.definitions[get_random_key(random, read_program.definitions)]) :
+                    choice < 0.51 ? "# a comment\n" * read_program.definitions[get_random_key(random, read_program.definitions)].text :
+                    choice < 0.60 && !isempty(old_texts) ? rand(random, old_texts) :
+                    choice < 0.69 ? make_struct_edit(random, read_program) : make_function_edit(random, read_program, read_checks)
             input === nothing && continue
-            edit_answer = ask("set", branch, "--from", "$from"; input).text
+            answer, has_text = ask("set", branch, "--from", "$from"; input), true
             counts[:late] += from != number && get_checked(branch) !== before
         end
         after = get_checked(branch)
         after === before && continue                                                          # nothing changed
         new_program = make_named_program(after)
+        # The answer names what came with a text.
+        given_slots = [match[1] for match in eachmatch(r"\{\"slot\": \"([^\"]*)\", \"change\": \"(added|changed)\"", answer.text)]
+        check_kept_uses(sources, after, has_text ? union(String[], (Giulia.find_things(after, String(slot)) for slot in given_slots)...) : String[])
+        check_load(random, after, make_checked_program(Giulia.EMPTY_PROGRAM.program))
         for (slot, text) in sort!(collect(get_texts(program)); by = first)
             get(get_texts(new_program), slot, nothing) == text || push!(old_texts, text)
         end
@@ -173,16 +244,21 @@ function compare_three_systems(random, edit_count; known_store = nothing)
             counts[:restarts] += 1
         end
         # An edit by text runs the tests too, so its answer says a part of the work.
-        find_work(name) = (found = match(Regex("\"$(name)_count\": (\\d+)"), edit_answer); found === nothing ? 0 : parse(Int, found[1]))
+        find_work(name) = (found = match(Regex("\"$(name)_count\": (\\d+)"), answer.text); found === nothing ? 0 : parse(Int, found[1]))
         report = run_branch_tests!(server, branch)
         ran_count, compiled_count = length(report.ran) + find_work("ran"), length(report.compiled) + find_work("compiled")
         (; outcomes, obstacles) = name_report(report)
         new_report = compute_new_report(new_program, known_store)
         is_equal = outcomes == new_report.outcomes && obstacles == new_report.obstacles
-        new_checks = check_program(new_program)
-        julia_outcomes = run_tests_in_julia(remove_errors(new_program, new_checks), collect(keys(outcomes)))
-        # Where a test that never ends stops is not the same in each system.
-        is_equal &= all(((test, outcome),) -> first(outcome) == "no end" == first(julia_outcomes[test]) || outcome == julia_outcomes[test], outcomes)
+        new_checks, exact_program = check_program(new_program), make_exact_program(after)
+        slots = collect(String, keys(after.checks))
+        exact_slots = Dict(zip(show_names(after, slots), make_exact_slots(after, slots)))
+        julia_outcomes = run_tests_in_julia(remove_errors(exact_program, check_program(exact_program)), [exact_slots[test] for test in keys(outcomes)])
+        is_equal &= all(outcomes) do (test, (outcome, used_slots))
+            julia_outcome = julia_outcomes[exact_slots[test]]
+            # Where a test that never ends stops is not the same in each system.
+            return outcome == "no end" == first(julia_outcome) || (outcome, Set(exact_slots[slot] for slot in used_slots)) == julia_outcome
+        end
         is_equal || @error "the three systems do not agree" counts[:edits] branch report new_report julia_outcomes program = write_program(after)
         counts[:different] += !is_equal
 

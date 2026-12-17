@@ -297,6 +297,19 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "a function that comes back with a new method brings its group back" begin
+        for _ in 1:8                                                                      # the numbers of the things are random, and so is their order
+            with_program("const A = 1") do store, edit
+                edit("main", "set", "other.gl"; input = "function f(x::Int)\n return x\nend"), foreach(branch -> merge_branch!(store, "main", branch), ("a", "b"))
+                edit("a", "delete", "f"), edit("a", "delete", "other.gl")
+                edit("b", "set"; input = "function f(x::Bool)\n return 1\nend"), edit("b", "move", "f(Bool)", "main.gl")
+                merge_branch!(store, "b", "a")
+                files = Giulia.get_files(get_checked_program(store, "a"))
+                @test contains(files["main.gl"], "(x::Bool)") && contains(get(files, "other.gl", ""), r"^function f[₀-₉]+ end$"m)
+            end
+        end
+    end
+
     @testset "a number that is a function in one branch and a struct in the other one" begin
         with_program("function f(x::Int)\n    return x\nend\nfunction use()\n    return f(1)\nend") do store, edit
             number = write_low(only(number for (thing, number) in get_program(store, "main").short_numbers if get_program(store, "main").names[thing] == "f"))
