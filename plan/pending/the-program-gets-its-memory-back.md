@@ -2,7 +2,8 @@
 
 > **Status (2026-12-17):** approved by the owner, who decided its main points in a discussion on the same day. Step 1, the probe, is done: measures 1 to 9 hold, and
 > section 12 has their numbers. It is the third of five language plans for the port of the projectured editor. The other steps start after the steps of
-> [the calls that select their method](a-call-selects-its-method-when-the-program-runs.md) that section 11 names.
+> [the calls that select their method](a-call-selects-its-method-when-the-program-runs.md) that section 11 names. Exceptions, scoped
+> values and sets come before the search: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 
 ## 1. The goal
 

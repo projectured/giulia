@@ -1,9 +1,8 @@
 # A call selects its method when the program runs
 
 > **Status (2026-12-17):** approved by the owner, who decided its main points in a discussion on the same day. Step 1, the probe, is
-> done. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. The other steps start after step 6 of
-> [the compiler that compiles itself](the-compiler-compiles-itself.md), so the server and the run process are written one
-> time.
+> done. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
+> after the server is a Giulia program. [Section 16](#16-the-order-of-the-language-plans) has the reason and the order of all language plans.
 
 ## 1. The goal
 
@@ -443,3 +442,37 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **A test that runs in general code is slower.** After an edit of a method that runs very often, its tests can need several times
   longer, until the exact code exists. So a test can end with `time_over` only because its exact code does not exist yet. The store keeps no
   such result, and the next run uses the exact code.
+
+## 16. The order of the language plans
+
+**The owner, 2026-12-17:** the work takes the shortest way to two goals. The first goal is the tests of the cells of projectured. The second goal is its simple JSON editor. The owner agreed to the order and to
+the three rules below on the same day.
+
+The tests of the cells have 459 checks:
+
+| Checks | What they need |
+|---|---|
+| 350 | only the steps 1 to 7 below |
+| 47 | also the print of values |
+| 23 | also the search for free memory |
+| 26 | also tasks |
+| 13 | new code while the test runs, a docstring, or a measure of time |
+
+| | Step | What it gives to the cells |
+|---|---|---|
+| 1 | step 2 of this plan | `AbstractCell`, `Union`, `isa`, and calls that select their method |
+| 2 | step 3 of this plan | each computation is a closure |
+| 3 | step 4 of this plan | `ReactiveCell{T}` |
+| 4 | step 3 of [plan C](the-program-gets-its-memory-back.md) | a computation that throws |
+| 5 | symbols, tuples and keyword arguments of [plan A](the-language-gets-the-values-of-julia.md) | the small values that the cells use |
+| 6 | scoped values and sets of step 4 of plan C. A `WeakRef` keeps its value until the search exists. | the scope of a fault, and the list of the readers |
+| 7 | a small converter in the repository of projectured | the cells and their tests as a Giulia program |
+
+After that, the JSON editor needs steps 2 to 4 of [plan D](a-field-is-found-by-its-name.md), more of the library, the print, the search for free memory, and a window through C libraries.
+
+Three rules make the way short:
+
+1. **The language plans do not wait for the server in Giulia.** They waited so that nothing is written two times. But the compiler is already in Giulia, and the run process stays in C. Only
+   the record of a test is in Julia, in two files with 123 lines, and it changes again with the server.
+2. **The converter expands the macros with Julia,** so it gives plain code. [The plan of the macros](the-macros-are-a-program-of-their-own.md) comes after the JSON editor.
+3. **The large proofs come later.** The last step of each plan has 10,000 random edits and the measures. It comes after the JSON editor. Each other step has its own tests, which compare with stock Julia.

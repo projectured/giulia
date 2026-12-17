@@ -1,7 +1,8 @@
 # A field is found by its name when the program runs
 
 > **Status (2026-12-17):** approved by the owner, who decided its main points in a discussion on the same day. Step 1, the probe, is done: measures 1 to 3
-> hold, and measure 4 holds up to 0.1 ns. It is the fourth of five language plans for the port of the projectured editor. The other steps start after the steps of other plans that section 10 names.
+> hold. Measure 4 needs 0.1 ns more than its limit, and the owner accepted this. It is the fourth of five language plans for the port of the projectured editor. The other steps start after the steps of other plans that section 10 names.
+> They come after the tests of the cells: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 
 ## 1. The goal
 
@@ -242,7 +243,7 @@ One difference stops the plan until its cause is known.
 | 1 | an open use, when 4 structs occur, without cells / with cells | the time of Julia: 20.7 / 8.4 ns | without cells 1.7 / 2.6 ns, with cells 2.9 / 7.2 ns |
 | 2 | the same, when 20 structs occur | half the time of Julia: 32 / 22 ns | without cells 1.6 / 3.2 ns, with cells 2.9 / 10 ns |
 | 3 | a read by a name that is a value, when the struct is known, without cells / with cells | the time of Julia: 13.5 / 2.4 ns | without cells 1.8 / 4.9 ns, with cells 1.8 / 2.0 ns |
-| 4 | `object.entries` with a known struct that has its own `getproperty` | the time of the same two reads without the method | 0.1 ns more, for the mark of the method |
+| 4 | `object.entries` with a known struct that has its own `getproperty` | the time of the same two reads without the method | 0.1 ns more, for the mark of the method. The owner accepted it on 2026-12-17 |
 | 5 | `rename` of a field in a program with 10,000 functions, 1,000 of them with an open use of this name, with its lists | 50 ms | |
 | 6 | the compile of the compiler by itself, which uses no new part | 2 % slower than before this plan | |
 

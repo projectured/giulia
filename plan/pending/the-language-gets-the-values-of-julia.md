@@ -1,8 +1,8 @@
 # The language gets the values of Julia, and a library of its own
 
 > **Status (2026-12-17):** approved by the owner, who decided where the library comes from in a discussion on the same day. No step is done. It is the first of five language plans for the port of the
-> projectured editor. Step 1 can start at any time. The other steps start after step 6 of
-> [the compiler that compiles itself](the-compiler-compiles-itself.md) and after the steps that section 9 names.
+> projectured editor. Step 1 can start at any time. The other steps start after the steps that section 9 names. Symbols, tuples and keyword
+> arguments come first, because the cells of the editor need them: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 
 ## 1. The goal
 
