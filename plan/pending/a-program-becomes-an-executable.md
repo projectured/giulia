@@ -1,6 +1,6 @@
 # A program becomes an executable
 
-> **Status (2026-12-17):** proposed. The owner decided its main points in a discussion on the same day, and did not approve the plan yet. No step is
+> **Status (2026-12-17):** approved by the owner, who decided its main points in a discussion on the same day. No step is
 > done. Step 1 can start at any time. The other steps start after step 3 of [the system that needs no Julia](the-system-needs-no-julia.md), so the
 > server and the code that writes a program into a file are written one time.
 
@@ -42,7 +42,7 @@ $ ./count-words notes.txt
 | 3 | A probe measures what direct calls would save in the compiler. | the owner, 2026-12-17, with decision 2 |
 | 4 | An executable uses the C libraries of the system where it runs. | the owner, 2026-12-17 |
 
-All other choices in this plan are proposals of the assistant.
+All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
 
 **The ways that the owner did not choose:**
 
