@@ -66,11 +66,9 @@ end
 # The definitions with a name that has no thing yet. `State.speed` asks for a field, and the use of it can mean a field of another struct.
 function find_open_uses(bound::BoundProgram, reference::String, groups::Vector{Int}, size_limit::Int)
     dot = find_byte(reference, 46)
-    name = find_number(bound.program.names, get_text_part(reference, dot + 1, ncodeunits(reference)))
+    name = get_number!(bound.program.names, get_text_part(reference, dot + 1, ncodeunits(reference)))
     users = load_open_field_users!(bound)
-    if name == 0
-        return FoundText[]
-    elseif dot == 0
+    if dot == 0
         users = get_named_things!(bound, name).users
     end
     return find_name_uses(bound, users, SearchedName(name, dot != 0, 0), groups, size_limit)

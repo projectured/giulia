@@ -2,8 +2,12 @@
 
 # Put names into a text with the long numbers of things. A thing that the program does not have now has the name from before the edit.
 function show_names(bound::BoundProgram, text::String)
+    return write_stored_names(bound, write_names(bound, text))
+end
+
+# Put the names that the store has for a program into a text, in the place of each long number of a thing that is left.
+function write_stored_names(bound::BoundProgram, shown::String)
     program = bound.program
-    shown = write_names(bound, text)
     if find_byte(shown, THING_MARK) == 0
         return shown
     end
@@ -14,6 +18,7 @@ function show_names(bound::BoundProgram, text::String)
         if has_thing_number(shown, index)
             thing = find_known_thing!(bound, get_number!(program.names, get_text_part(shown, index, index + THING_NUMBER_SIZE - 1)))
             if thing != 0
+                load_thing!(bound, thing)
                 name = get_stored_thing!(bound, thing).name
             end
         end

@@ -86,4 +86,27 @@ load_helpers("NewServerUse")
             end
         end
     end
+
+    @testset "an answer of a query has a limit" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                ask(arguments...; input = "") = last(send(arguments...; input))
+                ask("set", "main"; input = "const LIMIT = 1\nstruct Box\nend\nfunction wrap(box::Box)\n return 1\nend\nfunction wrap(count::Int)\n return count\nend\n" *
+                                           join("# The comment of ÿ.\nfunction work_$index()\n return wrap(LIMIT)\nend\n" for index in 1:500) *
+                                           join("function measure_$index()\n return wrap(Box()) + guess().$(isodd(index) ? "size" : "width")\nend\n" for index in 1:100))
+                ask("branch", "agent-a", "main")
+                ask("set", "agent-a"; input = join("function work_$index()\n return LIMIT + 1\nend\n" for index in 1:500))
+                count_entries(answer) = count(r"\{\"slot\"", answer)
+                for (query, total) in ((("uses", "main", "LIMIT"), 500), (("uses", "main", "wrap(Int)"), 500), (("list", "main", "ÿ"), 500),
+                                       (("list", "main", "--in", "main.gl"), 604), (("compare", "main", "agent-a"), 500))
+                    answer = ask(query...)
+                    left_out = parse(Int, match(r", \"left_out\": (\d+)\}\n$", answer)[1])
+                    @test 0.95Giulia.ANSWER_LIMIT < length(answer) < Giulia.ANSWER_LIMIT + 100
+                    @test count_entries(answer) + left_out == total
+                    answer = ask(query..., "--all")
+                    @test count_entries(answer) == total && !contains(answer, "left_out")
+                end
+            end
+        end
+    end
 end

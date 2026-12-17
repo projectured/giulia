@@ -31,7 +31,7 @@ function compare_servers(random, command_count)
                 number = last_number[]()
                 # An edit that stored no program can have drawn numbers for new things. The next edit draws the same ones, and the server in Julia would take others when
                 # it remembers these.
-                arguments[1] == "show" || number > programs[] || empty!(server.branches)
+                arguments[1] in ("show", "test", "uses", "list", "compare") || number > programs[] || empty!(server.branches)
                 if number > programs[]
                     programs[] = number
                     parts, expected_parts = read_new_parts(folder, number), read_parts(server.store, number)
@@ -54,6 +54,11 @@ function compare_servers(random, command_count)
                     is_good && arguments[1] == "delete-branch" && filter!(!=(arguments[2]), branches)
                     if branch in branches
                         rand(random) < 0.2 && compare(["test", branch])
+                        if rand(random) < 0.3
+                            query = choose_random_query(random, get_branch_state!(server, branch).checked, branches, branch)
+                            counts[Symbol(query[1])] = get(counts, Symbol(query[1]), 0) + 1
+                            compare(query)
+                        end
                         compare(["show", branch, ["--numbers"; String[]][1:rand(random, 0:1)]...])
                         references = choose_references(random, get_branch_state!(server, branch).checked)
                         isempty(references) || compare(["show", branch, references...])
@@ -137,6 +142,31 @@ function choose_references(random, checked)
     slots = Set(Giulia.get_thing_slot(program, thing) for thing in Iterators.flatten((keys(program.contents), keys(program.names))))
     references = sort!(show_names(checked, [replace(slot, "~" => rand(random, ("~", "~~"))) for slot in sort!(collect(slots))]))
     return isempty(references) ? String[] : rand(random, references, rand(random, 1:3))
+end
+
+"""
+The arguments of a random query of a branch: where some things are used, the groups, the definitions of some groups or with a text, or the changes from another
+branch. Some groups are no groups.
+"""
+function choose_random_query(random, checked, branches, branch)
+    references = choose_references(random, checked)
+    words = rand(random) < 0.2 ? ["--all"] : String[]
+    if rand(random) < 0.3
+        groups = rand(random) < 0.5 || isempty(references) ? ["main.gl"] : rand(random, references, rand(random, 1:2))
+        words = [words; "--in"; groups[1:rand(random, 0:length(groups))]]
+    end
+    choice = rand(random)
+    if choice < 0.4
+        names = [references; RANDOM_NAMES["function"]; "A.a"]
+        return ["uses", branch, rand(random, names, rand(random, 1:2))..., words...]
+    elseif choice < 0.8
+        rand(random) < 0.4 && return ["list", branch, words...]
+        lines = filter(!isempty, split(Giulia.write_program(checked), '\n'))
+        characters = isempty(lines) ? ['f'] : collect(rand(random, lines))
+        first = rand(random, 1:length(characters))
+        return ["list", branch, String(characters[first:rand(random, first:min(first + 8, length(characters)))]), words...]
+    end
+    return ["compare", rand(random, branches), branch, words...]
 end
 
 "The arguments of a random command for a branch, and its input."

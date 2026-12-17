@@ -343,41 +343,46 @@ function has_tests(command::EditCommand)
     return command.name == "set" || command.name == "set --whole" || command.name == "delete" || command.name == "bind"
 end
 
+# How each thing changed. A function without its methods is in the list only when its methods do not say the same.
 function find_change_kinds(bound::BoundProgram, things::Vector{Int}, given::Vector{String})
+    names = bound.program.names
+    befores = StoredThing[]
     changes = String[]
     for index in things
-        push!(changes, find_change(bound, index, given))
+        thing = load_thing!(bound, index)
+        push!(befores, get_stored_thing!(bound, index))
+        push!(changes, find_change(bound, index, befores[length(befores)], has_text(given, get_text(names, thing.number))))
     end
     kinds = ThingChange[]
     for place in 1:length(things)
-        if changes[place] != "" && !is_said(bound, things, changes, place)
+        if changes[place] != "" && !is_said(bound, things, befores, changes, place)
             push!(kinds, ThingChange(things[place], get_thing_slot(bound, things[place]), changes[place]))
         end
     end
     return kinds
 end
 
-# The change of a thing, or "" for one that says nothing to an agent.
-function find_change(bound::BoundProgram, index::Int, given::Vector{String})
+# The change of a thing from its parts `before`, or "" for one that says nothing to an agent. A new content that did not come with the request changed because
+# its names have a thing now.
+function find_change(bound::BoundProgram, index::Int, before::StoredThing, is_given::Bool)
     thing = load_thing!(bound, index)
-    stored = get_stored_thing!(bound, index)
-    if stored.content == "" && thing.content != ""
+    if before.content == "" && thing.content != ""
         return "added"
-    elseif stored.content != "" && thing.content == ""
+    elseif before.content != "" && thing.content == ""
         return "removed"
-    elseif stored.content != thing.content
-        if has_text(given, get_text(bound.program.names, thing.number))
+    elseif before.content != thing.content
+        if is_given
             return "changed"
         end
         return "bound"
-    elseif stored.name != thing.name
-        if stored.name != 0 && thing.name != 0
+    elseif before.name != thing.name
+        if before.name != 0 && thing.name != 0
             return "renamed"
         end
         return ""
-    elseif stored.group != thing.group || stored.key != thing.key
+    elseif before.group != thing.group || before.key != thing.key
         return "moved"
-    elseif stored.short_number != thing.short_number && stored.short_number != 0 && thing.short_number != 0 && thing.kind != KIND_GROUP
+    elseif before.short_number != thing.short_number && before.short_number != 0 && thing.short_number != 0 && thing.kind != KIND_GROUP
         # Two branches can make the same group, each with a number of its own. This says nothing to an agent.
         return "renumbered"
     end
@@ -385,13 +390,13 @@ function find_change(bound::BoundProgram, index::Int, given::Vector{String})
 end
 
 # Whether a method says the change of its function too. It does not say the comment of the function.
-function is_said(bound::BoundProgram, things::Vector{Int}, changes::Vector{String}, place::Int)
+function is_said(bound::BoundProgram, things::Vector{Int}, befores::Vector{StoredThing}, changes::Vector{String}, place::Int)
     change = changes[place]
-    if change == "changed" || (change == "added" || change == "removed") && has_first_comment(bound, things[place])
+    if change == "changed" || (change == "added" || change == "removed") && has_first_comment(bound, things[place], befores[place])
         return false
     end
     for other in 1:length(things)
-        if changes[other] == change && get_function(bound, things[other]) == things[place]
+        if changes[other] == change && get_function(bound, things[other], befores[other]) == things[place]
             return true
         end
     end
@@ -399,27 +404,25 @@ function is_said(bound::BoundProgram, things::Vector{Int}, changes::Vector{Strin
 end
 
 # The function of a method, also when the method went away, or 0.
-function get_function(bound::BoundProgram, index::Int)
+function get_function(bound::BoundProgram, index::Int, before::StoredThing)
     thing = load_thing!(bound, index)
-    stored = get_stored_thing!(bound, index)
     if thing.content != ""
         if thing.kind == NODE_FUNCTION
             return thing.owner
         end
-    elseif stored.kind == NODE_FUNCTION
-        return stored.owner
+    elseif before.kind == NODE_FUNCTION
+        return before.owner
     end
     return 0
 end
 
 # Whether the content of a thing starts with a comment.
-function has_first_comment(bound::BoundProgram, index::Int)
+function has_first_comment(bound::BoundProgram, index::Int, before::StoredThing)
     thing = load_thing!(bound, index)
-    stored = get_stored_thing!(bound, index)
     if thing.content != ""
         return peek_byte(thing.content, 1) == 35
     end
-    return peek_byte(stored.content, 1) == 35
+    return peek_byte(before.content, 1) == 35
 end
 
 function has_text(texts::Vector{String}, text::String)
@@ -448,7 +451,7 @@ function write_change!(writer::JsonWriter, bound::BoundProgram, kind::ThingChang
         write_number_field!(writer, "old_number", stored.short_number)
         write_number_field!(writer, "number", thing.short_number)
         return
-    elseif get_function(bound, kind.index) == 0
+    elseif get_function(bound, kind.index, stored) == 0
         return
     end
     slot = get_number!(program.names, kind.slot)

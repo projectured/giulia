@@ -137,7 +137,9 @@ function compare_programs(entries::AnswerEntries, before::CheckedProgram, after:
     slots = [kind.slot for kind in kinds]
     slots[is_removed], slots[.!is_removed] = show_names(before, slots[is_removed]), show(slots[.!is_removed])
     old_texts, new_texts = (show_compared_texts(checked, [kind.thing for kind in kinds]) for checked in (before, after))
-    return take_entries!(entries, sortperm(slots)) do index
+    # Two things can have the same slot, such as a method that went away and a new one.
+    order = sortperm(collect(zip(slots, [kind.thing for kind in kinds])))
+    return take_entries!(entries, order) do index
         (; thing, change), slot = kinds[index], slots[index]
         change in ("renamed", "moved", "renumbered") && return show((; slot, change, describe_part_change(before, after, kinds[index])...))
         change == "added" && return add_text((; slot, change), new_texts[index])
