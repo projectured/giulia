@@ -3,8 +3,8 @@
 > **Status (2026-12-16):** approved by the owner. The owner decided its main points in a discussion about the
 > port of the projectured editor. Step 1 is done (2026-12-17). It found three rules of this plan that did not work. The
 > owner agreed to a new rule for each one on the same day, and [section 13](#13-what-step-1-gave) has the reasons. Step 2 is done
-> too (2026-12-17, [section 14](#14-what-step-2-gave)), and step 3 (2026-12-17, [section 16](#16-what-step-3-gave)). Step 4 is
-> next. The plan comes before step 6 of [the compiler that compiles itself](the-compiler-compiles-itself.md), which writes the server and the
+> too (2026-12-17, [section 14](#14-what-step-2-gave)), and so are step 3 (2026-12-17, [section 16](#16-what-step-3-gave)) and step 4
+> (2026-12-17, [section 17](#17-what-step-4-gave)). Step 5 is next. The plan comes before step 6 of [the compiler that compiles itself](the-compiler-compiles-itself.md), which writes the server and the
 > store again. Steps 2 to 5 of that plan do not change.
 
 ## 1. The goal
@@ -297,7 +297,7 @@ can start at any time. The others start after step 5 of the plan of the compiler
   *Done when* each rule of section 4 has a test, and each command gives the edit that section 7 says. A `set` from an older
   program is refused until step 5 gives it the merge.
   The compiler of the prototype went away before this step.
-- [ ] **Step 4: the compiler asks for things.** The questions of section 8.
+- [x] **Step 4: the compiler asks for things** (2026-12-17, section 17). The questions of section 8.
   *Done when* the two tables of costs hold, and the tests of the compiler pass.
 - [ ] **Step 5: the merge.**
   *Done when* each row of section 6 has a test, and both merges of section 7 give the column "bound". 1,000 random texts from
@@ -594,3 +594,67 @@ All of these are proposals of the assistant.
 - **The text of a whole program** is made again for each `show`. With 10,000 functions this takes 0.1 s and 110 MB of the memory of the compiler,
   which is free only when the compiler starts again. Step 6 of the plan of the compiler gives each request a region of its own.
 - **The first request of each kind** waits 0.7 to 1.5 s, because Julia compiles the server at that moment. The server in Giulia has no such time.
+
+## 17. What step 4 gave
+
+Step 4 ran on 2026-12-17. Step 3 had done most of it: a slot, a call and an error hold numbers, and the server writes the names when an agent reads an answer. Both
+tables of costs already had tests. Step 4 asked one more question: **which answers still read a name?**
+
+### The result
+
+Before step 4, a new name compiled nothing and ran no test. But the compiler checked some functions again, because their answers had read the name. This is what a new name made it
+check in the example, with three functions more that have a wrong use:
+
+| The new name is for | Before step 4 | Step 4 |
+|---|---|---|
+| a function with arguments, a struct or a field | nothing | nothing |
+| a function without arguments, such as `make_state` | this function | nothing |
+| a constant that two functions use wrongly | these two functions | nothing |
+| a test that then is no test | this function | this function, because a test has a rule of its own |
+
+**One new question gives this.** `ASK_NAME_ROLE` says two facts about a thing: if the program has it, and if its name starts with `test_`. A new name almost never changes these, so the
+way of the edit ends there. Only two answers still read a name itself: the use of a field that has no number yet, and the code of a C function.
+
+**Both tables of costs hold:**
+
+| Table | Test |
+|---|---|
+| section 7 of this plan | [BinderTest.jl](../../test/BinderTest.jl), now with the number of the functions that the compiler checks again |
+| section 5 of the first plan, rows 1 to 9 | [ServerTest.jl](../../test/ServerTest.jl) and [StoreTest.jl](../../test/StoreTest.jl) |
+| section 3 of [the compiler that compiles itself](the-compiler-compiles-itself.md#3-the-compiler-records-what-it-reads), rows 1 to 14 | [QuestionTest.jl](../../test/QuestionTest.jl) |
+
+| Check | Number | Faults |
+|---|---|---|
+| random edits with all commands; after each one, no other answer may read a name | 30,557 | 0 |
+| answers after random edits of a program and of the compiler, each equal to a new one | 5,978,933 | 0 |
+| faults that I put into the new question | 4 | all 4 found |
+
+**The speed did not change in a way that I can see.** `main` and the branch ran five times in turn, with 10,000 functions, on a machine with other work. The table has the median of
+the five runs, and the shortest and the longest one in parentheses:
+
+| | `main` | Step 4 |
+|---|---|---|
+| from a new body to its results, `advance` reaches all | 34.6 ms (32.5 to 37.5) | 35.1 ms (31.8 to 36.7) |
+| the same, all others reach `wrap` | 15.1 ms (12.7 to 16.8) | 15.6 ms (14.3 to 16.2) |
+| from a failed test to its report, `advance` reaches all | 49.1 ms (42.2 to 55.8) | 50.6 ms (47.4 to 51.7) |
+| the same, all others reach `wrap` | 18.8 ms (16.0 to 20.9) | 19.0 ms (18.6 to 21.8) |
+
+A new name for a function with 1,000 callers takes 1.0 and 1.1 ms on `main`, and 1.1 and 1.2 ms with step 4, in two runs each. The limit is 10 ms.
+
+### What the work decided
+
+These are proposals of the assistant.
+
+- **The names of arguments stay in the tree.** Section 8 says that a definition comes without names. But an error names a variable, and a variable is no thing. So a new name
+  of an argument makes the compiler check its own function again, as row 10 of the table of the compiler says. Nothing compiles.
+- **`kind(thing)` is no question of its own.** The questions for the layout of a struct, for the methods of a function and for the tree of a constant already get a thing. An
+  error needs only to know if the thing exists.
+
+### For the next steps
+
+- **The declaration of a pure C function is still a name.** After `giulia rename main LIBC C`, the constant `LIBC_abs_is_pure` says nothing about `C`. The C function
+  compiles again, and the tests that call it run each time. This is the one place where a new name does work. Plan E of the port adds
+  a declaration for [a test that needs the outside](a-program-has-tasks-files-and-processes.md#a-test-that-needs-the-outside). It is a call in the code, and it needs no name. The
+  owner can decide about both forms together.
+- **A new text with a field is checked two times:** once to find the things that its fields mean, and once with their numbers. In the first text of the example, these are 4 of 7
+  functions. The measures of step 3 have this cost already.

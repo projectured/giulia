@@ -195,42 +195,96 @@ const MOTION = """
     end
 end
 
+@testset "a new name" begin
+    # A wrong use of each kind, and an error in a struct. Their answers read whether the program has the thing, and not its name.
+    wrong_uses = """
+        const LIMIT = 100
+        struct Car
+            speed::Int
+        end
+        struct Box
+            limit::LIMIT
+        end
+        function slow(speed::Int)
+            return speed - 1
+        end
+        function empty end
+        function call_constant()
+            return LIMIT(1)
+        end
+        function call_type()
+            return slow(true)
+        end
+        function call_empty()
+            return empty()
+        end
+        function use_function()
+            return slow
+        end
+        function take_constant(limit::LIMIT)
+            return 1
+        end
+        function read_field(car::Car)
+            return car.speed + gone()
+        end
+        function gone()
+            return 1
+        end
+        """
+    checked, _ = change(start_program(wrong_uses), "delete", "gone")
+    "The questions that a new name makes the compiler answer again, without those about the name alone and about the compiler."
+    function count_answers(name, new_name)
+        (; program) = Giulia.use_questions!(checked)
+        empty!(program.computed)
+        checked, _ = change(checked, "rename", name, new_name)
+        return count(question -> !(question.kind in (Compiler.ASK_NAME_ROLE, Compiler.ASK_COMPILER_PARTS)), program.questions[program.computed])
+    end
+    @test [count_answers(name, "new_$(replace(name, "Car." => ""))") for name in ("LIMIT", "Car.speed", "Car", "Box", "slow", "empty", "call_constant", "read_field")] == zeros(Int, 8)
+    @test get_errors(checked) == ["gone~ was deleted", "new_LIMIT is no function", "new_LIMIT is no type", "new_LIMIT is no type", "new_empty has no method",
+                                  "new_slow is no constant", "there is no new_slow(Bool); new_slow exists as new_slow(Int)"]
+    @test count_answers("call_type", "test_type") == 1                                       # a test has a rule of its own
+end
+
 @testset "the commands" begin
     @testset "each edit of the table of the plan" begin
         with_server() do server
-            "Do an edit of the example, and return the new versions in the store, the functions that compile, and the tests that run."
+            "Do edits of the example, and return the new versions in the store, the functions that the compiler checks again, those that compile, and the tests that run."
             function count_work(edits...)
+                known = get(server.branches, "main", nothing)
+                known === nothing || empty!(known.checked.questions.program.computed)
                 foreach(((arguments, input),) -> ask_good(arguments...; input), edits)
                 rows = Giulia.run_query!(server.store.database, "SELECT 1 FROM changes WHERE program = ?", get_program_number(server.store, "main"))
                 report = run_branch_tests!(server, "main")
-                return length(rows), length(report.compiled), length(report.ran)
+                (; questions) = report.checked
+                return length(rows), count(question -> question.kind == Compiler.ASK_FUNCTION, questions.program.questions[questions.program.computed]), length(report.compiled), length(report.ran)
             end
             ask_good(arguments...; input = "") = (answer = ask_server(server, arguments...; input); answer.is_good || error(answer.text); answer.text)
             edit(arguments...; input = "") = (arguments, input)
             wrap = String(match(r"function wrap.*?\nend\n"s, EXAMPLE).match)
-            # A struct; 7 functions with a method each; a group. A method has no name, and a group and a field have no place.
-            @test count_work(edit("set", "main"; input = EXAMPLE)) == (3 + 2 + 7 * 5 + 2, 7, 4)
-            @test count_work(edit("rename", "main", "wrap", "turn")) == (1, 0, 0)
-            @test count_work(edit("rename", "main", "State.speed", "velocity")) == (1, 0, 0)
-            @test count_work(edit("rename", "main", "State", "Body")) == (1, 0, 0)
-            @test count_work(edit("set", "main"; input = "function turn(place::Int)\n    if place < 100\n        return place\n    else\n        return 0\n    end\nend")) == (1, 0, 0)
-            @test count_work(edit("set", "main"; input = "# The state.\nstruct Body\n    position::Int\n    velocity::Int\nend")) == (1, 0, 0)
+            # A struct; 7 functions with a method each; a group. A method has no name, and a group and a field have no place. The compiler checks
+            # 4 functions two times: first to find the things that their fields mean, and then with the numbers of these.
+            @test count_work(edit("set", "main"; input = EXAMPLE)) == (3 + 2 + 7 * 5 + 2, 7 + 4, 7, 4)
+            @test count_work(edit("rename", "main", "wrap", "turn")) == (1, 0, 0, 0)
+            @test count_work(edit("rename", "main", "State.speed", "velocity")) == (1, 0, 0, 0)
+            @test count_work(edit("rename", "main", "State", "Body")) == (1, 0, 0, 0)
+            @test count_work(edit("set", "main"; input = "function turn(place::Int)\n    if place < 100\n        return place\n    else\n        return 0\n    end\nend")) == (1, 1, 0, 0)
+            @test count_work(edit("set", "main"; input = "# The state.\nstruct Body\n    position::Int\n    velocity::Int\nend")) == (1, 0, 0, 0)
             ask_good("set", "main", "motion.gl"; input = "const LIMIT = 100")
-            @test count_work(edit("move", "main", "Body", "motion.gl")) == (1, 0, 0)
-            @test count_work(edit("move", "main", "turn", "motion.gl", "LIMIT")) == (2, 0, 0)
+            @test count_work(edit("move", "main", "Body", "motion.gl")) == (1, 0, 0, 0)
+            @test count_work(edit("move", "main", "turn", "motion.gl", "LIMIT")) == (2, 0, 0, 0)
             ask_good("rename", "main", "turn", "wrap")
             number = get_exact_name(get_checked_program(server.store, "main"), "wrap")[5:end]
             ask_good("delete", "main", "wrap")
             @test length(run_branch_tests!(server, "main").obstacles) == 3
-            @test count_work(edit("set", "main"; input = replace(wrap, "wrap" => "var\"wrap$number\""))) == (4, 0, 0)
+            @test count_work(edit("set", "main"; input = replace(wrap, "wrap" => "var\"wrap$number\""))) == (4, 0, 0, 0)
             ask_good("delete", "main", "wrap")
-            @test count_work(edit("set", "main"; input = wrap)) == (5, 0, 0)
+            @test count_work(edit("set", "main"; input = wrap)) == (5, 1, 0, 0)
             @test length(run_branch_tests!(server, "main").obstacles) == 3
-            @test count_work(edit("bind", "main", "wrap$number", "wrap"))[[1, 3]] == (3, 3)                    # `advance`, `test_wrap`, and the old name
-            # A test is a function whose name says so.
-            @test count_work(edit("rename", "main", "test_wrap", "check_wrap")) == (1, 0, 0)
+            @test count_work(edit("bind", "main", "wrap$number", "wrap"))[[1, 4]] == (3, 3)                    # `advance`, `test_wrap`, and the old name
+            # A test is a function whose name says so, so the compiler checks such a function again.
+            @test count_work(edit("rename", "main", "test_wrap", "check_wrap")) == (1, 1, 0, 0)
             @test length(run_branch_tests!(server, "main").results) == 3
-            @test count_work(edit("rename", "main", "check_wrap", "test_again")) == (1, 0, 0)                  # its result is kept
+            @test count_work(edit("rename", "main", "check_wrap", "test_again")) == (1, 0, 0, 0)               # its result is kept
             # An edit of a program that is not the last one changes nothing.
             number = get_program_number(server.store, "main")
             for arguments in (["set"], ["rename", "wrap", "w"], ["delete", "wrap"], ["move", "wrap", "main.gl"], ["bind", "wrap", "advance"])

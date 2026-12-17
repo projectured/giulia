@@ -20,7 +20,8 @@ const ASK_COPY = 13                          # the answer about a small function
 const ASK_CODE = 14                          # the whole text for LLVM of the function in a slot, with the functions that it copies
 const ASK_CALLER = 15                        # the text for LLVM of the code that calls a function of a signature from outside
 const ASK_TRACED_CODE = 16                   # as `ASK_CODE`, for a traced run; it copies no function
-const KIND_COUNT = 16
+const ASK_NAME_ROLE = 17                     # what the name of a thing says to an answer: "", `ROLE_TEST` or `ROLE_OTHER`
+const KIND_COUNT = 17
 
 const STATE_NEW = 1                          # no answer for this program is known
 const STATE_MARKED = 2                       # the answer is from before an edit that the question can reach
@@ -380,12 +381,32 @@ function ask_shown_name(program::Program, name::Int)
     return ask(program, ASK_NAME, name)
 end
 
+# What an answer needs from a name: whether the program has the thing, and whether the name is that of a test. Most new names change
+# none of the two, so the answers that read only this stay.
+const ROLE_TEST = "test"
+const ROLE_OTHER = "other"
+
+function compute_name_role(program::Program, name::Int)
+    shown_name = ask_shown_name(program, name)
+    if shown_name == ""
+        return ""
+    elseif starts_with(shown_name, "test_")
+        return ROLE_TEST
+    end
+    return ROLE_OTHER
+end
+
+# Whether the program has the thing with a number.
+function has_thing(program::Program, number::Int)
+    return ask(program, ASK_NAME_ROLE, number) != ""
+end
+
 # Say that a name does not mean what a use needs. `start` starts the message about a name that nothing has.
 function describe_missing_thing(program::Program, name::Int, start::String, role::String)
     text = get_text(program.names, name)
     if find_thing_number(text) == 0
         return combine_texts([start, text])
-    elseif ask(program, ASK_NAME, name) == ""
+    elseif !has_thing(program, name)
         return combine_texts([text, " was deleted"])
     end
     return combine_texts([text, " is no ", role])
@@ -499,6 +520,8 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_traced_code(program, name)
     elseif kind == ASK_COMPILER_PARTS
         return compute_compiler_parts(program, name)
+    elseif kind == ASK_NAME_ROLE
+        return compute_name_role(program, name)
     end
     error("there is no such question")
 end

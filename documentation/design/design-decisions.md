@@ -575,7 +575,13 @@ means a thing is the number of this thing. The compiler gets this text.
   know that this is no change.
 - **The numbers are random,** with 10 characters, so two stores do not give one number to two things. But the number of a group comes from its
   name. So two branches that make a group with one name make the same group.
+- **An answer about a program has numbers too,** also in its errors, and the server writes the names when an agent reads it. Two facts still come from a
+  name: if the program has the thing, and if the name is that of a test. `ASK_NAME_ROLE` gives only these. So a new name makes the compiler check no
+  function again, unless the function becomes a test, or is a test no longer.
+- **In part:** a declaration that a function of C depends only on its arguments is a name (decision 9). A new name of the library ends it, the tests that call the
+  function then run again, and they run each time.
 - **Cost:** a content is longer than the text with names, and each text that an agent sees must be made. One definition needs 0.04 ms.
+- **Shown by:** [BinderTest.jl](../../test/BinderTest.jl), which counts what each new name makes the compiler do, also in a program with wrong uses.
 
 ## 44. A name has its number only where the name is not enough
 

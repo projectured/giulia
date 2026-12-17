@@ -178,7 +178,7 @@ function check_function(program::Program, slot::Int, tree::Node)
         checker.result_type = NAME_NOTHING
     end
     check_statements!(checker, tree.children[3])
-    if length(tree.children[1].children) == 0 && starts_with(ask_shown_name(program, tree.name), "test_")
+    if length(tree.children[1].children) == 0 && ask(program, ASK_NAME_ROLE, tree.name) == ROLE_TEST
         if checker.result_type != 0 && checker.result_type != NAME_BOOL
             type = get_text(program.names, checker.result_type)
             add_check_error!(checker, tree, combine_texts(["a test gives a Bool, ", get_text(program.names, slot), " gives ", type]))
@@ -707,7 +707,7 @@ end
 function add_missing_function!(checker::FunctionChecker, node::Node, slot::Int)
     name = get_text(checker.program.names, node.name)
     slots = ask(checker.program, ASK_METHODS, node.name)
-    if slots == "" && find_thing_number(name) != 0 && ask_shown_name(checker.program, node.name) != "" && !is_constant(checker.program, node.name)
+    if slots == "" && find_thing_number(name) != 0 && has_thing(checker.program, node.name) && !is_constant(checker.program, node.name)
         add_check_error!(checker, node, combine_texts([name, " has no method"]))
     elseif slots == ""
         add_check_error!(checker, node, describe_missing_thing(checker.program, node.name, "there is no function or struct ", "function"))

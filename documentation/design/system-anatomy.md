@@ -149,7 +149,8 @@ ASK_LIBRARY ──────────────────────�
 | Kind | Answer |
 | --- | --- |
 | `ASK_SOURCE`, `ASK_METHODS` | the text in a slot; the slots with a name. Both are inputs. |
-| `ASK_NAME`, `ASK_CONSTANTS` | the name of a thing, which only an error and a declaration about a function of C need; the constants with a name. Both are inputs. |
+| `ASK_NAME`, `ASK_CONSTANTS` | the name of a thing; the constants with a name. Both are inputs, and only two answers read them: the use of a field that has no number yet, and the code of a function of C, because a declaration about it is a name. |
+| `ASK_NAME_ROLE` | what a name says to each other answer: if the program has the thing, and if it is the name of a test. Most new names change nothing here. |
 | `ASK_SETTING`, `ASK_LIBRARY` | a setting of the compiler; the version of a library of C. Both are inputs. |
 | `ASK_TREE` | the definition in a slot, without comments and places |
 | `ASK_LAYOUT` | the fields of a struct and its type in LLVM, or its errors |

@@ -45,6 +45,18 @@ function is_field_unclear(exception, content)
 end
 
 """
+The answers about a checked program that read the name of a thing, and that must not. Only the fields of a struct give their names to an answer, for a use that has
+no number yet. Each other answer reads `ASK_NAME_ROLE`.
+"""
+function find_name_readers(checked)
+    (; program) = Giulia.use_questions!(checked)
+    is_reader(question) = question.kind != Compiler.ASK_NAME_ROLE && any(number -> program.questions[number].kind == Compiler.ASK_NAME, question.reads[1:2:end])
+    has_open_field(slot) = any(startswith('.') ∘ (name -> replace(name, r"^\.var\"~" => "")), find_content_names(checked.program.definitions[slot]))
+    return [(question.kind, slot) for question in program.questions if is_reader(question)
+            for slot in (program.names.texts[question.name],) if !(question.kind == Compiler.ASK_FUNCTION && has_open_field(slot))]
+end
+
+"""
 Make random edits of one program. After each one, the names of each content that did not come with the request have the things that they had. Only a
 name without a thing can get one, and `bind` changes one thing into another. Return how many edits were made, refused, and bound an open name.
 """
@@ -114,6 +126,7 @@ function check_random_edits(random, edit_count)
             end
             after = make_checked_program(after.program, after)
         end
+        isempty(find_name_readers(after)) || error("an answer reads a name: $(find_name_readers(after)), after $arguments $input")
         counts[:valid] += count(is_valid, values(after.checks))
         checked = after
     end
