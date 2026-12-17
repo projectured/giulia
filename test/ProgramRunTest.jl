@@ -35,10 +35,12 @@ Read the states before the next line of another kind, in a program whose `wrap` 
 position of the last state.
 """
 function read_message(process, position, limit)
+    positions, expected = Int[], Int[]
     while is_state((line = readline(process);))
         position = position + 2 < limit ? position + 2 : 0
-        @test read_position(line) == position
+        push!(positions, read_position(line)), push!(expected, position)
     end
+    @test positions == expected                       # one check, because the number of states depends on the machine
     return line, position
 end
 
