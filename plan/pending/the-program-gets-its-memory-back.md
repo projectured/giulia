@@ -1,8 +1,7 @@
 # The program gets its memory back, and goes on after a fault
 
-> **Status (2026-12-17):** the owner decided its main points in a discussion on the same day. The steps, the limits and the details are
-> proposals, and the owner did not approve them yet. No step is done. It is the third of five language plans for the port of the
-> projectured editor. Step 1 can start at any time. The other steps start after the steps of
+> **Status (2026-12-17):** approved by the owner, who decided its main points in a discussion on the same day. No step is done. It is
+> the third of five language plans for the port of the projectured editor. Step 1 can start at any time. The other steps start after the steps of
 > [the calls that select their method](a-call-selects-its-method-when-the-program-runs.md) that section 11 names.
 
 ## 1. The goal
@@ -42,7 +41,7 @@ The owner agreed to each of these points on 2026-12-17.
 | 8 | The update of a running program looks at the real values. Three rules: only values that the program can reach count, and not one that only a `WeakRef` names; a refusal names each old struct, the number of its values and the way to the first few; a value on the stack of a task counts too. |
 | 9 | `Dict`, `IdDict` and `Set` give their entries in the order in which the program put them in. A new value for a key keeps the place of the key. `==` ignores the order. |
 
-All other choices in this plan are proposals of the assistant.
+All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
 
 ## 3. What the measures showed
 
