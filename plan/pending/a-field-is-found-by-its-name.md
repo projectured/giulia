@@ -1,7 +1,8 @@
 # A field is found by its name when the program runs
 
-> **Status (2026-12-17):** approved by the owner, who decided its main points in a discussion on the same day. No step is done. It is the fourth of five language plans for the port of the
-> projectured editor. Step 1 can start at any time. The other steps start after the steps of other plans that section 10 names.
+> **Status (2026-12-17):** approved by the owner, who decided its main points in a discussion on the same day. Step 1, the probe, is done: measures 1 to 3
+> hold. Measure 4 needs 0.1 ns more than its limit, and the owner accepted this. It is the fourth of five language plans for the port of the projectured editor. The other steps start after the steps of other plans that section 10 names.
+> They come after the tests of the cells: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 
 ## 1. The goal
 
@@ -70,15 +71,25 @@ Giulia can know more types than Julia, for example those of the variables in a c
 | `getfield(x, :title)`, most often to get the cell in the field | 1,170 |
 | `fieldnames(...)` | 87 |
 
-**What does such a read cost in Julia?** [field-read-costs.jl](../../probe/field-read-costs.jl), one run, the least of 9 rounds. "With cells" means that the
-struct has its own `getproperty`, which gives what the cell in the field holds.
+**What does such a read cost?** [field-read-costs.c](../../probe/field-read-costs.c) has the form of this plan: the table of selections of plan B, with the struct and the name as the key.
+[field-read-costs.jl](../../probe/field-read-costs.jl) does the same work in Julia. "With cells" means that the struct has its own `getproperty`, which gives what the cell in the field holds. The
+first number has the structs and the names in a fixed order, which the processor learns. The second number has them in an order by chance. The unit is ns for each read.
 
-| The compiler knows | Without cells | With cells |
-|---|---|---|
-| the struct and the name | 0.2 ns | 0.6 ns |
-| only the struct | 13.5 ns | 2.4 ns |
-| only the name, and 4 structs occur | 20.7 ns | 8.4 ns |
-| only the name, and 20 structs occur | 63.1 ns | 44.5 ns |
+| The compiler knows | Without cells, C | Julia | With cells, C | Julia |
+|---|---|---|---|---|
+| the struct and the name | 0.2 / 0.2 | 0.2 / 0.2 | 0.8 / 1.0 | 0.5 / 0.8 |
+| the same, the two reads without the method | | | 0.7 / 0.9 | 0.6 / 0.8 |
+| only the struct | 1.8 / 4.9 | 14 / 19 | 1.8 / 2.0 | 2.2 / 6.3 |
+| only the name, and 4 structs occur | 1.7 / 2.6 | 21 / 29 | 2.9 / 7.2 | 8.1 / 16 |
+| only the name, and 20 structs occur | 1.6 / 3.2 | 62 / 70 | 2.9 / 10 | 44 / 50 |
+| nothing, and 20 structs occur | 1.7 / 2.2 | 66 / 77 | 3.0 / 11 | 44 / 56 |
+
+- **A read by a name is 0.04 to 0.4 of the time of Julia,** but for one case: with cells, a fixed order and a known struct, it is 0.8.
+- **A result in a box** costs about 1 ns more. It is needed when the caller does not know that the field holds an `Int`.
+- **General code of `getproperty`,** which gets the name as a value, needs 1 to 2 ns more than the code for one name. So a program is not slow when the exact code does not exist yet.
+- **The first read** for a struct and a name needs 3 ns, because the structs of the probe have only three fields.
+- **The own `getproperty` costs only its mark.** The machine code of `x.size` has the same two reads and one write of a byte, which says that the test used the method. This is the cost of each
+  function that the compiler copies into its caller.
 
 ## 4. What the language gets
 
@@ -197,7 +208,7 @@ The table says what must occur. Step 6 compares it with the real server. 100 fun
 
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit.
 
-- [ ] **Step 1: the probe.** A small C program beside the same program in Julia, and no compiler: the table with rows for names, a read by a name that is a value, and
+- [x] **Step 1: the probe.** Done on 2026-12-17. Section 3 has the numbers. A small C program beside the same program in Julia, and no compiler: the table with rows for names, a read by a name that is a value, and
   a struct with cells.
   *Done when* this plan has the numbers for measures 1 to 4 of section 11. **If one of them does not hold, the plan stops for a decision of the owner.**
 - [ ] **Step 2: the open uses.** Section 5, with the record and the `FieldError`.
@@ -225,16 +236,16 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 
 One difference stops the plan until its cause is known.
 
-**The measures.** The limits are proposals of the assistant. Nobody measured them in Giulia.
+**The measures.** The limits are proposals of the assistant. The last column has the numbers of the C program of step 1, with a fixed order / with an order by chance.
 
-| | Measure | Limit |
-|---|---|---|
-| 1 | an open use, when 4 structs occur, without cells / with cells | the time of Julia: 20.7 / 8.4 ns |
-| 2 | the same, when 20 structs occur | half the time of Julia: 32 / 22 ns |
-| 3 | a read by a name that is a value, when the struct is known, without cells / with cells | the time of Julia: 13.5 / 2.4 ns |
-| 4 | `object.entries` with a known struct that has its own `getproperty` | the time of the same two reads without the method |
-| 5 | `rename` of a field in a program with 10,000 functions, 1,000 of them with an open use of this name, with its lists | 50 ms |
-| 6 | the compile of the compiler by itself, which uses no new part | 2 % slower than before this plan |
+| | Measure | Limit | Step 1 |
+|---|---|---|---|
+| 1 | an open use, when 4 structs occur, without cells / with cells | the time of Julia: 20.7 / 8.4 ns | without cells 1.7 / 2.6 ns, with cells 2.9 / 7.2 ns |
+| 2 | the same, when 20 structs occur | half the time of Julia: 32 / 22 ns | without cells 1.6 / 3.2 ns, with cells 2.9 / 10 ns |
+| 3 | a read by a name that is a value, when the struct is known, without cells / with cells | the time of Julia: 13.5 / 2.4 ns | without cells 1.8 / 4.9 ns, with cells 1.8 / 2.0 ns |
+| 4 | `object.entries` with a known struct that has its own `getproperty` | the time of the same two reads without the method | 0.1 ns more, for the mark of the method. The owner accepted it on 2026-12-17 |
+| 5 | `rename` of a field in a program with 10,000 functions, 1,000 of them with an open use of this name, with its lists | 50 ms | |
+| 6 | the compile of the compiler by itself, which uses no new part | 2 % slower than before this plan | |
 
 If a limit does not hold, the report names the cause. The owner then decides how to continue.
 

@@ -255,7 +255,8 @@ for an `Item`". What is behind the slot is one method, or the code that selects 
 - **Why:** a new method changes a slot, and no caller.
 - **Rejected:** a caller that reads the list of the methods, as the first form of the probe did. One new method
   then reached each caller and each test.
-- **Shown by:** [count-hard-features.jl](../../probe/count-hard-features.jl).
+- **Shown by:** [count-hard-features.jl](../../probe/count-hard-features.jl). [selection-costs.jl](../../probe/selection-costs.jl) for the speed: a selection needs 0.13 to 0.63 of the
+  time of Julia. [select-methods.jl](../../probe/select-methods.jl) compares the selected methods with those of Julia.
 
 ## 20. A closure is named by its place
 
@@ -563,7 +564,7 @@ of the program or its tests use, and one general code for all others. The genera
 - **Rejected:** an error for a type that the compiler did not know. A correct Julia program then fails.
 - **Cost:** two kinds of code must give the same result, so the proof must cover both.
 - **Shown by:** [general-code-costs.jl](../../probe/general-code-costs.jl). After 8 other documents, a document of projectured uses a new list of types
-  in 0.05 % of its calls, in the median.
+  in 0.05 % of its calls, in the median. [selection-costs.jl](../../probe/selection-costs.jl): general code needs about 0.2 of the time of the general code of Julia.
 
 ## 43. A content is a text with numbers in the place of names
 
@@ -706,7 +707,7 @@ mean it.
 - **What keeps a test right:** the table is a part of its record. After the new name, the tests that used this field by its name run again.
 - **Rejected:** each use must know its struct, which needs a change in about 15,000 places. **Rejected:** all fields with one name are one thing. A new name then changes structs that
   nobody meant.
-- **Shown by:** [count-open-fields.jl](../../probe/count-open-fields.jl).
+- **Shown by:** [count-open-fields.jl](../../probe/count-open-fields.jl), and [field-read-costs.c](../../probe/field-read-costs.c) for the speed: such a read needs 2 to 10 ns, less than in Julia.
 
 ## 54. A field as a value is its name
 
@@ -724,7 +725,7 @@ field. If not, the use stays open.
 
 - **Why:** a field of a document of projectured holds a cell, and `document.title` gives what the cell holds.
 - **Rejected:** no such methods. Most uses of a document then need a change.
-- **The way is a proposal:** the compiler puts a copy of the method into the caller, where the name is known. So the read needs no table. The plan measures it.
+- **The way is a proposal:** the compiler puts a copy of the method into the caller, where the name is known. So the read needs no table. [field-read-costs.c](../../probe/field-read-costs.c) shows that only the mark of the method is added, 0.1 ns.
 
 ## 56. The library is our own code, and only its hard parts are copies
 

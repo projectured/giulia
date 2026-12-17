@@ -4,7 +4,7 @@
 > rule that did not work, because ordinary code of the editor uses fields that only a macro makes. The owner agreed to a new
 > rule and to seven smaller ones on the same day, and [section 15](#15-what-step-1-gave) has the reasons. The plan stands on
 > [the bound database](the-program-is-a-bound-database.md). The other steps start after step 6 of
-> [the compiler that compiles itself](the-compiler-compiles-itself.md), so the server and the store are written one time.
+> [the compiler that compiles itself](the-compiler-compiles-itself.md), so the server and the store are written one time, and after the JSON editor runs: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 
 ## 1. The goal
 
