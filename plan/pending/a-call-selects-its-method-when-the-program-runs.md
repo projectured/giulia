@@ -1,8 +1,7 @@
 # A call selects its method when the program runs
 
 > **Status (2026-12-17):** approved by the owner, who decided its main points in a discussion on the same day. Step 1, the probe, is
-> done. A selection is faster than in Julia. The rule of section 6 does not fit some methods of the editor, so **the plan stops for a decision of the owner**:
-> section 3 has a better rule as a proposal. It is the second of five language plans for the port of the projectured editor. The other steps start after step 6 of
+> done. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. The other steps start after step 6 of
 > [the compiler that compiles itself](the-compiler-compiles-itself.md), so the server and the run process are written one
 > time.
 
@@ -40,8 +39,8 @@ name](a-field-is-found-by-its-name.md); E. [the outside](a-program-has-tasks-fil
 | 5 | The compiler finds the type of a call that selects its method at run time. A promise is possible, and not necessary. | the owner, 2026-12-16 ([decision 22](../../documentation/design/design-decisions.md#22-the-compiler-finds-the-type-of-an-open-call-and-a-promise-is-possible)) |
 | 6 | A call goes to a slot that is named by what the caller knows. A closure is named by its place. The use of a field reads only this field. | proposals of step 1 of the plan of the compiler (decisions 19 to 21) |
 
-All other choices in this plan are proposals of the assistant, which the owner approved with the plan. The probe of step 1 added the four proposals at the end
-of section 3, which wait for the owner.
+All other choices in this plan are proposals of the assistant, which the owner approved with the plan. The probe of step 1 added the four points at the end
+of section 3, which the owner approved on 2026-12-17.
 
 ## 3. What the measures showed
 
@@ -90,7 +89,9 @@ ran before, no list is new.
 
 ### What the probe of step 1 showed
 
-**Does the rule of section 6 select the method of Julia? Not always: it finds no winner for some calls of 84 functions of the editor.**
+The first form of the rule in section 6 was: *of the methods that fit, the one that accepts the fewest types wins: each call that fits it must also fit the others.*
+
+**Does the first rule select the method of Julia? Not always: it finds no winner for some calls of 84 functions of the editor.**
 [select-methods.jl](../../probe/select-methods.jl) took the 3,959 functions of the loaded editor that have two or more methods, with one or more of the editor. They have 31,555 methods. These
 numbers also contain the functions that make a value of a type, such as `Label(...)`. The lists of types come from two places: the lists for which Julia compiled a method when one of four groups of 18
 example documents ran, and lists that the probe made by chance so that they fit the methods.
@@ -98,7 +99,7 @@ example documents ran, and lists that the probe made by chance so that they fit 
 | | Compiled lists, for each group of examples | Lists by chance |
 |---|---|---|
 | lists for which Julia selects a method | 35,437 to 38,021 | 696,812 |
-| the rule of section 6 finds no winner | 651 to 678 | 7,499 |
+| the first rule finds no winner | 651 to 678 | 7,499 |
 | the better rule below finds no winner | 604 to 625 | 362 |
 | one of the two rules selects another method than Julia | 0 | 0 |
 
@@ -157,13 +158,12 @@ better rule selects the same method for each list, and it also finds the method 
   selection takes 6.5 ns. With 100,000 calls in a row, the processor can not learn the order of the types, and the two need 4.7 and 6.7 ns.
 - **General code** needs about 0.2 of the time of the general code of Julia, and 5 to 10 times that of exact code for this very small method.
 
-**Four proposals of the assistant, which wait for the owner:**
+**Four proposals of the assistant, which the owner approved on 2026-12-17:**
 
-1. **The better rule** replaces the one of section 6.
+1. **The better rule** replaces the first one. Section 6 has it.
 2. **A pair of methods without a winner stays an error,** also when Julia selects one. The message names both methods, and an agent adds a third one or makes one of them narrower.
    The rule of section 4, that each accepted program gives the result of stock Julia, then has this limit, and point 4 of the proof in section 13 too.
-3. **A call that selects passes each argument as a pointer,** so a small value gets a box. Each method gets a small second entry, which reads the values from the pointers. The plan did not say
-   who does this. The C program works in this way.
+3. **A call that selects passes each argument as a pointer,** so a small value gets a box. Each method gets a small second entry, which reads the values from the pointers. The C program works in this way.
 4. **No test of the types in the caller,** also for two or three methods. Such a test is a list of methods in the machine code, and each new method would compile each caller again. An agent that
    needs these 2 to 5 ns writes `if x isa Label` itself.
 
@@ -183,7 +183,8 @@ methods. The methods that macros make are in this number.
 | a name for a type | `const Cell = ReactiveCell{Any}` | |
 | the question for a method | `hasmethod(width, Tuple{Label})` | 19 places |
 
-**The rule stays:** each accepted program gives the result of stock Julia, also when a call finds no method.
+**The rule stays:** each accepted program gives the result of stock Julia, also when a call finds no method. It has one limit: for some pairs of methods, only Julia finds a winner, and
+the run stops (section 6).
 
 ## 5. A value whose type the caller does not know
 
@@ -233,13 +234,20 @@ the **table of selections** of its process:
 - **No machine code holds a list of the methods or of the types.** So a new method compiles only itself, and a new type compiles
   nothing.
 
-**The rule.** A method fits when each argument is of its declared type. Of the methods that fit, the one that accepts the
-fewest types wins: each call that fits it must also fit the others. When there is no such method, the run stops, as in Julia:
+**The rule.** A method fits when each argument is of its declared type. Of the methods that fit, the one wins that accepts the
+fewest types for the number of arguments of the call: each call with this number that fits it must also fit the others. If two methods accept the same of these calls, the one that
+accepts fewer of all calls wins. When there is no such method, the run stops:
 
 | Case | In the run | In the answer to the edit |
 |---|---|---|
 | no method fits | `stopped`: "no method `width` for `Image`" | an error, when no type that the caller can have fits |
 | two methods fit, and none of them wins | `stopped`, with both methods | a message that names both. Julia finds 249 such pairs in the editor |
+
+In the second case, Julia selects a method for some pairs. The run stops for them too, and an agent adds a third method or makes one of the two narrower. Section 3 has the pairs that the
+probe found.
+
+**How the arguments reach the method.** The caller does not know which method runs, so it passes each argument as one pointer, and a small value gets a box (section 5). Each
+method gets a second small entry, which reads the values from the pointers and then goes to its machine code. A caller that knows its method uses the first entry, as today.
 
 **The table is also the record of a test.** A new process starts with an empty table. When a test ends, the rows are the
 selections that it made: "`width` for a `Label` is `width(::Label)`". The store keeps them with the result. After an edit, the
@@ -247,7 +255,8 @@ test runs again only when a row would be different now, or when a function that 
 when its answer is "no".
 
 **Rejected:** a machine code for each slot that compares the types one after the other. `print_document` has several hundred methods, and
-each new one would compile this code again.
+each new one would compile this code again. **Rejected:** a test of the types in the caller when a function has two or three methods, as in Julia. It saves 2 to 5 ns, and each new method compiles
+each caller again. An agent that needs this time writes `if x isa Label`.
 
 ## 7. The machine codes of a method
 
@@ -360,8 +369,8 @@ The compiler itself uses the old language until the end of this plan.
 
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit.
 
-- [x] **Step 1: the probe.** It has two parts, and no compiler. Done on 2026-12-17. Section 3 has the results. Some methods of the editor do not fit the rule of
-  section 6, so the plan stops here for a decision of the owner about the four proposals of section 3.
+- [x] **Step 1: the probe.** It has two parts, and no compiler. Done on 2026-12-17. Section 3 has the results. Some methods of the editor did not fit the first rule,
+  so the plan stopped here, and the owner approved the four points of section 3.
   *The rule:* the rule of section 6 in Julia, for all functions of the editor with many methods, and for the lists of types that the 53
   examples use.
   *The speed:* a small C program with boxes, the table of selections, a general code and an exact code, beside the same program in Julia.
@@ -389,7 +398,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 1. each kept result is equal to one of an empty store;
 2. each test gives the result of stock Julia, also when it stops;
 3. each test gives the same result with only general codes;
-4. each call selects the method that Julia selects;
+4. each call selects the method that Julia selects, or stops with the names of two methods;
 5. the order of the tests and the number of the processes change no result and no set of codes.
 
 One difference stops the plan until its cause is known.
