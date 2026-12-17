@@ -5,6 +5,13 @@ using Giulia: StructCheck, close_server!, find_obstacles, get_branch_state!, ope
 
 load_helpers("JuliaComparison", "NamedProgram", "RandomEdit", "RandomProgram", "ServerUse", "StoreUse")
 
+"Print two results when they differ. Return whether they are equal."
+function compare_results(place, result, expected)
+    result == expected && return true
+    println("A difference $place:\n$result\nexpected:\n$expected\n")
+    return false
+end
+
 # The proof that a kept answer is correct. After each random edit, three systems give the outcome of each test: the
 # server, which keeps code and results; a server with an empty store; and stock Julia.
 
@@ -226,6 +233,8 @@ function compare_runs(random, program_count, edit_count)
                 show(state) = "\"state\": $(write_state(convert_state(first_type, state)))}"
                 versions = [get_program(server.store, "main")]
                 for edit_index in 0:edit_count
+                    place = "after $edit_index edits"
+                    compare_state(line, state) = counts[contains(line, show(state)) || compare_results(place, line, show(state)) ? :equal : :different] += 1
                     if edit_index > 0
                         definitions = get_named_program(server.store, "main").definitions
                         number, choice = get_program_number(server.store, "main"), rand(random)
@@ -243,20 +252,18 @@ function compare_runs(random, program_count, edit_count)
                     end
                     while is_state((line = readline(process);))
                         state = steps.advance(state)
-                        counts[contains(line, show(state)) ? :equal : :different] += 1
+                        compare_state(line, state)
                     end
                     new_steps = load_steps(get_checked_program(server.store, "main"))
                     can_take = new_steps !== nothing && new_steps.form == steps.form
-                    can_take == contains(line, "\"changed\"") || (counts[:different] += 1)
+                    compare_results("$place: does the program take the edit? $line", contains(line, "\"changed\""), can_take) || (counts[:different] += 1)
                     counts[can_take ? :taken : :refused] += 1
                     can_take && (steps = new_steps)
                     state = edit_index == 0 ? steps.make_state() : convert_state(steps.type, state)
-                    if edit_index == 0
-                        counts[contains(readline(process), show(state)) ? :equal : :different] += 1
-                    end
+                    edit_index == 0 && compare_state(readline(process), state)
                     # One step or more after each edit, so that an edit does not hide the one before it.
                     state = steps.advance(state)
-                    counts[contains(readline(process), show(state)) ? :equal : :different] += 1
+                    compare_state(readline(process), state)
                 end
             end
         end
@@ -351,7 +358,7 @@ function compare_with_twin(random, command_count)
         function ask(arguments...; input = "")
             seed[] = rand(random, UInt64)
             answer, expected = (ask_server(one, arguments...; input) for one in (server, twin))
-            counts.different[] += remove_work(answer.text) != remove_work(expected.text)
+            compare_results("in the answer to $(join(arguments, ' '))", remove_work(answer.text), remove_work(expected.text)) || (counts.different[] += 1)
             return answer
         end
         ask("set", "main"; input = make_tested_program(random))
@@ -388,9 +395,11 @@ function compare_with_twin(random, command_count)
             ask_collect() = ask_server(server, "collect").text
             counts.deleted[] += parse(Int, match(r"\"programs\": (\d+)", ask_collect())[1])
             # Nothing more goes, and each test that a branch has is still answered.
-            counts.different[] += !startswith(ask_collect(), """{"deleted": {"programs": 0, "contents": 0, "code": 0, "results": 0}""")
+            answer = ask_collect()
+            nothing_deleted = """{"deleted": {"programs": 0, "contents": 0, "code": 0, "results": 0}"""
+            startswith(answer, nothing_deleted) || compare_results("in a second `collect`", answer, nothing_deleted) || (counts.different[] += 1)
             counts.kept_work[] += count(name -> endswith(ask("test", name).text, "\"compiled\": [], \"ran\": []}\n"), branches) == length(branches)
-            counts.different[] += !isempty(find_code_faults(server.store))
+            compare_results("in the code file", find_code_faults(server.store), []) || (counts.different[] += 1)
         end
     end; draw_seed)
     return map(getindex, counts)
@@ -437,7 +446,11 @@ function compare_agents(random, agent_count, edit_count)
         with_server() do server
             ask(commands) = [ask_server(server, arguments...; input).text for (arguments, input) in commands]
             ask(commands)
-            different = sum(((commands, agent_answers),) -> count(remove_order.(agent_answers) .!= remove_order.(ask(commands))), zip(agents, answers))
+            different = 0
+            for (commands, agent_answers) in zip(agents, answers), ((arguments, _), answer, expected) in zip(commands, agent_answers, ask(commands))
+                different += !compare_results("in the answer to $(join(arguments, ' '))", remove_order(answer), remove_order(expected))
+            end
+            compare_results("in the code file", faults, [])
             return (; different, faults = length(faults))
         end
     end

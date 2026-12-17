@@ -1,0 +1,166 @@
+# The random comparisons of the language: the reader with the parser of Julia, the printer with the reader, and the results of a program with
+# those of stock Julia.
+
+load_helpers("Example", "JuliaReader", "LanguageRun", "LanguageText", "RandomEdit", "RandomLanguageProgram", "RandomProgram")
+
+# The new reader knows more rules than the syntax. These are parts of the messages of these rules.
+const LANGUAGE_RULES = r"before it has a value|can never run|two times|ends without|is a variable here|needs (a|one|two|\d) value|`0 - value`|no loop is around|gives no value|no definition|nothing uses this value|can not be a name|Julia uses it|is a (type|function) of the language|there are two|number of values|C takes and gives|empties the array"
+# It also rejects some forms on purpose: a name with other letters than those of ASCII, a text with other signs after `\\`, `const`
+# before a new line, a name in parentheses after `for`, and a bracket after the head of a construct in the same line.
+const FORM_RULES = r"a name holds only the letters|a text has the form|write a loop as|write a constant as|missing before this bracket|missing after this text"
+# `in`, `isa` and `where` are no names, a keyword is no type, a name after a `.` has no `:` and stands after one new line at most, and
+# a product has its `*`.
+const STRICTER_TEXTS = r"\b(in|isa|where)\b|::\s*(break|return|continue|function)\b|\.\s*(:|\n\s*\n)|\d[a-zA-Z_(]|([)\]}]|true|false)[\w(]"
+
+is_stricter(text, messages) = occursin(STRICTER_TEXTS, text) || any(message -> occursin(LANGUAGE_RULES, message) || occursin(FORM_RULES, message), messages)
+find_messages(text) = Compiler.read_definitions(text, Compiler.make_names()).error_messages
+
+"""
+Read texts with the new reader and with the parser of Julia. Return how many texts both accept with equal trees, both reject, only the
+new reader rejects because of a rule of the language, and how many differ.
+"""
+function compare_readers(texts)
+    accepted = rejected = stricter = different = 0
+    for text in texts
+        expected, result = JuliaReader.describe_definitions(text), describe_definitions(text)
+        if expected === nothing && result === nothing
+            rejected += 1
+        elseif expected !== nothing && expected == result
+            accepted += 1
+        elseif expected !== nothing && result === nothing && is_stricter(text, find_messages(text))
+            stricter += 1
+        else
+            different += 1
+            println("The readers differ:\n$text\nthe parser of Julia: $expected\nthe new reader: $result\n$(join(find_messages(text), '\n'))\n")
+        end
+    end
+    return (; accepted, rejected, stricter, different)
+end
+
+# Tokens from the whole syntax of Julia.
+const JULIA_TOKENS = [
+    EXTRA_TOKENS; "[ ] { } ; : && || ! -> => \" ' 0x1 1.5 2_0 1__2 007 # #= =# for while begin do in isa where @m \$ ? += ... .. .+ -- % / ^ <= != === mutable" |> split;
+    "abstract type const _ ` \\ | ~ let try module quote global <: |> & a! a!=b 1e5 2f 3x \"a\" 'c' break import macro .x ::Int ÷ é .= () [1] // << > :a (x,)" |> split;
+    "\n# c\n"; "\r"; "\t"; "end end"; "9223372036854775808"; "-9223372036854775808"; "- 1"; "x ? 1 : 2";
+    "for x in" ; "while x"; "for i in 1:2"; "break"; "continue"; "\"\""; "\"\\n\""; "\"\\\$\\\\\""; "\"a\$b\""; "\"\"\"a\"\"\""; "\"é\\x\""; "'a'"; "x[1]"; "x[1] ="; "x.y ="; "Int[]";
+    "Vector{Int}[]"; "[1, 2]"; "[x -1]"; "[x - 1]"; "Vector{"; "Ptr{UInt8}"; "const x ="; "mutable struct"; "xor"; "push!(x, 1)"; "error(\"a\")";
+    ">>>"; "<<"; ">>"; "!="; "!x"; "x:y"; "ccall((:f, L), Int, (Int,), 1)"; "(:f, L)"; "(Int,)"; "end"; "function f()"; "return"]
+
+"""
+Read `count` random programs, and ten times as many random changes of texts. Both readers must accept each program.
+"""
+function compare_random_texts(random, count)
+    programs = compare_readers(make_random_program(random) for _ in 1:count)
+    long_definitions = filter(text -> ncodeunits(text) > 200 && !startswith(text, "const"), read_compiler_definitions())
+    sources = [split_tokens(text) for text in [split(EXAMPLE, "\n\n"); long_definitions]]
+    (; accepted, rejected, stricter, different) = compare_readers(mutate(random, rand(random, sources); extra_tokens = JULIA_TOKENS) for _ in 1:10count)
+    return (; accepted, rejected, stricter, different = different + count - programs.accepted)
+end
+
+"A reading as values that Julia compares: the comment of the text, and each definition with its notes."
+function describe_reading(reading)
+    describe(note) = (note.node, note.kind, note.text)
+    return reading.comment, [(describe_node(reading.names, definition.tree), map(describe, definition.notes)) for definition in reading.definitions]
+end
+
+read_text(text) = Compiler.read_definitions(text, Compiler.make_names())
+print_text(text) = Compiler.print_definitions(read_text(text))
+
+# A new line is possible after these tokens.
+const BREAK_TOKENS = [",", "+", "-", "*", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "&", "|", "<<", ">>>"]
+
+"The tokens of a text, and whether each one is a comment."
+split_comments(text) = [(String(codeunits(text)[token.range]), JuliaSyntax.kind(token) == JuliaSyntax.K"Comment") for token in JuliaSyntax.tokenize(text)]
+
+"The lines of code that are too long and have a place for a new line."
+function find_wrong_lines(text)
+    wrong_lines, line, has_place, previous = String[], "", false, ""
+    for (token, is_comment) in [split_comments(text); ("\n", false)]
+        is_comment && continue
+        has_place |= previous in BREAK_TOKENS && token == " "
+        previous = token
+        parts = split(token, '\n')
+        line *= parts[1]
+        for part in parts[2:end]
+            has_place && length(rstrip(line)) > Compiler.LINE_LIMIT && push!(wrong_lines, line)
+            line, has_place = part, false
+        end
+    end
+    return wrong_lines
+end
+
+find_comment_words(text) = sort!([String(word.match) for (token, is_comment) in split_comments(text) if is_comment for word in eachmatch(r"\bc\d+\b", token)])
+
+"What is wrong with the printed form of a text, or `nothing`. The reader accepts the text."
+function find_printer_fault(text)
+    reading = read_text(text)
+    printed = Compiler.print_definitions(reading)
+    result = read_text(printed)
+    isempty(result.error_lines) || return "the reader rejects the printed text: $(first(result.error_messages))"
+    describe_reading(reading) == describe_reading(result) || return "the tree or the notes are others"
+    Compiler.print_definitions(result) == printed || return "the bytes are others"
+    JuliaReader.describe_definitions(text) == JuliaReader.describe_definitions(printed) || return "Julia reads another program"
+    find_comment_words(text) == find_comment_words(printed) || return "a comment is lost, or there two times"
+    isempty(find_wrong_lines(printed)) || return "a line is too long: $(first(find_wrong_lines(printed)))"
+    return nothing
+end
+
+"Print each text that the reader accepts. Return how many it accepts, and how many have a fault in their printed form."
+function compare_printed(texts)
+    accepted = different = 0
+    for text in texts
+        isempty(read_text(text).error_lines) || continue
+        accepted += 1
+        fault = find_printer_fault(text)
+        fault === nothing && continue
+        different += 1
+        println("The printer has a fault: $fault\n$text\n")
+    end
+    return (; accepted, different)
+end
+
+# Each piece comes between two tokens. `cN` is a word of its own.
+const LAYOUT_PIECES = [" ", "  ", "\n", "\n\n", "\n\n\n", " # cN\n", "# cN\n", "#cN\n", "\n# cN\n", "\n\n# cN\n\n", "\n  # cN\n  #   cN\n", "\n# cN\n\n# cN\n",
+    " #= cN =# ", "#=cN=#", "\n#= cN\n     cN\n=#\n", " #= cN\n\n cN =#", ";", " ; # cN\n", "\n#\n", " #\n", "# cN  \n", "\n# cN\n#\n# cN\n", " #= cN #= cN =# =# # cN\n"]
+
+"The same program with another layout: some new comments, lines and spaces, and other digits of some numbers."
+function change_layout(random, text)
+    tokens = split_tokens(text)
+    count = 0
+    make_piece() = replace(rand(random, LAYOUT_PIECES), "cN" => _ -> "c$(count += 1)")
+    for _ in 1:rand(random, 1:8)
+        insert!(tokens, rand(random, 1:length(tokens)+1), make_piece())
+        place = rand(random, eachindex(tokens))
+        tokens[place] == "\n" && (tokens[place] = make_piece() * "\n")
+        occursin(r"^\d\d+$", tokens[place]) && (tokens[place] = rand(random, (tokens[place][1:1] * "_" * tokens[place][2:end], "0" * tokens[place])))
+    end
+    return join(tokens)
+end
+
+"""
+Print `count` random programs, these programs with another layout, and twenty times as many definitions of the compiler with another
+layout. The reader must accept each random program.
+"""
+function compare_random_prints(random, count)
+    programs = [first(make_language_program(random)) for _ in 1:count]
+    definitions = read_compiler_definitions()
+    changed_texts = [[change_layout(random, program) for program in programs]; [change_layout(random, rand(random, definitions)) for _ in 1:20count]]
+    printed, changed = compare_printed(programs), compare_printed(changed_texts)
+    return (; changed.accepted, different = printed.different + changed.different + count - printed.accepted)
+end
+
+const TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS)
+
+"Run `count` random programs of the whole language, and compare each call with stock Julia."
+function compare_language_programs(random, count)
+    calls = different = 0
+    for _ in 1:count
+        text, runs = make_language_program(random)
+        program_calls = [run => argument for run in runs for argument in ("", "héllo")]
+        differences = find_differences(text, program_calls; known_text = TEXT_FUNCTIONS, known = TEXT_MODULE, is_interpreted = true, time_limit = 0.02)
+        calls += length(program_calls)
+        different += length(differences)
+        isempty(differences) || println("These calls differ: ", join(differences, '\n'), "\nin the program:\n$text\n")
+    end
+    return (; calls, different)
+end

@@ -106,10 +106,10 @@ function with_tested_compiler(action)
 end
 
 """
-Make random faults until `count` of them make a test of the compiler fail. Return the report of each one, and the number of faults
-that no test found.
+Make random faults until `count` of them make a test of the compiler fail. Call `show_report` with the report of each one and the
+function with the fault. Return the reports, and the number of faults that no test found.
 """
-function explain_random_faults(server, ask, random, count; show_report = (report, fault) -> nothing)
+function explain_random_faults(show_report, server, ask, random, count)
     reports, hidden_count = FaultReport[], 0
     ask("branch", "fault", "main")
     state = get_branch_state!(server, "main")
@@ -140,4 +140,17 @@ function explain_random_faults(server, ask, random, count; show_report = (report
         ask("set", "fault"; input = text)
     end
     return reports, hidden_count
+end
+
+"Make random faults until `count` of them have a report. Return how many faults no test found, and how many reports name another function."
+function check_random_reports(random, count)
+    different = 0
+    _, hidden = with_tested_compiler() do server, ask
+        explain_random_faults(server, ask, random, count) do report, fault
+            report.is_right && return
+            different += 1
+            println("The report of $(report.test) does not name $(report.slot):\n$(report.answer)\nThe function with the fault:\n$fault\n")
+        end
+    end
+    return (; reports = count, hidden, different)
 end

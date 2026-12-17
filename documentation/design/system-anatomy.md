@@ -426,7 +426,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `JuliaComparison.jl`, `JuliaReader.jl` | the same program in stock Julia, and the same text with the parser of Julia |
 | `LanguageRun.jl`, `MachineCode.jl` | the calls of compiled functions, in the run process and in the test process |
 | `RandomProgram.jl`, `RandomLanguageProgram.jl`, `RandomEdit.jl` | random programs, and random changes of a text and of a definition |
-| `SystemComparison.jl` | the random comparisons of the whole system |
+| `LanguageComparison.jl`, `QuestionComparison.jl`, `BinderComparison.jl`, `SystemComparison.jl` | the random comparisons: of the language, of the kept answers of the compiler, of the names of things, and of the whole system |
 | `CompilerFaults.jl` | random faults in the compiler, and the report of each one |
 
 Some kinds of tests are special:
@@ -445,17 +445,46 @@ Some kinds of tests are special:
   equal to a new one. The machine code of the compiler gives the same texts as Julia, and compiles the compiler to the same bytes.
 - **The printer:** the text that it makes of a definition gives the same tree, the same comments and the same bytes again, and Julia reads
   the same program. The test uses the sources of the compiler and random programs with random spaces, lines and comments.
-  `GIULIA_PRINTED_PROGRAMS=10000` makes more of them.
 - **The binder:** random edits with each command, in programs where many things have the same name. After each edit, each use that meant a
   thing before means the same one, the text that an agent sees gives the same program again, and each check is equal to a new one.
-  `GIULIA_EDITS=10000` makes more of them.
 - **Random faults:** a program of the store holds the whole compiler with tests of its own. Each random fault that breaks a test gets a
-  report, and the report must name the changed function or one that calls it. `GIULIA_FAULTS=100` makes more of them, and `GIULIA_SEED` other ones.
-- **Long comparisons:** [run-long-comparisons.jl](../../test/run-long-comparisons.jl) does the random comparisons with
-  much more work, in many processes. Run it by hand after a change of what the server keeps.
+  report, and the report must name the changed function or one that calls it.
 - **The measures:** [run-measures.jl](../../test/run-measures.jl) measures the time of a cycle and the memory of the
   programs that run, and compares them with the limits of the first plan.
 - **The documents:** [DocumentationTest.jl](../../test/DocumentationTest.jl) checks the header and the links.
+
+### The random comparisons
+
+A test does a random comparison with little work. [run-comparisons.jl](../../test/run-comparisons.jl) does the same one with much work, in many
+processes. `julia --project test/run-comparisons.jl proof 100` runs 100 rounds:
+
+```
+seed 1007: a difference
+┌ Error: the three systems do not agree
+…
+seed 1031: over the limit of 120 s, at: Merge.jl:41, Edit.jl:92
+proof: 100 rounds, 2 with a difference, 124.8 s
+  blocked 84200, changed 5610, compiled 19410, different 1, edits 9900, …
+```
+
+A round has a seed of its own. `proof 1 --seed 1007` runs one round again alone. Only the first round with a difference shows
+what it printed. The second line has the sum of what the rounds counted, so it also shows what the random work reached.
+
+| Kind | One round | Run it after a change of |
+|---|---|---|
+| `proof` | 100 edits: the server, an empty store and stock Julia give the same outcome of each test | what the server keeps |
+| `programs` | 50 edits: a program that runs has the states of Julia | the run process, the layout of values |
+| `agents` | 16 agents at the same time get the answers that each one gets alone | the locks, the store |
+| `collect` | 300 commands: a server that deletes gives the answers of one that keeps all | `collect`, the store |
+| `reader` | 11,000 texts: the reader agrees with the parser of Julia | the reader |
+| `printer` | 60 programs and 1,260 other layouts: the printed text gives the same tree again | the printer |
+| `language` | 20 programs give the results of stock Julia | the checker, the machine code |
+| `questions` | 500 edits: each kept answer is equal to a new one | the questions of the compiler, what an answer reads |
+| `binder` | 1,500 edits: each name keeps its thing | the binder, the commands |
+| `reports` | 5 faults in the compiler: the report names the changed function, or one that calls it | `explain` |
+
+The seeds start at 1000, or at `--seed <number>`. A round can take 120 s (`--limit`), and a process ends after at most 5 rounds. When a
+process ends in a round, this round has a fault, and another process does the rounds after it.
 
 ## Limits of today
 

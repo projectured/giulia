@@ -215,7 +215,7 @@ these questions, and it copies all other checks and keys from the program before
 - **Rejected:** a check of each function after each edit, which takes about 190 ms with the keys for 10,000 functions.
 - **Cost:** the copies of the tables still grow with the program.
 - **Shown by:** [BinderTest.jl](../../test/BinderTest.jl), [ProofTest.jl](../../test/ProofTest.jl) and
-  [run-long-comparisons.jl](../../test/run-long-comparisons.jl): after 10,000 random edits, all checks and keys were equal to new ones.
+  [run-comparisons.jl](../../test/run-comparisons.jl): after 10,000 random edits, all checks and keys were equal to new ones.
 
 ## 17. The command lies in the folder of its store
 

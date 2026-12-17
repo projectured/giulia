@@ -1,0 +1,95 @@
+# Runs one of the random comparisons with much work, in many processes. A round has random work of its own, which comes from its seed, so it
+# can run again alone:
+#
+#   julia --project test/run-comparisons.jl questions 40               40 rounds, with the seeds 1000 to 1039
+#   julia --project test/run-comparisons.jl questions 1 --seed 1007    one of these rounds
+#
+#   kind       one round
+#   proof      100 edits: the server, an empty store and stock Julia give the same outcome of each test
+#   programs   50 edits: a program that runs has the states of Julia, while another agent deletes old code
+#   agents     16 agents at the same time, with 10 edits each: each one gets the answers that it gets alone
+#   collect    300 commands: a server that deletes gives the answers of a server that keeps all
+#   reader     11,000 texts: the reader and the parser of Julia accept the same ones, and give the same tree
+#   printer    60 programs and 1,260 other layouts: the printed text gives the same tree and the same comments again
+#   language   20 programs that use the whole language give the results of stock Julia
+#   questions  500 edits of a program and of the compiler: each kept answer is equal to a new one
+#   binder     1,500 edits: each name keeps its thing
+#   reports    5 faults in the compiler: the report names the changed function, or one that calls it
+#
+# `--processes <number>` says how many processes run at the same time, `--limit <number>` how many seconds one round can take, and
+# `--memory <number>` how many MB of memory a process can use. The exit code is 1 when a round found a difference, or did not end.
+
+include("Workers.jl")
+
+# Each kind with the helper file that has it, and one round of it.
+const COMPARISONS = Dict(
+    "proof" => ("SystemComparison", random -> compare_three_systems(random, 100)),
+    "programs" => ("SystemComparison", random -> compare_runs(random, 1, 50)),
+    "agents" => ("SystemComparison", random -> compare_agents(random, 16, 10)),
+    "collect" => ("SystemComparison", random -> compare_with_twin(random, 300)),
+    "reader" => ("LanguageComparison", random -> compare_random_texts(random, 1000)),
+    "printer" => ("LanguageComparison", random -> compare_random_prints(random, 60)),
+    "language" => ("LanguageComparison", random -> compare_language_programs(random, 20)),
+    "questions" => ("QuestionComparison", random -> compare_questions(random, 500)),
+    "binder" => ("BinderComparison", random -> check_random_edits(random, 1500)),
+    "reports" => ("CompilerFaults", random -> check_random_reports(random, 5)))
+
+# A process starts with this argument, the kind and the seeds of its rounds.
+const START_OF_PROCESS = "--rounds"
+const IS_PROCESS = first(ARGS, 1) == [START_OF_PROCESS]
+# Julia never frees the modules that a round makes, so a process ends after at most this many rounds.
+const ROUNDS_OF_A_PROCESS = 5
+
+"Do a round, and say what it counted. A round that throws found a difference."
+function run_round(compare, seed)
+    counts = try
+        compare(MersenneTwister(seed))
+    catch exception
+        foreach(println, shorten_frames(sprint(showerror, exception, catch_backtrace())))
+        (; different = 1)
+    end
+    print_result(seed, join(("$name=$count" for (name, count) in pairs(counts)), ' '))
+end
+
+"""
+Run the rounds with some seeds in many processes. Print the seed of each round with a difference, and for the first one also what it
+printed. Return whether there is none.
+"""
+function run_comparison(kind, seeds; process_count, limits...)
+    counts, different_seeds = Dict{String,Int}(), String[]
+    make_command(some_seeds) = `$(make_julia_command()) $(@__FILE__) $START_OF_PROCESS $kind $some_seeds`
+    piece_count = min(ROUNDS_OF_A_PROCESS, cld(length(seeds), process_count))
+    time = @elapsed run_pieces(make_command, seeds; piece_count, process_count, limits...) do (; name, text, fault, places, output)
+        round_counts = Dict(name => parse(Int, count) for (name, count) in split.(split(text), '='))
+        mergewith!(+, counts, round_counts)
+        isempty(fault) && all(name -> get(round_counts, name, 0) == 0, ("different", "faults")) && return
+        println("seed $name: ", isempty(fault) ? "a difference" : fault, isempty(places) ? "" : ", at: " * join(places, ", "))
+        isempty(different_seeds) && show_output(output)
+        push!(different_seeds, name)
+    end
+    println(kind, ": ", length(seeds), " rounds, ", isempty(different_seeds) ? "no difference" : "$(length(different_seeds)) with a difference", ", ",
+            round(time; digits = 1), " s")
+    println("  ", join(("$name $(counts[name])" for name in sort!(collect(keys(counts)))), ", "))
+    return isempty(different_seeds)
+end
+
+if IS_PROCESS
+    watch_input()
+    include("Setup.jl")
+    load_helpers(first(COMPARISONS[ARGS[2]]))
+end
+
+if IS_PROCESS
+    foreach(seed -> run_round(last(COMPARISONS[ARGS[2]]), parse(Int, seed)), ARGS[3:end])
+else
+    options, arguments = read_options(ARGS, (; seed = 1000, processes = find_process_count(), limit = 120, memory = 3000))
+    round_count = tryparse(Int, get(arguments, 2, ""))
+    if length(arguments) != 2 || !haskey(COMPARISONS, arguments[1]) || round_count === nothing
+        println(stderr, "say a kind and the number of its rounds. The kinds are $(join(sort!(collect(keys(COMPARISONS))), ", "))")
+        exit(2)
+    end
+    build_package()
+    is_equal = run_comparison(arguments[1], range(options.seed; length = round_count); process_count = options.processes, time_limit = options.limit,
+                              memory_limit = options.memory * 2^20)
+    exit(is_equal ? 0 : 1)
+end

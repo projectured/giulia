@@ -107,6 +107,32 @@ read_group(path) = parse(Int, read(path * ".group", String))
         end
     end
 
+    @testset "a piece of work that ends its process has a fault, and another process does the pieces after it" begin
+        mktempdir() do folder
+            path = joinpath(folder, "pieces.jl")
+            write(path, """
+                include($(repr(joinpath(@__DIR__, "Workers.jl"))))
+                for piece in ARGS
+                    println("this is ", piece)
+                    piece == "2" && unsafe_store!(Ptr{Int}(8), 1)
+                    piece == "4" && sleep(1000)
+                    piece == "6" && exit(0)
+                    # The last two need more than the limit together.
+                    piece in ("7", "8") && sleep(3)
+                    print_result(piece, "the text of \$piece")
+                end
+                """)
+            results = PieceResult[]
+            run_pieces(result -> push!(results, result), pieces -> `$(make_julia_command()) $path $pieces`, 1:8; process_count = 2, piece_count = 4, time_limit = 5, memory_limit = 2^30)
+            sort!(results; by = result -> result.name)
+            @test [result.name for result in results] == string.(1:8)
+            @test [(result.name, result.fault) for result in results if !isempty(result.fault)] ==
+                  [("2", "ended with the signal 11"), ("4", "over the limit of 5 s"), ("6", "the process ended before the piece")]
+            @test all(result -> result.text == (isempty(result.fault) ? "the text of $(result.name)" : ""), results)
+            @test [split(result.output, '\n'; keepempty = false)[1] for result in results] == ["this is $piece" for piece in 1:8]
+        end
+    end
+
     @testset "a wrong option or file" begin
         ask(arguments...) = (errors = IOBuffer(); run(pipeline(ignorestatus(make_test_command(arguments...)); stdout = devnull, stderr = errors)); String(take!(errors)))
         @test ask("--limit", "x") == ask("--unknown", 1) == ask("--limit") == "the options are --processes <number>, --limit <number>, --memory <number>\n"

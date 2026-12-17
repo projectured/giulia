@@ -617,7 +617,7 @@ with 32 hardware threads, while other work used about half of them. The table of
   Then the second program takes 2.7 times the time of Julia. The second plan changes this.
 
 **The tests** take 23 to 25 s, as after step 7. The long comparisons have a script now:
-[run-long-comparisons.jl](../../test/run-long-comparisons.jl). It needs 2 minutes for the 10,000 edits of the proof with 6 processes.
+[run-comparisons.jl](../../test/run-comparisons.jl). It needs 2 minutes for the 10,000 edits of the proof with 6 processes.
 
 ## 10. The proof and the measures
 

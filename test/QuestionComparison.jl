@@ -1,0 +1,169 @@
+# The random comparison of the questions: after edits of a program and of the compiler itself, each kept answer is the one of an empty program.
+
+load_helpers("LanguageRun", "LanguageText", "RandomEdit", "RandomLanguageProgram")
+
+# The compiler as a program, the place of the machine code of its functions by their texts for LLVM, and for each function the number of
+# the answer that its machine code comes from.
+const COMPILER_PROGRAM = ask_about(CompilerInJulia.SOURCE)
+const PART_CODES = Dict{String,Ptr{UInt8}}()
+const PART_ANSWERS = zeros(Int, length(Compiler.PART_NAMES))
+const PART_NUMBERS = Dict(name => length(Compiler.PART_NAMES) + 1 - index for (index, name) in enumerate(Compiler.PART_NAMES))
+find_part(name) = findfirst(==(name), Compiler.PART_NAMES)
+
+"Give each function of the compiler whose code has another answer now to `action`: its number and its text for LLVM."
+function update_parts!(action)
+    for (index, slot) in enumerate(Compiler.PART_NAMES)
+        name = Compiler.get_number!(COMPILER_PROGRAM.names, slot)
+        number = Compiler.get_question!(COMPILER_PROGRAM, Compiler.ASK_CODE, name)
+        Compiler.find_answer!(COMPILER_PROGRAM, number)
+        (; answer) = COMPILER_PROGRAM.questions[number]
+        answer == PART_ANSWERS[index] && continue
+        PART_ANSWERS[index] = answer
+        action(index, Giulia.compute_llvm_text(Compiler, COMPILER_PROGRAM, name, PART_NUMBERS))
+    end
+end
+update_parts!((index, text) -> PART_CODES[text] = Compiler.get_part_code(index))
+
+"""
+Give a function of the compiler another text, and say it to the questions about a program. The compiler that runs compiles this text. The
+function gets new machine code, and so does each function that has a copy of it.
+"""
+function change_compiler!(questions, name, text)
+    Compiler.set_definition!(COMPILER_PROGRAM, Compiler.get_number!(COMPILER_PROGRAM.names, name), text)
+    Compiler.update_program!(COMPILER_PROGRAM)
+    update_parts!() do index, llvm_text
+        Compiler.set_part_code!(index, get!(() -> only(Compiler.map_code([make_block(llvm_text)])), PART_CODES, llvm_text))
+    end
+    (; program) = questions
+    version = Compiler.PART_VERSIONS[find_part(name)] = Compiler.compute_part_version(text)
+    Compiler.set_input!(program, Compiler.ASK_COMPILER_PART, Compiler.get_number!(program.names, name), version)
+end
+
+get_part_text(name) = Compiler.PART_TEXTS[find_part(name)]
+
+"Change a text at one place or more."
+function replace_text(text, change)
+    occursin(first(change), text) || error("the text does not hold $(first(change))")
+    return replace(text, change)
+end
+
+get_name(program, question) = program.names.texts[question.name]
+
+# Functions of the compiler with another text. Each one gives another answer.
+const COMPILER_CHANGES = [
+    "write_less!(LlvmWriter, Node)" => ("lt " => "lt  "),
+    "write_plus!(LlvmWriter, Node)" => ("add " => "add  "),
+    "write_if!(LlvmWriter, Node)" => ("then" => "yes"),
+    "find_equality_type!(FunctionChecker, Node)" => ("it gets" => "but it gets"),
+    "add_missing_function!(FunctionChecker, Node, Int)" => ("there is no" => "the program has no"),
+    "compute_layout(Program, Int)" => ("\"{ \"" => "\"{  \""),
+    "compute_copy(Program, Int)" => ("limit + 1" => "limit + 9"),
+    "write_stop_helper()" => ("define " => "define  ")]
+const IS_CHANGED = fill(false, length(COMPILER_CHANGES))
+
+"Switch a function of `COMPILER_CHANGES` to its other text."
+function switch_compiler!(questions, index)
+    name, change = COMPILER_CHANGES[index]
+    IS_CHANGED[index] = !IS_CHANGED[index]
+    change_compiler!(questions, name, IS_CHANGED[index] ? replace_text(get_part_text(name), change) : get_part_text(name))
+end
+
+"The kind and the name of a question."
+describe_question(program, number) = (question = program.questions[number]; (question.kind, get_name(program, question)))
+
+"""
+The answer to each question that the definitions of a program and their code need, with the questions that it read. The numbers of the
+sets of compiler functions are different in each program, so such a set has the names of its functions.
+"""
+function collect_answers(questions)
+    (; program) = questions
+    answers = Dict()
+    function describe_read(number)
+        kind, name = describe_question(program, number)
+        kind == Compiler.ASK_COMPILER_PARTS || return kind, name
+        return kind, join(sort!([program.names.texts[parse(Int, part)] for part in split(name, '\n'; keepempty = false)]), '\n')
+    end
+    get_number(kind, slot) = Compiler.get_question!(program, kind, Compiler.get_number!(program.names, slot))
+    waiting = [get_number(Giulia.get_answer_kind(slot), slot) for slot in keys(questions.known.definitions)]
+    append!(waiting, (get_number(Compiler.ASK_CODE, slot) for slot in keys(questions.known.definitions) if endswith(slot, ')')))
+    foreach(number -> Compiler.find_answer!(program, number), waiting)
+    while !isempty(waiting)
+        number = pop!(waiting)
+        question = program.questions[number]
+        key = describe_read(number)
+        haskey(answers, key) && continue
+        reads = question.reads[1:2:end]
+        answer = question.kind == Compiler.ASK_COMPILER_PARTS ? "" : program.answers.texts[question.answer]
+        is_current = question.state == Compiler.STATE_VALID && (question.is_in_circle || all(program.questions[question.reads[index]].answer == question.reads[index + 1] for index in 1:2:length(question.reads)))
+        answers[key] = (answer, is_current, question.is_in_circle, Set(map(describe_read, reads)))
+        append!(waiting, reads)
+    end
+    return answers
+end
+
+const COPY_LIMITS = ("", "0", "8", "60")
+
+"The programs whose definitions the edits take. The same name has another type in each one."
+make_programs(random) = [(text = first(make_language_program(random));
+                          Dict(get_slot(definition) => definition for definition in read_definitions(text * C_PROGRAM))) for _ in 1:8]
+
+"""
+Make random edits of a program, of the compiler and of its setting. After each edit, compare each answer and its record with those
+of an empty program. Return how many answers were compared, and how many edits gave a difference.
+"""
+function compare_questions(random, edit_count)
+    questions, answers, different, limit = Giulia.Questions(), 0, 0, ""
+    programs = make_programs(random)
+    try
+        for _ in 1:edit_count
+            choice = rand(random)
+            if choice < 0.2
+                switch_compiler!(questions, rand(random, eachindex(COMPILER_CHANGES)))
+            elseif choice < 0.25
+                limit = rand(random, COPY_LIMITS)
+                set_copy_limit!(questions, limit)
+            elseif choice < 0.35
+                Giulia.set_program!(questions, Giulia.Program(rand(random, programs)))
+            elseif choice < 0.6
+                definitions, other = copy(questions.known.definitions), rand(random, programs)
+                foreach(slot -> definitions[slot] = other[slot], rand(random, sort!(collect(keys(other))), rand(random, 1:2)))
+                Giulia.set_program!(questions, Giulia.Program(definitions))
+            else
+                definitions = copy(questions.known.definitions)
+                for _ in 1:rand(random, 1:2)
+                    if rand(random) < 0.15 && !isempty(definitions)
+                        delete!(definitions, rand(random, sort!(collect(keys(definitions)))))
+                    else
+                        definition = only(read_definitions(make_random_definition(random, Giulia.Program(filter(((_, definition),) -> !(definition isa Giulia.ConstantDefinition), definitions)))))
+                        definitions[get_slot(definition)] = definition
+                    end
+                end
+                Giulia.set_program!(questions, Giulia.Program(definitions))
+            end
+            counts = compare_answers(questions, limit)
+            answers += counts.answers
+            different += counts.different
+        end
+    finally
+        # The next random edits start from the same compiler.
+        foreach(index -> switch_compiler!(questions, index), findall(IS_CHANGED))
+    end
+    return (; answers, different)
+end
+
+set_copy_limit!((; program), limit) =
+    Compiler.set_input!(program, Compiler.ASK_SETTING, Compiler.get_number!(program.names, "copy limit"), limit)
+
+"Compare each answer with the one of an empty program. Return how many answers there are, and 1 when there is a difference."
+function compare_answers(questions, limit)
+    Compiler.update_program!(questions.program)
+    expected = Giulia.Questions()
+    set_copy_limit!(expected, limit)
+    Giulia.set_program!(expected, questions.known)
+    Compiler.update_program!(expected.program)
+    kept, new = collect_answers(questions), collect_answers(expected)
+    for key in union(keys(kept), keys(new))
+        get(kept, key, nothing) == get(new, key, nothing) || println("The answer to $key differs.\nkept: $(get(kept, key, nothing))\nnew:  $(get(new, key, nothing))")
+    end
+    return (; answers = length(new), different = Int(kept != new))
+end

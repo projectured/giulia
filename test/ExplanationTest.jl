@@ -289,9 +289,8 @@ const HARMLESS_STEP = parse(Int, get(ENV, "GIULIA_HARMLESS_STEP", "4"))
         end
 
         @testset "random faults in the compiler" begin
-            fault_count, seed = parse(Int, get(ENV, "GIULIA_FAULTS", "5")), parse(Int, get(ENV, "GIULIA_SEED", "1"))
-            reports, _ = explain_random_faults(server, ask, MersenneTwister(seed), fault_count)
-            @test length(reports) == fault_count
+            reports, _ = explain_random_faults((report, fault) -> nothing, server, ask, MersenneTwister(1), 5)
+            @test length(reports) == 5
             @test filter(report -> !report.is_right, reports) == []
         end
     end

@@ -1,6 +1,6 @@
 # Compares each part of the language with stock Julia, also where a run ends with an error.
 
-load_helpers("LanguageRun", "LanguageText", "RandomLanguageProgram")
+load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
 
 # The functions that get an argument, with the arguments. Each other one gets an empty text.
 const LANGUAGE_ARGUMENTS = Dict(
@@ -153,20 +153,6 @@ const C_SOURCE = """
     @test (get_codes() .== codes) == [false, true, true]
 end
 
-const TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS)
-
-"Compare random programs with stock Julia. Return the seed of each program that differs, with the calls."
-function find_random_differences(seeds)
-    differences = []
-    for seed in seeds
-        text, runs = make_language_program(MersenneTwister(seed))
-        found = find_differences(text, [run => argument for run in runs for argument in ("", "héllo")]; known_text = TEXT_FUNCTIONS, known = TEXT_MODULE,
-                                 is_interpreted = true, time_limit = 0.02)
-        isempty(found) || push!(differences, seed => found)
-    end
-    return differences
-end
-
 @testset "random programs" begin
-    @test find_random_differences(1:20) == []
+    @test compare_language_programs(MersenneTwister(1), 20).different == 0
 end

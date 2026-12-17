@@ -41,8 +41,9 @@ Run the files that your change reaches while you work, and all of them before a 
 example `julia --project test/runtests.jl /tmp/try.jl`.
 A test file holds only tests and the functions that it alone uses. What two files need goes into a helper file, and the first line of a test
 file names its helpers.
-A change of what the server keeps also needs `julia --project test/run-long-comparisons.jl proof 100`, and a change of
-the cycle needs `julia --project test/run-measures.jl`.
+A change also needs the random comparison of its part with much work, for example `julia --project test/run-comparisons.jl proof 100` for what the
+server keeps. The [system anatomy](documentation/design/system-anatomy.md) has the ten kinds. A change of the cycle needs
+`julia --project test/run-measures.jl`.
 `julia test/DocumentationTest.jl` runs the check of the documents alone, and needs no package.
 
 The files in `compiler/` use only the part of Julia that the language has. The tests use the machine code that the compiler made of

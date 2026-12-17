@@ -1,85 +1,7 @@
 # The printer writes a definition as a text. The reader makes the same tree and the same notes of this text, and the printer then
 # writes the same bytes.
 
-load_helpers("JuliaReader", "LanguageText", "RandomEdit", "RandomLanguageProgram")
-
-"A reading as values that Julia compares: the comment of the text, and each definition with its notes."
-function describe_reading(reading)
-    describe(note) = (note.node, note.kind, note.text)
-    return reading.comment, [(describe_node(reading.names, definition.tree), map(describe, definition.notes)) for definition in reading.definitions]
-end
-
-read_text(text) = Compiler.read_definitions(text, Compiler.make_names())
-print_text(text) = Compiler.print_definitions(read_text(text))
-
-# A new line is possible after these tokens.
-const BREAK_TOKENS = [",", "+", "-", "*", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "&", "|", "<<", ">>>"]
-
-"The tokens of a text, and whether each one is a comment."
-split_comments(text) = [(String(codeunits(text)[token.range]), JuliaSyntax.kind(token) == JuliaSyntax.K"Comment") for token in JuliaSyntax.tokenize(text)]
-
-"The lines of code that are too long and have a place for a new line."
-function find_wrong_lines(text)
-    wrong_lines, line, has_place, previous = String[], "", false, ""
-    for (token, is_comment) in [split_comments(text); ("\n", false)]
-        is_comment && continue
-        has_place |= previous in BREAK_TOKENS && token == " "
-        previous = token
-        parts = split(token, '\n')
-        line *= parts[1]
-        for part in parts[2:end]
-            has_place && length(rstrip(line)) > Compiler.LINE_LIMIT && push!(wrong_lines, line)
-            line, has_place = part, false
-        end
-    end
-    return wrong_lines
-end
-
-find_comment_words(text) = sort!([String(word.match) for (token, is_comment) in split_comments(text) if is_comment for word in eachmatch(r"\bc\d+\b", token)])
-
-"What is wrong with the printed form of a text, or `nothing`. The reader accepts the text."
-function find_printer_fault(text)
-    reading = read_text(text)
-    printed = Compiler.print_definitions(reading)
-    result = read_text(printed)
-    isempty(result.error_lines) || return "the reader rejects the printed text: $(first(result.error_messages))"
-    describe_reading(reading) == describe_reading(result) || return "the tree or the notes are others"
-    Compiler.print_definitions(result) == printed || return "the bytes are others"
-    JuliaReader.describe_definitions(text) == JuliaReader.describe_definitions(printed) || return "Julia reads another program"
-    find_comment_words(text) == find_comment_words(printed) || return "a comment is lost, or there two times"
-    isempty(find_wrong_lines(printed)) || return "a line is too long: $(first(find_wrong_lines(printed)))"
-    return nothing
-end
-
-"The texts with a fault, and how many texts the reader accepts."
-function compare_printed(texts)
-    count, faults = 0, Pair{String,String}[]
-    for text in texts
-        isempty(read_text(text).error_lines) || continue
-        count += 1
-        fault = find_printer_fault(text)
-        fault === nothing || push!(faults, fault => text)
-    end
-    return faults, count
-end
-
-# Each piece comes between two tokens. `cN` is a word of its own.
-const LAYOUT_PIECES = [" ", "  ", "\n", "\n\n", "\n\n\n", " # cN\n", "# cN\n", "#cN\n", "\n# cN\n", "\n\n# cN\n\n", "\n  # cN\n  #   cN\n", "\n# cN\n\n# cN\n",
-    " #= cN =# ", "#=cN=#", "\n#= cN\n     cN\n=#\n", " #= cN\n\n cN =#", ";", " ; # cN\n", "\n#\n", " #\n", "# cN  \n", "\n# cN\n#\n# cN\n", " #= cN #= cN =# =# # cN\n"]
-
-"The same program with another layout: some new comments, lines and spaces, and other digits of some numbers."
-function change_layout(random, text)
-    tokens = split_tokens(text)
-    count = 0
-    make_piece() = replace(rand(random, LAYOUT_PIECES), "cN" => _ -> "c$(count += 1)")
-    for _ in 1:rand(random, 1:8)
-        insert!(tokens, rand(random, 1:length(tokens)+1), make_piece())
-        place = rand(random, eachindex(tokens))
-        tokens[place] == "\n" && (tokens[place] = make_piece() * "\n")
-        occursin(r"^\d\d+$", tokens[place]) && (tokens[place] = rand(random, (tokens[place][1:1] * "_" * tokens[place][2:end], "0" * tokens[place])))
-    end
-    return join(tokens)
-end
+load_helpers("LanguageComparison", "LanguageText")
 
 const WRITTEN_TEXT = """
     #= The motion
@@ -270,18 +192,11 @@ end
     @test print_text("# only\nconst A = 1\n# two\nconst B = 2") == "# only\nconst A = 1\n\n# two\nconst B = 2\n"
 
     sources = [read(joinpath(CompilerInJulia.FOLDER, file * ".jl"), String) for file in CompilerInJulia.FILES]
-    @test compare_printed([WRITTEN_TEXT; LONG_TEXT; LANGUAGE_PROGRAM; sources]) == ([], length(sources) + 3)
-    faults, count = compare_printed(replace(text, "|" => piece) for text in PLACES, piece in PIECES)
-    @test faults == []
-    @test count > 1000
-
-    # The number of the programs of a long run comes from outside.
-    random = MersenneTwister(parse(Int, get(ENV, "GIULIA_SEED", "21")))
-    program_count = parse(Int, get(ENV, "GIULIA_PRINTED_PROGRAMS", "60"))
-    programs = [first(make_language_program(random)) for _ in 1:program_count]
-    @test compare_printed(programs) == ([], program_count)
-    definitions = read_compiler_definitions()
-    faults, count = compare_printed([[change_layout(random, program) for program in programs]; [change_layout(random, rand(random, definitions)) for _ in 1:20*program_count]])
-    @test faults == []
-    @test count > 5 * program_count
+    @test compare_printed([WRITTEN_TEXT; LONG_TEXT; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 3, different = 0)
+    result = compare_printed(replace(text, "|" => piece) for text in PLACES, piece in PIECES)
+    @test result.different == 0
+    @test result.accepted > 1000
+    result = compare_random_prints(MersenneTwister(21), 60)
+    @test result.different == 0
+    @test result.accepted > 300
 end
