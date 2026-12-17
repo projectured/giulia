@@ -44,6 +44,15 @@ machine code of the files in `compiler/` and `server/`. `giulia start <folder>` 
   sends its reason to the agent. When an agent does not wait for its answer, the server ends the process.
 - The server itself keeps only the numbers of two files in its state. It gives the files of a request to `epoll`, which gives them back
   with the event.
+- The process of a request opens the store, and reads a thing or a question the first time that the compiler asks for it
+  (`server/StoredThing.gl`, `server/StoredQuestion.gl`). The server in Julia has the same functions in `compiler/NoStore.gl`, which read memory.
+- An edit writes its program, the check of the program and the move of the branch in one transaction (`server/StoreWrite.gl`). When another
+  agent moved the branch first, the request merges its edit into the new program and writes again ([decision 77](design-decisions.md#77-each-request-has-a-process-of-its-own-which-writes-the-store)).
+- A check names its compiler. A request that opens a program with another compiler checks it again ([decision 78](design-decisions.md#78-a-check-is-apart-from-its-program)).
+- The keeper is a copy of the server that holds the store open. After each pause of 10 s it brings the log of SQLite into the database (`server/Keeper.gl`).
+- The environment variable `GIULIA_SEED` is for the tests: with it, the random keys and numbers of an edit are the same as those of the server in Julia.
+
+It now answers `branch`, `delete-branch`, `show`, `set`, `rename`, `delete`, `move` and `bind`, without the results of the tests.
 
 ## The commands
 
@@ -625,10 +634,11 @@ A test file starts with the names of the helper files that it uses, for example
 | `NamedProgram.jl` | a program with the names that an agent sees, and a command to a server in this process |
 | `StoreUse.jl` | a store for a test, the run process, and the check of the code file |
 | `ServerUse.jl` | a server for a test, its commands, and a program that runs |
+| `NewServerUse.jl` | the server in the language for a test: its build, and its start with a seed and with settings of the compiler |
 | `JuliaComparison.jl`, `JuliaReader.jl` | the same program in stock Julia, and the same text with the parser of Julia |
 | `LanguageRun.jl`, `MachineCode.jl` | the calls of compiled functions, in the run process and in the test process |
 | `RandomProgram.jl`, `RandomLanguageProgram.jl`, `RandomEdit.jl` | random programs, and random changes of a text and of a definition |
-| `LanguageComparison.jl`, `QuestionComparison.jl`, `BinderComparison.jl`, `MergeComparison.jl`, `QueryComparison.jl`, `WholeTextComparison.jl`, `SystemComparison.jl` | the random comparisons: of the language, of the kept answers of the compiler, of the names of things, of the merge, of the queries, of the edits with a whole text, and of the whole system |
+| `LanguageComparison.jl`, `QuestionComparison.jl`, `BinderComparison.jl`, `MergeComparison.jl`, `QueryComparison.jl`, `WholeTextComparison.jl`, `SystemComparison.jl`, `ServerComparison.jl` | the random comparisons: of the language, of the kept answers of the compiler, of the names of things, of the merge, of the queries, of the edits with a whole text, of the whole system, and of the two servers |
 | `CompilerFaults.jl` | random faults in the compiler, and the report of each one |
 | `Workers.jl`, `TestFiles.jl` | not a helper of a test: the processes of the three commands, and the list of the test files |
 
@@ -683,6 +693,7 @@ what it printed. The second line has the sum of what the rounds counted, so it a
 | `programs` | 50 edits: a program that runs has the states of Julia | the run process, the layout of values |
 | `agents` | 16 agents at the same time get the answers that each one gets alone | the locks, the store |
 | `collect` | 300 commands: a server that deletes gives the answers of one that keeps all | `collect`, the store |
+| `servers` | 300 commands: the server in the language gives the answers and the programs of the server in Julia | the server in the language, the interface of the store in the compiler |
 | `reader` | 11,000 texts: the reader agrees with the parser of Julia | the reader |
 | `printer` | 60 programs and 1,260 other layouts: the printed text gives the same tree again | the printer |
 | `language` | 20 programs give the results of stock Julia | the checker, the machine code |

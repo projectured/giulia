@@ -909,12 +909,49 @@ Each part ends with its tests green and at least one commit. The server in Julia
 
 1. **The base — done on 2026-12-17:** the calls of the system, SHA-256, JSON, SQLite, the start in C, the loop of the server, and the command that builds the server with Julia.
    A request and its client need about 1 ms, and the server has 516 kB of memory alone.
-2. **The things in the store:** programs, branches, `show`, `set`, `rename`, `delete`, `move`, `bind`.
-3. **The questions in the store:** the checks, and the errors in the answers.
+2. **The things in the store — done on 2026-12-17:** programs, branches, `show`, `set`, `rename`, `delete`, `move`, `bind`.
+3. **The questions in the store — done on 2026-12-17:** the checks, and the errors in the answers. What parts 2 and 3 gave is below the list.
 4. **The machine code and the tests:** LLVM, the blocks, the compile processes, `test`.
 5. **`merge`, `uses`, `list`, `compare`, `run`, `explain`.**
 6. **`save`, `load`, `collect`.**
 7. **The proof:** the same random commands to both servers give the same answers; the 10,000 random edits of step 6; faults in each kind of process; the measures of section 9 and of the first plan; the documents.
+
+#### What parts 2 and 3 gave
+
+All choices are proposals of the assistant, made in the work.
+
+- **The compiler reads through a set of functions.** `load_thing!`, `find_known_thing!`, `load_members!`, `load_question!`, `load_reads!` and about 20 others. In the server in Julia, `compiler/NoStore.gl` has them, and they read
+  memory. In the new server, `server/StoredThing.gl` and `server/StoredQuestion.gl` have them, and they read the store the first time that the compiler asks. The algorithms of the compiler did not change.
+- **The numbers of a question.** A question in the store has the number of its name times 32, plus its kind. What a record read is a list of 32-bit numbers. A request finds a record by its question, its first read and its first
+  answer, and compares at most 8 records.
+- **Three kinds of questions are never stored:** the parts of the compiler, one part, and a setting. The answer for the parts of the compiler is a hash of the versions of its functions.
+- **A check names its compiler,** as a hash of the parts of the compiler and of `GIULIA_SETTINGS`. When a request opens a program with another compiler, it finds each answer again, and writes a new check with a line
+  of its own (decision 78).
+- **The check of an edit starts at the program before the edit.** So the request can ask for an answer before the edit, which the answer needs: the old result type and the old callers.
+- **One transaction for each edit.** It writes the program, its check and its states, and moves the branch. When another agent moved the branch first, the request cancels it, opens the new program, and merges its edit
+  (decision 77). Before the write, the request moves its short numbers behind the newest short number of the store, because another agent can have taken the same ones.
+- **The keeper** is a copy of the server. It holds the store open, waits for a change of the log of SQLite with `inotify`, and after a pause of 10 s brings the log into the database. Then the next edit makes the log
+  smaller again when it is larger than 16 MB. With 10,000 functions the log grew to 152 MB without a pause, and had 16 MB after a pause and one edit.
+- **`GIULIA_SEED` is a hook for the tests.** The random keys and numbers of an edit then come from this seed and the newest program, so the two servers give equal numbers.
+- **Two changes of the server in Julia,** which the comparison found. When more than one thing has a name, two messages name the first of these things in the order of the names. And `show` names a method by its
+  name, and not by a number.
+
+**The proof** is [ServerComparison.jl](../../test/ServerComparison.jl), with the kind `servers` of `run-comparisons.jl`. It sends 300 random commands to both servers: branches, whole texts, random edits and late
+edits. After each command, the answers, the parts of each new program, and `show` of the branch and of some random things must be equal. In 2 % of the commands the new server stops and starts again, also with
+other settings of the compiler. Seeds 1 to 16 and 21 to 24: no difference.
+
+**The measures** with 10,000 functions, where 9,999 reach `wrap`. The first column has a load of the machine below 8, the second a load of 28 to 30 on 32 processors. Part 7 compares them with the server in Julia.
+
+| | load below 8 | load 28 to 30 |
+|---|---|---|
+| first `set` | 4.1 s | 5.7 s |
+| edit of `wrap` | 35 ms | 75 ms |
+| edit of a function without callers | 1.1 ms | 1.8 ms |
+| rename of `wrap` | 0.9 ms | 1.4 ms |
+| `show` of one function | 0.9 ms | 1.4 ms |
+| `show` of the whole program | 184 ms | 201 ms |
+| late edit after one other edit | 62 ms | 64 ms |
+| store after the first `set` | | 30 MB |
 
 #### What can go wrong
 

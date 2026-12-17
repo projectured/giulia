@@ -949,6 +949,31 @@ reaches, and put their results into the answer.
 - **Cost:** an agent that makes many edits before it wants a result waits for the tests of each one. One text with all of them has no such cost.
 - **Shown by:** [WholeTextTest.jl](../../test/WholeTextTest.jl).
 
+## 77. Each request has a process of its own, which writes the store
+
+**Built in the server in the language, for `branch`, `delete-branch`, `show` and the edits. A proposal** in [step 6 of the plan](../../plan/pending/the-compiler-compiles-itself.md#86-the-design-of-step-6). The server
+makes a copy of itself for each request. The copy opens the store, reads only what the compiler asks for, and writes its edit in one transaction, which also moves the branch.
+
+- **Why:** a request that ends in the middle wrote nothing, so the rule "completely, or not at all" needs no code. Requests work at the same time, and a server without requests has almost no memory.
+- **Why the store gives the questions one at a time:** an edit of one definition reaches about 50 questions of a program with 10,000 functions. To read the 120,000 questions of such a program needs much more time and memory.
+- **When another agent was faster:** the transaction sees that the branch has another program. The request cancels the transaction, opens the new program, merges its edit into it, and writes again.
+- **The keeper** is the one process that stays: a copy of the server that holds the store open and brings the log of SQLite into the database after each pause of 10 s.
+- **Rejected:** a server that holds each program in memory and is the only one that writes, as the server in Julia. It needs about 100 kB for each function, and a fault in one request can stop all others.
+- **Cost:** a request that reads the whole program, such as `show` of all of it, reads each thing from the store.
+- **Shown by:** [ServerComparison.jl](../../test/ServerComparison.jl), which compares the answers and the stores of the two servers, and the probe [store-requests.c](../../probe/store-requests.c).
+
+## 78. A check is apart from its program
+
+**Built in the server in the language. A proposal** in the same step. A check holds what the compiler found for a program. It names its compiler, as a hash of the versions of the functions of the compiler and of
+its settings.
+
+- **Why:** the same program gets other answers when the compiler, its settings or a library of C changes. A branch that gets an old program back finds its old check.
+- **Another compiler:** a request that opens a program with a check of another compiler finds each answer again, and writes a new check with a line of its own.
+- **The check of an edit starts at the program before the edit,** so the request can ask for the answer before the edit, such as the old result type of a function.
+- **Rejected:** answers that belong to the program. A new compiler then must change old programs, or the store loses what the old compiler found.
+- **Cost:** the first request after a new compiler checks the whole program.
+- **Shown by:** [ServerComparison.jl](../../test/ServerComparison.jl), which starts the server again with other settings.
+
 ## Open decisions
 
 | Question | Used now |
