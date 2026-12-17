@@ -1,7 +1,8 @@
 # The tools of an agent are functions
 
-> **Status (2026-12-17):** approved by the owner, who decided the main points in a discussion. No step started. Step 1 can
-> start at any time. The other steps start after step 6 of [the compiler that compiles itself](the-compiler-compiles-itself.md), so the server is written one time.
+> **Status (2026-12-17):** approved by the owner, who decided the main points in a discussion. Step 1 is done (section 10.1).
+> The owner accepted the change of the four queries that it proposed. The other steps start after step 6 of
+> [the compiler that compiles itself](the-compiler-compiles-itself.md), so the server is written one time.
 
 ## 1. The goal
 
@@ -41,6 +42,7 @@ way to edit, and this plan adds no command that changes a part of a definition.
 | 4 | A request takes effect completely, or not at all. | the owner, 2026-12-17 |
 | 5 | An instance takes new versions when the agent asks. The system only checks that no old value of a changed struct exists and that no changed function runs. It converts nothing, and it makes no value again without a request. | the owner, 2026-12-17, in the discussion about the port of the editor |
 | 6 | Giulia is for programs of any kind, and has no knowledge of projectured. | the owner, 2026-12-17 |
+| 7 | `list` with a text prints the lines that contain it, a group limits a query, `uses` takes more than one name, and `compare` prints only the changed lines. | the owner, 2026-12-17, who accepted this proposal after step 1 |
 
 All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
 
@@ -79,21 +81,24 @@ If the code stops at caller 25, the branch is as it was before the request.
 ### Query the program
 
 The shares are from 10,492 steps in which agents read something, in 11 sessions in all our projects. Many of them read
-documents and records, and not code. Step 1 counts the steps that read code.
+documents and records, and not code. Section 10.1 has the count for the steps that read code.
 
 | What the agent wants to know | Share | Command | Function |
 |---|---|---|---|
-| Where is this used or defined? | 31 % | `giulia uses <branch> <thing>` | `find_uses`, `find_callers` |
+| Where is this used or defined? | 31 % | `giulia uses <branch> <thing>... [--in <group>...]` | `find_uses`, `find_callers` |
 | What does this code say? | 34 % | `giulia show <branch> [<thing>...]` | `get_text` |
 | What changed? | 22 % | `giulia compare <branch> <branch>` | `compare_programs` |
-| What is there? | 12 % | `giulia list <branch> [<text>]` | `find_definitions` |
+| What is there, and where is this text? | 12 % | `giulia list <branch> [<text>] [--in <group>...]` | `get_groups`, `find_definitions` |
 
 - **`uses`** gives each place that uses a function, a struct, a field or a constant: the definition, and the text of the
-  expression. Today `show` gives only the callers of one function.
-- **`show`** takes more than one thing. Today it takes one, or prints the whole program.
-- **`compare`** gives each definition that differs, with both texts.
-- **`list`** gives a line for each definition: its name, the types of its arguments, its result type, and the first line
-  of its comment. With a text, it gives only the definitions that contain this text.
+  expression. It takes more than one thing. Today `show` gives only the callers of one function.
+- **`show`** takes more than one thing, and a group is a thing too. Today it takes one, or prints the whole program.
+- **`compare`** gives each definition that differs, with its changed lines. A definition that only one branch has comes with
+  its whole text. `show` gives the whole text of the others.
+- **`list`** has three forms. Alone, it gives the groups, each one with the number of its definitions. With `--in`, it gives a
+  line for each definition of these groups: its name, the types of its arguments, its result type, and the first line of its
+  comment. With a text, it gives the definitions that contain this text, and below each one the lines that contain it.
+- **`--in` limits a query to some groups.** A group is what a file is in git. The function has the same limit as an argument.
 
 ### Change the program
 
@@ -133,7 +138,8 @@ A request can change two things: the instance in which it runs, and the branch o
 - **The instance.** Before the code runs, the process makes a copy of itself (`fork`). The copy is a backup, and it only
   waits. The code runs in the instance. When it ends well, the backup is thrown away. In each other case the instance ends,
   and the backup takes its place. The other cases are an error, a full stack, a limit, a crash, and an agent that ends the
-  command.
+  command. The server ends an instance only after the backup said that it is there, because an agent can end a request before
+  the copy exists.
 - **The branch.** The server holds the changed program in memory until the code ends. Then it stores one program and moves
   the branch. So 40 changes are one edit, with one check, one compile and one run of the tests.
 - **Both together.** The instance first says that the code ended, and it runs no more code of the agent. Then the server
@@ -142,6 +148,9 @@ A request can change two things: the instance in which it runs, and the branch o
 - **Another agent changed the branch in this time.** A request that changes the program then fails, and nothing takes
   effect. The agent sends it again. A request that only reads goes on with the program that it started with.
 - **An update of the instance** is a request too, and follows the same rule.
+- **An instance can still be lost,** but only when something outside of its code kills it, such as the system when memory is
+  low. This occurs in three cases: no request runs, the request did not make its backup yet, or the backup was killed too.
+  The branch is whole in each case, and the next answer says that the instance is gone.
 
 **Why a copy is necessary.** `error` or a wrong index already leaves the code without an end of the process. But the
 code can have changed half of the data before this point. Decision 25 of
@@ -168,17 +177,17 @@ in another way than the trial, for example when the code reads a clock or a file
 there again.
 
 A small program in C compared the three ways. An instance held a region of memory, and each request changed 1 MB of it. Each
-sixth request crashed. The table has the medians as the range of four runs, three of them with 200 good requests and 40
+sixth request crashed. The table has the medians as the range of five runs, four of them with 200 good requests and 40
 crashes and one with 50 and 10, while other work used the machine:
 
 | Memory of the instance | The copy takes over | Trial | Backup | Backup, after a crash |
 |---|---|---|---|---|
-| 10 MB | 0.5 to 1.7 ms | 0.8 to 2.0 ms | 0.4 to 0.9 ms | 0.5 to 1.3 ms |
-| 100 MB | 1.4 to 6.7 ms | 3.4 to 12 ms | 1.3 to 5.9 ms | 2.0 to 12 ms |
-| 1,000 MB | 22 to 34 ms | 46 to 96 ms | 44 to 80 ms | 67 to 130 ms |
+| 10 MB | 0.4 to 1.7 ms | 0.7 to 2.0 ms | 0.4 to 0.9 ms | 0.5 to 1.3 ms |
+| 100 MB | 0.9 to 6.7 ms | 2.8 to 12 ms | 0.8 to 5.9 ms | 1.3 to 12 ms |
+| 1,000 MB | 20 to 34 ms | 43 to 96 ms | 41 to 80 ms | 65 to 130 ms |
 | 100 MB, and the code computes for 100 ms (one run) | 106 ms | 211 ms | 107 ms | 110 ms |
 
-The state was correct at the end of each run. Step 1 puts this program into `probe/`.
+The state was correct at the end of each run. The program is [instance-copy.c](../../probe/instance-copy.c).
 
 ## 6. An instance
 
@@ -261,17 +270,19 @@ An answer is JSON, as today. It goes into the memory of an agent, so its size ha
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit. Steps 2 to 7
 come before step 7 of the plan of the compiler, because the agents that change the compiler then have these tools.
 
-- [ ] **Step 1: the probe.** It has two parts, and no compiler.
+- [x] **Step 1: the probe.** It has two parts, and no compiler.
   *The instance:* the program of section 5, with deliberate kills at random moments, also between the last steps of a
   request.
   *The queries:* 300 random steps in which agents read code, from the records of the sessions. For each one, which of the
   four queries answers it, and with how many characters.
   *Done when* no kill leaves a half-done state, and the four queries answer at least 80 % of the steps. If they answer less,
   the report names what is missing, and the owner decides.
-- [ ] **Step 2: the queries.** `uses`, `compare`, `list` and `show` with more things, as functions of the tools and as
-  commands, with the table and the help of section 7.
-  *Done when* each command and its function give the same answer in 1,000 random programs, and `find_uses` agrees with a
-  search in the trees of the whole program.
+  *Done 2026-12-17*, see section 10.1. The first condition holds. The second one did not, and the owner accepted a change of
+  the queries, with which they answer 90 to 91 %.
+- [ ] **Step 2: the queries.** `uses`, `compare`, `list` and `show` with more things, in the forms of section 4, as functions of the
+  tools and as commands, with the table and the help of section 7.
+  *Done when* each command and its function give the same answer in 1,000 random programs, `find_uses` agrees with a search in
+  the trees of the whole program, and the changed lines of `compare` make one text from the other.
 - [ ] **Step 3: the edits by text.** The results of the tests in the answer of `set`, `set --whole`, and `show --numbers`.
   *Done when* `show` and then `set --whole` change nothing in 1,000 random programs, and random changes of the whole text
   give the program of this text.
@@ -286,13 +297,73 @@ come before step 7 of the plan of the compiler, because the agents that change t
   branch never lose an edit.
 - [ ] **Step 7: the proof, the measures and the comparison.** Section 11, with a report in this plan.
 
+### 10.1 What step 1 gave
+
+**No kill leaves a half-done state.** [instance-kill.c](../../probe/instance-kill.c) has a server, an instance with variables, and
+a branch. A request changes all variables and all definitions, one after the other, so a half-done state is visible. The probe
+kills each process at each of 21 points, for each way in which the code can end. Then it kills one or two processes at random
+times. Three runs gave this:
+
+| | Number |
+|---|---|
+| requests | 65,334 |
+| processes that were killed | 66,591 |
+| requests with a half-done state, a wrong answer, or a process that was left | 0 |
+| time of a good request, with the messages between the processes and 1.6 MB of memory | 0.6 to 1.0 ms in the median |
+
+- **It found one fault of the design.** The agent ended a request before the instance had made its copy. The server then ended
+  the instance, and there was no backup. Section 5 now says that the server waits for the backup.
+- **The probe can fail.** Eight copies of the design each had one deliberate fault, for example a backup that ends before the
+  edit is stored, or an edit that is not stored in one piece. The probe found all eight.
+- **It is a model.** It has no compiler and no C library, and its store is one file. Steps 4 to 6 must show the same for the real
+  system.
+
+**The four queries answered 71 to 78 % of the steps,** in the form that this plan had before step 1. The records of 14 days have 38,253 steps in which an agent read code. From
+320 random ones, 20 did not read code after all. Two judges looked at the other 300: the assistant, and a smaller model that did
+not see the first judgement. They agree on 260 steps:
+
+| What answers the step | The assistant | The second judge |
+|---|---|---|
+| `show` | 142 | 133 |
+| `uses` | 57 | 50 |
+| `list` | 19 | 13 |
+| `compare` | 17 | 18 |
+| **the four queries together** | **235 (78 %)** | **214 (71 %)** |
+| missing: the lines that contain a text, such as `error(` or a part of a comment | 26 | 48 |
+| missing: what is in one file, or which files there are | 10 | 10 |
+| an old commit: git has it | 10 | 11 |
+| imports, includes, the size of a file: these do not exist in Giulia | 15 | 16 |
+| other | 4 | 1 |
+
+**The size of the answers.** The numbers are characters, computed with the files of today. The steps that `list` answers were
+not measured.
+
+| Query | What the agents read: median, 90 % | What the query gives: median, 90 % |
+|---|---|---|
+| `show`, 105 pieces of files | 1,525 and 5,329 | 2,809 and 10,508, for the whole definitions |
+| `uses`, 41 steps, in the files that the agent named | 988 and 10,797 | 839 and 7,525 |
+| `uses`, the same steps, in the whole program | | 2,411 and 195,364; 9 of 41 are over 10,000 |
+| `compare`, 120 commits of projectured | 11,177 and 39,117, for the diff of git | 35,817 and 266,763, for both texts of each definition |
+| `compare` with only the changed lines of each definition | | 8,792 and 31,279 |
+
+**The change of the queries.** The owner accepted it on 2026-12-17, and section 4 has it. It adds no command. With its first two
+points, the queries answer 90 % of the steps for the first judge and 91 % for the second one.
+
+1. **`list <text>` also prints each line that contains the text,** below the name of its definition.
+2. **A group limits a query.** `uses` and `list` take `--in <group>`. `list --in <group>` gives the definitions of this group, and
+   `list` alone gives the groups and not all definitions.
+3. **`uses` takes more than one name.** 24 of the 41 steps asked for more than one.
+4. **`compare` prints the changed lines of each definition,** and not both texts. `show` gives the whole text.
+
+The scripts of this count and the 300 steps are not in the repository, because the records hold private text.
+
 ## 11. The proof and the measures
 
 **The proof.** 10,000 random requests to instances: new variables, changes in place, edits of the branch, errors, crashes,
 kills and updates. After each request, three things must hold:
 
-1. the variables and the branch are both those from before the request, or both those from after it, or the
-   instance is gone and the branch has the whole edit;
+1. the variables and the branch are both those from before the request, or both those from after it. An
+   instance is gone only in the cases of section 5, and the branch is then still whole;
 2. each value is the one that the Julia REPL gives for the same code, with the same program;
 3. an edit by code gives the same program and the same test results as `set` with the same texts.
 
@@ -333,7 +404,7 @@ If a limit does not hold, the report names the cause. The owner then decides how
   it can stop in the backup that takes over. Step 4 tests a library that starts no thread, and the documents name the limit.
 - **Memory that stays.** A request that makes many values fills the region, also when it keeps none of them. The garbage
   collector of the plan of the editor solves this.
-- **A large instance.** With 1,000 MB, each request costs 44 to 80 ms for the backup. An agent feels no difference, but a loop of
+- **A large instance.** With 1,000 MB, each request costs 41 to 80 ms for the backup. An agent feels no difference, but a loop of
   a thousand requests does. Such a loop is better as code in one request.
 - **The name of a tool in a program.** An agent that changes the tools has each of their names in its own program, and must
   write the numbers.
