@@ -21,9 +21,10 @@ function compare_servers(random, command_count)
                 expected = answer_request!(server, arguments, input)
                 code, text = send_request(folder, arguments, input)
                 counts[:different] += !compare_answers(arguments, input, string(1 - code, text), string(Int(expected.is_good), remove_tests(expected.text)))
-                # A refused edit drew numbers for its new things. The next edit draws the same ones, and the server in Julia would take others when it remembers these.
-                expected.is_good || empty!(server.branches)
                 number = last_number[]()
+                # An edit that stored no program can have drawn numbers for new things. The next edit draws the same ones, and the server in Julia would take others when
+                # it remembers these.
+                arguments[1] == "show" || number > programs[] || empty!(server.branches)
                 if number > programs[]
                     programs[] = number
                     parts, expected_parts = read_new_parts(folder, number), read_parts(server.store, number)
@@ -86,6 +87,8 @@ read_new_parts(folder, number) = Set(read_parts_query(folder, """
 function read_parts_query(folder, query, parameters...)
     database = Giulia.open_database(joinpath(folder, "store.sqlite"))
     try
+        # The processes of the server can hold a lock of the store.
+        run_query!(database, "PRAGMA busy_timeout = 60000")
         return run_query!(database, query, parameters...)
     finally
         Giulia.close_database!(database)

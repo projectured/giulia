@@ -938,7 +938,8 @@ All choices are proposals of the assistant, made in the work.
 
 **The proof** is [ServerComparison.jl](../../test/ServerComparison.jl), with the kind `servers` of `run-comparisons.jl`. It sends 300 random commands to both servers: branches, whole texts, random edits and late
 edits. After each command, the answers, the parts of each new program, and `show` of the branch and of some random things must be equal. In 2 % of the commands the new server stops and starts again, also with
-other settings of the compiler. Seeds 1 to 16 and 21 to 24: no difference.
+other settings of the compiler. 80 rounds from seed 2000, with 24,000 commands, 485 starts and 654 new checks after another setting: no difference. Two faults of the test came first: its connection to
+the store waited for no lock, and the server in Julia kept the numbers that an edit drew when the edit stored no program.
 
 **The measures** with 10,000 functions, where 9,999 reach `wrap`. The first column has a load of the machine below 8, the second a load of 28 to 30 on 32 processors. Part 7 compares them with the server in Julia.
 
