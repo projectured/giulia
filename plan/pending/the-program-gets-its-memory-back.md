@@ -43,7 +43,7 @@ The owner agreed to each of these points on 2026-12-17.
 
 All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
 
-**Step 1 added four proposals, which the owner did not see yet:** the process keeps pages for the next 256 MB (section 5); the list of an exception ends at the
+**Step 1 added four proposals, which the owner approved on 2026-12-17:** the process keeps pages for the next 256 MB (section 5); the list of an exception ends at the
 `catch` (section 7); the exact form of a dictionary (section 9); and a way to say that a function is never copied into its caller (section 15).
 
 ## 3. What the measures showed
@@ -296,7 +296,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *The others:* [dictionary-in-order.c](../../probe/dictionary-in-order.c), and [stack-words.c](../../probe/stack-words.c) for two tests of the editor that check that a
   value is gone.
   *Done when* this plan has the numbers for measures 1 to 8 of section 12. **If measure 1, 2 or 3 does not hold, the plan stops for a decision of the owner.**
-- [ ] **Step 2: the search.** Sections 5 and 6, with `GC.gc()`, `objectid` and the fixed values.
+- [ ] **Step 2: the search.** Sections 5 and 6, with `GC.gc()`, `objectid`, the fixed values, and `@noinline` for a function that is never copied into its caller.
   *Done when* the proof of section 12 holds for 1,000 random programs, and a program that makes 100 GB of short-lived values ends with the right result.
   *Needs* step 2 of the plan of the calls.
 - [ ] **Step 3: exceptions.** Section 7, with the report of a fault.
