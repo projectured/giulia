@@ -52,7 +52,16 @@ machine code of the files in `compiler/` and `server/`. `giulia start <folder>` 
 - The keeper is a copy of the server that holds the store open. After each pause of 10 s it brings the log of SQLite into the database (`server/Keeper.gl`).
 - The environment variable `GIULIA_SEED` is for the tests: with it, the random keys and numbers of an edit are the same as those of the server in Julia.
 
-It now answers `branch`, `delete-branch`, `show`, `set`, `rename`, `delete`, `move` and `bind`, without the results of the tests.
+- The server opens the newest LLVM of the system with `RTLD_GLOBAL` before it makes copies, so its copies share it (`server/Llvm.gl`). A request that needs
+  machine code makes a copy of itself for each processor, and each copy compiles a share of the functions (`server/Code.gl`). The blocks go into the file
+  `code` behind the last one. The key of a block is the answer `ASK_CODE` of its slot, with the machine: the version of LLVM, the processor, the run process and
+  the files that make a block.
+- A copy of the request runs the tests with `giulia run-tests`, so a fault in the run ends only the copy, and the answer of the edit says why under `tests`
+  (`server/TestRun.gl`). A result of a test that passed or failed holds for the answers `ASK_CODE` of the functions that ran.
+- When a request opens a program, it compares the version of each library of C with the file of now. A new version gives the program a check of its own
+  (`server/Library.gl`).
+
+It now answers `branch`, `delete-branch`, `show`, `test`, `set`, `rename`, `delete`, `move` and `bind`, with the results of the tests.
 
 ## The commands
 

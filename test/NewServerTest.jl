@@ -53,4 +53,37 @@ load_helpers("NewServerUse")
             end
         end
     end
+
+    @testset "a new version of a library of C runs the tests that call it again" begin
+        mktempdir() do folder
+            library = joinpath(folder, "libvalues.so")
+            function build_library(value)
+                source = joinpath(folder, "values.c")
+                write(source, "int giulia_value(void) { return $value; }\n")
+                run(`cc -shared -fPIC -o $library.new $source`)
+                mv("$library.new", library; force = true)
+            end
+            build_library(1)
+            program = """
+                const VALUES = "$library"
+                const VALUES_giulia_value_is_pure = true
+                function test_value()
+                    return ccall((:giulia_value, VALUES), Int32, ()) == Int32(1)
+                end
+                """
+            store = joinpath(folder, "store")
+            mkpath(store)
+            with_new_server(store) do send
+                code, answer = send("set", "main"; input = program)
+                @test code == 0 && contains(answer, "\"tests\": {\"passed\": 1, ")
+                @test send("test", "main") == (0, """{"passed": 1, "problems": [], "blocked": [], "compiled": [], "ran": []}\n""")
+                build_library(2)
+                code, answer = send("test", "main")
+                @test code == 1 && startswith(answer, """{"passed": 0, "problems": [{"test": "test_value()", "outcome": "failed", """)
+                @test endswith(answer, "\"ran\": [\"test_value()\"]}\n")
+                # The new version is in a check of its own, so the next request finds the kept result.
+                @test endswith(last(send("test", "main")), "\"compiled\": [], \"ran\": []}\n")
+            end
+        end
+    end
 end

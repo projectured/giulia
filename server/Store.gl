@@ -60,12 +60,14 @@ CREATE INDEX code_by_place ON code (place);
 CREATE TABLE runs (number INTEGER PRIMARY KEY AUTOINCREMENT, test INTEGER NOT NULL, slots BLOB NOT NULL);
 CREATE UNIQUE INDEX runs_by_test ON runs (test, slots);
 CREATE TABLE results (run INTEGER, codes BLOB, outcome INTEGER NOT NULL, PRIMARY KEY (run, codes)) WITHOUT ROWID;
+CREATE TABLE libraries (path TEXT PRIMARY KEY, size INTEGER NOT NULL, seconds INTEGER NOT NULL, nanoseconds INTEGER NOT NULL, version INTEGER NOT NULL) WITHOUT ROWID;
 PRAGMA user_version = 102;"
 
 const LIST_GROUPS = 1                        # things that were a group
 const LIST_OPEN_FIELDS = 2                   # things with a use of a field without a number
 const LIST_ERRORS = 3                        # questions whose answer had an error, or needed a definition with one
 const LIST_TESTS = 4                         # the slots of functions without arguments, which can be tests
+const LIST_LIBRARIES = 5                     # the names of the files of libraries of C that a check read
 
 # The statements that a request prepared. Each constant is the place of one query.
 const QUERY_TEXT = 1
@@ -117,6 +119,8 @@ const QUERY_RESULT = 46
 const QUERY_ADD_RUN = 47
 const QUERY_RUN = 48
 const QUERY_ADD_RESULT = 49
+const QUERY_LIBRARY = 50
+const QUERY_ADD_LIBRARY = 51
 const QUERY_COUNT = 60
 
 mutable struct Store

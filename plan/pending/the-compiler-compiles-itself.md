@@ -911,7 +911,7 @@ Each part ends with its tests green and at least one commit. The server in Julia
    A request and its client need about 1 ms, and the server has 516 kB of memory alone.
 2. **The things in the store — done on 2026-12-17:** programs, branches, `show`, `set`, `rename`, `delete`, `move`, `bind`.
 3. **The questions in the store — done on 2026-12-17:** the checks, and the errors in the answers. What parts 2 and 3 gave is below the list.
-4. **The machine code and the tests:** LLVM, the blocks, the compile processes, `test`.
+4. **The machine code and the tests — done on 2026-12-17:** LLVM, the blocks, the compile processes, `test`. What part 4 gave is below its design.
 5. **`merge`, `uses`, `list`, `compare`, `run`, `explain`.**
 6. **`save`, `load`, `collect`.**
 7. **The proof:** the same random commands to both servers give the same answers; the 10,000 random edits of step 6; faults in each kind of process; the measures of section 9 and of the first plan; the documents.
@@ -953,6 +953,45 @@ the store waited for no lock, and the server in Julia kept the numbers that an e
 | `show` of the whole program | 184 ms | 201 ms |
 | late edit after one other edit | 62 ms | 64 ms |
 | store after the first `set` | | 30 MB |
+
+#### The design of part 4
+
+Written on 2026-12-17, before the work. All choices are proposals of the assistant.
+
+- **LLVM.** The server opens the newest LLVM from version 20 to 23, or the file of `GIULIA_LLVM`, one time before it makes copies, with `RTLD_GLOBAL`. A `ccall` names the library of LLVM with the
+  constant `LLVM = ""`, which is the program itself, and the system then finds each function in the library that the server opened. So the copies share it, and no constant names a version.
+- **The block** of a function comes from its object file, as in `CodeBlock.jl`. `server/Llvm.gl` and `server/CodeBlock.gl` do the work of `Llvm.jl` and `CodeBlock.jl`.
+- **The key of a block** is the number of the answer `ASK_CODE` of its slot, with the number of the machine: a text with the version of LLVM, the processor and the version of the run process. The numbers of
+  the slots that the code calls never change in a store, so the answer gives all bytes of the block. The table `code` has the key, the place of the block in the file `code`, its size and its hash.
+- **The compile.** A request makes the text for LLVM of each function that has no block. With one function, it compiles it itself. With more, it makes a copy of itself for each processor, and each copy compiles a
+  share and writes the blocks into a file in memory. A copy that ends with a fault loses only its share, and the answer names its first function.
+- **The write of a block** is in the transaction of the request. It finds a free place in the file `code`, writes the block, and adds the row. When another request added the same key first, the block is not
+  written. So two requests can compile the same function at the same time, but the file gets it one time. A lock for each key can come later, when a measure shows the need.
+- **The run of the tests** starts `giulia run-tests`, as the server in Julia does, with the same numbers in the pipes.
+- **The results** stay in the tables `runs` and `results`, as in the server in Julia: a run is a test and the slots that ran, and a result holds for the numbers of the answers `ASK_CODE` of these slots. This
+  changes a sentence of the design above: the marks of an edit do not yet find the tests that must run. Each request looks at each test, and part 7 measures what this costs.
+- **A new version of a library of C.** Before it checks a program, a request finds the version of each library that a C function of the program names. When one is new, the request gives the compiler the
+  new input, as an edit does.
+- **The tests:** a comparison of the field `tests` and of the command `test` in [ServerComparison.jl](../../test/ServerComparison.jl). The counts of the compiled and the run functions are compared only while
+  both servers have the same settings. A test in `NewServerTest.jl` shows that a second equal edit compiles nothing and runs nothing.
+
+#### What part 4 gave
+
+The design held, with these changes and facts. They are proposals of the assistant too.
+
+- **Each compile is in a copy,** also for one function. So a fault of LLVM or of the block never ends the request.
+- **The tests run in a copy of the request,** which opens a connection of its own. A fault in the run then ends only this copy, and the answer of the edit has `"tests": {"error": "a fault in the server: …"}`,
+  as the server in Julia gives. The program is in the store before the copy starts.
+- **A new block goes behind the last one** in the file `code`. No row is deleted before `collect` of part 6, so the file has no free place to take. The request writes the file to the disk before it adds
+  the rows, so a row never names a block that a loss of power took away, and the server needs no check of the blocks at its start.
+- **The list `LIST_TESTS`** has each function without arguments, which a request adds when it writes the state of its answer `ASK_FUNCTION`. A rename does not change the slot, so a function that gets
+  the name `test_…` is in the list.
+- **The libraries.** The list `LIST_LIBRARIES` has the libraries that a check read, and the table `libraries` keeps the version of a file with its size and its time. So a request reads a file only when
+  it changed. When a request opens a program and a version is new, it writes a new check of the same program.
+- **A test of a library** in `NewServerTest.jl` builds a library of C, and builds it again with another result. A test that calls it and that the program declares as pure then runs again.
+- **The comparison** got random tests: tests that pass, fail, stop, or can not run, which call a random function or read a random constant. 40 rounds of 300 commands gave no difference, with 5,130
+  tests that passed, 7,267 that failed, 1,189 that stopped and 4,236 that could not run. 1,573 tests ran, and 860 functions were compiled.
+- **The usage text** of `main` has a line about the results of the tests, and the new server has it too.
 
 #### What can go wrong
 

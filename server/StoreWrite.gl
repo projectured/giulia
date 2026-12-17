@@ -275,6 +275,9 @@ function write_state!(program::Program, number::Int, check::Int, line::Int, has_
             add_to_list!(link.store, LIST_ERRORS, stored_number)
         end
     end
+    if question.kind == ASK_LIBRARY
+        add_to_list!(link.store, LIST_LIBRARIES, store_name!(program, question.name))
+    end
     # A function without arguments is a test when its name starts with `test_`, and a rename does not change its slot.
     if question.kind == ASK_FUNCTION && has_no_arguments(get_text(program.names, question.name))
         add_to_list!(link.store, LIST_TESTS, store_name!(program, question.name))

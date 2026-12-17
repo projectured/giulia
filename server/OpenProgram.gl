@@ -153,6 +153,7 @@ function open_program(store::Store, number::Int)::BoundProgram
         check_again!(bound)
         return open_program(store, number)
     end
+    update_libraries!(bound)
     return bound
 end
 
