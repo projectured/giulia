@@ -1,9 +1,9 @@
 # The program is a bound database
 
 > **Status (2026-12-16):** approved by the owner. The owner decided its main points in a discussion about the
-> port of the projectured editor. Step 1 is done (2026-12-17). It found three rules of this plan that do not work, and
-> [section 13](#13-what-step-1-gave) has a proposal for each one. The owner did not decide about them yet. The plan comes
-> before step 6 of [the compiler that compiles itself](the-compiler-compiles-itself.md), which writes the server and the
+> port of the projectured editor. Step 1 is done (2026-12-17). It found three rules of this plan that did not work. The
+> owner agreed to a new rule for each one on the same day, and [section 13](#13-what-step-1-gave) has the reasons. The plan
+> comes before step 6 of [the compiler that compiles itself](the-compiler-compiles-itself.md), which writes the server and the
 > store again. Steps 2 to 5 of that plan do not change.
 
 ## 1. The goal
@@ -33,6 +33,9 @@ This plan answers one question:
 | 5 | A program lists only the versions that agents wrote. A made version is found by what it was made from. | the owner, 2026-12-16 |
 | 6 | Git does the version control. The text is a form of the database in several files: git can handle it, people can see it, and the number of a thing is in it in a way that does not disturb. | the owner, 2026-12-16 |
 | 7 | The database does each merge. | the owner, 2026-12-16 |
+| 8 | A name without a number means the only thing that has this name. If two things have it, the text is refused. | a proposal after step 1; the owner agreed, 2026-12-17 |
+| 9 | One more file holds the hash of all others. A load accepts files only when the hash is right. | a proposal after step 1; the owner agreed, 2026-12-17 |
+| 10 | `set` says from which program the agent read the text. The server binds the names there, and merges the result into the branch. | a proposal after step 1; the owner agreed, 2026-12-17 |
 
 All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
 
@@ -102,19 +105,21 @@ the language of the editor, such a use keeps the name of the field.
 1. **Which thing does a definition define?** The one whose number is written with it. Without a number, the thing
    with this name; for a method, the one of this function with the same types of arguments. If there is none, it
    is a new thing.
-2. **Which thing does a use mean?** The thing that the old version of the same definition used under this name.
-   Otherwise the one thing with this name, in the program or in the same text.
+2. **Which thing does a use mean?** An argument or a variable of the definition, if one has this name. Otherwise the
+   only thing with this name, in the program or in the same text. For a field, it is the only field with this name in the
+   struct of the object.
 3. **More than one thing has the name:** the text is refused. The error lists them with their numbers.
 4. **No thing has the name:** the use stays unbound. It binds as soon as exactly one thing has the name. This
    breaks no binding, because there was none.
 
-Step 1 showed that the first sentence of rule 2 is wrong. Section 13 has the proposal.
+What the old version of the definition used under this name does not matter. If two things have the name, `show` writes the
+number, so an agent that changes one line of the text keeps all the other uses.
 
 The number can be written in a name: `var"wrap~k3f9a2m7qd"`. Julia has this form for a name with any characters.
 
 | Command | What it does |
 |---|---|
-| `giulia set <branch> [<group>]` | as today; new things go to the end of the group, in the order of the text |
+| `giulia set <branch> --from <program> [<group>]` | puts a text into a branch that was read in this program; new things go to the end of the group, in the order of the text |
 | `giulia rename <branch> <thing> <name>` | changes one name |
 | `giulia bind <branch> <thing> <thing>` | lets each use of the first thing mean the second one |
 | `giulia move <branch> <thing> <group> [<thing>]` | changes the place, to the end of a group or behind a thing |
@@ -126,6 +131,26 @@ An agent names a thing as today: `wrap`, `wrap(Int)`, `State.speed`, `motion.jl`
 `bind` is for two cases. An agent deleted a function and wrote another one with the same name. Or two agents wrote
 the same helper, and one of the two must go. A method can not go over to a struct in this way, so such a request is
 refused.
+
+### A text from an older program
+
+An agent reads a text, others change the program, and then the agent sends its text. A name in it can mean another thing by
+then. So `set` gets the number of the program in which the agent read the text. Each answer of `show` and of `set` has this
+number.
+
+```
+giulia show agent-a advance                       the answer names program 12
+                                                  another agent gives `wrap` the name `wrap_position`, and writes another `wrap`
+giulia set agent-a --from 12 < new-advance        `wrap` in this text still means the function from program 12
+```
+
+- **The server reads the text in program 12,** with the rules above. This gives an edit of program 12. Then it merges the edit
+  into the newest program of the branch, with the rules of section 6.
+- **If the newest program is still 12,** there is nothing to merge.
+- **If another agent changed the same definition,** the text is refused, and the error shows the newest version. Nothing
+  changed then.
+- **The number is always necessary.** Without it, the server can not know that a text is old.
+- **If `giulia collect` deleted program 12,** the text is refused, and the agent reads the definition again.
 
 ## 5. The text in git
 
@@ -165,25 +190,31 @@ module, and 207 of about 8,300 private ones (count of 2026-12-10).
 
 - **One commit is one program,** and the store knows which one.
 - **`save` writes only files that changed.** An agent makes the commit with git.
+- **`save` also writes the file `hash`.** It has one line: the SHA-256 of a list with the name and the SHA-256 of each other
+  file. The folder `macro/` of the macro program has a file of its own.
 - **`load` reads each commit that the store does not know,** in the order of git, and makes one program from each.
   So the store knows the common programs that a later merge needs.
-- **`load` reads only what `save` wrote.** It prints what it read, and each byte must be equal. If a person changed
-  a file, the load stops and names the file. `giulia set` is the way for such a text. Step 1 showed that the bytes are
-  not enough for this: section 13.
+- **`load` reads only what `save` wrote.** It accepts a commit only when the hash is right. Otherwise it stops, and names the
+  files that this commit changed. `giulia set` is the way for a text that a person changed.
 - **If the store is lost,** the commits give each program back. The versions between two commits are lost, and
   the made things are made again.
 
-### A merge that git made
+### A merge in git
 
-A commit with two parents can come from a button on a web page. The load then makes the merge of the two programs
-itself. If the files of the commit are equal to its result, the load goes on. If not, it stops and reports each
-thing that differs. The agent then uses `giulia merge` and commits the result.
+When two sides change the program in different ways, both change the line in `hash`. So git always stops with a conflict in
+this file, also when it can merge all other lines. Then the agent loads both commits, uses `giulia merge`, saves the result into the folder, and
+ends the commit of git.
 
-Step 1 showed that the load can not do this for most merges. Section 13 has the proposal.
+The load of a commit with two parents is the same as for each other one: the hash must be right. The store notes both
+parents, because a later merge needs the last common programs. It does not make the merge again, because it does not know
+how an agent decided a conflict.
+
+When only one side changed the program, git takes the files of this side, and the hash is right.
 
 ## 6. The merge
 
-The merge compares each part of each thing with the last common programs, as today:
+The merge compares each part of each thing with the last common programs, as today. `giulia merge` uses it for two branches,
+and `giulia set` for a text from an older program:
 
 | What both sides did | Result |
 |---|---|
@@ -260,14 +291,17 @@ can start at any time. The others start after step 5 of the plan of the compiler
   and for each source file of the compiler.
 - [ ] **Step 3: the store and the binder.** Things, parts and programs on disk, and the commands `set`, `rename`,
   `bind`, `move` and `delete`.
-  *Done when* each rule of section 4 has a test, and each command gives the edit that section 7 says.
+  *Done when* each rule of section 4 has a test, and each command gives the edit that section 7 says. A `set` from an older
+  program is refused until step 5 gives it the merge.
 - [ ] **Step 4: the compiler asks for things.** The questions of section 8.
   *Done when* the two tables of costs hold, and the tests of the compiler pass.
 - [ ] **Step 5: the merge.**
-  *Done when* each row of section 6 has a test, and both merges of section 7 give the column "bound".
-- [ ] **Step 6: git.** The commands `save` and `load`, with a merge that git made.
+  *Done when* each row of section 6 has a test, and both merges of section 7 give the column "bound". 1,000 random texts from
+  older programs give no use that means another thing than in the program of the text.
+- [ ] **Step 6: git.** The commands `save` and `load`, and the file `hash`.
   *Done when* two stores exchange 100 random edits through one git repository and have equal programs after each
-  load, and the line merge of section 7 is refused.
+  load. Git must stop at each merge where both sides changed the program, also at the one of section 7, and the load must
+  refuse a file that a person changed.
 - [ ] **Step 7: the proof and the measures.** Section 10, with a report in this plan.
 
 A store of the old form is not converted. `giulia show` of the old version and `giulia set` of the new one bring
@@ -275,7 +309,8 @@ each branch over, without its history.
 
 ## 10. The proof and the measures
 
-**The proof.** 10,000 random edits, with renames, moves, deletes and merges. After each edit, four things must hold:
+**The proof.** 10,000 random edits, with renames, moves, deletes, merges and texts from older programs.
+After each edit, four things must hold:
 
 1. each use that was bound before has the same thing, when the edit did not ask for another one;
 2. `save` into an empty folder and `load` into an empty store give the same program and the same files;
@@ -290,7 +325,7 @@ One difference stops the plan until its cause is known.
 |---|---|---|
 | 1 | from a new body to its test results, median of 100 | 100 ms, as in the first plan |
 | 2 | a rename of a function with 1,000 callers | 10 ms, and nothing compiles |
-| 3 | `save` after one edit | 50 ms, and one file is written |
+| 3 | `save` after one edit | 50 ms, and two files are written: the one that changed, and `hash` |
 | 4 | `load` into an empty store | 5 s |
 | 5 | the size of the store against the store of today | a report |
 | 6 | the share of the numbers in the saved text | a report |
@@ -313,6 +348,8 @@ If a limit does not hold, the report names the cause. The owner then decides how
   answer of the merge lists them, and an agent must act on it.
 - **A rename is small in the store and large in git.** The text of each caller changes, because it shows the name.
   This is the price of text that people can read.
+- **A button for a merge on a web page** works only when one side did not change the program. Two agents that work through git
+  must use `giulia merge`.
 - **Load reads the whole history.** The first load of a long history reads each commit. Step 6 measures it for
   1,000 commits.
 
@@ -341,18 +378,19 @@ had the same name. Real programs have far fewer such cases.
 The checks can fail. Eight copies of the model have one deliberate fault each, and the checks found each fault within
 10,000 steps. So 0 is a result.
 
-### Three rules do not work
+### Three rules did not work
 
-The owner must decide about these three. The right column has the proposals of the assistant.
+The owner agreed to the three new rules on 2026-12-17. They are in sections 4 and 5 now.
 
-| | The rule now | What happened | Proposal |
+| | The old rule | What happened | The new rule |
 |---|---|---|---|
-| 1 | A name in a new text means the thing that the old version of the same definition used under this name (section 4, rule 2). | `wrap` was deleted, and another agent wrote a new `wrap`. The caller is written again with the call `wrap`. The rule takes the deleted one. The checks found wrong results in each of 50 histories. | A name without a number means the only thing with this name. If two things have it, the text is refused, and the error lists them. |
-| 2 | The load makes a merge of git again, and compares (section 5). | The load stopped at 11,665 of 17,208 correct merges. In 10,642 of them an agent had decided a conflict, and the load does not know the decision. | `save` writes one more file, with the hash of all others. The load accepts a commit when the hash is right. |
-| 3 | The text of `set` is read in the newest program of the branch (section 4). | An agent read a definition, others changed the program, and the agent sent the definition again. In 410 of 6,867 tries a name then meant another thing, and no error showed it. | `set` says from which program the agent read the text. The server binds it there, and merges it into the branch. |
+| 1 | A name in a new text means the thing that the old version of the same definition used under this name. | `wrap` was deleted, and another agent wrote a new `wrap`. The caller is written again with the call `wrap`. The rule takes the deleted one. The checks found wrong results in each of 50 histories. | decision 8 |
+| 2 | The load makes a merge of git again, and compares. | The load stopped at 11,665 of 17,208 correct merges. In 10,642 of them an agent had decided a conflict, and the load does not know the decision. | decision 9 |
+| 3 | The text of `set` is read in the newest program of the branch. | An agent read a definition, others changed the program, and the agent sent the definition again. In 410 of 6,867 tries a name then meant another thing, and no error showed it. | decision 10 |
 
-**More about proposal 2.** When two sides change the program, both change the line with the hash. So git always stops with a
-conflict, and the database makes the merge. The probe made 1,470 of the merges with git, line by line:
+**Decision 8** is the rule of the model, so the 0 wrong results above are its test.
+
+**Decision 9.** The probe made 1,470 of the merges with git, line by line:
 
 | Result of git | Merges | With the file of the hash |
 |---|---|---|
@@ -362,11 +400,11 @@ conflict, and the database makes the merge. The probe made 1,470 of the merges w
 
 Of the 159 clean merges, 25 gave another program than the database, and the form of the text did not show it. In one of these, a
 use meant another thing. The hash also finds a text that a person changed in a correct form, such as `100` to `50`. With
-the rule now, the load accepts such a text. The price: a button for a merge on a web page works only when one side did not change.
+the old rule, the load accepts such a text.
 
-**More about proposal 3.** The probe also tried the proposal, for 6,864 of these texts: no name changed its meaning, and no text
-was refused. The answer of `show` then needs the number of its program, and `set` gets it back. Code of an agent in a
-request needs nothing, because a request works with one program.
+**Decision 10.** The probe tried the new rule for 6,864 of these texts: no name changed its meaning, and no text was refused. Code
+of an agent in a request needs no number of a program, because [a request works with one
+program](the-tools-of-an-agent-are-functions.md#5-a-request-takes-effect-completely-or-not-at-all).
 
 ### Smaller corrections
 
@@ -381,6 +419,9 @@ These are in the sections above now:
 ### What step 1 did not show
 
 - **The speed.** The model looks at the whole program after each edit. Step 7 measures the real one.
+- **The other commands with an old name.** `rename`, `delete`, `bind` and `move` name a thing too. `giulia delete agent-a wrap`
+  can delete the wrong `wrap`, when the agent read the name in an older program. Step 3 must settle this, for example with
+  `--from` for these commands too.
 - **How often a name needs its number** in a normal program. In the example of section 7, no use needs one.
 - **One conflict too many.** A name that meant nothing gets its thing by itself when an agent writes this thing. If the other
   side changed the same definition, the merge calls this a conflict. It occurred in 210 merges. Step 5 must treat it as
