@@ -18,7 +18,7 @@ make_block(llvm_text::String, machine::Ptr{Cvoid}) = make_code_block(compile_llv
 
 """
 Compile the source of the compiler with `compiler`: the module `CompilerInJulia`, or the module `Compiler`, which runs the
-machine code that this function made.
+machine code that this function made. The code runs on each processor, because the build of the package holds it.
 """
 function compile_compiler(compiler::Module, source::String)
     program = compiler.make_program()
@@ -33,7 +33,7 @@ function compile_compiler(compiler::Module, source::String)
     slots = [program.names.texts[definition.slot] for definition in functions]
     numbers = Dict(slot => length(slots) + 1 - index for (index, slot) in enumerate(slots))
     signatures = [compute_signature(compiler, program, definition) for definition in functions]
-    blocks, callers = with_target_machine() do machine
+    blocks, callers = with_target_machine(GENERAL_PROCESSOR) do machine
         map(definition -> make_block(compute_llvm_text(compiler, program, definition.slot, numbers), machine), functions),
         Dict(signature => make_block(ask_compiler(compiler, program, compiler.ASK_CALLER, compiler.get_number!(program.names, signature)), machine)
              for signature in signatures)

@@ -54,10 +54,10 @@ make_checked_program(program::Program, previous::CheckedProgram = EMPTY_PROGRAM)
     return checked
 end
 
-# What changes the text for LLVM into a block of code.
-const BLOCK_VERSION = bytes2hex(sha256(string(VERSION, Base.libllvm_version, (read(joinpath(@__DIR__, file), String) for file in ("Llvm.jl", "CodeBlock.jl"))...)))
+# What changes the text for LLVM into a block of code: two files, the version of LLVM, and the processor.
+const BLOCK_SOURCE = bytes2hex(sha256(string((read(joinpath(@__DIR__, file), String) for file in ("Llvm.jl", "CodeBlock.jl"))...)))
 
-compute_key(text::String) = bytes2hex(sha256(join((BLOCK_VERSION, get_processor()..., text), '\n')))
+compute_key(text::String) = bytes2hex(sha256(join((BLOCK_SOURCE, get_llvm_version(), get_processor()..., text), '\n')))
 
 "The text for LLVM of the function in a slot, and the slots whose numbers it needs. `kind` says which code of the function."
 function get_llvm_text(questions::Questions, slot::String, kind::Int = Compiler.ASK_CODE)

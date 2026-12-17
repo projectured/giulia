@@ -106,7 +106,8 @@ text ── Binder ──> contents with numbers ── Store ──> a new prog
 | [Edit.jl](../../src/Edit.jl) | an edit of a checked program with the binder, and the names in what an agent reads |
 | [Questions.jl](../../src/Questions.jl) | the questions of the compiler about a program, and its answers as checks |
 | [CheckedProgram.jl](../../src/CheckedProgram.jl) | the checks and the keys of a whole program, and how an edit keeps most of them |
-| [Llvm.jl](../../src/Llvm.jl) | makes an object file from a text for LLVM, with the LLVM library of Julia |
+| [Library.jl](../../src/Library.jl) | finds the LLVM and the SQLite library of the system |
+| [Llvm.jl](../../src/Llvm.jl) | makes an object file from a text for LLVM |
 | [CodeBlock.jl](../../src/CodeBlock.jl) | takes the code and its constants out of the object file, as one block without an address |
 | [Code.jl](../../src/Code.jl) | makes the code that the store does not have, on all processors, and puts each block into the code file, one time for each key |
 | [Database.jl](../../src/Database.jl) | a thin layer over the SQLite library |
@@ -189,7 +190,7 @@ when the package runs:           the server ──> Reader, Questions, CheckedPr
 | File | What it does |
 | --- | --- |
 | [CompilerInJulia.jl](../../src/CompilerInJulia.jl) | the source of the compiler as Julia functions, which run only to compile the compiler |
-| [CompilerCode.jl](../../src/CompilerCode.jl) | compiles the compiler, with Julia or with its own machine code |
+| [CompilerCode.jl](../../src/CompilerCode.jl) | compiles the compiler, with Julia or with its own machine code. The result runs on each x86-64 processor. |
 | [Compiler.jl](../../src/Compiler.jl) | a Julia function for each function of the compiler, which calls the machine code |
 | [CompilerMemory.jl](../../src/CompilerMemory.jl) | the regions of memory of the compiler, and its structs, arrays and texts as Julia sees them |
 | [CompilerMachine.c](../../src/CompilerMachine.c) | calls the compiler, and gives a fault of it as an error |

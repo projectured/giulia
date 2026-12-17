@@ -1,6 +1,7 @@
 # The system needs no Julia
 
-> **Status (2026-12-17):** approved by the owner. Step 1 is done ([section 9](#9-what-step-1-gave)). Steps 3 to 6 come directly after step 6 of
+> **Status (2026-12-17):** approved by the owner. Steps 1 and 2 are done ([section 9](#9-what-step-1-gave), [section 10](#10-what-step-2-gave)). Steps 3 to 6 come directly
+> after step 6 of
 > [the compiler that compiles itself](the-compiler-compiles-itself.md), and before its step 7.
 
 ## 1. The goal
@@ -175,7 +176,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - [x] **Step 1: the names** (2026-12-17, section 9). The ending `.gl` for the compiler, for the test program of the language and for the groups, and the settings for the colors.
   *Done when* the whole suite passes, no file in `compiler/` ends in `.jl`, and a store with the old names is refused with a clear message.
   *Before* step 6 of the bound database.
-- [ ] **Step 2: the libraries of the system.** LLVM and SQLite, the search for them, and the errors.
+- [x] **Step 2: the libraries of the system** (2026-12-17, section 10). LLVM and SQLite, the search for them, and the errors.
   *Done when* the whole suite passes with each of the four versions of LLVM, and a missing library gives an error that names its package.
 - [ ] **Step 3: the seed.** The three files, `giulia write-seed`, and the start with an empty store.
   *Done when* a clone starts with the seed, and the compiler that it makes compiles itself to the same bytes. A change that needs a new seed must
@@ -241,3 +242,40 @@ Step 1 ran on 2026-12-17. The 25 files of the compiler and the test program of t
 - **The colors:** `.gitattributes` and `.vscode/settings.json`. Nobody looked at the result on GitHub yet, because GitHub needs the commit for it.
 - **The places of a fault:** Julia still runs the source of the compiler one time, when it builds the package. So the test command also shows lines such as `Parser.gl:41`.
 - **The plans that are done** and the probes keep the old names, because they say what was.
+
+## 10. What step 2 gave
+
+Step 2 ran on 2026-12-17. `src/Library.jl` finds LLVM and SQLite when a process calls them for the first time, so the build of the package holds no path of the machine.
+
+**The whole suite with each version of LLVM.** Each run had its own copy of the project, so the machine code of the compiler came from the same version too. All runs had 3 cores and 4 GB:
+
+| LLVM of Ubuntu | Files that passed | Checks | Time |
+|---|---|---|---|
+| 20.1 | 26 of 26 | 67,279 | 58.6 s |
+| 21.1 | 26 of 26 | 67,279 | 52.0 s |
+| 22.1 | 26 of 26 | 67,279 | 73.1 s |
+| 23.0 | 26 of 26 | 67,279 | 61.6 s |
+
+The times depend on the other work of the machine. The first run with 21.1 had one failure in `WorkersTest.jl`, which has nothing to do with LLVM: on a full machine, a file did not fill its memory in
+the 6 s that the test gave it. Now only the files that never end have a short limit.
+
+**A missing library** was tried in a system where an empty file stood in the place of the libraries. The server does not start, and says one of these lines:
+
+```
+the server can not run: the system has no library of LLVM with a version from 20 to 23; install one, which Ubuntu has in the packages libllvm20 to libllvm23, or put the path of the library into the variable GIULIA_LLVM
+the server can not run: the system has no library libsqlite3.so.0; install SQLite, such as the package libsqlite3-0 of Ubuntu
+```
+
+**What the work decided** (proposals of the assistant):
+
+- **The compiler gets machine code for each x86-64 processor.** Before, the package compared the features of the processor of the build with those of today. This fails with another version of LLVM:
+  version 20 says that this processor has no `prefetchi`, and version 23 says that it has. The compiler compiled its own source in 0.113 s with the general code, and in 0.110 s with code for this
+  processor (the median of 15 runs each). The seed of step 3 needs the general code anyway.
+- **The server loads LLVM at its start.** The first version loaded it at the first edit, so a server without LLVM took commands and then failed.
+- **An error at the start is one line,** and no longer the calls of Julia. This also holds for a store with an old form.
+- **The key of the machine code** has the version of the LLVM that the process uses, and no longer the versions of Julia and of its LLVM. `LibraryTest.jl` checks that each version gives another key.
+
+**The cost of a second LLVM in the process of the server:** none that the measure shows. A server that ran the tests of the example has 196 to 199 MB of private memory with and without it, and it is
+ready after 0.72 to 0.76 s (3 runs each). The proportional share of the pages that it has together with other processes grows from 209 to 235 MB.
+
+**What else changed:** the package needs no package from outside of Julia now. So a clone runs without `Pkg.instantiate()`.

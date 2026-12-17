@@ -30,6 +30,7 @@ end
 Open a store for a server, and put the command `giulia` into its folder.
 """
 function open_server(folder::String; time_limit::Real = 1.0, draw_seed::Function = draw_seed)
+    get_llvm_version()                                           # without LLVM the server ends here, and not at the first edit
     store = open_store(folder)
     runtime_path = build_runtime(joinpath(abspath(folder), "giulia"))
     return Server(store, time_limit, draw_seed, runtime_path, compute_runtime_version(), Dict(), [])
@@ -224,5 +225,11 @@ end
 
 function (@main)(arguments)
     length(arguments) == 1 || (println(stderr, "usage: julia --project=<giulia> -m Giulia <folder of the store>"); return 1)
-    return run_server(only(arguments))
+    try
+        run_server(only(arguments))
+    catch exception
+        exception isa Union{DatabaseException,LibraryException,StoreException} || rethrow()
+        println(stderr, "the server can not run: ", exception.message)
+        return 1
+    end
 end

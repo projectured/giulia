@@ -6,10 +6,9 @@ module Compiler
 
 using Libdl: Libdl
 using SHA: sha256
-using ..Giulia: C_COMPILER, CompilerCode, CompilerInJulia, RUNTIME_FOLDER, compile_compiler, get_processor
+using ..Giulia: C_COMPILER, CompilerCode, CompilerInJulia, RUNTIME_FOLDER, compile_compiler
 using ..CompilerMemory: CompilerMemory, Elements, FIRST_PLACE, Place, RESULT_PLACE, Region, Value, compute_offsets, get_end, set_next!
 
-const PROCESSOR = get_processor()
 const CODE = compile_compiler(CompilerInJulia, CompilerInJulia.SOURCE)
 const PART_NAMES, PART_TEXTS = CODE.slots, CODE.texts
 
@@ -50,7 +49,6 @@ function map_code(blocks::Vector{Vector{UInt8}})
 end
 
 const get_loaded_code = OncePerProcess{LoadedCode}() do
-    get_processor() == PROCESSOR || error("the compiler has machine code for another processor; build the package again")
     library = mktemp() do path, file
         write(file, MACHINE_LIBRARY)
         close(file)

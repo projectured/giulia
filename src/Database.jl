@@ -1,6 +1,4 @@
-# A thin layer over the SQLite library. A value is an `Int`, a `String` or `nothing`.
-
-using SQLite_jll: libsqlite
+# A thin layer over the SQLite library, which `Library.jl` finds. A value is an `Int`, a `String` or `nothing`.
 
 struct DatabaseException <: Exception
     message::String

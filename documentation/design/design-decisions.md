@@ -742,6 +742,19 @@ Julia with many random arguments.
 - **Cost:** no tool knows `.gl`. The files `.gitattributes` and `.vscode/settings.json` give it the colors of Julia on GitHub and in VS Code.
 - **Shown by:** [BinderTest.jl](../../test/BinderTest.jl), where a group with another ending is refused.
 
+## 60. LLVM and SQLite are the libraries of the system
+
+**Built in [Library.jl](../../src/Library.jl). A proposal in the plan of [the system that needs no Julia](../../plan/pending/the-system-needs-no-julia.md).** The server takes the newest LLVM from version 20 to 23 that the
+system has, or the file that the variable `GIULIA_LLVM` names. Another version is refused. When a library is missing, the server does not start, and the error names the package of Ubuntu.
+
+- **Why:** Giulia needs no file of Julia for them, and each system brings them up to date.
+- **Rejected:** files of our own for a download. Nothing that the probes measured needs them.
+- **Why these versions:** the whole suite of the tests passed with each of them. The key of the machine code holds the version, so a new LLVM makes the code again.
+- **The compiler itself** has machine code for each x86-64 processor. The list of the features of a processor is different in each version of LLVM, so a check of this list can be wrong. The compiler
+  compiled its own source in 0.113 s with this code, and in 0.110 s with code for the processor of the machine (the median of 15 runs each).
+- **Cost:** while the server is in Julia, its process has two copies of LLVM, because Julia has one of its own.
+- **Shown by:** [LibraryTest.jl](../../test/LibraryTest.jl), and the plan for the runs with each version.
+
 ## Open decisions
 
 | Question | Used now |

@@ -1,6 +1,4 @@
-# A thin layer over the LLVM library that Julia loads.
-
-const libllvm = string(Base.libllvm_path())
+# A thin layer over the LLVM library, which `Library.jl` finds.
 
 struct LlvmException <: Exception
     message::String
@@ -17,8 +15,10 @@ function take_llvm_message!(message::Cstring)
     return text
 end
 
+const get_llvm_version = OncePerProcess{VersionNumber}(() -> read_llvm_version(Libdl.dlopen(libllvm)))
+
 """
-The kind of the processor: its name and its features. Machine code runs on the same kind only.
+The kind of the processor: its name, and its features as LLVM writes them, such as `+avx2,-avx512f`. The list depends on the version of LLVM.
 """
 const get_processor = OncePerProcess{Tuple{String,String}}() do
     name = take_llvm_message!(@ccall libllvm.LLVMGetHostCPUName()::Cstring)
@@ -37,11 +37,14 @@ const get_target = OncePerProcess{Ptr{Cvoid}}() do
     return target[]
 end
 
+# Each processor of the kind x86-64 runs code for this one.
+const GENERAL_PROCESSOR = "x86-64", ""
+
 """
-Call a function with the LLVM object that makes machine code for this processor. One task at a time can use the object.
+Call a function with the LLVM object that makes machine code for a processor, which is the one of this machine when nothing else is said. One
+task at a time can use the object.
 """
-function with_target_machine(action::Function)
-    name, features = get_processor()
+function with_target_machine(action::Function, (name, features)::Tuple{String,String} = get_processor())
     machine = @ccall libllvm.LLVMCreateTargetMachine(get_target()::Ptr{Cvoid}, TARGET_TRIPLE::Cstring, name::Cstring, features::Cstring,
                                                      OPTIMIZATION_LEVEL::Cint, RELOCATION_PIC::Cint, CODE_MODEL_SMALL::Cint)::Ptr{Cvoid}
     try

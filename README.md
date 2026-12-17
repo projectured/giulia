@@ -27,7 +27,8 @@ store/giulia collect                             # deletes what no branch and no
 After an edit of one function, the results of its tests come in 4 ms, and in 8 to 30 ms in a program of 10,000 functions.
 10,000 random edits gave the same results as a new compile and as stock Julia.
 
-It needs Linux on an x86-64 processor, Julia 1.14 and a C compiler with the name `cc`.
+It needs Linux on an x86-64 processor, Julia 1.14, a C compiler with the name `cc`, SQLite 3, and LLVM with a version from 20 to 23. Ubuntu has the
+two libraries in the packages `libsqlite3-0` and `libllvm22`.
 
 | Folder | What it holds |
 | --- | --- |

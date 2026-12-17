@@ -16,6 +16,7 @@ using Libdl: Libdl
 
 include("Definition.jl")
 include("Runtime.jl")
+include("Library.jl")
 include("Llvm.jl")
 include("CodeBlock.jl")
 include("CompilerInJulia.jl")
