@@ -95,6 +95,7 @@ void run_functions(const char *code_path);
 void compare_test_runs(const char *code_path);
 int run_client(int argument_count, char **arguments);
 _Noreturn void run_program(int connection, const char *code_path);
+_Noreturn void start_server(const char *folder);
 
 bool read_bytes(int file, void *bytes, size_t size);
 void read_request(void *bytes, size_t size);

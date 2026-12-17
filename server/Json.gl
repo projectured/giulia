@@ -1,0 +1,139 @@
+# Writes an answer as JSON. The fields come in the order in which the functions are called.
+
+mutable struct JsonWriter
+    bytes::Vector{UInt8}
+    is_first::Bool                           # the next value is the first one in its list or object
+end
+
+function make_json_writer()
+    return JsonWriter(UInt8[], true)
+end
+
+# Write what stands before a value in a list.
+function start_value!(writer::JsonWriter)
+    if !writer.is_first
+        append_text!(writer.bytes, ", ")
+    end
+    writer.is_first = false
+end
+
+function open_object!(writer::JsonWriter)
+    append_byte!(writer.bytes, 123)
+    writer.is_first = true
+end
+
+function close_object!(writer::JsonWriter)
+    append_byte!(writer.bytes, 125)
+    writer.is_first = false
+end
+
+function open_list!(writer::JsonWriter)
+    append_byte!(writer.bytes, 91)
+    writer.is_first = true
+end
+
+function close_list!(writer::JsonWriter)
+    append_byte!(writer.bytes, 93)
+    writer.is_first = false
+end
+
+# Write the name of a field. Its value comes next.
+function write_key!(writer::JsonWriter, name::String)
+    start_value!(writer)
+    append_byte!(writer.bytes, 34)
+    append_text!(writer.bytes, name)
+    append_text!(writer.bytes, "\": ")
+end
+
+function write_text_value!(writer::JsonWriter, text::String)
+    bytes = writer.bytes
+    append_byte!(bytes, 34)
+    place = 1
+    while place <= ncodeunits(text)
+        byte = get_byte(text, place)
+        size = get_character_size(text, place)
+        if byte == 34 || byte == 92
+            append_byte!(bytes, 92)
+            append_byte!(bytes, byte)
+        elseif byte == 10
+            append_text!(bytes, "\\n")
+        elseif size == 0
+            append_text!(bytes, "\\ufffd")
+            size = 1
+        elseif byte < 32
+            append_text!(bytes, "\\u00")
+            push!(bytes, codeunit(HEX_DIGITS, div(byte, 16) + 1))
+            push!(bytes, codeunit(HEX_DIGITS, rem(byte, 16) + 1))
+        else
+            for index in place:(place + size - 1)
+                push!(bytes, codeunit(text, index))
+            end
+        end
+        place = place + size
+    end
+    append_byte!(bytes, 34)
+end
+
+# The number of bytes of the character at a place in UTF-8, or 0 when there is none.
+function get_character_size(text::String, place::Int)
+    byte = get_byte(text, place)
+    size = 1
+    if byte < 128
+        return 1
+    elseif byte >= 194 && byte < 224
+        size = 2
+    elseif byte >= 224 && byte < 240
+        size = 3
+    elseif byte >= 240 && byte < 245
+        size = 4
+    else
+        return 0
+    end
+    second = peek_byte(text, place + 1)
+    # Each character has one form only, and the numbers of two-part characters of UTF-16 are none.
+    if byte == 224 && second < 160 || byte == 237 && second >= 160 || byte == 240 && second < 144 || byte == 244 && second >= 144
+        return 0
+    end
+    for index in 1:(size - 1)
+        if peek_byte(text, place + index) < 128 || peek_byte(text, place + index) >= 192
+            return 0
+        end
+    end
+    return size
+end
+
+function write_text_field!(writer::JsonWriter, name::String, text::String)
+    write_key!(writer, name)
+    write_text_value!(writer, text)
+end
+
+# A field whose value is `null` for an empty text.
+function write_open_field!(writer::JsonWriter, name::String, text::String)
+    write_key!(writer, name)
+    if text == ""
+        append_text!(writer.bytes, "null")
+    else
+        write_text_value!(writer, text)
+    end
+end
+
+function write_number_field!(writer::JsonWriter, name::String, number::Int)
+    write_key!(writer, name)
+    append_number!(writer.bytes, number)
+end
+
+function write_texts_field!(writer::JsonWriter, name::String, texts::Vector{String})
+    write_key!(writer, name)
+    open_list!(writer)
+    for text in texts
+        start_value!(writer)
+        write_text_value!(writer, text)
+    end
+    close_list!(writer)
+end
+
+# Write an object or a list that another writer made.
+function write_made_value!(writer::JsonWriter, value::JsonWriter)
+    append_bytes!(writer.bytes, value.bytes)
+    writer.is_first = false
+end

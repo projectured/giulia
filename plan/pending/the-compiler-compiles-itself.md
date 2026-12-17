@@ -907,7 +907,8 @@ merges its edit, as today.
 
 Each part ends with its tests green and at least one commit. The server in Julia stays the one that agents use until part 7 is done.
 
-1. **The base:** the calls of the system, SHA-256, JSON, SQLite, the start in C, the loop of the server, and the command that builds the server with Julia.
+1. **The base — done on 2026-12-17:** the calls of the system, SHA-256, JSON, SQLite, the start in C, the loop of the server, and the command that builds the server with Julia.
+   A request and its client need about 1 ms, and the server has 516 kB of memory alone.
 2. **The things in the store:** programs, branches, `show`, `set`, `rename`, `delete`, `move`, `bind`.
 3. **The questions in the store:** the checks, and the errors in the answers.
 4. **The machine code and the tests:** LLVM, the blocks, the compile processes, `test`.

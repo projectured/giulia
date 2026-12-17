@@ -32,6 +32,19 @@ it uses one processor for the checks and the machine code. It builds `giulia` wi
 compiler of the machine and puts it into the folder of the store. A command that has the hash of the same sources
 stays.
 
+### The server that is written in the language
+
+The folder `server/` has a second server, which is in work. The agents do not use it yet. It is a program of the language, and
+`julia --project --threads auto server/build.jl` builds it into the folder `build/`: the executable `giulia`, and the folder `seed/` with the
+machine code of the files in `compiler/` and `server/`. `giulia start <folder>` opens the store in a folder.
+
+- `runtime/Server.c` loads the machine code, and calls `make_state` one time and then `advance` again and again. Each call of `advance`
+  waits for one event with `epoll`.
+- Each request gets a process of its own, which is a copy of the server. A fault in a request ends only this process, and the server
+  sends its reason to the agent. When an agent does not wait for its answer, the server ends the process.
+- The server itself keeps only the numbers of two files in its state. It gives the files of a request to `epoll`, which gives them back
+  with the event.
+
 ## The commands
 
 | Command | What it does |

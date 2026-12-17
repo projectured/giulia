@@ -1,0 +1,6 @@
+# The commands of an agent.
+
+# Answer one request. A request that fails changes nothing.
+function answer_request(connection::Int, arguments::Vector{String}, input::String)
+    return Answer(false, write_usage())
+end

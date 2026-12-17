@@ -87,6 +87,7 @@ int main(int argument_count, char **arguments) {
         compare_test_runs(arguments[2]);
         return 0;
     }
+    if (argument_count == 3 && strcmp(arguments[1], "start") == 0) start_server(arguments[2]);
     if (argument_count == 2 && strcmp(arguments[1], "runtime-version") == 0) return puts(RUNTIME_VERSION) == EOF;
     return run_client(argument_count - 1, arguments + 1);
 }

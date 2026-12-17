@@ -1,0 +1,120 @@
+# The hash function SHA-256, as the standard FIPS 180-4 describes it. A person can check a hash with the command `sha256sum`.
+
+# The first 32 bits of the fractional parts of the cube roots of the first 64 prime numbers, 8 digits for each.
+const ROUND_NUMBERS = "428a2f9871374491b5c0fbcfe9b5dba53956c25b59f111f1923f82a4ab1c5ed5d807aa9812835b01243185be550c7dc372be5d7480deb1fe9bdc06a7c19bf174e49b69c1efbe47860fc19dc6240ca1cc2de92c6f4a7484aa5cb0a9dc76f988da983e5152a831c66db00327c8bf597fc7c6e00bf3d5a7914706ca63511429296727b70a852e1b21384d2c6dfc53380d13650a7354766a0abb81c2c92e92722c85a2bfe8a1a81a664bc24b8b70c76c51a3d192e819d6990624f40e3585106aa07019a4c1161e376c082748774c34b0bcb5391c0cb34ed8aa4a5b9cca4f682e6ff3748f82ee78a5636f84c878148cc7020890befffaa4506cebbef9a3f7c67178f2"
+
+# The same for the square roots of the first 8 prime numbers.
+const START_NUMBERS = "6a09e667bb67ae853c6ef372a54ff53a510e527f9b05688c1f83d9ab5be0cd19"
+
+const HEX_DIGITS = "0123456789abcdef"
+
+# The value of a digit from `0` to `f`.
+function read_hex_digit(byte::Int)
+    if byte >= 97
+        return byte - 87
+    end
+    return byte - 48
+end
+
+# The numbers of 32 bits in a text with 8 digits for each.
+function read_hex_numbers(text::String)
+    numbers = UInt64[]
+    for start in 0:(div(ncodeunits(text), 8) - 1)
+        number = UInt64(0)
+        for place in 1:8
+            number = number << 4 | UInt64(read_hex_digit(get_byte(text, 8 * start + place)))
+        end
+        push!(numbers, number)
+    end
+    return numbers
+end
+
+const LOW_BITS = 4294967295                  # 32 bits
+
+function turn_right(number::UInt64, count::Int)
+    return (number >>> count | number << (32 - count)) & UInt64(LOW_BITS)
+end
+
+# Take 64 bytes into the 8 numbers of the hash.
+function add_hash_block!(hash::Vector{UInt64}, numbers::Vector{UInt64}, words::Vector{UInt64}, bytes::Vector{UInt8}, start::Int)
+    for index in 1:16
+        place = start + 4 * (index - 1)
+        words[index] = UInt64(bytes[place]) << 24 | UInt64(bytes[place + 1]) << 16 | UInt64(bytes[place + 2]) << 8 | UInt64(bytes[place + 3])
+    end
+    for index in 17:64
+        first = words[index - 15]
+        second = words[index - 2]
+        first_sum = xor(xor(turn_right(first, 7), turn_right(first, 18)), first >>> 3)
+        second_sum = xor(xor(turn_right(second, 17), turn_right(second, 19)), second >>> 10)
+        words[index] = (words[index - 16] + first_sum + words[index - 7] + second_sum) & UInt64(LOW_BITS)
+    end
+    a = hash[1]
+    b = hash[2]
+    c = hash[3]
+    d = hash[4]
+    e = hash[5]
+    f = hash[6]
+    g = hash[7]
+    h = hash[8]
+    for index in 1:64
+        first = xor(xor(turn_right(e, 6), turn_right(e, 11)), turn_right(e, 25))
+        choice = xor(e & f, xor(e, UInt64(LOW_BITS)) & g)
+        sum = h + first + choice + numbers[index] + words[index]
+        second = xor(xor(turn_right(a, 2), turn_right(a, 13)), turn_right(a, 22))
+        majority = xor(xor(a & b, a & c), b & c)
+        h = g
+        g = f
+        f = e
+        e = (d + sum) & UInt64(LOW_BITS)
+        d = c
+        c = b
+        b = a
+        a = (sum + second + majority) & UInt64(LOW_BITS)
+    end
+    results = [a, b, c, d, e, f, g, h]
+    for index in 1:8
+        hash[index] = (hash[index] + results[index]) & UInt64(LOW_BITS)
+    end
+end
+
+# The hash of some bytes, with 64 digits.
+function compute_sha256(bytes::Vector{UInt8})
+    hash = read_hex_numbers(START_NUMBERS)
+    numbers = read_hex_numbers(ROUND_NUMBERS)
+    words = UInt64[]
+    for index in 1:64
+        push!(words, UInt64(0))
+    end
+    block_count = div(length(bytes), 64)
+    for block in 1:block_count
+        add_hash_block!(hash, numbers, words, bytes, 64 * block - 63)
+    end
+    # The rest gets a bit, zeros, and the number of bits as 64 bits with the highest byte first.
+    rest = UInt8[]
+    for index in (64 * block_count + 1):length(bytes)
+        push!(rest, bytes[index])
+    end
+    push!(rest, UInt8(128))
+    while rem(length(rest), 64) != 56
+        push!(rest, UInt8(0))
+    end
+    for place in 0:7
+        push!(rest, UInt8(((8 * length(bytes)) >>> (56 - 8 * place)) & 255))
+    end
+    for block in 1:div(length(rest), 64)
+        add_hash_block!(hash, numbers, words, rest, 64 * block - 63)
+    end
+    digits = UInt8[]
+    for number in hash
+        for place in 0:7
+            push!(digits, codeunit(HEX_DIGITS, Int((number >>> (28 - 4 * place)) & UInt64(15)) + 1))
+        end
+    end
+    return make_text(digits)
+end
+
+function compute_text_sha256(text::String)
+    bytes = UInt8[]
+    append_text!(bytes, text)
+    return compute_sha256(bytes)
+end
