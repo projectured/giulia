@@ -1,7 +1,6 @@
 # Compares each part of the language with stock Julia, also where a run ends with an error.
 
-const TEXT_FUNCTIONS = read(joinpath(CompilerInJulia.FOLDER, "Text.jl"), String)
-const LANGUAGE_PROGRAM = TEXT_FUNCTIONS * read(joinpath(@__DIR__, "LanguageProgram.jl"), String)
+load_helpers("LanguageRun", "LanguageText", "RandomLanguageProgram")
 
 # The functions that get an argument, with the arguments. Each other one gets an empty text.
 const LANGUAGE_ARGUMENTS = Dict(
@@ -92,7 +91,7 @@ end
 end
 
 # C leaves the bits above a small value undefined, so each side must set those that it needs.
-const C_PROGRAM = """
+const C_SOURCE = """
     #include <stdbool.h>
     #include <stdint.h>
     uint8_t add_small(uint8_t first, uint8_t second) { return first + second; }
@@ -104,7 +103,7 @@ const C_PROGRAM = """
 
 @testset "C functions" begin
     folder = mktempdir()
-    write(joinpath(folder, "small.c"), C_PROGRAM)
+    write(joinpath(folder, "small.c"), C_SOURCE)
     library = joinpath(folder, "small.so")
     run(`cc -O2 -shared -fPIC -o $library $(joinpath(folder, "small.c"))`)
     program = TEXT_FUNCTIONS * """
@@ -154,7 +153,6 @@ const C_PROGRAM = """
     @test (get_codes() .== codes) == [false, true, true]
 end
 
-include("RandomLanguageProgram.jl")
 const TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS)
 
 "Compare random programs with stock Julia. Return the seed of each program that differs, with the calls."

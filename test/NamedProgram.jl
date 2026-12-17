@@ -2,6 +2,13 @@
 
 using Giulia: CheckedProgram, EditException, answer_request!, edit_branch!, edit_program, show_names, write_program
 
+"Whether two checked programs have the same checks and keys."
+function is_same(checked, other)
+    keys(checked.checks) == keys(other.checks) && checked.keys == other.keys || return false
+    get_parts(check) = [getfield(check, field) for field in fieldnames(typeof(check))]
+    return all(((slot, check),) -> typeof(check) == typeof(other.checks[slot]) && get_parts(check) == get_parts(other.checks[slot]), checked.checks)
+end
+
 "The program of a text that the server shows. Each definition is in the slot with its names, such as `wrap(Int)`."
 make_named_program(text::String) = isempty(strip(replace(text, r"^#.*"m => ""))) ? make_program(Giulia.Definition[]) : make_program(text)
 make_named_program(checked::CheckedProgram) = make_named_program(write_program(checked))
@@ -23,6 +30,9 @@ show_slots(checked, slots) = Set(show_names(checked, collect(String, slots)))
 
 "The names of some slots of a checked program, as a person sees them."
 make_shown_slots(checked, slots) = (slots = collect(String, slots); Dict(zip(slots, show_names(checked, slots))))
+
+"The outcome of a test. Stock Julia has no limit of a run, so a run over a limit has the outcome \"no end\"."
+describe_outcome(result) = result.outcome in (Giulia.stack_full, Giulia.time_over) ? "no end" : string(result.outcome)
 
 "A report about the tests of a branch, with the names that a person sees."
 function name_report(report)

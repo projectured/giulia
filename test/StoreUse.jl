@@ -1,0 +1,39 @@
+# A store for a test, the run process, and the check of the code file.
+
+using Giulia: run_query!, sha256
+
+"Call a function with a new store, and remove the store after it."
+function with_store(action)
+    mktempdir() do folder
+        store = open_store(folder)
+        try
+            action(store)
+        finally
+            close_store!(store)
+        end
+    end
+end
+
+"The run process for all tests of this process. Its first use builds it."
+const get_runtime_path = OncePerProcess{String}() do
+    build_runtime(joinpath(mktempdir(), "giulia"))
+end
+
+"Make the code that some tests reach, and run the tests."
+function compile_and_run_tests(runtime_path, store, checked, tests; options...)
+    code = use_code!(store, checked, find_reached_slots(checked.checks, tests), [Giulia.TEST_SIGNATURE])
+    try
+        return run_tests(runtime_path, store, code, tests; options...)
+    finally
+        release_code!(store, code)
+    end
+end
+
+"The faults in the code file: blocks that share a place, and blocks with other bytes than the compiler made."
+function find_code_faults(store)
+    rows = run_query!(store.database, "SELECT key, offset, size, hash FROM code ORDER BY offset")
+    bytes = read(store.code_path)
+    faults = ["$key has other bytes" for (key, offset, size, hash) in rows if bytes2hex(sha256(bytes[offset+1:offset+size])) != hash]
+    ends = [offset + size for (_, offset, size, _) in rows]
+    return append!(faults, [rows[index][1] * " has a place of another block" for index in 2:length(rows) if rows[index][2] < ends[index-1]])
+end

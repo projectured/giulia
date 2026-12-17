@@ -1,8 +1,7 @@
 # The tests run in many processes
 
 > **Status (2026-12-17):** approved by the owner. The owner asked for this plan on the same day, after a study of where the time of
-> the agents goes. No step is done. The work starts when step 3 of [the bound database](the-program-is-a-bound-database.md) is on `main`,
-> because that step changes the same test files.
+> the agents goes. Step 1 is done (2026-12-17, [section 9](#9-what-step-1-gave)). Step 2 is next.
 
 ## 1. The goal
 
@@ -88,18 +87,21 @@ The exit code is 1 when a file did not pass.
 ### The helper files
 
 The functions that more than one test file uses move out of the test files. A test file then holds only tests and the functions that
-it alone uses. Five new files in `test/` take them:
+it alone uses. Its first line names the helpers that it uses, and `load_helpers` in `Setup.jl` loads each one a single time.
+Five new files in `test/` take the functions:
 
 | File | What it holds | Comes from |
 |---|---|---|
-| `StoreUse.jl` | a store for a test, the run process, the check of a store: `with_store`, `compile_and_run_tests`, `find_code_faults` | `StoreTest`, `TestRunTest`, `CheckerTest`, `CheckedProgramTest`, `CollectTest` |
+| `StoreUse.jl` | a store for a test, the run process, the check of a store: `with_store`, `compile_and_run_tests`, `find_code_faults`, `get_runtime_path` | `StoreTest`, `TestRunTest`, `CollectTest` |
 | `ServerUse.jl` | a server for a test, its commands, and a program that runs: `with_server`, `send_command`, `with_run`, `wait_until` | `ServerTest`, `ProgramRunTest`, `CollectTest` |
 | `RandomEdit.jl` | random changes of a text, of a definition and of a program: `mutate`, `make_random_definition`, `make_edit` | `MutationTest`, `CheckedProgramTest`, `ServerTest` |
-| `LanguageText.jl` | the texts that use the whole language: `LANGUAGE_PROGRAM`, `C_PROGRAM`, `PIECES`, `PLACES` | `LanguageTest`, `ReaderComparisonTest` |
-| `SystemComparison.jl` | the random comparisons: `compare_three_systems`, `compare_runs`, `compare_questions`, `compare_readers` and the others | the test files that have them today |
+| `LanguageText.jl` | the texts that use the whole language: `LANGUAGE_PROGRAM`, `C_PROGRAM`, `PIECES`, `PLACES` | `LanguageTest`, `LanguageServerTest`, `ReaderComparisonTest` |
+| `SystemComparison.jl` | the random comparisons of the whole system: `compare_three_systems`, `compare_runs`, `compare_agents`, `compare_with_twin` | `ProofTest`, `ProgramRunTest`, `ManyAgentsTest`, `CollectTest` |
 
-`RUNTIME_PATH` builds the C program when a file is loaded. It becomes a function that builds it at its first use, so a process that
-does not need the C program does not build it.
+The comparisons of the compiler alone, such as `compare_questions` and `compare_readers`, have one user until step 3. That step moves them into a
+file of their own, so a test of the server does not load what only a test of the compiler needs.
+
+`get_runtime_path` builds the C program at its first use, so a process that does not need the C program does not build it.
 
 ### One file runs all processes
 
@@ -159,7 +161,7 @@ The answer has one line for each fault that was missed: its number, the function
 
 The work is in one worktree. Each step ends with a commit that also brings the documents up to date.
 
-- [ ] **Step 1: each test file runs alone.** The five helper files, and the list of the files in `runtests.jl`.
+- [x] **Step 1: each test file runs alone** (2026-12-17, section 9). The five helper files, and the list of the files in `runtests.jl`.
       *Check:* each file passes in a process of its own. The whole suite has the same number of checks as before the step.
 - [ ] **Step 2: the test command.** `Workers.jl`, and `runtests.jl` with files and options. The section about tests in `CLAUDE.md`
       names the command.
@@ -204,3 +206,33 @@ If a limit does not hold, the work stops, and the report says why.
 - **Tests that measure a time** can fail when all cores work. Step 2 looks for them. Such a test waits for a result, and not for a time.
 - **More processor time.** The suite needs about 1.7 times as much as in one process. On a full machine, `--processes 2` is better.
 - **Less memory for others.** Eight processes used 5.5 GB. An agent that has less uses fewer processes.
+
+## 9. What step 1 gave
+
+Step 1 ran on 2026-12-17. Each of the 23 test files passes in a process of its own, with `julia --project test/runtests.jl <file>`. The
+longest one needs 10.8 s and the shortest one 0.4 s, with 3 threads and the package already built. One after the other, all 23 need 131 s.
+One process for all files needs 86 s.
+
+**The number of checks is the same as before: 67,234.** Two tests had to change first. They made one check for each state that a program printed
+before it took an edit, so a slow machine gave other numbers: 67,273 in one run and 67,277 in another. Now they make one check for all
+these states. Without these two changes, each part of the suite has the number of checks that it had.
+
+**What the files showed:**
+
+- **`C_PROGRAM` had two meanings.** Two files defined it, and the order of the suite decided which one `QuestionTest` used. The one that three files know
+  stays, and the C source of `LanguageTest` is `C_SOURCE` now.
+- **`ReaderComparisonTest` changed a list of `MutationTest`.** Now it gives its own list to `mutate`.
+- **The C program was built two times,** by two files. Now a process builds it one time.
+- **Some files used names that another file imported.** Now each file imports what it uses.
+
+**What changed in the plan** (proposals of the assistant):
+
+- `find_result_types` is in `JuliaComparison.jl`, beside the function that gives the types of Julia, and `is_same` is in `NamedProgram.jl`. The files
+  that use them need these helpers anyway.
+- The comparisons of the compiler alone move in step 3, and not in step 1 (section 4).
+- `runtests.jl` takes the names of files already now. It runs them in one process until step 2.
+- A test file that is not in the list of `runtests.jl` is an error, so no file stays out of the suite.
+
+**For step 2:** the memory is the open question. The eight largest processes have a sum of 10.2 GB, and `ExplanationTest` alone has 1.8 GB. Up to
+0.3 GB of each process are pages that all processes share, because a process with nearly no work has this size. The limit of section 6 is 7 GB
+for the whole suite. The first try had 5.5 GB with eight processes at the same time.

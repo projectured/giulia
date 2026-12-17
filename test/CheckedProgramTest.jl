@@ -1,9 +1,4 @@
-"Whether two checked programs have the same checks and keys."
-function is_same(checked, other)
-    keys(checked.checks) == keys(other.checks) && checked.keys == other.keys || return false
-    get_parts(check) = [getfield(check, field) for field in fieldnames(typeof(check))]
-    return all(((slot, check),) -> typeof(check) == typeof(other.checks[slot]) && get_parts(check) == get_parts(other.checks[slot]), checked.checks)
-end
+load_helpers("Example", "NamedProgram", "RandomEdit")
 
 "The program of a text, where each definition with a text of `program` is the same object, as the store gives it."
 function make_program_like(program, text)
@@ -11,44 +6,6 @@ function make_program_like(program, text)
                         known !== nothing && known.text == definition.text ? known : definition)
     return make_program(Giulia.Definition[keep(definition) for definition in read_definitions(text)])
 end
-
-"""
-A random definition for a program. It mostly uses definitions that exist, so most functions are valid,
-and an edit gives new types, new circles of calls, and names that are missing.
-"""
-function make_random_definition(random, program)
-    definitions = [program.definitions[slot] for slot in sort!(collect(keys(program.definitions)))]
-    structs, functions = filter(is_struct, definitions), filter(!is_struct, definitions)
-    type() = isempty(structs) || rand(random) < 0.7 ? rand(random, ("Int", "Int", "Int", "Bool")) : rand(random, ("A", "B", "C"))
-    if rand(random) < 0.2
-        # In some programs a struct and a function have the same name, which is an error.
-        return "struct $(rand(random) < 0.05 ? "f" : rand(random, ("A", "B", "C")))\n" * join(" x$i::$(type())\n" for i in 1:rand(random, 0:2)) * "end"
-    end
-    arguments = [type() for _ in 1:rand(random, 0:1)]
-    make_values(names, depth) = join((make_value(name.type, depth - 1) for name in names), ", ")
-    function make_value(type, depth)
-        type in arguments && return "a1"
-        type == "Int" && return string(rand(random, 0:9))
-        type == "Bool" && return rand(random, ("true", "1 < 2"))
-        position = findfirst(definition -> definition.name == type, structs)
-        return position === nothing || depth < 0 ? "1" : "$type($(make_values(structs[position].fields, depth)))"
-    end
-    function make_any_value()
-        choice = rand(random)
-        if choice < 0.6 && !isempty(functions)
-            callee = rand(random, functions)
-            return "$(callee.name)($(make_values(callee.arguments, 2)))" * (rand(random) < 0.1 ? ".x1" : "")
-        end
-        return choice < 0.97 ? make_value(type(), 2) : "missing(1)"
-    end
-    name = rand(random, ("f", "g", "h", "i", "j", "k"))
-    written = rand(random) < 0.2 ? "::$(type())" : ""
-    value = make_any_value()
-    block = rand(random) < 0.7 ? "" : " if 1 < 2\n  return $(rand(random, (value, make_any_value())))\n end\n"
-    return "function $name($(join(("a$i::$argument" for (i, argument) in enumerate(arguments)), ", ")))$written\n x = $(make_any_value())\n$block return $value\nend"
-end
-
-is_struct(definition) = definition isa StructDefinition
 
 """
 Make random edits of a program, and compare each result with a check without kept answers. Return how many

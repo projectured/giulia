@@ -1,6 +1,8 @@
 # The printer writes a definition as a text. The reader makes the same tree and the same notes of this text, and the printer then
 # writes the same bytes.
 
+load_helpers("JuliaReader", "LanguageText", "RandomEdit", "RandomLanguageProgram")
+
 "A reading as values that Julia compares: the comment of the text, and each definition with its notes."
 function describe_reading(reading)
     describe(note) = (note.node, note.kind, note.text)

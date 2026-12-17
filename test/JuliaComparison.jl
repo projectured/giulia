@@ -34,6 +34,10 @@ find_types(::Giulia.Definition) = String[]
 "The name of a type of Julia in the language."
 describe_type(type) = type === Int ? "Int" : type <: Vector ? "Vector{$(describe_type(eltype(type)))}" : type === Ptr{UInt8} ? "Ptr{UInt8}" : string(nameof(type))
 
+"The result type that the checker finds for each function of a program, by slot."
+find_result_types(program) =
+    Dict(slot => check.result_type for (slot, check) in check_program(program) if check isa FunctionCheck)
+
 "The result type that Julia finds for each function of a program, by slot. A function that never ends has none."
 function find_julia_result_types(program)
     julia_module = load_in_julia(program)

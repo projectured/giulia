@@ -1,0 +1,97 @@
+# A server for a test, its commands, and a program that runs.
+
+using Giulia: answer_requests!, close_server!, open_server, open_socket
+
+load_helpers("NamedProgram", "StoreUse")
+
+"Call a function with the server of a new store, and remove the store after it."
+function with_server(action; options...)
+    mktempdir() do folder
+        cp(get_runtime_path(), joinpath(folder, "giulia"))          # the server does not build it again
+        server = open_server(folder; options...)
+        try
+            action(server)
+        finally
+            close_server!(server)
+        end
+    end
+end
+
+"Call a function, and stop a process when it takes too long. A test that waits for an answer that never comes must end."
+function with_time_limit(action, process)
+    limit = Timer(_ -> kill(process, Base.SIGKILL), 30)
+    try
+        return action()
+    finally
+        close(limit)
+    end
+end
+
+"""
+Send a command to the server of the store in a folder. Return the exit code and the answer. An edit without the number of a program is
+from the last one of its branch, and it is sent again when another agent was faster.
+"""
+function send_command(folder, arguments...; input = "")
+    read_number(branch) = something(match(r"^# program (\d+)", last(send_request(folder, ["show", branch]))), ("0",))[1]
+    while true
+        code, answer = send_request(folder, add_program_number(read_number, arguments...), input)
+        contains(answer, "; read the program again") && !("--from" in arguments) || return code, answer
+    end
+end
+
+function send_request(folder, arguments, input = "")
+    answer = IOBuffer()
+    client = run(pipeline(`$(joinpath(folder, "giulia")) $arguments`; stdin = IOBuffer(input), stdout = answer); wait = false)
+    with_time_limit(() -> wait(client), client)
+    client.termsignal == 0 || error("the command $(join(arguments, ' ')) got no answer in time")
+    return client.exitcode, String(take!(answer))
+end
+
+"Start a server in a process of its own, and call a function with a function that sends a command to it."
+function with_server_process(action, folder)
+    julia = `$(Base.julia_cmd()) --startup-file=no --threads=4 --project=$(Base.active_project()) -m Giulia $folder`
+    process = open(pipeline(julia; stderr))
+    try
+        startswith(readline(process), "The server is ready.") || error("the server did not start")
+        action((arguments...; options...) -> send_command(folder, arguments...; options...))
+    finally
+        kill(process, Base.SIGKILL)
+        wait(process)
+    end
+end
+
+"The texts in a list of an answer."
+read_list(answer, name) = Set(match[1] for match in eachmatch(r"\"([^\"]*)\"", match(Regex("\"$name\": \\[([^]]*)\\]"), answer)[1]))
+
+const TEST_NAMES = Dict("make_state" => "test_make_state()", "wrap" => "test_wrap()", "advance" => "test_advance()", "second_step" => "test_second_step()")
+get_tests(names...) = Set(TEST_NAMES[name] for name in names)
+
+"Call a function with a server that answers commands in this process, and with a function that sends a command to it."
+function with_open_server(action; options...)
+    with_server(; options...) do server
+        listener = open_socket(server)
+        @async answer_requests!(server, listener)
+        send(arguments...; input = "") = send_command(dirname(server.runtime_path), arguments...; input)
+        try
+            action(server, send)
+        finally
+            close(listener)
+        end
+    end
+end
+
+"Run the program of a branch with the command `giulia run`. Each `readline` of the process gives a line, or \"\" after its end."
+function with_run(action, server, branch, pause = 1)
+    process = open(ignorestatus(`$(server.runtime_path) run $branch $pause`))
+    try
+        with_time_limit(() -> action(process), process)
+    finally
+        kill(process, Base.SIGKILL)
+        wait(process)
+    end
+end
+
+is_state(line) = startswith(line, "{\"step\"") && !contains(line, "fault")
+
+"Wait until a condition holds, and return whether it holds in time."
+wait_until(condition) = timedwait(condition, 10.0; pollint = 0.005) == :ok

@@ -1,6 +1,8 @@
 # The compiler accepts its own source. Its own machine code then compiles this source too, and gives the same as Julia, which runs the
 # source itself. The first test uses the run process, so a fault of the machine code ends only this process.
 
+load_helpers("LanguageRun", "LanguageText")
+
 # Compiles a whole program. The result holds the errors, and the text for LLVM of each function.
 const COMPILE_TEXT = """
     function compile_text(text::String)

@@ -1,3 +1,7 @@
+using Giulia: edit_branch!, edit_program, write_program
+
+load_helpers("Example", "NamedProgram", "StoreUse")
+
 make_function(name, value) = "function $name()\n return $value\nend"
 
 "Set or delete functions without arguments that return a number: `edit!(store, branch, :f => 1, :g => nothing)`."

@@ -1,0 +1,444 @@
+# The random comparisons of the whole system. Each one does random work with a server, and compares the results with those of another
+# way to get them: an empty store, stock Julia, a server that works alone, or a server that deletes nothing.
+
+using Giulia: StructCheck, close_server!, find_obstacles, get_branch_state!, open_server, run_branch_tests!, write_json, write_program
+
+load_helpers("JuliaComparison", "NamedProgram", "RandomEdit", "RandomProgram", "ServerUse", "StoreUse")
+
+# The proof that a kept answer is correct. After each random edit, three systems give the outcome of each test: the
+# server, which keeps code and results; a server with an empty store; and stock Julia.
+
+"A call in Julia calls too deep or too often."
+struct NoEndException <: Exception end
+
+const MAXIMUM_CALL_COUNT, MAXIMUM_STACK_SIZE = 1_000_000, 4_000_000
+
+"The address of the place on the stack that a call of this function has."
+@noinline get_stack_address() = Int(ccall("llvm.frameaddress.p0", llvmcall, Ptr{Cvoid}, (Int32,), 0))
+
+"""
+The outcome of some tests in stock Julia, each with the slots of the functions that ran. A test that calls too deep or
+too often has the outcome "no end".
+"""
+function run_tests_in_julia(program, tests)
+    used_slots, call_count, stack_address = Set{String}(), Ref(0), get_stack_address()
+    function start_call(slot)
+        push!(used_slots, slot)
+        call_count[] += 1
+        (call_count[] > MAXIMUM_CALL_COUNT || stack_address - get_stack_address() > MAXIMUM_STACK_SIZE) && throw(NoEndException())
+        return nothing
+    end
+    julia_module = load_in_julia(program; is_interpreted = true, start_call)
+    return Dict(test => begin
+                    empty!(used_slots)
+                    call_count[] = 0
+                    run_test() = getglobal(julia_module, Symbol(program.definitions[test].name))()
+                    outcome = try
+                        Base.invokelatest(run_test) ? "passed" : "failed"
+                    catch exception
+                        exception isa NoEndException || rethrow()
+                        "no end"
+                    end
+                    (outcome, copy(used_slots))
+                end for test in tests)
+end
+
+"A program without the definitions that have an error or need one that has an error."
+remove_errors(program, checks) = Giulia.Program(filter(((slot, _),) -> is_valid(checks[slot]), program.definitions))
+
+get_random_key(random, dict) = rand(random, sort!(collect(keys(dict))))
+
+"A run of a function can reach the same function again."
+can_call_itself(checks, slot) = slot in find_reached_slots(checks, values(checks[slot].called_slots))
+
+"""
+A text that changes one function: a new body, sometimes with another result type or other arguments, or a new test. It uses nothing whose name needs the
+number of a thing.
+"""
+function make_function_edit(random, program, checks)
+    valid = Giulia.Program(filter(((_, definition),) -> !contains(definition.text, '~'), remove_errors(program, checks).definitions))
+    result_types = Dict(slot => checks[slot].result_type for (slot, definition) in valid.definitions if definition isa FunctionDefinition && !is_test(definition))
+    isempty(result_types) && return nothing
+    slot = get_random_key(random, result_types)
+    choice = rand(random)
+    if choice < 0.3
+        # A random call must have an end, so it reaches no function that can call itself.
+        haskey(find_obstacles(checks), slot) && return nothing
+        any(reached -> can_call_itself(checks, reached), find_reached_slots(checks, [slot])) && return nothing
+        return make_test(random, valid, load_in_julia(valid; is_interpreted = true), "test_$(rand(random, 1:99))", slot, result_types[slot])
+    end
+    # Most functions call only those that do not call them, so most tests end.
+    can_make_circle = rand(random) < 0.1
+    callees = sort!([callee for callee in keys(result_types) if can_make_circle || !(slot in find_reached_slots(checks, [callee]))])
+    get_types(slot) = [argument.type for argument in program.definitions[slot].arguments]
+    structs = [slot => [field.name => field.type for field in definition.fields]
+               for (slot, definition) in sort!(collect(valid.definitions); by = first) if definition isa StructDefinition]
+    generator = ProgramGenerator(random, structs, [RandomFunction(program.definitions[callee].name, get_types(callee), result_types[callee]) for callee in callees], 0)
+    argument_types = choice < 0.4 ? [choose_type(generator) for _ in 1:rand(random, 0:4)] : get_types(slot)
+    result_type = choice < 0.5 ? choose_type(generator) : result_types[slot]
+    return make_function(generator, program.definitions[slot].name, argument_types, result_type)
+end
+
+"A text that gives a struct other fields. Mostly, it also changes the functions that use the struct."
+function make_struct_edit(random, program)
+    structs = filter(((_, definition),) -> definition isa StructDefinition, program.definitions)
+    isempty(structs) && return nothing
+    definition = structs[get_random_key(random, structs)]
+    (; name, fields) = definition
+    contains(definition.text, '~') && return nothing
+    if rand(random) < 0.2 || isempty(fields)
+        types = ["Int"; "Bool"; sort!(collect(keys(structs)))]
+        return write_struct(name, ["x$position" => rand(random, types) for position in 1:rand(random, 0:4)])
+    elseif rand(random) < 0.4
+        field = rand(random, fields).name
+        return replace(write_julia_program(program), Regex("\\b$field\\b") => "$(field)z")
+    end
+    # A new first field, which each call of the constructor gets. The order of the old fields can change too.
+    field = "n$(rand(random, 1:9999))"
+    text = write_struct(name, [field => "Int"; [field.name => field.type for field in fields]])
+    others = [definition.text for (slot, definition) in sort!(collect(program.definitions); by = first) if slot != name]
+    return join([text; replace.(others, Regex("\\b$name\\((?!\\))") => "$name($(rand(random, 0:9)), ")], "\n")
+end
+
+"""
+Make random edits, merges and deletions in three branches of a server. After each one, compare the outcome of each test
+of the branch, and the functions that ran for it, in the three systems. Sometimes the server starts again, and it deletes
+what it does not need. With `known_store`, the second system keeps its code, which is much faster. Return what happened.
+"""
+function compare_three_systems(random, edit_count; known_store = nothing)
+    counts = Dict(name => 0 for name in (:different, :edits, :outcomes, :passed, :failed, :no_end, :crashed, :blocked, :kept, :ran, :compiled, :changed, :merges, :restarts))
+    folder = mktempdir()
+    cp(get_runtime_path(), joinpath(folder, "giulia"))
+    draw_seed = make_seed_source(1)
+    server = open_server(folder; time_limit = 0.2, draw_seed)
+    ask(arguments...; input = "") = ask_server(server, arguments...; input)
+    get_checked(branch) = get_branch_state!(server, branch).checked
+    get_definitions(branch) = make_named_program(get_checked(branch)).definitions
+    branches = ["main", "agent-a", "agent-b"]
+    ask("set", "main"; input = make_tested_program(random))
+    foreach(branch -> ask("branch", branch, "main"), branches[2:end])
+    old_texts, old_outcomes = String[], Dict(branch => Dict() for branch in branches)
+    while counts[:edits] < edit_count
+        branch, choice = rand(random, branches), rand(random)
+        before = get_checked(branch)
+        program = make_named_program(before)
+        checks = check_program(program)
+        if choice < 0.12
+            source = rand(random, branches)
+            answer = ask("merge", source, branch)
+            if !answer.is_good
+                definitions = get_definitions(source)
+                slots = [match[1] for match in eachmatch(r"\{\"slot\": \"([^\"]*)\"", answer.text)]
+                removed = filter(slot -> !haskey(definitions, slot), slots)
+                ask("merge", source, branch, removed..., "-"; input = join((definitions[slot].text for slot in setdiff(slots, removed)), "\n"))
+            end
+            counts[:merges] += 1
+        elseif choice < 0.17
+            slot = get_random_key(random, program.definitions)
+            # A function goes with its methods, or only one method goes.
+            ask("delete", branch, choice < 0.145 ? slot : program.definitions[slot].name)
+        else
+            input = choice < 0.40 ? make_edit(random, program.definitions[get_random_key(random, program.definitions)]) :
+                    choice < 0.45 ? "# a comment\n" * program.definitions[get_random_key(random, program.definitions)].text :
+                    choice < 0.55 && !isempty(old_texts) ? rand(random, old_texts) :
+                    choice < 0.65 ? make_struct_edit(random, program) : make_function_edit(random, program, checks)
+            input === nothing && continue
+            ask("set", branch; input)
+        end
+        after = get_checked(branch)
+        after === before && continue                                                          # nothing changed
+        new_program = make_named_program(after)
+        for (slot, text) in sort!(collect(get_texts(program)); by = first)
+            get(get_texts(new_program), slot, nothing) == text || push!(old_texts, text)
+        end
+
+        counts[:edits] += 1
+        if rand(random) < 0.02
+            close_server!(server)
+            server = open_server(folder; time_limit = 0.2, draw_seed)
+            counts[:restarts] += 1
+        end
+        report = run_branch_tests!(server, branch)
+        (; outcomes, obstacles) = name_report(report)
+        new_report = compute_new_report(new_program, known_store)
+        is_equal = outcomes == new_report.outcomes && obstacles == new_report.obstacles
+        new_checks = check_program(new_program)
+        julia_outcomes = run_tests_in_julia(remove_errors(new_program, new_checks), collect(keys(outcomes)))
+        # Where a test that never ends stops is not the same in each system.
+        is_equal &= all(((test, outcome),) -> first(outcome) == "no end" == first(julia_outcomes[test]) || outcome == julia_outcomes[test], outcomes)
+        is_equal || @error "the three systems do not agree" counts[:edits] branch report new_report julia_outcomes program = write_program(after)
+        counts[:different] += !is_equal
+
+        counts[:outcomes] += length(outcomes)
+        foreach(((outcome, _),) -> counts[outcome == "no end" ? :no_end : Symbol(outcome)] += 1, values(outcomes))
+        counts[:blocked] += length(report.obstacles)
+        counts[:ran] += length(report.ran)
+        counts[:kept] += length(outcomes) - length(report.ran)
+        counts[:compiled] += length(report.compiled)
+        counts[:changed] += count(((test, outcome),) -> haskey(old_outcomes[branch], test) && first(old_outcomes[branch][test]) != first(outcome), outcomes)
+        old_outcomes[branch] = outcomes
+        rand(random) < 0.05 && ask("collect")
+        # An edit with new errors or with a test that never ends is mostly taken back, so that most tests run.
+        is_worse = length(find_obstacles(new_checks)) > length(find_obstacles(checks)) || any(outcome -> first(outcome) == "no end", values(outcomes))
+        if is_worse && rand(random) < 0.85
+            foreach(slot -> ask("delete", branch, slot), setdiff(keys(new_program.definitions), keys(program.definitions)))
+            ask("set", branch; input = write_julia_program(program))
+        end
+    end
+    close_server!(server)
+    rm(folder; recursive = true)
+    return counts
+end
+
+"""
+The outcomes of the tests of a program, from a store that knows nothing about it, or from one that can have code from before. The program comes
+from a text, so it has names and no numbers of things.
+"""
+function compute_new_report(program, known_store)
+    known_store === nothing && return with_store(store -> compute_new_report(program, store))
+    checked = make_checked_program(program)
+    obstacles = filter(((slot, _),) -> is_test(program, slot), find_obstacles(checked.checks))
+    tests = filter(slot -> is_test(program, slot) && !haskey(obstacles, slot), collect(keys(program.definitions)))
+    results = compile_and_run_tests(get_runtime_path(), known_store, checked, tests; time_limit = 0.2)
+    return (; outcomes = Dict(result.test => (describe_outcome(result), result.used_slots) for result in results), obstacles)
+end
+
+# The states of a program that runs while agents edit it.
+
+"""
+Run random programs in which each state has the results of some functions, and make random edits. Julia runs the same
+programs, one step for each step of the process. After each edit, another agent makes new code in its own branch, and
+deletes the old code of the store. Return how many steps were equal and how many differed, and how many
+edits the programs took and refused.
+"""
+function compare_runs(random, program_count, edit_count)
+    counts = Dict(name => 0 for name in (:equal, :different, :taken, :refused))
+    for _ in 1:program_count
+        with_open_server(; draw_seed = make_seed_source(1)) do server, send
+            text = make_random_steps(random)
+            first(send("set", "main"; input = text)) == 0 || error("the program is not correct:\n$text")
+            send("branch", "other", "main")
+            send("set", "other"; input = "function test_steps()\n return advance(make_state()).count == 1\nend")
+            with_run(server, "main") do process
+                state = nothing
+                steps = load_steps(get_checked_program(server.store, "main"))
+                first_type = steps.type                                    # the process prints the names of its first fields
+                show(state) = "\"state\": $(write_state(convert_state(first_type, state)))}"
+                versions = [get_program(server.store, "main")]
+                for edit_index in 0:edit_count
+                    if edit_index > 0
+                        definitions = get_named_program(server.store, "main").definitions
+                        number, choice = get_program_number(server.store, "main"), rand(random)
+                        if choice < 0.3
+                            restore_program!(server, "main", rand(random, versions))
+                        elseif choice < 0.4
+                            change_struct!(random, send, definitions)
+                        else
+                            slot = rand(random, sort!([slot for (slot, definition) in definitions if definition isa FunctionDefinition]))
+                            send("set", "main"; input = make_edit(random, definitions[slot]))
+                        end
+                        number == get_program_number(server.store, "main") && continue
+                        push!(versions, get_program(server.store, "main"))
+                        send("set", "other"; input = last(send("show", "main"))), send("test", "other"), send("collect")
+                    end
+                    while is_state((line = readline(process);))
+                        state = steps.advance(state)
+                        counts[contains(line, show(state)) ? :equal : :different] += 1
+                    end
+                    new_steps = load_steps(get_checked_program(server.store, "main"))
+                    can_take = new_steps !== nothing && new_steps.form == steps.form
+                    can_take == contains(line, "\"changed\"") || (counts[:different] += 1)
+                    counts[can_take ? :taken : :refused] += 1
+                    can_take && (steps = new_steps)
+                    state = edit_index == 0 ? steps.make_state() : convert_state(steps.type, state)
+                    if edit_index == 0
+                        counts[contains(readline(process), show(state)) ? :equal : :different] += 1
+                    end
+                    # One step or more after each edit, so that an edit does not hide the one before it.
+                    state = steps.advance(state)
+                    counts[contains(readline(process), show(state)) ? :equal : :different] += 1
+                end
+            end
+        end
+    end
+    return counts
+end
+
+"A random program with a state. `advance` puts the results of random functions into the next state."
+function make_random_steps(random)
+    text = make_random_program(random; function_count = 12)
+    program = make_program(text)
+    result_types = sort!(collect(find_result_types(program)); by = first)
+    chosen = [rand(random, result_types) for _ in 1:4]
+    fields = ["count" => "Int"; ["y$index" => type for (index, (_, type)) in enumerate(chosen)]]
+    make_value(type) = type == "Int" ? string(rand(random, 0:9)) : type == "Bool" ? string(rand(random, Bool)) :
+                       "$type($(join((make_value(field.type) for field in program.definitions[type].fields), ", ")))"
+    function make_argument(type)
+        places = ["state.$name" for (name, other) in fields if other == type]
+        return isempty(places) ? make_value(type) : rand(random, places)
+    end
+    calls = ["$(program.definitions[slot].name)($(join((make_argument(argument.type) for argument in program.definitions[slot].arguments), ", ")))" for (slot, _) in chosen]
+    return """
+        $text
+        struct State
+        $(join(("    $name::$type" for (name, type) in fields), "\n"))
+        end
+        function make_state()
+            return State($(join((make_value(type) for (_, type) in fields), ", ")))
+        end
+        function advance(state::State)
+            return State($(join(["state.count + 1"; calls], ", ")))
+        end
+        """
+end
+
+"Rename a field of a struct, or write the struct with another field in the place of it. Then the uses of the field change too, or they stay."
+function change_struct!(random, send, definitions)
+    slot = rand(random, sort!([slot for (slot, definition) in definitions if definition isa StructDefinition && !isempty(definition.fields)]))
+    name, choice = rand(random, definitions[slot].fields).name, rand(random)
+    choice < 0.6 && return send("rename", "main", "$slot.$name", "z$name")
+    change(text) = replace(text, Regex("\\b$name\\b") => "z$name")
+    return send("set", "main"; input = choice < 0.8 ? change(definitions[slot].text) : join((change(definition.text) for (_, definition) in definitions), "\n"))
+end
+
+"Give a branch an older program. It has the things with the numbers that they had."
+function restore_program!(server, branch, program)
+    known = get_branch_state!(server, branch)
+    changes = Giulia.find_changes(known.checked.program, program)
+    return Giulia.put_branch_state!(server, branch, known, [known.number], Giulia.EditedProgram(program, changes, Set()))
+end
+
+"The fields in a type of a program, each with its number and its type."
+function get_form(program, type)
+    definition = get(program.definitions, type, nothing)
+    return definition === nothing ? type : [(field.name, get_form(program, field.type)) for field in definition.fields]
+end
+
+"The functions of a program in Julia, or `nothing` when `advance` can not run. Julia interprets them, because each edit makes a new module."
+function load_steps(numbered)
+    state_thing = only(thing for (thing, name) in numbered.program.names if name == "State" && haskey(numbered.program.contents, thing))
+    program = make_named_program(numbered)
+    checked = make_checked_program(program)
+    haskey(Giulia.find_obstacles(checked.checks), "advance(State)") && return nothing
+    definitions = filter(((slot, _),) -> is_valid(checked.checks[slot]), program.definitions)
+    julia_module = load_in_julia(Giulia.Program(definitions); is_interpreted = true)
+    call(name) = (arguments...) -> Base.invokelatest(getglobal, julia_module, name) |> f -> Base.invokelatest(f, arguments...)
+    return (; form = get_form(numbered.program, state_thing), type = Base.invokelatest(getglobal, julia_module, :State), make_state = call(:make_state), advance = call(:advance))
+end
+
+"The state as a value of the struct `type`, which can be in another module of Julia."
+convert_state(type, value) = value isa Union{Int,Bool} ? value :
+    Base.invokelatest(type, (convert_state(field_type, getfield(value, index)) for (index, field_type) in enumerate(fieldtypes(type)))...)
+
+get_fields(value) = value isa Union{Int,Bool} ? value : NamedTuple{fieldnames(typeof(value))}(ntuple(index -> get_fields(getfield(value, index)), fieldcount(typeof(value))))
+write_state(value) = sprint(write_json, get_fields(value))
+
+# A server that deletes what nobody needs.
+
+"The text of an answer without what depends on the code and the results that the store has."
+remove_work(text) = replace(text, r", \"compiled\": .*" => "")
+
+"""
+Send the same random commands to two servers, where only the first one deletes what nobody needs. Each answer must be
+the same, so both servers draw the same numbers for new things. Return the number of answers that differ, and how many
+programs the first server deleted.
+"""
+function compare_with_twin(random, command_count)
+    counts = (; different = Ref(0), deleted = Ref(0), conflicts = Ref(0), kept_work = Ref(0))
+    seed = Ref(UInt64(0))
+    draw_seed() = seed[]
+    with_server(server -> with_server(; draw_seed) do twin
+        function ask(arguments...; input = "")
+            seed[] = rand(random, UInt64)
+            answer, expected = (ask_server(one, arguments...; input) for one in (server, twin))
+            counts.different[] += remove_work(answer.text) != remove_work(expected.text)
+            return answer
+        end
+        ask("set", "main"; input = make_tested_program(random))
+        branches = ["main"]
+        for index in 1:command_count
+            branch, choice = rand(random, branches), rand(random)
+            if choice < 0.15 && length(branches) < 6
+                ask("branch", "agent-$index", branch)
+                push!(branches, "agent-$index")
+            elseif choice < 0.22 && length(branches) > 2
+                ask("delete-branch", branch)
+                filter!(!=(branch), branches)
+                continue
+            elseif choice < 0.5
+                source = rand(random, branches)
+                answer = ask("merge", source, branch)
+                if !answer.is_good
+                    counts.conflicts[] += 1
+                    definitions = get_named_program(server.store, source).definitions
+                    slots = [match[1] for match in eachmatch(r"\{\"slot\": \"([^\"]*)\"", answer.text)]
+                    removed = filter(slot -> !haskey(definitions, slot), slots)
+                    ask("merge", source, branch, removed..., "-"; input = join((definitions[slot].text for slot in setdiff(slots, removed)), "\n"))
+                end
+            else
+                definitions = get_named_program(server.store, branch).definitions
+                slots = sort!([slot for (slot, definition) in definitions if definition isa FunctionDefinition])
+                slot = rand(random, slots)
+                # A function goes with its methods, or only one method goes.
+                choice < 0.55 ? ask("delete", branch, choice < 0.52 ? slot : definitions[slot].name) : ask("set", branch; input = make_edit(random, definitions[slot]))
+            end
+            ask("test", branch), ask("show", branch)
+            rand(random) < 0.3 || continue
+            foreach(name -> ask("test", name), branches)
+            ask_collect() = ask_server(server, "collect").text
+            counts.deleted[] += parse(Int, match(r"\"programs\": (\d+)", ask_collect())[1])
+            # Nothing more goes, and each test that a branch has is still answered.
+            counts.different[] += !startswith(ask_collect(), """{"deleted": {"programs": 0, "contents": 0, "code": 0, "results": 0}""")
+            counts.kept_work[] += count(name -> endswith(ask("test", name).text, "\"compiled\": [], \"ran\": []}\n"), branches) == length(branches)
+            counts.different[] += !isempty(find_code_faults(server.store))
+        end
+    end; draw_seed)
+    return map(getindex, counts)
+end
+
+# Many agents at the same time.
+
+"The commands of an agent: edits of its branch with a test after each one, and a merge. Each command has its arguments and its input."
+function make_agent_commands(random, branch, definitions, edit_count)
+    functions = sort!([definition for (_, definition) in definitions if definition isa FunctionDefinition]; by = get_slot)
+    edits = [(["set", branch], make_edit(random, rand(random, functions))) => (["test", branch], "") for _ in 1:edit_count]
+    return [(["branch", branch, "main"], ""); collect(Iterators.flatten(edits)); (["merge", "other", branch], ""); (["test", branch], ""); (["show", branch], "")]
+end
+
+"An answer without the number of the program, without the numbers of things, and without what depends on the work of other agents."
+remove_order(text) = replace(hide_numbers(remove_work(text)), r"(# |\")program\"?:? \d+" => "")
+
+"""
+Start agents that work at the same time, each in its own branch, while another one sends `collect` again and again.
+Compare the answers with those of a server that gets the commands of one agent after the other. Return how many answers
+differ, and how many faults the code file has.
+"""
+function compare_agents(random, agent_count, edit_count)
+    text = make_tested_program(random)
+    definitions = make_program(text).definitions
+    agents = [make_agent_commands(random, "agent-$index", definitions, edit_count) for index in 1:agent_count]
+    other_edits = filter(((arguments, _),) -> arguments[1] in ("branch", "set"), make_agent_commands(random, "other", definitions, 4))
+    commands = [(["set", "main"], text); other_edits]
+    mktempdir() do folder
+        answers = with_server_process(folder) do send
+            foreach(((arguments, input),) -> send(arguments...; input), commands)
+            is_done = Ref(false)
+            collecting = @async while !is_done[]
+                first(send("collect")) == 0 || error("`collect` failed")
+            end
+            answers = asyncmap(commands -> [last(send(arguments...; input)) for (arguments, input) in commands], agents; ntasks = agent_count)
+            is_done[] = true
+            wait(collecting)
+            answers
+        end
+        store = open_store(folder)
+        faults = find_code_faults(store)
+        close_store!(store)
+        with_server() do server
+            ask(commands) = [ask_server(server, arguments...; input).text for (arguments, input) in commands]
+            ask(commands)
+            different = sum(((commands, agent_answers),) -> count(remove_order.(agent_answers) .!= remove_order.(ask(commands))), zip(agents, answers))
+            return (; different, faults = length(faults))
+        end
+    end
+end

@@ -1,47 +1,6 @@
-"The commands of an agent: edits of its branch with a test after each one, and a merge. Each command has its arguments and its input."
-function make_agent_commands(random, branch, definitions, edit_count)
-    functions = sort!([definition for (_, definition) in definitions if definition isa FunctionDefinition]; by = get_slot)
-    edits = [(["set", branch], make_edit(random, rand(random, functions))) => (["test", branch], "") for _ in 1:edit_count]
-    return [(["branch", branch, "main"], ""); collect(Iterators.flatten(edits)); (["merge", "other", branch], ""); (["test", branch], ""); (["show", branch], "")]
-end
+using Giulia: run_query!
 
-"An answer without the number of the program, without the numbers of things, and without what depends on the work of other agents."
-remove_order(text) = replace(hide_numbers(remove_work(text)), r"(# |\")program\"?:? \d+" => "")
-
-"""
-Start agents that work at the same time, each in its own branch, while another one sends `collect` again and again.
-Compare the answers with those of a server that gets the commands of one agent after the other. Return how many answers
-differ, and how many faults the code file has.
-"""
-function compare_agents(random, agent_count, edit_count)
-    text = make_tested_program(random)
-    definitions = make_program(text).definitions
-    agents = [make_agent_commands(random, "agent-$index", definitions, edit_count) for index in 1:agent_count]
-    other_edits = filter(((arguments, _),) -> arguments[1] in ("branch", "set"), make_agent_commands(random, "other", definitions, 4))
-    commands = [(["set", "main"], text); other_edits]
-    mktempdir() do folder
-        answers = with_server_process(folder) do send
-            foreach(((arguments, input),) -> send(arguments...; input), commands)
-            is_done = Ref(false)
-            collecting = @async while !is_done[]
-                first(send("collect")) == 0 || error("`collect` failed")
-            end
-            answers = asyncmap(commands -> [last(send(arguments...; input)) for (arguments, input) in commands], agents; ntasks = agent_count)
-            is_done[] = true
-            wait(collecting)
-            answers
-        end
-        store = open_store(folder)
-        faults = find_code_faults(store)
-        close_store!(store)
-        with_server() do server
-            ask(commands) = [ask_server(server, arguments...; input).text for (arguments, input) in commands]
-            ask(commands)
-            different = sum(((commands, agent_answers),) -> count(remove_order.(agent_answers) .!= remove_order.(ask(commands))), zip(agents, answers))
-            return (; different, faults = length(faults))
-        end
-    end
-end
+load_helpers("Example", "NamedProgram", "ServerUse", "StoreUse", "SystemComparison")
 
 "A program with many functions, where a test calls the last one, and each function calls the one before it."
 make_long_program(function_count) = string("function f0(x::Int)\n return x\nend\n",

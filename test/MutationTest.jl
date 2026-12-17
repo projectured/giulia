@@ -1,31 +1,7 @@
 # Makes random changes of the example. Each program that the checker accepts must have the types
 # that stock Julia finds.
 
-using Base: JuliaSyntax
-
-const EXTRA_TOKENS = ["1", "true", "false", "x", "::", "Int", "Bool", "State", "==", "<", "+", "-", "*", "(", ")", ",", ".",
-                      "=", "if", "else", "elseif", "end", "return", "\n", "wrap", "advance", "position", "speed", "state"]
-
-split_tokens(text) = [String(codeunits(text)[token.range]) for token in JuliaSyntax.tokenize(text)]
-
-"Change one to three tokens: replace, remove, repeat, or take one of another place."
-function mutate(random, tokens)
-    tokens = copy(tokens)
-    for _ in 1:rand(random, 1:3)
-        position = rand(random, eachindex(tokens))
-        choice = rand(random, 1:4)
-        if choice == 1
-            tokens[position] = rand(random, EXTRA_TOKENS)
-        elseif choice == 2
-            deleteat!(tokens, position)
-        elseif choice == 3
-            insert!(tokens, position, " " * rand(random, EXTRA_TOKENS) * " ")
-        else
-            tokens[position] = rand(random, tokens)
-        end
-    end
-    return join(tokens)
-end
+load_helpers("Example", "JuliaComparison", "RandomEdit")
 
 "Compare `count` random programs. Return how many of them the reader and the checker accept."
 function compare_mutations(random, count)

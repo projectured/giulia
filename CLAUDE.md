@@ -36,7 +36,9 @@ A programming language, a compiler and an environment for programs that agents w
 
 ## Tests
 
-`julia --project -e 'using Pkg; Pkg.test()'` runs all tests.
+`julia --project -e 'using Pkg; Pkg.test()'` runs all tests, and `julia --project test/runtests.jl StoreTest BinderTest` runs two files.
+A test file holds only tests and the functions that it alone uses. What two files need goes into a helper file, and the first line of a test
+file names its helpers.
 A change of what the server keeps also needs `julia --project test/run-long-comparisons.jl proof 100`, and a change of
 the cycle needs `julia --project test/run-measures.jl`.
 `julia test/DocumentationTest.jl` runs the check of the documents alone, and needs no package.

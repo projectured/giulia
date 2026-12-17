@@ -1,4 +1,4 @@
-# Runs the random comparisons of the tests with much more work, in many processes. Each round has a random program of its own,
+# Runs the random comparisons of `SystemComparison.jl` with much more work, in many processes. Each round has a random program of its own,
 # which comes from its seed. The exit code is 1 when a comparison found a difference.
 #
 #   julia --project test/run-long-comparisons.jl <kind> <rounds> [<first seed>] [<processes>]
@@ -10,14 +10,7 @@
 
 push!(LOAD_PATH, "@stdlib")
 
-using Giulia
-using Giulia: CodeError, Compiler, FunctionCheck, FunctionDefinition, MergeException, ReadException, Resolutions, StoreException,
-              StructDefinition, check_slot!, find_ancestors, find_reached_slots, get_program_number, get_slot_number!,
-              make_signature_input
-using Random: MersenneTwister, shuffle
-using Test
-
-remove_test_set(expression) = Meta.isexpr(expression, :macrocall) && expression.args[1] == Symbol("@testset") ? nothing : expression
+include("Setup.jl")
 
 const COMPARISONS = Dict(
     "proof" => random -> compare_three_systems(random, 100),
@@ -54,12 +47,10 @@ function run_comparison(kind, seeds, process_count)
     return round_count == length(seeds) && get(counts, "different", 0) == get(counts, "faults", 0) == 0
 end
 
-if first(ARGS, 1) == ["--seeds"]
-    include(remove_test_set, "Example.jl")
-    for file in ("NamedProgram", "JuliaComparison", "MachineCode", "RandomProgram", "CheckerTest", "MutationTest", "StoreTest", "TestRunTest", "ServerTest",
-                 "ProofTest", "ProgramRunTest", "CollectTest", "ManyAgentsTest")
-        include(remove_test_set, file * ".jl")
-    end
+const IS_WORKER = first(ARGS, 1) == ["--seeds"]
+IS_WORKER && load_helpers("SystemComparison")
+
+if IS_WORKER
     run_rounds(ARGS[2], parse.(Int, split(ARGS[3], ',')))
 else
     kind, numbers = ARGS[1], parse.(Int, ARGS[2:end])

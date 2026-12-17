@@ -1,5 +1,7 @@
 # The types and the messages of the checker. `find_julia_result_types` gives the types that Julia finds.
 
+load_helpers("Example", "JuliaComparison")
+
 "The errors and the blocks of a program, by slot: `(line, message)` for an error, a slot for a block."
 function find_check_errors(text)
     errors = Dict{String,Any}()
@@ -9,9 +11,6 @@ function find_check_errors(text)
     end
     return errors
 end
-
-find_result_types(program) =
-    Dict(slot => check.result_type for (slot, check) in check_program(program) if check isa FunctionCheck)
 
 const STATE = "struct State\n position::Int\n speed::Int\nend\n"
 

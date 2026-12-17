@@ -1,7 +1,9 @@
 # Compiles programs of the whole language, and runs them in the run process. A program has functions that get a
 # text and give a text, so the tests compare these texts with those of stock Julia.
 
-using Giulia: compile_llvm_text, make_code_block, build_runtime, with_target_machine
+using Giulia: compile_llvm_text, make_code_block, with_target_machine
+
+load_helpers("StoreUse")
 
 "A compiled program. The run process gets the code file and the numbers."
 struct CompiledProgram
@@ -90,10 +92,6 @@ function compile_program(text::String; settings...)
     return CompiledProgram(program, code_path, slot_numbers, offsets, caller_offset)
 end
 
-const TEST_RUNTIME = OncePerProcess{String}() do
-    build_runtime(joinpath(mktempdir(), "giulia"))
-end
-
 """
 Call functions of a program that get a text and give a text. `calls` holds names of functions with their arguments.
 """
@@ -111,7 +109,7 @@ function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_li
         write_number(program.slot_numbers["$name(String)"])
         write_text(argument)
     end
-    answer = IOBuffer(read(pipeline(`$(TEST_RUNTIME()) run-functions $(program.code_path)`; stdin = IOBuffer(take!(request)))))
+    answer = IOBuffer(read(pipeline(`$(get_runtime_path()) run-functions $(program.code_path)`; stdin = IOBuffer(take!(request)))))
     slots = Dict(number => slot for (slot, number) in program.slot_numbers)
     return map(calls) do _
         outcome = Giulia.TestOutcome(read(answer, Int64))

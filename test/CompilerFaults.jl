@@ -2,6 +2,8 @@
 
 using Giulia: CompilerInJulia, find_callers, get_branch_state!, get_program, get_slot
 
+load_helpers("Example", "LanguageText", "NamedProgram", "ServerUse")
+
 # Compiles a whole program, and then the program with another definition. The number depends on each byte of the answers.
 const FAULT_TESTS = """
     function add_answers!(sum::Vector{Int}, program::Program, definitions::Vector{Definition})

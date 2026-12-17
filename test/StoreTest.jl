@@ -1,14 +1,6 @@
-"Call a function with a new store, and remove the store after it."
-function with_store(action)
-    mktempdir() do folder
-        store = open_store(folder)
-        try
-            action(store)
-        finally
-            close_store!(store)
-        end
-    end
-end
+using Giulia: EditException
+
+load_helpers("Example", "NamedProgram", "StoreUse")
 
 """
 The functions that a test run of a branch compiles: those that its tests reach and whose key is not

@@ -1,3 +1,5 @@
+load_helpers("Example", "JuliaComparison", "MachineCode", "NamedProgram", "RandomProgram", "StoreUse")
+
 "Compare each function of a program with Julia, with some values for each argument."
 function compare_with_julia(store, program, make_value; call_count = 5)
     functions = [slot for (slot, definition) in program.definitions if definition isa FunctionDefinition]

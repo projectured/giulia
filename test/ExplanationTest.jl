@@ -1,5 +1,7 @@
 # The command `giulia explain`: the first call that gives something else than in the last program where the test passed.
 
+load_helpers("CompilerFaults", "Example", "NamedProgram", "ServerUse")
+
 "Give a server each of some edits of one branch, run the tests after each one, and ask for the report of a test."
 function explain_edits(test, edits...; time_limit = 1.0)
     with_server(; time_limit) do server

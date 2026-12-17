@@ -1,5 +1,9 @@
 # Checks what the system computes again after an edit, and that a kept answer is always the one of a new computation.
 
+using Giulia: run_branch_tests!
+
+load_helpers("Example", "LanguageRun", "LanguageText", "NamedProgram", "RandomEdit", "RandomLanguageProgram", "ServerUse")
+
 # The compiler as a program, the place of the machine code of its functions by their texts for LLVM, and for each function the number of
 # the answer that its machine code comes from.
 const COMPILER_PROGRAM = ask_about(CompilerInJulia.SOURCE)

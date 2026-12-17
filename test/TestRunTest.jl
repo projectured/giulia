@@ -1,17 +1,7 @@
-const RUNTIME_PATH = build_runtime(joinpath(mktempdir(), "giulia"))
-
-"Make the code that some tests reach, and run the tests."
-function compile_and_run_tests(runtime_path, store, checked, tests; options...)
-    code = use_code!(store, checked, find_reached_slots(checked.checks, tests), [Giulia.TEST_SIGNATURE])
-    try
-        return run_tests(runtime_path, store, code, tests; options...)
-    finally
-        release_code!(store, code)
-    end
-end
+load_helpers("Example", "MachineCode", "NamedProgram", "StoreUse")
 
 "Compile and run tests of the branch `main` after an edit, or all of them. Return the results by test, with names."
-function run_branch_tests(store, text; tests = nothing, runtime_path = RUNTIME_PATH, options...)
+function run_branch_tests(store, text; tests = nothing, runtime_path = get_runtime_path(), options...)
     set_definitions!(store, "main", text)
     checked = get_checked_program(store, "main")
     names = make_shown_slots(checked, keys(checked.checks))
@@ -23,7 +13,7 @@ end
 "Make a program that starts the run process after some commands of the shell."
 function make_changed_runtime(folder, commands)
     path = joinpath(folder, "changed-runtime")
-    write(path, "#!/bin/bash\n$commands\nexec $RUNTIME_PATH \"\$@\"\n")
+    write(path, "#!/bin/bash\n$commands\nexec $(get_runtime_path()) \"\$@\"\n")
     chmod(path, 0o700)
     return path
 end
@@ -46,7 +36,7 @@ make_deep_test(depth) = """
 @testset "run process" begin
     @testset "the file stays when its sources are the same" begin
         mktempdir() do folder
-            path = cp(RUNTIME_PATH, joinpath(folder, "giulia"))
+            path = cp(get_runtime_path(), joinpath(folder, "giulia"))
             number = stat(path).inode
             @test build_runtime(path) == path && stat(path).inode == number
             for other in ("#!/bin/sh\necho another version\n", "#!/bin/sh\nexit 1\n")
@@ -193,7 +183,7 @@ make_deep_test(depth) = """
     @testset "a wrong request is an error, and not a result" begin
         with_store() do store
             run_branch_tests(store, EXAMPLE)
-            run(numbers; path = store.code_path) = Giulia.run_process(`$RUNTIME_PATH run-tests $path`, numbers)
+            run(numbers; path = store.code_path) = Giulia.run_process(`$(get_runtime_path()) run-tests $path`, numbers)
             header = [2, 1, 1, 0, 1000, 1]
             for (request, message) in ([header; 1; 0] => "the request is not complete", [header; 3; 0; 1] => "a slot is outside the table",
                                        [header; 1; 1 << 40; 1] => "an offset is outside the code file", [header; 1; 0; 2] => "a test has no code",

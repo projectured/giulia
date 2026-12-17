@@ -391,7 +391,27 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
 
 ## The tests
 
-`julia --project -e 'using Pkg; Pkg.test()'` runs them and prints the time of each file. Some kinds are special:
+`julia --project -e 'using Pkg; Pkg.test()'` runs them and prints the time of each file.
+`julia --project test/runtests.jl StoreTest BinderTest` runs two of the files. [runtests.jl](../../test/runtests.jl) has the list of the files, and
+says which ones need the setting `copy limit=0`.
+
+Each test file also passes alone in a process. It starts with the names of the helper files that it uses, for example
+`load_helpers("Example", "StoreUse")`, and a process loads each helper one time. A helper can use other helpers, and no file uses a test file.
+
+| Helper file | What it holds |
+|---|---|
+| `Setup.jl` | what each process loads first: the packages and `load_helpers` |
+| `Example.jl`, `LanguageText.jl`, `LanguageProgram.jl` | the texts of programs, and pieces of text for each place of a definition |
+| `NamedProgram.jl` | a program with the names that an agent sees, and a command to a server in this process |
+| `StoreUse.jl` | a store for a test, the run process, and the check of the code file |
+| `ServerUse.jl` | a server for a test, its commands, and a program that runs |
+| `JuliaComparison.jl`, `JuliaReader.jl` | the same program in stock Julia, and the same text with the parser of Julia |
+| `LanguageRun.jl`, `MachineCode.jl` | the calls of compiled functions, in the run process and in the test process |
+| `RandomProgram.jl`, `RandomLanguageProgram.jl`, `RandomEdit.jl` | random programs, and random changes of a text and of a definition |
+| `SystemComparison.jl` | the random comparisons of the whole system |
+| `CompilerFaults.jl` | random faults in the compiler, and the report of each one |
+
+Some kinds of tests are special:
 
 - **Comparison with Julia:** random programs and random changes must get the types and the results of stock
   Julia.

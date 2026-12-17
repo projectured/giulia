@@ -1,6 +1,8 @@
 # The new parts of the language through the commands of the server: what an edit compiles when small functions are copied
 # into their callers, what a C function and a library do to the results that the server keeps, and the state of a program.
 
+load_helpers("LanguageText", "NamedProgram", "ServerUse", "StoreUse", "SystemComparison")
+
 "The texts in a list of the answer of `giulia test`, and its problems."
 read_tests(answer) = (; compiled = read_list(answer, "compiled"), ran = read_list(answer, "ran"), problems = match(r"\"problems\": (.*), \"blocked\"", answer)[1])
 
@@ -21,25 +23,6 @@ const SMALL_AND_LARGE = """
     end
     function test_large()
         return add_large(1) == 872
-    end
-    """
-
-# The server finds the library by its name, so a program names one that each machine has.
-const C_PROGRAM = """
-    const LIBC = "libc.so.6"
-    const LIBC_abs_is_pure = true
-    const LIBC_getppid_is_pure = false
-    function get_absolute(x::Int32)
-        return ccall((:abs, LIBC), Int32, (Int32,), x)
-    end
-    function get_parent()
-        return ccall((:getppid, LIBC), Int32, ())
-    end
-    function test_absolute()
-        return get_absolute(Int32(0 - 5)) == Int32(5)
-    end
-    function test_parent()
-        return get_parent() != Int32(0)
     end
     """
 

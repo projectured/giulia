@@ -1,5 +1,9 @@
 # The things of a program: which thing each name of a text means, what each command edits, and how a program is shown.
 
+using Giulia: EditException, edit_program, run_branch_tests!, show_names
+
+load_helpers("Example", "NamedProgram", "ServerUse")
+
 const SEEDS = make_seed_source(50)
 
 "Do a command of an agent with a checked program. Return the checked program after it, and the edit."

@@ -1,5 +1,7 @@
 # The rules of the reader that the comparison with the parser of Julia can not check, and the words of its messages.
 
+load_helpers("Example")
+
 find_read_errors(text) =
     try
         read_definitions(text)
