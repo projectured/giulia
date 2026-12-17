@@ -54,9 +54,17 @@ some signatures from outside. Make what the store does not have, or wait for ano
 caller must call `release_code!` with the result.
 """
 function use_code!(store::Store, checked::CheckedProgram, slots, signatures::Vector{SignatureInput} = SignatureInput[])
-    sources = Pair{String,Union{String,SignatureInput}}[]          # each key with a slot or a signature
+    sources = Pair{String,Any}[]
     foreach(slot -> push!(sources, checked.keys[slot] => slot), slots)
     foreach(signature -> push!(sources, compute_key(signature) => signature), signatures)
+    return use_sources!(store, checked, sources)
+end
+
+"""
+Do the same for keys with their sources. A source is a slot, a signature, or another value that has a method of
+`make_compile_work` and of `add_offset!`.
+"""
+function use_sources!(store::Store, checked::CheckedProgram, sources::Vector{Pair{String,Any}})
     use = CodeUse(Set(first.(sources)), Dict(), [], [])
     get_target()                       # an error of LLVM itself comes here, before another task waits for this one
     own_works, awaited_works = CompileWork[], CompileWork[]
@@ -77,10 +85,7 @@ function use_code!(store::Store, checked::CheckedProgram, slots, signatures::Vec
         foreach(work -> work.result isa Exception && throw(work.result), awaited_works)
         change_store!(store) do
             foreach(work -> find_code(store, work.key) === nothing && add_code!(store, work.key, work.result), awaited_works)
-            for (key, source) in sources
-                offset = find_code(store, key)::Int
-                source isa String ? (use.offsets[source] = offset) : push!(use.callers, offset)
-            end
+            foreach(((key, source),) -> add_offset!(use, source, find_code(store, key)::Int), sources)
         end
         return use
     catch
@@ -90,6 +95,9 @@ function use_code!(store::Store, checked::CheckedProgram, slots, signatures::Vec
         @lock store.lock foreach(work -> delete!(store.compile_works, work.key), own_works)
     end
 end
+
+add_offset!(use::CodeUse, slot::String, offset::Int) = use.offsets[slot] = offset
+add_offset!(use::CodeUse, ::SignatureInput, offset::Int) = push!(use.callers, offset)
 
 release_code!(store::Store, use::CodeUse) = @lock store.lock delete!(store.code_uses, use)
 

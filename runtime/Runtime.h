@@ -27,6 +27,43 @@ typedef struct {
     char bytes[];
 } Text;
 
+typedef struct {
+    char *elements;
+    int64_t count, room;                // `room` is the number of elements that fit into the memory of the array
+} Array;
+
+// A call of a function in a traced run. Its code has this on its stack. `compiler/LlvmText.jl` has the same size, and the place of
+// `node`.
+typedef struct Call {
+    struct Call *caller;
+    int64_t slot;
+    int64_t node;                       // the number of the expression that the function computes now
+    const char *arguments, *result;     // `result` has a value when the call ends
+    int64_t number;                     // how many calls of changed functions started until this one, or 0 for a function that did not change
+} Call;
+
+// What the code of a program needs from its process. `Machine.c` and `compiler/LlvmHelper.jl` describe it.
+typedef struct {
+    char *next, *end;                   // the free part of the region
+    void (*stop)(char **table, int64_t fault, int64_t first, int64_t second);      // it does not return
+    char *(*allocate)(char **table, int64_t size);
+    void (*grow)(char **table, Array *array, int64_t size);
+    Array *(*copy)(char **table, const Array *array, int64_t size);
+    Text *(*make_text)(char **table, const Array *bytes);
+    int (*compare)(const void *bytes, const void *other, size_t count);
+    void *(*find_c_function)(char **table, int64_t slot, const char *library, const char *name);
+    // Only the code of a traced run uses these three.
+    char **(*start_call)(char **table, Call *call, int64_t slot, const char *arguments, const char *result);
+    void (*end_call)(char **table, Call *call);
+    void (*note_write)(char **table, char *object, int64_t index, int64_t type);
+    // Only the process uses the rest.
+    char *region;
+    void (*leave)(void);
+} Machine;
+
+// `compiler/LlvmHelper.jl` has the same numbers for the first five.
+enum Fault { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_MEMORY, FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION };
+
 // Calls a function of one signature from outside of the language.
 typedef void SignatureCode(char **table, const char *function, void *result, const void *arguments);
 
@@ -38,6 +75,7 @@ enum Outcome { COMPLETE, PASSED = COMPLETE, FAILED, STACK_FULL, TIME_OVER, STOPP
 #define MEMORY_LIMIT ((size_t)4 << 30)
 
 Program open_program(const char *code_path, int64_t slot_count);
+Program copy_program(const Program *program);
 void grow_table(Program *program, int64_t slot_count);
 void read_entries(Program *program, int file, int64_t entry_count);
 const char *get_code(Program *program, int64_t offset);
@@ -45,18 +83,23 @@ const char *get_code(Program *program, int64_t offset);
 void prepare_calls(size_t memory_size);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
 
-_Noreturn void stop_run(void);
-
-void prepare_memory(size_t size);
+Machine make_machine(size_t size, void (*leave)(void));
+void prepare_memory(size_t size, void (*leave)(void));
+void move_array(char **table, Array *array, int64_t size);
+_Noreturn void stop_unknown_function(char **table);
 void start_run(Program *program);
 const char *get_fault(int64_t *size);
 
 void run_tests(const char *code_path);
 void run_functions(const char *code_path);
+void compare_test_runs(const char *code_path);
 int run_client(int argument_count, char **arguments);
 _Noreturn void run_program(int connection, const char *code_path);
 
 bool read_bytes(int file, void *bytes, size_t size);
+void read_request(void *bytes, size_t size);
+int64_t read_number(void);
+Text *read_text(void);
 void write_bytes(int file, const void *bytes, size_t size);
 void *allocate(size_t count, size_t size);
 void *reallocate(void *memory, size_t size);

@@ -1,0 +1,93 @@
+// The parts of `TracedRun.c`, which runs a test in two programs side by side, and of `Comparison.c`, which compares the memory of the two
+// runs and describes values.
+
+#include "Runtime.h"
+#include <setjmp.h>
+
+enum TypeKind { TYPE_NOTHING = 1, TYPE_INT, TYPE_UINT8, TYPE_INT32, TYPE_UINT32, TYPE_UINT64, TYPE_BOOL, TYPE_TEXT, TYPE_POINTER, TYPE_ARRAY,
+                TYPE_STRUCT, TYPE_MUTABLE_STRUCT };
+
+// A field of a struct or an argument of a function. `other` is its place in the program of the other run, or -1.
+typedef struct {
+    const Text *name;
+    int64_t type, offset, other;
+} Field;
+
+// A type of one program. Its number is the same in both programs. A value of a struct that can change is an address, and `fields` lie there.
+typedef struct {
+    const Text *name;
+    enum TypeKind kind;
+    int64_t size, alignment;            // of a value; 0 while they are not known
+    int64_t element;                    // the type of the elements of an array
+    int64_t field_count;
+    Field *fields;
+} Type;
+
+typedef struct {
+    Type arguments;                     // as the fields of a struct
+    int64_t result;
+} Signature;
+
+// A place that a call wrote: the field of a struct, or the element of an array, counted from 1. With the index 0, only the number of the
+// elements changed. With -1, each element can have changed.
+typedef struct {
+    char *object;
+    int64_t index, type;
+} Write;
+
+enum Event { EVENT_START, EVENT_END, EVENT_COMPLETE, EVENT_FAULT };
+
+typedef struct {
+    Machine machine;                    // the first part, because the program table has its address
+    struct Side *side;
+} SideMachine;
+
+// What one of the two programs is, as the request says it. The arrays have a place for each slot.
+typedef struct {
+    int64_t *normal_offsets, *traced_offsets;      // -1 for a slot without code
+    bool *is_changed;
+    Type *types;
+    Signature *signatures;
+} SideInput;
+
+enum { DESCRIPTION_LIMIT = 2000, VALUE_ROOM = 300, FAULT_LIMIT = 400, RECENT_COUNT = 1024 };
+
+// A text for the report. Its end is missing when it is full.
+typedef struct {
+    int64_t count;
+    char bytes[DESCRIPTION_LIMIT + 8];
+    bool is_full;
+} Description;
+
+// One of the two runs. The calls of changed functions, and all calls in them, use the table `inner`. So they write down the places that they
+// change, and they take their memory from a region of their own.
+typedef struct Side {
+    const SideInput *input;
+    Program outer, inner;
+    SideMachine outer_machine, inner_machine;
+    char **partners;                    // for each 8 bytes of the inner region: the address of the same object in the other run, or NULL
+    char *young;                        // the objects in the inner region from here on are not known outside of the open call
+    Write *writes;                      // since both runs had the same memory for the last time
+    int64_t write_count;
+    int64_t recent[RECENT_COUNT];       // the places in `writes` of some places, which need not be written down again
+    Call *call;                         // the innermost open call
+    int64_t call_count;                 // how many calls of changed functions started
+    Call *awaited;                      // the run stops only at the end of this call, or at each start and end when it is NULL
+    enum Event event;                   // why the run stopped. `call` is its call.
+    jmp_buf place;
+    char *stack;
+    bool has_started;
+    int64_t tick_count;                 // the time that the run used
+    int64_t tick_limit;                 // when the run must stop, or 0 for the limits of the request
+    unsigned char result;               // of the test
+    char fault[FAULT_LIMIT];
+} Side;
+
+void prepare_types(SideInput *input, int64_t slot_count);
+void connect_types(SideInput *input, SideInput *other, int64_t slot_count);
+bool compare_arguments(Side *before, Side *now);
+bool compare_results(Side *before, Side *now);
+void describe_difference(const Side *before, Description *place, Description *old_value, Description *new_value);
+void describe_value(Description *description, const SideInput *input, int64_t type, const char *value);
+void describe_arguments(Description *description, const SideInput *input, const Call *call, int64_t room);
+void add_bytes(Description *description, const char *bytes, int64_t count);

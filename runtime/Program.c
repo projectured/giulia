@@ -39,6 +39,13 @@ Program open_program(const char *code_path, int64_t slot_count) {
     return program;
 }
 
+// The same code with an empty table of its own.
+Program copy_program(const Program *program) {
+    Program copy = *program;
+    make_table(&copy, program->slot_count);
+    return copy;
+}
+
 // Makes room for more slots. The table moves, so no function of the program can run meanwhile.
 void grow_table(Program *program, int64_t slot_count) {
     if (slot_count <= program->slot_count) return;

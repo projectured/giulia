@@ -42,7 +42,8 @@ function run_tests(runtime_path::String, store::Store, code::CodeUse, tests::Vec
     header = [maximum(values(slot_numbers); init = 0), length(offsets), length(tests), only(code.callers),
               round(Int, time_limit * 1_000_000), copy_count]
     entries = [number for (slot, offset) in offsets for number in (slot_numbers[slot], offset)]
-    numbers = run_process(`$runtime_path run-tests $(store.code_path)`, [header; entries; [slot_numbers[test] for test in tests]])
+    answer = run_process(`$runtime_path run-tests $(store.code_path)`, [header; entries; [slot_numbers[test] for test in tests]])
+    numbers = collect(reinterpret(Int, answer))
     results = Dict{String,TestResult}()
     position = 1
     while position <= length(numbers)
@@ -58,8 +59,8 @@ end
 
 describe_end(process::Base.Process) = process.termsignal == 0 ? "the exit code $(process.exitcode)" : "the signal $(process.termsignal)"
 
-"Send numbers to a new process, and return the numbers that it answers."
-function run_process(command::Cmd, request::Vector{Int})
+"Send numbers or bytes to a new process, and return the bytes that it answers."
+function run_process(command::Cmd, request::Vector)
     errors = IOBuffer()
     process = open(pipeline(command; stderr = errors), "r+")
     try
@@ -70,5 +71,5 @@ function run_process(command::Cmd, request::Vector{Int})
     close(process.in)
     answer = read(process)
     success(process) || throw(RunException(string("the run process stopped with ", describe_end(process), ": ", strip(String(take!(errors))))))
-    return collect(reinterpret(Int, answer))
+    return answer
 end

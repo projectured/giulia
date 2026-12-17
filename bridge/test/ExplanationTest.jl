@@ -1,0 +1,296 @@
+# The command `giulia explain`: the first call that gives something else than in the last program where the test passed.
+
+"Give a server each of some edits of one branch, run the tests after each one, and ask for the report of a test."
+function explain_edits(test, edits...; time_limit = 1.0)
+    with_server(; time_limit) do server
+        ask(arguments...; input = "") = answer_request!(server, collect(String, arguments), input).text
+        for edit in edits
+            answer = ask("set", "main"; input = edit)
+            contains(answer, "\"errors\": []") || error(answer)
+            ask("test", "main")
+        end
+        return chomp(ask("explain", "main", test))
+    end
+end
+
+"The text of a field in the first difference, as it stands in the answer, or `nothing`."
+function read_difference(answer, name)
+    found = match(Regex("\"first_difference\": \\{(?:(?!\"callers\").)*\"$name\": \"((?:[^\"\\\\]|\\\\.)*)\""), answer)
+    return found === nothing ? nothing : found[1]
+end
+
+read_difference(answer) = Tuple(read_difference(answer, name) for name in ("call", "place", "before", "now"))
+
+"The first difference after one edit."
+explain_edit(test, program, edit; options...) = read_difference(explain_edits(test, program, edit; options...))
+
+const TABLE_PROGRAM = """
+    mutable struct Table
+        names::Vector{String}
+        counts::Vector{Int}
+        last::String
+    end
+    function find_place(table::Table, name::String)
+        for index in 1:length(table.names)
+            if table.names[index] == name
+                return index
+            end
+        end
+        return 0
+    end
+    function count_name!(table::Table, name::String)
+        place = find_place(table, name)
+        if place == 0
+            push!(table.names, name)
+            push!(table.counts, 0)
+            place = length(table.names)
+        end
+        table.counts[place] = table.counts[place] + 1
+        table.last = name
+    end
+    function make_table(names::Vector{String})
+        table = Table(String[], Int[], "")
+        for name in names
+            count_name!(table, name)
+        end
+        return table
+    end
+    function test_count()
+        table = make_table(["a", "b", "a", "c"])
+        return length(table.names) == 3 && table.counts[1] == 2 && table.counts[2] == 1 && table.counts[3] == 1
+    end
+    function test_place()
+        table = make_table(["a", "b", "a", "c"])
+        return find_place(table, "b") == 2 && table.last == "c"
+    end
+    """
+
+const DEEP_PROGRAM = """
+    function add_up(count::Int)::Int
+        if count == 0
+            return 0
+        end
+        return div(2 * add_up(count - 1), 2) + count
+    end
+    function halve(number::Int)
+        while number > 10
+            number = div(number, 2)
+        end
+        return number
+    end
+    function test_sum()
+        return add_up(10) == 55
+    end
+    function test_large_sum()
+        return add_up(20) == 210
+    end
+    function test_half()
+        return halve(40) == 10
+    end
+    """
+
+const LETTER_PROGRAM = """
+    const LIBC = "libc.so.6"
+    const LIBC_abs_is_pure = true
+    struct Pair
+        first::Vector{Int}
+        second::Vector{Int}
+    end
+    function add_letters!(bytes::Vector{UInt8}, count::Int)
+        for index in 1:count
+            push!(bytes, UInt8(97 + rem(index, 26)))
+        end
+    end
+    function write_letters(count::Int)
+        bytes = UInt8[]
+        add_letters!(bytes, count)
+        return String(copy(bytes))
+    end
+    function test_letters()
+        text = write_letters(200)
+        return codeunit(text, 100) == UInt8(119) && ncodeunits(text) == 200
+    end
+    function make_pair()
+        array = [1, 2]
+        return Pair(array, array)
+    end
+    function test_pair()
+        pair = make_pair()
+        push!(pair.first, 3)
+        return length(pair.second) == 3
+    end
+    function get_absolute(number::Int32)
+        return ccall((:abs, LIBC), Int32, (Int32,), number)
+    end
+    function test_absolute()
+        return get_absolute(Int32(0 - 5)) == Int32(5)
+    end
+    """
+
+# One of so many functions of the compiler gets a change without an effect.
+const HARMLESS_STEP = parse(Int, get(ENV, "GIULIA_HARMLESS_STEP", "4"))
+
+@testset "the report of a test that does not pass" begin
+    @testset "the first call, the place, both values, and the calls around it" begin
+        @test explain_edits("test_advance()", EXAMPLE, replace(EXAMPLE, "position < 100" => "position < 7")) == string(
+            "{\"test\": \"test_advance()\", \"outcome\": \"failed\", \"passed_in\": 2, \"first_difference\": {\"call\": \"wrap(7)\", ",
+            "\"place\": \"result\", \"before\": \"7\", \"now\": \"0\", \"callers\": [",
+            "{\"call\": \"advance(State(5, 2))\", \"expression\": \"wrap(state.position + state.speed)\"}, ",
+            "{\"call\": \"test_advance()\", \"expression\": \"advance(State(5, 2))\"}]}}")
+        @test explain_edits("test_advance()", EXAMPLE) == "{\"test\": \"test_advance()\", \"outcome\": \"passed\"}"
+    end
+
+    @testset "a place in an object that the call changed" begin
+        explain(edit) = explain_edit("test_count()", TABLE_PROGRAM, replace(TABLE_PROGRAM, edit))
+        @test explain("table.counts[place] + 1" => "table.counts[1] + 1") ==
+              ("count_name!(Table([\\\"a\\\"], [1], \\\"a\\\"), \\\"b\\\")", "table.counts[2]", "1", "2")
+        @test explain("push!(table.counts, 0)" => "push!(table.counts, 0)\n push!(table.counts, 7)")[2:4] == ("length(table.counts)", "1", "2; element 2 is 7")
+        @test explain("Table(String[], Int[], \"\")" => "Table([\"x\"], [1], \"\")") ==
+              ("make_table([\\\"a\\\", \\\"b\\\", \\\"a\\\", \\\"c\\\"])", "result.names[1]", "\\\"a\\\"", "\\\"x\\\"")
+        @test explain("table.last = name" => "table.last = \"x\"") == (nothing, nothing, nothing, nothing)       # the test still passes
+        @test explain_edit("test_place()", TABLE_PROGRAM, replace(TABLE_PROGRAM, "table.last = name" => "table.last = \"x\""))[2:4] ==
+              ("table.last", "\\\"a\\\"", "\\\"x\\\"")
+    end
+
+    @testset "a text, a list of bytes, and an object with two names" begin
+        explain(test, edit) = explain_edit(test, LETTER_PROGRAM, replace(LETTER_PROGRAM, edit))
+        call, place, before, now = explain("test_letters()", "rem(index, 26)" => "rem(index, 25)")
+        @test (call, place) == ("add_letters!(UInt8[], 200)", "bytes, at byte 25")
+        @test startswith.((before, now), ("b\\\"bcdefghijklmnopqrstuvwxyzabc", "b\\\"bcdefghijklmnopqrstuvwxyabcd")) == (true, true)
+        @test all(text -> endswith(text, "\\\"…"), (before, now))
+        call, place, before, now = explain("test_letters()", "return String(copy(bytes))" => "bytes[150] = UInt8(48)\n pop!(bytes)\n return String(copy(bytes))")
+        @test (call, place) == ("write_letters(200)", "result, at byte 150")
+        @test startswith.((before, now), ("…\\\"", "…\\\"")) == (true, true)
+        @test explain("test_pair()", "Pair(array, array)" => "Pair(array, copy(array))") == ("make_pair()", "result.second", "[1, 2]", "[1, 2] in another object")
+    end
+
+    @testset "the innermost call of a recursion" begin
+        @test explain_edit("test_sum()", DEEP_PROGRAM, replace(DEEP_PROGRAM, "return 0" => "return 1")) == ("add_up(0)", "result", "0", "1")
+        answer = explain_edits("test_sum()", DEEP_PROGRAM, replace(DEEP_PROGRAM, "return div(2 * add_up" =>
+                                                                   "if count == 7\n return 1\n end\n return div(2 * add_up"))
+        @test read_difference(answer) == ("add_up(7)", "result", "28", "1")
+        @test !contains(answer, "more_callers") && count("\"call\": \"add_up(", answer) == 4 && contains(answer, "{\"call\": \"test_sum()\", \"expression\": \"add_up(10)\"}]")
+    end
+
+    @testset "a long list of calls has a limit" begin
+        edit = replace(DEEP_PROGRAM, "return 0" => "return 1")
+        answer = explain_edits("test_large_sum()", DEEP_PROGRAM, edit)
+        @test contains(answer, "{\"call\": \"add_up(9)\", \"expression\": \"add_up(count - 1)\"}], \"more_callers\": 12}")
+        many = "function test_many()\n for number in 1:20\n halve(number)\n end\n return false\nend"
+        @test contains(explain_edits("test_many()", DEEP_PROGRAM * many), "\"last_calls\": [{\"call\": \"halve(11)\", \"result\": \"5\"}, ")
+        @test endswith(explain_edits("test_many()", DEEP_PROGRAM * many), "{\"call\": \"halve(20)\", \"result\": \"10\"}], \"more_calls\": 10}")
+    end
+
+    @testset "a run that gives no result" begin
+        answer = explain_edits("test_count()", TABLE_PROGRAM, replace(TABLE_PROGRAM, "1:length(table.names)" => "0:length(table.names)"))
+        reason = "the index 0 is outside, the number of elements is 0"
+        @test read_difference(answer) == ("find_place(Table(String[], Int[], \\\"\\\"), \\\"a\\\")", nothing, "0", reason)
+        @test contains(answer, "\"ended\": {\"reason\": \"$reason\", \"call\": \"find_place(Table(String[], Int[], \\\"\\\"), \\\"a\\\")\", \"expression\": \"table.names[index]\"")
+        # The call that stops can be another one than the call that differs.
+        answer = explain_edits("test_count()", TABLE_PROGRAM, replace(TABLE_PROGRAM, "return 0" => "return 5"))
+        @test read_difference(answer)[2:4] == ("result", "0", "5")
+        @test contains(answer, "\"ended\": {\"reason\": \"the index 5 is outside, the number of elements is 0\", \"call\": \"count_name!(")
+
+        answer = explain_edits("test_half()", DEEP_PROGRAM, replace(DEEP_PROGRAM, "div(number, 2)" => "div(number, 1)"); time_limit = 0.1)
+        @test startswith(answer, "{\"test\": \"test_half()\", \"outcome\": \"time_over\", \"passed_in\": 2")
+        @test read_difference(answer) == ("halve(40)", nothing, "10", "the run did not end in its time")
+        @test contains(answer, "\"call\": \"halve(40)\", \"expression\": \"div(number, 1)\"")
+        answer = explain_edits("test_half()", DEEP_PROGRAM, replace(DEEP_PROGRAM, "div(number, 2)" => "number + 0"); time_limit = 0.1)
+        @test contains(answer, "\"call\": \"halve(40)\", \"expression\": null")
+        answer = explain_edits("test_sum()", DEEP_PROGRAM, replace(DEEP_PROGRAM, "if count == 0" => "if count == 11"))
+        @test contains(answer, "\"outcome\": \"stack_full\"") && contains(answer, "\"reason\": \"the stack is full\"")
+        @test read_difference(answer) == ("add_up(0)", nothing, "0", "the stack is full")
+        answer = explain_edits("test_absolute()", LETTER_PROGRAM, replace(LETTER_PROGRAM, "    return ccall((:abs" =>
+                                                                         "    ccall((:abort, LIBC), Cvoid, ())\n    return ccall((:abs"))
+        @test contains(answer, "\"outcome\": \"crashed\"")
+        @test read_difference(answer) == ("get_absolute(Int32(-5))", nothing, "Int32(5)", "Aborted")
+    end
+
+    @testset "only the edit that matters is in the report" begin
+        # Other edits make more objects, give a name to a part, and add a field and a function. None of them changes a result.
+        harmless = replace(TABLE_PROGRAM, "table = Table(String[], Int[], \"\")" => "other = [1, 2, 3]\n table = Table(String[], Int[], \"\", other)",
+                           "last::String\n" => "last::String\n other::Vector{Int}\n", "return 0" => "return give(0)",
+                           "place = length(table.names)" => "count = length(table.names)\n place = count") * "function give(x::Int)\n return x\n end\n"
+        @test explain_edits("test_count()", TABLE_PROGRAM, harmless) == "{\"test\": \"test_count()\", \"outcome\": \"passed\"}"
+        answer = explain_edit("test_count()", TABLE_PROGRAM, replace(harmless, "counts[place] + 1" => "counts[place] + 2"))
+        @test answer[2:4] == ("table.counts[1]", "1", "2") && startswith(answer[1], "count_name!(")
+        # The first edit makes a difference without an effect, and the second one does not.
+        both = replace(TABLE_PROGRAM, "push!(table.counts, 0)" => "push!(table.counts, 9)\n table.counts[length(table.counts)] = 0",
+                       "return index\n" => "return 1\n")
+        @test explain_edit("test_place()", TABLE_PROGRAM, both)[[1, 2, 4]] == ("find_place(Table([\\\"a\\\", \\\"b\\\", \\\"c\\\"], [2, 1, 1], \\\"c\\\"), \\\"b\\\")", "result", "1")
+    end
+
+    @testset "a test that never passed, and a test that changed" begin
+        wrong = "function test_new()\n return advance(make_state()).position == 3\nend\n"
+        answer = explain_edits("test_new()", EXAMPLE, wrong)
+        @test contains(answer, "\"passed_in\": null, \"last_calls\": [{\"call\": \"make_state()\", \"result\": \"State(0, 2)\"}, " *
+                               "{\"call\": \"advance(State(0, 2))\", \"result\": \"State(2, 2)\"}]")
+        answer = explain_edits("test_new()", EXAMPLE, replace(wrong, "3" => "2"), wrong)
+        @test read_difference(answer) == ("test_new()", "result", "true", "false")
+        @test contains(answer, "\"last_calls\": [{\"call\": \"make_state()\"")
+    end
+
+    @testset "a merge of two branches that pass" begin
+        with_server() do server
+            ask(arguments...; input = "") = answer_request!(server, collect(String, arguments), input).text
+            ask("set", "main"; input = EXAMPLE)
+            ask("test", "main")
+            ask("branch", "a", "main")
+            ask("branch", "b", "main")
+            ask("set", "a"; input = replace(EXAMPLE, "State(0, 2)" => "State(98, 2)"))
+            ask("set", "b"; input = "function test_start()\n return advance(make_state()).position == 2\nend")
+            @test !contains(ask("test", "a") * ask("test", "b"), "failed")
+            ask("merge", "a", "main")
+            ask("merge", "b", "main")
+            answer = ask("explain", "main", "test_start()")
+            @test read_difference(answer) == ("make_state()", "result.position", "0", "98")
+        end
+    end
+
+    @testset "a C function that gives something else each time" begin
+        program = """
+            const LIBC = "libc.so.6"
+            const LIBC_clock_is_pure = false
+            const LIMIT = 0
+            function test_time()
+                return ccall((:clock, LIBC), Int, ()) > LIMIT
+            end
+            """
+        answer = explain_edits("test_time()", program, replace(program, "LIMIT = 0" => "LIMIT = 4611686018427387904"))
+        @test read_difference(answer) == ("test_time()", "result", "true", "false")
+        # `rand` gives the next number of the process to the second run.
+        program = """
+            const LIBC = "libc.so.6"
+            const LIBC_rand_is_pure = false
+            function is_first(number::Int32)
+                return number == Int32(1804289383)
+            end
+            function test_random()
+                return is_first(ccall((:rand, LIBC), Int32, ()))
+            end
+            """
+        answer = explain_edits("test_random()", program, replace(program, "1804289383" => "1"))
+        @test contains(answer, "\"first_difference\": null, \"note\": \"the two runs differ, and no changed function did it; " *
+                               "these functions of C can give something else each time: ccall((:rand, LIBC))\"")
+    end
+
+    with_tested_compiler() do server, ask
+        # Each call of these functions is compared. An array more in each of them gives the objects of the two runs other places.
+        @testset "a change without an effect in many functions of the compiler gives no difference" begin
+            ask("branch", "harmless", "main")
+            definitions = filter(definition -> startswith(definition.text, "function"), read_definitions(CompilerInJulia.SOURCE))
+            parts = [replace(definition.text, "\n" => "\n    unused_array = [0]\n"; count = 1) for definition in definitions[1:HARMLESS_STEP:end]]
+            test = get_program(server.store, "main").definitions["test_example()"].text
+            ask("set", "harmless"; input = join([parts; replace(test, r"== \d+\n" => "== 1\n")], "\n"))
+            answer = ask("explain", "harmless", "test_example()").text
+            @test read_difference(answer) == ("test_example()", "result", "true", "false")
+        end
+
+        @testset "random faults in the compiler" begin
+            fault_count, seed = parse(Int, get(ENV, "GIULIA_FAULTS", "5")), parse(Int, get(ENV, "GIULIA_SEED", "1"))
+            reports, _ = explain_random_faults(server, ask, MersenneTwister(seed), fault_count)
+            @test length(reports) == fault_count
+            @test filter(report -> !report.is_right, reports) == []
+        end
+    end
+end

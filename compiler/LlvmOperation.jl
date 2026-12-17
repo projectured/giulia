@@ -161,6 +161,7 @@ end
 function write_conversion!(writer::LlvmWriter, node::Node)
     from = node.children[1].type
     value = write_value!(writer, node.children[1])
+    note_node!(writer, node)
     wide = write_wide!(writer, from, value, is_signed(from))
     if from == node.name || from == NAME_BOOL || from == NAME_UINT8 || from == NAME_INT32 && node.name == NAME_INT
         return write_narrow!(writer, node.name, wide)
@@ -196,6 +197,7 @@ end
 
 function write_error!(writer::LlvmWriter, node::Node)
     text = write_value!(writer, node.children[1])
+    note_node!(writer, node)
     address = add_value!(writer, ["ptrtoint ptr ", text, " to i64"])
     add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_ERROR), ", i64 ", address, ", i64 0)"])
     add_line!(writer, ["unreachable"])
@@ -227,6 +229,7 @@ function write_division!(writer::LlvmWriter, node::Node)
     type = get_value_type(writer, node)
     left = write_value!(writer, node.children[1])
     right = write_value!(writer, node.children[2])
+    note_node!(writer, node)
     write_check!(writer, ["icmp ne ", type, " ", right, ", 0"], FAULT_DIVISION, "0", "0")
     if !is_signed(node.type)
         if node.name == NAME_DIV
@@ -257,13 +260,18 @@ function write_push!(writer::LlvmWriter, node::Node)
     elements = add_value!(writer, ["load ptr, ptr ", array])
     address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", place])
     add_line!(writer, ["store ", type, " ", value, ", ptr ", address])
+    if writer.is_traced
+        note_write!(writer, node.children[1].type, array, add_value!(writer, ["add i64 ", place, ", 1"]))
+    end
     return "zeroinitializer"
 end
 
 function write_pop!(writer::LlvmWriter, node::Node)
     array = write_value!(writer, node.children[1])
     type = get_value_type(writer, node)
+    note_node!(writer, node)
     place = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_REMOVE_ELEMENT), "(ptr %table, ptr ", array, ")"])
+    note_write!(writer, node.children[1].type, array, "0")
     elements = add_value!(writer, ["load ptr, ptr ", array])
     address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", place])
     return add_value!(writer, ["load ", type, ", ptr ", address])
@@ -287,6 +295,7 @@ function write_codeunit!(writer::LlvmWriter, node::Node)
     text = write_value!(writer, node.children[1])
     index = write_value!(writer, node.children[2])
     count = add_value!(writer, ["load i64, ptr ", text])
+    note_node!(writer, node)
     add_line!(writer, ["call void ", use_helper!(writer, HELPER_CHECK_INDEX), "(ptr %table, i64 ", index, ", i64 ", count, ")"])
     place = add_value!(writer, ["add i64 ", index, ", 7"])
     address = add_value!(writer, ["getelementptr i8, ptr ", text, ", i64 ", place])

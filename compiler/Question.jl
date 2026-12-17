@@ -17,7 +17,8 @@ const ASK_FUNCTION = 10                      # the types, the calls, the errors 
 const ASK_COPY = 11                          # the answer about a small function, which its callers copy, or "" for each other one
 const ASK_CODE = 12                          # the whole text for LLVM of the function in a slot, with the functions that it copies
 const ASK_CALLER = 13                        # the text for LLVM of the code that calls a function of a signature from outside
-const KIND_COUNT = 13
+const ASK_TRACED_CODE = 14                   # as `ASK_CODE`, for a traced run; it copies no function
+const KIND_COUNT = 14
 
 const STATE_NEW = 1                          # no answer for this program is known
 const STATE_MARKED = 2                       # the answer is from before an edit that the question can reach
@@ -469,6 +470,8 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_code(program, name)
     elseif kind == ASK_CALLER
         return compute_caller(program, name)
+    elseif kind == ASK_TRACED_CODE
+        return compute_traced_code(program, name)
     elseif kind == ASK_COMPILER_PARTS
         return compute_compiler_parts(program, name)
     end
@@ -532,6 +535,28 @@ function find_lines(program::Program, slot::Int, nodes::Vector{Int})
         push!(lines, find_line(tree, node))
     end
     return lines
+end
+
+# The text of the expression with a number in the definition in a slot.
+function find_expression(program::Program, slot::Int, number::Int)
+    question = program.questions[get_question!(program, ASK_SOURCE, slot)]
+    source = get_text(program.answers, question.answer)
+    tree = read_source(program, source)
+    number_nodes!(tree, 1)
+    node = find_node(tree, number)
+    return get_text_part(source, node.first, node.last)
+end
+
+function find_node(tree::Node, number::Int)::Node
+    if tree.number == number
+        return tree
+    end
+    # The numbers in a child come before that of the next child.
+    place = length(tree.children)
+    while place > 1 && tree.children[place].number > number
+        place = place - 1
+    end
+    return find_node(tree.children[place], number)
 end
 
 # The line of the node with a number in a tree, or 0.

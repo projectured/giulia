@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 9 addresses:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 12 addresses:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -9,6 +9,10 @@
 #   7      make_text(table, array)                       gives a text with the bytes of an array
 #   8      compare(bytes, other_bytes, count)            gives 0 when the bytes are equal
 #   9      find_c_function(table, slot, library, name)   gives the address of a C function, or ends the run
+# Only the code for a traced run uses the last three:
+#   10     start_call(table, call, slot, arguments, result)   gives the table for the calls in this one
+#   11     end_call(table, call)                         after the result is at its address
+#   12     note_write(table, object, index, type)        after a write into an array or a struct
 # `runtime/Machine.c` has these functions.
 
 # Functions of the C library must not be called, because the code can hold no address. A function with a large frame touches
@@ -34,11 +38,14 @@ const HELPER_MAKE_TEXT = 9
 const HELPER_EQUAL_TEXTS = 10
 const HELPER_SHIFT_LEFT = 11
 const HELPER_SHIFT_RIGHT = 12
-const HELPER_COUNT = 12
+const HELPER_START_CALL = 13
+const HELPER_END_CALL = 14
+const HELPER_NOTE_WRITE = 15
+const HELPER_COUNT = 15
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_array", "@add_element", "@remove_element", "@copy_array", "@make_text",
-             "@equal_texts", "@shift_left", "@shift_right"]
+             "@equal_texts", "@shift_left", "@shift_right", "@start_call", "@end_call", "@note_write"]
     return names[helper]
 end
 
@@ -77,8 +84,10 @@ function write_helper(helper::Int)::String
         return write_equal_texts_helper()
     elseif helper == HELPER_SHIFT_LEFT
         return write_shift_left_helper()
+    elseif helper == HELPER_SHIFT_RIGHT
+        return write_shift_right_helper()
     end
-    return write_shift_right_helper()
+    return write_trace_helper(helper)
 end
 
 # The lines that read an address of the machine into `%f`.
@@ -249,4 +258,16 @@ function write_shift_right_helper()
   ret i64 %result
 }
 "
+end
+
+function write_trace_helper(helper::Int)
+    if helper == HELPER_START_CALL
+        return combine_texts(["define internal ptr @start_call(ptr %table, ptr %call, i64 %slot, ptr %arguments, ptr %result) alwaysinline #0 {\n",
+            read_machine(10), "  %inner_table = call ptr %f(ptr %table, ptr %call, i64 %slot, ptr %arguments, ptr %result)\n  ret ptr %inner_table\n}\n"])
+    elseif helper == HELPER_END_CALL
+        return combine_texts(["define internal void @end_call(ptr %table, ptr %call) alwaysinline #0 {\n", read_machine(11),
+            "  call void %f(ptr %table, ptr %call)\n  ret void\n}\n"])
+    end
+    return combine_texts(["define internal void @note_write(ptr %table, ptr %object, i64 %index, i64 %type) alwaysinline #0 {\n", read_machine(12),
+        "  call void %f(ptr %table, ptr %object, i64 %index, i64 %type)\n  ret void\n}\n"])
 end

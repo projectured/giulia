@@ -15,28 +15,7 @@
 // After a run, the process keeps this much memory for the next one.
 static const size_t KEPT_SIZE = 16 << 20;
 
-typedef struct {
-    char *elements;
-    int64_t count, room;                // `room` is the number of elements that fit into the memory of the array
-} Array;
-
-typedef struct {
-    char *next, *end;                   // the free part of the region
-    void (*stop)(char **table, int64_t fault, int64_t first, int64_t second);      // it does not return
-    char *(*allocate)(char **table, int64_t size);
-    void (*grow)(char **table, Array *array, int64_t size);
-    Array *(*copy)(char **table, const Array *array, int64_t size);
-    Text *(*make_text)(char **table, const Array *bytes);
-    int (*compare)(const void *bytes, const void *other, size_t count);
-    void *(*find_c_function)(char **table, int64_t slot, const char *library, const char *name);
-} Machine;
-
-// `compiler/LlvmHelper.jl` has the same numbers for the first five.
-enum Fault { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_MEMORY, FAULT_C_FUNCTION };
-
-static Machine machine;
-static char *region;
-static size_t region_size;
+static Machine machine;                 // that of the normal runs
 static char fault_text[400];
 static const char *fault;               // why the last run ended, and the number of its bytes
 static int64_t fault_size;
@@ -46,8 +25,10 @@ static void set_fault(int64_t size) {
     fault_size = size;
 }
 
+static Machine *get_machine(char **table) { return (Machine *)table[0]; }
+
 _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t second) {
-    (void)table;
+    Machine *machine = get_machine(table);
     switch ((enum Fault)kind) {
     case FAULT_ERROR: {
         const Text *text = (const Text *)first;
@@ -61,32 +42,46 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
     case FAULT_DIVISION: set_fault(sprintf(fault_text, "a division by zero, or the smallest number divided by -1")); break;
     case FAULT_NUMBER: set_fault(sprintf(fault_text, "the number %" PRId64 " does not fit into the type", first)); break;
     case FAULT_EMPTY_ARRAY: set_fault(sprintf(fault_text, "`pop!` of an array without elements")); break;
-    case FAULT_MEMORY: set_fault(sprintf(fault_text, "the run used %zu bytes of memory", region_size)); break;
+    case FAULT_MEMORY: set_fault(sprintf(fault_text, "the run used %zu bytes of memory", (size_t)(machine->end - machine->region))); break;
     case FAULT_C_FUNCTION: set_fault(snprintf(fault_text, sizeof fault_text, "%s", dlerror())); break;
+    case FAULT_UNKNOWN_FUNCTION: set_fault(sprintf(fault_text, "the run called a function that the test did not call before")); break;
     }
-    stop_run();
+    machine->leave();
+    fail("cannot leave a run");
 }
+
+_Noreturn void stop_unknown_function(char **table) { stop(table, FAULT_UNKNOWN_FUNCTION, 0, 0); }
 
 static int64_t round_size(int64_t size) { return (size + 7) & -8; }
 
 static char *allocate_memory(char **table, int64_t size) {
+    Machine *machine = get_machine(table);
     size = round_size(size);
-    if (size > machine.end - machine.next) stop(table, FAULT_MEMORY, 0, 0);
-    char *memory = machine.next;
-    machine.next += size;
+    if (size > machine->end - machine->next) stop(table, FAULT_MEMORY, 0, 0);
+    char *memory = machine->next;
+    machine->next += size;
     return memory;
 }
 
-// Gives the array room for two times as many elements. An array at the end of the used memory stays in its place.
+static int64_t get_larger_room(const Array *array) { return array->room < 4 ? 8 : 2 * array->room; }
+
+// Gives the array room for two times as many elements at another place.
+void move_array(char **table, Array *array, int64_t size) {
+    int64_t room = get_larger_room(array);
+    char *elements = allocate_memory(table, room * size);
+    if (array->count > 0) memcpy(elements, array->elements, array->count * size);
+    array->elements = elements;
+    array->room = room;
+}
+
+// Does the same, but an array at the end of the used memory stays in its place.
 static void grow_array(char **table, Array *array, int64_t size) {
-    int64_t room = array->room < 4 ? 8 : 2 * array->room;
-    if (array->room > 0 && array->elements + round_size(array->room * size) == machine.next) {
-        allocate_memory(table, round_size(room * size) - round_size(array->room * size));
-    } else {
-        char *elements = allocate_memory(table, room * size);
-        if (array->count > 0) memcpy(elements, array->elements, array->count * size);
-        array->elements = elements;
+    if (array->room == 0 || array->elements + round_size(array->room * size) != get_machine(table)->next) {
+        move_array(table, array, size);
+        return;
     }
+    int64_t room = get_larger_room(array);
+    allocate_memory(table, round_size(room * size) - round_size(array->room * size));
     array->room = room;
 }
 
@@ -131,18 +126,22 @@ static void *find_c_function(char **table, int64_t slot, const char *library, co
     return address;
 }
 
-// Copies of the process keep what this function does. The region uses only the pages that a run writes.
-void prepare_memory(size_t size) {
-    region_size = size;
-    region = map_memory(size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
-    machine = (Machine){region, region + size, stop, allocate_memory, grow_array, copy_array, make_text, memcmp, find_c_function};
+// The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
+Machine make_machine(size_t size, void (*leave)(void)) {
+    char *region = map_memory(size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
+    return (Machine){.next = region, .end = region + size, .stop = stop, .allocate = allocate_memory, .grow = grow_array, .copy = copy_array,
+                     .make_text = make_text, .compare = memcmp, .find_c_function = find_c_function, .region = region, .leave = leave};
 }
+
+// Copies of the process keep what this function does.
+void prepare_memory(size_t size, void (*leave)(void)) { machine = make_machine(size, leave); }
 
 // Gives the machine to a program, with its whole region free.
 void start_run(Program *program) {
     program->table[0] = (char *)&machine;
-    if (machine.next > region + KEPT_SIZE) madvise(region + KEPT_SIZE, machine.next - region - KEPT_SIZE, MADV_DONTNEED);
-    machine.next = region;
+    char *kept_end = machine.region + KEPT_SIZE;
+    if (machine.next > kept_end) madvise(kept_end, machine.next - kept_end, MADV_DONTNEED);
+    machine.next = machine.region;
     set_fault(0);
 }
 

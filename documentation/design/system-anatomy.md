@@ -42,6 +42,7 @@ stays.
 | `giulia delete-branch <branch>` | removes a branch, when no program runs with it |
 | `giulia show <branch> [<slot>]` | prints the program as a text, or one definition with its result type and its callers |
 | `giulia test <branch>` | gives the result of each test, and says what compiled and what ran |
+| `giulia explain <branch> <test>` | says why a test does not pass, only with the new compiler |
 | `giulia run <branch> [<milliseconds>]` | runs the program until the command ends, and prints each state and each edit that it takes |
 | `giulia merge <from> <into> [<slot>...] [-]` | brings the edits of one branch into another one |
 | `giulia collect` | deletes what no branch and no process needs |
@@ -91,6 +92,7 @@ text ── Reader ──> definitions ── Store ──> a new program, and t
 | [Machine.c](../../runtime/Machine.c) | what the code of the larger language needs from its process: the region of memory, arrays and texts, C functions, and a way to end the run |
 | [TestRun.c](../../runtime/TestRun.c) | runs each test in a copy of the process |
 | [FunctionRun.c](../../runtime/FunctionRun.c) | `giulia run-functions`: runs functions that get a text and give a text, for the tests of the compiler |
+| [TracedRun.c](../../runtime/TracedRun.c), [Comparison.c](../../runtime/Comparison.c) | `giulia compare-test-runs`: runs a test in two programs side by side, and finds the first call that gives something else |
 | [ProgramRun.c](../../runtime/ProgramRun.c) | runs a program, and takes its edits between two steps |
 
 ## The new compiler
@@ -120,6 +122,7 @@ ASK_LIBRARY ──────────────────────�
 | `ASK_RESULT_TYPE` | only the type that a function gives |
 | `ASK_COPY` | for a small function the answer of `ASK_FUNCTION`, and for each other function an empty text |
 | `ASK_CODE` | the whole text for LLVM of a function, with the copies of the small functions that it calls |
+| `ASK_TRACED_CODE` | the text of a function for the report of a fault, which tells each call and each write |
 | `ASK_CALLER` | the text for LLVM of the code that calls a function of a signature from outside |
 | `ASK_COMPILER_PART`, `ASK_COMPILER_PARTS` | the version of one function of the compiler, which is an input; the versions of a set of them |
 
@@ -154,6 +157,7 @@ when the package runs:           the server ──> the bridge files ──> New
 | [CompilerMemory.jl](../../bridge/src/CompilerMemory.jl) | the regions of memory of the compiler, and its structs, arrays and texts as Julia sees them |
 | [CompilerMachine.c](../../bridge/src/CompilerMachine.c) | calls the compiler, and gives a fault of it as an error |
 | [ReaderBridge.jl](../../bridge/src/ReaderBridge.jl), [CheckerBridge.jl](../../bridge/src/CheckerBridge.jl), [CodeBridge.jl](../../bridge/src/CodeBridge.jl) | the answers of the compiler in the data types of the prototype |
+| [Explanation.jl](../../bridge/src/Explanation.jl) | the command `giulia explain` |
 
 Each function of the compiler marks its slot when it starts, as each function of a program. The compiler reads these marks
 as an array, and so it knows which of its functions an answer used. The marks are in one place, so the compiler does the work of
@@ -279,6 +283,51 @@ have the same keys. The other outcomes can come from the machine, so these tests
 function also runs each time. But the program can declare that the function depends only on its arguments, with a constant
 such as `const LIBC_strlen_is_pure = true`.
 
+## The report of a fault
+
+`giulia explain <branch> <test>` says why a test does not pass:
+
+```json
+{"test": "test_advance()", "outcome": "failed", "passed_in": 2,
+ "first_difference": {"call": "wrap(7)", "place": "result", "before": "7", "now": "0",
+                      "callers": [{"call": "advance(State(5, 2))", "expression": "wrap(state.position + state.speed)"},
+                                  {"call": "test_advance()", "expression": "advance(State(5, 2))"}]}}
+```
+
+| Field | What it says |
+| --- | --- |
+| `passed_in` | the number of the last program of the branch where the test passed, or `null` |
+| `first_difference` | the first call that gives something else than in that program. `place` is `result`, or a way such as `table.counts[2]` from an argument. |
+| `callers` | the calls that wait for it, the innermost one first, with the expression that each one computes. The list ends after some calls, and `more_callers` is the number of the others. |
+| `ended` | where the run ended, when it gave no result, with the reason |
+| `last_calls` | the calls of the test itself with their results, when no call in the test differs or the test never passed |
+| `note` | why there is no difference, such as a C function that can give something else each time |
+
+The server finds the last program where the test passed in the history of the branch. It uses the kept results, and it runs the test where
+there is none. Then the process `giulia compare-test-runs` runs the test in both programs side by side. Each run has a stack, a program
+table and memory of its own.
+
+```
+     the last program where the test passed          the program of now
+     ───────────────────────────────────────         ──────────────────
+     normal code                                     normal code
+     a call of a changed function starts     <──>    the same call starts: are the arguments equal?
+       traced code                                     traced code
+     the call ends                           <──>    the call ends: are the result and the written places equal?
+```
+
+- **Traced code** is code that tells the process the start and the end of each call, each place that it writes, and the number of the
+  expression that it computes. It holds no copy of a small function. The compiler makes it only for a report. When the test gave `false`,
+  only the changed functions, those that call them and those that they call need it. A run that gives no result can end in each
+  function, so then each function that ran needs it.
+- **Two tables.** The functions outside of the changed calls use normal code. A changed call and all calls in it use traced code.
+  Their memory comes from a region of its own, so all other objects have the same place in both runs.
+- **Partners.** An object of a changed call gets a partner in the other run when the comparison reaches it for the first time.
+- **When two runs do not do the same**, each one goes on to the end of the innermost common call. If this call gives the same, the
+  difference has no effect.
+- **The second pass** uses all traced code, stops at the call that the first pass found, and writes down the calls that wait there.
+- **A run without an end** stops when it uses much more time or memory than the old run until the same call.
+
 ## A program that runs
 
 `make_state()` gives the first state, and each step gives the state to `advance` and gets the next one. A step starts
@@ -326,6 +375,8 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
   in all of them. The reader agrees with the parser of Julia. Each part of the language, and random programs that use all
   parts, give the results of stock Julia. After random edits of a program and of the compiler, each answer and each record is
   equal to a new one. The machine code of the compiler gives the same texts as Julia, and compiles the compiler to the same bytes.
+- **Random faults:** a program of the store holds the whole compiler with tests of its own. Each random fault that breaks a test gets a
+  report, and the report must name the changed function or one that calls it. `GIULIA_FAULTS=100` makes more of them, and `GIULIA_SEED` other ones.
 - **Long comparisons:** [run-long-comparisons.jl](../../test/run-long-comparisons.jl) does the random comparisons with
   much more work, in many processes. Run it by hand after a change of what the server keeps.
 - **The measures:** [run-measures.jl](../../test/run-measures.jl) measures the time of a cycle and the memory of the
@@ -344,4 +395,7 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
 - The new compiler keeps each answer in memory, also those of old programs, until it starts again. One edit adds 44 kB in a
   program of 100 functions, and 540 kB in one of 10,000. The first check of 10,000 functions uses 880 MB.
 - A crash of the new compiler ends the server.
+- The report of a fault names the first call that gives something else. When more than one edit gives something else, the others come
+  after the first one is right. An object counts as another one when only its identity differs.
+- `collect` deletes programs, so the report can find only an older program where the test passed, or none.
 - A program that runs does not see that the file of a C library changed.

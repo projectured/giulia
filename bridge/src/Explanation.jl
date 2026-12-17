@@ -1,0 +1,303 @@
+# Says why a test does not pass. It runs the test again in the program that fails and in the last program where it passed, and finds the first
+# call that gives something else. `runtime/TracedRun.c` describes the two runs, the request and the answer.
+
+"The code of a function for a traced run, as a source of `use_sources!`."
+struct TracedSlot
+    slot::String
+end
+
+make_compile_work(store::Store, checked::CheckedProgram, key::String, source::TracedSlot) =
+    make_compile_work(store, checked, key, source.slot, NewCompiler.ASK_TRACED_CODE)
+add_offset!(use::CodeUse, source::TracedSlot, offset::Int) = use.offsets[source.slot] = offset
+
+"One of the two programs, with the functions that ran in the test. `keys` gets the keys of the code for a traced run."
+struct TracedProgram
+    checked::CheckedProgram
+    slots::Vector{String}
+    keys::Dict{String,String}
+end
+
+make_traced_program(checked::CheckedProgram, used_slots) = TracedProgram(checked, sort!(collect(String, used_slots)), Dict())
+
+add_traced_keys!(program::TracedProgram, slots) = @lock COMPILER_LOCK begin
+    questions = use_questions!(program.checked)
+    foreach(slot -> get!(() -> compute_function_key(questions, slot, NewCompiler.ASK_TRACED_CODE), program.keys, slot), slots)
+end
+
+"""
+The functions that ran and whose calls the report can need: those that a changed function calls, also through others, those that call it
+in the same way, the test, and the functions that the test calls.
+"""
+function find_traced_slots(program::TracedProgram, changed_slots::Vector{String}, test::String)
+    (; checks) = program.checked
+    get_called_slots(slot) = is_c_slot(slot) ? String[] : collect(String, values(checks[slot].called_slots))
+    callers = Dict{String,Vector{String}}()
+    foreach(slot -> foreach(called_slot -> push!(get!(() -> String[], callers, called_slot), slot), get_called_slots(slot)), program.slots)
+    found, waiting = Set(changed_slots), copy(changed_slots)
+    while !isempty(waiting)
+        new_slots = filter(!in(found), get(callers, pop!(waiting), String[]))
+        union!(found, new_slots)
+        append!(waiting, new_slots)
+    end
+    union!(found, find_reached_slots(checks, changed_slots), [test], get_called_slots(test))
+    return filter(in(found), program.slots)
+end
+
+# The report looks for a program where the test passed for so many seconds. It runs the test where no result is kept.
+const SEARCH_TIME = 2.0
+
+# A traced run is slower than a normal one.
+const SLOWNESS = 20
+
+"""
+Say why a test of a branch does not pass.
+"""
+function answer_explanation!(server::Server, branch::String, test::String)
+    (; number, checked) = get_branch_state!(server, branch)
+    definition = get(checked.program.definitions, test, nothing)
+    definition !== nothing && is_test(definition) || throw(RequestException("the branch $branch has no test $test"))
+    obstacle = get(find_obstacles(checked.checks), test, nothing)
+    obstacle === nothing || throw(RequestException("$test can not run, because $obstacle has an error"))
+    result = find_test_result(server, checked, test)
+    result.outcome == passed && return make_answer(true, (; test, outcome = string(passed)))
+    new_program = make_traced_program(checked, result.used_slots)
+    found = find_passed_program(server, number, checked, test)
+    if found === nothing
+        report = compare_runs(server, test, result, new_program)
+        return make_answer(true, (; test, describe_outcome(result)..., passed_in = nothing, describe_run(report)...))
+    end
+    passed_number, passed_checked, passed_result = found
+    report = compare_runs(server, test, result, new_program, make_traced_program(passed_checked, passed_result.used_slots))
+    return make_answer(true, (; test, describe_outcome(result)..., passed_in = passed_number, describe_difference(report, new_program)..., describe_run(report)...))
+end
+
+function describe_outcome(result::TestResult)
+    result.outcome == stopped && return (; outcome = string(stopped), result.reason)
+    result.outcome == crashed && return (; outcome = string(crashed), result.signal)
+    return (; outcome = string(result.outcome))
+end
+
+"The kept result of a test, or that of a new run."
+function find_test_result(server::Server, checked::CheckedProgram, test::String)
+    result = @lock server.store.lock find_result(server.store, checked, server.runtime_version, test)
+    result === nothing || return result
+    results, _ = run_checked_tests(server, checked, [test])
+    @lock server.store.lock add_results!(server.store, checked, server.runtime_version, results)
+    return only(results)
+end
+
+"""
+The last program before `number` where a test passes: its number, the program and the result. It can be `nothing`.
+"""
+function find_passed_program(server::Server, number::Int, checked::CheckedProgram, test::String)
+    (; store) = server
+    end_time = time() + SEARCH_TIME
+    # No program before the first one that got the test has it.
+    numbers = @lock store.lock begin
+        first_number = only(only(run_query!(store.database, "SELECT MIN(program) FROM changes JOIN slots ON slots.number = changes.slot WHERE slots.slot = ?", test)))
+        filter(ancestor -> first_number <= ancestor < number, collect(keys(find_ancestors(store, number))))
+    end
+    for passed_number in sort!(numbers; rev = true)
+        time() < end_time || return nothing
+        checked = make_checked_program((@lock store.lock get_program(store, passed_number)), checked)
+        haskey(checked.keys, test) && !haskey(find_obstacles(checked.checks), test) || continue
+        result = find_test_result(server, checked, test)
+        result.outcome == passed && return passed_number, checked, result
+    end
+    return nothing
+end
+
+# ------------------------------------------------------------------------------------------------------------------------ the two runs
+
+# The kinds of types in `runtime/TracedRun.h`.
+const TYPE_KINDS = Dict("nothing" => 1, "Int" => 2, "UInt8" => 3, "Int32" => 4, "UInt32" => 5, "UInt64" => 6, "Bool" => 7, "String" => 8, "Ptr{UInt8}" => 9)
+const KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT = 10, 11, 12
+
+"A call in an answer of the run process. `node` is the number of the expression that the function computes, or 0."
+struct TracedCall
+    slot::String
+    node::Int
+    arguments::String
+    result::String
+end
+
+struct CallList
+    total_count::Int
+    calls::Vector{TracedCall}
+end
+
+"The answer of the run process. `state` is 1 when a call differs, and 2 when the runs differ and no changed function did it."
+struct RunReport
+    state::Int
+    fault::String
+    place::String
+    old_value::String
+    new_value::String
+    difference_calls::CallList
+    fault_calls::CallList
+    last_calls::CallList
+    new_program::TracedProgram
+end
+
+"""
+Run a test in the program where it fails, and side by side in the one where it passed, when there is one.
+"""
+function compare_runs(server::Server, test::String, result::TestResult, new_program::TracedProgram, old_programs::TracedProgram...)
+    (; store) = server
+    programs = (old_programs..., new_program)
+    common_slots = intersect((program.slots for program in programs)...)
+    # A function that did not change can hold a copy of one that did. Then its normal code is another one, but not its traced code.
+    normal_slots = filter(slot -> allequal(program -> program.checked.keys[slot], programs), common_slots)
+    other_slots = setdiff(common_slots, normal_slots)
+    foreach(program -> add_traced_keys!(program, other_slots), programs)
+    changed_slots = filter(slot -> !allequal(program -> program.keys[slot], programs), other_slots)
+    # A run that gives no result can end in each function.
+    traced_slots = [result.outcome == failed ? find_traced_slots(program, changed_slots, test) : program.slots for program in programs]
+    foreach(add_traced_keys!, programs, traced_slots)
+    uses = CodeUse[]
+    try
+        for (program, slots) in zip(programs, traced_slots)
+            push!(uses, use_code!(store, program.checked, normal_slots, [TEST_SIGNATURE]))
+            push!(uses, use_sources!(store, program.checked, Pair{String,Any}[program.keys[slot] => TracedSlot(slot) for slot in slots]))
+        end
+        request, names = @lock store.lock begin
+            inputs = IOBuffer()
+            for (index, program) in enumerate(programs)
+                write_program!(inputs, store, program, traced_slots[index], uses[2index-1].offsets, uses[2index].offsets, changed_slots)
+            end
+            test_number = get_slot_number!(store, test)
+            header = IOBuffer()
+            get_time(seconds) = round(Int, seconds * 1_000_000)
+            slow_time, new_time = SLOWNESS * server.time_limit, result.outcome == time_over ? server.time_limit : SLOWNESS * server.time_limit
+            write(header, maximum(values(store.slot_numbers)), length(programs), first(uses[1].callers), test_number, get_time(slow_time), get_time(new_time),
+                  Int(result.outcome != failed))
+            write(header, take!(inputs))
+            take!(header), Dict(number => slot for (slot, number) in store.slot_numbers)
+        end
+        answer = IOBuffer(run_process(`$(server.runtime_path) compare-test-runs $(store.code_path)`, request))
+        state = read(answer, Int)
+        texts = [read_text(answer) for _ in 1:4]
+        return RunReport(state, texts..., (read_calls(answer, names) for _ in 1:3)..., new_program)
+    finally
+        foreach(use -> release_code!(store, use), uses)
+    end
+end
+
+function write_text(io::IO, text::String)
+    write(io, ncodeunits(text))
+    write(io, text)
+end
+
+function write_program!(io::IO, store::Store, traced::TracedProgram, traced_slots::Vector{String}, normal_offsets::Dict{String,Int},
+                        traced_offsets::Dict{String,Int}, changed_slots::Vector{String})
+    (; program, checks) = traced.checked
+    types = String[]
+    get_number!(name) = get_slot_number!(store, name)
+    function write_fields(fields)
+        write(io, length(fields))
+        foreach(field -> (write_text(io, field.name); write(io, get_number!(field.type))), fields)
+    end
+    write(io, length(traced.slots))
+    foreach(slot -> write(io, get_number!(slot), get(normal_offsets, slot, -1), get(traced_offsets, slot, -1), Int(slot in changed_slots)), traced.slots)
+
+    slots = filter(!is_c_slot, traced_slots)
+    foreach(slot -> (add_type!(types, program, checks[slot].result_type); foreach(argument -> add_type!(types, program, argument.type), program.definitions[slot].arguments)), slots)
+    write(io, length(types))
+    for type in types
+        definition = get(program.definitions, type, nothing)
+        is_array = startswith(type, "Vector{")
+        kind = definition === nothing ? get(TYPE_KINDS, type, KIND_ARRAY) : definition.is_mutable ? KIND_MUTABLE_STRUCT : KIND_STRUCT
+        write(io, get_number!(type))
+        write_text(io, type)
+        write(io, kind, is_array ? get_number!(get_element_type(type)) : 0)
+        write_fields(definition === nothing ? [] : definition.fields)
+    end
+    write(io, length(slots))
+    for slot in slots
+        write(io, get_number!(slot), get_number!(checks[slot].result_type))
+        write_fields(program.definitions[slot].arguments)
+    end
+end
+
+get_element_type(type::String) = type[ncodeunits("Vector{")+1:end-1]
+
+"Add a type, and each type that a value of it can hold."
+function add_type!(types::Vector{String}, program::Program, type::String)
+    type in types && return
+    push!(types, type)
+    startswith(type, "Vector{") && return add_type!(types, program, get_element_type(type))
+    haskey(program.definitions, type) && foreach(field -> add_type!(types, program, field.type), program.definitions[type].fields)
+    return nothing
+end
+
+read_text(io::IO) = String(read(io, read(io, Int)))
+
+function read_calls(io::IO, names::Dict{Int,String})
+    total_count = read(io, Int)
+    return CallList(total_count, [TracedCall(names[read(io, Int)], read(io, Int), read_text(io), read_text(io)) for _ in 1:read(io, Int)])
+end
+
+# -------------------------------------------------------------------------------------------------------------------------- the answer
+
+describe_call(call::TracedCall) = string(call.slot[1:prevind(call.slot, findfirst('(', call.slot))], call.arguments)
+
+"""
+The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is `nothing` when the
+function ended before its first call and before its first operation that can end the run.
+"""
+function get_expression(program::TracedProgram, call::TracedCall)
+    call.node == 0 && return nothing
+    text = @lock COMPILER_LOCK begin
+        questions = use_questions!(program.checked)
+        NewCompiler.find_expression(questions.program, NewCompiler.get_number!(questions.program.names, call.slot), call.node)
+    end
+    line = replace(text, r"\s+" => " ")
+    return length(line) > 100 ? first(line, 99) * "…" : line
+end
+
+describe_calls(program::TracedProgram, calls) = [(; call = describe_call(call), expression = get_expression(program, call)) for call in calls]
+
+"The calls that wait for the first call of a list, the innermost one first, and how many more there are. The last call is the one at `last`."
+function describe_callers(program::TracedProgram, list::CallList, last::Int = length(list.calls))
+    callers = describe_calls(program, list.calls[2:last])
+    return list.total_count == last ? (; callers) : (; callers, more_callers = list.total_count - last)
+end
+
+"The place in the calls that were open at the end of a run of the call that differs, when all calls around it are the same too."
+function find_common_call(report::RunReport)
+    (; calls, total_count) = report.difference_calls
+    place = report.fault_calls.total_count - total_count + 1
+    place in eachindex(report.fault_calls.calls) && report.fault_calls.calls[place].slot == first(calls).slot || return nothing
+    same_calls = zip(report.fault_calls.calls[place+1:end], calls[2:end])
+    return all(((call, other),) -> (call.slot, call.node) == (other.slot, other.node), same_calls) ? place : nothing
+end
+
+function describe_difference(report::RunReport, program::TracedProgram)
+    if report.state == 1
+        call = first(report.difference_calls.calls)
+        return (; first_difference = (; call = describe_call(call), (isempty(report.place) ? (;) : (; report.place))...,
+                                        before = report.old_value, now = report.new_value, describe_callers(program, report.difference_calls)...))
+    end
+    c_slots = filter(slot -> is_c_slot(slot) && !depends_only_on_arguments(program.checked, slot), program.slots)
+    reason = isempty(c_slots) ? "" : "; these functions of C can give something else each time: $(join(c_slots, ", "))"
+    note = report.state == 0 ? "the test gave the same in both programs when it ran again" : "the two runs differ, and no changed function did it"
+    return (; first_difference = nothing, note = note * reason)
+end
+
+"Where the run ended, when it gave no result, and the last calls of the test, when it ran alone."
+function describe_run(report::RunReport)
+    program = report.new_program
+    parts = (;)
+    if !isempty(report.fault)
+        call = first(report.fault_calls.calls)
+        # The report has the callers of the call that differs already.
+        common = report.state == 1 ? find_common_call(report) : nothing
+        ended = (; reason = report.fault, call = describe_call(call), expression = get_expression(program, call),
+                   describe_callers(program, report.fault_calls, something(common, length(report.fault_calls.calls)))...)
+        parts = (; parts..., ended)
+    end
+    isempty(report.last_calls.calls) && return parts
+    last_calls = [(; call = describe_call(call), result = isempty(call.result) ? nothing : call.result) for call in report.last_calls.calls]
+    more_count = report.last_calls.total_count - length(last_calls)
+    return more_count == 0 ? (; parts..., last_calls) : (; parts..., last_calls, more_calls = more_count)
+end

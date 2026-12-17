@@ -24,24 +24,6 @@ typedef struct {
 static RequestHeader header;
 static Program program;
 
-static void read_request(void *bytes, size_t size) {
-    if (!read_bytes(STDIN_FILENO, bytes, size)) fail("the request is not complete");
-}
-
-static int64_t read_number(void) {
-    int64_t number;
-    read_request(&number, sizeof number);
-    return number;
-}
-
-static Text *read_text(void) {
-    int64_t count = read_number();
-    Text *text = allocate(1, sizeof *text + count + 1);
-    text->count = count;
-    read_request(text->bytes, count);
-    return text;
-}
-
 static void write_answer(enum Outcome outcome, int64_t signal, const char *text, int64_t size) {
     int64_t *answer = allocate(program.slot_count + 4, sizeof *answer), count = 3;
     answer[0] = outcome;

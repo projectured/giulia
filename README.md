@@ -16,6 +16,7 @@ julia --threads=auto --project -m Giulia store &   # the server; it puts the com
 store/giulia branch agent-a main
 store/giulia set agent-a < program.jl        # {"program": 2, "changes": [...], "errors": [], "blocked_count": 0}
 store/giulia test agent-a                    # {"passed": 4, "problems": [], "blocked": [], "compiled": [...], "ran": [...]}
+store/giulia explain agent-a 'test_wrap()'   # with `--project=bridge`: the first call that gives another result than before
 store/giulia merge agent-a main
 store/giulia run main                        # a line for each state, and for each edit of `main` that it takes
 store/giulia collect                         # deletes what no branch and no program that runs needs

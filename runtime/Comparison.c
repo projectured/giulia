@@ -1,0 +1,538 @@
+// Compares the memory of two runs of a test, and describes values.
+//
+// Both runs had the same memory before a call of a changed function. So after it, only the places that the call wrote can differ, and
+// what it gave. An object outside of the changed calls lies at the same place of its region in both runs. An object in a changed call has
+// a partner, which the comparison finds when it reaches the object for the first time. Then it compares all that the object holds.
+
+#include "TracedRun.h"
+#include <inttypes.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+
+// Two objects that must hold the same, with their type.
+typedef struct {
+    char *object, *other;
+    int64_t type;
+} Pair;
+
+// A way into a value: the name of a field, or the number of an element when `name` is NULL.
+typedef struct {
+    const Text *name;
+    int64_t index;
+} Step;
+
+enum { STEP_LIMIT = 100, VISIT_LIMIT = 1 << 20, ELEMENT_LIMIT = 8 };
+
+static const Side *before, *now;        // the runs that are compared
+static Pair *pairs;
+static int64_t pair_count, pair_room;
+
+// The first place that differs. `object` holds it, or it is a part of the result when `object` is NULL.
+static struct {
+    char *object, *other_object;
+    int64_t object_type;
+    Step steps[STEP_LIMIT];
+    int64_t step_count;
+    int64_t type, other_type;
+    const char *value, *other;
+    bool is_length;                     // two arrays with other numbers of elements
+} difference;
+
+// ---------------------------------------------------------------------------------------------------------------------------- types
+
+static void compute_size(SideInput *input, Type *type) {
+    static const int64_t SIZES[] = {[TYPE_NOTHING] = 0, [TYPE_INT] = 8, [TYPE_UINT8] = 1, [TYPE_INT32] = 4, [TYPE_UINT32] = 4, [TYPE_UINT64] = 8,
+                                    [TYPE_BOOL] = 1, [TYPE_TEXT] = 8, [TYPE_POINTER] = 8, [TYPE_ARRAY] = 8, [TYPE_MUTABLE_STRUCT] = 8};
+    if (type->alignment != 0) return;
+    type->alignment = 1;
+    int64_t offset = 0;
+    for (int64_t index = 0; index < type->field_count; index++) {
+        Type *field_type = &input->types[type->fields[index].type];
+        // A struct that can change can hold itself, so its own size is not needed here.
+        if (field_type->kind != TYPE_MUTABLE_STRUCT) compute_size(input, field_type);
+        bool is_address = field_type->kind == TYPE_MUTABLE_STRUCT;
+        int64_t size = is_address ? 8 : field_type->size, alignment = is_address ? 8 : field_type->alignment;
+        offset = (offset + alignment - 1) & -alignment;
+        type->fields[index].offset = offset;
+        offset += size;
+        if (alignment > type->alignment) type->alignment = alignment;
+    }
+    type->size = (offset + type->alignment - 1) & -type->alignment;
+    if (type->kind != TYPE_STRUCT) {
+        type->size = SIZES[type->kind];
+        type->alignment = type->size ? type->size : 1;
+    }
+}
+
+// Finds the size of each type and the place of each field, as LLVM does it.
+void prepare_types(SideInput *input, int64_t slot_count) {
+    for (int64_t number = 1; number <= slot_count; number++)
+        if (input->types[number].kind) compute_size(input, &input->types[number]);
+    for (int64_t slot = 1; slot <= slot_count; slot++) {
+        input->signatures[slot].arguments.kind = TYPE_STRUCT;
+        compute_size(input, &input->signatures[slot].arguments);
+    }
+}
+
+static bool has_same_name(const Field *field, const Field *other) {
+    return field->name->count == other->name->count && memcmp(field->name->bytes, other->name->bytes, field->name->count) == 0;
+}
+
+// Finds each field in the same struct of the other program. An argument of a function has the same place there.
+void connect_types(SideInput *input, SideInput *other, int64_t slot_count) {
+    for (int64_t number = 1; number <= slot_count; number++) {
+        Type *type = &input->types[number], *other_type = &other->types[number];
+        for (int64_t index = 0; index < type->field_count; index++) {
+            type->fields[index].other = -1;
+            for (int64_t other_index = 0; other_index < other_type->field_count; other_index++)
+                if (has_same_name(&type->fields[index], &other_type->fields[other_index])) type->fields[index].other = other_index;
+        }
+        Type *arguments = &input->signatures[number].arguments;
+        for (int64_t index = 0; index < arguments->field_count; index++) arguments->fields[index].other = index;
+    }
+}
+
+// ----------------------------------------------------------------------------------------------------------------------- comparison
+
+static bool is_inside(const Machine *machine, const char *address) { return address >= machine->region && address < machine->end; }
+
+static char **get_partner(const Side *side, const char *object) {
+    return &side->partners[(object - side->inner_machine.machine.region) / 8];
+}
+
+// The address of the same object in the other run, or NULL when nothing outside of the changed calls reached the object.
+static char *find_partner(const Side *side, const Side *other_side, char *object) {
+    if (is_inside(&side->inner_machine.machine, object)) return *get_partner(side, object);
+    return other_side->outer_machine.machine.region + (object - side->outer_machine.machine.region);
+}
+
+static bool set_difference(int64_t type, int64_t other_type, const char *value, const char *other) {
+    difference.type = type;
+    difference.other_type = other_type;
+    difference.value = value;
+    difference.other = other;
+    difference.is_length = false;
+    return false;
+}
+
+static void add_step(const Text *name, int64_t index) {
+    if (difference.step_count == STEP_LIMIT) fail("a struct holds too many others");
+    difference.steps[difference.step_count++] = (Step){name, index};
+}
+
+static bool compare_texts(const Text *text, const Text *other) {
+    if (text == other) return true;
+    bool is_inner = is_inside(&before->inner_machine.machine, text->bytes) && is_inside(&now->inner_machine.machine, other->bytes);
+    if (is_inner && *get_partner(before, (const char *)text) == (const char *)other) return true;
+    if (text->count != other->count || memcmp(text->bytes, other->bytes, text->count) != 0) return false;
+    // A text does not change, so the next comparison of these two needs no look at the bytes.
+    if (is_inner) *get_partner(before, (const char *)text) = (char *)other;
+    return true;
+}
+
+// A program of the language can see whether two names mean the same object, because a change through one name shows through the other. So an
+// object has one partner.
+static bool match_objects(int64_t type, char *object, char *other) {
+    bool is_inner = is_inside(&before->inner_machine.machine, object);
+    if (is_inner != is_inside(&now->inner_machine.machine, other)) return false;
+    if (!is_inner) return find_partner(before, now, object) == other;
+    char **partner = get_partner(before, object), **other_partner = get_partner(now, other);
+    if (*partner || *other_partner) return *partner == other && *other_partner == object;
+    *partner = other;
+    *other_partner = object;
+    if (pair_count == pair_room) pairs = reallocate(pairs, (pair_room = 2 * pair_room + 100) * sizeof *pairs);
+    pairs[pair_count++] = (Pair){object, other, type};
+    return true;
+}
+
+static bool compare_value(int64_t type_number, int64_t other_number, const char *value, const char *other);
+
+static bool compare_field(const Type *type, const Type *other_type, int64_t index, const char *value, const char *other) {
+    const Field *field = &type->fields[index];
+    if (field->other < 0) return true;
+    const Field *other_field = &other_type->fields[field->other];
+    add_step(field->name, 0);
+    if (!compare_value(field->type, other_field->type, value + field->offset, other + other_field->offset)) return false;
+    difference.step_count--;
+    return true;
+}
+
+static bool compare_fields(const Type *type, const Type *other_type, const char *value, const char *other) {
+    for (int64_t index = 0; index < type->field_count; index++)
+        if (!compare_field(type, other_type, index, value, other)) return false;
+    return true;
+}
+
+static bool compare_value(int64_t type_number, int64_t other_number, const char *value, const char *other) {
+    const Type *type = &before->input->types[type_number], *other_type = &now->input->types[other_number];
+    bool is_same = false;
+    if (type_number == other_number && type->kind == other_type->kind) {
+        switch (type->kind) {
+        case TYPE_NOTHING: is_same = true; break;
+        case TYPE_TEXT: is_same = compare_texts(*(Text **)value, *(Text **)other); break;
+        case TYPE_STRUCT: return compare_fields(type, other_type, value, other);
+        case TYPE_ARRAY: is_same = match_objects(type_number, *(char **)value, *(char **)other); break;
+        case TYPE_MUTABLE_STRUCT: is_same = type->field_count == 0 || match_objects(type_number, *(char **)value, *(char **)other); break;
+        default: is_same = memcmp(value, other, type->size) == 0;
+        }
+    }
+    return is_same || set_difference(type_number, other_number, value, other);
+}
+
+static bool compare_element(const Type *type, const Type *other_type, const Array *array, const Array *other, int64_t index) {
+    int64_t size = before->input->types[type->element].size, other_size = now->input->types[other_type->element].size;
+    add_step(NULL, index);
+    if (!compare_value(type->element, other_type->element, array->elements + (index - 1) * size, other->elements + (index - 1) * other_size)) return false;
+    difference.step_count--;
+    return true;
+}
+
+static bool compare_lengths(int64_t type, Array *array, Array *other) {
+    if (array->count != other->count) {
+        set_difference(type, type, NULL, NULL);
+        difference.is_length = true;
+        return false;
+    }
+    // The room can differ when a changed function added elements and removed them again. The rest of the program must ask for more room at
+    // the same time in both runs, so that its memory has the same places.
+    if (array->room > other->room) array->room = other->room;
+    other->room = array->room;
+    return true;
+}
+
+static bool is_plain(const Type *type) { return type->kind >= TYPE_INT && type->kind <= TYPE_BOOL; }
+
+static bool compare_elements(int64_t type_number, Array *array, Array *other) {
+    const Type *type = &before->input->types[type_number], *other_type = &now->input->types[type_number];
+    const Type *element = &before->input->types[type->element];
+    int64_t count = array->count < other->count ? array->count : other->count;
+    bool is_same = is_plain(element) && count > 0 && memcmp(array->elements, other->elements, count * element->size) == 0;
+    for (int64_t index = 1; index <= count && !is_same; index++)
+        if (!compare_element(type, other_type, array, other, index)) return false;
+    return compare_lengths(type_number, array, other);
+}
+
+static void start_object(char *object, char *other, int64_t type) {
+    difference.object = object;
+    difference.other_object = other;
+    difference.object_type = type;
+    difference.step_count = 0;
+}
+
+static bool compare_pair(Pair pair) {
+    const Type *type = &before->input->types[pair.type], *other_type = &now->input->types[pair.type];
+    start_object(pair.object, pair.other, pair.type);
+    if (type->kind == TYPE_ARRAY) return compare_elements(pair.type, (Array *)pair.object, (Array *)pair.other);
+    return compare_fields(type, other_type, pair.object, pair.other);
+}
+
+// Compares a place that the run of one side wrote.
+static bool compare_write(const Side *side, const Write *write) {
+    char *other = find_partner(side, side == before ? now : before, write->object);
+    const Type *type = &before->input->types[write->type], *other_type = &now->input->types[write->type];
+    if (!other || type->kind != other_type->kind) return true;
+    char *object = side == before ? write->object : other;
+    if (side == now) other = write->object;
+    start_object(object, other, write->type);
+    if (type->kind == TYPE_MUTABLE_STRUCT) {
+        int64_t index = side == before ? write->index - 1 : other_type->fields[write->index - 1].other;
+        return index < 0 || compare_field(type, other_type, index, object, other);
+    }
+    Array *array = (Array *)object, *other_array = (Array *)other;
+    if (write->index < 0) return compare_elements(write->type, array, other_array);
+    if (write->index > 0 && write->index <= array->count && write->index <= other_array->count &&
+        !compare_element(type, other_type, array, other_array, write->index)) return false;
+    return compare_lengths(write->type, array, other_array);
+}
+
+static bool compare_effects(const Side *side) {
+    for (int64_t index = 0; index < side->write_count; index++)
+        if (!compare_write(side, &side->writes[index])) return false;
+    return true;
+}
+
+// Compares two values, all that they hold, and the places that the two runs wrote. When nothing differs, the runs have the same memory. When
+// something differs, the partners that this comparison found are no partners.
+static bool compare_runs(Side *side, Side *other_side, bool is_same_value) {
+    bool is_same = is_same_value && compare_effects(side) && compare_effects(other_side);
+    for (int64_t index = 0; is_same && index < pair_count; index++) is_same = compare_pair(pairs[index]);
+    if (is_same) {
+        side->write_count = other_side->write_count = 0;
+        side->young = side->inner_machine.machine.next;
+        other_side->young = other_side->inner_machine.machine.next;
+    } else {
+        for (int64_t index = 0; index < pair_count; index++) *get_partner(before, pairs[index].object) = *get_partner(now, pairs[index].other) = NULL;
+    }
+    return is_same;
+}
+
+static void start_comparison(const Side *side, const Side *other_side) {
+    before = side;
+    now = other_side;
+    pair_count = 0;
+    start_object(NULL, NULL, 0);
+}
+
+// Whether the innermost calls of both runs start with the same arguments and the same memory.
+bool compare_arguments(Side *side, Side *other_side) {
+    start_comparison(side, other_side);
+    const Call *call = side->call, *other = other_side->call;
+    return compare_runs(side, other_side, compare_fields(&side->input->signatures[call->slot].arguments, &other_side->input->signatures[other->slot].arguments,
+                                                         call->arguments, other->arguments));
+}
+
+// Whether the innermost calls of both runs, which end now, gave the same.
+bool compare_results(Side *side, Side *other_side) {
+    start_comparison(side, other_side);
+    const Call *call = side->call, *other = other_side->call;
+    return compare_runs(side, other_side, compare_value(side->input->signatures[call->slot].result, other_side->input->signatures[other->slot].result,
+                                                        call->result, other->result));
+}
+
+// --------------------------------------------------------------------------------------------------------------------- descriptions
+
+static bool is_inner_byte(char byte) { return (byte & 0xC0) == 0x80; }          // a byte inside of a character of UTF-8
+
+void add_bytes(Description *description, const char *bytes, int64_t count) {
+    if (description->is_full) return;
+    if (count > DESCRIPTION_LIMIT - description->count) {
+        count = DESCRIPTION_LIMIT - description->count;
+        while (count > 0 && is_inner_byte(bytes[count])) count--;
+        description->is_full = true;
+    }
+    memcpy(description->bytes + description->count, bytes, count);
+    description->count += count;
+    if (description->is_full) {
+        memcpy(description->bytes + description->count, "…", strlen("…"));
+        description->count += strlen("…");
+    }
+}
+
+__attribute__((format(printf, 2, 3))) static void add_format(Description *description, const char *format, ...) {
+    char text[100];
+    va_list values;
+    va_start(values, format);
+    int count = vsnprintf(text, sizeof text, format, values);
+    va_end(values);
+    add_bytes(description, text, count);
+}
+
+static void add_name(Description *description, const Text *name) { add_bytes(description, name->bytes, name->count); }
+
+// Adds the bytes from `start` on as they stand in a literal text, as many as have room. In an array of bytes, each byte that is no
+// character of ASCII has its number.
+static void add_literal(Description *description, const char *bytes, int64_t count, int64_t start, int64_t room, bool is_text) {
+    enum { LEAST_ROOM = 12 };
+    int64_t end = count - start <= room || count - start <= LEAST_ROOM ? count : start + (room > LEAST_ROOM ? room : LEAST_ROOM);
+    while (is_text && end < count && is_inner_byte(bytes[end])) end--;
+    add_format(description, "%s%s\"", start > 0 ? "…" : "", is_text ? "" : "b");
+    for (int64_t index = start, size = 1; index < end; index += size) {
+        char byte = bytes[index];
+        for (size = 1; is_text && index + size < end && is_inner_byte(bytes[index + size]);) size++;
+        if (byte == '\n') add_format(description, "\\n");
+        else if (byte == '"' || byte == '\\' || byte == '$') add_format(description, "\\%c", byte);
+        else if ((unsigned char)byte < ' ' || byte == 127 || (byte < 0 && !is_text)) add_format(description, "\\x%02x", (unsigned char)byte);
+        else add_bytes(description, bytes + index, size);
+    }
+    add_format(description, "\"%s", end < count ? "…" : "");
+}
+
+// A large value must not hide the values after it. So `room` says how many bytes a description has, and each part gets its share.
+// A number is always complete.
+static void add_value(Description *description, const SideInput *input, int64_t type_number, const char *value, int64_t room);
+
+static void add_fields(Description *description, const SideInput *input, const Type *type, const char *value, int64_t room) {
+    enum { LEAST_ROOM = 4 };            // of a field
+    if (type->field_count > 0 && room < LEAST_ROOM * type->field_count) {
+        add_format(description, "(…)");
+        return;
+    }
+    int64_t end = description->count + room;
+    add_format(description, "(");
+    for (int64_t index = 0; index < type->field_count; index++) {
+        if (index > 0) add_format(description, ", ");
+        add_value(description, input, type->fields[index].type, value + type->fields[index].offset,
+                  (end - description->count) / (type->field_count - index));
+    }
+    add_format(description, ")");
+}
+
+static void add_array(Description *description, const SideInput *input, const Type *type, const Array *array, int64_t room) {
+    enum { LEAST_ROOM = 5 };            // of an element after the first one
+    const Type *element = &input->types[type->element];
+    if (element->kind == TYPE_UINT8 && array->count > 0) {
+        add_literal(description, array->elements, array->count, 0, room, false);
+        return;
+    }
+    if (array->count == 0) add_name(description, element->name);
+    add_format(description, "[");
+    int64_t end = description->count + room, limit = array->count > ELEMENT_LIMIT + 1 ? ELEMENT_LIMIT : array->count, index = 0;
+    for (; index < limit && end - description->count >= (index == 0 ? 1 : LEAST_ROOM); index++) {
+        if (index > 0) add_format(description, ", ");
+        add_value(description, input, type->element, array->elements + index * element->size, (end - description->count) / (limit - index));
+    }
+    if (index < array->count) add_format(description, "%s… %" PRId64 " more", index > 0 ? ", " : "", array->count - index);
+    add_format(description, "]");
+}
+
+static void add_value(Description *description, const SideInput *input, int64_t type_number, const char *value, int64_t room) {
+    const Type *type = &input->types[type_number];
+    switch (type->kind) {
+    case TYPE_NOTHING: add_format(description, "nothing"); break;
+    case TYPE_INT: add_format(description, "%" PRId64, *(int64_t *)value); break;
+    case TYPE_UINT8: add_format(description, "UInt8(%d)", *(unsigned char *)value); break;
+    case TYPE_INT32: add_format(description, "Int32(%" PRId32 ")", *(int32_t *)value); break;
+    case TYPE_UINT32: add_format(description, "UInt32(%" PRIu32 ")", *(uint32_t *)value); break;
+    case TYPE_UINT64: add_format(description, "UInt64(%" PRIu64 ")", *(uint64_t *)value); break;
+    case TYPE_BOOL: add_format(description, *value ? "true" : "false"); break;
+    case TYPE_POINTER: add_format(description, "Ptr{UInt8}(0x%" PRIx64 ")", *(uint64_t *)value); break;
+    case TYPE_TEXT: add_literal(description, (*(Text **)value)->bytes, (*(Text **)value)->count, 0, room, true); break;
+    case TYPE_ARRAY: add_array(description, input, type, *(Array **)value, room); break;
+    case TYPE_STRUCT: case TYPE_MUTABLE_STRUCT:
+        add_name(description, type->name);
+        add_fields(description, input, type, type->kind == TYPE_STRUCT ? value : *(char **)value, room - type->name->count);
+        break;
+    }
+}
+
+void describe_value(Description *description, const SideInput *input, int64_t type, const char *value) {
+    *description = (Description){0};
+    add_value(description, input, type, value, VALUE_ROOM);
+}
+
+void describe_arguments(Description *description, const SideInput *input, const Call *call, int64_t room) {
+    *description = (Description){0};
+    add_fields(description, input, &input->signatures[call->slot].arguments, call->arguments, room);
+}
+
+// A value that the search for an object looks at: its step from the value `parent`, or a name when `parent` is -1.
+typedef struct {
+    int64_t type;
+    const char *value;
+    int64_t parent;
+    Step step;
+} Visit;
+
+static bool is_holder(const SideInput *input, int64_t type) { return input->types[type].kind >= TYPE_ARRAY; }
+
+static void add_steps(Description *description, const Visit *visits, int64_t visit) {
+    if (visits[visit].parent >= 0) add_steps(description, visits, visits[visit].parent);
+    const Step *step = &visits[visit].step;
+    if (!step->name) add_format(description, "[%" PRId64 "]", step->index);
+    else if (visits[visit].parent >= 0) add_format(description, ".");
+    if (step->name) add_name(description, step->name);
+}
+
+// Writes the shortest way from the arguments or the result of a call to an object, when the search finds one in time.
+static bool add_path(Description *description, const Side *side, const Call *call, const char *object) {
+    static const struct { int64_t count; char bytes[7]; } RESULT = {6, "result"};
+    const SideInput *input = side->input;
+    const Signature *signature = &input->signatures[call->slot];
+    size_t size = MEMORY_LIMIT;
+    Visit *visits = map_memory(VISIT_LIMIT * sizeof *visits, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
+    char *known[2];                     // for each 8 bytes of the two regions, whether the search saw the object there
+    for (int index = 0; index < 2; index++) known[index] = map_memory(size / 8, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
+    int64_t count = 0, visit = 0;
+    for (int64_t index = 0; index < signature->arguments.field_count; index++) {
+        const Field *field = &signature->arguments.fields[index];
+        if (is_holder(input, field->type)) visits[count++] = (Visit){field->type, call->arguments + field->offset, -1, {field->name, 0}};
+    }
+    if (is_holder(input, signature->result)) visits[count++] = (Visit){signature->result, call->result, -1, {(const Text *)&RESULT, 0}};
+    bool is_found = false;
+    for (; visit < count; visit++) {
+        const Type *type = &input->types[visits[visit].type];
+        const char *value = visits[visit].value;
+        if (type->kind != TYPE_STRUCT) {
+            value = *(char **)value;
+            if ((is_found = value == object)) break;
+            bool is_inner = is_inside(&side->inner_machine.machine, value);
+            char *is_known = &known[is_inner][(value - (is_inner ? &side->inner_machine : &side->outer_machine)->machine.region) / 8];
+            if (*is_known) continue;
+            *is_known = 1;
+        }
+        if (type->kind == TYPE_ARRAY && is_holder(input, type->element)) {
+            const Array *array = (const Array *)value;
+            for (int64_t index = 0; index < array->count && count < VISIT_LIMIT; index++)
+                visits[count++] = (Visit){type->element, array->elements + index * input->types[type->element].size, visit, {NULL, index + 1}};
+        }
+        for (int64_t index = 0; index < type->field_count && count < VISIT_LIMIT; index++) {
+            const Field *field = &type->fields[index];
+            if (is_holder(input, field->type)) visits[count++] = (Visit){field->type, value + field->offset, visit, {field->name, 0}};
+        }
+    }
+    if (is_found) add_steps(description, visits, visit);
+    munmap(visits, VISIT_LIMIT * sizeof *visits);
+    for (int index = 0; index < 2; index++) munmap(known[index], size / 8);
+    return is_found;
+}
+
+// Two long texts or arrays of bytes can have a long equal start. The descriptions begin a little before the first byte that differs.
+static void describe_bytes(const char *bytes, int64_t count, const char *other, int64_t other_count, bool is_text, Description *place,
+                           Description *old_value, Description *new_value) {
+    enum { CONTEXT_SIZE = 30, PART_SIZE = 100 };
+    int64_t first = 0;
+    while (first < count && first < other_count && bytes[first] == other[first]) first++;
+    int64_t start = first > 2 * CONTEXT_SIZE ? first - CONTEXT_SIZE : 0;
+    while (is_text && start > 0 && is_inner_byte(bytes[start])) start--;
+    if (first > 0) add_format(place, ", at byte %" PRId64, first + 1);
+    add_literal(old_value, bytes, count, start, PART_SIZE, is_text);
+    add_literal(new_value, other, other_count, start, PART_SIZE, is_text);
+}
+
+// Describes the length of an array, and the first element that the other array does not have.
+static void describe_length(Description *description, const SideInput *input, const Array *array, const Array *other) {
+    add_format(description, "%" PRId64, array->count);
+    if (array->count <= other->count) return;
+    int64_t element = input->types[difference.object_type].element;
+    add_format(description, "; element %" PRId64 " is ", other->count + 1);
+    add_value(description, input, element, array->elements + other->count * input->types[element].size, VALUE_ROOM);
+}
+
+static bool is_same_description(const Description *description, const Description *other) {
+    return description->count == other->count && memcmp(description->bytes, other->bytes, other->count) == 0;
+}
+
+// Describes the place that the last comparison found, in the calls that end now.
+void describe_difference(const Side *side, Description *place, Description *old_value, Description *new_value) {
+    *place = *old_value = *new_value = (Description){0};
+    const Type *object_type = &side->input->types[difference.object_type];
+    const Array *array = (const Array *)difference.object, *other = (const Array *)difference.other_object;
+    bool is_bytes = object_type->kind == TYPE_ARRAY && side->input->types[object_type->element].kind == TYPE_UINT8;
+    bool is_length = difference.is_length && !is_bytes;
+    if (is_length) add_format(place, "length(");
+    if (!difference.object) {
+        add_format(place, "result");
+    } else if (!add_path(place, side, side->call, difference.object)) {
+        add_format(place, "a ");
+        add_name(place, object_type->name);
+        add_format(place, " in the memory");
+    }
+    if (is_bytes) {
+        describe_bytes(array->elements, array->count, other->elements, other->count, false, place, old_value, new_value);
+        return;
+    }
+    for (int64_t index = 0; index < difference.step_count; index++) {
+        const Step *step = &difference.steps[index];
+        add_format(place, step->name ? "." : "[");
+        if (step->name) add_name(place, step->name);
+        else add_format(place, "%" PRId64 "]", step->index);
+    }
+    if (is_length) {
+        add_format(place, ")");
+        describe_length(old_value, before->input, array, other);
+        describe_length(new_value, now->input, other, array);
+        return;
+    }
+    if (difference.type == difference.other_type && before->input->types[difference.type].kind == TYPE_TEXT) {
+        const Text *text = *(Text **)difference.value, *other_text = *(Text **)difference.other;
+        describe_bytes(text->bytes, text->count, other_text->bytes, other_text->count, true, place, old_value, new_value);
+        return;
+    }
+    add_value(old_value, before->input, difference.type, difference.value, VALUE_ROOM);
+    add_value(new_value, now->input, difference.other_type, difference.other, VALUE_ROOM);
+    // A change through one name shows through each other name of the same object.
+    if (is_same_description(old_value, new_value)) add_format(new_value, " in another object");
+}

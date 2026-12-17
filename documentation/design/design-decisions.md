@@ -97,14 +97,15 @@ serves all versions that its preparation fits.
 
 ## 8. The fault report runs the test again
 
-**Planned**, in the same plan. **The owner**, who agreed to it. After a test fails, the system runs it again
-with code that writes down each call, and compares it with the last version that passed. There is no
-debugger and no table of line numbers. A place in the code is the text of an expression.
+**Built** as the command `giulia explain`. **The owner**, who agreed to it. After a test fails, the system runs it again
+with code that tells each call, and compares it with the last version that passed. There is no
+debugger and no table of line numbers. A place in the code is the text of an expression. Decision 38 has the way.
 
 - **Why:** an agent needs values and not a place to stop. Normal code pays nothing.
 - **Rejected:** debug information in the machine code. It answers where the program is, and not which value
   is wrong.
-- **Limit:** a test that reads a clock or calls C can do something else in the second run.
+- **Limit:** a test that reads a clock or calls C can do something else in the second run. The report says this.
+- **Shown by:** [ExplanationTest.jl](../../bridge/test/ExplanationTest.jl).
 
 ## 9. A library is a definition
 
@@ -449,7 +450,7 @@ empty array, too much memory, and a missing C function end the run. The outcome 
 
 - **Why:** the reason is what an agent needs first. The same programs stop in stock Julia with an exception.
 - **Rejected:** a crash by a signal, as in the first prototype. It can not be told from a fault of the compiler.
-- **Open:** the report of a fault (decision 8) will also give the calls before it.
+- **More:** the report of a fault (decision 8) gives the calls that waited when the run ended.
 - **Shown by:** [LanguageTest.jl](../../bridge/test/LanguageTest.jl), which compares each such case with stock Julia.
 
 ## 37. The code of a request runs in the instance, and a copy is the backup
@@ -467,6 +468,30 @@ takes its place only when the code fails.
 - **Limit:** a file that the code wrote stays.
 - **Shown by:** [instance-kill.c](../../probe/instance-kill.c), where a process dies at each point of a request, and
   [instance-copy.c](../../probe/instance-copy.c) for the cost.
+
+## 38. Two runs go side by side, and only the calls of changed functions are compared
+
+**Built in [TracedRun.c](../../runtime/TracedRun.c) and [Comparison.c](../../runtime/Comparison.c). A proposal.** The program
+where the test fails and the last one where it passed run in one process. Each run stops at the start and at the end of each call of a
+changed function. The process then compares the result of the call and the places that it wrote.
+
+- **Why only these calls:** the language has no global state. So a function that did not change gives the same for the same arguments and
+  the same memory.
+- **Why the places that a call wrote:** a function such as `peek` reads one word, but it can reach the whole program. In one compile of
+  the compiler, a comparison of all memory that a call can reach reads 770 MB for the median function and 2,100 GB for the largest one.
+  The places that the calls wrote are 16,000 and 22 million.
+- **Rejected:** a search for the first moment where the memory of both runs differs, with copies of the process. It reads less, but it
+  misses a value that only a local variable of a waiting function holds.
+- **Rejected:** to write down all calls of both runs and compare the two lists. One compile has 13.3 million calls.
+- **A difference without an effect is no difference.** When two changed functions do not do the same inside of a common call, both runs
+  go on to the end of this call. If it gives the same, the search goes on.
+- **Cost:** the code for such a run is made at the first report that needs it. For a test that gave `false`, it is made only for the functions
+  that can reach a changed function and for those that a changed function can reach. With 10,000 functions in the test, this made a report
+  9 times faster, and the first report 47 times.
+- **Limit:** when a changed function gives something else and an unchanged function uses it, the report names this call, also when the
+  difference does not matter for the test.
+- **Shown by:** [compare-runs.jl](../../probe/compare-runs.jl) for the cost, and
+  [ExplanationTest.jl](../../bridge/test/ExplanationTest.jl) with random faults in the compiler.
 
 ## Open decisions
 

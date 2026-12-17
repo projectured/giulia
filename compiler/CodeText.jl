@@ -75,6 +75,36 @@ function compute_code(program::Program, slot::Int)
     return write_code(program, writer.slots, combine_texts([make_text(writer.constants), make_text(writer.bytes)]))
 end
 
+# The code of a function for a traced run. It calls each function through the table. The types of what it writes have numbers after those of
+# the slots.
+function compute_traced_code(program::Program, slot::Int)
+    if is_c_slot(program.names, slot)
+        return ask(program, ASK_CODE, slot)
+    end
+    text = ask(program, ASK_FUNCTION, slot)
+    if program.needed != 0 || text == ""
+        return ""
+    end
+    answer = read_function_answer(program, text)
+    if !is_function_valid(answer)
+        return ""
+    end
+    answer.code = write_function_code(check_function(program, slot, ask_tree(program, slot)), true)
+    for type in answer.code.written_types
+        push!(answer.called_slots, type)
+        push!(answer.code.callers, "")
+    end
+    writer = ModuleWriter(program, [slot], [""], Int[], UInt8[], UInt8[])
+    add_function!(writer, answer, 1, "define ", " #0 ")
+    for caller in writer.callers
+        if caller != ""
+            append_text!(writer.bytes, combine_texts(["define internal ", caller]))
+        end
+    end
+    add_helpers!(writer)
+    return write_code(program, writer.slots, combine_texts([make_text(writer.constants), make_text(writer.bytes)]))
+end
+
 # Add a function to the module. Its slots get the numbers that they have there.
 function add_function!(writer::ModuleWriter, answer::FunctionAnswer, place::Int, start::String, attributes::String)
     numbers = [place - 1]

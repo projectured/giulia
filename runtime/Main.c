@@ -22,6 +22,25 @@ bool read_bytes(int file, void *bytes, size_t size) {
     return true;
 }
 
+// Reads a part of the request, which must be complete.
+void read_request(void *bytes, size_t size) {
+    if (!read_bytes(STDIN_FILENO, bytes, size)) fail("the request is not complete");
+}
+
+int64_t read_number(void) {
+    int64_t number;
+    read_request(&number, sizeof number);
+    return number;
+}
+
+Text *read_text(void) {
+    int64_t count = read_number();
+    Text *text = allocate(1, sizeof *text + count + 1);
+    text->count = count;
+    read_request(text->bytes, count);
+    return text;
+}
+
 void write_bytes(int file, const void *bytes, size_t size) {
     while (size > 0) {
         ssize_t count = write(file, bytes, size);
@@ -62,6 +81,10 @@ int main(int argument_count, char **arguments) {
     }
     if (argument_count == 3 && strcmp(arguments[1], "run-functions") == 0) {
         run_functions(arguments[2]);
+        return 0;
+    }
+    if (argument_count == 3 && strcmp(arguments[1], "compare-test-runs") == 0) {
+        compare_test_runs(arguments[2]);
         return 0;
     }
     if (argument_count == 2 && strcmp(arguments[1], "runtime-version") == 0) return puts(RUNTIME_VERSION) == EOF;

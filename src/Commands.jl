@@ -22,6 +22,8 @@ const USAGE = """
       giulia delete-branch <branch>             remove a branch; its own edits are lost
       giulia show <branch> [<slot>]             print the program, or one definition and what uses it
       giulia test <branch>                      give the result of each test
+      giulia explain <branch> <test>            say why a test does not pass: the first call that gives another
+                                                result than in the last program where the test passed
       giulia run <branch> [<milliseconds>]      run the program until this command ends, and print each state and
                                                 each edit that it takes; the time is the pause between two steps
       giulia merge <from> <into> [<slot>...] [-]
@@ -66,6 +68,8 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
         return answer_definition!(server, parameters...)
     elseif command == "test" && length(parameters) == 1
         return answer_tests!(server, parameters[1])
+    elseif command == "explain" && length(parameters) == 2
+        return answer_explanation!(server, parameters...)
     elseif command == "run" && length(parameters) in (1, 2)
         pause = tryparse(Int, get(parameters, 2, "100"))
         pause in 0:MAXIMUM_PAUSE || throw(RequestException("the pause is a number of milliseconds from 0 to $MAXIMUM_PAUSE"))

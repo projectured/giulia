@@ -1,0 +1,134 @@
+# Puts random faults into the compiler, as a program of the store with tests of its own, and asks for the report of each one.
+
+using Giulia: CompilerInJulia, find_callers, get_branch_state!, get_program, get_slot
+
+# Compiles a whole program, and then the program with another definition. The number depends on each byte of the answers.
+const FAULT_TESTS = """
+    function add_answers!(sum::Vector{Int}, program::Program, definitions::Vector{Definition})
+        for definition in definitions
+            kind = ASK_LAYOUT
+            if find_function_name(program, definition.slot) != 0
+                kind = ASK_CODE
+            end
+            text = ask(program, kind, definition.slot)
+            for index in 1:ncodeunits(text)
+                sum[1] = rem(sum[1] * 31 + get_byte(text, index), 1000000007)
+            end
+        end
+    end
+    function compile_to_number(text::String, change::String)
+        program = make_program()
+        reading = read_definitions(text, program.names)
+        sum = [length(reading.error_lines)]
+        for definition in reading.definitions
+            set_definition!(program, definition.slot, get_text_part(text, definition.first, definition.last))
+        end
+        update_program!(program)
+        add_answers!(sum, program, reading.definitions)
+        if change != ""
+            other = read_definitions(change, program.names)
+            for definition in other.definitions
+                set_definition!(program, definition.slot, get_text_part(change, definition.first, definition.last))
+            end
+            update_program!(program)
+            add_answers!(sum, program, reading.definitions)
+        end
+        return sum[1]
+    end
+    """
+
+const FAULT_PROGRAMS = Dict(
+    "example" => (EXAMPLE, "function wrap(position::Int)\n    return position - 1\nend"),
+    "language" => (LANGUAGE_PROGRAM, ""),
+    "errors" => ("struct A\n x::\nend\nfunction f()\n return 1 +\nend\nfunction g()\nreturn h()\nend\nfunction k(a::A)\n return a.y\nend\nstruct A\nx::Int\nend", ""))
+
+get_literal(text) = string('"', escape_string(text, "\"\$"), '"')
+
+"The compiler with its tests, as one text. Julia gives the numbers that the tests expect."
+function write_tested_compiler()
+    julia_module = Module(:Compiler)
+    foreach(name -> Core.eval(julia_module, :(const $name = $(getglobal(CompilerInJulia, name)))),
+            filter(name -> !startswith(string(name), '#') && !(name in (:eval, :include, :CompilerInJulia)), names(CompilerInJulia; all = true)))
+    foreach(expression -> Core.eval(julia_module, expression), Meta.parseall(FAULT_TESTS).args)
+    tests = map(sort!(collect(FAULT_PROGRAMS); by = first)) do (name, (text, change))
+        number = Base.invokelatest(() -> julia_module.compile_to_number(text, change))
+        "function test_$name()\n    return compile_to_number($(get_literal(text)), $(get_literal(change))) == $number\nend"
+    end
+    return join([CompilerInJulia.SOURCE; FAULT_TESTS; tests], "\n")
+end
+
+# What a fault changes: one word into another one of its group.
+const WORD_GROUPS = [["<", "<=", ">", ">=", "==", "!="], ["+", "-"], ["&&", "||"], ["true", "false"], ["div", "rem"], ["return", ""]]
+
+"Change a number or a word of a function, or remove a line. The result can be no function of the language."
+function make_fault(random, text::String)
+    if rand(random) < 0.2
+        lines = split(text, '\n')
+        places = findall(line -> startswith(line, "    ") && !occursin(r"^\s*(if|else|elseif|for|while|end|return)\b", line), lines)
+        isempty(places) || return join(deleteat!(lines, rand(random, places)), '\n')
+    end
+    body = first(findfirst('\n', text)):ncodeunits(text)
+    words = [found for found in eachmatch(r"\"[^\"]*\"|#.*|\b\d+\b|[<>=!]=|&&|\|\||[<>+-]|\b(true|false|div|rem)\b", text) if found.offset in body && !(first(found.match) in "\"#")]
+    isempty(words) && return text
+    word = rand(random, words)
+    number = tryparse(Int, word.match)
+    group = number === nothing ? WORD_GROUPS[findfirst(group -> word.match in group, WORD_GROUPS)] : [string(number + 1), string(max(number - 1, 0)), "0"]
+    other = rand(random, filter(!=(word.match), group))
+    return string(text[1:prevind(text, word.offset)], other, text[word.offset+ncodeunits(word.match):end])
+end
+
+"What a report said about a fault. `is_right` says that the first difference is in the changed function, or in one that calls it."
+struct FaultReport
+    slot::String
+    test::String
+    outcome::String
+    answer::String
+    is_right::Bool
+    time::Float64
+end
+
+"Start a server whose branch `main` has the compiler with its tests, and call the function with the server and with `ask`."
+function with_tested_compiler(action)
+    with_server() do server
+        ask(arguments...; input = "") = answer_request!(server, collect(String, arguments), input)
+        answer = ask("set", "main"; input = write_tested_compiler())
+        answer.is_good || error("the store does not take the compiler: $(answer.text)")
+        answer = ask("test", "main")
+        answer.is_good || error("the tests of the compiler do not pass: $(answer.text)")
+        return action(server, ask)
+    end
+end
+
+"""
+Make random faults until `count` of them make a test of the compiler fail. Return the report of each one, and the number of faults
+that no test found.
+"""
+function explain_random_faults(server, ask, random, count; show_report = (report, fault) -> nothing)
+    reports, hidden_count = FaultReport[], 0
+    ask("branch", "fault", "main")
+    state = get_branch_state!(server, "main")
+    (; definitions) = state.checked.program
+    is_of_test(slot) = !occursin(definitions[slot].text, CompilerInJulia.SOURCE)
+    used_slots = sort!(collect(filter(!is_of_test, union((result.used_slots for result in values(state.results))...))))
+    while length(reports) < count
+        slot = rand(random, used_slots)
+        (; text) = definitions[slot]
+        fault = make_fault(random, text)
+        answer = ask("set", "fault"; input = fault)
+        if answer.is_good && all(part -> occursin(part, answer.text), ("\"errors\": []", "\"blocked_count\": 0")) && !occursin("\"changes\": []", answer.text)
+            answer = ask("test", "fault")
+            if answer.is_good
+                hidden_count += 1
+            else
+                test, outcome = match(r"\"test\": \"([^\"]*)\", \"outcome\": \"([^\"]*)\"", answer.text)
+                time = @elapsed answer = ask("explain", "fault", test)
+                found = match(r"\"first_difference\": \{\"call\": \"([^(]*)\(", answer.text)
+                names = [first(split(name, '(')) for name in [slot; collect(only(values(find_callers(state.checked.checks, [slot]))))]]
+                push!(reports, FaultReport(slot, test, outcome, answer.text, found !== nothing && found[1] in names, time))
+                show_report(last(reports), fault)
+            end
+        end
+        ask("set", "fault"; input = text)
+    end
+    return reports, hidden_count
+end

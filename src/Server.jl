@@ -88,18 +88,24 @@ function run_branch_tests!(server::Server, branch::String)
     end
     waiting = filter(test -> !haskey(known_results, test), tests)
     isempty(waiting) && return TestReport([known_results[test] for test in tests], obstacles, [], [])
-    code = use_code!(store, checked, find_reached_slots(checked.checks, waiting), [TEST_SIGNATURE])
-    new_results = try
-        run_tests(server.runtime_path, store, code, waiting; server.time_limit)
-    finally
-        release_code!(store, code)
-    end
+    new_results, compiled = run_checked_tests(server, checked, waiting)
     @lock store.lock begin
         add_results!(store, checked, server.runtime_version, new_results)
         foreach(result -> is_kept(checked, result) && (results[result.test] = result), new_results)
     end
     foreach(result -> known_results[result.test] = result, new_results)
-    return TestReport([known_results[test] for test in tests], obstacles, sort!(code.compiled), waiting)
+    return TestReport([known_results[test] for test in tests], obstacles, sort!(compiled), waiting)
+end
+
+"Run tests of a checked program. Return their results, and the slots whose code was made for this run."
+function run_checked_tests(server::Server, checked::CheckedProgram, tests::Vector{String})
+    (; store) = server
+    code = use_code!(store, checked, find_reached_slots(checked.checks, tests), [TEST_SIGNATURE])
+    try
+        return run_tests(server.runtime_path, store, code, tests; server.time_limit), code.compiled
+    finally
+        release_code!(store, code)
+    end
 end
 
 """

@@ -7,6 +7,10 @@
 # The text does not hold the numbers of the slots, because each store has its own: `$0` stands for the number of the function
 # itself, and `$2` for the one of the second slot that it calls. So `@f$2` is the function of this slot, and `@t$0_1` is the first
 # literal text of the function itself. `fill_slot_numbers` puts the numbers in.
+#
+# The code for a traced run does the same, and it also tells the machine what it does. The function has a record of its call on its stack,
+# with the number of the expression that it computes now. It tells the start and the end of the call, and each write into an array or into a
+# struct that can change. The machine gives it the program table for its own calls. `runtime/TracedRun.c` uses this code.
 
 mutable struct LlvmWriter
     checker::FunctionChecker
@@ -18,12 +22,17 @@ mutable struct LlvmWriter
     loop_ends::Vector{String}                # for each loop around a statement, where a `break` goes
     loop_steps::Vector{String}               # and where a `continue` goes
     helpers::Vector{Int}
+    is_traced::Bool                          # the code is for a traced run
+    written_types::Vector{Int}               # the types of the arrays and the structs that a traced function writes into
 end
 
-function write_function_code(checker::FunctionChecker)
-    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[])
+function write_function_code(checker::FunctionChecker, is_traced::Bool)
+    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], is_traced, Int[])
     arguments = checker.tree.children[1].children
     append_text!(writer.bytes, "{\nstart:\n")
+    if is_traced
+        write_call_start!(writer)
+    end
     mark = add_value!(writer, ["getelementptr i8, ptr %table, i64 -\$0"])
     add_line!(writer, ["store i8 1, ptr ", mark])
     # LLVM turns the memory of a variable into registers.
@@ -37,24 +46,108 @@ function write_function_code(checker::FunctionChecker)
         add_line!(writer, ["store ", type, " %a", make_number_text(index), ", ptr ", get_variable(index)])
     end
     if write_statements!(writer, checker.tree.children[3])
-        add_line!(writer, ["ret void"])
+        write_end!(writer, NAME_NOTHING, "")
     end
     append_text!(writer.bytes, "}\n")
     code = make_function_code()
     code.constants = make_text(writer.constants)
-    code.signature = write_signature(get_result_type(checker, checker.result_type), "\$0", types)
+    code.signature = write_signature(get_result_type(checker, checker.result_type), "\$0", get_table_name(is_traced), types)
     code.body = make_text(writer.bytes)
     code.helpers = writer.helpers
     for index in 1:length(checker.called_slots)
         push!(code.callers, write_caller(checker, checker.tree.children[3], index))
     end
+    code.written_types = writer.written_types
     return code
 end
 
+# The name of the program table in the arguments of a function. The body always uses `%table`.
+function get_table_name(is_traced::Bool)
+    if is_traced
+        return "%caller_table"
+    end
+    return "%table"
+end
+
+# The record of a call has this many numbers of 64 bits, and the number of the expression has this place, counted from 0. `Call` in
+# `runtime/Runtime.h` has the same.
+const CALL_SIZE = 6
+const CALL_NODE_PLACE = 2
+
+# Tell the machine the start of a call. It gives the table for the calls in it.
+function write_call_start!(writer::LlvmWriter)
+    checker = writer.checker
+    types = String[]
+    for index in 1:length(checker.tree.children[1].children)
+        push!(types, get_llvm_type!(checker, checker.variable_types[index]))
+    end
+    structure = combine_texts(["{ ", join_texts(types, ", "), " }"])
+    add_line!(writer, ["%call = alloca [", make_number_text(CALL_SIZE), " x i64]"])
+    add_line!(writer, ["%node = getelementptr i64, ptr %call, i64 ", make_number_text(CALL_NODE_PLACE)])
+    add_line!(writer, ["%arguments = alloca ", structure])
+    for index in 1:length(types)
+        number = make_number_text(index)
+        add_line!(writer, ["%p", number, " = getelementptr ", structure, ", ptr %arguments, i32 0, i32 ", make_number_text(index - 1)])
+        add_line!(writer, ["store ", types[index], " %a", number, ", ptr %p", number])
+    end
+    result = "null"
+    if has_data(checker, checker.result_type)
+        result = "%result"
+        add_line!(writer, ["%result = alloca ", get_llvm_type!(checker, checker.result_type)])
+    end
+    add_line!(writer, ["%table = call ptr ", use_helper!(writer, HELPER_START_CALL), "(ptr %caller_table, ptr %call, i64 \$0, ptr %arguments, ptr ",
+        result, ")"])
+end
+
+# End the function with a value of a type, or without a value.
+function write_end!(writer::LlvmWriter, type::Int, value::String)
+    has_value = has_data(writer.checker, type)
+    if writer.is_traced
+        if has_value
+            add_line!(writer, ["store ", get_llvm_type!(writer.checker, type), " ", value, ", ptr %result"])
+        end
+        add_line!(writer, ["call void ", use_helper!(writer, HELPER_END_CALL), "(ptr %table, ptr %call)"])
+    end
+    if has_value
+        add_line!(writer, ["ret ", get_llvm_type!(writer.checker, type), " ", value])
+    else
+        add_line!(writer, ["ret void"])
+    end
+end
+
+# Tell which expression the function computes now, because it calls another function or can end the run. The time limit can stop the run
+# between two calls, so LLVM must not remove a note (`volatile`).
+function note_node!(writer::LlvmWriter, node::Node)
+    if writer.is_traced
+        add_line!(writer, ["store volatile i64 ", make_number_text(node.number), ", ptr %node"])
+    end
+end
+
+# Tell the machine about a write into a struct or an array of a type. `index` is the place of the field or of the element, 0 when only the
+# number of the elements changed, or -1 when each element can have changed.
+function note_write!(writer::LlvmWriter, type::Int, object::String, index::String)
+    if writer.is_traced
+        add_line!(writer, ["call void ", use_helper!(writer, HELPER_NOTE_WRITE), "(ptr %table, ptr ", object, ", i64 ", index, ", i64 ",
+            get_type_number!(writer, type), ")"])
+    end
+end
+
+# The number of a type in the text. It comes after those of the called slots.
+function get_type_number!(writer::LlvmWriter, type::Int)
+    place = 1
+    while place <= length(writer.written_types) && writer.written_types[place] != type
+        place = place + 1
+    end
+    if place > length(writer.written_types)
+        push!(writer.written_types, type)
+    end
+    return combine_texts(["\$", make_number_text(length(writer.checker.called_slots) + place)])
+end
+
 # The head of a function, such as `i64 @f$2(ptr %table, i64 %a1)`.
-function write_signature(result_type::String, number::String, types::Vector{String})
+function write_signature(result_type::String, number::String, table::String, types::Vector{String})
     bytes = UInt8[]
-    append_text!(bytes, combine_texts([result_type, " @f", number, "(ptr %table"]))
+    append_text!(bytes, combine_texts([result_type, " @f", number, "(ptr ", table]))
     append_arguments!(bytes, types)
     append_text!(bytes, ")")
     return make_text(bytes)
@@ -182,15 +275,11 @@ end
 
 function write_return!(writer::LlvmWriter, node::Node)
     if length(node.children) == 0
-        add_line!(writer, ["ret void"])
+        write_end!(writer, NAME_NOTHING, "")
         return
     end
     value = write_value!(writer, node.children[1])
-    if has_data(writer.checker, node.children[1].type)
-        add_line!(writer, ["ret ", get_value_type(writer, node.children[1]), " ", value])
-    else
-        add_line!(writer, ["ret void"])
-    end
+    write_end!(writer, node.children[1].type, value)
 end
 
 # Julia computes the new value of an element before the array and the index, but the object of a field before its new value.
@@ -201,13 +290,18 @@ function write_assignment!(writer::LlvmWriter, node::Node)
         value = write_value!(writer, node.children[2])
         add_line!(writer, ["store ", type, " ", value, ", ptr ", get_variable(node.target)])
     elseif target.kind == NODE_FIELD
-        address = write_field_address!(writer, target)
+        object = write_value!(writer, target.children[1])
+        address = write_field_address!(writer, target, object)
         value = write_value!(writer, node.children[2])
         add_line!(writer, ["store ", type, " ", value, ", ptr ", address])
+        note_write!(writer, target.children[1].type, object, make_number_text(target.target))
     else
         value = write_value!(writer, node.children[2])
-        address = write_element_address!(writer, target)
+        array = write_value!(writer, target.children[1])
+        index = write_value!(writer, target.children[2])
+        address = write_element_address!(writer, target, array, index)
         add_line!(writer, ["store ", type, " ", value, ", ptr ", address])
+        note_write!(writer, target.children[1].type, array, index)
     end
 end
 
@@ -334,7 +428,9 @@ function write_value!(writer::LlvmWriter, node::Node)::String
     elseif node.kind == NODE_FIELD
         return write_field!(writer, node)
     elseif node.kind == NODE_INDEX
-        address = write_element_address!(writer, node)
+        array = write_value!(writer, node.children[1])
+        index = write_value!(writer, node.children[2])
+        address = write_element_address!(writer, node, array, index)
         return add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address])
     elseif node.kind == NODE_ARRAY
         return write_array!(writer, node)
@@ -385,26 +481,24 @@ end
 
 function write_field!(writer::LlvmWriter, node::Node)
     layout = get_layout!(writer.checker, node.children[1].type)
+    object = write_value!(writer, node.children[1])
     if layout.is_mutable
-        address = write_field_address!(writer, node)
+        address = write_field_address!(writer, node, object)
         return add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address])
     end
-    object = write_value!(writer, node.children[1])
     return add_value!(writer, ["extractvalue ", layout.fields_type, " ", object, ", ", make_number_text(node.target - 1)])
 end
 
 # The address of a field in a struct that can change.
-function write_field_address!(writer::LlvmWriter, node::Node)
+function write_field_address!(writer::LlvmWriter, node::Node, object::String)
     layout = get_layout!(writer.checker, node.children[1].type)
-    object = write_value!(writer, node.children[1])
     return add_value!(writer, ["getelementptr ", layout.fields_type, ", ptr ", object, ", i32 0, i32 ", make_number_text(node.target - 1)])
 end
 
 # The address of an element, after the check of the index.
-function write_element_address!(writer::LlvmWriter, node::Node)
-    array = write_value!(writer, node.children[1])
-    index = write_value!(writer, node.children[2])
+function write_element_address!(writer::LlvmWriter, node::Node, array::String, index::String)
     count = write_length!(writer, array)
+    note_node!(writer, node)
     helper = use_helper!(writer, HELPER_CHECK_INDEX)
     add_line!(writer, ["call void ", helper, "(ptr %table, i64 ", index, ", i64 ", count, ")"])
     elements = add_value!(writer, ["load ptr, ptr ", array])
@@ -458,6 +552,7 @@ function write_call!(writer::LlvmWriter, node::Node)
         append_text!(call, argument)
     end
     append_text!(call, ")")
+    note_node!(writer, node)
     return add_call_line!(writer, node, make_text(call))
 end
 
@@ -512,7 +607,7 @@ end
 
 # A function that only calls another one.
 function write_caller_function(result::String, number::String, types::Vector{String}, entry::String, call::String)
-    signature = combine_texts([write_signature(result, number, types), " alwaysinline #0 {\n", entry])
+    signature = combine_texts([write_signature(result, number, "%table", types), " alwaysinline #0 {\n", entry])
     if result == "void"
         return combine_texts([signature, "  call ", call, "\n  ret void\n}\n"])
     end

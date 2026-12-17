@@ -2,8 +2,8 @@
 
 > **Status (2026-12-16):** approved by the owner. Changed on the same day, after the owner agreed to five
 > points: holders, the report of a fault, parts from Julia, C libraries, and documents. Steps 1 to 4 are done
-> (sections 8.1 to 8.4). The first two started before the prototype was complete, on the word of the owner. Step 5
-> is next.
+> (sections 8.1 to 8.4), and step 5 is done on its branch (section 8.5). The first two started before the prototype was
+> complete, on the word of the owner. Step 6 is next.
 
 ## 1. The goal
 
@@ -398,9 +398,10 @@ the end of each call of a changed function. Then the process compares what the c
   the comparison reaches it for the first time, and then all that it holds is compared.
 - **Inside of a changed call**, the comparison goes on with the changed functions that it calls, while both runs do the same. When they do not,
   each run goes on alone to the end of the call. If the call gives the same in the end, the difference has no effect and the search goes on.
-- **A second pass** runs only the program of now, with the code that writes down for all functions, until the call that was found. So it knows
+- **A second pass** runs both programs again, with the code that writes down for all functions, until the call that was found. So it knows
   the functions that wait there, with their arguments and the expression of each call.
-- **The place of a difference** in a large value is a path, such as `program.questions[12].answer`, with the two values there.
+- **The place of a difference** in a large value is a path, such as `program.questions[12].answer`, with the two values there. For a
+  long text it is the first byte that differs, with the bytes around it.
 
 ## 8. The steps
 
@@ -429,10 +430,10 @@ the owner does.
   (result 1). Result 1 compiles the same source (result 2).
   *Done when* both results have the same bytes for each function, and result 1 passes each test of the
   compiler. Done, see section 8.4.
-- [ ] **Step 5: the report of a fault.** The command `giulia explain agent-a 'test_advance()'`. The step
+- [x] **Step 5: the report of a fault.** The command `giulia explain agent-a 'test_advance()'`. The step
   begins with a probe, which finds how to compare arrays and long runs at a low cost.
   *Done when* 100 random faults in the compiler give a report, and the first difference is in the changed
-  function or in a function that calls it. A crash and a test that never ends also give a report.
+  function or in a function that calls it. A crash and a test that never ends also give a report. Done, see section 8.5.
 - [ ] **Step 6: the server.** The server of section 6, with its two holders, takes the place of the server
   in Julia.
   [The bound database](the-program-is-a-bound-database.md) comes before this step, because this step writes the store again.
@@ -721,6 +722,81 @@ work to processes of their own.
 
 **The tests** take 50 s: 29 s for those of the prototype and 21 s for those of the new compiler. Another run took 88 s, while
 other work used the machine. In step 3 they took 78 s in one run.
+
+### 8.5 What step 5 gave
+
+**The conditions hold.** A program of the store held the whole compiler with three tests of its own, which compile programs with it. Random
+faults changed one word, one number or one line of one of its functions, until 1,000 faults made a test fail. Each one gave a report, and the
+first difference was in the changed function or in one that calls it. Another 387 faults changed no result of these tests.
+
+| Outcome of the test | Faults | Reports with the right function |
+|---|---|---|
+| `failed` | 432 | 432 |
+| `stopped`, such as an index outside of an array | 528 | 528 |
+| `time_over` | 35 | 35 |
+| `crashed`: the system killed the test, because the job of this run had a limit of 7 GB | 4 | 4 |
+| `stack_full` | 1 | 1 |
+
+A run with 1,000 other faults, before the change below that makes traced code for fewer functions, also gave 1,000 right reports.
+
+A crash (`abort` of C), a full stack and a loop without an end have tests of their own in
+[ExplanationTest.jl](../../bridge/test/ExplanationTest.jl).
+
+**No false difference.** Another test puts one more array into one of four functions of the compiler, so the objects of the two runs lie at
+other places. Each call of these functions is compared, and none differs. The same test with all functions of the compiler also passed (`GIULIA_HARMLESS_STEP=1`).
+
+**The report** has about 1.5 kB. It names the call, the place, both values, and the calls that wait for it:
+
+```json
+{"call": "check_for!(FunctionChecker(Program(…), 295, …), Node(23, 134, [Node(…), Node(…)], 0, 0, 0, 9, 0, 0))",
+ "place": "node.target", "before": "3", "now": "2"}
+```
+
+**Measure 9 holds.** The time of the command `explain`, with the two runs, which are short here. The median of 20 reports, on two
+processors while other work used the machine, and the first report, which compiles the traced code:
+
+| | Report | First report | Limit |
+|---|---|---|---|
+| the example | 5.8 ms | 147 ms | 100 ms |
+| 10,000 functions, `advance` reaches all | 68 ms | 211 ms | 100 ms |
+| 10,000 functions, all others reach `wrap` | 39 ms | 191 ms | 100 ms |
+| 10,000 functions, no other reaches `wrap` | 35 ms | 174 ms | 100 ms |
+
+A report of a fault in the compiler takes 35 ms, the median of 1,000, with the two runs. The slowest one took 2.2 s. This is a test that does
+not end: it runs one time normally, and one time until the limit in the traced run. The first report of a test that stops compiles the traced code of
+all functions that ran, about 300 in the compiler. This took 3.8 s on one processor.
+
+**The cycle did not become slower.** The branch and `main` ran one after the other, two times, on the same two processors:
+
+| From an edit to its results | `main` | With step 5 |
+|---|---|---|
+| the example | 25 ms | 24 to 26 ms |
+| 10,000 functions, `advance` reaches all | 73 to 74 ms | 65 to 72 ms |
+| 10,000 functions, all others reach `wrap` | 41 to 42 ms | 40 ms |
+| 10,000 functions, no other reaches `wrap` | 40 to 42 ms | 39 to 42 ms |
+
+Step 4 measured 3.8 ms for the example at another time and with other cores, so these numbers do not compare with that table.
+
+**The proof** with new seeds: 10,000 edits with 288,610 outcomes of tests, 10,724 states of programs that run, 10 rounds with 16 agents and
+10 rounds with `collect`. No difference.
+
+**What was found on the way:**
+
+- The first form made traced code for each function that ran. With 10,000 functions, a report took 607 ms and the first one 10 s. For a test that
+  gave `false`, only the functions that can reach a changed one matter, and those that a changed one can reach.
+- A fault that takes memory without end used the whole 4 GB two times, and its report took up to 30 s. Now the run of the old program shows
+  how much time and memory is normal.
+- LLVM removes the note of the expression from a loop that never ends, because nothing reads it there. So this write is `volatile`.
+
+**The second run can differ** (section 11). None of the reports of the compiler said this: the compiler reads no clock and calls no C function.
+
+**Limits:**
+
+- The report names the first call that gives something else. When a function that did not change uses this value, the report can not know
+  whether the difference matters for the test. So with two edits, it can name the one without a fault first.
+- Two objects that hold the same count as different when one of them is another object, because a later write shows this.
+- `collect` can delete the last program where the test passed. The report then takes an older one, or it gives the calls of the test.
+- A test that did not end, or that stopped, has no kept result, so `explain` runs it one more time.
 
 ## 9. The proof and the measures
 

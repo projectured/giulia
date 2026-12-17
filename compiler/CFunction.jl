@@ -122,18 +122,29 @@ end
 
 function write_c_call!(writer::LlvmWriter, node::Node)
     types = node.children[3].children
+    arrays = String[]                        # that C can change, and the types of these arrays
+    array_types = Int[]
     call = UInt8[]
     append_text!(call, combine_texts([" @f\$", make_number_text(node.target), "(ptr %table"]))
     for index in 1:length(types)
         argument = node.children[index + 3]
         value = write_value!(writer, argument)
         if types[index].name == NAME_POINTER
+            if is_vector_type(writer.checker.program.names, argument.type)
+                push!(arrays, value)
+                push!(array_types, argument.type)
+            end
             value = write_c_address!(writer, argument, value)
         end
         append_text!(call, combine_texts([", ", get_c_type(types[index].name), " ", value]))
     end
     append_text!(call, ")")
-    return add_call_line!(writer, node, make_text(call))
+    note_node!(writer, node)
+    result = add_call_line!(writer, node, make_text(call))
+    for index in 1:length(arrays)
+        note_write!(writer, array_types[index], arrays[index], "-1")
+    end
+    return result
 end
 
 # The address that C gets for a text or an array: that of the first byte.

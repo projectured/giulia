@@ -24,10 +24,11 @@ mutable struct FunctionCode
     body::String
     callers::Vector{String}                  # for each called slot, the code that calls it through the program table
     helpers::Vector{Int}                     # the numbers of the functions of `LlvmHelper.jl` that it calls
+    written_types::Vector{Int}               # only in the code for a traced run: the types whose numbers it needs
 end
 
 function make_function_code()
-    return FunctionCode("", "", "", String[], Int[])
+    return FunctionCode("", "", "", String[], Int[], Int[])
 end
 
 # The answer about a function: the types, the calls and the errors.
@@ -86,7 +87,7 @@ function compute_function(program::Program, slot::Int)
         answer.called_slots = Int[]
     elseif length(checker.error_nodes) == 0 && checker.obstacle == 0
         answer.result_type = checker.result_type
-        answer.code = write_function_code(checker)
+        answer.code = write_function_code(checker, false)
     end
     return write_function_answer(program, answer)
 end

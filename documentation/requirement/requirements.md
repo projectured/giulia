@@ -21,7 +21,7 @@ projectured editor and a simulation IDE that is built on it.
 | [GR-EDIT-COSTS-ITS-REACH](#gr-edit-costs-its-reach) | An edit costs only what it reaches | in part |
 | [GR-CORRECT-REUSE](#gr-correct-reuse) | A kept result equals a new one | in part |
 | [GR-LIVE-UPDATE](#gr-live-update) | A running program takes an edit | in part |
-| [GR-FAULT-REPORT](#gr-fault-report) | An agent learns where a fault is | planned |
+| [GR-FAULT-REPORT](#gr-fault-report) | An agent learns where a fault is | built |
 | [GR-OWN-CYCLE](#gr-own-cycle) | The system is developed in itself | in part |
 | [GR-MANY-AGENTS](#gr-many-agents) | Agents do not disturb each other | built |
 | [GR-SHARED-MEMORY](#gr-shared-memory) | Processes share what is equal | in part |
@@ -60,7 +60,8 @@ that can change is planned. How a program brings its state to a new struct is op
 
 No person uses a debugger. When a test fails, the system gives the agent what it needs to find the cause:
 which call gave another value than before, with its arguments. The agent does not need to change the code to
-see a value.
+see a value. This is built for the compiler in its own language: 2,000 random faults in the compiler each gave a report that names the changed
+function, or one that calls it.
 
 ### GR-OWN-CYCLE
 

@@ -47,11 +47,11 @@ const BLOCK_VERSION = bytes2hex(sha256(string(VERSION, Base.libllvm_version, (re
 
 compute_key(text::String) = bytes2hex(sha256(join((BLOCK_VERSION, get_processor()..., text), '\n')))
 
-"The text for LLVM of the function in a slot, and the slots whose numbers it needs."
-function get_llvm_text(questions::Questions, slot::String)
+"The text for LLVM of the function in a slot, and the slots whose numbers it needs. `kind` says which code of the function."
+function get_llvm_text(questions::Questions, slot::String, kind::Int = NewCompiler.ASK_CODE)
     (; program) = questions
     is_c_slot(slot) && update_library!(questions, slot)
-    number = NewCompiler.get_question!(program, NewCompiler.ASK_CODE, NewCompiler.get_number!(program.names, slot))
+    number = NewCompiler.get_question!(program, kind, NewCompiler.get_number!(program.names, slot))
     NewCompiler.find_answer!(program, number)
     code = NewCompiler.read_code(program, program.answers.texts[program.questions[number].answer])
     return code.text, [program.names.texts[name] for name in code.slots]
@@ -94,7 +94,8 @@ function has_new_library(checked::CheckedProgram)
     end
 end
 
-compute_function_key(questions::Questions, slot::String) = ((text, slots) = get_llvm_text(questions, slot); compute_key(string(text, join(slots, '\n'))))
+compute_function_key(questions::Questions, slot::String, kind::Int = NewCompiler.ASK_CODE) =
+    ((text, slots) = get_llvm_text(questions, slot, kind); compute_key(string(text, join(slots, '\n'))))
 
 "The key of each valid function of a program."
 compute_keys(program::Program, checks::Dict{String,Check}) = @lock COMPILER_LOCK begin
@@ -115,9 +116,9 @@ end
 
 const SlotNumbers = Dict{String,Int}
 
-function make_compile_work(store::Store, checked::CheckedProgram, key::String, slot::String)
+function make_compile_work(store::Store, checked::CheckedProgram, key::String, slot::String, kind::Int = NewCompiler.ASK_CODE)
     text, names = @lock COMPILER_LOCK begin
-        text, names = get_llvm_text(use_questions!(checked), slot)
+        text, names = get_llvm_text(use_questions!(checked), slot, kind)
         NewCompiler.fill_slot_numbers(text, [get_slot_number!(store, name) for name in names]), names
     end
     return CompileWork(key, () -> text, Base.Event(), nothing)

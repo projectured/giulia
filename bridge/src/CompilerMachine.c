@@ -7,7 +7,7 @@
 
 static jmp_buf start;
 
-_Noreturn void stop_run(void) { longjmp(start, 1); }
+static void leave_call(void) { longjmp(start, 1); }
 
 _Noreturn void fail(const char *message) {
     fprintf(stderr, errno ? "%s: %s\n" : "%s\n", message, strerror(errno));
@@ -28,7 +28,7 @@ void *map_memory(size_t size, int protection, int flags) {
 
 // The table gets the machine one time.
 void prepare_table(char **table) {
-    prepare_memory(0x1000);
+    prepare_memory(0x1000, leave_call);
     table[0] = (char *)&machine;
 }
 
@@ -37,7 +37,7 @@ void prepare_table(char **table) {
 bool call_compiler(char **table, SignatureCode *code, const char *function, void *result, const void *arguments, char **next, char *end) {
     machine.next = *next;
     machine.end = end;
-    region_size = end - (const char *)arguments;
+    machine.region = (char *)arguments;
     if (_setjmp(start)) return false;
     code(table, function, result, arguments);
     *next = machine.next;

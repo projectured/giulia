@@ -48,7 +48,7 @@ include_all("Store.jl")
 include_all("Merge.jl")
 include_only("CheckedProgram.jl", :find_obstacles, :find_error_slot, :find_callers)
 include("CodeBridge.jl")
-include_only("Code.jl", :find_code, :add_code!, :round_to_alignment, :find_free_places, :remove_damaged_code!, :use_code!, :release_code!, :start_works)
+include_only("Code.jl", :find_code, :add_code!, :round_to_alignment, :find_free_places, :remove_damaged_code!, :use_code!, :use_sources!, :add_offset!, :release_code!, :start_works)
 include_all("TestRun.jl")
 include_all("TestResults.jl")
 include_all("Json.jl")
@@ -56,6 +56,7 @@ include_all("ProgramRun.jl")
 include_all("Collect.jl")
 include_all("Server.jl")
 include_all("Commands.jl")
+include("Explanation.jl")
 
 export read_definitions, make_program, check_program, compute_keys, get_slot, is_valid, is_test
 export open_store, close_store!, create_branch!, get_program, set_definitions!, delete_definition!, merge_branch!, use_code!, release_code!

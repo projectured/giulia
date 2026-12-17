@@ -31,6 +31,7 @@ include("ProgramRun.jl")
 include("Collect.jl")
 include("Server.jl")
 include("Commands.jl")
+include("Explanation.jl")
 
 export read_definitions, make_program, check_program, compute_keys, get_slot, is_valid, is_test
 export open_store, close_store!, create_branch!, get_program, set_definitions!, delete_definition!, merge_branch!, use_code!, release_code!
