@@ -131,6 +131,7 @@ function count_outcomes!(counts, text)
         counts[Symbol(outcome)] = get(counts, Symbol(outcome), 0) + count("\"outcome\": \"$outcome\"", text)
     end
     counts[:blocked_tests] = get(counts, :blocked_tests, 0) + count("\"error_in\":", text)
+    counts[:conflicts] = get(counts, :conflicts, 0) + contains(text, "\"conflicts\": ")
 end
 
 "An answer without the counts and the names of the compiled functions and of the tests that ran."
@@ -171,6 +172,7 @@ end
 
 "The arguments of a random command for a branch, and its input."
 function choose_random_command(random, server, branches, branch)
+    rand(random) < 0.05 && return choose_random_merge(random, server, branches, branch)
     choice = rand(random)
     choice < 0.03 && return ["branch", rand(random, ("main", "b1", "b2", "b3")), rand(random, ("main", "b1", "b2", "b3"))], ""
     choice < 0.05 && return ["delete-branch", rand(random, ("main", "b1", "b2", "b3"))], ""
@@ -188,6 +190,17 @@ function choose_random_command(random, server, branches, branch)
     choice < 0.22 && return ["set", branch, "--from", "$from"], choose_random_test(random)
     arguments, input = choose_random_edit(random, checked)
     return [arguments[1], branch, "--from", "$from", arguments[2:end]...], input
+end
+
+"A merge of a random branch into a branch. Some merges say which definitions hold, or which things go away, where both sides changed a part."
+function choose_random_merge(random, server, branches, branch)
+    source = rand(random, branches)
+    arguments = ["merge", source, branch]
+    rand(random) < 0.3 || return arguments, ""
+    checked = get_branch_state!(server, source).checked
+    references = choose_references(random, checked)
+    rand(random) < 0.5 && !isempty(references) && return [arguments; references[1:1]], ""
+    return [arguments; "-"], rand(random) < 0.5 ? Giulia.write_program(checked) : make_random_text(random, checked)
 end
 
 "A test that passes, fails, stops or can not run, which calls a random function or reads a random constant."

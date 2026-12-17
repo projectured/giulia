@@ -143,14 +143,14 @@ function answer_edit(store::Store, branch::String, from::String, command::EditCo
         end
         changes = list_changes(bound)
         if length(changes) == 0
-            return answer_changes(bound, known, changes, given, has_tests(command))
+            return answer_changes(bound, known, list_edited_things(bound, changes, given), has_tests(command))
         end
         start_writing!(store)
         if find_branch(store, branch) == known
             move_short_numbers!(bound, last_number)
             new_number = write_program!(bound, branch, [known], changes)
             end_writing!(store)
-            return answer_changes(bound, new_number, changes, given, has_tests(command))
+            return answer_changes(bound, new_number, list_edited_things(bound, changes, given), has_tests(command))
         end
         # Another agent was faster.
         cancel_writing!(store)
@@ -293,26 +293,48 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------- the changes
 
-# How a thing changed, and its slot before it gets its names. A thing with more than one new part has the most important change.
+# The things that can differ in two programs: their places in the memory of each one, and their parts in the first one with the names and the places of the second
+# one. After an edit, the first program is the bound program as the store has it.
+struct ChangedThings
+    old_bound::BoundProgram
+    old_indices::Vector{Int}
+    indices::Vector{Int}
+    befores::Vector{StoredThing}
+    is_given::Vector{Bool}                   # the content came with the request; each other content changed because its names have a thing now
+end
+
+# The things that the edit of a bound program changed. `given` has the numbers of the things whose content came with the request.
+function list_edited_things(bound::BoundProgram, changes::Vector{PartChange}, given::Vector{String})
+    names = bound.program.names
+    indices = Int[]
+    for change in changes
+        if !has_number(indices, change.index)
+            push!(indices, change.index)
+        end
+    end
+    befores = StoredThing[]
+    is_given = Bool[]
+    for index in indices
+        thing = load_thing!(bound, index)
+        push!(befores, get_stored_thing!(bound, index))
+        push!(is_given, has_text(given, get_text(names, thing.number)))
+    end
+    return ChangedThings(bound, indices, indices, befores, is_given)
+end
+
+# How a thing changed: its place in the changed things, and its slot before it gets its names. A thing with more than one new part has the most important change.
 struct ThingChange
-    index::Int
+    place::Int
     slot::String
     change::String
 end
 
-# Say what an edit changed, and what is wrong now. `given` are the things whose content came with the request; the content of each other one changed because
-# its names have a thing now.
-function answer_changes(bound::BoundProgram, number::Int, changes::Vector{PartChange}, given::Vector{String}, is_tested::Bool)
-    things = Int[]
-    for change in changes
-        if !has_number(things, change.index)
-            push!(things, change.index)
-        end
-    end
-    kinds = find_change_kinds(bound, things, given)
+# Say what changed from the first program to the bound one, and what is wrong now.
+function answer_changes(bound::BoundProgram, number::Int, changed::ChangedThings, is_tested::Bool)
+    kinds = find_change_kinds(bound, changed)
     keys = String[]
     for kind in kinds
-        push!(keys, show_names(bound, kind.slot))
+        push!(keys, show_changed_names(bound, changed, kind.slot))
     end
     writer = make_json_writer()
     open_object!(writer)
@@ -324,12 +346,12 @@ function answer_changes(bound::BoundProgram, number::Int, changes::Vector{PartCh
         open_object!(writer)
         write_text_field!(writer, "slot", keys[index])
         write_text_field!(writer, "change", kinds[index].change)
-        write_change!(writer, bound, kinds[index])
+        write_change!(writer, bound, changed, kinds[index])
         close_object!(writer)
     end
     close_list!(writer)
     write_faults!(writer, bound)
-    write_same_names!(writer, bound, things)
+    write_same_names!(writer, bound, changed)
     if is_tested
         write_key!(writer, "tests")
         write_made_value!(writer, find_test_answer(bound, false).value)
@@ -343,27 +365,35 @@ function has_tests(command::EditCommand)
     return command.name == "set" || command.name == "set --whole" || command.name == "delete" || command.name == "bind"
 end
 
+# Put the names of the bound program into a text. A thing that it does not have has its name from the first program.
+function show_changed_names(bound::BoundProgram, changed::ChangedThings, text::String)
+    return write_stored_names(changed.old_bound, write_names(bound, text))
+end
+
 # How each thing changed. A function without its methods is in the list only when its methods do not say the same.
-function find_change_kinds(bound::BoundProgram, things::Vector{Int}, given::Vector{String})
-    names = bound.program.names
-    befores = StoredThing[]
+function find_change_kinds(bound::BoundProgram, changed::ChangedThings)
     changes = String[]
-    for index in things
-        thing = load_thing!(bound, index)
-        push!(befores, get_stored_thing!(bound, index))
-        push!(changes, find_change(bound, index, befores[length(befores)], has_text(given, get_text(names, thing.number))))
+    for place in 1:length(changed.indices)
+        push!(changes, find_change(bound, changed.indices[place], changed.befores[place], changed.is_given[place]))
     end
     kinds = ThingChange[]
-    for place in 1:length(things)
-        if changes[place] != "" && !is_said(bound, things, befores, changes, place)
-            push!(kinds, ThingChange(things[place], get_thing_slot(bound, things[place]), changes[place]))
+    for place in 1:length(changes)
+        if changes[place] != "" && !is_said(bound, changed, changes, place)
+            push!(kinds, ThingChange(place, get_changed_slot(bound, changed, place), changes[place]))
         end
     end
     return kinds
 end
 
-# The change of a thing from its parts `before`, or "" for one that says nothing to an agent. A new content that did not come with the request changed because
-# its names have a thing now.
+# The slot of a changed thing. A thing that went away has the one of the first program.
+function get_changed_slot(bound::BoundProgram, changed::ChangedThings, place::Int)
+    if load_thing!(bound, changed.indices[place]).content == "" && changed.befores[place].content != ""
+        return get_thing_slot(changed.old_bound, changed.old_indices[place])
+    end
+    return get_thing_slot(bound, changed.indices[place])
+end
+
+# The change of a thing from its parts `before`, or "" for one that says nothing to an agent.
 function find_change(bound::BoundProgram, index::Int, before::StoredThing, is_given::Bool)
     thing = load_thing!(bound, index)
     if before.content == "" && thing.content != ""
@@ -390,13 +420,14 @@ function find_change(bound::BoundProgram, index::Int, before::StoredThing, is_gi
 end
 
 # Whether a method says the change of its function too. It does not say the comment of the function.
-function is_said(bound::BoundProgram, things::Vector{Int}, befores::Vector{StoredThing}, changes::Vector{String}, place::Int)
+function is_said(bound::BoundProgram, changed::ChangedThings, changes::Vector{String}, place::Int)
     change = changes[place]
-    if change == "changed" || (change == "added" || change == "removed") && has_first_comment(bound, things[place], befores[place])
+    index = changed.indices[place]
+    if change == "changed" || (change == "added" || change == "removed") && has_first_comment(bound, index, changed.befores[place])
         return false
     end
-    for other in 1:length(things)
-        if changes[other] == change && get_function(bound, things[other], befores[other]) == things[place]
+    for other in 1:length(changes)
+        if changes[other] == change && get_function(bound, changed.indices[other], changed.befores[other]) == index
             return true
         end
     end
@@ -435,35 +466,40 @@ function has_text(texts::Vector{String}, text::String)
 end
 
 # Write the rest of what an answer says about a change. The callers matter when the result type changed, because their types can change too.
-function write_change!(writer::JsonWriter, bound::BoundProgram, kind::ThingChange)
+function write_change!(writer::JsonWriter, bound::BoundProgram, changed::ChangedThings, kind::ThingChange)
     program = bound.program
-    thing = load_thing!(bound, kind.index)
-    stored = get_stored_thing!(bound, kind.index)
+    old_bound = changed.old_bound
+    index = changed.indices[kind.place]
+    before = changed.befores[kind.place]
+    thing = load_thing!(bound, index)
     if kind.change == "renamed"
-        write_text_field!(writer, "old_name", get_text(program.names, stored.name))
+        write_text_field!(writer, "old_name", get_text(program.names, before.name))
         return
     elseif kind.change == "moved"
-        group = load_thing!(bound, thing.group)
-        write_text_field!(writer, "group", show_name(bound, group.number))
+        write_text_field!(writer, "group", show_changed_names(bound, changed, get_text(program.names, load_thing!(bound, thing.group).number)))
         return
     elseif kind.change == "renumbered"
         # The other agent worked in another store, where the thing got another number after a merge.
-        write_number_field!(writer, "old_number", stored.short_number)
+        write_number_field!(writer, "old_number", before.short_number)
         write_number_field!(writer, "number", thing.short_number)
         return
-    elseif get_function(bound, kind.index, stored) == 0
+    elseif get_function(bound, index, before) == 0
         return
     end
     slot = get_number!(program.names, kind.slot)
-    old_result = read_old_result_type(bound, slot)
-    result = read_result_type(program, ask(program, ASK_FUNCTION, slot))
+    old_slot = move_name(bound, old_bound, slot)
+    old_result = get_name_text(old_bound, read_old_result_type(old_bound, old_slot))
+    result = get_name_text(bound, read_result_type(program, ask(program, ASK_FUNCTION, slot)))
     write_key!(writer, "result")
     open_object!(writer)
-    write_open_field!(writer, "old", show_name(bound, old_result))
-    write_open_field!(writer, "new", show_name(bound, result))
+    write_open_field!(writer, "old", show_changed_names(bound, changed, old_result))
+    write_open_field!(writer, "new", show_changed_names(bound, changed, result))
     close_object!(writer)
     if old_result != result
-        callers = list_old_callers(bound, slot)
+        callers = Int[]
+        for caller in list_old_callers(old_bound, old_slot)
+            push!(callers, move_name(old_bound, bound, caller))
+        end
         for caller in list_callers(bound, slot)
             if !has_number(callers, caller)
                 push!(callers, caller)
@@ -479,14 +515,22 @@ function write_change!(writer::JsonWriter, bound::BoundProgram, kind::ThingChang
     end
 end
 
+# The text of a name, or "" for none.
+function get_name_text(bound::BoundProgram, name::Int)
+    if name == 0
+        return ""
+    end
+    return get_text(bound.program.names, name)
+end
+
 # Write the names that an edit gave to a thing while another thing has them too. Each one is a list of the things, with their numbers. An agent can have two
 # functions for one purpose after a merge, and no error says so.
-function write_same_names!(writer::JsonWriter, bound::BoundProgram, changed_things::Vector{Int})
+function write_same_names!(writer::JsonWriter, bound::BoundProgram, changed::ChangedThings)
     names = Int[]
-    for index in changed_things
-        thing = load_thing!(bound, index)
-        stored = get_stored_thing!(bound, index)
-        if thing.content != "" && thing.name != 0 && (stored.content == "" || stored.name != thing.name) && !has_number(names, thing.name)
+    for place in 1:length(changed.indices)
+        thing = load_thing!(bound, changed.indices[place])
+        before = changed.befores[place]
+        if thing.content != "" && thing.name != 0 && (before.content == "" || before.name != thing.name) && !has_number(names, thing.name)
             push!(names, thing.name)
         end
     end

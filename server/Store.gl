@@ -122,6 +122,7 @@ const QUERY_ADD_RESULT = 49
 const QUERY_LIBRARY = 50
 const QUERY_ADD_LIBRARY = 51
 const QUERY_COMPARED_THINGS = 52
+const QUERY_MERGE_BASES = 53
 const QUERY_COUNT = 60
 
 mutable struct Store

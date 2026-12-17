@@ -265,12 +265,6 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------- comparisons
 
-# A thing that one of two programs has with another part: its place in the memory of each one.
-struct ComparedThing
-    old_index::Int
-    index::Int
-end
-
 # Say what the program of the second branch has that the first one does not have.
 function answer_compare(store::Store, old_branch::String, branch::String, query::QueryParameters)
     old_number = get_branch_program(store, old_branch)
@@ -283,47 +277,31 @@ function answer_compare(store::Store, old_branch::String, branch::String, query:
     write_number_field!(writer, "old_program", old_number)
     write_number_field!(writer, "program", number)
     write_key!(writer, "changes")
-    write_compared_things!(writer, entries, old_bound, bound)
+    write_compared_things!(writer, entries, bound, list_compared_things(old_bound, bound))
     write_left_out!(writer, entries)
     close_object!(writer)
     return make_answer(true, writer)
 end
 
 # How each thing differs in two programs. The lines of a definition are those that an agent sees in the two programs.
-function write_compared_things!(writer::JsonWriter, entries::AnswerEntries, old_bound::BoundProgram, bound::BoundProgram)
-    compared = list_compared_things(old_bound, bound)
-    things = Int[]
-    befores = StoredThing[]
-    changes = String[]
-    for pair in compared
-        push!(things, pair.index)
-        push!(befores, make_before_thing(old_bound, bound, pair.old_index))
-        # No content of the second program is there only because a name got its thing.
-        push!(changes, find_change(bound, pair.index, befores[length(befores)], true))
-    end
-    kept = Int[]
+function write_compared_things!(writer::JsonWriter, entries::AnswerEntries, bound::BoundProgram, changed::ChangedThings)
+    kinds = find_change_kinds(bound, changed)
     slots = String[]
     keys = String[]
-    for place in 1:length(things)
-        if changes[place] != "" && !is_said(bound, things, befores, changes, place)
-            # In the second program, the name of a removed thing can mean another one.
-            slot = ""
-            if changes[place] == "removed"
-                slot = show_names(old_bound, get_thing_slot(old_bound, compared[place].old_index))
-            else
-                slot = show_compared_names(old_bound, bound, get_thing_slot(bound, things[place]))
-            end
-            push!(kept, place)
-            push!(slots, slot)
-            # Two things can have the same slot, such as a method that went away and a new one.
-            push!(keys, combine_texts([slot, "\n", get_text(bound.program.names, load_thing!(bound, things[place]).number)]))
+    for kind in kinds
+        # In the second program, the name of a thing that went away can mean another one.
+        slot = show_changed_names(bound, changed, kind.slot)
+        if kind.change == "removed"
+            slot = show_names(changed.old_bound, kind.slot)
         end
+        push!(slots, slot)
+        # Two things can have the same slot, such as a method that went away and a new one.
+        push!(keys, combine_texts([slot, "\n", get_text(bound.program.names, load_thing!(bound, changed.indices[kind.place]).number)]))
     end
     open_list!(writer)
-    for order in compute_text_order(keys)
+    for index in compute_text_order(keys)
         if is_open(entries)
-            place = kept[order]
-            add_entry!(writer, entries, describe_compared_thing(old_bound, bound, compared[place], befores[place], slots[order], changes[place]))
+            add_entry!(writer, entries, describe_compared_thing(bound, changed, kinds[index], slots[index]))
         else
             leave_out!(entries)
         end
@@ -331,9 +309,14 @@ function write_compared_things!(writer::JsonWriter, entries::AnswerEntries, old_
     close_list!(writer)
 end
 
-function describe_compared_thing(old_bound::BoundProgram, bound::BoundProgram, pair::ComparedThing, before::StoredThing, slot::String, change::String)
-    thing = load_thing!(bound, pair.index)
-    old = load_thing!(old_bound, pair.old_index)
+function describe_compared_thing(bound::BoundProgram, changed::ChangedThings, kind::ThingChange, slot::String)
+    old_bound = changed.old_bound
+    index = changed.indices[kind.place]
+    old_index = changed.old_indices[kind.place]
+    before = changed.befores[kind.place]
+    change = kind.change
+    thing = load_thing!(bound, index)
+    old = load_thing!(old_bound, old_index)
     entry = make_json_writer()
     open_object!(entry)
     write_text_field!(entry, "slot", slot)
@@ -342,29 +325,29 @@ function describe_compared_thing(old_bound::BoundProgram, bound::BoundProgram, p
         write_text_field!(entry, "old_name", get_text(old_bound.program.names, old.name))
     elseif change == "moved"
         write_text_field!(entry, "change", change)
-        write_text_field!(entry, "group", show_compared_names(old_bound, bound, get_text(bound.program.names, load_thing!(bound, thing.group).number)))
+        write_text_field!(entry, "group", show_changed_names(bound, changed, get_text(bound.program.names, load_thing!(bound, thing.group).number)))
     elseif change == "renumbered"
         write_text_field!(entry, "change", change)
         write_number_field!(entry, "old_number", old.short_number)
         write_number_field!(entry, "number", thing.short_number)
     elseif change == "added" || change == "removed"
         write_text_field!(entry, "change", change)
-        text = show_compared_text(bound, pair.index)
+        text = show_compared_text(bound, index)
         if change == "removed"
-            text = show_compared_text(old_bound, pair.old_index)
+            text = show_compared_text(old_bound, old_index)
         end
         if text != ""
             write_text_field!(entry, "text", text)
         end
     else
-        lines = compare_texts(show_compared_text(old_bound, pair.old_index), show_compared_text(bound, pair.index))
+        lines = compare_texts(show_compared_text(old_bound, old_index), show_compared_text(bound, index))
         if length(lines) == 0
             write_text_field!(entry, "change", "bound")
         else
             write_text_field!(entry, "change", change)
         end
         if thing.kind != KIND_GROUP && before.group != thing.group
-            write_text_field!(entry, "group", show_compared_names(old_bound, bound, get_text(bound.program.names, load_thing!(bound, thing.group).number)))
+            write_text_field!(entry, "group", show_changed_names(bound, changed, get_text(bound.program.names, load_thing!(bound, thing.group).number)))
         end
         if length(lines) > 0
             write_line_changes!(entry, lines)
@@ -399,14 +382,25 @@ function show_compared_text(bound::BoundProgram, index::Int)
     return show_definition(bound, index)
 end
 
-# Put the names of the second program into a text. A thing that it does not have has its name from the first one.
-function show_compared_names(old_bound::BoundProgram, bound::BoundProgram, text::String)
-    return write_stored_names(old_bound, write_names(bound, text))
+# The things that can have another part in one of two programs.
+function list_compared_things(old_bound::BoundProgram, bound::BoundProgram)
+    old_indices = Int[]
+    indices = Int[]
+    befores = StoredThing[]
+    is_given = Bool[]
+    for number in list_changed_numbers(old_bound, bound)
+        push!(old_indices, get_thing!(old_bound, load_name!(old_bound.program, number)))
+        push!(indices, get_thing!(bound, load_name!(bound.program, number)))
+        push!(befores, make_before_thing(old_bound, bound, old_indices[length(old_indices)]))
+        # No content of the second program is there only because a name got its thing.
+        push!(is_given, true)
+    end
+    return ChangedThings(old_bound, old_indices, indices, befores, is_given)
 end
 
-# The things that have another part in one of two programs. A row of the store counts in one program and not in the other only in a piece of a line of programs
-# that the other one does not share.
-function list_compared_things(old_bound::BoundProgram, bound::BoundProgram)
+# The numbers in the store of the things that can have another part in one of two programs. A row of the store counts in one program and not in the other
+# only in a piece of a line of programs that the other one does not share.
+function list_changed_numbers(old_bound::BoundProgram, bound::BoundProgram)
     old_line = old_bound.program.store.program_line
     line = bound.program.store.program_line
     store = bound.program.store.store
@@ -418,11 +412,7 @@ function list_compared_things(old_bound::BoundProgram, bound::BoundProgram)
     for index in 1:length(line.lines)
         add_line_things!(numbers, is_listed, store, line.lines[index], find_shared_last_number(old_line, line.lines[index]), line.last_numbers[index])
     end
-    compared = ComparedThing[]
-    for number in numbers
-        push!(compared, ComparedThing(get_thing!(old_bound, load_name!(old_bound.program, number)), get_thing!(bound, load_name!(bound.program, number))))
-    end
-    return compared
+    return numbers
 end
 
 # The last number of the programs that count in a line of programs, or 0 when the line is not a part of it.
