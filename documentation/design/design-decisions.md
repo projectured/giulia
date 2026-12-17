@@ -974,6 +974,21 @@ its settings.
 - **Cost:** the first request after a new compiler checks the whole program.
 - **Shown by:** [ServerComparison.jl](../../test/ServerComparison.jl), which starts the server again with other settings.
 
+## 79. A program that runs learns of a new program from a file
+
+**Built in the server in the language, for `run`. A proposal** in [step 6 of the plan](../../plan/pending/the-compiler-compiles-itself.md#86-the-design-of-step-6). The request of `run` is a copy
+of the server that stays with its client. No request knows the others, so a request that adds or moves a branch tells them through the file `news` in the folder of the store.
+
+- **The news:** after its commit, a request that added or moved a branch writes one byte into `news`. Each run waits for a change of the file with `inotify`, reads the program of its branch, and sends
+  a message when the program is new. A run that missed a change sees the newest program at the next one, because it reads the branch and not the news.
+- **The message** comes from a copy of the request, with a connection of its own. A fault in the copy gives the line `{"program": …, "refused": "a fault in the server: …"}`, and the program runs on.
+- **A branch with a program that runs:** each run holds a shared lock of a file for its branch in `runs/`, which has the hash of the name of the branch. `delete-branch` takes the lock alone without
+  a wait, and refuses when it can not. A run that starts takes its lock first, and then reads the store again, so it never runs a branch that a deletion took away.
+- **Rejected:** a list of the runs in the server process. The server would then know the requests, and a fault in it would end each run.
+- **Rejected:** a row in the store for each run. A run that ends with a fault leaves its row, and a lock of a file ends with its process.
+- **Cost:** each edit that moves a branch wakes each run, also the runs of other branches. Each of them then reads one row.
+- **Shown by:** the test "a program runs, takes each new program of its branch, and refuses another state" in [NewServerTest.jl](../../test/NewServerTest.jl).
+
 ## Open decisions
 
 | Question | Used now |

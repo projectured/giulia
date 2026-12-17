@@ -60,8 +60,16 @@ machine code of the files in `compiler/` and `server/`. `giulia start <folder>` 
   (`server/TestRun.gl`). A result of a test that passed or failed holds for the answers `ASK_CODE` of the functions that ran.
 - When a request opens a program, it compares the version of each library of C with the file of now. A new version gives the program a check of its own
   (`server/Library.gl`).
+- `uses`, `list` and `compare` read the things of the programs from the store (`server/QueryAnswer.gl`). `merge` finds the bases with a recursive query of
+  SQLite, and merges the things that changed since them (`server/MergeAnswer.gl`).
+- The request of `run` stays with its client. It waits with `poll` for the client and for a change of the file `news`, and sends each new program of the
+  branch. A request that adds or moves a branch writes one byte into `news` after its commit. A copy of the request makes each message, so a fault in it
+  gives a refused line, and the program runs on. A run holds a shared lock of a file for its branch in `runs/`, so `delete-branch` refuses while a program
+  runs with the branch (`server/ProgramRun.gl`, [decision 79](design-decisions.md#79-a-program-that-runs-learns-of-a-new-program-from-a-file)).
+- `explain` makes the traced code of the functions that changed, and runs `giulia compare-test-runs` (`server/Explanation.gl`).
 
-It now answers `branch`, `delete-branch`, `show`, `test`, `set`, `rename`, `delete`, `move` and `bind`, with the results of the tests.
+It now answers `branch`, `delete-branch`, `show`, `test`, `set`, `rename`, `delete`, `move`, `bind`, `merge`, `uses`, `list`, `compare`, `run` and
+`explain`, with the results of the tests.
 
 ## The commands
 

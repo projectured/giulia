@@ -912,7 +912,7 @@ Each part ends with its tests green and at least one commit. The server in Julia
 2. **The things in the store — done on 2026-12-17:** programs, branches, `show`, `set`, `rename`, `delete`, `move`, `bind`.
 3. **The questions in the store — done on 2026-12-17:** the checks, and the errors in the answers. What parts 2 and 3 gave is below the list.
 4. **The machine code and the tests — done on 2026-12-17:** LLVM, the blocks, the compile processes, `test`. What part 4 gave is below its design.
-5. **`merge`, `uses`, `list`, `compare`, `run`, `explain`.**
+5. **`merge`, `uses`, `list`, `compare`, `run`, `explain` — done on 2026-12-17.** What part 5 gave is below what part 4 gave.
 6. **`save`, `load`, `collect`.**
 7. **The proof:** the same random commands to both servers give the same answers; the 10,000 random edits of step 6; faults in each kind of process; the measures of section 9 and of the first plan; the documents.
 
@@ -992,6 +992,27 @@ The design held, with these changes and facts. They are proposals of the assista
 - **The comparison** got random tests: tests that pass, fail, stop, or can not run, which call a random function or read a random constant. 40 rounds of 300 commands gave no difference, with 5,130
   tests that passed, 7,267 that failed, 1,189 that stopped and 4,236 that could not run. 1,573 tests ran, and 860 functions were compiled.
 - **The usage text** of `main` has a line about the results of the tests, and the new server has it too.
+
+#### What part 5 gave
+
+All choices are proposals of the assistant, made in the work.
+
+- **The queries** `uses`, `list` and `compare` give the answers of the server in Julia, with the same limit of 10,000 characters. `find_open_uses` takes the number of a name with `get_number!`, so `uses` finds a
+  name that the memory of the request does not have yet.
+- **A change of the server in Julia,** which the comparison found: `compare` sorts the changes by their slot and then by their thing, so two changes with one slot have one order.
+- **`merge`** does what the server in Julia does. A source that is an ancestor of the target gives no change. When the base is the program of the target, the branch moves. Else the request merges the
+  things that changed since the bases, and writes a program with two origins. A recursive query of SQLite finds the bases. In the server in Julia, `can_move` has no effect, because `find_bases` gives
+  the target as the base anyway.
+- **`run`** is the request of the run, which stays with its client. It waits with `poll` for the client and for a change of the file `news`. A request that adds or moves a branch writes one byte into
+  `news` after its commit, with the flag `has_news` of the store. A copy of the request makes each message, so a fault in it gives a refused line, and the program runs on. A file for each branch in
+  `runs/` has a lock: a run holds it shared, and `delete-branch` takes it alone without a wait, so it refuses while a program runs with the branch. These are new mechanisms of the server in the
+  language ([decision 79](../../documentation/design/design-decisions.md#79-a-program-that-runs-learns-of-a-new-program-from-a-file)).
+- **`use_code!` takes signatures,** and gives the code that calls a function of each signature from outside: `run` needs two, one for `make_state` and one for `advance`.
+- **`explain`** makes the traced code with `use_code_of_kind!`, and gives `giulia compare-test-runs` the request that the server in Julia gives. The search for a program where the test passed starts at
+  the first program that got the name of the test, as in the server in Julia. The comparison found this: a second thing can define the same test later.
+- **The comparison** got random queries after 30 % of the commands, merges as 5 % of the commands, and `explain` of a random test after 10 % of the commands. 28 cases of `ExplanationTest.jl`, among
+  them a run over its time, a full stack, a crash and C functions, gave the same answers on both servers. 40 rounds of 300 commands from seed 8000 gave no difference in 88 s, with 1,098 `explain`,
+  1,436 `uses`, 1,400 `list`, 770 `compare` and 634 `merge`, of which 307 had conflicts. No `explain` needed more than 2 s, so the limit of the search did not cut one.
 
 #### What can go wrong
 

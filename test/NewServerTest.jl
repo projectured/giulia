@@ -151,4 +151,26 @@ load_helpers("Example", "NewServerUse")
             @test String(take!(errors)) == "the server stopped, so the program stops too\n"
         end
     end
+
+    @testset "a report says why a test does not pass" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                explain(test) = last(send("explain", "main", test))
+                send("set", "main"; input = EXAMPLE)
+                @test explain("test_advance") == "{\"test\": \"test_advance()\", \"outcome\": \"passed\"}\n"
+                send("set", "main"; input = replace(EXAMPLE, "position < 100" => "position < 7"))
+                @test explain("test_advance()") == string(
+                    "{\"test\": \"test_advance()\", \"outcome\": \"failed\", \"passed_in\": 2, \"first_difference\": {\"call\": \"wrap(7)\", ",
+                    "\"place\": \"result\", \"before\": \"7\", \"now\": \"0\", \"callers\": [",
+                    "{\"call\": \"advance(State(5, 2))\", \"expression\": \"wrap(state.position + state.speed)\"}, ",
+                    "{\"call\": \"test_advance()\", \"expression\": \"advance(State(5, 2))\"}]}}\n")
+                @test explain("test_nothing()") == "{\"error\": \"the branch main has no test test_nothing()\"}\n"
+                send("set", "main"; input = "function test_new()\n return advance(make_state()).position == 3\nend\n")
+                @test explain("test_new()") == string("{\"test\": \"test_new()\", \"outcome\": \"failed\", \"passed_in\": null, \"last_calls\": [",
+                                                      "{\"call\": \"make_state()\", \"result\": \"State(0, 2)\"}, {\"call\": \"advance(State(0, 2))\", \"result\": \"State(2, 2)\"}]}\n")
+                send("set", "main"; input = replace(EXAMPLE, "return 0" => "return false"))
+                @test explain("test_advance()") == "{\"error\": \"test_advance() can not run, because wrap(Int) has an error\"}\n"
+            end
+        end
+    end
 end

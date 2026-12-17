@@ -5,7 +5,9 @@ const TEST_SIGNATURE = "Bool"                # a test has no argument and gives 
 const TEST_TIME_LIMIT = 1000000              # microseconds of processor time for each test
 const OUTCOME_PASSED = 0                     # the numbers of `Outcome` in `runtime/Runtime.h`
 const OUTCOME_FAILED = 1
+const OUTCOME_TIME_OVER = 3
 const OUTCOME_STOPPED = 4
+const OUTCOME_CRASHED = 5
 
 function get_outcome_name(outcome::Int)
     names = ["passed", "failed", "stack_full", "time_over", "stopped", "crashed"]
@@ -66,21 +68,26 @@ function run_program_tests(bound::BoundProgram)
         end
     end
     if length(report.ran) > 0
-        reached = find_reached_slots(program, report.ran)
-        use = use_code!(program, reached, [TEST_SIGNATURE])
-        if use.fault != ""
-            error(use.fault)
-        end
-        for slot in use.compiled
-            push!(report.compiled, slot)
-        end
-        results = run_tests(use, reached, report.ran)
-        keep_results!(program, results)
-        for result in results
+        for result in run_and_keep_tests!(program, report.ran, report.compiled)
             push!(report.results, result)
         end
     end
     return report
+end
+
+# Run some tests and keep their results. `compiled` gets the slots whose code the run made.
+function run_and_keep_tests!(program::Program, tests::Vector{Int}, compiled::Vector{Int})
+    reached = find_reached_slots(program, tests)
+    use = use_code!(program, reached, [TEST_SIGNATURE])
+    if use.fault != ""
+        error(use.fault)
+    end
+    for slot in use.compiled
+        push!(compiled, slot)
+    end
+    results = run_tests(use, reached, tests)
+    keep_results!(program, results)
+    return results
 end
 
 # The slots that some functions call, and the slots that these call, and so on, with the functions themselves.

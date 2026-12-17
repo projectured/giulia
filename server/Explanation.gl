@@ -1,0 +1,737 @@
+# Says why a test does not pass. It runs the test again in the program that fails and in the last program where it passed, and finds the first call that gives
+# something else. `runtime/TracedRun.c` describes the two runs, the request and the answer.
+
+const SEARCH_TIME = 2000                     # milliseconds to look for a program where the test passed; the search runs the test where no result is kept
+const SLOWNESS = 20                          # a traced run is slower than a normal one
+const KIND_ARRAY = 10                        # the kinds of types in `runtime/TracedRun.h` after those of `get_type_kind`
+const KIND_STRUCT = 11
+const KIND_MUTABLE_STRUCT = 12
+const ELLIPSIS = 8230                        # the character at the end of a text that is too long
+
+# One of the two programs, with the functions that ran in the test, as texts in their order.
+struct TracedProgram
+    bound::BoundProgram
+    slots::Vector{String}
+    is_used::NumberMap                       # 1 for the name of each of them
+end
+
+# The last program before another one where a test passed, or one with the number 0.
+struct PassedProgram
+    number::Int
+    bound::BoundProgram
+    result::TestResult
+end
+
+# Say why a test of a branch does not pass.
+function answer_explanation(store::Store, branch::String, reference::String)
+    number = get_branch_program(store, branch)
+    bound = open_program(store, number)
+    program = bound.program
+    names = program.names
+    meant = reference
+    if find_byte(reference, 40) == 0
+        meant = combine_texts([reference, "()"])
+    end
+    tests = Int[]
+    for index in find_things(bound, meant)
+        slot = get_number!(names, get_thing_slot(bound, index))
+        if is_test_slot(program, slot)
+            push!(tests, slot)
+        end
+    end
+    if length(tests) == 0
+        refuse_request(store, combine_texts(["the branch ", branch, " has no test ", reference]))
+    elseif length(tests) > 1
+        refuse_request(store, combine_texts(["the branch ", branch, " has more than one test ", reference]))
+    end
+    test = tests[1]
+    error_slot = find_value(find_obstacles(bound, list_faults(bound)).error_slots, test)
+    if error_slot != 0
+        refuse_request(store, show_names(bound, combine_texts([get_text(names, test), " can not run, because ", get_text(names, error_slot), " has an error"])))
+    end
+    result = find_test_result(program, test)
+    writer = make_json_writer()
+    open_object!(writer)
+    write_text_field!(writer, "test", get_text(names, test))
+    write_outcome!(writer, result)
+    if result.outcome == OUTCOME_PASSED
+        close_object!(writer)
+        return make_shown_answer(show_names(bound, make_text(writer.bytes)))
+    end
+    new_program = make_traced_program(bound, result.used)
+    passed = find_passed_program(store, number, bound, test)
+    if passed.number == 0
+        report = compare_runs(store, get_text(names, test), result, [new_program])
+        write_key!(writer, "passed_in")
+        append_text!(writer.bytes, "null")
+        write_run!(writer, bound, report)
+        close_object!(writer)
+        return make_shown_answer(show_names(bound, make_text(writer.bytes)))
+    end
+    report = compare_runs(store, get_text(names, test), result, [make_traced_program(passed.bound, passed.result.used), new_program])
+    write_number_field!(writer, "passed_in", passed.number)
+    write_difference!(writer, new_program, report)
+    write_run!(writer, bound, report)
+    close_object!(writer)
+    return make_shown_answer(write_stored_names(passed.bound, write_names(bound, make_text(writer.bytes))))
+end
+
+function make_shown_answer(text::String)
+    return Answer(true, combine_texts([text, "\n"]))
+end
+
+# Whether the definition in a slot is a test: a function without arguments whose name starts with `test_`.
+function is_test_slot(program::Program, slot::Int)
+    if ask(program, ASK_SOURCE, slot) == ""
+        return false
+    end
+    tree = ask_tree(program, slot)
+    return tree.kind == NODE_FUNCTION && length(tree.children[1].children) == 0 && ask(program, ASK_NAME_ROLE, tree.name) == ROLE_TEST
+end
+
+function write_outcome!(writer::JsonWriter, result::TestResult)
+    write_text_field!(writer, "outcome", get_outcome_name(result.outcome))
+    if result.outcome == OUTCOME_STOPPED
+        write_text_field!(writer, "reason", result.reason)
+    elseif result.outcome == OUTCOME_CRASHED
+        write_number_field!(writer, "signal", result.signal)
+    end
+end
+
+# The kept result of a test, or that of a new run.
+function find_test_result(program::Program, test::Int)
+    result = find_kept_result(program, test)
+    if result.outcome >= 0
+        return result
+    end
+    return run_and_keep_tests!(program, [test], Int[])[1]
+end
+
+function find_passed_program(store::Store, number::Int, bound::BoundProgram, test::Int)
+    end_time = get_time() + SEARCH_TIME
+    none = PassedProgram(0, bound, TestResult(test, 0 - 1, 0, Int[], ""))
+    # No program before the first one that got the name of the test has it.
+    statement = prepare_query!(store, QUERY_FIRST_CHANGE, "SELECT MIN(program) FROM changes WHERE thing = ?")
+    bind_number!(statement, 1, find_name_number!(bound.program, find_function_name(bound.program, test)))
+    first_number = take_number!(statement)
+    statement = prepare_query!(store, QUERY_ANCESTORS, "WITH RECURSIVE ancestors(number) AS (
+        SELECT ? UNION SELECT origins.origin FROM ancestors JOIN origins ON origins.program = ancestors.number)
+        SELECT number FROM ancestors WHERE number >= ? AND number < ? ORDER BY number DESC")
+    bind_number!(statement, 1, number)
+    bind_number!(statement, 2, first_number)
+    bind_number!(statement, 3, number)
+    for passed_number in take_numbers!(statement)
+        if get_time() >= end_time
+            return none
+        end
+        passed_bound = open_program(store, passed_number)
+        slot = move_name(bound, passed_bound, test)
+        if is_test_slot(passed_bound.program, slot) && find_value(find_obstacles(passed_bound, list_faults(passed_bound)).error_slots, slot) == 0
+            result = find_test_result(passed_bound.program, slot)
+            if result.outcome == OUTCOME_PASSED
+                return PassedProgram(passed_number, passed_bound, result)
+            end
+        end
+    end
+    return none
+end
+
+function make_traced_program(bound::BoundProgram, used::Vector{Int})
+    texts = String[]
+    is_used = make_number_map()
+    for slot in used
+        push!(texts, get_text(bound.program.names, slot))
+        set_value!(is_used, slot, 1)
+    end
+    return TracedProgram(bound, sort_shown_texts(texts), is_used)
+end
+
+function get_slot_name(program::TracedProgram, slot::String)
+    return get_number!(program.bound.program.names, slot)
+end
+
+# The slots of the functions that the function in a slot calls.
+function list_called_slots(bound::BoundProgram, slot::Int)
+    if is_c_slot(bound.program.names, slot)
+        return Int[]
+    end
+    return ask_function_answer(bound, slot).called_slots
+end
+
+# The functions that ran and whose calls the report can need: those that a changed function calls, also through others, those that call it in the same way,
+# the test, and the functions that the test calls.
+function find_traced_slots(program::TracedProgram, changed::Vector{String}, test::String)
+    bound = program.bound
+    caller_places = make_number_map()
+    caller_lists = Vector{Int}[]
+    for slot in program.slots
+        name = get_slot_name(program, slot)
+        for called in list_called_slots(bound, name)
+            place = find_value(caller_places, called)
+            if place == 0
+                push!(caller_lists, Int[])
+                place = length(caller_lists)
+                set_value!(caller_places, called, place)
+            end
+            push!(caller_lists[place], name)
+        end
+    end
+    found = make_number_map()
+    waiting = Int[]
+    reached = make_number_map()
+    reached_list = Int[]
+    for slot in changed
+        name = get_slot_name(program, slot)
+        set_value!(found, name, 1)
+        push!(waiting, name)
+        set_value!(reached, name, 1)
+        push!(reached_list, name)
+    end
+    while length(waiting) > 0
+        place = find_value(caller_places, pop!(waiting))
+        if place != 0
+            for caller in caller_lists[place]
+                if find_value(found, caller) == 0
+                    set_value!(found, caller, 1)
+                    push!(waiting, caller)
+                end
+            end
+        end
+    end
+    index = 1
+    while index <= length(reached_list)
+        for called in list_called_slots(bound, reached_list[index])
+            if find_value(reached, called) == 0
+                set_value!(reached, called, 1)
+                push!(reached_list, called)
+            end
+        end
+        index = index + 1
+    end
+    for name in reached_list
+        set_value!(found, name, 1)
+    end
+    test_name = get_slot_name(program, test)
+    set_value!(found, test_name, 1)
+    for called in list_called_slots(bound, test_name)
+        set_value!(found, called, 1)
+    end
+    traced = String[]
+    for slot in program.slots
+        if find_value(found, get_slot_name(program, slot)) != 0
+            push!(traced, slot)
+        end
+    end
+    return traced
+end
+
+# ------------------------------------------------------------------------------------------------------------------------ the two runs
+
+# A call in the answer of the run process. `slot` is a name in the memory of the new program, and `node` is the number of the expression that the function
+# computes, or 0.
+struct TracedCall
+    slot::Int
+    node::Int
+    arguments::String
+    result::String
+end
+
+struct CallList
+    total_count::Int
+    calls::Vector{TracedCall}
+end
+
+# The answer of the run process. `state` is 1 when a call differs, and 2 when the runs differ and no changed function did it.
+struct RunReport
+    state::Int
+    fault::String
+    place::String
+    old_value::String
+    new_value::String
+    difference_calls::CallList
+    fault_calls::CallList
+    last_calls::CallList
+end
+
+# Run a test in the program where it fails, which is the last one, and side by side in the one where it passed, when there is one.
+function compare_runs(store::Store, test::String, result::TestResult, programs::Vector{TracedProgram})
+    new_program = programs[length(programs)]
+    start_writing!(store)
+    # A function that did not change can hold a copy of one that did. Then its normal code is another one, but not its traced code.
+    normal = String[]
+    changed = String[]
+    for slot in programs[1].slots
+        if is_used_in_each(programs, slot)
+            if has_same_code(programs, ASK_CODE, slot)
+                push!(normal, slot)
+            elseif !has_same_code(programs, ASK_TRACED_CODE, slot)
+                push!(changed, slot)
+            end
+        end
+    end
+    end_writing!(store)
+    request = UInt8[]
+    first_caller = 0
+    for index in 1:length(programs)
+        program = programs[index]
+        # A run that gives no result can end in each function.
+        traced = program.slots
+        if result.outcome == OUTCOME_FAILED
+            traced = find_traced_slots(program, changed, test)
+        end
+        normal_use = use_code!(program.bound.program, list_slot_names(program, normal), [TEST_SIGNATURE])
+        if normal_use.fault != ""
+            error(normal_use.fault)
+        end
+        traced_use = use_code_of_kind!(program.bound.program, ASK_TRACED_CODE, list_slot_names(program, traced), String[])
+        if traced_use.fault != ""
+            error(traced_use.fault)
+        end
+        if index == 1
+            first_caller = normal_use.callers[1]
+        end
+        start_writing!(store)
+        write_traced_program!(request, programs, program, traced, make_place_map(program, normal), normal_use, make_place_map(program, traced), traced_use,
+                              make_place_map(program, changed))
+        end_writing!(store)
+    end
+    start_writing!(store)
+    test_number = get_slot_number!(new_program.bound.program, get_slot_name(new_program, test))
+    largest = take_number!(prepare_query!(store, QUERY_LARGEST_SLOT, "SELECT MAX(number) FROM slots"))
+    end_writing!(store)
+    new_time = SLOWNESS * TEST_TIME_LIMIT
+    if result.outcome == OUTCOME_TIME_OVER
+        new_time = TEST_TIME_LIMIT
+    end
+    has_no_result = 1
+    if result.outcome == OUTCOME_FAILED
+        has_no_result = 0
+    end
+    bytes = UInt8[]
+    for word in [largest, length(programs), first_caller, test_number, SLOWNESS * TEST_TIME_LIMIT, new_time, has_no_result]
+        append_word!(bytes, word)
+    end
+    append_bytes!(bytes, request)
+    ending = run_program([read_link("/proc/self/exe"), "compare-test-runs", CODE_FILE], bytes)
+    if ending.code != 0
+        error(combine_texts(["the run process stopped with ", describe_process_end(ending.code), ": ", ending.message]))
+    end
+    reader = AnswerReader(ending.output, 0, make_number_map())
+    state = read_answer_word!(reader)
+    fault = read_answer_text!(reader)
+    place = read_answer_text!(reader)
+    old_value = read_answer_text!(reader)
+    new_value = read_answer_text!(reader)
+    difference_calls = read_calls!(reader, new_program.bound.program)
+    fault_calls = read_calls!(reader, new_program.bound.program)
+    return RunReport(state, fault, place, old_value, new_value, difference_calls, fault_calls, read_calls!(reader, new_program.bound.program))
+end
+
+function is_used_in_each(programs::Vector{TracedProgram}, slot::String)
+    for program in programs
+        if find_value(program.is_used, get_slot_name(program, slot)) == 0
+            return false
+        end
+    end
+    return true
+end
+
+# Whether the code of a kind of a slot is the same in each program. Only a request that writes can call this.
+function has_same_code(programs::Vector{TracedProgram}, kind::Int, slot::String)
+    key = 0
+    for program in programs
+        program_key = store_question_answer!(program.bound.program, kind, get_slot_name(program, slot))
+        if key != 0 && program_key != key
+            return false
+        end
+        key = program_key
+    end
+    return true
+end
+
+function list_slot_names(program::TracedProgram, slots::Vector{String})
+    names = Int[]
+    for slot in slots
+        push!(names, get_slot_name(program, slot))
+    end
+    return names
+end
+
+# The place of each of some slots in their list, by their names in the memory of a program.
+function make_place_map(program::TracedProgram, slots::Vector{String})
+    places = make_number_map()
+    for index in 1:length(slots)
+        set_value!(places, get_slot_name(program, slots[index]), index)
+    end
+    return places
+end
+
+# The place of the code of a slot in a use, or -1.
+function find_code_place_of(places::NumberMap, use::CodeUse, slot::Int)
+    place = find_value(places, slot)
+    if place == 0
+        return 0 - 1
+    end
+    return use.places[place]
+end
+
+# Write what the request says about one program: the code of each slot that ran, the types, and the functions with traced code. Only a request that writes can
+# call this.
+function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProgram}, traced_program::TracedProgram, traced::Vector{String}, normal_places::NumberMap,
+                               normal_use::CodeUse, traced_places::NumberMap, traced_use::CodeUse, changed_places::NumberMap)
+    bound = traced_program.bound
+    program = bound.program
+    names = program.names
+    append_word!(bytes, length(traced_program.slots))
+    for slot in traced_program.slots
+        name = get_slot_name(traced_program, slot)
+        append_word!(bytes, get_slot_number!(program, name))
+        append_word!(bytes, find_code_place_of(normal_places, normal_use, name))
+        append_word!(bytes, find_code_place_of(traced_places, traced_use, name))
+        if find_value(changed_places, name) != 0
+            append_word!(bytes, 1)
+        else
+            append_word!(bytes, 0)
+        end
+    end
+    functions = Int[]
+    types = Int[]
+    is_listed = make_number_map()
+    for slot in traced
+        name = get_slot_name(traced_program, slot)
+        if !is_c_slot(names, name)
+            push!(functions, name)
+            add_type!(types, is_listed, program, ask_function_answer(bound, name).result_type)
+            for argument in ask_tree(program, name).children[1].children
+                add_type!(types, is_listed, program, argument.children[1].name)
+            end
+        end
+    end
+    append_word!(bytes, length(types))
+    for type in types
+        text = get_text(names, type)
+        append_word!(bytes, get_slot_number!(program, type))
+        append_sized_text!(bytes, write_plain_names(programs, text))
+        if has_layout(program, type)
+            layout = ask_layout(program, type)
+            if layout.is_mutable
+                append_word!(bytes, KIND_MUTABLE_STRUCT)
+            else
+                append_word!(bytes, KIND_STRUCT)
+            end
+            append_word!(bytes, 0)
+            append_word!(bytes, length(layout.field_names))
+            for index in 1:length(layout.field_names)
+                append_sized_text!(bytes, write_plain_names(programs, get_text(names, layout.field_names[index])))
+                append_word!(bytes, get_slot_number!(program, layout.field_types[index]))
+            end
+        else
+            append_word!(bytes, get_type_kind(text))
+            if starts_with(text, "Vector{")
+                append_word!(bytes, get_slot_number!(program, get_number!(names, get_element_type(text))))
+            else
+                append_word!(bytes, 0)
+            end
+            append_word!(bytes, 0)
+        end
+    end
+    append_word!(bytes, length(functions))
+    for name in functions
+        append_word!(bytes, get_slot_number!(program, name))
+        append_word!(bytes, get_slot_number!(program, ask_function_answer(bound, name).result_type))
+        arguments = ask_tree(program, name).children[1].children
+        append_word!(bytes, length(arguments))
+        for argument in arguments
+            append_sized_text!(bytes, write_plain_names(programs, get_text(names, argument.name)))
+            append_word!(bytes, get_slot_number!(program, argument.children[1].name))
+        end
+    end
+end
+
+# Add a type, and each type that a value of it can hold.
+function add_type!(types::Vector{Int}, is_listed::NumberMap, program::Program, type::Int)
+    if find_value(is_listed, type) != 0
+        return
+    end
+    set_value!(is_listed, type, 1)
+    push!(types, type)
+    text = get_text(program.names, type)
+    if starts_with(text, "Vector{")
+        add_type!(types, is_listed, program, get_number!(program.names, get_element_type(text)))
+    elseif has_layout(program, type)
+        for field_type in ask_layout(program, type).field_types
+            add_type!(types, is_listed, program, field_type)
+        end
+    end
+end
+
+function get_element_type(type::String)
+    return get_text_part(type, ncodeunits("Vector{") + 1, ncodeunits(type) - 1)
+end
+
+# The kind of a type without a definition in `runtime/TracedRun.h`. Another such type is an array.
+function get_type_kind(type::String)
+    kinds = ["nothing", "Int", "UInt8", "Int32", "UInt32", "UInt64", "Bool", "String", "Ptr{UInt8}"]
+    for kind in 1:length(kinds)
+        if kinds[kind] == type
+            return kind
+        end
+    end
+    return KIND_ARRAY
+end
+
+function append_sized_text!(bytes::Vector{UInt8}, text::String)
+    append_word!(bytes, ncodeunits(text))
+    append_text!(bytes, text)
+end
+
+# A text with the name of each thing whose long number it has, from the last program that has the thing. The two runs join their types and fields by these
+# names.
+function write_plain_names(programs::Vector{TracedProgram}, text::String)
+    if find_byte(text, THING_MARK) == 0
+        return text
+    end
+    bytes = UInt8[]
+    index = 1
+    while index <= ncodeunits(text)
+        name = ""
+        if has_thing_number(text, index)
+            name = find_plain_name(programs, get_text_part(text, index, index + THING_NUMBER_SIZE - 1))
+        end
+        if name == ""
+            push!(bytes, codeunit(text, index))
+            index = index + 1
+        else
+            append_text!(bytes, name)
+            index = index + THING_NUMBER_SIZE
+        end
+    end
+    return make_text(bytes)
+end
+
+function find_plain_name(programs::Vector{TracedProgram}, number::String)
+    place = length(programs)
+    while place >= 1
+        bound = programs[place].bound
+        thing = find_known_thing!(bound, get_number!(bound.program.names, number))
+        if thing != 0 && load_thing!(bound, thing).name != 0
+            return get_text(bound.program.names, load_thing!(bound, thing).name)
+        end
+        place = place - 1
+    end
+    return ""
+end
+
+# Reads the answer of the run process. `names` has the name of each slot number that it read, in the memory of the new program.
+mutable struct AnswerReader
+    text::String
+    place::Int                               # the number of bytes that it read
+    names::NumberMap
+end
+
+function read_answer_word!(reader::AnswerReader)
+    number = 0
+    index = 8
+    while index > 0
+        number = (number << 8) | Int(codeunit(reader.text, reader.place + index))
+        index = index - 1
+    end
+    reader.place = reader.place + 8
+    return number
+end
+
+function read_answer_text!(reader::AnswerReader)
+    size = read_answer_word!(reader)
+    text = get_text_part(reader.text, reader.place + 1, reader.place + size)
+    reader.place = reader.place + size
+    return text
+end
+
+function read_calls!(reader::AnswerReader, program::Program)
+    total_count = read_answer_word!(reader)
+    calls = TracedCall[]
+    for index in 1:read_answer_word!(reader)
+        number = read_answer_word!(reader)
+        node = read_answer_word!(reader)
+        arguments = read_answer_text!(reader)
+        push!(calls, TracedCall(find_number_slot!(reader, program, number), node, arguments, read_answer_text!(reader)))
+    end
+    return CallList(total_count, calls)
+end
+
+# The name of the slot with a number of the program table.
+function find_number_slot!(reader::AnswerReader, program::Program, number::Int)
+    name = find_value(reader.names, number)
+    if name == 0
+        statement = prepare_query!(program.store.store, QUERY_SLOT_OF_NUMBER, "SELECT slot FROM slots WHERE number = ?")
+        bind_number!(statement, 1, number)
+        name = load_name!(program, take_number!(statement))
+        set_value!(reader.names, number, name)
+    end
+    return name
+end
+
+# -------------------------------------------------------------------------------------------------------------------------- the answer
+
+function describe_call(bound::BoundProgram, call::TracedCall)
+    slot = get_text(bound.program.names, call.slot)
+    return combine_texts([get_text_part(slot, 1, find_byte(slot, 40) - 1), call.arguments])
+end
+
+# The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is "" when the function ended before its first
+# call and before its first operation that can end the run.
+function get_expression(bound::BoundProgram, call::TracedCall)
+    if call.node == 0
+        return ""
+    end
+    text = find_shown_expression(bound, find_slot_thing(bound, call.slot), call.node)
+    bytes = UInt8[]
+    is_space = false
+    for index in 1:ncodeunits(text)
+        byte = codeunit(text, index)
+        if byte == UInt8(32) || byte >= UInt8(9) && byte <= UInt8(13)
+            if !is_space
+                push!(bytes, UInt8(32))
+            end
+            is_space = true
+        else
+            push!(bytes, byte)
+            is_space = false
+        end
+    end
+    if count_characters(bytes) <= 100
+        return make_text(bytes)
+    end
+    shortened = UInt8[]
+    count = 0
+    for byte in bytes
+        if byte < UInt8(128) || byte >= UInt8(192)
+            count = count + 1
+        end
+        if count <= 99
+            push!(shortened, byte)
+        end
+    end
+    append_character!(shortened, ELLIPSIS)
+    return make_text(shortened)
+end
+
+# Add a character of three bytes in UTF-8.
+function append_character!(bytes::Vector{UInt8}, character::Int)
+    push!(bytes, UInt8(224 | (character >>> 12)))
+    push!(bytes, UInt8(128 | ((character >>> 6) & 63)))
+    push!(bytes, UInt8(128 | (character & 63)))
+end
+
+# The calls that wait for the first call of a list, the innermost one first, and how many more there are. The last call is the one at `last`.
+function write_callers!(writer::JsonWriter, bound::BoundProgram, list::CallList, last::Int)
+    write_key!(writer, "callers")
+    open_list!(writer)
+    for index in 2:last
+        call = list.calls[index]
+        start_value!(writer)
+        open_object!(writer)
+        write_text_field!(writer, "call", describe_call(bound, call))
+        write_open_field!(writer, "expression", get_expression(bound, call))
+        close_object!(writer)
+    end
+    close_list!(writer)
+    if list.total_count != last
+        write_number_field!(writer, "more_callers", list.total_count - last)
+    end
+end
+
+# The place in the calls that were open at the end of a run of the call that differs, when all calls around it are the same too, or 0.
+function find_common_call(report::RunReport)
+    calls = report.difference_calls.calls
+    fault_calls = report.fault_calls.calls
+    place = report.fault_calls.total_count - report.difference_calls.total_count + 1
+    if place < 1 || place > length(fault_calls) || fault_calls[place].slot != calls[1].slot
+        return 0
+    end
+    index = 2
+    while place + index - 1 <= length(fault_calls) && index <= length(calls)
+        call = fault_calls[place + index - 1]
+        if call.slot != calls[index].slot || call.node != calls[index].node
+            return 0
+        end
+        index = index + 1
+    end
+    return place
+end
+
+function write_difference!(writer::JsonWriter, program::TracedProgram, report::RunReport)
+    bound = program.bound
+    if report.state == 1
+        calls = report.difference_calls.calls
+        write_key!(writer, "first_difference")
+        open_object!(writer)
+        write_text_field!(writer, "call", describe_call(bound, calls[1]))
+        if report.place != ""
+            write_text_field!(writer, "place", report.place)
+        end
+        write_text_field!(writer, "before", report.old_value)
+        write_text_field!(writer, "now", report.new_value)
+        write_callers!(writer, bound, report.difference_calls, length(calls))
+        close_object!(writer)
+        return
+    end
+    note = "the test gave the same in both programs when it ran again"
+    if report.state != 0
+        note = "the two runs differ, and no changed function did it"
+    end
+    parts = [note]
+    for slot in program.slots
+        name = get_slot_name(program, slot)
+        if is_c_slot(bound.program.names, name) && !is_c_function_pure(bound.program, name)
+            if length(parts) == 1
+                push!(parts, "; these functions of C can give something else each time: ")
+            else
+                push!(parts, ", ")
+            end
+            push!(parts, slot)
+        end
+    end
+    write_key!(writer, "first_difference")
+    append_text!(writer.bytes, "null")
+    write_text_field!(writer, "note", combine_texts(parts))
+end
+
+# Where the run ended, when it gave no result, and the last calls of the test, when it ran alone.
+function write_run!(writer::JsonWriter, bound::BoundProgram, report::RunReport)
+    if report.fault != ""
+        call = report.fault_calls.calls[1]
+        # The report has the callers of the call that differs already.
+        last = 0
+        if report.state == 1
+            last = find_common_call(report)
+        end
+        if last == 0
+            last = length(report.fault_calls.calls)
+        end
+        write_key!(writer, "ended")
+        open_object!(writer)
+        write_text_field!(writer, "reason", report.fault)
+        write_text_field!(writer, "call", describe_call(bound, call))
+        write_open_field!(writer, "expression", get_expression(bound, call))
+        write_callers!(writer, bound, report.fault_calls, last)
+        close_object!(writer)
+    end
+    calls = report.last_calls.calls
+    if length(calls) == 0
+        return
+    end
+    write_key!(writer, "last_calls")
+    open_list!(writer)
+    for call in calls
+        start_value!(writer)
+        open_object!(writer)
+        write_text_field!(writer, "call", describe_call(bound, call))
+        write_open_field!(writer, "result", call.result)
+        close_object!(writer)
+    end
+    close_list!(writer)
+    if report.last_calls.total_count != length(calls)
+        write_number_field!(writer, "more_calls", report.last_calls.total_count - length(calls))
+    end
+end

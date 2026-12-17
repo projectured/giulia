@@ -18,8 +18,10 @@ function compare_servers(random, command_count)
             function compare(arguments, input = "")
                 # The server in Julia gives a short number no second time, also after an edit that was refused.
                 server.store.last_number[] = find_last_stored_number(server.store)
-                expected = answer_request!(server, arguments, input)
-                code, text = send_request(folder, arguments, input)
+                time = @elapsed expected = answer_request!(server, arguments, input)
+                time += @elapsed code, text = send_request(folder, arguments, input)
+                # The search for a program where the test passed has a limit of time, so a slow search can find another program in each server.
+                arguments[1] == "explain" && time > 2 && (counts[:slow_explain] = get(counts, :slow_explain, 0) + 1)
                 # With other settings, the compiler makes other code, so the counts of the compiled functions and of the tests that ran can differ.
                 if has_other_settings[]
                     text, expected_text = remove_counts(text), remove_counts(expected.text)
@@ -31,14 +33,14 @@ function compare_servers(random, command_count)
                 number = last_number[]()
                 # An edit that stored no program can have drawn numbers for new things. The next edit draws the same ones, and the server in Julia would take others when
                 # it remembers these.
-                arguments[1] in ("show", "test", "uses", "list", "compare") || number > programs[] || empty!(server.branches)
+                arguments[1] in ("show", "test", "uses", "list", "compare", "explain") || number > programs[] || empty!(server.branches)
                 if number > programs[]
                     programs[] = number
                     parts, expected_parts = read_new_parts(folder, number), read_parts(server.store, number)
                     counts[:different] += !compare_results("in the program $number, after $(join(arguments, ' ')), with the input\n$input",
                                                            sort_parts(setdiff(parts, expected_parts)), sort_parts(setdiff(expected_parts, parts)))
                 end
-                return expected.is_good
+                return expected
             end
             try
                 branches = ["main"]
@@ -48,12 +50,18 @@ function compare_servers(random, command_count)
                     name = Symbol(arguments[1])
                     counts[name] = get(counts, name, 0) + 1
                     counts[:late] += "--from" in arguments && parse(Int, arguments[4]) != get_program_number(server.store, branch)
-                    is_good = compare(arguments, input)
+                    is_good = compare(arguments, input).is_good
                     counts[:refused] += !is_good
                     is_good && arguments[1] == "branch" && push!(branches, arguments[2])
                     is_good && arguments[1] == "delete-branch" && filter!(!=(arguments[2]), branches)
                     if branch in branches
-                        rand(random) < 0.2 && compare(["test", branch])
+                        if rand(random) < 0.2
+                            tests = [String(found[1]) for found in eachmatch(r"\{\"test\": \"([^\"]*)\"", compare(["test", branch]).text)]
+                            if !isempty(tests) && rand(random) < 0.5
+                                counts[:explain] = get(counts, :explain, 0) + 1
+                                compare(["explain", branch, rand(random, [tests; "test_a()"])])
+                            end
+                        end
                         if rand(random) < 0.3
                             query = choose_random_query(random, get_branch_state!(server, branch).checked, branches, branch)
                             counts[Symbol(query[1])] = get(counts, Symbol(query[1]), 0) + 1

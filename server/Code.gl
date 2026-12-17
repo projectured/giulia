@@ -94,9 +94,9 @@ function find_code_place(store::Store, key::Int)
     return place
 end
 
-# The text for LLVM of the function in a slot, with the numbers of the slots that it calls. Only a request that writes can call this.
-function make_code_text!(program::Program, slot::Int)
-    code = read_code(program, ask(program, ASK_CODE, slot))
+# The text for LLVM of the code of a kind of the function in a slot, with the numbers of the slots that it calls. Only a request that writes can call this.
+function make_code_text!(program::Program, kind::Int, slot::Int)
+    code = read_code(program, ask(program, kind, slot))
     numbers = Int[]
     for called in code.slots
         push!(numbers, get_slot_number!(program, called))
@@ -106,6 +106,11 @@ end
 
 # Get the machine code of the functions in some slots, and of the code that calls a function of each signature. Make what the store does not have.
 function use_code!(program::Program, slots::Vector{Int}, signatures::Vector{String})
+    return use_code_of_kind!(program, ASK_CODE, slots, signatures)
+end
+
+# The same for the code of a kind: `ASK_CODE`, or `ASK_TRACED_CODE` for a traced run.
+function use_code_of_kind!(program::Program, kind::Int, slots::Vector{Int}, signatures::Vector{String})
     store = program.store.store
     use = CodeUse(Int[], Int[], Int[], Int[], "")
     works = CodeWork[]
@@ -115,11 +120,11 @@ function use_code!(program::Program, slots::Vector{Int}, signatures::Vector{Stri
     start_writing!(store)
     for slot in slots
         push!(use.numbers, get_slot_number!(program, slot))
-        key = store_question_answer!(program, ASK_CODE, slot)
+        key = store_question_answer!(program, kind, slot)
         push!(keys, key)
         place = find_code_place(store, key)
-        if place < 0
-            push!(works, CodeWork(key, make_code_text!(program, slot), slot))
+        if place < 0 && !has_code_work(works, key)
+            push!(works, CodeWork(key, make_code_text!(program, kind, slot), slot))
             push!(use.compiled, slot)
         end
         push!(places, place)
