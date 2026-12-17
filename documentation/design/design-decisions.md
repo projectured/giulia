@@ -702,7 +702,7 @@ mean it.
 - **What keeps a test right:** the table is a part of its record. After the new name, the tests that used this field by its name run again.
 - **Rejected:** each use must know its struct, which needs a change in about 15,000 places. **Rejected:** all fields with one name are one thing. A new name then changes structs that
   nobody meant.
-- **Shown by:** [count-open-fields.jl](../../probe/count-open-fields.jl).
+- **Shown by:** [count-open-fields.jl](../../probe/count-open-fields.jl), and [field-read-costs.c](../../probe/field-read-costs.c) for the speed: such a read needs 2 to 10 ns, less than in Julia.
 
 ## 54. A field as a value is its name
 
@@ -720,7 +720,7 @@ field. If not, the use stays open.
 
 - **Why:** a field of a document of projectured holds a cell, and `document.title` gives what the cell holds.
 - **Rejected:** no such methods. Most uses of a document then need a change.
-- **The way is a proposal:** the compiler puts a copy of the method into the caller, where the name is known. So the read needs no table. The plan measures it.
+- **The way is a proposal:** the compiler puts a copy of the method into the caller, where the name is known. So the read needs no table. [field-read-costs.c](../../probe/field-read-costs.c) shows that only the mark of the method is added, 0.1 ns.
 
 ## 56. The library is our own code, and only its hard parts are copies
 
