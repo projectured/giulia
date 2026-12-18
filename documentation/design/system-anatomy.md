@@ -59,7 +59,10 @@ cc -std=c11 -D_GNU_SOURCE -O2 -rdynamic -o giulia runtime/*.c
 - Each request gets a process of its own, which is a copy of the server. A fault in a request ends only this process, and the server
   sends its reason to the agent, also for a `SIGKILL` of the system. When an agent does not wait for its answer, the server ends the process.
 - The server itself keeps only the numbers of two files in its state. It gives the files of a request to `epoll`, which gives them back
-  with the event.
+  with the event. The runtime starts the memory of the server again at each event (`start_run` in `runtime/Machine.c`), so nothing else lives from one
+  event to the next.
+- **Planned:** a holder for each branch, a copy of the server that keeps the newest program of the branch in memory. It answers each read itself, and each edit
+  runs in a copy of it, which becomes the holder when it wrote the new program ([decision 84](design-decisions.md#84-a-holder-keeps-the-newest-program-of-a-branch)).
 - The process of a request opens the store, and reads a thing or a question the first time that the compiler asks for it
   (`server/StoredThing.gl`, `server/StoredQuestion.gl`). The server in Julia has the same functions in `compiler/NoStore.gl`, which read memory.
 - An edit writes its program, the check of the program and the move of the branch in one transaction (`server/StoreWrite.gl`). When another
@@ -795,7 +798,10 @@ see, such as `> 0` in place of `!= 0` for a count. A missed fault is a question 
 - A merge with conflicts names no program. When another agent changes one of the two branches before the decision comes, the decision is about the newer programs.
 - A merge is refused when a new name in one branch gives two methods of the other branch the same types. An agent must change one of the branches first.
 - When both branches add a field with the same name to a struct, these are two fields, so the content of the struct is a conflict.
-- A declaration about a library, such as `LIBC_strlen_is_pure`, holds by the name of its constant. So a new name of the library ends it.
+- A declaration about a library, such as `LIBC_strlen_is_pure`, holds by the name of its constant. So a new name of the library ends it. Decision 9 plans the
+  declaration as data of the program, which holds by the number of the library.
+- A request that reads the whole program reads each thing from the store: with 10,000 functions, `show main` takes 193 ms, and `list main position` 190 ms.
+  Decision 84 plans a holder for each branch.
 - `set` can change the comment of a group, but only `set --whole` can remove it.
 - The comment of a definition can not start with a line such as `# group motion.gl`, because this line starts a group in the text of a program.
 - A crash of the compiler ends the server.

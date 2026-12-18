@@ -1,12 +1,9 @@
 # A holder keeps the program of a branch
 
-> **Status (2026-12-18):** written after three answers of the owner (section 2), and approved by the owner on 2026-12-18, with its five new mechanisms (section 3). Its code starts after step 3 of
-> [the system that needs no Julia](the-system-needs-no-julia.md) lands, because both change `runtime/Server.c`, `server/OpenProgram.gl` and
-> `test/NewServerTest.jl`. That step changes the start of the server: the code comes from `open_code`, and the server can compile itself and start
-> again with `execv` before it takes a request. The table of holders starts empty at each start, so step 2 builds on that code.
->
-> **Step 1 is done (2026-12-18), and it stopped the plan** ([section 7](#7-what-step-1-gave)): `list main position`, `save` and the report stay above their
-> limits as copies of a holder, and an edit that many functions reach takes 7 times as long. The owner then chose a holder for each branch, and not the server (decision 4). The plan waits for a decision between the proposals 1 and 2 of section 7.
+> **Status (2026-12-18):** approved by the owner on 2026-12-18 after three answers (section 2). Step 1, the probe, stopped it
+> ([section 7](#7-what-step-1-gave)). The owner then made decisions 4 and 5, and this is the new form of the plan for them, with new steps 2 to 5. **The new form
+> waits for the approval of the owner.** The code builds on the start of the server of step 3 of [the system that needs no Julia](the-system-needs-no-julia.md),
+> which landed on 2026-12-18. Step 4 needs steps 2 and 3 of [plan C](the-program-gets-its-memory-back.md): the search for free memory, and `try`.
 
 ## 1. The goal
 
@@ -33,75 +30,84 @@ This plan answers one question:
 
 ## 2. What is decided
 
-The owner answered three questions on 2026-12-18:
+The owner answered three questions on 2026-12-18, and made two more decisions after step 1:
 
 | | Decision |
 |---|---|
-| 1 | Each request of a branch starts from the newest program of the branch in a **holder**: a process that keeps this program in memory. Each request is a copy of the holder. This holds for edits and test reports too, and not only for the requests that read the whole program. |
+| 1 | Each request of a branch starts from the newest program of the branch in a **holder**: a process that keeps this program in memory. Each request is a copy of the holder. This holds for edits and test reports too, and not only for the requests that read the whole program. Decision 5 changes it for the reads. |
 | 2 | A holder ends after 10 minutes without a request, and at most N holders are there at one time. N is a setting of the server, such as 8. A new holder ends the holder that waited longest. |
 | 3 | The owner: "We should go on the direction where garbage collection will be implemented soon." The question had three options for the change of a holder after an edit. This plan takes option 1, without the bound that the assistant proposed with it: the request that wrote the new program of a branch becomes its holder, and the old holder ends. The search for free memory of [plan C](the-program-gets-its-memory-back.md) gives the memory of a holder back. |
 | 4 | After step 1, on 2026-12-18: a holder for each branch, and not the server. The owner asked whether the server can keep the programs, because another agent makes the garbage collector of plan C. A copy of the server would then copy the programs of all branches for each request: a copy of a process with 1,320 MB, which is 8 programs of 10,000 functions, takes 40 to 59 ms (section 7). |
+| 5 | After step 1, on 2026-12-18, the owner agreed with the proposal of the assistant: a holder answers each read itself, and an edit runs in a copy of the holder, which becomes the holder when it wrote the new program (decision 3). So a refused edit needs no undo: its copy ends. The other way was an edit in the holder itself, which must undo what it changed in memory when it is refused. |
 
 All other choices in this plan are proposals of the assistant. Section 3 names each new mechanism.
 
 ## 3. The design
 
-**New mechanisms** that this plan adds to the server:
+**New mechanisms** that this plan adds to the server and to the compiler:
 
-1. The server reads the command of a request before a process exists, with `MSG_PEEK`.
+1. The server reads the command and the branch of a request before a process gets it, with `MSG_PEEK`.
 2. The server keeps a table of its holders. Until now it keeps only the numbers of files, in the events of `epoll`.
-3. A holder makes the copy for a request with `clone` and the flag `CLONE_PARENT`, so the parent of the copy is the server.
-4. The server gives a connection to a holder through a socket pair, with `SCM_RIGHTS`.
-5. A request tells the server through the same socket pair that it holds a program now, or that a holder is old.
+3. The server gives a connection to a holder through a socket pair, with `SCM_RIGHTS`.
+4. A holder answers a read itself. For an edit it makes a copy with `clone` and the flags `CLONE_PARENT | CLONE_PIDFD`, so that the server is the parent of the copy.
+5. A holder and its copies tell the server through the same socket pair: the end of a read, a copy that holds a new program now, and a holder that is old.
+6. A read that the holder refuses ends with an exception, which the holder catches. Today a refused request ends its own process, at 38 places in 12 files.
+7. Each answer of the compiler keeps the list of its readers in memory, and the marks of all answers are in one list of bytes.
 
 **The path of a request.**
 
 1. The server takes a connection, and waits with `epoll` until the connection has the arguments. A request is its size, the count of its arguments, the
-   arguments, and then the input, so the first bytes have the command and the branch. `MSG_PEEK` leaves the bytes in the connection for the process that
-   answers.
-2. These commands go to the holder of their branch: `set`, `rename`, `delete`, `move`, `bind`, `show`, `test`, `uses`, `list`, `compare`, `run`, `explain`,
-   `save`, and `merge` with the holder of its target branch. `branch`, `delete-branch`, `load`, `collect` and a wrong command get a copy of the server,
-   as now.
-3. The server sends the connection and the file for the fault to the holder. The holder makes the copy with `clone(CLONE_PARENT | CLONE_PIDFD)`, and sends
-   the `pidfd` of the copy back. So the copy shares the pages of the holder, and the server watches it as each request now: its end with a fault gives the
-   fault answer, and an agent that leaves gives it the signal 9.
-4. The copy connects to the store again and starts a transaction of its own, as the copies for the tests and for a run message do now. It answers with
-   the program of the holder in place of an empty one.
+   arguments, and then the input, so the first bytes have the command and the branch. `MSG_PEEK` leaves the bytes in the connection.
+2. These commands go to the holder of their branch: the reads `show`, `test`, `uses`, `list`, `compare`, `run`, `explain` and `save`, and the edits `set`,
+   `rename`, `delete`, `move`, `bind`, and `merge` with the holder of its target branch. `branch`, `delete-branch`, `load`, `collect` and a wrong command get a
+   copy of the server, as now.
+3. The server sends the connection to the holder, and keeps its own copy of the connection, as now. So it can still send the answer about a fault.
+4. **A read:** the holder answers it with its own connection to the store, tells the server that the read ended, and waits for the next request.
+5. **An edit:** the holder makes a copy for it, and sends the `pidfd` of the copy to the server, which watches it as each request now. The copy connects to the
+   store again and starts a transaction of its own, as the copies for the tests do now.
 
 **A holder.**
 
 - The server makes a holder as a copy of itself, when a request comes for a branch that has none. The holder opens the newest program of the branch,
   loads each thing with its text, and ends its transaction before it waits, so it does not stop a checkpoint of SQLite. The first request waits for it.
-- A holder that an edit made also has each question and record that its edit read. So the questions that edits need come with the edits.
-- Between two requests, a holder only waits for its socket. A copy writes only into its own pages, so a request does not change its holder.
+- A holder waits inside one call of the program of the server, because the runtime starts the memory of the server again at each event (section 7).
+- What a read keeps in memory stays for the next read. The compiler already keeps the printed text of each definition in the program, so a second `save`
+  or `list` prints only what changed. The search for free memory of plan C runs between two reads, as section 5 of plan C says for an instance.
 
 **The change of a holder.**
 
-- A request that wrote the new program of its branch answers the agent and closes the connection. Then it tells the server that it holds this program,
-  and waits as the holder. The server ends the old holder with the signal 9.
+- The copy of an edit that wrote the new program of its branch answers the agent and closes the connection. Then it tells the server that it holds this
+  program, and waits as the holder. The server ends the old holder with the signal 9. A refused edit ends its copy, and the holder does not change.
 - Two edits of one branch at the same time are two copies of one holder. The first one that writes becomes the holder. The second one merges into the new
   program, as decision 77 says, and becomes the holder after it. The server takes a holder only for a program with a larger number than that of the
   holder that it has.
-- Each request checks that its branch still has the program of its holder. When another process moved the branch, for example a `load`, the request reads
-  the newest program from the store, as now, and tells the server, which ends the old holder.
+- Each request checks that its branch still has the program of its holder. When another process moved the branch, for example a `load`, a read in the holder
+  opens the newest program and keeps it in place of the old one, and a copy of an edit reads the newest program from the store, as now.
+
+**The edit in a copy.** Step 1 showed two causes for an edit of 87 ms in place of 12.6 ms. `update_program!` marks each answer in memory that reads the
+change, and reads the readers of each one from SQLite. And the marks lie in the answers all over the memory of the holder, so the copy writes 56 MB of pages
+that the system must copy first. Mechanism 7 removes both: the holder has the readers of its answers in memory, and the copy of an edit writes its marks into
+a few pages.
 
 **The ends of a holder.** The server ends a holder after 10 minutes without a request, with the timeout of `epoll_wait`, and the holder that waited longest
-when a new one would be holder N + 1. A holder that ends with a fault gives no answer to anyone. The server removes it, and the next request of its branch
-makes a new one. When the server ends, each holder ends, because each one is a child of the server.
+when a new one would be holder N + 1. A holder that ends with a fault while it answers a read gives the agent the answer about the fault, through the server.
+The server removes it, and the next request of its branch makes a new one. When the server ends, each holder ends, because each one is a child of the server.
 
-**Memory.** A copy shares the pages of its holder, and adds only the pages that it writes. Until plan C, a holder keeps the work memory of each edit
-that made it. Decision 2 bounds the count of holders and their age. With plan C, a holder searches for free memory between two requests, as section 5
-of plan C says for an instance, and the copies share the pages that the search moved.
+**Memory.** A copy for an edit shares the pages of its holder, and adds only the pages that it writes. The search for free memory of plan C gives back what
+the reads and the edits leave. Decision 2 bounds the count of holders and their age.
 
-**What the language gets:** nothing new. `clone`, `sendmsg` and `recvmsg` with `SCM_RIGHTS`, `recv` with `MSG_PEEK` and the timeout of `epoll_wait` are
-calls of C, as the server makes now.
+**What the language gets:** nothing new from this plan. `clone`, `sendmsg` and `recvmsg` with `SCM_RIGHTS`, `recv` with `MSG_PEEK` and the timeout of
+`epoll_wait` are calls of C, as the server makes now. `try` comes from plan C.
 
 **Rejected:** a holder for each program in place of each branch. An agent asks mostly for the newest program of its branch, and each old program would
 need memory. **Rejected:** a request process from the server that gives its connection to the holder, and waits. Each request would need two processes,
 and the server could not see the fault of the one that answers. **Rejected:** a holder that reads the changes of each edit from the store. It reads
-what the request of the edit had in memory already.
+what the request of the edit had in memory already. **Rejected:** the server as the holder (decision 4). **Rejected:** each read in a copy of the holder, the form of
+step 1. The copy costs 1.6 ms, and with the pages that it writes it has 70 % of `list main position`. **Rejected:** an edit in the holder itself (decision 5).
 
 ## 4. The steps
+
+The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit.
 
 - [x] **Step 1: the probe** (2026-12-18, [section 7](#7-what-step-1-gave)). It stopped the plan for a decision of the owner. A probe in C and in the server,
   without the change of the server:
@@ -110,36 +116,41 @@ what the request of the edit had in memory already.
   2. `clone` with `CLONE_PARENT` and the pass of a connection: the time from the connection of an agent to the first byte of the answer, with a
      holder and without it.
   3. The memory of a holder after 1, 10 and 100 changes of the holder by edits.
+- [ ] **Step 2: the edit in a copy.** Mechanism 7 in the compiler and in the store.
+  *Done when* an edit of `wrap` that all others reach takes at most 25 ms as a copy of the holder of
+  [holder-server.patch](../../probe/holder-server.patch), and the whole suite passes. **If it takes more, the plan stops for a decision of the owner,** with a profile.
+- [ ] **Step 3: the holders.** Mechanisms 1 to 5 in the server, with each read in a copy of the holder until step 4. Tests: the path of each command, the change of
+  a holder, two edits at the same time, a branch that another process moved, the end after the pause and after N.
+- [ ] **Step 4: the reads in the holder itself.** Mechanism 6, and the search for free memory between two reads. *Needs* steps 2 and 3 of plan C. Tests: a refused
+  read and a fault in a read, each followed by another read of the same holder, and 1,000 reads with the memory of the holder.
+- [ ] **Step 5: the faults, the proof and the measures.** `SIGKILL` for a holder during a read, for the copy of an edit, and for a copy that becomes a holder. Section 5
+  with a report in this plan, a new decision in `design-decisions.md`, and `system-anatomy.md`.
 
-  *Done when* section 7 has the numbers. **If a holder does not bring `list`, `save` and the report under their limits, the plan stops for a decision of the
-  owner**, with a profile of the rest. Part 7 found that `make_shown_definition`, which prints each definition, has 33 % of `list main position`, and a
-  holder does not remove it.
-- [ ] **Step 2: the holders.** Section 3 in the server, with tests: the path of each command, the change of a holder, two edits at the same time, a branch
-  that another process moved, the end after the pause and after N.
-- [ ] **Step 3: the faults, the proof and the measures.** `SIGKILL` for a holder, for its copy, and for a request that becomes a holder. Section 5 with a
-  report in this plan, a new decision in `design-decisions.md`, and `system-anatomy.md`.
+Steps 2 and 3 can start after the approval of this form. Step 4 waits for plan C.
 
 ## 5. The proof and the measures
 
 **The proof.** The kinds `servers` and `store` of `test/run-comparisons.jl` give the same answers as now. They run with N = 2, so that holders end
 often, and with a pause of 1 s in place of 10 minutes. The tests set both with variables of the environment, as `GIULIA_SEED`.
 
-**The measures** with 10,000 functions, for both servers. The limits are proposals of the assistant.
+**The measures** with 10,000 functions, for both servers, after step 4. The limits are proposals of the assistant.
 
 | | Measure | Limit |
 |---|---|---|
-| 1 | the requests of section 1 | the limits of section 1 |
-| 2 | from the connection of an agent to the first byte of the answer, more than without a holder | 2 ms |
-| 3 | memory that one copy of a holder has alone at the first look | 512 kB |
-| 4 | the start of a holder of 10,000 functions | the time of `show main` now |
-| 5 | memory of a holder after 100 changes of the holder by edits | information, until plan C |
+| 1 | the requests of section 1, without the report of a failed test | the limits of section 1 |
+| 2 | the report of a failed test | for information: its time is in the traced runs (section 6) |
+| 3 | from the connection of an agent to the first byte of the answer, more than now | 0.5 ms for a read, 2 ms for an edit |
+| 4 | memory that the copy of a holder for an edit has alone at the first look | 512 kB |
+| 5 | the start of a holder of 10,000 functions | the time of `show main` now |
+| 6 | memory of a holder after 100 edits, and after 1,000 reads | two times the memory of a new holder |
 
 ## 6. Not in this plan
 
-- The search for free memory: plan C.
+- The search for free memory and the exceptions: plan C.
 - A holder for a program that is not the newest of its branch. A request with `--from` and an older program reads that program from the store, as now,
   and merges into the program of its holder.
-- A holder that keeps printed texts, such as each definition for `list`, unless step 1 shows that the limits need it. Then it is a decision of the owner.
+- The report of a failed test. Step 1 found its time in the traced runs: the code of the traced program, SQLite, and copies of processes. It needs a plan of its own.
+- A SHA-256 that is as fast as one in C. Step 1 gave the SHA-256 of the language 25 % of `save`.
 
 ## 7. What step 1 gave
 
@@ -215,10 +226,16 @@ for a decision of the owner, as step 1 says.
 With each of the three, `save` and the report need work of their own, because a holder does not remove it: the printed text of each definition kept in the
 store, a SHA-256 that is as fast as one in C, and the code of the traced program kept in the store.
 
+**What the owner decided:** decision 4 rejects proposal 3. Decision 5 takes a form between proposals 1 and 2: each read in the holder itself, and each edit in a copy
+of the holder, with the step of proposal 2 that makes the edit cheap. The printed texts need no work of their own, because a read in the holder keeps them.
+
 ## 8. Risks
 
-- `list` can stay above 10 ms, because the print of each definition stays (step 1 measures it).
-- The pass of a connection is a new way into a process. The server keeps its own copy of the connection until the copy that answers ends, as now, so it
-  can still send the fault answer.
-- A copy must not use a connection to SQLite that another process opened. Each copy connects again, as the copies for the tests and for a run message do.
-- The server reads the arguments before a process exists. An agent that sends its arguments slowly holds a file of the server, but no process.
+- `save` can stay above 50 ms because of the SHA-256 of the language, which needs about 40 ms for the text of 10,000 functions.
+- The lists of readers in memory make a holder larger. Step 2 measures how much.
+- Until step 4, each read is a copy of the holder, which costs 1.6 ms and the pages that the read writes.
+- A fault that is no exception, such as a signal in a C function, ends the holder during a read. The next request of its branch waits for a new holder.
+- The pass of a connection is a new way into a process. The server keeps its own copy of the connection until the read or the copy ends, so it can still
+  send the answer about a fault.
+- A copy must not use a connection to SQLite that another process opened. Each copy of an edit connects again, as the copies for the tests do.
+- The server reads the arguments before a process gets them. An agent that sends its arguments slowly holds a file of the server, but no process.
