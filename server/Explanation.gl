@@ -23,9 +23,9 @@ struct PassedProgram
 end
 
 # Say why a test of a branch does not pass.
-function answer_explanation(store::Store, branch::String, reference::String)
+function answer_explanation(store::Store, holder::Holder, branch::String, reference::String)
     number = get_branch_program(store, branch)
-    bound = open_program(store, number)
+    bound = open_held_program(holder, store, number)
     program = bound.program
     names = program.names
     meant = reference
@@ -152,7 +152,7 @@ end
 
 # The slots of the functions that the function in a slot calls.
 function list_called_slots(bound::BoundProgram, slot::Int)
-    if is_c_slot(bound.program.names, slot)
+    if is_made_slot(bound.program.names, slot)
         return Int[]
     end
     return ask_function_answer(bound, slot).called_slots
@@ -418,7 +418,7 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
     is_listed = make_number_map()
     for slot in traced
         name = get_slot_name(traced_program, slot)
-        if !is_c_slot(names, name)
+        if !is_made_slot(names, name)
             push!(functions, name)
             add_type!(types, is_listed, program, ask_function_answer(bound, name).result_type)
             for argument in ask_tree(program, name).children[1].children

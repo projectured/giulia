@@ -38,7 +38,6 @@ end
 mutable struct Question
     kind::Int
     name::Int
-    state::Int
     answer::Int                              # 0 when there was none yet
     reads::Vector{Int}                       # the record of the answer in this program
     readers::Vector{Int}                     # the questions whose answer read this one
@@ -53,6 +52,7 @@ mutable struct Program
     answers::TextTable
     numbers::Vector{Int}                     # the number of the question with a kind and a name, or 0
     questions::Vector{Question}
+    states::Vector{UInt8}                    # the state of each question, such as `STATE_VALID`: in one list, so that the marks of an edit write few pages
     open_reads::Vector{Vector{Int}}          # what each question that is computed now read; the last one is the innermost
     needed::Int                              # the first question that has no answer yet, and that a computation needs
     circle::Vector{Int}                      # the slots of the functions that call each other, while their answers are computed
@@ -67,7 +67,7 @@ mutable struct Program
 end
 
 function make_program()
-    return Program(make_names(), make_text_table(), Int[], Question[], Vector{Int}[], 0, Int[], Int[], Int[], Int[], Int[], Int[], UInt8[], Int[], make_program_store())
+    return Program(make_names(), make_text_table(), Int[], Question[], UInt8[], Vector{Int}[], 0, Int[], Int[], Int[], Int[], Int[], Int[], UInt8[], Int[], make_program_store())
 end
 
 # A function can wait for the result type of another one through a long chain of calls. So these questions do not call each
@@ -80,13 +80,22 @@ function is_input(kind::Int)
     return kind <= ASK_CONSTANTS
 end
 
+function get_question_state(program::Program, number::Int)
+    return Int(program.states[number])
+end
+
+function set_question_state!(program::Program, number::Int, state::Int)
+    program.states[number] = UInt8(state)
+end
+
 function get_question!(program::Program, kind::Int, name::Int)
     place = (name - 1) * KIND_COUNT + kind
     while length(program.numbers) < place
         push!(program.numbers, 0)
     end
     if program.numbers[place] == 0
-        push!(program.questions, Question(kind, name, STATE_NEW, 0, Int[], Int[], Record[], false, false))
+        push!(program.questions, Question(kind, name, 0, Int[], Int[], Record[], false, false))
+        push!(program.states, UInt8(STATE_NEW))
         program.numbers[place] = length(program.questions)
         load_question!(program, length(program.questions))
     end
@@ -124,21 +133,21 @@ function has_known_answer(program::Program, kind::Int, name::Int)
     if place > length(program.numbers) || program.numbers[place] == 0
         return false
     end
-    question = program.questions[program.numbers[place]]
-    return question.state == STATE_VALID && has_answer_text(program, question.answer)
+    number = program.numbers[place]
+    return get_question_state(program, number) == STATE_VALID && has_answer_text(program, program.questions[number].answer)
 end
 
 # Bring the text of an answer into the memory, or say that the computation needs the question of a chain first.
 function prepare_answer!(program::Program, number::Int)
     question = program.questions[number]
-    if question.state != STATE_VALID
+    if get_question_state(program, number) != STATE_VALID
         if !is_in_chain(question.kind)
             try_answer!(program, number)
         elseif program.needed == 0
             program.needed = number
         end
     end
-    if question.state == STATE_VALID
+    if get_question_state(program, number) == STATE_VALID
         get_answer_text!(program, question.answer)
     end
 end
@@ -150,7 +159,7 @@ function find_answer!(program::Program, number::Int)
     while length(open) > 0
         top = open[length(open)]
         needed = 0
-        if program.questions[top].state != STATE_VALID
+        if get_question_state(program, top) != STATE_VALID
             needed = try_answer!(program, top)
         end
         if needed == 0
@@ -172,16 +181,16 @@ function try_answer!(program::Program, number::Int)::Int
         set_answer!(program, number, Int[], get_answer_number!(program, find_input(program, question.kind, question.name)), false)
         return 0
     end
-    if question.state == STATE_MARKED && !question.is_in_circle
+    if get_question_state(program, number) == STATE_MARKED && !question.is_in_circle
         load_reads!(program, number)
         outcome = compare_reads!(program, question.reads)
         if outcome > 0
             return outcome
         elseif outcome == READS_FIT
-            question.state = STATE_VALID
+            set_question_state!(program, number, STATE_VALID)
             return 0
         end
-        question.state = STATE_NEW
+        set_question_state!(program, number, STATE_NEW)
     end
     needed = load_records!(program, number)
     if needed != 0
@@ -212,7 +221,7 @@ function compare_reads!(program::Program, reads::Vector{Int})::Int
     index = 1
     while index < length(reads)
         question = program.questions[reads[index]]
-        if question.state != STATE_VALID
+        if get_question_state(program, reads[index]) != STATE_VALID
             if is_in_chain(question.kind)
                 return reads[index]
             end
@@ -254,7 +263,7 @@ function compute_record!(program::Program, number::Int)::Record
     reads = Int[]
     for read in pop!(program.open_reads)
         push!(reads, read)
-        if program.questions[read].state == STATE_VALID
+        if get_question_state(program, read) == STATE_VALID
             push!(reads, program.questions[read].answer)
         else
             push!(reads, 0)
@@ -284,7 +293,7 @@ function set_answer!(program::Program, number::Int, reads::Vector{Int}, answer::
     question.reads = reads
     push!(program.answered, number)
     question.is_in_circle = is_in_circle
-    question.state = STATE_VALID
+    set_question_state!(program, number, STATE_VALID)
     if question.answer != answer
         question.answer = answer
         for reader in load_readers!(program, number)
@@ -346,7 +355,7 @@ function set_input!(program::Program, kind::Int, name::Int, text::String)
     number = get_question!(program, kind, name)
     question = program.questions[number]
     answer = get_answer_number!(program, text)
-    question.state = STATE_VALID
+    set_question_state!(program, number, STATE_VALID)
     if question.answer != answer
         question.answer = answer
         push!(program.changed_inputs, number)
@@ -478,14 +487,14 @@ function update_program!(program::Program)
     answer_waiting!(program)
     for number in marked
         # An answer from a circle has no record, so it can not be compared.
-        if program.questions[number].state == STATE_MARKED && program.questions[number].is_in_circle
+        if get_question_state(program, number) == STATE_MARKED && program.questions[number].is_in_circle
             find_answer!(program, number)
             answer_waiting!(program)
         end
     end
     for number in marked
-        if program.questions[number].state == STATE_MARKED
-            program.questions[number].state = STATE_VALID
+        if get_question_state(program, number) == STATE_MARKED
+            set_question_state!(program, number, STATE_VALID)
         end
     end
     for slot in program.changed_slots
@@ -501,8 +510,8 @@ end
 
 function mark_readers!(program::Program, number::Int, marked::Vector{Int})
     for reader in load_readers!(program, number)
-        if program.questions[reader].state == STATE_VALID
-            program.questions[reader].state = STATE_MARKED
+        if get_question_state(program, reader) == STATE_VALID
+            set_question_state!(program, reader, STATE_MARKED)
             push!(marked, reader)
         end
     end

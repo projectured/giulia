@@ -140,7 +140,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                 ":a" => "", "Base.f(a)" => "", "f{Int}(a)" => "", "[a b]" => "", "[x for x in a]" => "", "a[1, 2]" => "", "a[1:2]" => "", "a[]" => "",
                 "\"\$a\"" => "", "String(a)" => "empties the array", "1:3" => "", "div(a)" => "`div` needs 2 values", "length()" => "`length` needs 1 value",
                 "ccall(:strlen, Int, (Ptr{UInt8},), a)" => "", "ccall((:f, LIBC), Int, (Int,), a, a)" => "number of values",
-                "9223372036854775808" => "64 bits", "-9223372036854775809" => "64 bits")
+                "9223372036854775808" => "64 bits", "-9223372036854775809" => "64 bits", "fix_address!(a)" => "this call gives no value")
             @test is_rejected(in_function("return $expression"), 2, message)
         end
     end

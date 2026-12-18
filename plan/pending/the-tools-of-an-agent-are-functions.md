@@ -557,7 +557,18 @@ the digits of Julia: the shortest text that reads back as the same float, which 
      process of the answer is the copy, which is the instance now. A message that is not complete gives the answer `crashed`.
   3. The instance ignores `SIGPIPE`. In the first form, a copy that something killed made the write of `d` kill the instance, and section 5 allows a loss
      only when both die.
-- **Without a backup** (`start --no-backup`), a request that fails keeps its changes in place, and the process stays.
+- **The variables of an instance are held words of the search for free memory.** After the merge of the search of plan C (decisions 91 and 92), a
+  run keeps its values in pages, and a search frees and moves values that no word of the stack reaches. The variables of an instance lie outside of
+  the stack, so before each request the instance gives the bytes of all variables to `hold_words`: the search treats them as words of the stack, so
+  their values live and their pages do not move. The kept region keeps the pages, the marks of the last search and the fixed values. A test makes
+  60,000 short-lived values in three requests while other variables wait, with the settings of the tests that search after each 100 values and
+  move each page. Without the held words, it fails.
+- **A request can bring slots.** A request can make a type that the program did not make before, such as `Vector{Vector{Int}}`, and then needs the
+  slot of its description (decision 90). So `evaluate` gives the count of the slots, which can grow, and the entries of the new slots.
+- **Open: a fault of the moves of `main` shows on this branch.** The test "random faults in the compiler" of `ExplanationTest` puts the fault
+  `index > 0` → `index > 1` into `find_checked_variable` of the compiler. With the compiler of this branch, the run of its tests then ends with "the
+  array at … does not fit its elements at 0xfffffffffffffff6". It needs `GIULIA_MOVE_ALL`, it comes with the runtime of `main` too, and with the
+  compiler of `main` the same fault gives a test that fails as it must. Code without C calls can not break memory, so the fault is in the moves.
 - **The print** follows `repr(value; context = :limit => true)` of Julia 1.14, as decision 9 says: the type before an array when Julia shows it, the cut
   of an array with more than 20 elements, `Bool` as `1` and `0` in an array of `Bool`, unsigned numbers in hex, the escapes of a text, the bytes of a
   character that is not valid, and `#= circular reference @-d =#`. [Printable.h](../../runtime/Printable.h) has the 739 ranges of code points that

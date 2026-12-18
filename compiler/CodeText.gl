@@ -34,7 +34,7 @@ end
 mutable struct ModuleWriter
     program::Program
     slots::Vector{Int}                       # the first one is that of the function itself; the place of a slot is its number in the text
-    callers::Vector{String}                  # for each slot, the code that calls it through the table
+    callers::Vector{String}                  # for each slot, the code that calls it through the table, or "" for a type
     helpers::Vector{Int}
     constants::Vector{UInt8}
     bytes::Vector{UInt8}
@@ -44,6 +44,8 @@ end
 function compute_code(program::Program, slot::Int)
     if is_c_slot(program.names, slot)
         return write_code(program, [slot], write_c_function(program, slot))
+    elseif is_type_slot(program.names, slot)
+        return write_code(program, [slot], write_description(program, slot))
     end
     text = ask(program, ASK_FUNCTION, slot)
     if program.needed != 0 || text == ""
@@ -66,13 +68,13 @@ function finish_module!(writer::ModuleWriter)
     place = 2
     while place <= length(writer.slots)
         copy_text = ""
-        if place <= last_copy
+        if place <= last_copy && writer.callers[place] != ""
             copy_text = ask(program, ASK_COPY, writer.slots[place])
         end
         if program.needed != 0
             return ""
         elseif copy_text == ""
-            append_text!(writer.bytes, combine_texts(["define internal ", writer.callers[place]]))
+            add_caller!(writer, place)
         else
             add_function!(writer, read_function_answer(program, copy_text), place, "define internal ", " alwaysinline #0 ")
         end
@@ -82,10 +84,9 @@ function finish_module!(writer::ModuleWriter)
     return combine_texts([make_text(writer.constants), make_text(writer.bytes)])
 end
 
-# The code of a function for a traced run. It calls each function through the table. The types of what it writes have numbers after those of
-# the slots.
+# The code of a function for a traced run. It calls each function through the table.
 function compute_traced_code(program::Program, slot::Int)
-    if is_c_slot(program.names, slot)
+    if is_c_slot(program.names, slot) || is_type_slot(program.names, slot)
         return ask(program, ASK_CODE, slot)
     end
     text = ask(program, ASK_FUNCTION, slot)
@@ -96,17 +97,13 @@ function compute_traced_code(program::Program, slot::Int)
     if !is_function_valid(answer)
         return ""
     end
-    answer.code = write_function_code(check_function(program, slot, ask_tree(program, slot)), true)
-    for type in answer.code.written_types
-        push!(answer.called_slots, type)
-        push!(answer.code.callers, "")
-    end
+    checker = check_function(program, slot, ask_tree(program, slot))
+    answer.code = write_function_code(checker, true)
+    answer.called_slots = checker.called_slots
     writer = ModuleWriter(program, [slot], [""], Int[], UInt8[], UInt8[])
     add_function!(writer, answer, 1, "define ", " #0 ")
-    for caller in writer.callers
-        if caller != ""
-            append_text!(writer.bytes, combine_texts(["define internal ", caller]))
-        end
+    for place in 1:length(writer.callers)
+        add_caller!(writer, place)
     end
     add_helpers!(writer)
     return write_code(program, writer.slots, combine_texts([make_text(writer.constants), make_text(writer.bytes)]))
@@ -138,6 +135,13 @@ function add_function!(writer::ModuleWriter, answer::FunctionAnswer, place::Int,
     append_filled!(writer.bytes, answer.code.body, numbers, "\$")
     for helper in answer.code.helpers
         add_helper!(writer, helper)
+    end
+end
+
+# Add the code that calls the function in a slot through the table. The slot of a type has none.
+function add_caller!(writer::ModuleWriter, place::Int)
+    if writer.callers[place] != ""
+        append_text!(writer.bytes, combine_texts(["define internal ", writer.callers[place]]))
     end
 end
 

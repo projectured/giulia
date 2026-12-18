@@ -9,7 +9,7 @@ mutable struct FunctionChecker
     variable_types::Vector{Int}              # 0 when an error hides the type
     layout_names::Vector{Int}                # the structs that the function already asked for
     layouts::Vector{Layout}
-    called_slots::Vector{Int}
+    called_slots::Vector{Int}                # the functions that it calls, and the types whose numbers its code needs
     error_nodes::Vector{Int}
     error_messages::Vector{String}
     result_type::Int                         # 0 when it is not known
@@ -27,13 +27,12 @@ mutable struct FunctionCode
     constants::String                        # the literal texts
     signature::String
     body::String
-    callers::Vector{String}                  # for each called slot, the code that calls it through the program table
+    callers::Vector{String}                  # for each called slot, the code that calls it through the program table, or "" for a type
     helpers::Vector{Int}                     # the numbers of the functions of `LlvmHelper.gl` that it calls
-    written_types::Vector{Int}               # only in the code for a traced run: the types whose numbers it needs
 end
 
 function make_function_code()
-    return FunctionCode("", "", "", String[], Int[], Int[])
+    return FunctionCode("", "", "", String[], Int[])
 end
 
 # The answer about a function: the types, the calls and the errors. `field_nodes` holds the uses of two kinds. The first kind has no
@@ -408,6 +407,19 @@ function check_type_of!(checker::FunctionChecker, node::Node, type::Int, user::S
     end
 end
 
+# Only a text, an array and a struct that can change have an address that C can keep.
+function check_address!(checker::FunctionChecker, node::Node, user::String)
+    program = checker.program
+    type = find_value_type!(checker, node)
+    if type == 0 || type == NAME_STRING || is_vector_type(program.names, type)
+        return
+    elseif !is_plain_type(type) && has_layout(program, type) && ask_layout(program, type).is_mutable
+        return
+    end
+    add_check_error!(checker, node, combine_texts([user, " needs a text, an array or a struct that can change, ", describe_value(checker, node), " gives ",
+        get_text(program.names, type)]))
+end
+
 function describe_value(checker::FunctionChecker, node::Node)
     if node.kind == NODE_NAME
         return get_text(checker.program.names, node.name)
@@ -643,6 +655,9 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
     elseif node.name == NAME_ERROR
         check_type_of!(checker, first, NAME_STRING, user)
         return NAME_NOTHING
+    elseif node.name == NAME_FIX_ADDRESS || node.name == NAME_FREE_ADDRESS
+        check_address!(checker, first, user)
+        return NAME_NOTHING
     end
     type = find_array_element!(checker, first, user)
     if node.name == NAME_PUSH
@@ -705,14 +720,18 @@ function find_called_type!(checker::FunctionChecker, node::Node, slot::Int)
 end
 
 function add_call!(checker::FunctionChecker, node::Node, slot::Int)
+    node.target = add_slot!(checker, slot)
+end
+
+# The place in `called_slots` of a slot that the code of the function needs.
+function add_slot!(checker::FunctionChecker, slot::Int)
     for index in 1:length(checker.called_slots)
         if checker.called_slots[index] == slot
-            node.target = index
-            return
+            return index
         end
     end
     push!(checker.called_slots, slot)
-    node.target = length(checker.called_slots)
+    return length(checker.called_slots)
 end
 
 function add_missing_function!(checker::FunctionChecker, node::Node, slot::Int)

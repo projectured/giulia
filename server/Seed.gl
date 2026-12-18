@@ -399,7 +399,7 @@ function set_server_branch!(store::Store, clone::String)
     add_check!(store, ProgramLine(Int[], Int[]), number, 0)
     add_branch!(store, SERVER_BRANCH, number)
     end_writing!(store)
-    answer_edit(store, SERVER_BRANCH, make_number_text(number), EditCommand("set --whole", String[], combine_texts(texts)))
+    answer_edit(store, make_holder(), SERVER_BRANCH, make_number_text(number), EditCommand("set --whole", String[], combine_texts(texts)))
 end
 
 # Start this program again with the code of the store. The round of the start goes up by one.

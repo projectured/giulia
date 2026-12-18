@@ -3,6 +3,8 @@
 
 using Giulia: compile_llvm_text, make_code_block, with_target_machine
 
+load_helpers("StockJulia")
+
 load_helpers("StoreUse")
 
 "A compiled program. The run process gets the code file and the numbers."
@@ -85,7 +87,7 @@ function compile_program(text::String; settings...)
             code = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot))
             numbers = [number_slot!(program.names.texts[name]) for name in code.slots]
             offsets[slot] = add_block!(Compiler.fill_slot_numbers(code.text, numbers))
-            append!(slots, filter(name -> startswith(name, "ccall(") && !(name in slots), keys(slot_numbers)))         # the loop also comes to them
+            append!(slots, filter(name -> Giulia.is_made_slot(name) && !(name in slots), keys(slot_numbers)))         # the loop also comes to them
         end
         caller_offset = add_block!(get_answer(program, Compiler.ASK_CALLER, "String\nString"))
     end
@@ -137,7 +139,7 @@ end
 
 "Define a program in a new module of Julia. `known` is a module whose functions the program can call. To interpret saves the time of the compiler."
 function define_in_julia(text::String; known = nothing, is_interpreted = false)
-    program_module = Module(:Program)
+    program_module = add_language_functions!(Module(:Program))
     is_interpreted && Core.eval(program_module, :(Base.Experimental.@compiler_options compile = min optimize = 0 infer = false))
     if known !== nothing
         for name in filter(name -> getglobal(known, name) isa Function && !startswith(string(name), '#') && !(name in (:eval, :include)), names(known; all = true))

@@ -140,6 +140,8 @@ function open_program(store::Store, number::Int)::BoundProgram
     link.store = store
     program.part_names = store.part_numbers
     set_program_number!(link, number)
+    link.collect_count = read_collect_count(store)
+    link.last_text = read_last_text_number(store)
     bound = make_bound_program(program)
     check = find_check(store, number)
     if check == 0
@@ -202,5 +204,59 @@ function find_thing_answers!(bound::BoundProgram, index::Int)
         find_answer!(program, get_question!(program, ASK_CODE, thing.slot))
     elseif thing.slot != 0
         find_answer!(program, get_question!(program, ASK_LAYOUT, thing.slot))
+    end
+end
+
+# The program of a branch that a holder keeps, with the store that it was read from. In a process that no holder made, it has no program.
+mutable struct Holder
+    store::Store
+    branch::String
+    programs::Vector{BoundProgram}           # the program that the holder keeps, or none
+    number::Int                              # the number of this program in the store, or 0
+    is_given::Bool                           # a request took the program, and can change it
+    written::Int                             # the new program of the branch that this request wrote, or 0
+    socket::Int                              # the end of the pair of the holder and the server, or -1 in a process that no holder made
+    process::Int                             # the number of the process of the holder
+    errors::Int                              # the file of the messages of the server, because a request writes its own into the file of its fault
+    check::Int                               # the check of the program of the holder; a copy can change its own program
+    collect_count::Int                       # the number of collects of the store when the holder read the program
+end
+
+function make_holder()
+    return Holder(make_store(), "", BoundProgram[], 0, false, 0, -1, 0, 2, 0, 0)
+end
+
+# The program with a number: the one of the holder, which the first request of a copy takes, or one from the store.
+function open_held_program(holder::Holder, store::Store, number::Int)::BoundProgram
+    if !holder.is_given && is_held_program_current(holder, store, number)
+        holder.is_given = true
+        held = holder.programs[1]
+        take_new_text_numbers!(held.program)
+        update_libraries!(held)
+        return held
+    end
+    return open_program(store, number)
+end
+
+# Whether the holder has the program `number` of the store with its newest check, and no collect changed the store after the holder read the program. A new
+# check of the same program comes when a library changed: a new request reads it, and writes nothing.
+function is_held_program_current(holder::Holder, store::Store, number::Int)
+    return number != 0 && number == holder.number && find_check(store, number) == holder.check && read_collect_count(store) == holder.collect_count
+end
+
+# The holder keeps a program, with the check and the count of collects of its memory.
+function take_held_program!(holder::Holder, bound::BoundProgram, number::Int)
+    link = bound.program.store
+    holder.programs = [bound]
+    holder.number = number
+    holder.check = link.check
+    holder.collect_count = link.collect_count
+end
+
+# A request of a copy of a holder wrote the new program of the branch, so the copy makes the next holder with it.
+function keep_written_program!(holder::Holder, branch::String, bound::BoundProgram, number::Int)
+    if holder.socket >= 0 && branch == holder.branch
+        holder.written = number
+        holder.programs = [bound]
     end
 end

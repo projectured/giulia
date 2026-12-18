@@ -1,8 +1,9 @@
 # The server. Its program is a loop: `make_state` prepares it, and each call of `advance` waits for one event. A request gets a process of its own, which is a copy
-# of the server. So a fault in a request, or a request without an end, stops nothing else. `runtime/Server.c` calls the two functions.
+# of the server, or a copy of the holder of its branch (`server/Holder.gl`). So a fault in a request, or a request without an end, stops nothing else.
+# `runtime/Server.c` calls the two functions.
 #
 # The server has nothing in its memory between two events. What it must know about a request, it gives to the system as the number of an event: the
-# connection, the file with the fault, and the file that stands for the process.
+# connection, the file with the fault, and the file that stands for the process. The table of the holders is a file in memory.
 
 const RUNTIME = ""                           # the program `giulia` itself
 
@@ -11,16 +12,26 @@ struct ServerState
     listener::Int
     events::Int                              # the file of `epoll`, which waits for all others
     compiler::Int                            # the address of what `load_compiler!` reads
+    holders::Int                             # the table of the holders
+    holder_count::Int                        # the most holders that get requests at one time
+    pause::Int                               # the milliseconds without a request after which a holder ends
 end
 
 const EVENT_CONNECTION = 0                   # an agent sends a request
 const EVENT_END = 1                          # the process of a request ended
 const EVENT_LEFT = 2                         # an agent did not wait for the answer
+const EVENT_ARGUMENTS = 3                    # a new connection has more bytes
+const EVENT_WAITING = 4                      # the holder that has a request ended
+const EVENT_HOLDER = 5                       # a holder or a copy of it sent a message, or each process with the other end of the pair closed it
+const EVENT_HOLDER_END = 6                   # the process of a holder ended
+
+const FILE_LIMIT = 16384                     # an event has four numbers of files with 14 bits each
 
 const SOCKET_FILE = "socket"
 const COMMAND_FILE = "giulia"
 
 function make_state()
+    limit_file_numbers()
     # Without LLVM the server ends here, and not at the first test.
     open_llvm()
     lock = prepare_folder()
@@ -32,10 +43,20 @@ function make_state()
     start_keeper(lock)
     listener = open_socket()
     events = check_call(Int(ccall((:epoll_create1, LIBC), Int32, (Int32,), Int32(CLOSE_ON_EXEC))), "wait for events")
-    add_event!(events, listener, 1, EVENT_CONNECTION)
+    add_event!(events, listener, EVENT_READ, EVENT_CONNECTION)
+    holders = make_memory_file()
     folder = get_working_folder()
     write_text(1, combine_texts(["The server is ready. Its command is ", folder, "/", COMMAND_FILE, "\n"]))
-    return ServerState(lock, listener, events, compiler)
+    return ServerState(lock, listener, events, compiler, holders, read_setting("GIULIA_HOLDERS", 8), 1000 * read_setting("GIULIA_HOLDER_PAUSE", 600))
+end
+
+# The number of a variable of the environment, or `default` without the variable. A text that is no number gives 0.
+function read_setting(name::String, default::Int)
+    text = get_environment(name)
+    if text == ""
+        return default
+    end
+    return read_program_number(text)
 end
 
 # Let a copy of this process make the store ready. Keep what it says in memory that the copies of the server share.
@@ -99,9 +120,23 @@ function open_socket()
     return listener
 end
 
+# An event has 14 bits for the number of a file, so the server and its copies open no file with a larger number (`RLIMIT_NOFILE`).
+function limit_file_numbers()
+    limits = [0, 0]
+    ccall((:getrlimit, LIBC), Int32, (Int32, Ptr{UInt8}), Int32(7), limits)
+    if limits[1] < 0 || limits[1] > FILE_LIMIT
+        limits[1] = FILE_LIMIT
+        ccall((:setrlimit, LIBC), Int32, (Int32, Ptr{UInt8}), Int32(7), limits)
+    end
+end
+
 # Let `epoll` give `number` when something happens with a file.
 function add_event!(events::Int, file::Int, kind::Int, number::Int)
-    event = [Int32(kind), Int32(number & 2147483647), Int32(number >>> 31)]
+    flags = kind
+    if flags > 2147483647
+        flags = flags - 4294967296
+    end
+    event = [Int32(flags), Int32(number & 2147483647), Int32(number >>> 31)]
     check_call(Int(ccall((:epoll_ctl, LIBC), Int32, (Int32, Int32, Int32, Ptr{UInt8}), Int32(events), Int32(1), Int32(file), event)), "wait for a file")
 end
 
@@ -112,56 +147,171 @@ end
 
 const EVENT_READ = 1
 const EVENT_HANG_UP = 8192                   # the other side closed the connection
+const EVENT_CLOSED = 16                      # `EPOLLHUP`: both sides of the connection are closed
+const EVENT_EDGE = 2147483648                # `EPOLLET`: one event when new bytes come, and not one for each wait while bytes are there
 
-# The files of a request in one number. Each one has 16 bits.
-function join_files(kind::Int, connection::Int, fault::Int, process::Int)
-    return ((process << 16 | fault) << 16 | connection) << 2 | kind
+# The files of an event in one number: its kind with 3 bits, and four numbers of files with 14 bits each.
+function join_files(kind::Int, connection::Int, fault::Int, process::Int, socket::Int)
+    return (((socket << 14 | process) << 14 | fault) << 14 | connection) << 3 | kind
 end
 
 function advance(state::ServerState)
     event = [Int32(0), Int32(0), Int32(0)]
-    count = ccall((:epoll_wait, LIBC), Int32, (Int32, Ptr{UInt8}, Int32, Int32), Int32(state.events), event, Int32(1), Int32(-1))
+    count = ccall((:epoll_wait, LIBC), Int32, (Int32, Ptr{UInt8}, Int32, Int32), Int32(state.events), event, Int32(1), Int32(find_pause_end(state)))
+    end_paused_holders!(state)
     if count < Int32(1)
         return state
     end
     number = Int(event[2]) | Int(event[3]) << 31
-    kind = number & 3
-    connection = (number >>> 2) & 65535
-    fault = (number >>> 18) & 65535
-    process = (number >>> 34) & 65535
+    kind = number & 7
+    connection = (number >>> 3) & 16383
+    fault = (number >>> 17) & 16383
+    process = (number >>> 31) & 16383
+    socket = (number >>> 45) & 16383
     if kind == EVENT_CONNECTION
         accept_request(state)
+    elseif kind == EVENT_ARGUMENTS
+        route_request(state, connection, Int(event[1]))
     elseif kind == EVENT_END
         remove_event!(state.events, connection)
         remove_event!(state.events, process)
         finish_request(connection, fault, process)
-    else
+    elseif kind == EVENT_LEFT
         # The process can still be there. Its end is an event of its own.
         remove_event!(state.events, connection)
         ccall((:pidfd_send_signal, LIBC), Int32, (Int32, Int32, Int, UInt32), Int32(process), Int32(9), 0, UInt32(0))
+    elseif kind == EVENT_WAITING
+        finish_waiting_request(state, connection, fault, process, socket)
+    elseif kind == EVENT_HOLDER
+        read_holder_messages(state, socket)
+    else
+        finish_holder(state, socket, process)
     end
     return state
 end
 
-# Take a connection, and make a process for its request.
+# Take a connection, and wait until it has the command and the branch of its request.
 function accept_request(state::ServerState)
     connection = Int(ccall((:accept4, LIBC), Int32, (Int32, Int, Int, Int32), Int32(state.listener), 0, 0, Int32(CLOSE_ON_EXEC)))
     if connection < 0
         return
     end
+    if connection >= FILE_LIMIT
+        close_file(connection)
+        return
+    end
+    add_event!(state.events, connection, EVENT_READ | EVENT_HANG_UP | EVENT_EDGE, join_files(EVENT_ARGUMENTS, connection, 0, 0, 0))
+end
+
+const PEEK_SIZE = 1056                       # the header and the first bytes of the arguments, which have the command and the branch
+const MESSAGE_PEEK = 2                       # `MSG_PEEK`: the bytes stay in the connection for the process of the request
+
+# Read the command and the branch of a request, and leave them in the connection. Give the request to the holder of its branch, or to a copy of the server.
+# `flags` are those of the event. An agent that closed the connection before the whole start of its request sends no more bytes, so no event comes again.
+function route_request(state::ServerState, connection::Int, flags::Int)
+    bytes = make_bytes(PEEK_SIZE)
+    count = ccall((:recv, LIBC), Int, (Int32, Ptr{UInt8}, Int, Int32), Int32(connection), bytes, length(bytes), Int32(MESSAGE_PEEK | SEND_NO_WAIT))
+    if count < 0 && (get_error_number() == ERROR_TRY_AGAIN || get_error_number() == ERROR_INTERRUPTED)
+        return
+    end
+    is_left = (flags & (EVENT_HANG_UP | EVENT_CLOSED)) != 0
+    if count <= 0 || count < 16 && is_left
+        # The agent left before it sent its request.
+        remove_event!(state.events, connection)
+        close_file(connection)
+        return
+    end
+    if count < 16
+        return
+    end
+    size = read_bytes_number(bytes, 1, 8)
+    arguments = read_peeked_arguments(bytes, count, size)
+    if length(arguments) < read_bytes_number(bytes, 9, 8) && length(arguments) < 3 && count < 16 + size && count < length(bytes)
+        if is_left
+            remove_event!(state.events, connection)
+            close_file(connection)
+        end
+        return
+    end
+    remove_event!(state.events, connection)
+    branch = find_request_branch(arguments)
+    if branch == "" || state.holder_count == 0
+        start_request(state, connection)
+    else
+        give_request!(state, connection, branch)
+    end
+end
+
+# The first three arguments of a request, or fewer when the bytes have fewer.
+function read_peeked_arguments(bytes::Vector{UInt8}, count::Int, size::Int)
+    arguments = String[]
+    last = count
+    if size >= 0 && 16 + size < last
+        last = 16 + size
+    end
+    text = UInt8[]
+    for index in 17:last
+        if length(arguments) < 3
+            if bytes[index] == UInt8(0)
+                push!(arguments, make_text(text))
+                text = UInt8[]
+            else
+                push!(text, bytes[index])
+            end
+        end
+    end
+    return arguments
+end
+
+# The branch whose holder answers a request, or "" for a request that a copy of the server answers.
+function find_request_branch(arguments::Vector{String})
+    branch = ""
+    if length(arguments) >= 3 && arguments[1] == "merge"
+        branch = arguments[3]
+    elseif length(arguments) >= 2 && is_held_command(arguments[1])
+        branch = arguments[2]
+    end
+    if ncodeunits(branch) > BRANCH_LIMIT
+        return ""
+    end
+    return branch
+end
+
+# The reads and the edits of one branch. `run` keeps its process while its program runs, so a copy of the server answers it.
+function is_held_command(command::String)
+    for held in ["show", "test", "uses", "list", "compare", "explain", "save", "set", "rename", "delete", "move", "bind"]
+        if command == held
+            return true
+        end
+    end
+    return false
+end
+
+# Make a copy of the server for a request.
+function start_request(state::ServerState, connection::Int)
     fault = make_memory_file()
     process = copy_process()
     if process == 0
         close_file(state.lock)
         close_file(state.listener)
         close_file(state.events)
+        close_file(state.holders)
         replace_file(2, fault)
         answer_connection(connection, state.compiler)
         end_process(0)
     end
-    process_file = check_call(Int(ccall((:pidfd_open, LIBC), Int32, (Int32, UInt32), Int32(process), UInt32(0))), "watch a process")
-    add_event!(state.events, process_file, EVENT_READ, join_files(EVENT_END, connection, fault, process_file))
-    add_event!(state.events, connection, EVENT_HANG_UP, join_files(EVENT_LEFT, connection, fault, process_file))
+    watch_request(state, connection, fault, process)
+end
+
+# Watch the process of a request, and the connection of its agent.
+function watch_request(state::ServerState, connection::Int, fault::Int, process::Int)
+    process_file = open_process_file(process)
+    add_event!(state.events, process_file, EVENT_READ, join_files(EVENT_END, connection, fault, process_file, 0))
+    add_event!(state.events, connection, EVENT_HANG_UP, join_files(EVENT_LEFT, connection, fault, process_file, 0))
+end
+
+function open_process_file(process::Int)
+    return check_call(Int(ccall((:pidfd_open, LIBC), Int32, (Int32, UInt32), Int32(process), UInt32(0))), "watch a process")
 end
 
 # Close the files of a request whose process ended. When the process had a fault, the agent gets it as the answer.
@@ -191,16 +341,22 @@ function finish_request(connection::Int, fault::Int, process::Int)
     close_file(process)
 end
 
-# A request is its size, the number of its arguments, each argument with a zero byte after it, and the input. An answer is one byte, `0` when the request
-# was good, and then the text.
-function answer_connection(connection::Int, compiler::Int)
+# The arguments and the input of a request.
+struct Request
+    arguments::Vector{String}
+    input::String
+end
+
+# A request is its size, the number of its arguments, each argument with a zero byte after it, and the input. When the agent ends before it sent all, the
+# process ends.
+function read_request(connection::Int)::Request
     header = read_numbers(connection, 2)
     if length(header) == 0
-        return
+        end_process(0)
     end
     request = make_bytes(header[1])
     if read_bytes!(connection, request, 1, length(request)) < length(request)
-        return
+        end_process(0)
     end
     arguments = String[]
     place = 1
@@ -209,12 +365,17 @@ function answer_connection(connection::Int, compiler::Int)
         push!(arguments, argument)
         place = place + ncodeunits(argument) + 1
     end
-    input = read_memory(get_address(request) + place - 1, length(request) - place + 1)
+    return Request(arguments, read_memory(get_address(request) + place - 1, length(request) - place + 1))
+end
+
+# Answer the request of a connection in a copy of the server. An answer is one byte, `0` when the request was good, and then the text.
+function answer_connection(connection::Int, compiler::Int)
+    request = read_request(connection)
     store = connect_to_store()
     store.connection = connection
     load_compiler!(store, compiler)
     start_reading!(store)
-    send_answer(connection, answer_request(store, arguments, input))
+    send_answer(connection, answer_request(store, make_holder(), request.arguments, request.input))
 end
 
 # Answer a request that can not go on, and end its process. The store does not get what the request did not end to write.

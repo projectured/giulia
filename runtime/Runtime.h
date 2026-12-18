@@ -22,6 +22,20 @@ typedef struct {
     size_t marks_size;
 } Program;
 
+// A struct that can change, an array and a text is the address of its data. The 8 bytes before the data start with 4 bytes with the number of
+// the type, which is the number of a slot. The elements of an array lie in a block of their own: the 8 bytes before the block hold the number
+// of the type of the array as a negative number, the block starts with the number of elements that have room, and the elements follow.
+enum { HEADER_SIZE = 8, ELEMENTS_START = 16 };
+
+// The entry of the slot of a type is its description. `compiler/Description.gl` writes it.
+enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TEXT };
+typedef struct {
+    int64_t kind;
+    int64_t size;                       // of a struct, or of one element of an array
+    int64_t place_count;
+    int64_t places[];                   // the places of the pointers in a struct, or in one element
+} TypeDescription;
+
 // A text of the language. A zero byte is after the bytes.
 typedef struct {
     int64_t count;
@@ -50,20 +64,24 @@ typedef struct {
     char *(*allocate)(char **table, int64_t size);
     void (*grow)(char **table, Array *array, int64_t size);
     Array *(*copy)(char **table, const Array *array, int64_t size);
-    Text *(*make_text)(char **table, const Array *bytes);
+    Text *(*make_text)(char **table, const Array *bytes, int64_t type);
     int (*compare)(const void *bytes, const void *other, size_t count);
     void *(*find_c_function)(char **table, int64_t slot, const char *library, const char *name);
     // Only the code of a traced run uses these three.
     char **(*start_call)(char **table, Call *call, int64_t slot, const char *arguments, const char *result);
     void (*end_call)(char **table, Call *call);
     void (*note_write)(char **table, char *object, int64_t index, int64_t type);
+    // `fix_address!` and `free_address!` use these two.
+    void (*fix_address)(char **table, char *value);
+    void (*free_address)(char **table, char *value);
     // Only the process uses the rest.
     char *region;
     void (*leave)(void);
 } Machine;
 
 // `compiler/LlvmHelper.gl` has the same numbers for the first five.
-enum Fault { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_MEMORY, FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION };
+enum Fault { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_MEMORY, FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION,
+             FAULT_NOT_FIXED };
 
 // Calls a function of one signature from outside of the language.
 typedef void SignatureCode(char **table, const char *function, void *result, const void *arguments);
@@ -94,10 +112,13 @@ enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot
 
 Machine make_machine(size_t size, void (*leave)(void));
 void prepare_memory(size_t size, void (*leave)(void));
+void prepare_pages(size_t size, void (*leave)(void));
 void move_array(char **table, Array *array, int64_t size);
+void check_memory(char **table);
 _Noreturn void stop_unknown_function(char **table);
-void start_run(Program *program);
+void start_run(Program *program, const char *stack_end);
 void keep_region(void);
+void hold_words(const char *words, int64_t size);
 size_t get_used_memory(void);
 const char *get_fault(int64_t *size);
 

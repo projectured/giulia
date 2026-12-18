@@ -16,6 +16,7 @@ compiler/LlvmHelper.gl
 compiler/LlvmText.gl
 compiler/LlvmOperation.gl
 compiler/CFunction.gl
+compiler/Description.gl
 compiler/CodeText.gl
 compiler/Request.gl
 compiler/Place.gl
@@ -60,5 +61,6 @@ server/Build.gl
 server/BranchAnswer.gl
 server/Keeper.gl
 server/Server.gl
+server/Holder.gl
 server/Usage.gl
 server/Command.gl

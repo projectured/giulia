@@ -52,12 +52,16 @@ static void put_format(Printer *printer, const char *format, uint64_t number, in
 
 // ------------------------------------------------------------------------------------------------------------------- the description
 
+// Not `strtoll`: with `_GNU_SOURCE`, the headers of the C library 2.38 make it `__isoc23_strtoll`, and an executable then does not start with an
+// older C library.
 static int64_t read_description_number(const char **place) {
-    char *end;
-    int64_t number = strtoll(*place, &end, 10);
-    if (end == *place) fail("the description of a type is not complete");
-    *place = end;
-    return number;
+    while (**place == ' ' || **place == '\n') ++*place;
+    bool is_negative = **place == '-';
+    if (is_negative) ++*place;
+    if (**place < '0' || **place > '9') fail("the description of a type is not complete");
+    int64_t number = 0;
+    for (; **place >= '0' && **place <= '9'; ++*place) number = 10 * number + (**place - '0');
+    return is_negative ? -number : number;
 }
 
 static char *read_description_name(const char **place) {

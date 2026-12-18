@@ -99,7 +99,7 @@ function collect_answers(questions)
         haskey(answers, key) && continue
         reads = question.reads[1:2:end]
         answer = question.kind == Compiler.ASK_COMPILER_PARTS ? "" : program.answers.texts[question.answer]
-        is_current = question.state == Compiler.STATE_VALID && (question.is_in_circle || all(program.questions[question.reads[index]].answer == question.reads[index + 1] for index in 1:2:length(question.reads)))
+        is_current = Compiler.get_question_state(program, number) == Compiler.STATE_VALID && (question.is_in_circle || all(program.questions[question.reads[index]].answer == question.reads[index + 1] for index in 1:2:length(question.reads)))
         answers[key] = (answer, is_current, question.is_in_circle, Set(map(describe_read, reads)))
         append!(waiting, reads)
     end

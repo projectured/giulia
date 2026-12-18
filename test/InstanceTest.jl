@@ -42,6 +42,13 @@ const INSTANCE_PROGRAM = """
     function add_row!(table::Table, row::Int)
         push!(table.rows, row)
     end
+    function make_short_lived(count::Int)
+        total = 0
+        for index in 1:count
+            total = total + sum_rows(make_table(3))
+        end
+        return total
+    end
     function make_wide()
         return Wide(Int32(-3), UInt8(7), UInt32(9), UInt64(11), true, "w")
     end
@@ -118,7 +125,11 @@ mutable struct TestInstance
     process::Base.Process
     names::Vector{String}
     types::Vector{String}
+    slots::Set{String}                       # the slots that have code in the table of the instance
 end
+
+"The slots that the code of each slot uses, for each slot that a request added to the code file of a compiled program."
+const ADDED_SLOT_USES = Dict{Tuple{String,String},Vector{String}}()
 
 "What a request gave: the outcome, the process that answered, the changed variables and the text, or the errors of the compiler."
 struct InstanceAnswer
@@ -139,7 +150,34 @@ function start_instance(compiled::CompiledProgram; has_backup = true, memory_lim
     end
     write(process, header)
     flush(process)
-    return TestInstance(compiled, process, String[], String[])
+    return TestInstance(compiled, process, String[], String[], Set(keys(compiled.offsets)))
+end
+
+number_slot!(compiled::CompiledProgram, slot) = get!(() -> length(compiled.slot_numbers) + 1, compiled.slot_numbers, slot)
+
+"""
+Compile each made slot that a request uses and that the instance does not have, with the slots that their code uses, and add each to the slots of
+the instance. Return a number and an offset for each.
+"""
+function add_needed_slots!(instance::TestInstance, slots)
+    compiled = instance.compiled
+    program = compiled.questions
+    entries, waiting = Int[], collect(slots)
+    while !isempty(waiting)
+        slot = pop!(waiting)
+        (slot in instance.slots || !Giulia.is_made_slot(slot)) && continue
+        if !haskey(compiled.offsets, slot)
+            code = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot))
+            uses = [program.names.texts[name] for name in code.slots]
+            numbers = [number_slot!(compiled, name) for name in uses]
+            compiled.offsets[slot] = add_code_block!(compiled, Compiler.fill_slot_numbers(code.text, numbers))
+            ADDED_SLOT_USES[(compiled.code_path, slot)] = uses
+        end
+        push!(instance.slots, slot)
+        push!(entries, compiled.slot_numbers[slot], compiled.offsets[slot])
+        append!(waiting, ADDED_SLOT_USES[(compiled.code_path, slot)])
+    end
+    return entries
 end
 
 "Put a block of code at the end of the code file, and return its offset."
@@ -162,11 +200,14 @@ function evaluate!(instance::TestInstance, code; time_limit = 10.0)
     answer = Compiler.read_request_answer(program, get_answer(program, Compiler.ASK_REQUEST, text))
     isempty(answer.error_lines) || return collect(zip(answer.error_lines, answer.error_messages))
     code_text = Compiler.read_code(program, answer.code)
-    numbers = [0; [instance.compiled.slot_numbers[program.names.texts[slot]] for slot in code_text.slots[2:end]]]
+    used_slots = [program.names.texts[slot] for slot in code_text.slots[2:end]]
+    numbers = [0; [number_slot!(instance.compiled, slot) for slot in used_slots]]
+    entries = add_needed_slots!(instance, used_slots)
     offset = add_code_block!(instance.compiled, Compiler.fill_slot_numbers(code_text.text, numbers))
     layout = answer.layout
     message = IOBuffer()
-    write(message, Int64[1, 0, offset, round(Int, 1e6 * time_limit), length(answer.arguments), layout.argument_size])
+    write(message, Int64[1, length(instance.compiled.slot_numbers), length(entries) ÷ 2, entries..., offset, round(Int, 1e6 * time_limit),
+                         length(answer.arguments), layout.argument_size])
     for (index, variable) in enumerate(answer.arguments)
         write_instance_text(message, instance.names[variable])
         write(message, Int64[layout.argument_offsets[index], layout.argument_sizes[index]])
@@ -271,6 +312,20 @@ end
         forget!(instance, "total")
         @test evaluate!(instance, "total") == [(1, "there is no variable or constant total")]
         @test evaluate!(instance, "table.rows").text == "[1, 2, 3, 4]"
+        stop_instance(instance)
+    end
+
+    @testset "the values of the variables live through the searches for free memory" begin
+        # The setting of the tests searches after each 100 values and moves each page that can move.
+        instance = start_instance(compiled)
+        evaluate!(instance, "table = make_table(5)\npoint = Point(1, 2)\nname = \"kept\"\ntrees = [make_tree()]")
+        for round in 1:3
+            @test evaluate!(instance, "make_short_lived(20000)").text == "120000"
+            @test evaluate!(instance, "table = Table(copy(table.rows), table.name)\nadd_row!(table, $round)").text == ""
+        end
+        @test evaluate!(instance, "[table.rows, [point.x, point.y]]").text == "[[1, 2, 3, 4, 5, 1, 2, 3], [1, 2]]"
+        @test evaluate!(instance, "name").text == "\"kept\""
+        @test evaluate!(instance, "trees").text == repr_in_julia(program_module, "[make_tree()]")
         stop_instance(instance)
     end
 

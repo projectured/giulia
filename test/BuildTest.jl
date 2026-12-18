@@ -1,6 +1,6 @@
 # `giulia build`: a file that runs a function of a program on a system without Giulia.
 
-load_helpers("NewServerUse")
+load_helpers("NewServerUse", "ExecutableComparison")
 
 # Prints the number of the words of a file.
 const COUNT_WORDS = """
@@ -79,6 +79,83 @@ end
 "Whether bwrap can make a container here. Inside of a container of bwrap, it can not make another one."
 can_make_container() = !isnothing(Sys.which("bwrap")) && all(isfile, C_LIBRARY_FILES) && success(pipeline(`bwrap --ro-bind / / true`; stderr = devnull))
 
+"A start function for each end of a run. `library` is the file of a C library with the function `give_seven`."
+make_ends_program(library) = """
+    const LIBC = "libc.so.6"
+    const GREETING = "$library"
+
+    function write_text(text::String)
+        return ccall((:write, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(1), text, ncodeunits(text))
+    end
+
+    function say_hello()
+        write_text("Hello, world!\\n")
+    end
+
+    function give_large_number()::Int
+        return 256
+    end
+
+    function give_negative_number()::Int
+        return -1
+    end
+
+    # The text of the error holds a 0 byte, which the file writes too.
+    function stop_with_error(arguments::Vector{String})::Int
+        if length(arguments) == 0
+            words = "the notes are missing"
+            bytes = UInt8[]
+            for index in 1:ncodeunits(words)
+                push!(bytes, codeunit(words, index))
+            end
+            push!(bytes, UInt8(0))
+            push!(bytes, UInt8(33))
+            error(String(copy(bytes)))
+        end
+        return 0
+    end
+
+    function read_outside(arguments::Vector{String})::Int
+        return ncodeunits(arguments[5])
+    end
+
+    # LLVM makes a loop of `go_deep(depth + 1) + 1`, because an addition is associative and commutative. A subtraction keeps the calls.
+    function go_deep(depth::Int)::Int
+        return depth - go_deep(depth + 1)
+    end
+
+    function fill_stack()::Int
+        return go_deep(0)
+    end
+
+    function fill_memory()::Int
+        bytes = UInt8[]
+        while length(bytes) >= 0
+            push!(bytes, UInt8(1))
+        end
+        return 0
+    end
+
+    function crash_in_c()::Int
+        return ccall((:strlen, LIBC), Int, (Int,), 0)
+    end
+
+    function call_greeting()::Int
+        return ccall((:give_seven, GREETING), Int, (Int,), 1)
+    end
+    """
+
+"Run a command, and give its exit code, or the number of its signal as a negative number, with its output and its error output."
+function run_file(command)
+    output = IOBuffer()
+    errors = IOBuffer()
+    process = run(pipeline(ignorestatus(command); stdout = output, stderr = errors))
+    return (process.termsignal != 0 ? -process.termsignal : process.exitcode, String(take!(output)), String(take!(errors)))
+end
+
+"The same, with a limit of the addresses of the process in kB, and without a core file."
+run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limit; exec $path"`)
+
 @testset "the build" begin
     @testset "an executable runs its function with the arguments of its command line, and ends with the number that the function gives" begin
         mktempdir() do folder
@@ -88,8 +165,9 @@ can_make_container() = !isnothing(Sys.which("bwrap")) && all(isfile, C_LIBRARY_F
                 code, answer = send("build", "main", "count_words(Vector{String})", path)
                 @test code == 0
                 @test contains(answer, "\"file\": \"$path\"") && contains(answer, "\"libraries\": [\"libc.so.6\"]")
-                # Four functions of the program, and four of the C library.
-                @test read_number_field(answer, "functions") == 4 + 4
+                # Four functions of the program, four of the C library, and the descriptions of `Vector{UInt8}` and `String`, whose values the
+                # program makes.
+                @test read_number_field(answer, "functions") == 4 + 4 + 2
                 @test read_number_field(answer, "size") == filesize(path)
                 notes = joinpath(folder, "notes.txt")
                 write(notes, NOTES)
@@ -124,13 +202,23 @@ can_make_container() = !isnothing(Sys.which("bwrap")) && all(isfile, C_LIBRARY_F
         end
     end
 
+    # The run process is the start of each executable, so no symbol of it can need a C library newer than the one of Ubuntu 22.04.
+    @testset "the run process needs the C library 2.35 at most" begin
+        if Sys.which("objdump") === nothing
+            @test_skip "objdump is not on this machine"
+        else
+            symbols = read(`objdump -T $(get_server_program())`, String)
+            @test maximum(VersionNumber(found[1]) for found in eachmatch(r"GLIBC_(\d+\.\d+(?:\.\d+)?)", symbols)) <= v"2.35"
+        end
+    end
+
     @testset "a second build compiles only the function that an edit changed, and one program gives the same bytes" begin
         mktempdir() do folder
             with_new_server(folder) do send
                 @test first(send("set", "main"; input = COUNT_WORDS)) == 0
                 paths = [joinpath(folder, "count-words-$number") for number in 1:3]
                 code, answer = send("build", "main", "count_words(Vector{String})", paths[1])
-                @test code == 0 && read_number_field(answer, "compiled") == 4 + 4
+                @test code == 0 && read_number_field(answer, "compiled") == 4 + 4 + 2
                 code, answer = send("build", "main", "count_words(Vector{String})", paths[2])
                 @test code == 0 && read_number_field(answer, "compiled") == 0
                 @test read(paths[1]) == read(paths[2])
@@ -167,6 +255,82 @@ can_make_container() = !isnothing(Sys.which("bwrap")) && all(isfile, C_LIBRARY_F
                 @test !ispath(path)
             end
         end
+    end
+
+    @testset "each end of a run has its exit code and its lines" begin
+        mktempdir() do folder
+            library = joinpath(folder, "libgreeting.so")
+            write(joinpath(folder, "greeting.c"), "long give_seven(long one) { return one + 6; }\n")
+            run(`cc -shared -fPIC -o $library $(joinpath(folder, "greeting.c"))`)
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = make_ends_program(library))
+                @test code == 0 && !contains(answer, "\"errors\": [{")
+                program = read_number_field(answer, "program")
+                function build(function_text)
+                    name = function_text[1:findfirst('(', function_text) - 1]
+                    path = joinpath(folder, name)
+                    @test first(send("build", "main", function_text, path)) == 0
+                    return path, "$name: made from program $program of main\n"
+                end
+                path, _ = build("say_hello()")
+                @test run_file(`$path`) == (0, "Hello, world!\n", "")
+                @test run_file_with_limit(path, 1000000) == (0, "Hello, world!\n", "")
+                path, origin = build("give_large_number()")
+                @test run_file(`$path`) == (1, "", "give_large_number: the exit code 256 is not from 0 to 255\n" * origin)
+                path, origin = build("give_negative_number()")
+                @test run_file(`$path`) == (1, "", "give_negative_number: the exit code -1 is not from 0 to 255\n" * origin)
+                path, origin = build("stop_with_error(Vector{String})")
+                @test run_file(`$path`) == (1, "", "stop_with_error: the notes are missing\0!\n" * origin)
+                path, origin = build("read_outside(Vector{String})")
+                @test run_file(`$path notes`) == (1, "", "read_outside: the index 5 is outside, the number of elements is 1\n" * origin)
+                path, origin = build("fill_stack()")
+                @test run_file(`$path`) == (1, "", "fill_stack: the stack is full\n" * origin)
+                # The region gets the half of the largest size that the limit gives: more than a quarter of the limit, and at most its half.
+                path, origin = build("fill_memory()")
+                code, output, errors = run_file_with_limit(path, 1000000)
+                used = match(r"^fill_memory: the run used (\d+) bytes of memory\n(.*)$"s, errors)
+                @test code == 1 && output == "" && !isnothing(used) && used[2] == origin
+                @test !isnothing(used) && 200_000_000 < parse(Int, used[1]) <= 512_000_000
+                # The process has no control after a crash in C, so the system ends it with the signal.
+                path, _ = build("crash_in_c()")
+                @test run_file_with_limit(path, "unlimited") == (-11, "", "")
+                path, origin = build("call_greeting()")
+                @test run_file(`$path`) == (7, "", "")
+                rm(library)
+                @test run_file(`$path`) == (1, "", "call_greeting: $library: cannot open shared object file: No such file or directory\n" * origin)
+            end
+        end
+    end
+
+    @testset "collect keeps the general code of each function of a branch, and the code that calls a start function" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                # A program without tests has only general code: 4 functions, 4 C functions, the descriptions of 2 types and the code that calls the
+                # start function.
+                @test first(send("set", "main"; input = COUNT_WORDS)) == 0
+                paths = [joinpath(folder, "count-words-$number") for number in 1:2]
+                @test first(send("build", "main", "count_words(Vector{String})", paths[1])) == 0
+                @test first(send("set", "main"; input = replace(COUNT_WORDS[findfirst("function is_space", COUNT_WORDS)[1]:findfirst("function count_words", COUNT_WORDS)[1] - 1],
+                                                                "UInt8(9)" => "UInt8(9) || byte == UInt8(13)"))) == 0
+                @test first(send("build", "main", "count_words(Vector{String})", paths[1])) == 0
+                code, answer = send("collect")
+                count_code(part) = parse(Int, match(Regex("\"$part\": \\{[^}]*\"code\": (\\d+)"), answer)[1])
+                # Only the old code of is_space goes away. The C functions and the types are slots without a thing, and their code stays too.
+                @test code == 0 && (count_code("deleted"), count_code("kept")) == (1, 4 + 4 + 2 + 1)
+                code, answer = send("build", "main", "count_words(Vector{String})", paths[2])
+                @test code == 0 && read_number_field(answer, "compiled") == 0
+                @test read(paths[1]) == read(paths[2])
+                code, answer = send("collect")
+                @test code == 0 && (count_code("deleted"), count_code("kept")) == (0, 4 + 4 + 2 + 1)
+            end
+        end
+    end
+
+    @testset "a file of a random program gives what the code of the tests gives, and a build with kept code gives the bytes of a new one" begin
+        counts = compare_executables(MersenneTwister(31), 2)
+        @test counts.different == 0 && counts.calls + counts.memory == 2 * 3 * 2
+        builds = compare_kept_builds(MersenneTwister(32), 6)
+        @test builds.different == 0 && builds.built + builds.refused == 6
     end
 
     @testset "the server in Julia does not build" begin

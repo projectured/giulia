@@ -79,6 +79,13 @@ function add_field_type!(program::Program, layout::Layout, field::Node, type::In
     return field_layout.fields_type
 end
 
+# The slot of a type. Its number is the number of the type.
+const TYPE_SLOT_START = "type "
+
+function get_type_slot(names::TextTable, type::Int)
+    return get_number!(names, combine_texts([TYPE_SLOT_START, get_text(names, type)]))
+end
+
 # The struct that a type names, alone or as the element of an array, or 0.
 function find_named_struct(names::TextTable, type::Int)
     name = type

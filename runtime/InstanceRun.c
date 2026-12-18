@@ -11,7 +11,8 @@
 // The request holds 64-bit numbers and texts. A text is the number of its bytes and then the bytes.
 //   the start: the count of the slots and of the entries, the memory limit, and 1 when the instance makes a copy; then a slot and an
 //              offset for each entry
-//   evaluate:  1; the count of the entries, and a slot and an offset for each; the offset of the code of the request; the time limit;
+//   evaluate:  1; the count of the slots, which can grow; the count of the new entries, and a slot and an offset for each, such as the
+//              description of a type that the program did not make before; the offset of the code of the request; the time limit;
 //              the count of the arguments and the size of their block; for each argument its name, offset and size; the size of the
 //              value and the description of its type, which is empty when the request gives no value; the count of the variables that
 //              it gives back and the size of the result block; for each of them its name, the offset of its flag, its offset and its size
@@ -115,6 +116,23 @@ static void forget_variable(const Text *name) {
     *variable = variables[--variable_count];
 }
 
+// Give the bytes of all variables to the search for free memory, each at an offset of a multiple of 8, as on the stack: each value that a
+// variable points to lives, and its page does not move. The bytes stay until the next call.
+static void hold_variables(void) {
+    static char *bytes;
+    static int64_t room;
+    int64_t size = 0;
+    for (int64_t index = 0; index < variable_count; index++) size += (variables[index].size + 7) / 8 * 8;
+    if (size > room) {
+        room = 2 * size;
+        bytes = reallocate(bytes, room);
+    }
+    if (size > 0) memset(bytes, 0, size);
+    for (int64_t index = 0, offset = 0; index < variable_count; offset += (variables[index].size + 7) / 8 * 8, index++)
+        memcpy(bytes + offset, variables[index].bytes, variables[index].size);
+    hold_words(bytes, size);
+}
+
 static void write_number(int64_t number) { write_bytes(STDOUT_FILENO, &number, sizeof number); }
 
 static void write_text(const char *bytes, int64_t size) {
@@ -134,6 +152,7 @@ static Place *read_places(int64_t count, bool has_flag) {
 }
 
 static Evaluation read_evaluation(void) {
+    grow_table(&program, read_number());
     read_entries(&program, STDIN_FILENO, read_number());
     Evaluation evaluation = {.code_offset = read_number(), .time_limit = read_number()};
     evaluation.argument_count = read_number();
@@ -225,6 +244,7 @@ static void evaluate(void) {
         close(done[0]);
     }
     stop_at_test_point(2);
+    hold_variables();
     enum Outcome outcome = call_function(&program, evaluation.code_offset, 0, result, arguments, evaluation.time_limit);
     if (outcome != COMPLETE) {
         int64_t size;

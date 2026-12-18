@@ -1,7 +1,11 @@
 # A program becomes an executable
 
 > **Status (2026-12-18):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1 is
-> done ([section 13](#13-what-step-1-gave)). Step 2 is done ([section 15](#15-what-step-2-gave)). Step 3 is next.
+> done ([section 13](#13-what-step-1-gave)). Step 2 is done ([section 15](#15-what-step-2-gave)).
+> [Section 16](#16-a-hello-world-from-a-clone-to-its-run) measures a hello world from a new clone to its run, as the base of a later work on
+> the speed and the size. Step 3 is done ([section 18](#18-what-step-3-gave)). Step 4 ran ([section 20](#20-what-step-4-gave)): the four parts of the proof hold, and four of
+> the six measures. Measure 2 does not hold, because each build computes the hash of `libc.so.6` again, and measure 3 does not hold, because the search
+> for free memory made the run process larger. The owner decides.
 
 ## 1. The goal
 
@@ -171,9 +175,9 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - [x] **Step 2: the build and the start** (2026-12-18, design: section 14, result: section 15). The command, the file of section 5, and steps 1 to 4 of section 6, with the exit code of a good run.
   *Done when* `count_words` runs in a container that has no Giulia, no LLVM and no SQLite, a second build compiles only what an edit changed, and two builds give the same bytes.
   *Needs* step 3 of [the system that needs no Julia](the-system-needs-no-julia.md).
-- [ ] **Step 3: the ends of a run.** The table of section 6, the limits, the missing library, and the rule for `collect`.
+- [x] **Step 3: the ends of a run** (2026-12-18, design: section 17, result: section 18). The table of section 6, the limits, the missing library, and the rule for `collect`.
   *Done when* each row of the table has a test, and `collect` deletes the general code of a function that no branch has, and no other.
-- [ ] **Step 4: the proof and the measures** for the language of that day. Section 9, with a report in this plan.
+- [ ] **Step 4: the proof and the measures** for the language of that day (design: section 19, result: section 20; measures 2 and 3 wait for the owner). Section 9, with a report in this plan.
 - [ ] **Step 5: the parts of plans B to E.** Section 7, and then the proof again.
   *Done when* the proof holds for random programs with open calls, closures, exceptions, tasks and files.
   *Needs* these plans.
@@ -349,3 +353,313 @@ failed was `WorkersTest.jl`: its check of a wrong name of a test file expected `
 on the order, and it passes.
 
 **Open points for step 3:** the message of a fault does not name the program yet, and the text of each end of section 6 has no test.
+
+## 16. A hello world, from a clone to its run
+
+Measured on 2026-12-18 at commit f760a00, on the machine of the owner: 32 processors, 61 GB. The owner asked to keep it, because a later work makes
+these numbers better. [hello-world.sh](../../probe/hello-world.sh) does each step again without Julia, and prints the same measures.
+
+**The program.** The language has no `print` yet, so a program writes with the C library. A function gives a value only with `return`. `nothing` is
+no name of the language, and a function without `return` gives nothing. A test is a function whose name starts with `test_` and that gives `true`.
+
+```julia
+const LIBC = "libc.so.6"
+
+# Writes a text to the standard output.
+function write_text(text::String)
+    return ccall((:write, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(1), text, ncodeunits(text))
+end
+
+# Prints a greeting. An executable starts here.
+function hello()
+    write_text("Hello, world!\n")
+end
+
+# The write of an empty text writes 0 bytes.
+function test_write_text()
+    return write_text("") == 0
+end
+```
+
+**The steps:**
+
+```
+cc -std=c11 -D_GNU_SOURCE -O2 -rdynamic -o giulia runtime/*.c
+./giulia start ../store &
+../store/giulia set main --from 1 < hello.gl
+../store/giulia build main 'hello()' hello
+./hello
+```
+
+| Step | Time | Space |
+|---|---|---|
+| compile of the command `giulia`: 12 files, 2,330 lines of C | 0.71 s | 74,000 bytes |
+| first start of the server: the seed compiles the server of the clone, 4 cores | 4.2 s to the first answer, 9 s of processor time | peak 1.5 GB; then 3 MB of its own memory, 63 MB resident with the shared pages of files |
+| `set`: 3 functions compiled, 1 test run | 62 ms | |
+| `build`, the first time: 3 functions compiled | 64 ms | 78,098 bytes |
+| `build` again: 0 compiled, the same bytes | 46 to 57 ms | |
+| `test main`, with kept results | 52 ms | |
+| `list main` | 4 ms | |
+| the store after these steps | | 40 MB: the database 22.9 MB, its log 16.8 MB, the code file 702 KB, the code of the server 784 KB |
+
+Almost all of the store is the branch `server`, with 1,338 functions. The code file has 537 bytes more than the code of the server.
+
+**The parts of the file:**
+
+| Part | Bytes |
+|---|---|
+| the run process | 74,000, the bytes of the command `giulia` |
+| the list | 112: 3 blocks, the highest slot 1,353 |
+| the source | 51: `branch main`, `program 5`, `function hello()`, `llvm 23.0.0` |
+| the padding to the next page | 3,661 |
+| the code | 258 |
+| the end | 16 |
+
+**The run,** the mean of 1,000 runs with `perf stat`, beside the same program in C and in Julia:
+
+| | Size | Time of a run | Processor time | Peak memory | System calls |
+|---|---|---|---|---|---|
+| `hello` of Giulia | 78,098 bytes | 0.48 ms | 0.18 ms | 1.6 MB | 55 |
+| C, `cc -O2` | 15,952 bytes | 0.43 ms | 0.14 ms | 1.4 MB | 36 |
+| `julia -e`, 1.14.0-beta2, 10 runs | | 72 ms | 67 ms | 159 MB | |
+
+The file runs in a container of `bwrap` with only the file, the C library and its loader, and in Ubuntu 22.04 with glibc 2.35 and no LLVM and no SQLite.
+
+**The probe** gave at the same commit, in a job with 4 cores: the compile of `giulia` 0.60 s, the first start 3.6 s, `set` 65 ms, `build` 49 ms and then
+45 ms, `test` 46 to 48 ms, `list` 2 to 4 ms, and a run of 0.28 ms against 0.25 ms for C. The store had 26 MB, because the keeper had not brought the log
+into the database yet. The sizes of the store depend on this moment. Under `ulimit -v 1000000`, the file of this commit prints
+`cannot get memory: Cannot allocate memory`.
+
+**What a later work can make better:**
+
+- **A build with kept code** needs 46 ms, and `test` with kept results 52 ms, but `list` only 4 ms. Nobody looked for the cause yet.
+- **The run process is 95 % of the file.** It holds all of the command `giulia`: the client, the run of the tests and of the comparisons, the server.
+  The program is 258 bytes.
+- **The program table** has room for 1,354 slots, 14,928 bytes, because the slots keep the numbers of the store, and the branch `server` has the low
+  numbers. Three of them have code.
+- **The start** needs 19 more system calls than C: the reads of the list, the maps of the code, the table, the region and the stack, and the signals.
+- **The region** reserves the addresses of all memory of the machine, 61 GB with `MAP_NORESERVE`. Under `ulimit -v`, the map fails. Step 3 changes this.
+- **The first start of a clone** compiles the whole server: 9 s of processor time and 1.5 GB.
+
+## 17. The design of step 3
+
+Written on 2026-12-18, before the work. All choices are proposals of the assistant.
+
+**What step 2 gives already.** A fault, a full stack and no more memory print `<file>: <reason>` and end with 1. A number outside of 0 to 255 prints its line and
+ends with 1. A crash in a C library ends the process with its signal, because the handler of `SIGSEGV` gives each other address back to the system. A
+missing C library is a fault with the text of `dlerror`. No row has a test.
+
+**The second line.** Each end with the exit code 1 also prints `<file>: made from program 5 of main`. The start reads the source of the file only then.
+A crash in a C library prints nothing more, because the process has no control after the signal.
+
+**The region under a limit.** The region has the size of the memory of the machine. When the system gives fewer addresses, because of `ulimit -v` or
+of the strict count of `vm.overcommit_memory = 2`, the start halves the size until a map works, and then takes the half of this size. The other half stays
+for the stack, the C libraries and the memory of C.
+
+- **Rejected:** a region with a fixed size, as the 4 GB of a test. A large program then stops on a large machine.
+- **Rejected:** a size from `RLIMIT_AS` alone. It does not see the strict count of the system.
+
+**The rule of `collect`.** `collect` keeps a block by its answer, and not by its machine. So it keeps the general code of each function that a branch has,
+and it deletes the general code of each other function. This holds already. But it keeps only the code that calls the tests, and not the code that calls
+the start function of an executable. A build after `collect` then compiles this code again, and the answer does not count it. `collect` now keeps the
+code that calls a function of each of the four forms of section 6, as it keeps the one of the tests. When a store has none of them, nothing changes.
+
+**The tests,** in `test/BuildTest.jl`, with one program of eight start functions:
+
+| Row of section 6 | Start function | What the test asserts |
+|---|---|---|
+| a number from 0 to 255 | `count_words`, as now | the exit code |
+| `nothing` | `say_hello()` | exit code 0 |
+| another number | `give_large_number()`, `give_negative_number()` | exit code 1, `the exit code 256 is not from 0 to 255`, the second line |
+| a fault | `stop_with_error()`, `read_outside(Vector{String})` | exit code 1, the text of `error`, and `the index 5 is outside, the number of elements is 1`, the second line |
+| a full stack | `fill_stack()` | exit code 1, `the stack is full`, the second line |
+| no more memory | `fill_memory()` under `ulimit -v 1000000` | exit code 1, `the run used … bytes of memory`, the second line |
+| a crash in a C library | `crash_in_c()`, `strlen` of the address 0 | the signal `SIGSEGV` |
+| a missing C library | `call_greeting()`, with a library that the test compiles and removes after the build | exit code 7 with the library; without it, exit code 1, the text of `dlerror`, the second line |
+
+`say_hello()` also runs under `ulimit -v 1000000`. `collect` gets a test of its own: a program without tests, a build, an edit of one function, a build,
+and `collect` deletes one block and keeps the others with the caller.
+
+**Found in the work:**
+
+- **`collect` deleted the code of the C functions.** A C function is a slot without a thing, and `collect` kept only the code of the things. So a build
+  after `collect` compiled the C functions again: 4 for `count_words`. It also did so for the code of the tests. `collect` now reads the head of the code
+  text of each function that it keeps, and keeps the code of each C function that the head names. The server in Julia has the same fault, and it stays
+  there: this server goes away in step 5 of [the system that needs no Julia](the-system-needs-no-julia.md), and the random programs of the comparison of
+  the two servers have no C calls, so both still give the same answers.
+- **LLVM made a loop of a recursion without end.** `go_deep(depth + 1) + 1` ran without end in place of a full stack, because LLVM can change a recursion
+  whose result goes into an addition into a loop. Stock Julia gives `StackOverflowError` for the same function. The test uses `depth - go_deep(depth + 1)`.
+  The difference from Julia is an open point for [the plan of the compiler](the-compiler-compiles-itself.md).
+
+## 18. What step 3 gave
+
+Step 3 ran on 2026-12-18. The design of section 17 holds, with the two facts that its end names.
+
+**Each row of section 6 has a test** in `test/BuildTest.jl`, with one program of ten start functions:
+
+| Row | The lines on the error output, and the exit code |
+|---|---|
+| a number from 0 to 255 | none; the number |
+| `nothing` | none; 0, also under `ulimit -v 1000000` |
+| another number | `give_large_number: the exit code 256 is not from 0 to 255`, and the same for -1; 1 |
+| `error` | `stop_with_error: the notes are missing`; 1 |
+| an index outside of an array | `read_outside: the index 5 is outside, the number of elements is 1`; 1 |
+| a full stack | `fill_stack: the stack is full`; 1 |
+| no more memory, under `ulimit -v 1000000` | `fill_memory: the run used 256196608 bytes of memory` on this machine; 1 |
+| a crash in a C library | none; the signal `SIGSEGV` |
+| a missing C library | `call_greeting: …/libgreeting.so: cannot open shared object file: No such file or directory`; 1. With the library: 7 |
+
+Each line with the exit code 1 is followed by a line such as `fill_stack: made from program 2 of main`.
+
+**`collect`.** In a program without tests, a build, an edit of `is_space` and a second build give 10 blocks. `collect` deletes 1, the old general code of
+`is_space`, and keeps 9: 4 functions, 4 C functions and the code that calls `count_words`. A build after it compiles 0 functions and gives the same bytes,
+and a second `collect` deletes nothing.
+
+**The tests:** `BuildTest.jl` passes 54 checks in 3.8 s. Its test of the container skips inside of `julia-worktree run`. The whole suite passes with 2 cores:
+33 files, 68,484 checks, 153.4 s. The comparisons `servers`, `store` and `collect` give no difference in 10 rounds each.
+
+**Open points:**
+
+- **The recursion that LLVM makes a loop** of section 17, for the plan of the compiler.
+- **A `SIGSEGV` that does not come from a fault,** such as one that `kill` sends, goes back to the program once, because the handler gives the address back
+  to the system and returns. A real fault comes again and ends the process.
+- **A file that is not complete,** such as a list with a slot outside of the table, ends with `fail`: a line without the name of the file, and the exit
+  code 100.
+
+## 19. The design of step 4
+
+Written on 2026-12-18, before the work. All choices are proposals of the assistant.
+
+**The programs.** Parts 1 to 3 use the random programs of the comparison `language`: up to 4 structs, 4 constants, 2 to 8 functions, and the functions
+`run_1`, `run_2` and `run_3`, which take a text and give a text that describes a result. Each program also gets a start function:
+
+```julia
+function start_run(arguments::Vector{String})::Int
+    text = ""
+    if arguments[1] == "1"
+        text = run_1(arguments[2])
+    elseif arguments[1] == "2"
+        text = run_2(arguments[2])
+    else
+        text = run_3(arguments[2])
+    end
+    write_output(text)
+    return 0
+end
+```
+
+**Part 1, the same result,** is a new kind of `run-comparisons.jl`, `executables`. A round makes 20 programs. For each one, the server in the language
+builds a file, and the file runs with the arguments `k ""` and `k héllo` for each `run_k`. `run_calls` of `LanguageRun.jl` runs the same calls with the
+code of the tests. A call that ends well must print the text of `run_calls`, with the exit code 0. A call that stops must print `start_run: ` and the text
+of the fault, with the exit code 1. 50 rounds give the 1,000 programs.
+
+- A fault of the memory counts apart, because the region of a test has 1 GB and that of a file has the memory of the machine. Its text has the size of the
+  region.
+- When the variable `GIULIA_EXECUTABLES` names a folder, each round writes each file there, with a line for each call and what the file gave on this
+  machine. Part 3 needs this.
+
+**Part 2, kept code,** is the kind `builds`. A round makes 8 random programs, where the same name has another type, as in the comparison `questions`, and
+gives the first one to the branch. Each of its 50 edits takes one or two definitions of another of the 8 programs, and the file is built again. Then the
+test deletes each row of the table `code` of the store with SQLite, and the file is built a second time. The server keeps running, because it reads the
+table for each block (changed in the work: the design stopped and started the server). The second build must give the same answer, and when it wrote a
+file, the same bytes, and it must compile again. 20 rounds give the 1,000 edits.
+
+- **Rejected:** a second store with the same edits. A slot gets its number at its first code, so the numbers of a second store differ, and with them each
+  block.
+
+**Part 3, without Giulia,** is [executables-in-container.sh](../../probe/executables-in-container.sh). It runs each call of the folder of part 1 in one
+container of `podman` with `ubuntu:22.04` and no network, and compares the output, the error output and the exit code with what the file gave on this
+machine. It runs outside of `julia-worktree run`, because a container can not start in its sandbox.
+
+**Part 4 and the measures** are [executable-measures.jl](../../probe/executable-measures.jl). The program is the compiler with `compile_text` of
+`SelfCompileTest.jl`, as in step 1, and the start function `compile_file(Vector{String})`, which reads a file with the C library, and writes what
+`compile_text` gives:
+
+| Measure of section 9 | How the probe measures it |
+|---|---|
+| part 4 | the file compiles the source of the compiler; the bytes must be those of `run_calls` with `compile_text` |
+| 1. the first build of the compiler | the time of `build` in a new store, in a job with 8 cores |
+| 2. a build after an edit of one function | the time of `build` after `set` of one changed function that `compile_file` reaches |
+| 3. the size of a file that only gives a number | the size of the file of `give_zero()::Int` |
+| 4. the time of this file | the median of 1,000 runs, from the start to the end of the process |
+| 5. the compiler as a file | the median of 30 runs of the file against 30 runs of `giulia run-functions` with the code of the tests |
+| 6. the oldest C library | the highest version `GLIBC_` that `objdump -T` finds in the run process |
+
+When a limit does not hold, the report names the cause. Measure 2 is the one at risk: [section 16](#16-a-hello-world-from-a-clone-to-its-run) found that
+a build that compiles nothing needs 45 ms.
+
+**The tests:** `BuildTest.jl` runs one small round of each new kind.
+
+## 20. What step 4 gave
+
+Step 4 ran on 2026-12-18. The design of section 19 holds, with one change in part 2: the server keeps running when the test deletes the code. The
+numbers are those of the branch after the merge of `main` with the search for free memory (step 2 of the memory plan) and the holder.
+
+**The proof:**
+
+| Part | Result |
+|---|---|
+| 1. the same result | 50 rounds, 1,000 programs, 6,000 calls: no difference, 0 faults of the memory, 92.6 s with 6 processes |
+| 2. kept code | 120 rounds, 6,000 edits: 1,062 builds wrote a file and 4,938 refused, all equal to a build after the delete of all code, which compiled again. 140.2 s |
+| 3. without Giulia | the 6,000 calls in `ubuntu:22.04` (GNU C library 2.35): no difference. The container has no file of LLVM or SQLite, and no `giulia`. `debian:12` (2.36) gives no difference either |
+| 4. a large program | the compiler as a file of 358,625 bytes compiles its source to 4,809,381 bytes, the same as `run_calls` with `compile_text` |
+
+Most random edits of part 2 refuse, because they mix definitions from programs where one name has another type. So part 2 ran 120 rounds in place of
+20, to compare more than 1,000 files. Parts 1 and 2 run with the settings of the tests: a search for free memory after each 100 values, the move of all
+values, and a check of the memory after each call.
+
+**Three faults that the proof found, all fixed:**
+
+- **A 0 byte in the text of a fault.** The first run of part 1 gave 4 different calls in the rounds 1023 and 1045. `error` got a text such as
+  `"a\x7f\0\xc8"`, and the file printed only `a\x7f`, because `fprintf` with `%.*s` stops at a 0 byte. `stop_run` now writes the reason with `fwrite`.
+  `stop_with_error` of `BuildTest.jl` now has a 0 byte in its text.
+- **The C library 2.38.** The memory work on `main` reads `GIULIA_SEARCH_EACH` with `atoll`. With `_GNU_SOURCE`, the headers of the C library 2.38
+  make it `__isoc23_strtoll`, so no executable of `main` started in Ubuntu 22.04: `version 'GLIBC_2.38' not found`. The suite did not see it, because
+  its container test skips inside of `julia-worktree run`. The run process now reads the number itself, and `BuildTest.jl` checks with `objdump -T`
+  that the run process needs the version 2.35 at most. This test runs in the sandbox too.
+- **Lost lines in the list of the calls.** Julia opens a file with `"a"` and goes to its end once, without `O_APPEND`. So the 4 processes of part 1
+  lost 2 of 6,000 lines. Each round now writes its own list, and the container script checks that each output has a line.
+
+**The measures,** from [executable-measures.jl](../../probe/executable-measures.jl) in a job with 8 cores, in a normal run without the memory settings
+of the tests:
+
+| | Measure | Found | Limit | |
+|---|---|---|---|---|
+| 1 | first build of the compiler | `set` 553 ms and `build` 434 ms, 463 functions compiled | 2 s | holds |
+| 2 | build after an edit of one function | 72.1 ms, 1 function compiled; a build without an edit 57.6 ms | 50 ms | **does not hold** |
+| 3 | size of a file that only gives a number | 86,107 bytes | 80 kB | **does not hold** |
+| 4 | from start to end of this file | 0.195 ms, the median of 1,000 runs; `/bin/true` 0.166 ms | 1 ms | holds |
+| 5 | the compiler as a file, against the code of the tests | 173 ms against 176 ms, the median of 30 runs: 1.4 % faster | 5 % slower | holds |
+| 6 | the oldest C library | `GLIBC_2.34` | 2.35 | holds |
+
+A time of measures 1 and 2 is that of the client `giulia`, from its start to its end. The server started in the new store in 0.5 s, and the store had
+12.4 MB. Measure 4 starts the file with `posix_spawn` and waits for its end. In measure 5, both runs start a process and read the output through a pipe.
+Before the merge of `main`, on the same machine: measure 2 was 65.5 ms, measure 3 77,915 bytes, and measure 5 141 ms against 145 ms.
+
+**The cause of measure 2.** A build without an edit needs 4 ms for `give_zero`, but 45 to 55 ms for the hello world. The difference is the C function. A
+trace of the server shows that each such request reads all of `libc.so.6` (2,190,608 bytes) and then computes for 37.5 ms: the hash of the library,
+which is its version. The table `libraries` must keep this hash with the size and the time of the file, but it stays empty. Only the code of a C
+function asks for the version, and a build or a run of tests does not write what it asked into the store, so `LIST_LIBRARIES` stays empty too. With a
+library of 15 kB, the same build needs 6 ms. Each `test` of a program that calls `libc.so.6` has the same 37 ms. Without them, a build after an edit
+of one function would need about 35 ms. This number is an estimate, not a measure.
+
+**The cause of measure 3.** The run process grew from 74,160 to 83,240 bytes with the pages, the search and the moves of the memory plan. The code of a
+file starts at a full page, so `give_zero` has 86,016 bytes before its code.
+
+**Proposals for the owner** (the assistant's):
+
+- **Measure 2:** a request that computes the version of a library that the table does not have writes it into the table when it writes into the store,
+  as a build that compiles does. A request that only reads computes it as today. The check of the size and the time of the file stays, so a library
+  that changed gets its new hash. The other ways are a new limit, or the version from the size and the time of the file without a hash, which does
+  not see a library with the same size and time.
+- **Measure 3:** a new limit of 90 kB, because the search for free memory is a part of each executable. A smaller run process, such as one compiled
+  with `-Os`, is another way.
+
+**The tests:** `BuildTest.jl` passes 57 checks in 11.1 s, with a small round of `executables` and of `builds`. The whole suite passes with 4 processes: 34 files,
+68,575 checks, 68.7 s.
+
+**Open points:**
+
+- **musl.** A file does not start in `alpine:3`: the shell says `not found`, because the system has no loader of the GNU C library.
+- **The memory settings of the tests.** An executable also reads `GIULIA_CHECK_MEMORY`, `GIULIA_SEARCH_EACH` and `GIULIA_MOVE_ALL`. With them, the
+  compiler as a file needs 446 ms in place of 173 ms.

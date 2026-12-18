@@ -92,6 +92,7 @@ serves all versions that its preparation fits.
   only itself.
 - **Rejected:** a holder for each version, as in CompilerServer.jl. The code and the tables are in files, so a
   new process of any version needs 0.1 MB of its own.
+- **The first holder of this kind** is [decision 94](#94-a-holder-keeps-the-newest-program-of-a-branch): it prepared the newest program of a branch.
 - **Shown by:** [start-process.c](../../probe/start-process.c).
 
 ## 8. The fault report runs the test again
@@ -113,9 +114,15 @@ hash of its file is part of the code of each C function (decision 35). An agent 
 on its arguments. Only then is the result of a test that calls it kept.
 
 - **Why:** a new version of a library repeats the work that used it, and nothing else.
-- **The form of the declaration, a proposal:** a constant with the names of the library and of the function, such as
+- **The form of the declaration, built, a proposal:** a constant with the names of the library and of the function, such as
   `const LIBC_strlen_is_pure = true`. It is valid Julia, and it needs no new syntax. The text of the C function's code has
   it, so a result that was kept with the declaration does not hold without it.
+- **Planned, the owner (2026-12-18):** the declaration becomes data of its own kind in the store, and a part of the program. It has branches, a merge
+  carries it, `save` writes it into git, and an older program does not have it. It holds by the number of the constant of the library, so a new name of
+  the library keeps it. The constant holds by its name, so a new name of the library ends it, and a wrong name gives no error. The form in which an agent
+  writes the declaration is open: a command of its own, or a text.
+- **Rejected by the choice of the owner:** one declaration for the whole store, as the version of a library. A wrong declaration would then change the
+  results of all branches, and a load into another store would lose it.
 - **Rejected:** no kept result for each test that calls C. Most tests of an editor would then run each time.
 - **Planned:** a test that calls a C function without a declaration fails, unless it allows the outside ([decision 61](#61-each-test-is-deterministic)).
 - **Shown by:** [LanguageServerTest.jl](../../test/LanguageServerTest.jl). It builds a library again and changes no
@@ -429,13 +436,16 @@ can start. It joins the programs between them. An agent that needs an old versio
 ## 34. One region of memory for each run
 
 **Built in [compiler/](../../compiler/) and [Machine.c](../../runtime/Machine.c). A proposal.** Texts, arrays and structs
-that can change lie one after the other in one region. Nothing becomes free before the end of the run, and then the
-whole region is free. A run can use 4 GB, and this number is the same on each machine.
+that can change lie in one region. At the end of the run the whole region is free. A run can use 4 GB, and this number is the same
+on each machine. A run of `call_function` divides its region into pages, and a search frees them during the run
+([decision 91](#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value)). In a traced run and in the
+compiler in the process of Julia, the values lie one after the other, and nothing becomes free before the end of the run.
 
 - **Why:** the compiler and a test end soon, so they need no garbage collector. A process that takes over the next run
   uses the same pages again.
 - **Why a limit:** a run that takes more and more memory must end, and it must end in the same way on each machine.
-- **Rejected for now:** a garbage collector. The editor needs one, and decision 47 has its form.
+- **The garbage collector** that the editor needs: decisions [91](#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value)
+  and [92](#92-a-search-moves-the-values-of-each-nearly-empty-page).
 - **Cost:** the state of a program that runs can hold only numbers, `Bool` values and structs of them. One compile of the
   compiler's own source, 222 kB, uses 129 MiB.
 - **Shown by:** [LanguageTest.jl](../../test/LanguageTest.jl).
@@ -969,7 +979,9 @@ makes a copy of itself for each request. The copy opens the store, reads only wh
 - **A process that gets `SIGKILL`** in its transaction leaves the store as it was before. A request, a compile process, the process of the tests, the copy that makes the message of a run, the
   copy of `load` for a commit and the keeper each end alone, and the answer of the request says why.
 - **Rejected:** a server that holds each program in memory and is the only one that writes, as the server in Julia. It needs about 100 kB for each function, and a fault in one request can stop all others.
-- **Cost:** a request that reads the whole program, such as `show` of all of it, reads each thing from the store.
+  Each copy for a request would also copy the table of pages of all programs: a copy of a process with 1,320 MB, which is 8 programs of 10,000 functions, takes 40 to 59 ms ([decision 94](#94-a-holder-keeps-the-newest-program-of-a-branch)).
+- **Cost:** a request that reads the whole program, such as `show` of all of it, reads each thing from the store: 193 ms for `show main` with 10,000 functions. [Decision 94](#94-a-holder-keeps-the-newest-program-of-a-branch)
+  plans a holder for each branch, which keeps this program in memory.
 - **Shown by:** [ServerComparison.jl](../../test/ServerComparison.jl), which compares the answers and the stores of the two servers, the probe [store-requests.c](../../probe/store-requests.c), and the
   testsets "a process of the server that gets SIGKILL stops only its own work" and "a copy of load that gets SIGKILL stops the load, and the store keeps each program whole" of
   [NewServerTest.jl](../../test/NewServerTest.jl). They kill each kind of process, and a process that holds the lock of SQLite for a write.
@@ -1125,6 +1137,170 @@ program and moves the branch.
 - **Cost:** when another agent changes the branch while the code runs, the request fails, and nothing takes effect. The agent sends it again. A request that
   only reads goes on with the program that it started with.
 
+## 89. An executable takes the half of the addresses that a limit gives
+
+**Built in [Executable.c](../../runtime/Executable.c). A proposal** in section 17 of
+[a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md). The region of an executable has the size of the memory of the
+machine, and it reserves only addresses. When the system gives fewer addresses, because of `ulimit -v` or of the strict count of
+`vm.overcommit_memory = 2`, the start halves the size until a map works, and then takes the half of this size.
+
+- **Why:** a person can start the file under a limit, and the program must run there too. The other half is for the stack, the C libraries and the
+  memory of C.
+- **Rejected:** a region with a fixed size, such as the 4 GB of a test. A large program then stops on a large machine.
+- **Rejected:** a size from `RLIMIT_AS` alone. It does not see the strict count of the system.
+- **Shown by:** [BuildTest.jl](../../test/BuildTest.jl): under `ulimit -v 1000000`, a file prints its line, and a file that fills its memory ends with
+  the message of the memory.
+
+## 90. The slot of a type holds the description of the type
+
+**Built for the search for free memory. A proposal** in [step 2 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2). The search must know
+the size of each value in a page and the place of each pointer in it.
+
+- **The description** is a list of numbers of 8 bytes: the kind (a struct that can change, an array, or a text), the size of a value or of one element, the count of the pointers, and the
+  place of each pointer. A struct that can not change lies inside another value, so it adds its places to those of the value, and it has no description of its own.
+- **The block of elements:** the 8 bytes before it hold the number of the type of the array as a negative number, and the next 8 bytes how many elements have room. So each block in a page says
+  what it is.
+- **How it reaches a process:** the compiler answers the question of the code of the slot `type X` with a constant in a text for LLVM. LLVM computes each offset. The servers treat the slot as
+  a slot without a definition, as the slot of a C function. So no new kind of block and no new question exists. `collect` keeps the block of each C function and each
+  description that a function of a branch needs; the server in the language reads them from the `called_slots` of the answer about the function.
+- **Rejected:** a table of the descriptions that the server writes apart from the code. The server would need to know the layout of each type, which only the compiler knows.
+- **Cost:** a block for each type that a program makes, and 16 bytes more for each block of elements.
+- **Shown by:** the check of the memory, which each run process of the tests does after each call that ends, when `GIULIA_CHECK_MEMORY` is set. It walks the whole region and checks each value
+  and each pointer against the descriptions. The comparisons `servers` and `store` of [run-comparisons.jl](../../test/run-comparisons.jl) show that both servers keep the same blocks.
+
+## 91. A run keeps its values in pages, and a search frees each page without a live value
+
+**Built for the runs of `call_function`. The pages, the roots on the stack, the clear of a page and the limit of 256 MB: proposals** in
+[section 5 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#5-the-search-for-free-memory), which the owner approved. The owner put the
+search first on 2026-12-18. **The other points: proposals** in [section 16](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2).
+A run of a test, of a program that runs or of the server in the language keeps its values in pages of 64 KB. A search marks each value that the run
+can reach, and frees each page without a marked value.
+
+- **Why pages:** a page without a live value goes back as a whole, so the search needs no list of free places, and the code keeps its short way to
+  memory: a pointer that moves through the room of a page.
+- **Why the words of the stack:** the code has no map of the places of its pointers on the stack. So each word that can be an address counts. This is
+  never wrong, but it can keep a dead value alive. A word that points exactly to the end of a value counts, because LLVM can keep such an address.
+- **Why the marks of the last search:** a page that got no values after the last search has dead values between live ones. A word finds its value by
+  the marks, so a word that points into a dead value counts for nothing.
+- **Why a page is cleared before its use:** the code makes the block of elements before the array. A search between the two sees the block, whose
+  elements the code did not write yet. So these places must be 0.
+- **Why a block counts with all its room:** the code can hold the address of the elements in a register, without the array. The search then does not
+  know the count. A place behind the last element holds 0, or a value that each search kept, so it is always a value.
+- **Why `allocate` of the machine chooses the form:** a traced run pairs the values of its two runs by their places, and the compiler in the process
+  of Julia gives its region back as a whole. So these runs keep one region, and the compiler writes the same code for all runs.
+- **Why the setting of the tests counts the live values too:** a search after each 100 values costs as much as the live data. The server in the language
+  has much live data, so the tests would take a time that grows with its square. With the rule of the bytes, all searches together cost about as much
+  as the new values.
+- **Rejected:** a new value in a free place between the live values of a page. A word of the stack could then not find its value by the marks.
+  [Decision 92](#92-a-search-moves-the-values-of-each-nearly-empty-page) moves the live values out of a nearly empty page in place of this.
+- **Rejected:** a search in a traced run or in the compiler in the process of Julia, for the reasons above.
+- **Cost:** a run that takes less than 256 MB has no search. A page that a run uses again costs a clear: 8 ms for 256 MB, as step 1 of the plan measured.
+  With a search after each 100 values and the check after each call, the 31 test files took 93.9 s in 2 processes. Before the pages, with the check
+  only, they took 91.9 s.
+- **Shown by:** the test "the limits of a run" of [LanguageTest.jl](../../test/LanguageTest.jl), in which a function makes 20 MB of short-lived values
+  in a run of 1 MB; all test files and eight kinds of the random comparisons with the two settings of [Setup.jl](../../test/Setup.jl), whose check walks
+  each value that can live after each call. A function that makes 100.7 GB of short-lived values in a run of 1 GB, without the settings, gives the right
+  result in 6.1 s with its compile, after 375 searches.
+
+## 92. A search moves the values of each nearly empty page
+
+**Built for the runs of `call_function`. The rule of half a page, the fixed pages and the limit of a quarter of a small region: proposals** in
+[section 16 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2). A program that keeps each 100th
+value keeps one value in each page, so the frees of [decision 91](#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value)
+give no page back. After the frees, a search moves the values of each page with less than half of its bytes alive into free pages. The 8 bytes before
+an old value hold its new address. Then the search corrects each pointer of each marked value, and frees the emptied pages.
+
+- **Why a page that a word of the stack points into does not move:** the search does not know if a word of the stack is a pointer or a number. So it
+  can not change the word. Such a page stays where it is, and no word of the stack needs a correction.
+- **Why the frees come first:** a free page then takes the moved values, and a dead page never moves.
+- **Why less than half of a page:** a page that is more than half alive gives back less than half a page for a copy of more than half a page.
+- **Why a write only where a pointer changes:** a page with no moved value then stays clean, so a copy of the process shares it.
+- **Why a quarter of a region smaller than 1 GB:** with the limit of 256 MB, a small region is full before its first search, so no page is free for
+  the moves.
+- **Rejected:** a move of each live value at each search, as a copy of the whole memory. It writes each live page at each search.
+- **Rejected:** a list of the pages that point to a moved value. The search walks the marked values in any case.
+- **Cost:** with each page moved at each search, the 31 test files took 98.5 s in 2 processes, against 93.9 s without the moves. A program with few
+  moves pays a walk of the marked values.
+- **Shown by:** the test "the limits of a run" of [LanguageTest.jl](../../test/LanguageTest.jl), in which a function keeps each 100th value of 20 MB in
+  a run of 1 MB, and gives the right result also without the settings; all test files and ten kinds of the random comparisons with the three settings
+  of [Setup.jl](../../test/Setup.jl). With `GIULIA_MOVE_ALL`, which moves each page that can move, the tests made 27,137 searches in 1,235 processes.
+  One process emptied 11,311 pages, and at most 18 pages of one search did not move because a word of the stack pointed into them.
+
+## 93. `fix_address!` and `free_address!` are functions that the compiler knows
+
+**Built in [compiler/](../../compiler/) and [Machine.c](../../runtime/Machine.c). The owner decided on 2026-12-18** that both are functions that the compiler
+knows, with a helper in the machine, and not functions of the library. **The list with a count, the fault, and the block of an array: proposals** in
+[section 16 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2). When C keeps the address of a value
+after its call, the program calls `fix_address!(x)` before, and `free_address!(x)` later. The machine keeps a list of the fixed values with a count for
+each. A search marks each fixed value, and its page does not move.
+
+- **Why the machine:** the code reaches the memory only through the machine, as `allocate`, `grow` and `make_text` do. Each machine has the same two
+  functions, and only the search of the pages reads the list. In a region nothing moves or becomes free during a run.
+- **Why the compiler knows them:** the compiler knows the exact type at the call, so the checker refuses a value without an address, such as a number.
+  Julia refuses such a value in `pointer_from_objref` too.
+- **Why a count:** two parts of a program can fix the same value, and each one frees it when its C function does not need it any more.
+- **Why the page of the block of an array:** C gets the address of the elements of an array, which lie in a block of their own.
+- **Why `free_address!` of a value that is not fixed ends the run:** it shows a fault in the code that talks to C. Stock Julia gives the same message
+  with `error`.
+- **Rejected:** a function of the library with `x::Any`, which calls the run process with `ccall`. It needs `Any`, which part 2 of step 2 of the plan
+  of the calls adds. It is a second path to the memory, which the compiler in the process of Julia does not have. And it gives a number a box, which the
+  program fixes, while C never sees this box.
+- **Cost:** two names of the language, so the numbers of the names after them change. A store keeps its slots by their text, so no store changes. Two
+  fields of the machine. Stock Julia gets the two functions in each module of a program, from [StockJulia.jl](../../test/StockJulia.jl).
+- **Shown by:** the test "C functions" of [LanguageTest.jl](../../test/LanguageTest.jl), in which a C library keeps the address of bytes while the
+  program makes 2 MB of short-lived values, and each search moves each page that can move; a free of a value that is not fixed; the messages of the
+  checker and of the reader. The test can not show yet that bytes without a fix move: in a probe without the fix, a word of the stack pointed to the
+  block of the bytes at each of the 1,600 searches, so their page did not move.
+
+## 94. A holder keeps the newest program of a branch
+
+**Built in** [Holder.gl](../../server/Holder.gl), with each read in a copy of the holder. [The plan of the holder](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md)
+moves the reads into the holder itself. **The owner**, who decided that each request of a branch starts from the program of a holder, that the
+request that wrote a new program becomes the holder, that each branch has a holder of its own and the server none, and that a holder answers each read
+itself while each edit runs in a copy of it. The other parts are proposals in the plan. A holder is a copy of the server that keeps the newest program of its
+branch in memory, as [decision 7](#7-a-holder-exists-for-what-it-prepared) says for what a holder prepared. The server reads the command and the branch of a
+request with `MSG_PEEK`, and gives the connection to the holder of the branch with `SCM_RIGHTS`. A holder makes the copy for an edit with
+`clone(CLONE_PARENT | CLONE_PIDFD)`, so the server watches each copy as each request now.
+
+- **Why:** a request that reads the whole program reads each thing from the store ([decision 77](#77-each-request-has-a-process-of-its-own-which-writes-the-store)). Step 1 of the
+  plan measured the requests with 10,000 functions as copies of a holder: `show main` took 18.7 ms in place of 192.9 ms, and `list main` 8.6 ms in place of 90.3 ms.
+- **Why each read in the holder itself:** a copy of a process with 170 MB takes 1.6 ms. With the pages that the read writes, the copy had about 70 % of the 16.5 ms
+  of `list main position`. And what a read keeps in memory, such as the printed text of each definition, stays for the next read.
+- **Why each edit in a copy:** a request takes effect completely or not at all. A refused edit ends its copy, and the holder does not change. An edit in the
+  holder itself would have to undo what it changed in memory, and an edit with errors is common.
+- **Why the readers and the marks of the answers in memory:** as a copy of a holder that an edit made, an edit of a function that all others reach took 35.2 ms,
+  and 45.3 ms without a holder. A third of it was the marks: the copy wrote them into 56 MB of pages of the holder, which the system had to copy first. As a copy
+  of a holder that a load made, the edit also read the readers of each answer from SQLite, and took 64.3 ms in place of 54.5 ms. With the state of each
+  question in one list of bytes of the program, the edit in a copy of a holder that an edit made took 29.1 ms, and 47.4 ms without a holder, at a load of 7.2.
+- **Why the copy of an edit takes the written program as the one in the store:** the memory of a program keeps what the store had before the edit, because
+  the answer of the edit reads it. The next edit in the holder compares with it. Without the change, a `delete` after a `move` changed nothing, and a program
+  that ran refused a change of a struct that an edit took back.
+- **Why a count of collects:** `collect` changes the lines and the records of the programs that stay, so a holder must not answer from its program after a
+  collect. A request found `the store has no text 0`. The store counts each collect in the list `LIST_COLLECTS`, and a copy takes the program of its holder
+  only with the same count.
+- **Why the numbers of new texts:** a new request gives an answer the number of its text in the store, and reads the records that start with this answer.
+  A holder kept the number above `NEW_ANSWER` from the time when it computed the answer, so it made an answer again that a record had. A copy reads the
+  texts that the store got since the holder read its program.
+- **Why a holder keeps no connection to the store:** a copy of a process in a transaction of SQLite has the counts of its locks in memory, but not the
+  locks of the system, so a new connection in the copy can read without a lock. And each connection that a copy left open stayed in each next holder.
+- **Why `run` in a copy of the server:** a run lasts long, and a copy of a holder would keep the memory of the program of the holder for that time.
+- **Why a refused read throws:** today a refused request ends its own process. A holder must go on after a refused read, so it catches the exception of
+  [plan C](../../plan/pending/the-program-gets-its-memory-back.md).
+- **The ends:** a holder ends after 10 minutes without a request, and the holder that waited longest ends when a new one would be one more than N. The
+  variables `GIULIA_HOLDERS` (N, 8 if not set, 0 for no holders) and `GIULIA_HOLDER_PAUSE` (600 s if not set) change them.
+- **Memory:** a holder of 10,000 functions has 165 MB, and a copy for an edit shares it. Without a search for free memory, a holder had 221 MB after 100 edits.
+  The search of plan C gives back what the requests leave.
+- **Rejected:** the server as the holder. Each copy for a request would copy the table of pages of all programs: 1.6 ms for 170 MB, and 40 to 59 ms for 1,320 MB,
+  which is 8 programs of 10,000 functions. And the runtime starts the memory of the server again at each event (`start_run` in `runtime/Machine.c`), so a
+  holder waits inside one call. **Rejected:** each read in a copy of the holder, an edit in the holder itself, a holder for each program, and a holder that reads
+  the changes of each edit from the store.
+- **What a holder does not change:** the report of a failed test spends its time in the traced runs, and `save` spends 25 % of its time in the SHA-256 of the language.
+- **Shown by:** [HolderTest.jl](../../test/HolderTest.jl): each command gives the answer that it gives without holders, an edit makes the next holder, two
+  edits at the same time both hold, a request reads the program that a `load` gave, and the two ends. The kinds `servers` and `store` of
+  [run-comparisons.jl](../../test/run-comparisons.jl) find no difference with N = 2 and a pause of 1 s. The probes
+  [holder-server.patch](../../probe/holder-server.patch), [holder-times.jl](../../probe/holder-times.jl), [holder-pass.c](../../probe/holder-pass.c) and
+  [holder-profile.jl](../../probe/holder-profile.jl) gave the numbers above.
+
 ## Open decisions
 
 | Question | Used now |
@@ -1132,3 +1308,5 @@ program and moves the branch.
 | Who writes the result type of a function? | The compiler finds it. An agent can write it. |
 | Must an accepted program give the result of stock Julia? | Yes |
 | Which name has the project in public? | `giulia`, which is close to the name of another tool for agents |
+| How does an agent write that a C function is pure: with a command of its own, or with a text? | The constant `const LIBC_strlen_is_pure = true` ([decision 9](#9-a-library-is-a-definition)) |
+| How does an agent say which program it read when it decides a merge conflict? | The decision is about the newest programs of the two branches |
