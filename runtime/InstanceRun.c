@@ -31,6 +31,7 @@
 //   forget:    2; the count of the names, and the names
 //   state:     3
 //   stop:      4
+//   update:    5; the number of the newer program of the branch
 // An answer is the number of its bytes and then the bytes:
 //   evaluate:  the outcome, or -1 when the request does not fit the instance; the process; the microseconds of the code; the count of the
 //              changed variables and their names; a text: the value, why the run ended, or why the request does not fit
@@ -39,12 +40,14 @@
 //              since the start; 1 when the instance makes a copy; the name and the branch; the count of the variables, and the name and the
 //              type of each
 //   stop:      the process
+//   update:    0, or -1 when the instance refuses the update; the process; a text: why the instance refuses, or nothing
 
 #include "Runtime.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -53,7 +56,7 @@
 #include <time.h>
 #include <unistd.h>
 
-enum { REQUEST_EVALUATE = 1, REQUEST_FORGET = 2, REQUEST_STATE = 3, REQUEST_STOP = 4 };
+enum { REQUEST_EVALUATE = 1, REQUEST_FORGET = 2, REQUEST_STATE = 3, REQUEST_STOP = 4, REQUEST_UPDATE = 5 };
 enum { REFUSED = -1 };                  // the outcome of a request that does not fit the instance
 enum { CONNECTION_WAIT = 8 };           // connections that wait for the one that the instance serves
 #define REQUEST_LIMIT ((int64_t)1 << 30)        // bytes
@@ -528,6 +531,25 @@ static bool forget(int connection, Reader *reader) {
     return is_connected;
 }
 
+// Take the number of a newer program of the branch. The copy checked the types of the variables, and the code of each later request comes from the
+// newer program. A value whose address C keeps lives without a variable, and nobody checked its type, so the instance then refuses the update.
+// Return false when the connection closed.
+static bool update(int connection, Reader *reader) {
+    int64_t number = take_number(reader);
+    if (reader->is_short) return false;
+    Writer answer = make_answer();
+    int64_t fixed = get_fixed_count();
+    char reason[160] = "";
+    if (fixed > 0)
+        snprintf(reason, sizeof reason, "the update waits until `free_address!` frees each value whose address C keeps, and C keeps %lld now", (long long)fixed);
+    else program_number = number;
+    add_number(&answer, fixed > 0 ? REFUSED : 0);
+    add_number(&answer, getpid());
+    add_text(&answer, reason, (int64_t)strlen(reason));
+    send_answer(connection, &answer, 0);
+    return true;
+}
+
 static void answer_state(int connection) {
     Writer answer = make_answer();
     add_number(&answer, getpid());
@@ -582,6 +604,7 @@ static bool serve_connection(int connection) {
         if (kind == REQUEST_EVALUATE) is_connected = evaluate(connection, &reader);
         else if (kind == REQUEST_FORGET) is_connected = forget(connection, &reader);
         else if (kind == REQUEST_STATE) answer_state(connection);
+        else if (kind == REQUEST_UPDATE) is_connected = update(connection, &reader);
         else if (kind == REQUEST_STOP) {
             Writer answer = make_answer();
             add_number(&answer, getpid());

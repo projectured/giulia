@@ -128,6 +128,7 @@ void start_run(Program *program, const char *stack_end);
 void keep_region(void);
 void hold_words(const char *words, int64_t size);
 size_t get_used_memory(void);
+int64_t get_fixed_count(void);
 const char *get_fault(int64_t *size);
 
 void run_tests(const char *code_path);

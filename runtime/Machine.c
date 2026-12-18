@@ -881,6 +881,9 @@ void start_run(Program *program, const char *stack_end) {
     fixed_count = 0;
 }
 
+// The count of the values whose address C keeps.
+int64_t get_fixed_count(void) { return fixed_count; }
+
 // The values that `words` point into live in the next runs, and their pages do not move, as for the words of the stack. `size` is in bytes, and
 // the words stay where they are until the next call of this function.
 void hold_words(const char *words, int64_t size) {
