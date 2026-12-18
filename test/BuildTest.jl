@@ -202,6 +202,16 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
+    # The run process is the start of each executable, so no symbol of it can need a C library newer than the one of Ubuntu 22.04.
+    @testset "the run process needs the C library 2.35 at most" begin
+        if Sys.which("objdump") === nothing
+            @test_skip "objdump is not on this machine"
+        else
+            symbols = read(`objdump -T $(get_server_program())`, String)
+            @test maximum(VersionNumber(found[1]) for found in eachmatch(r"GLIBC_(\d+\.\d+(?:\.\d+)?)", symbols)) <= v"2.35"
+        end
+    end
+
     @testset "a second build compiles only the function that an edit changed, and one program gives the same bytes" begin
         mktempdir() do folder
             with_new_server(folder) do send

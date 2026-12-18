@@ -12,6 +12,9 @@ load_helpers("LanguageRun", "NewServerUse")
 
 using Statistics: median
 
+# The measures are those of a normal run, without the checks and the many searches of the memory that `Setup.jl` sets for the tests.
+foreach(name -> delete!(ENV, name), ("GIULIA_CHECK_MEMORY", "GIULIA_SEARCH_EACH", "GIULIA_MOVE_ALL"))
+
 const RUN_COUNT = parse(Int, get(ARGS, 1, "30"))
 const COMPILE_TEXT = match(r"const COMPILE_TEXT = \"\"\"\n(.*?)\n    \"\"\""s, read(joinpath(dirname(@__DIR__), "test", "SelfCompileTest.jl"), String))[1]
 const START = "compile_file(Vector{String})"
