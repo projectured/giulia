@@ -58,7 +58,7 @@ All decisions are proposed by the assistant, and approved with the plan on 2026-
 
 ## 4. The steps
 
-- [ ] **Step 1: the change and its tests.** Section 3 in `server/Store.gl` and `server/Library.gl`. The tests in `NewServerTest.jl`:
+- [x] **Step 1: the change and its tests** (done 2026-12-18, section 8). Section 3 in `server/Store.gl` and `server/Library.gl`. The tests in `NewServerTest.jl`:
   - After a build of a program that calls a library of the test, the table has one row with the path, the size and the time of the file.
   - The version comes from the table while the size and the time stay. A file with other bytes but the same size and time gives the old version, so a
     second build compiles nothing.
@@ -88,3 +88,17 @@ Measure 3 of the executables, the size of the run process. The server in Julia.
 - **A copy of a holder starts with the list of its parent.** If the list is not empty then, each copy writes the same rows again. The values are the
   same, so this costs only time.
 - **A library that changes and keeps its size and its time** to the nanosecond keeps its old version. This is the rule of the table today.
+
+## 8. What step 1 gave
+
+Step 1 ran on 2026-12-18. The design of section 3 holds, with one more change: `LibraryVersion` lost the field `is_known`, because no function reads it
+now. `find_library_version` is now `find_library_version!`, because it changes the list of the store. It also looks in this list before it hashes, so
+one request hashes a library only once.
+
+- **The new test** in `NewServerTest.jl` builds a program whose C function is not pure, so no check stores the question about its library. After the first
+  build, the table has one row with the path and the size of the file. A file with other bytes but the same size and time gives a build that compiles
+  nothing. A new time gives a build that compiles one function, the C function.
+- **The tests:** `NewServerTest`, `LanguageServerTest` and `BuildTest` pass 268 checks. The whole suite passes with 4 processes: 34 files, 68,583 checks,
+  71.7 s. The comparisons `servers` and `store` give no difference in 10 rounds each.
+- The session of the holder found the same cause on the same day, and proposed this form as its proposal (b). It knows that this plan does it.
+

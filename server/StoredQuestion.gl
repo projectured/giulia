@@ -195,7 +195,7 @@ end
 # The value of an input that nobody gave: the version of a library, or a setting.
 function find_input(program::Program, kind::Int, name::Int)
     if kind == ASK_LIBRARY
-        return find_library_version(program.store.store, get_text(program.names, name)).version
+        return find_library_version!(program.store.store, get_text(program.names, name)).version
     elseif kind == ASK_SETTING
         return find_setting(get_text(program.names, name))
     end
