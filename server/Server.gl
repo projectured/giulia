@@ -169,12 +169,15 @@ function finish_request(connection::Int, fault::Int, process::Int)
     if code != 1
         status = FIRST_SIGNAL_CODE + status
     end
-    if status != 0 && status != FIRST_SIGNAL_CODE + 9
+    if status != 0
         text = read_memory_file(fault)
         if text == ""
             text = combine_texts(["the process of the request ended with ", describe_process_end(status)])
         end
-        write_text(2, combine_texts(["a fault in the server: ", text, "\n"]))
+        # The server sends the signal 9 when the agent left, and then nobody reads the answer. The system sends it to a request with too much memory.
+        if status != FIRST_SIGNAL_CODE + 9
+            write_text(2, combine_texts(["a fault in the server: ", text, "\n"]))
+        end
         send_answer(connection, make_error_answer(combine_texts(["a fault in the server: ", text])))
     end
     # A later request got a copy of this connection, so a close alone does not tell the agent that the answer ended.

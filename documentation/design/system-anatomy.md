@@ -41,7 +41,7 @@ machine code of the files in `compiler/` and `server/`. `giulia start <folder>` 
 - `runtime/Server.c` loads the machine code, and calls `make_state` one time and then `advance` again and again. Each call of `advance`
   waits for one event with `epoll`.
 - Each request gets a process of its own, which is a copy of the server. A fault in a request ends only this process, and the server
-  sends its reason to the agent. When an agent does not wait for its answer, the server ends the process.
+  sends its reason to the agent, also for a `SIGKILL` of the system. When an agent does not wait for its answer, the server ends the process.
 - The server itself keeps only the numbers of two files in its state. It gives the files of a request to `epoll`, which gives them back
   with the event.
 - The process of a request opens the store, and reads a thing or a question the first time that the compiler asks for it
@@ -50,6 +50,7 @@ machine code of the files in `compiler/` and `server/`. `giulia start <folder>` 
   agent moved the branch first, the request merges its edit into the new program and writes again ([decision 77](design-decisions.md#77-each-request-has-a-process-of-its-own-which-writes-the-store)).
 - A check names its compiler. A request that opens a program with another compiler checks it again ([decision 78](design-decisions.md#78-a-check-is-apart-from-its-program)).
 - The keeper is a copy of the server that holds the store open. After each pause of 10 s it brings the log of SQLite into the database (`server/Keeper.gl`).
+  When the keeper ends, the requests go on, and the last process that closes the store brings the log into the database.
 - The environment variable `GIULIA_SEED` is for the tests: with it, the random keys and numbers of an edit are the same as those of the server in Julia.
 
 - The server opens the newest LLVM of the system with `RTLD_GLOBAL` before it makes copies, so its copies share it (`server/Llvm.gl`). A request that needs

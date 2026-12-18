@@ -39,6 +39,127 @@ function read_row_counts(folder, tables)
     end
 end
 
+"The processes under a process: the number, the depth, the parent and the command line of each one."
+function list_process_tree(process_id, depth = 1)
+    found = NamedTuple{(:id, :depth, :parent, :command),Tuple{Int,Int,Int,String}}[]
+    for task in (try readdir("/proc/$process_id/task") catch; String[] end)
+        for child in parse.(Int, split(try read("/proc/$process_id/task/$task/children", String) catch; "" end))
+            command = replace(try read("/proc/$child/cmdline", String) catch; "" end, '\0' => ' ')
+            push!(found, (; id = child, depth, parent = process_id, command))
+            append!(found, list_process_tree(child, depth + 1))
+        end
+    end
+    return found
+end
+
+"Whether a process holds a lock of a file."
+function has_file_lock(path)
+    file = stat(path).inode
+    return any(eachline("/proc/locks")) do line
+        words = split(line)
+        return length(words) == 8 && parse(Int, last(split(words[6], ':'))) == file
+    end
+end
+
+"The numbers of the processes that hold the lock of SQLite for a write into the store of a folder: a lock of byte 120 of its file `store.sqlite-shm`."
+function find_store_writers(folder)
+    file = stat(joinpath(folder, "store.sqlite-shm")).inode
+    writers = Int[]
+    for line in eachline("/proc/locks")
+        words = split(line)
+        length(words) == 8 && words[2] == "POSIX" && words[4] == "WRITE" && words[7] == "120" &&
+            parse(Int, last(split(words[6], ':'))) == file && push!(writers, parse(Int, words[5]))
+    end
+    return writers
+end
+
+"Stop a process with `SIGSTOP`. Return false when it ended before it could stop."
+function stop_process(process_id)
+    ccall(:kill, Cint, (Cint, Cint), process_id, 19)
+    while true
+        status = try read("/proc/$process_id/stat", String) catch; return false end
+        # The file is empty when the process ends during the read.
+        name_end = findlast(')', status)
+        name_end === nothing && return false
+        state = split(status[name_end+2:end])[1]
+        state in ("T", "t") && return true
+        state in ("Z", "X") && return false
+    end
+end
+
+"""
+Wait for a process under the server that `is_target` takes, and send `SIGKILL` to it. A process that the loop sees can have ended its work and wait for its
+parent, so the loop stops it first. Return the process, or `nothing` when the request task ended. The loop yields only so that the task can send its input,
+so it sees a process that lives for less than a millisecond.
+"""
+function kill_first_process(is_target, server, request)
+    while !istaskdone(request)
+        for process in list_process_tree(server)
+            if is_target(process) && stop_process(process.id)
+                ccall(:kill, Cint, (Cint, Cint), process.id, 9)
+                return process
+            end
+        end
+        yield()
+    end
+    return nothing
+end
+
+"""
+Wait for a process at a depth under the server that holds the lock of a write into the store, and send `SIGKILL` to it while it holds the lock. A process
+that the loop sees with the lock can have ended its write before the signal, so the loop stops it first, and reads the locks again. Return the process, or
+`nothing` when the request task ended.
+"""
+function kill_first_writer(folder, depth, server, request)
+    while !istaskdone(request)
+        writers = find_store_writers(folder)
+        for process in list_process_tree(server)
+            if process.depth == depth && process.id in writers && stop_process(process.id)
+                if process.id in find_store_writers(folder)
+                    ccall(:kill, Cint, (Cint, Cint), process.id, 9)
+                    return process
+                end
+                ccall(:kill, Cint, (Cint, Cint), process.id, 18)                  # `SIGCONT`
+            end
+        end
+        yield()
+    end
+    return nothing
+end
+
+"The example with two functions that give `mark`, so that a part of an edit shows, and a test that runs for some milliseconds."
+make_fault_program(mark) = EXAMPLE * """
+
+    function first_mark()
+        return $mark
+    end
+
+    function second_mark()
+        return $mark
+    end
+
+    function spin(count::Int)
+        value = 1
+        index = 0
+        while index < count
+            value = value * 31 + index
+            index = index + 1
+        end
+        return value
+    end
+
+    function test_marks()
+        return first_mark() == second_mark()
+    end
+
+    function test_spin()
+        return spin(20000000) != 0
+    end
+    """
+
+"The marks of the program of the branch `main`, which are equal when the store has each edit whole."
+read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n    return (\d+)", last(send_command(folder, "show", "main")))]
+
 "Call a function with the folder of a new git repository and some servers in the language, each with a store of its own."
 function with_new_stores(action, count)
     mktempdir() do folder
@@ -416,6 +537,8 @@ end
                 @test list_code_files(folder) == ["code-2", "code-3"]
                 kill(process)
                 wait(process)
+                # The request of the run ends a short time after the run, and then it lets the file go.
+                timedwait(() -> !has_file_lock(joinpath(folder, "code-2")), 10)
                 @test !deletes_code(last(send("collect")))
                 @test list_code_files(folder) == ["code-3"]
                 @test isempty(find_block_faults(folder))
@@ -440,6 +563,96 @@ end
                 @test first(send("collect")) == 0
                 @test isempty(find_block_faults(folder))
                 @test length(list_code_files(folder)) == 1
+            end
+        end
+    end
+
+    @testset "a process of the server that gets SIGKILL stops only its own work" begin
+        mktempdir() do folder
+            server = start_new_server(folder)
+            try
+                send(arguments...; input = "") = send_command(folder, arguments...; input)
+                root = getpid(server)
+                keeper = only(list_process_tree(root)).id
+                @test first(send("set", "main"; input = make_fault_program(1))) == 0
+                mark = Ref(1)
+                start_set(value) = @async send_request(folder, ["set", "main", "--from", match(r"^# program (\d+)", last(send("show", "main")))[1]], make_fault_program(value))
+                # Edit with a new mark, and kill a process. When the process ended before the kill, or the kill hit another process, edit again.
+                function set_until(is_target, is_hit)
+                    for _ in 1:20
+                        mark[] += 1
+                        request = start_set(mark[])
+                        kill_first_process(is_target, root, request)
+                        answer = fetch(request)
+                        is_hit(answer) && return answer
+                    end
+                    return (0, "")
+                end
+                # A compile process: the edit is in the store, its answer names the function, and the next test compiles it again. The process of the tests
+                # is a copy of the server too, until it starts `run-tests`.
+                code, answer = set_until(process -> process.depth == 3, ((code, answer),) -> contains(answer, "the machine code of "))
+                @test code == 0 && contains(answer, "\"tests\": {\"error\": \"a fault in the server: the machine code of ") &&
+                      contains(answer, "the process ended with the signal 9")
+                @test read_marks(folder) == [mark[], mark[]]
+                @test first(send("test", "main")) == 0
+                # The process that runs the tests.
+                code, answer = set_until(process -> contains(process.command, "run-tests"), ((code, answer),) -> contains(answer, "the run process stopped"))
+                @test code == 0 && contains(answer, "\"tests\": {\"error\": \"a fault in the server: the run process stopped with the signal 9")
+                @test first(send("test", "main")) == 0
+                # A request, or its copy for the tests, while it writes into the store. The store has each edit whole, or nothing of it. A write is short, so
+                # each kind has some tries.
+                hits = Dict((:set, 1) => 0, (:collect, 1) => 0, (:set, 2) => 0)
+                for (kind, depth) in ((:set, 1), (:collect, 1), (:set, 2))
+                    tries = 0
+                    while hits[(kind, depth)] < 3 && tries < 40
+                        tries += 1
+                        mark[] += 1
+                        old_mark = only(unique(read_marks(folder)))
+                        request = kind == :collect ? @async(send_request(folder, ["collect"])) : start_set(mark[])
+                        killed = kill_first_writer(folder, depth, root, request)
+                        code, answer = fetch(request)
+                        marks = read_marks(folder)
+                        @test length(unique(marks)) == 1 && only(unique(marks)) in (old_mark, mark[])
+                        if killed === nothing
+                            @test code == 0
+                        elseif depth == 1
+                            hits[(kind, depth)] += 1
+                            @test (code, answer) == (1, "{\"error\": \"a fault in the server: the process of the request ended with the signal 9\"}\n")
+                        else
+                            hits[(kind, depth)] += 1
+                            @test code == 0 && contains(answer, "\"tests\": {\"error\": \"a fault in the server: the process of the tests ended with the signal 9\"}")
+                        end
+                    end
+                end
+                @test all(>(0), values(hits))
+                @test first(send("test", "main")) == 0
+                @test first(send("collect")) == 0
+                @test length(list_code_files(folder)) == 1 && isempty(find_block_faults(folder))
+                # The copy that makes the message of a run: the run gets a refusal, and takes the next program.
+                run = open(pipeline(`$(joinpath(folder, "giulia")) run main 10`; stderr = devnull))
+                @test endswith(readline(run), """"changed": ["advance(State)", "make_state()", "wrap(Int)"]}""")
+                list_requests() = filter(process -> process.depth == 1 && process.id != keeper, list_process_tree(root))
+                # The process of a request that answered can still be there for a short time.
+                timedwait(() -> length(list_requests()) == 1, 10)
+                runner = only(list_requests()).id
+                read_message(process) = (while is_state((line = readline(process);)) end; line)
+                refusal = "\"refused\": \"a fault in the server: the process of the update ended with the signal 9\"}"
+                code, answer = set_until(process -> process.parent == runner, _ -> endswith(read_message(run), refusal))
+                @test code == 0 && answer != ""
+                mark[] += 1
+                request = start_set(mark[])
+                @test endswith(read_message(run), """"changed": []}""") && first(fetch(request)) == 0
+                kill(run)
+                wait(run)
+                # The keeper. Without it, the last request that closes the store writes the log of SQLite into it.
+                ccall(:kill, Cint, (Cint, Cint), keeper, 9)
+                @test first(send("set", "main"; input = make_fault_program(0))) == 0
+                @test read_marks(folder) == [0, 0]
+                @test first(send("collect")) == 0
+                @test length(list_code_files(folder)) == 1 && isempty(find_block_faults(folder))
+            finally
+                kill(server, Base.SIGKILL)
+                wait(server)
             end
         end
     end

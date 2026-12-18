@@ -1130,6 +1130,30 @@ Written on 2026-12-18, before the work. All choices are proposals of the assista
   (`LARGEST_RECORD_COUNT`). The equal record was older than these 8. The check now counts only an equal row with fewer than 8 such records between the
   two, and the 4 rounds then gave no difference. A check after `collect` can not count the records that were between the two rows, so each row gets its
   check only after the command that made it.
+- **Each kind of process can get `SIGKILL`, and it stops only its own work.** The testset "a process of the server that gets SIGKILL stops only its own
+  work" of `NewServerTest.jl` finds the processes in `/proc`, and stops each one with `SIGSTOP` before the kill, so that the kill hits a process that is
+  still at work. A process that ended before the stop gives a new edit, at most 20 times.
+  - A compile process: the edit is stored, its answer has under `tests` "the machine code of … or of a function after it: the process ended with the
+    signal 9", and the next `test` compiles the function again.
+  - The process `run-tests`: the answer has "the run process stopped with the signal 9" under `tests`.
+  - A request that holds the lock of SQLite for a write: `/proc/locks` shows the lock of byte 120 of `store.sqlite-shm`. The test kills a `set` and a
+    `collect` at depth 1, and the copy for the tests of a `set` at depth 2, until each kind has 3 kills or 40 tries. In a run of the test, 10 kills of a
+    `set` came in its write of the program, and each left the old program whole. The two functions with the mark of the edit always have the same mark.
+  - The copy that makes the message of a run: the run gets the refused line "a fault in the server: the process of the update ended with the signal 9",
+    and takes the next program.
+  - The keeper: the requests go on. `set`, `collect` and the check of the blocks give what they gave before.
+
+  After the kills, `test main` passes, a `collect` leaves one code file, and each block has its bytes. The file passed 6 times alone and 12 times with
+  three processes at the same time.
+- **A change of the server, a proposal of the assistant:** the server sends the fault answer also when the process of a request ended with the signal 9.
+  Before, the agent got "the server gave no answer". The server itself sends this signal only when the agent left, and then nobody reads the answer; the
+  system sends it to a process with too much memory, and then the agent must know why. The server writes no line about the signal 9 to its error output.
+- **The keeper, a proposal of the assistant that is not built:** the server watches the keeper with a `pidfd`, as it watches a request, and starts a new
+  one when it ends. This needs a fourth kind of event. Without it, the last request that closes the store brings the log of SQLite into the database,
+  which costs about 3 ms for each request, and the keeper stays as an ended process that nobody waited for until the server ends.
+- **A race in a test of part 6:** "a program that runs keeps its code file until it takes a new program" failed one time with three processes of the
+  tests at the same time. After the test ends the run, the request of the run can hold `code-2` for a short time, and then `collect` keeps the file. The
+  test now waits until no process holds a lock of `code-2`, at most 10 s. The failure did not come again in 24 runs of this testset alone.
 
 #### What can go wrong
 
