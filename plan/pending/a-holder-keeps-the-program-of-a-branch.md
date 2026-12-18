@@ -1,8 +1,8 @@
 # A holder keeps the program of a branch
 
 > **Status (2026-12-18):** approved by the owner on 2026-12-18 after three answers (section 2). Step 1, the probe, stopped it
-> ([section 7](#7-what-step-1-gave)). The owner then made decisions 4 and 5, and this is the new form of the plan for them, with new steps 2 to 5. **The new form
-> waits for the approval of the owner.** The code builds on the start of the server of step 3 of [the system that needs no Julia](the-system-needs-no-julia.md),
+> ([section 7](#7-what-step-1-gave)). The owner then made decisions 4 and 5, and this is the new form of the plan for them, with new steps 2 to 5. The owner approved
+> the new form on 2026-12-18. Step 2 is in work. The code builds on the start of the server of step 3 of [the system that needs no Julia](the-system-needs-no-julia.md),
 > which landed on 2026-12-18. Step 4 needs steps 2 and 3 of [plan C](the-program-gets-its-memory-back.md): the search for free memory, and `try`.
 
 ## 1. The goal
