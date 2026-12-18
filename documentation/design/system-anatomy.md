@@ -522,7 +522,7 @@ git add -A && git commit
 | --- | --- |
 | programs | the program of each branch, each program that git has, and each program from which a merge of two of these can start. The changes of a program that goes are joined with those of the next one. |
 | contents | those of these programs |
-| machine code | the code of each function in the program of a branch, of each C function and of the description of each type that such a function needs, and all code that a process can call |
+| machine code | the code of each function in the program of a branch, and of each C function and the description of each type that it needs, for each machine; the code that calls a test or the start function of an executable; and all code that a process can call |
 | results | each result that holds for a test of a branch |
 
 The number of a slot and the number of a program are never used for another one.
@@ -557,14 +557,14 @@ Four more things belong to the code:
 - **Descriptions.** The entry of the slot of a type is its description: the kind, the size of a value or of one element, and the place of each pointer in it. A
   struct that can not change lies inside another value, so it adds its places to those of the value. The compiler writes a description as a constant in a text for
   LLVM, so its block is made in the same way as the block of a C function. The search for free memory reads the descriptions
-  ([decision 89](design-decisions.md#89-the-slot-of-a-type-holds-the-description-of-the-type)).
+  ([decision 90](design-decisions.md#90-the-slot-of-a-type-holds-the-description-of-the-type)).
 - **C functions.** A C function has a slot, such as `ccall((:strlen, LIBC))`. Its block gives the address of the function.
   The text of this block has the version of the library, so a new library gives it another key.
 - **Fixed values.** When C keeps the address of a text, of the elements of an array or of a struct that can change after its call, the program calls
   `fix_address!(x)` before, and `free_address!(x)` when C does not need the address any more. Both are functions of the language. The machine keeps a list
   of the fixed values with a count for each, so two fixes need two frees, and `free_address!` of a value that is not fixed ends the run. A search keeps each
   fixed value alive and at its place. In stock Julia, both only keep the value alive
-  ([decision 92](design-decisions.md#92-fix_address-and-free_address-are-functions-that-the-compiler-knows)).
+  ([decision 93](design-decisions.md#93-fix_address-and-free_address-are-functions-that-the-compiler-knows)).
 
 Texts and other constants lie in the block, after the code.
 
@@ -576,7 +576,9 @@ block holds the machine.
 ## The memory of a run
 
 A run keeps its structs that can change, its arrays and its texts in a region of memory. The region has the size of the limit of the run: 4 GB, or
-less when the request says so. In an executable, it has the size of the memory of the machine. [Machine.c](../../runtime/Machine.c) has two forms of it:
+less when the request says so. In an executable, it has the size of the memory of the machine, or the half of the addresses that a limit gives
+([decision 89](design-decisions.md#89-an-executable-takes-the-half-of-the-addresses-that-a-limit-gives)). The pages also need addresses beside the region:
+a sixty-fourth of its size for the marks, and a half for the list of the work of a search. [Machine.c](../../runtime/Machine.c) has two forms of it:
 
 | Run | Where its values lie | When memory becomes free |
 | --- | --- | --- |
@@ -623,8 +625,8 @@ after:   page 1 free             page 2 free                  page 3 | d . . . |
 ```
 
 The marks are one bit for each 8 bytes of the region, beside it. The list of the pages, the marks and the lists of the search are mapped without memory
-behind them, so a run uses only what it writes ([decision 90](design-decisions.md#90-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
-[decision 91](design-decisions.md#91-a-search-moves-the-values-of-each-nearly-empty-page)).
+behind them, so a run uses only what it writes ([decision 91](design-decisions.md#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
+[decision 92](design-decisions.md#92-a-search-moves-the-values-of-each-nearly-empty-page)).
 
 **The settings of the tests.** [Setup.jl](../../test/Setup.jl) sets three variables for each run process of the tests:
 
@@ -793,8 +795,8 @@ The file is the run process with a program behind its end:
 The errors come before the form, because the result type of a function with an error is not sure.
 
 The file has the code of each x86-64 processor, and the calls go through the program table, as in a test
-([decision 67](design-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests)). The store keeps this code, so a second build compiles only the
-functions that changed. The blocks keep the numbers of their slots, and the table has empty places for the other slots. The file holds no time and no
+([decision 67](design-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests)). The store keeps this code, also after `collect`, so a second build compiles
+only the functions that changed. The blocks keep the numbers of their slots, and the table has empty places for the other slots. The file holds no time and no
 path, so one program gives the same bytes. The answer gives the program, the count of the functions and of those that the build compiled, the size, and
 the C libraries:
 
@@ -805,14 +807,21 @@ the C libraries:
 **The start** is in `runtime/Executable.c`. The function `main` of `giulia` first looks at the end of its own file. Without the mark, it is the command
 `giulia`. With the mark, it maps the code, fills the program table, and calls the start function with the arguments of the command line, without the name
 of the file. The texts of the arguments lie outside of the region of memory. The region has the size of the memory of the machine, the stack has 8 MB,
-and there is no time limit.
+and there is no time limit. When the system gives fewer addresses, because of `ulimit -v` or of `vm.overcommit_memory = 2`, the region gets the half of
+the largest size that the system gives. The other half is for the stack, the C libraries and the memory of C.
 
-| How the run ends | Exit code |
+| How the run ends | Exit code and lines |
 | --- | --- |
 | the function gives a number from 0 to 255 | this number |
 | the function gives `nothing` | 0 |
-| the function gives another number | 1, with the line `count-words: the exit code 256 is not from 0 to 255` |
-| a fault, a full stack or no more memory | 1, with a line of the name of the file and the reason |
+| the function gives another number | 1, `count-words: the exit code 256 is not from 0 to 255` |
+| a fault, such as `error` or an index outside of an array | 1, `count-words: the index 5 is outside, the number of elements is 1` |
+| a full stack, or the end of the region | 1, `count-words: the stack is full`, or `count-words: the run used 268435456 bytes of memory` |
+| a missing C library, at the first call that needs it | 1, `count-words: libSDL2-2.0.so.0: cannot open shared object file: No such file or directory` |
+| a crash in a C library | the signal, such as `SIGSEGV`; the process has no control after it |
+
+Each end with the exit code 1 has a second line that names the program, such as `count-words: made from program 12 of main`. So the output that a person
+sends names the source. An agent can write a test that calls the start function with the same arguments, and then use `giulia explain`.
 
 The file of `count_words` has 79,393 bytes. It loads only the C library. It runs in a container of `bwrap` that has only the file, the C library and its
 loader, and in a container of Ubuntu 22.04 that has no LLVM and no SQLite.
@@ -988,6 +997,7 @@ see, such as `> 0` in place of `!= 0` for a count. A missed fault is a question 
 - A program that runs does not see that the file of a C library changed.
 - A page that a word of the stack points into does not move. A word of the stack that looks like an address keeps a dead value alive.
 - A program has no `GC.gc()`, `objectid` and weak references yet. A value stays fixed only until the end of its run, because the memory of the run ends then.
+- LLVM can make a loop of a recursion without end, such as `go_deep(depth) = go_deep(depth + 1) + 1`. The run then has no end, and stock Julia gives
+  `StackOverflowError`.
 - `strip` removes the program from an executable.
-- The message of a fault of an executable does not name the program that made it.
 - The line of an error in the source of a clone is the line in the text of all files of the server together, and not the line of its file.

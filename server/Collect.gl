@@ -89,7 +89,7 @@ end
 # ------------------------------------------------------------------------------------------------------------------------- code and results
 
 # The code and the results that the programs of the branches use: the code of each function and of each C function and type that it needs, the code
-# that calls the tests, and the results of the tests with this code.
+# that calls the tests or the start function of an executable, and the results of the tests with this code.
 function find_kept_work(store::Store)
     work = KeptWork(make_number_map(), Int[], Vector{Int}[])
     statement = prepare_query!(store, QUERY_BRANCH_PROGRAMS, "SELECT DISTINCT program FROM branches")
@@ -97,13 +97,18 @@ function find_kept_work(store::Store)
         bound = open_program(store, number)
         program = bound.program
         keep_answer!(work, find_question_answer!(program, ASK_CALLER, get_number!(program.names, TEST_SIGNATURE)))
+        for signature in list_executable_signatures()
+            keep_answer!(work, find_question_answer!(program, ASK_CALLER, get_number!(program.names, signature)))
+        end
         count = load_things!(bound)
+        made_slots = make_number_map()
         for index in 1:count
             thing = load_thing!(bound, index)
             if is_live(thing) && thing.kind == NODE_FUNCTION && thing.slot != 0
                 keep_answer!(work, find_question_answer!(program, ASK_CODE, thing.slot))
-                for called in read_function_answer(program, ask(program, ASK_FUNCTION, thing.slot)).called_slots
-                    if is_made_slot(program.names, called)
+                for called in list_called_slots(program, ask(program, ASK_CODE, thing.slot))
+                    if is_made_slot(program.names, called) && find_value(made_slots, called) == 0
+                        set_value!(made_slots, called, 1)
                         keep_answer!(work, find_question_answer!(program, ASK_CODE, called))
                     end
                 end
@@ -112,6 +117,20 @@ function find_kept_work(store::Store)
         add_kept_results!(work, program)
     end
     return work
+end
+
+# The slots whose numbers a code text needs: the functions that it calls, and the types of the values that it makes. Only its head names them, so the
+# rest of the text stays unread.
+function list_called_slots(program::Program, text::String)
+    slots = Int[]
+    if text != ""
+        reader = TextReader(text, 1)
+        count = read_number_field!(reader)
+        for index in 1:count
+            push!(slots, read_name_field!(reader, program))
+        end
+    end
+    return slots
 end
 
 function keep_answer!(work::KeptWork, answer::Int)

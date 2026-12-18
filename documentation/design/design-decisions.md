@@ -431,14 +431,14 @@ can start. It joins the programs between them. An agent that needs an old versio
 **Built in [compiler/](../../compiler/) and [Machine.c](../../runtime/Machine.c). A proposal.** Texts, arrays and structs
 that can change lie in one region. At the end of the run the whole region is free. A run can use 4 GB, and this number is the same
 on each machine. A run of `call_function` divides its region into pages, and a search frees them during the run
-([decision 90](#90-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value)). In a traced run and in the
+([decision 91](#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value)). In a traced run and in the
 compiler in the process of Julia, the values lie one after the other, and nothing becomes free before the end of the run.
 
 - **Why:** the compiler and a test end soon, so they need no garbage collector. A process that takes over the next run
   uses the same pages again.
 - **Why a limit:** a run that takes more and more memory must end, and it must end in the same way on each machine.
-- **The garbage collector** that the editor needs: decisions [90](#90-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value)
-  and [91](#91-a-search-moves-the-values-of-each-nearly-empty-page).
+- **The garbage collector** that the editor needs: decisions [91](#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value)
+  and [92](#92-a-search-moves-the-values-of-each-nearly-empty-page).
 - **Cost:** the state of a program that runs can hold only numbers, `Bool` values and structs of them. One compile of the
   compiler's own source, 222 kB, uses 129 MiB.
 - **Shown by:** [LanguageTest.jl](../../test/LanguageTest.jl).
@@ -1125,7 +1125,21 @@ program and moves the branch.
 - **Cost:** when another agent changes the branch while the code runs, the request fails, and nothing takes effect. The agent sends it again. A request that
   only reads goes on with the program that it started with.
 
-## 89. The slot of a type holds the description of the type
+## 89. An executable takes the half of the addresses that a limit gives
+
+**Built in [Executable.c](../../runtime/Executable.c). A proposal** in section 17 of
+[a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md). The region of an executable has the size of the memory of the
+machine, and it reserves only addresses. When the system gives fewer addresses, because of `ulimit -v` or of the strict count of
+`vm.overcommit_memory = 2`, the start halves the size until a map works, and then takes the half of this size.
+
+- **Why:** a person can start the file under a limit, and the program must run there too. The other half is for the stack, the C libraries and the
+  memory of C.
+- **Rejected:** a region with a fixed size, such as the 4 GB of a test. A large program then stops on a large machine.
+- **Rejected:** a size from `RLIMIT_AS` alone. It does not see the strict count of the system.
+- **Shown by:** [BuildTest.jl](../../test/BuildTest.jl): under `ulimit -v 1000000`, a file prints its line, and a file that fills its memory ends with
+  the message of the memory.
+
+## 90. The slot of a type holds the description of the type
 
 **Built for the search for free memory. A proposal** in [step 2 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2). The search must know
 the size of each value in a page and the place of each pointer in it.
@@ -1142,7 +1156,7 @@ the size of each value in a page and the place of each pointer in it.
 - **Shown by:** the check of the memory, which each run process of the tests does after each call that ends, when `GIULIA_CHECK_MEMORY` is set. It walks the whole region and checks each value
   and each pointer against the descriptions. The comparisons `servers` and `store` of [run-comparisons.jl](../../test/run-comparisons.jl) show that both servers keep the same blocks.
 
-## 90. A run keeps its values in pages, and a search frees each page without a live value
+## 91. A run keeps its values in pages, and a search frees each page without a live value
 
 **Built for the runs of `call_function`. The pages, the roots on the stack, the clear of a page and the limit of 256 MB: proposals** in
 [section 5 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#5-the-search-for-free-memory), which the owner approved. The owner put the
@@ -1166,7 +1180,7 @@ can reach, and frees each page without a marked value.
   has much live data, so the tests would take a time that grows with its square. With the rule of the bytes, all searches together cost about as much
   as the new values.
 - **Rejected:** a new value in a free place between the live values of a page. A word of the stack could then not find its value by the marks.
-  [Decision 91](#91-a-search-moves-the-values-of-each-nearly-empty-page) moves the live values out of a nearly empty page in place of this.
+  [Decision 92](#92-a-search-moves-the-values-of-each-nearly-empty-page) moves the live values out of a nearly empty page in place of this.
 - **Rejected:** a search in a traced run or in the compiler in the process of Julia, for the reasons above.
 - **Cost:** a run that takes less than 256 MB has no search. A page that a run uses again costs a clear: 8 ms for 256 MB, as step 1 of the plan measured.
   With a search after each 100 values and the check after each call, the 31 test files took 93.9 s in 2 processes. Before the pages, with the check
@@ -1176,11 +1190,11 @@ can reach, and frees each page without a marked value.
   each value that can live after each call. A function that makes 100.7 GB of short-lived values in a run of 1 GB, without the settings, gives the right
   result in 6.1 s with its compile, after 375 searches.
 
-## 91. A search moves the values of each nearly empty page
+## 92. A search moves the values of each nearly empty page
 
 **Built for the runs of `call_function`. The rule of half a page, the fixed pages and the limit of a quarter of a small region: proposals** in
 [section 16 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2). A program that keeps each 100th
-value keeps one value in each page, so the frees of [decision 90](#90-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value)
+value keeps one value in each page, so the frees of [decision 91](#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value)
 give no page back. After the frees, a search moves the values of each page with less than half of its bytes alive into free pages. The 8 bytes before
 an old value hold its new address. Then the search corrects each pointer of each marked value, and frees the emptied pages.
 
@@ -1200,7 +1214,7 @@ an old value hold its new address. Then the search corrects each pointer of each
   of [Setup.jl](../../test/Setup.jl). With `GIULIA_MOVE_ALL`, which moves each page that can move, the tests made 27,137 searches in 1,235 processes.
   One process emptied 11,311 pages, and at most 18 pages of one search did not move because a word of the stack pointed into them.
 
-## 92. `fix_address!` and `free_address!` are functions that the compiler knows
+## 93. `fix_address!` and `free_address!` are functions that the compiler knows
 
 **Built in [compiler/](../../compiler/) and [Machine.c](../../runtime/Machine.c). The owner decided on 2026-12-18** that both are functions that the compiler
 knows, with a helper in the machine, and not functions of the library. **The list with a count, the fault, and the block of an array: proposals** in

@@ -430,7 +430,7 @@ shows. Without a setting, a search starts as section 5 says.
   description is never called. Now it also keeps the code of each C function and type in the `called_slots` of the answer about each function, as the server in Julia
   does with `made_callers`. The C functions had the same gap, but the random programs have none. All 31 test files pass (68,417 checks), and the comparisons
   `language` 6, `programs` 4, `reports` 2, `servers` 16, `store` 6, `collect` 4, `proof` 4 and `questions` 8 rounds show no difference.
-  [Decision 89](../../documentation/design/design-decisions.md#89-the-slot-of-a-type-holds-the-description-of-the-type).
+  [Decision 90](../../documentation/design/design-decisions.md#90-the-slot-of-a-type-holds-the-description-of-the-type).
 - [x] **Part 2: the pages, the marks and the free pages.** *Done when* all tests pass with a search after each 100 values, and a program that makes 100 GB of short-lived values
   ends with the right result.
   **Done.** All 31 test files pass with the setting `GIULIA_SEARCH_EACH=100` and the check (68,410 checks, 93.9 s in 2 processes). The comparisons
@@ -455,7 +455,7 @@ shows. Without a setting, a search starts as section 5 says.
     SQLite copies the bytes. No other C function of the server keeps an address after its call. The comparisons `servers`, `store`, `loads` and `exchange`
     show no difference after the change. In one of 4 runs of NewServerTest, the check that kills a process in its write found no write of one kind in
     40 tries; the other 3 runs passed. The count of its checks changes with the tries, from 169 to 195, so the check depends on time.
-  - [Decision 90](../../documentation/design/design-decisions.md#90-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
+  - [Decision 91](../../documentation/design/design-decisions.md#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
     the section "The memory of a run" of the [anatomy](../../documentation/design/system-anatomy.md#the-memory-of-a-run), and the requirement
     [GR-MEMORY-BACK](../../documentation/requirement/requirements.md#gr-memory-back) describe it.
 - [x] **Part 3: the moves,** with `fix_address!` and `free_address!`. *Done when* all tests pass while each page that can move moves at each search.
@@ -474,7 +474,7 @@ shows. Without a setting, a search starts as section 5 says.
     the frees clear the marks of each page that they free.
   - With the limit of 256 MB, a run of 1 MB is full before its first search, and no page is free for the moves. So a region smaller than 1 GB searches
     after a quarter of it.
-  - [Decision 91](../../documentation/design/design-decisions.md#91-a-search-moves-the-values-of-each-nearly-empty-page) and the anatomy describe it.
+  - [Decision 92](../../documentation/design/design-decisions.md#92-a-search-moves-the-values-of-each-nearly-empty-page) and the anatomy describe it.
 
   **`fix_address!` and `free_address!`: done.** A value of any type has no form in the language before part 2 of step 2 of the plan of the calls. The
   assistant proposed a function of the library with `x::Any` after that part. On the question which way is more correct and combines better, the
@@ -497,7 +497,7 @@ shows. Without a setting, a search starts as section 5 says.
     the page did not move. So the test shows that a fixed value keeps its place and lives, but not that a value without a fix moves. Part 5 looks at it.
   - All 33 test files pass with the three settings and the new seed (68,470 checks, 145.4 s in 2 processes). The comparisons `language` 6,
     `programs` 4, `reports` 2, `servers` 6, `store` 4, `collect` 4, `proof` 4, `questions` 4, `loads` 10 and `exchange` 4 rounds show no difference.
-    [Decision 92](../../documentation/design/design-decisions.md#92-fix_address-and-free_address-are-functions-that-the-compiler-knows) describes it.
+    [Decision 93](../../documentation/design/design-decisions.md#93-fix_address-and-free_address-are-functions-that-the-compiler-knows) describes it.
 - [ ] **Part 4: what a program and the server use.** `GC.gc()`, the pages that a copy of the process shares with its parent, and `objectid`, in this order.
   **The owner agreed on 2026-12-18** to this part in place of the first form, which also had a run that keeps its memory and a search between two runs
   with the roots that its caller gives. The plan of the holder changed after section 16 was written: a holder waits inside one call, so it needs none

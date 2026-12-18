@@ -16,6 +16,11 @@ const FORM_TAKES_ARGUMENTS = 1
 const FORM_GIVES_NUMBER = 2
 const EXECUTABLE_FORMS = "an executable starts with a function that takes Vector{String} or nothing, and gives Int or nothing"
 
+# The signatures of the code that calls a start function: the result, and then the argument, as `ASK_CALLER` takes them.
+function list_executable_signatures()
+    return ["nothing", "Int", "nothing\nVector{String}", "Int\nVector{String}"]
+end
+
 # The bytes of an executable, and what the answer says about it, or the reason why there is none.
 struct Executable
     bytes::Vector{UInt8}
