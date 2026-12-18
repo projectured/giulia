@@ -120,6 +120,38 @@ end
     @test (short.outcome, short.text) == (Giulia.passed, string(sum(1:200000)))
     # It ends only when the search moves the live boxes out of the pages that are nearly empty.
     @test (kept.outcome, kept.text) == (Giulia.passed, string(sum(100:100:200000)))
+    # The copy of an empty array is an array and a block of 16 bytes without an element, so the address of its elements is the end of
+    # the block. Here the block ends the last of three pages, so this address is the end of the used pages. The next value finds no free
+    # page, and the search moves the array out of the third page. It must move the block too.
+    write_zeros(count) = "[" * join(fill("0", count), ", ") * "]"
+    program = compile_program(TEXT_FUNCTIONS * """
+        mutable struct Holder
+            items::Vector{Int}
+        end
+        mutable struct Box
+            value::Int
+        end
+        # Each copy of `large` is an array of 32 bytes and a block of 16352 bytes, so four copies fill a page. The last copy is 16 bytes
+        # smaller, so that the copy of the empty array of the holder ends the third page.
+        function fill_pages!(large::Vector{Int}, smaller::Vector{Int})
+            for index in 1:8
+                copy(large)
+            end
+            copy(smaller)
+        end
+        function copy_items!(holder::Holder)
+            holder.items = copy(holder.items)
+        end
+        function move_empty_block(text::String)
+            holder = Holder(Int[])
+            fill_pages!($(write_zeros(2042)), $(write_zeros(2040)))
+            copy_items!(holder)
+            box = Box(1)
+            return make_number_text(length(holder.items) + box.value)
+        end
+        """)
+    (moved,) = run_calls(program, ["move_empty_block" => ""]; memory_limit = 3 * 2^16)
+    @test (moved.outcome, moved.text) == (Giulia.passed, "1")
 end
 
 @testset "a search on request" begin

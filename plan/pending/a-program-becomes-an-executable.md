@@ -3,9 +3,9 @@
 > **Status (2026-12-18):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1 is
 > done ([section 13](#13-what-step-1-gave)). Step 2 is done ([section 15](#15-what-step-2-gave)).
 > [Section 16](#16-a-hello-world-from-a-clone-to-its-run) measures a hello world from a new clone to its run, as the base of a later work on
-> the speed and the size. Step 3 is done ([section 18](#18-what-step-3-gave)). Step 4 ran ([section 20](#20-what-step-4-gave)): the four parts of the proof hold, and four of
-> the six measures. Measure 2 does not hold, because each build computes the hash of `libc.so.6` again, and measure 3 does not hold, because the search
-> for free memory made the run process larger. The owner decides.
+> the speed and the size. Step 3 is done ([section 18](#18-what-step-3-gave)). Step 4 ran ([section 20](#20-what-step-4-gave)): the four parts of the proof hold, and five of
+> the six measures. Measure 2 holds since [the store keeps the version of each library](../done/the-store-keeps-the-version-of-each-library.md). Measure 3
+> does not hold, because the search for free memory made the run process larger. The owner decides.
 
 ## 1. The goal
 
@@ -177,7 +177,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Needs* step 3 of [the system that needs no Julia](the-system-needs-no-julia.md).
 - [x] **Step 3: the ends of a run** (2026-12-18, design: section 17, result: section 18). The table of section 6, the limits, the missing library, and the rule for `collect`.
   *Done when* each row of the table has a test, and `collect` deletes the general code of a function that no branch has, and no other.
-- [ ] **Step 4: the proof and the measures** for the language of that day (design: section 19, result: section 20; measures 2 and 3 wait for the owner). Section 9, with a report in this plan.
+- [ ] **Step 4: the proof and the measures** for the language of that day (design: section 19, result: section 20; measure 3 waits for the owner). Section 9, with a report in this plan.
 - [ ] **Step 5: the parts of plans B to E.** Section 7, and then the proof again.
   *Done when* the proof holds for random programs with open calls, closures, exceptions, tasks and files.
   *Needs* these plans.
@@ -626,7 +626,7 @@ of the tests:
 | | Measure | Found | Limit | |
 |---|---|---|---|---|
 | 1 | first build of the compiler | `set` 553 ms and `build` 434 ms, 463 functions compiled | 2 s | holds |
-| 2 | build after an edit of one function | 72.1 ms, 1 function compiled; a build without an edit 57.6 ms | 50 ms | **does not hold** |
+| 2 | build after an edit of one function | 72.1 ms, 1 function compiled; a build without an edit 57.6 ms | 50 ms | **did not hold**; 25.3 ms since the fix below |
 | 3 | size of a file that only gives a number | 86,107 bytes | 80 kB | **does not hold** |
 | 4 | from start to end of this file | 0.195 ms, the median of 1,000 runs; `/bin/true` 0.166 ms | 1 ms | holds |
 | 5 | the compiler as a file, against the code of the tests | 173 ms against 176 ms, the median of 30 runs: 1.4 % faster | 5 % slower | holds |
@@ -642,6 +642,10 @@ which is its version. The table `libraries` must keep this hash with the size an
 function asks for the version, and a build or a run of tests does not write what it asked into the store, so `LIST_LIBRARIES` stays empty too. With a
 library of 15 kB, the same build needs 6 ms. Each `test` of a program that calls `libc.so.6` has the same 37 ms. Without them, a build after an edit
 of one function would need about 35 ms. This number is an estimate, not a measure.
+
+**Measure 2 holds since 2026-12-18.** The plan [the store keeps the version of each library](../done/the-store-keeps-the-version-of-each-library.md)
+makes the table `libraries` keep each version that a request computes. A build of the compiler after an edit of one function now needs 25.3 ms, and
+one without an edit 12.2 ms.
 
 **The cause of measure 3.** The run process grew from 74,160 to 83,240 bytes with the pages, the search and the moves of the memory plan. The code of a
 file starts at a full page, so `give_zero` has 86,016 bytes before its code.

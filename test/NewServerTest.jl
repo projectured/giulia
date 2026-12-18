@@ -39,6 +39,16 @@ function read_row_counts(folder, tables)
     end
 end
 
+"The path and the size of each library in the table `libraries` of a store of the server in the language."
+function read_library_rows(folder)
+    database = Giulia.open_database(joinpath(folder, "store.sqlite"))
+    try
+        return [(path, size) for (path, size) in run_query!(database, "SELECT path, size FROM libraries")]
+    finally
+        Giulia.close_database!(database)
+    end
+end
+
 "Whether a process holds a lock of a file."
 function has_file_lock(path)
     file = stat(path).inode
@@ -239,6 +249,46 @@ end
                 @test endswith(answer, "\"ran\": [\"test_value()\"]}\n")
                 # The new version is in a check of its own, so the next request finds the kept result.
                 @test endswith(last(send("test", "main")), "\"compiled\": [], \"ran\": []}\n")
+            end
+        end
+    end
+
+    # The function is not pure, so no check stores the question about its library. Only the code of its C function asks for the version.
+    @testset "the store keeps the version of a library until the size or the time of its file changes" begin
+        mktempdir() do folder
+            library, reference = joinpath(folder, "libkept.so"), joinpath(folder, "time-of-the-library")
+            function build_kept_library(value)
+                source = joinpath(folder, "kept.c")
+                write(source, "int giulia_kept(void) { return $value; }\n")
+                run(`cc -shared -fPIC -o $library.new $source`)
+                mv("$library.new", library; force = true)
+            end
+            build_kept_library(1)
+            touch(reference)
+            run(`touch -r $library $reference`)
+            program = """
+                const KEPT = "$library"
+                function give_kept()::Int
+                    return Int(ccall((:giulia_kept, KEPT), Int32, ()))
+                end
+                """
+            store = joinpath(folder, "store")
+            mkpath(store)
+            with_new_server(store) do send
+                build() = parse(Int, match(r"\"compiled\": (\d+)", last(send("build", "main", "give_kept()", joinpath(folder, "give-kept"))))[1])
+                @test first(send("set", "main"; input = program)) == 0
+                @test build() == 2
+                @test read_library_rows(store) == [(library, filesize(library))]
+                # Other bytes with the same size and the same time: the version comes from the table, so the code of the C function stays.
+                library_size = filesize(library)
+                build_kept_library(2)
+                run(`touch -r $reference $library`)
+                @test filesize(library) == library_size
+                @test build() == 0
+                # Another time: the version is the hash of the new bytes, so the code of the C function is new.
+                run(`touch $library`)
+                @test build() == 1
+                @test read_library_rows(store) == [(library, library_size)]
             end
         end
     end

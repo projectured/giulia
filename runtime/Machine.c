@@ -296,6 +296,10 @@ static char *get_page_start(int64_t page) { return memory.region + page * PAGE_S
 static int64_t find_page(const char *address) { return (address - memory.region) / PAGE_SIZE; }
 static bool is_in_pages(const char *address) { return address >= memory.region && address < get_page_start(memory.page_count); }
 
+// Whether a value lies in the pages. The address of a value can be the end of its memory: the block of an array without room has only the
+// 16 bytes before its elements. So the 8 bytes before the value decide, and not its address.
+static bool is_value_in_pages(const char *value) { return is_in_pages((const char *)((uintptr_t)value - HEADER_SIZE)); }
+
 static const TypeDescription *find_description(char **table, int32_t type, const char *value) {
     char message[200];
     if (type <= 0 || !table[type]) {
@@ -382,7 +386,7 @@ static void fix_pages(char *value, const TypeDescription *description) {
     memory.pages[find_page(value - HEADER_SIZE)].is_fixed = true;
     if (description->kind == DESCRIPTION_ARRAY) {
         char *block = ((Array *)value)->elements - 8;
-        if (is_in_pages(block)) memory.pages[find_page(block - HEADER_SIZE)].is_fixed = true;
+        if (is_value_in_pages(block)) memory.pages[find_page(block - HEADER_SIZE)].is_fixed = true;
     }
 }
 
@@ -428,7 +432,7 @@ static void find_shared_pages(void) {
 static void add_fixed_values(char **table) {
     for (int64_t index = 0; index < fixed_count; index++) {
         char *value = fixed_values[index].value;
-        if (!is_in_pages(value)) continue;
+        if (!is_value_in_pages(value)) continue;
         add_work(value);
         fix_pages(value, find_description(table, get_type(value), value));
     }
@@ -460,12 +464,12 @@ static void follow_values(char **table) {
             count = 1;
         } else if (description->kind == DESCRIPTION_ARRAY) {
             char *elements = ((const Array *)value)->elements;
-            if (is_in_pages(elements)) add_followed_value(elements - 8, is_shared);
+            if (is_value_in_pages(elements - 8)) add_followed_value(elements - 8, is_shared);
         }
         for (int64_t element = 0; element < count; element++)
             for (int64_t index = 0; index < description->place_count; index++) {
                 char *pointer = *(char *const *)(data + element * step + description->places[index]);
-                if (is_in_pages(pointer)) add_followed_value(pointer, is_shared);
+                if (is_value_in_pages(pointer)) add_followed_value(pointer, is_shared);
             }
     }
 }
@@ -557,7 +561,7 @@ static bool empty_pages(char **table) {
 
 // The new address of a value that moved, or the same address.
 static char *get_moved(char *pointer) {
-    if (!is_in_pages(pointer) || !memory.pages[find_page(pointer - HEADER_SIZE)].is_emptied) return pointer;
+    if (!is_value_in_pages(pointer) || !memory.pages[find_page(pointer - HEADER_SIZE)].is_emptied) return pointer;
     return *(char **)(pointer - HEADER_SIZE);
 }
 
@@ -662,7 +666,7 @@ static __attribute__((noinline)) void search_memory(char **table) {
 // the block of the code, which does not change, and never moves. A traced run has its own function, because it has two regions.
 static void note_c_address(char **table, char *value) {
     const Machine *run = get_machine(table);
-    if (run->allocate == allocate_in_pages ? is_in_pages(value) : value >= run->region && value < run->next) set_c_address_bit(value);
+    if (run->allocate == allocate_in_pages ? is_value_in_pages(value) : value >= run->region && value < run->next) set_c_address_bit(value);
 }
 
 // `GC.gc()`: a search now, in a run with pages. In a region nothing becomes free during a run.
@@ -767,7 +771,7 @@ static void check_value(char **table, char *value, uint64_t *starts) {
     } else if (description->kind == DESCRIPTION_ARRAY) {
         const Array *array = (const Array *)value;
         const char *elements = array->elements;
-        if (!is_in_pages(elements) || !has_bit(starts, (elements - 8 - memory.region) / 8) || get_type(elements - 8) != -type || array->count > array->room ||
+        if (!is_value_in_pages(elements - 8) || !has_bit(starts, (elements - 8 - memory.region) / 8) || get_type(elements - 8) != -type || array->count > array->room ||
             ((const int64_t *)elements)[-1] != array->room) {
             snprintf(message, sizeof message, "the array at %p does not fit its elements at %p", (void *)value, (void *)elements);
             fail(message);
@@ -776,7 +780,7 @@ static void check_value(char **table, char *value, uint64_t *starts) {
     for (int64_t element = 0; element < count; element++)
         for (int64_t index = 0; index < description->place_count; index++) {
             const char *pointer = *(char *const *)(data + element * step + description->places[index]);
-            if (is_in_pages(pointer) && ((pointer - memory.region) % 8 != 0 || !has_bit(starts, (pointer - memory.region) / 8))) {
+            if (is_value_in_pages(pointer) && ((pointer - memory.region) % 8 != 0 || !has_bit(starts, (pointer - memory.region) / 8))) {
                 snprintf(message, sizeof message, "the value at %p points to %p, where no value lives", (void *)value, (void *)pointer);
                 fail(message);
             }

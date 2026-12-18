@@ -182,10 +182,11 @@ mutable struct Store
     has_news::Bool                           # the transaction that writes gave a branch another program
     code_numbers::Vector{Int}                # the code files that this process holds a shared lock of
     code_files::Vector{Int}
+    new_libraries::Vector{LibraryVersion}    # the versions that this process computed and the table `libraries` does not have yet
 end
 
 function make_store()
-    return Store(0, 0, Int[], 0, 0, 0, Int[], make_number_map(), 0, false, Int[], Int[])
+    return Store(0, 0, Int[], 0, 0, 0, Int[], make_number_map(), 0, false, Int[], Int[], LibraryVersion[])
 end
 
 # The statement of a query, ready for its values. A function reads all rows of a statement before it calls another one that can need the same query.
@@ -203,7 +204,7 @@ function connect_to_store()
     # A loss of power can take the last changes away, and no other one. The keeper brings the log into the database. After that, the log gets smaller again
     # when it is larger than 16 MB.
     run_commands!(database, "PRAGMA synchronous = NORMAL; PRAGMA wal_autocheckpoint = 0; PRAGMA journal_size_limit = 16777216")
-    return Store(0, database, make_zeros(QUERY_COUNT), 0, 0, 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()), false, Int[], Int[])
+    return Store(0, database, make_zeros(QUERY_COUNT), 0, 0, 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()), false, Int[], Int[], LibraryVersion[])
 end
 
 # Close the connection of this process. A holder keeps no connection, so a copy of it has no connection of another process, and no locks of SQLite
@@ -265,7 +266,9 @@ function start_writing!(store::Store)
     run_commands!(store.database, "COMMIT; BEGIN IMMEDIATE")
 end
 
+# End the transaction that writes. The new versions of libraries go into it first.
 function end_writing!(store::Store)
+    write_new_libraries!(store)
     run_commands!(store.database, "COMMIT; BEGIN")
     if store.has_news
         store.has_news = false
@@ -273,6 +276,7 @@ function end_writing!(store::Store)
     end
 end
 
+# Cancel the transaction that writes. The new versions of libraries stay for the next one, because they are still true.
 function cancel_writing!(store::Store)
     run_commands!(store.database, "ROLLBACK; BEGIN")
     store.has_news = false
