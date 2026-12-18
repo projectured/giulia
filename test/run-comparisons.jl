@@ -22,6 +22,8 @@
 #   store      300 commands as `servers`: the compiler makes no answer that its search finds in the store, and a new store gives each answer of the kept one
 #   exchange   60 steps: two servers edit one program in two copies of a git repository, and have the same program after each exchange
 #   reports    5 faults in the compiler: the report names the changed function, or one that calls it
+#   executables 20 programs: the file that the server builds gives for each call the output and the end of the code of the tests
+#   builds     50 edits: a build with the kept code gives the answer and the bytes of a build after all code went away
 #
 # `--processes <number>` says how many processes run at the same time, `--limit <number>` how many seconds one round can take, and
 # `--memory <number>` how many MB of memory a process can use. The exit code is 1 when a round found a difference, or did not end.
@@ -46,7 +48,9 @@ const COMPARISONS = Dict(
     "servers" => ("ServerComparison", random -> compare_servers(random, 300)),
     "store" => ("ServerComparison", random -> compare_servers(random, 300; check_store = true)),
     "exchange" => ("ExchangeComparison", random -> compare_exchanges(random, 60)),
-    "reports" => ("CompilerFaults", random -> check_random_reports(random, 5)))
+    "reports" => ("CompilerFaults", random -> check_random_reports(random, 5)),
+    "executables" => ("ExecutableComparison", random -> compare_executables(random, 20)),
+    "builds" => ("ExecutableComparison", random -> compare_kept_builds(random, 50)))
 
 # A process starts with this argument, the kind and the seeds of its rounds.
 const START_OF_PROCESS = "--rounds"

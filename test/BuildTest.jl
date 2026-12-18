@@ -1,6 +1,6 @@
 # `giulia build`: a file that runs a function of a program on a system without Giulia.
 
-load_helpers("NewServerUse")
+load_helpers("NewServerUse", "ExecutableComparison")
 
 # Prints the number of the words of a file.
 const COUNT_WORDS = """
@@ -100,9 +100,17 @@ make_ends_program(library) = """
         return -1
     end
 
+    # The text of the error holds a 0 byte, which the file writes too.
     function stop_with_error(arguments::Vector{String})::Int
         if length(arguments) == 0
-            error("the notes are missing")
+            words = "the notes are missing"
+            bytes = UInt8[]
+            for index in 1:ncodeunits(words)
+                push!(bytes, codeunit(words, index))
+            end
+            push!(bytes, UInt8(0))
+            push!(bytes, UInt8(33))
+            error(String(copy(bytes)))
         end
         return 0
     end
@@ -194,6 +202,16 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
+    # The run process is the start of each executable, so no symbol of it can need a C library newer than the one of Ubuntu 22.04.
+    @testset "the run process needs the C library 2.35 at most" begin
+        if Sys.which("objdump") === nothing
+            @test_skip "objdump is not on this machine"
+        else
+            symbols = read(`objdump -T $(get_server_program())`, String)
+            @test maximum(VersionNumber(found[1]) for found in eachmatch(r"GLIBC_(\d+\.\d+(?:\.\d+)?)", symbols)) <= v"2.35"
+        end
+    end
+
     @testset "a second build compiles only the function that an edit changed, and one program gives the same bytes" begin
         mktempdir() do folder
             with_new_server(folder) do send
@@ -262,7 +280,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 path, origin = build("give_negative_number()")
                 @test run_file(`$path`) == (1, "", "give_negative_number: the exit code -1 is not from 0 to 255\n" * origin)
                 path, origin = build("stop_with_error(Vector{String})")
-                @test run_file(`$path`) == (1, "", "stop_with_error: the notes are missing\n" * origin)
+                @test run_file(`$path`) == (1, "", "stop_with_error: the notes are missing\0!\n" * origin)
                 path, origin = build("read_outside(Vector{String})")
                 @test run_file(`$path notes`) == (1, "", "read_outside: the index 5 is outside, the number of elements is 1\n" * origin)
                 path, origin = build("fill_stack()")
@@ -306,6 +324,13 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test code == 0 && (count_code("deleted"), count_code("kept")) == (0, 4 + 4 + 2 + 1)
             end
         end
+    end
+
+    @testset "a file of a random program gives what the code of the tests gives, and a build with kept code gives the bytes of a new one" begin
+        counts = compare_executables(MersenneTwister(31), 2)
+        @test counts.different == 0 && counts.calls + counts.memory == 2 * 3 * 2
+        builds = compare_kept_builds(MersenneTwister(32), 6)
+        @test builds.different == 0 && builds.built + builds.refused == 6
     end
 
     @testset "the server in Julia does not build" begin

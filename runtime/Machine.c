@@ -747,11 +747,19 @@ void check_memory(char **table) {
 // Copies of the process keep what this function does.
 void prepare_memory(size_t size, void (*leave)(void)) { machine = make_machine(size, leave); }
 
+// The number in the text of a variable of the environment, or 0 without one. It is not `atoll`: with `_GNU_SOURCE`, the headers of the C library 2.38
+// make it `__isoc23_strtoll`, and an executable then does not start with an older C library.
+static int64_t read_count(const char *text) {
+    int64_t count = 0;
+    for (; text != NULL && *text >= '0' && *text <= '9'; text++) count = 10 * count + (*text - '0');
+    return count;
+}
+
 // Does the same for the runs of `call_function`, which keep their values in pages.
 void prepare_pages(size_t size, void (*leave)(void)) {
     prepare_memory(size, leave);
     const char *checked = getenv("GIULIA_CHECK_MEMORY"), *each = getenv("GIULIA_SEARCH_EACH");
-    memory = (Memory){.is_used = true, .is_checked = checked != NULL, .values_between_searches = each ? atoll(each) : 0,
+    memory = (Memory){.is_used = true, .is_checked = checked != NULL, .values_between_searches = read_count(each),
                       .move_below = getenv("GIULIA_MOVE_ALL") ? PAGE_SIZE + 1 : PAGE_SIZE / 2, .region = machine.region,
                               .size = size, .page_room = size / PAGE_SIZE};
     memory.pages = map_memory(memory.page_room * sizeof *memory.pages + 1, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
