@@ -13,9 +13,9 @@ end
 
 # Write the files of a branch into a folder. Only a file with another text is written, and the file of a group that the program does not have any more is
 # deleted. The answer has the number of the program, and the names of both kinds of files.
-function answer_save(store::Store, branch::String, folder::String)
+function answer_save(store::Store, holder::Holder, branch::String, folder::String)
     number = get_branch_program(store, branch)
-    bound = open_program(store, number)
+    bound = open_held_program(holder, store, number)
     files = make_folder_files(print_files!(bound))
     hash = compute_files_hash(files)
     lock = check_call(open_file(SAVE_LOCK, OPEN_READ_WRITE | OPEN_CREATE), "open the lock of the saves")

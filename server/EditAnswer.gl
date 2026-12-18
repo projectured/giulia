@@ -123,7 +123,7 @@ end
 
 # Edit a branch. `from` is the number of the program in which the agent read the names and the text. When the branch has another program now, the edit is
 # made in the old one, and then merged.
-function answer_edit(store::Store, branch::String, from::String, command::EditCommand)
+function answer_edit(store::Store, holder::Holder, branch::String, from::String, command::EditCommand)
     known = get_branch_program(store, branch)
     number = read_program_number(from)
     if number != known && !is_ancestor(store, number, known)
@@ -131,7 +131,7 @@ function answer_edit(store::Store, branch::String, from::String, command::EditCo
     end
     chance = draw_edit_seed(store)
     last_number = find_last_short_number(store)
-    edited = open_program(store, number)
+    edited = open_held_program(holder, store, number)
     start_edit!(edited, chance, last_number)
     make_edit!(edited, command)
     finish_edit!(edited)
@@ -151,6 +151,7 @@ function answer_edit(store::Store, branch::String, from::String, command::EditCo
             move_short_numbers!(bound, last_number)
             new_number = write_program!(bound, branch, [known], changes)
             end_writing!(store)
+            keep_written_program!(holder, branch, bound, new_number)
             return answer_changes(bound, new_number, list_edited_things(bound, changes, given), has_tests(command))
         end
         # Another agent was faster.

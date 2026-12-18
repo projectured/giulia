@@ -29,3 +29,17 @@ function with_new_server(action, folder)
         wait(process)
     end
 end
+
+"The processes under a process: the number, the depth, the parent, the command line and the name of each one. A holder has the name `holder`."
+function list_process_tree(process_id, depth = 1)
+    found = NamedTuple{(:id, :depth, :parent, :command, :name),Tuple{Int,Int,Int,String,String}}[]
+    for task in (try readdir("/proc/$process_id/task") catch; String[] end)
+        for child in parse.(Int, split(try read("/proc/$process_id/task/$task/children", String) catch; "" end))
+            command = replace(try read("/proc/$child/cmdline", String) catch; "" end, '\0' => ' ')
+            name = strip(try read("/proc/$child/comm", String) catch; "" end)
+            push!(found, (; id = child, depth, parent = process_id, command, name))
+            append!(found, list_process_tree(child, depth + 1))
+        end
+    end
+    return found
+end
