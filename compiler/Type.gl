@@ -1,0 +1,111 @@
+# A type is a name whose text is the whole type, such as `Vector{Int}`. Two types are the same when their names are the same.
+
+function get_vector_type(names::TextTable, element_type::Int)
+    return get_number!(names, combine_texts(["Vector{", get_text(names, element_type), "}"]))
+end
+
+# The type between the braces of `Vector{Int}`.
+function get_element_type(names::TextTable, type::Int)
+    text = get_text(names, type)
+    return get_number!(names, get_text_part(text, 8, ncodeunits(text) - 1))
+end
+
+# Whether a type has no definition in a program, and no type in it.
+function is_plain_type(type::Int)
+    return type >= FIRST_TYPE && type <= LAST_PLAIN_TYPE
+end
+
+function is_number_type(type::Int)
+    return type >= FIRST_TYPE && type <= LAST_NUMBER_TYPE
+end
+
+function is_vector_type(names::TextTable, type::Int)
+    return starts_with(get_text(names, type), "Vector{")
+end
+
+function is_union_type(names::TextTable, type::Int)
+    return starts_with(get_text(names, type), "Union{")
+end
+
+# The types of a union, in the order of its text. Each other type is the only one.
+function get_member_types(names::TextTable, type::Int)
+    members = Int[]
+    if !is_union_type(names, type)
+        push!(members, type)
+        return members
+    end
+    text = get_text(names, type)
+    first = 7
+    depth = 0
+    for index in first:ncodeunits(text)
+        byte = get_byte(text, index)
+        if depth == 0 && (byte == 44 || byte == 125)
+            push!(members, get_number!(names, get_text_part(text, first, index - 1)))
+            first = index + 1
+        elseif byte == 123
+            depth = depth + 1
+        elseif byte == 125
+            depth = depth - 1
+        end
+    end
+    return members
+end
+
+# The type that holds the values of some types. A union has one form: each type one time, `Nothing` first, and the others in the order of
+# their texts. There is at least one type.
+function make_union_type(names::TextTable, types::Vector{Int})
+    texts = String[]
+    numbers = Int[]
+    has_nothing = false
+    for type in types
+        for member in get_member_types(names, type)
+            if member == NAME_ANY
+                return NAME_ANY
+            elseif member == NAME_NOTHING_TYPE
+                has_nothing = true
+            elseif !has_number(numbers, member)
+                push!(numbers, member)
+                push!(texts, get_text(names, member))
+            end
+        end
+    end
+    sort_texts!(texts)
+    text = join_texts(texts, ",")
+    if has_nothing && length(texts) == 0
+        return NAME_NOTHING_TYPE
+    elseif has_nothing
+        text = combine_texts(["Nothing,", text])
+    elseif length(texts) == 1
+        return numbers[1]
+    end
+    return get_number!(names, combine_texts(["Union{", text, "}"]))
+end
+
+# Add the types of a program that a type names, each one time.
+function collect_named_types!(found::Vector{Int}, names::TextTable, type::Int)
+    if is_vector_type(names, type)
+        collect_named_types!(found, names, get_element_type(names, type))
+    elseif is_union_type(names, type)
+        for member in get_member_types(names, type)
+            collect_named_types!(found, names, member)
+        end
+    elseif !is_plain_type(type) && !has_number(found, type)
+        push!(found, type)
+    end
+end
+
+# The type with the name `to` in the place of `from`.
+function replace_named_type(names::TextTable, type::Int, from::Int, to::Int)::Int
+    if is_vector_type(names, type)
+        return get_vector_type(names, replace_named_type(names, get_element_type(names, type), from, to))
+    elseif is_union_type(names, type)
+        members = Int[]
+        for member in get_member_types(names, type)
+            push!(members, replace_named_type(names, member, from, to))
+        end
+        return make_union_type(names, members)
+    elseif type == from
+        return to
+    end
+    return type
+end

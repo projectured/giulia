@@ -1,4 +1,4 @@
-# A program as things. A thing is a struct, a field, a function, a method of a function, a constant or a group. It has a number that never
+# A program as things. A thing is a struct, an abstract type, a field, a function, a method of a function, a constant or a group. It has a number that never
 # changes, and three parts, which have versions of their own: its name, its place and its content. A field has only a name: its number
 # stands in the content of its struct. A method has no name, because its function has it.
 #
@@ -27,7 +27,7 @@ end
 
 # What has a name, or wants it.
 mutable struct NamedThings
-    things::Vector{Int}                      # the structs, functions and constants of the program with this name
+    things::Vector{Int}                      # the types, functions and constants of the program with this name
     users::Vector{Int}                       # the things whose content has this name without a number
 end
 
@@ -95,7 +95,8 @@ end
 
 # Whether a name alone can mean a thing. The struct of an object gives the name of a field its meaning.
 function has_global_name(thing::Thing)
-    return thing.kind == NODE_STRUCT || thing.kind == NODE_MUTABLE_STRUCT || thing.kind == NODE_FUNCTION_NAME || thing.kind == NODE_CONSTANT
+    return thing.kind == NODE_STRUCT || thing.kind == NODE_MUTABLE_STRUCT || thing.kind == NODE_ABSTRACT_TYPE ||
+           thing.kind == NODE_FUNCTION_NAME || thing.kind == NODE_CONSTANT
 end
 
 function is_field(thing::Thing)

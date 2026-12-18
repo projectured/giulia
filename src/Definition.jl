@@ -1,7 +1,7 @@
-# The parts of a program. A type is named by its text: "Int", "Bool", or the name of a struct.
+# The parts of a program. A type is named by its text: "Int", "Vector{Int}", or the name of a struct or of an abstract type.
 # A line is always counted from the first line of the text of its definition.
 
-"A field of a struct, or an argument of a function."
+"A field of a struct, or an argument of a function. The name of an argument can be empty."
 struct TypedName
     name::String
     type::String
@@ -10,10 +10,20 @@ end
 
 abstract type Definition end
 
+"A struct. Without a supertype in the text, `supertype` is `Any`."
 struct StructDefinition <: Definition
     name::String
+    supertype::String
     is_mutable::Bool
     fields::Vector{TypedName}
+    line::Int
+    text::String
+end
+
+"An abstract type. Without a supertype in the text, `supertype` is `Any`."
+struct AbstractTypeDefinition <: Definition
+    name::String
+    supertype::String
     line::Int
     text::String
 end
@@ -56,7 +66,7 @@ make_slot(name::String, types) = string(name, "(", join(types, ", "), ")")
 """
 The place of a definition in a program: `State` for a struct, `LIMIT` for a constant, `wrap(Int)` for a function.
 """
-get_slot(definition::Union{StructDefinition,ConstantDefinition,FunctionName}) = definition.name
+get_slot(definition::Union{StructDefinition,AbstractTypeDefinition,ConstantDefinition,FunctionName}) = definition.name
 get_slot(definition::FunctionDefinition) = make_slot(definition.name, [argument.type for argument in definition.arguments])
 
 "Whether a definition is a test: a function without arguments whose name starts with `test_`. `name` is the name that a person sees."

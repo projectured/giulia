@@ -37,7 +37,9 @@ function describe_definition(expression)
     check(expression isa Expr)
     (; head, args) = expression
     if head === :struct
-        return join_parts(args[1] ? "mutable" : "struct", describe_name(args[2]), map(describe_typed_name, get_parts(args[3]))...)
+        return join_parts(args[1] ? "mutable" : "struct", describe_head(args[2])..., map(describe_typed_name, get_parts(args[3]))...)
+    elseif head === :abstract
+        return join_parts("abstract", describe_head(only(args))...)
     elseif head === :const
         check(Meta.isexpr(args[1], :(=), 2) && args[1].args[2] isa Union{Int,Bool,String})
         return join_parts("const", describe_name(args[1].args[1]), repr(args[1].args[2]))
@@ -52,16 +54,46 @@ function describe_definition(expression)
     reject()
 end
 
+"The name of a type, and its supertype, where `<: Any` says nothing."
+function describe_head(head)
+    Meta.isexpr(head, :(<:), 2) || return [describe_name(head)]
+    name, supertype = head.args
+    return supertype === :Any ? [describe_name(name)] : [describe_name(name), string("<:", describe_name(supertype))]
+end
+
+"A name with its type. An argument without a name has the name `-`, and a name without a type has the type `Any`."
 function describe_typed_name(expression)
-    check(Meta.isexpr(expression, :(::), 2) && expression.args[1] isa Symbol)
-    return join_parts(expression.args[1], describe_type(expression.args[2]))
+    expression isa Symbol && return join_parts(expression, "Any")
+    check(Meta.isexpr(expression, :(::)) && (length(expression.args) == 1 || expression.args[1] isa Symbol))
+    return join_parts(length(expression.args) == 1 ? "-" : expression.args[1], describe_type(expression.args[end]))
 end
 
 function describe_type(type)
-    type isa Symbol && return (check(!(type in (:Vector, :Ptr, :nothing, :Cvoid))); describe_name(type))
-    check(Meta.isexpr(type, :curly, 2) && type.args[1] in (:Vector, :Ptr))
+    type isa Symbol && return (check(!(type in (:Vector, :Ptr, :Union, :nothing, :Cvoid))); describe_name(type))
+    check(Meta.isexpr(type, :curly) && length(type.args) > 1)
+    if type.args[1] === :Union
+        # A union has one form: without another union in it, each type one time, and in the order of the language.
+        members = unique!(mapreduce(split_union, vcat, map(describe_type, type.args[2:end])))
+        sort!(members; by = member -> (member != "Nothing", member))
+        return "Any" in members ? "Any" : length(members) == 1 ? only(members) : string("Union{", join(members, ","), "}")
+    end
+    check(length(type.args) == 2 && type.args[1] in (:Vector, :Ptr))
     check(type.args[1] === :Vector || type.args[2] === :UInt8)
     return string(type.args[1], "{", describe_type(type.args[2]), "}")
+end
+
+"The types in the text of a union, or the one type of another text."
+function split_union(text)
+    startswith(text, "Union{") || return [text]
+    members, depth, first = String[], 0, 7
+    for index in 7:lastindex(text)
+        depth += text[index] == '{' ? 1 : text[index] == '}' ? -1 : 0
+        if depth < 0 || depth == 0 && text[index] == ','
+            push!(members, text[first:index-1])
+            first = index + 1
+        end
+    end
+    return members
 end
 
 # `x ? y : z` is an `if` without blocks in the tree of Julia.
@@ -88,20 +120,29 @@ function describe_statement(statement)
         return args[1] === nothing ? "(return)" : join_parts("return", describe_value(args[1]))
     elseif head in (:break, :continue)
         return join_parts(head)
+    elseif head in (:&&, :||)
+        # A guard is an `if`. Its last part is a statement, and not a value that nothing uses.
+        condition, guarded = args
+        check(Meta.isexpr(guarded, (:(=), :return, :break, :continue, :&&, :||, :call)))
+        check(!Meta.isexpr(guarded, :call) || !(guarded.args[1] in OPERATORS))
+        block = join_parts("block", describe_statement(guarded))
+        return head === :&& ? join_parts("if", describe_value(condition), block, "(block)") : join_parts("if", describe_value(condition), "(block)", block)
     end
     check(head === :call)
     return describe_value(statement)
 end
 
-const OPERATORS = [:+, :-, :*, :<, :>, :<=, :>=, :(==), :!=, :!, :&, :|, :<<, :>>>]
+const OPERATORS = [:+, :-, :*, :<, :>, :<=, :>=, :(==), :!=, :(===), :!==, :isa, :!, :&, :|, :<<, :>>>]
 
 function describe_value(value)
     value isa Union{Int,Bool,String} && return repr(value)
-    value isa Symbol && return (check(Base.isidentifier(value) && !(value in (:end, :begin))); string(value))
+    value isa Symbol && return (check(Base.isidentifier(value) && !(value in (:end, :begin, :Vector, :Ptr, :Union, :Cvoid))); string(value))
     check(value isa Expr)
     (; head, args) = value
     if head in (:&&, :||)
         return join_parts(head, map(describe_value, args)...)
+    elseif head === :curly
+        return describe_type(value)
     elseif head === :.
         check(length(args) == 2 && args[2] isa QuoteNode && args[2].value isa Symbol && Base.isidentifier(args[2].value))
         return join_parts(".", describe_value(args[1]), args[2].value)
@@ -115,10 +156,11 @@ function describe_value(value)
     end
     check(head === :call && args[1] isa Symbol)
     args[1] === :ccall && return describe_c_call(args)
+    args[1] === :isa && return (check(length(args) == 3); join_parts("isa", describe_value(args[2]), describe_type(args[3])))
     values = map(describe_value, args[2:end])
     # The language has `a + b + c` as `(a + b) + c`.
     args[1] in (:+, :*) && length(values) > 2 && return foldl((left, right) -> join_parts(args[1], left, right), values)
-    check(args[1] in OPERATORS || Base.isidentifier(args[1]) && !(args[1] in (:Bool, :Vector, :Ptr, :nothing, :Cvoid, :begin, :end)))
+    check(args[1] in OPERATORS || Base.isidentifier(args[1]) && !(args[1] in (:Bool, :Vector, :Ptr, :Nothing, :DataType, :Any, :Union, :nothing, :Cvoid, :begin, :end)))
     check(args[1] !== :+ || length(values) == 2)                 # the language has no `+x`
     return join_parts(args[1], values...)
 end
@@ -152,7 +194,9 @@ function describe_node(names, node)
     kind == Compiler.NODE_FUNCTION_NAME && return join_parts("function", name)
     kind == Compiler.NODE_LIST && return join_parts(parts...)
     kind == Compiler.NODE_NONE && return "-"
-    kind == Compiler.NODE_TYPED_NAME && return join_parts(name, parts...)
+    kind == Compiler.NODE_ABSTRACT_TYPE && return join_parts("abstract", name, parts...)
+    kind == Compiler.NODE_SUPERTYPE && return "<:$name"
+    kind == Compiler.NODE_TYPED_NAME && return join_parts(name == "" ? "-" : name, parts...)
     kind == Compiler.NODE_BLOCK && return join_parts("block", parts...)
     kind == Compiler.NODE_ASSIGNMENT && return join_parts("=", parts...)
     kind == Compiler.NODE_IF && return join_parts("if", parts...)

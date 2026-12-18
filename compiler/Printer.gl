@@ -66,6 +66,12 @@ function get_printed_name(names::TextTable, name::Int)::String
     text = get_text(names, name)
     if is_vector_type(names, name)
         return combine_texts(["Vector{", get_printed_name(names, get_element_type(names, name)), "}"])
+    elseif is_union_type(names, name)
+        members = String[]
+        for member in get_member_types(names, name)
+            push!(members, get_printed_name(names, member))
+        end
+        return combine_texts(["Union{", join_texts(members, ","), "}"])
     elseif find_thing_number(text) != 0
         return combine_texts(["var\"", text, "\""])
     end
@@ -148,12 +154,12 @@ function print_statement!(printer::Printer, node::Node)
             print!(printer, "mutable ")
         end
         print!(printer, "struct ")
-        print_name!(printer, node.name)
-        print_body!(printer, node, node)
+        print_type_head!(printer, node)
+        print_body!(printer, node, get_field_block(node))
     elseif node.kind == NODE_FUNCTION
         print_signature!(printer, node)
         print_body!(printer, node, node.children[3])
-    elseif node.kind == NODE_IF
+    elseif node.kind == NODE_IF && !is_guard(node)
         print_branch!(printer, node, "if ")
         print_end!(printer)
     elseif node.kind == NODE_WHILE
@@ -173,8 +179,23 @@ function print_statement!(printer::Printer, node::Node)
     end
 end
 
+# Print the name of a type that a definition makes, and its supertype.
+function print_type_head!(printer::Printer, node::Node)
+    print_name!(printer, node.name)
+    if get_supertype(node) != NAME_ANY
+        print!(printer, " <: ")
+        print_name!(printer, get_supertype(node))
+    end
+end
+
 function print_simple_statement!(printer::Printer, node::Node)
-    if node.kind == NODE_CONSTANT
+    if is_guard(node)
+        print_guard!(printer, node)
+    elseif node.kind == NODE_ABSTRACT_TYPE
+        print!(printer, "abstract type ")
+        print_type_head!(printer, node)
+        print!(printer, " end")
+    elseif node.kind == NODE_CONSTANT
         print!(printer, "const ")
         print_name!(printer, node.name)
         print!(printer, " = ")
@@ -203,6 +224,38 @@ function print_simple_statement!(printer::Printer, node::Node)
         print!(printer, "continue")
     else
         print_value!(printer, node, false, 0)
+    end
+end
+
+# Print `condition || statement`. A statement that does not fit into this line starts a new one.
+function print_guard!(printer::Printer, node::Node)
+    condition = node.children[1]
+    print_value!(printer, condition, needs_parentheses(node, condition, true), 3)
+    print!(printer, " ")
+    print_name!(printer, node.name)
+    count = length(printer.bytes)
+    was_flat = printer.is_flat
+    print!(printer, " ")
+    printer.is_flat = true
+    print_guarded_statement!(printer, node)
+    printer.is_flat = was_flat
+    if !was_flat && get_width(printer) > LINE_LIMIT
+        remove_bytes!(printer, count)
+        end_line!(printer)
+        print_spaces!(printer, printer.indent + 4)
+        print_guarded_statement!(printer, node)
+    end
+end
+
+# An assignment is in parentheses. A guard is in them when its operator takes less than the one before it.
+function print_guarded_statement!(printer::Printer, node::Node)
+    statement = get_guarded_statement(node)
+    if statement.kind == NODE_ASSIGNMENT || is_guard(statement) && get_rank(statement.name) < get_rank(node.name)
+        print!(printer, "(")
+        print_simple_statement!(printer, statement)
+        print!(printer, ")")
+    else
+        print_simple_statement!(printer, statement)
     end
 end
 
@@ -257,7 +310,7 @@ function print_branch!(printer::Printer, node::Node, keyword::String)
         return
     end
     print_spaces!(printer, printer.indent)
-    if length(else_block.children) == 1 && else_block.children[1].kind == NODE_IF && !has_comment &&
+    if length(else_block.children) == 1 && is_else_if(else_block.children[1]) && !has_comment &&
        find_note(printer, else_block.children[1], NOTE_ABOVE) == ""
         print_branch!(printer, else_block.children[1], "elseif ")
     else
@@ -394,12 +447,22 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print_c_call!(printer, node, rest)
     elseif node.kind == NODE_CALL
         print_call!(printer, node, rest)
+    elseif node.kind == NODE_TYPED_NAME
+        print_typed_name!(printer, node)
     else
         print_name!(printer, node.name)
-        if node.kind == NODE_TYPED_NAME
-            print!(printer, "::")
-            print_name!(printer, node.children[1].name)
-        end
+    end
+end
+
+# A name with the type `Any` is without a type.
+function print_typed_name!(printer::Printer, node::Node)
+    type = node.children[1]
+    if node.name != 0
+        print_name!(printer, node.name)
+    end
+    if node.name == 0 || type.name != NAME_ANY
+        print!(printer, "::")
+        print_name!(printer, type.name)
     end
 end
 

@@ -126,18 +126,20 @@ end
 
 function describe_kind(kind::Int)
     if kind == NODE_STRUCT || kind == NODE_MUTABLE_STRUCT
-        return "struct"
+        return "a struct"
+    elseif kind == NODE_ABSTRACT_TYPE
+        return "an abstract type"
     elseif kind == NODE_CONSTANT
-        return "constant"
+        return "a constant"
     elseif kind == KIND_GROUP
-        return "group"
+        return "a group"
     elseif kind == NODE_FUNCTION
-        return "method"
+        return "a method"
     end
-    return "function"
+    return "a function"
 end
 
-# Find the struct, the constant or the function that a definition is about, or make it. A name with the number of a thing can be a new
+# Find the type, the constant or the function that a definition is about, or make it. A name with the number of a thing can be a new
 # name for this thing.
 function find_defined_thing!(edit::TextEdit, definition::Definition)
     bound = edit.bound
@@ -167,7 +169,7 @@ function find_defined_thing!(edit::TextEdit, definition::Definition)
         end
         add_to_group!(edit, index, edit.group)
     elseif describe_kind(thing.kind) != describe_kind(kind) || is_field(thing)
-        refuse!(bound, combine_texts([get_text(names, definition.tree.name), " is a ", describe_thing_kind(thing), ", and the text has a ", describe_kind(kind),
+        refuse!(bound, combine_texts([get_text(names, definition.tree.name), " is ", describe_thing_kind(thing), ", and the text has ", describe_kind(kind),
                                       " with this name"]))
         return 0
     end
@@ -179,7 +181,7 @@ end
 
 function describe_thing_kind(thing::Thing)
     if is_field(thing)
-        return "field"
+        return "a field"
     end
     return describe_kind(thing.kind)
 end
@@ -320,7 +322,7 @@ end
 # A struct can not have one field two times, such as once with its number and once without it.
 function check_fields!(bound::BoundProgram, tree::Node)
     fields = Int[]
-    for field in tree.children
+    for field in get_fields(tree)
         if has_number(fields, field.name)
             refuse!(bound, combine_texts(["the text has the field ", get_exact_name(bound, get_thing!(bound, field.name)), " two times"]))
         end

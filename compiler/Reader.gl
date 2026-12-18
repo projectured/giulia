@@ -10,7 +10,7 @@ mutable struct Definition
     notes::Vector{Note}                      # its comments, and the spelling of its numbers
 end
 
-const TYPES_ARE = "a type is `Int`, `UInt8`, `Int32`, `UInt32`, `UInt64`, `Bool`, `String`, `Ptr{UInt8}`, the name of a struct, or `Vector{T}`"
+const TYPES_ARE = "a type is `Int`, `UInt8`, `Int32`, `UInt32`, `UInt64`, `Bool`, `String`, `Ptr{UInt8}`, `Nothing`, `DataType`, `Any`, the name of a struct or of an abstract type, `Vector{T}`, or `Union{A,B}`"
 
 # The result of `read_definitions`. The definitions hold only when there is no error.
 mutable struct Reading
@@ -128,7 +128,7 @@ function continue_after_fault!(parser::Parser, place::Int)
     while parser.tokens[parser.place].kind != TOKEN_END_OF_TEXT
         token = parser.tokens[parser.place]
         is_start = token.kind == TOKEN_KEYWORD && (token.name == NAME_FUNCTION || token.name == NAME_STRUCT || token.name == NAME_CONST) ||
-                   token.kind == TOKEN_NAME && token.name == NAME_MUTABLE
+                   token.kind == TOKEN_NAME && (token.name == NAME_MUTABLE || token.name == NAME_ABSTRACT)
         if is_start && parser.tokens[parser.place - 1].kind == TOKEN_NEW_LINE && parser.tokens[parser.place - 1].last + 1 == token.first
             return
         end
@@ -210,29 +210,6 @@ function get_slot!(names::TextTable, name::Int, types::Vector{Int})
     return get_number!(names, make_text(bytes))
 end
 
-# Whether a type has no definition in a program, and no type in it.
-function is_plain_type(type::Int)
-    return type >= FIRST_TYPE && type <= LAST_PLAIN_TYPE
-end
-
-function is_number_type(type::Int)
-    return type >= FIRST_TYPE && type <= LAST_NUMBER_TYPE
-end
-
-function is_vector_type(names::TextTable, type::Int)
-    return starts_with(get_text(names, type), "Vector{")
-end
-
-function get_vector_type(names::TextTable, element_type::Int)
-    return get_number!(names, combine_texts(["Vector{", get_text(names, element_type), "}"]))
-end
-
-# The type between the braces of `Vector{Int}`.
-function get_element_type(names::TextTable, type::Int)
-    text = get_text(names, type)
-    return get_number!(names, get_text_part(text, 8, ncodeunits(text) - 1))
-end
-
 function check_definition!(reading::Reading, node::Node)
     if node.kind == NODE_OTHER
         add_code_error!(reading, node, get_text(reading.names, node.name))
@@ -249,11 +226,40 @@ function check_definition!(reading::Reading, node::Node)
     elseif node.kind == NODE_FUNCTION_NAME
         check_function_name!(reading, node)
     end
+    if is_type_definition(node)
+        check_supertype!(reading, node)
+    end
     if is_struct(node)
-        check_typed_names!(reading, node.children, "field")
+        check_struct_fields!(reading, node)
     elseif node.kind == NODE_FUNCTION
         check_function_definition!(reading, node)
     end
+end
+
+# Without a written supertype, it is `Any`, so `<: Any` is the same definition.
+function check_supertype!(reading::Reading, node::Node)
+    supertype = get_supertype(node)
+    if supertype != NAME_ANY && supertype >= FIRST_TYPE && supertype <= LAST_TYPE
+        message = combine_texts([get_text(reading.names, supertype), " is no abstract type, so it can not be a supertype"])
+        add_error!(reading, node.children[1].line, message)
+    elseif supertype != NAME_ANY
+        check_name!(reading, supertype, node.children[1].line)
+    else
+        node.children = get_fields(node)
+    end
+end
+
+function check_struct_fields!(reading::Reading, node::Node)
+    fields = get_fields(node)
+    check_typed_names!(reading, fields, "field")
+    children = Node[]
+    if get_supertype(node) != NAME_ANY
+        push!(children, node.children[1])
+    end
+    for field in fields
+        push!(children, field)
+    end
+    node.children = children
 end
 
 # Whether a name has the same meaning in Julia.
@@ -278,11 +284,19 @@ function check_variable_name!(reading::Reading, name::Int, line::Int)
     end
 end
 
+# A name without a type is one with the type `Any`. An argument can be without a name.
 function check_typed_names!(reading::Reading, nodes::Vector{Node}, role::String)
     for index in 1:length(nodes)
         node = nodes[index]
-        if node.kind != NODE_TYPED_NAME
-            add_code_error!(reading, node, combine_texts(["write each ", role, " as `name::Type`"]))
+        if node.kind == NODE_NAME
+            type = Node(NODE_NAME, NAME_ANY, Node[], node.first, node.last, node.line, 0, 0, 0)
+            node = Node(NODE_TYPED_NAME, node.name, [type], node.first, node.last, node.line, 0, 0, 0)
+            nodes[index] = node
+        end
+        if node.kind == NODE_TYPED_NAME && node.name == 0 && role == "argument"
+            check_type!(reading, node.children[1])
+        elseif node.kind != NODE_TYPED_NAME || node.name == 0
+            add_code_error!(reading, node, combine_texts(["write each ", role, " as `name` or as `name::Type`"]))
             # The other checks then see a name with a type.
             nodes[index] = Node(NODE_TYPED_NAME, 0, [make_node(NODE_NAME, NAME_INT, Node[])], node.first, node.last, node.line, 0, 0, 0)
         else
@@ -315,6 +329,17 @@ function check_type!(reading::Reading, node::Node)
             return
         end
     end
+    if node.kind == NODE_PARAMETERS && node.name == NAME_UNION && length(node.children) > 0
+        members = Int[]
+        for member in node.children
+            check_type!(reading, member)
+            push!(members, member.name)
+        end
+        node.name = make_union_type(reading.names, members)
+        node.kind = NODE_NAME
+        node.children = Node[]
+        return
+    end
     if node.kind == NODE_NAME && (node.name < NAME_VECTOR || node.name > LAST_TYPE)
         check_name!(reading, node.name, node.line)
     else
@@ -339,7 +364,7 @@ function check_function_definition!(reading::Reading, node::Node)
     reader = PathReader(reading, Int[], has_result(node.children[3]), 0)
     assigned = Bool[]
     for argument in arguments
-        # An argument that is no name with a type has no name, and it gave an error already.
+        # An argument can be without a name.
         if argument.name != 0
             check_variable_name!(reading, argument.name, argument.line)
         end
@@ -363,18 +388,17 @@ end
 
 # Check a type that Julia reads inside a function, where a variable with its name hides it.
 function check_inner_type!(reader::PathReader, node::Node)
+    check_written_names!(reader, node)
     check_type!(reader.reading, node)
-    names = reader.reading.names
-    type = node.name
-    while is_vector_type(names, type)
-        type = get_element_type(names, type)
-        check_not_variable!(reader, NAME_VECTOR, node)
+end
+
+function check_written_names!(reader::PathReader, node::Node)
+    if node.kind == NODE_NAME || node.kind == NODE_PARAMETERS
+        check_not_variable!(reader, node.name, node)
     end
-    if type == NAME_POINTER
-        check_not_variable!(reader, NAME_PTR, node)
-        type = NAME_UINT8
+    for parameter in node.children
+        check_written_names!(reader, parameter)
     end
-    check_not_variable!(reader, type, node)
 end
 
 function check_not_variable!(reader::PathReader, name::Int, node::Node)
@@ -508,12 +532,17 @@ end
 function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool})
     if node.kind == NODE_NAME
         check_name!(reader.reading, node.name, node.line)
-        # A name that is no variable can be a constant, and only the checker knows the constants.
+        # A name that is no variable can be a constant or a type, and only the checker knows those of the program.
         variable = find_variable(reader, node.name)
         if variable != 0 && !assigned[variable]
             name = get_text(reader.reading.names, node.name)
             add_error!(reader.reading, node.line, combine_texts(["a path reads ", name, " before it has a value"]))
+        elseif variable == 0 && node.name >= NAME_VECTOR && node.name <= LAST_TYPE && node.name != NAME_NOTHING
+            add_code_error!(reader.reading, node, TYPES_ARE)
         end
+    elseif node.kind == NODE_PARAMETERS
+        # A type is a value too.
+        check_inner_type!(reader, node)
     elseif node.kind == NODE_FIELD
         check_expression!(reader, node.children[1], assigned)
         check_name!(reader.reading, node.name, node.line)
@@ -540,10 +569,14 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
 end
 
 function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
-    for argument in node.children
-        check_expression!(reader, argument, assigned)
-    end
     count = length(node.children)
+    for index in 1:count
+        if node.name == NAME_ISA && index == 2
+            check_inner_type!(reader, node.children[2])
+        else
+            check_expression!(reader, node.children[index], assigned)
+        end
+    end
     name = get_text(reader.reading.names, node.name)
     if node.name == NAME_PLUS || node.name == NAME_TIMES
         if count < 2
@@ -572,8 +605,9 @@ end
 
 # Whether a sign is an operator between two values in the language.
 function is_operator(name::Int)
-    return name == NAME_PLUS || name == NAME_MINUS || name == NAME_TIMES || name >= NAME_LESS && name <= NAME_NOT_EQUAL || name == NAME_AND ||
-           name == NAME_OR || name == NAME_AMPERSAND || name == NAME_BAR || name == NAME_SHIFT_LEFT || name == NAME_SHIFT_RIGHT
+    return name == NAME_PLUS || name == NAME_MINUS || name == NAME_TIMES || name >= NAME_LESS && name <= NAME_NOT_IDENTICAL ||
+           name == NAME_ISA || name == NAME_AND || name == NAME_OR || name == NAME_AMPERSAND || name == NAME_BAR ||
+           name == NAME_SHIFT_LEFT || name == NAME_SHIFT_RIGHT
 end
 
 function check_called_name!(reader::PathReader, node::Node, name::String)
@@ -597,7 +631,7 @@ end
 # The number of values that a function or a type of the language needs, or 0 for each other name.
 function get_argument_count(name::Int)
     if is_number_type(name) || name == NAME_STRING || name == NAME_LENGTH || name == NAME_POP || name == NAME_COPY || name == NAME_NCODEUNITS ||
-       name == NAME_ERROR
+       name == NAME_TYPEOF || name == NAME_ERROR
         return 1
     elseif name >= FIRST_FUNCTION && name < LAST_FUNCTION
         return 2
