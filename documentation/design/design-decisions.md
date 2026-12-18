@@ -11,8 +11,9 @@ approved.
 
 ## 1. A subset of Julia, with the same result
 
-**Built. The syntax: the owner. The same result: a proposal, open.** Giulia takes the syntax of Julia. It can
-reject a Julia program, but a program that it accepts gives the result that stock Julia gives.
+**Built. The syntax: the owner. The same result: a proposal, open. One way: the owner, 2026-12-18.** Giulia takes the syntax of Julia. It can
+reject a Julia program, but a Julia program that it accepts gives the result that stock Julia gives. The compatibility goes one way, as
+[GR-JULIA-PROGRAMS](../requirement/requirements.md#gr-julia-programs) says: a program of Giulia can use names that stock Julia does not have.
 
 - **Why:** agents write Julia well, existing code can move one function at a time, and stock Julia checks the
   compiler. The comparison found two faults that the example did not show.
@@ -1239,6 +1240,8 @@ each. A search marks each fixed value, and its page does not move.
   program makes 2 MB of short-lived values, and each search moves each page that can move; a free of a value that is not fixed; the messages of the
   checker and of the reader. The test can not show yet that bytes without a fix move: in a probe without the fix, a word of the stack pointed to the
   block of the bytes at each of the 1,600 searches, so their page did not move.
+- **Planned, the owner agreed on 2026-12-18:** a value whose address goes to C through `ccall` does not move any more, so a Julia program needs no
+  `fix_address!`. Both functions stay for an address that C gets in another way, and to end a fix. Part 4 of the plan of the memory does it.
 
 ## Open decisions
 

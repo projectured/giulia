@@ -498,11 +498,23 @@ shows. Without a setting, a search starts as section 5 says.
   - All 33 test files pass with the three settings and the new seed (68,470 checks, 145.4 s in 2 processes). The comparisons `language` 6,
     `programs` 4, `reports` 2, `servers` 6, `store` 4, `collect` 4, `proof` 4, `questions` 4, `loads` 10 and `exchange` 4 rounds show no difference.
     [Decision 93](../../documentation/design/design-decisions.md#93-fix_address-and-free_address-are-functions-that-the-compiler-knows) describes it.
-- [ ] **Part 4: what a program and the server use.** `GC.gc()`, the pages that a copy of the process shares with its parent, and `objectid`, in this order.
-  **The owner agreed on 2026-12-18** to this part in place of the first form, which also had a run that keeps its memory and a search between two runs
-  with the roots that its caller gives. The plan of the holder changed after section 16 was written: a holder waits inside one call, so it needs none
-  of the two. It needs `GC.gc()` for a search between two reads, and pages that a copy for an edit shares with it. The two parts come back only when a
-  program needs them.
+- [ ] **Part 4: what a program and the server use.** `GC.gc()`, the address that C saw, the pages that a copy of the process shares with its parent,
+  and `objectid`, in this order. **The owner agreed on 2026-12-18** to this part in place of the first form, which also had a run that keeps its memory
+  and a search between two runs with the roots that its caller gives. The plan of the holder changed after section 16 was written: a holder waits inside
+  one call, so it needs none of the two. It needs `GC.gc()` for a search between two reads, and pages that a copy for an edit shares with it. The two
+  parts come back only when a program needs them.
+  - **The address that C saw (rule B). The owner agreed on 2026-12-18.** When the address of a value goes to C through `ccall`, the value does not
+    move any more. It still becomes free when nothing holds it. Why: Julia never moves a value, so a Julia program has no `fix_address!`. Without
+    rule B, a search can move the bytes that C keeps, and the program gives another result with no error. This breaks
+    [GR-JULIA-PROGRAMS](../../documentation/requirement/requirements.md#gr-julia-programs), which the owner gave on the same day: a Julia program
+    must run in Giulia, and a program of Giulia can have more than stock Julia. So `fix_address!` and `free_address!` stay. `fix_address!` fixes a
+    value whose address C gets in another way, for example in a struct. `free_address!` ends the fix, so the page can move again.
+  - **Proposals of the assistant for rule B:** one bit in the high 4 bytes of the header marks a value that C saw, so a `ccall` writes one bit for
+    each argument with an address, and `objectid` gets the other 31 bits. For an array, the bit goes on the block of its elements. A search does not
+    move a value with the bit. `free_address!` lowers the count of the list, and clears the bit when the count is 0. `free_address!` of a value
+    without a count and without the bit ends the run, as now.
+  - *Done when* the test "C functions" also has a copy of `keep_address` without `fix_address!`, which gives the same sum while each page that can
+    move moves at each search, and all test files pass with the three settings.
 - [ ] **Part 5: the proof and the measures.** The proof of section 12 for 1,000 random programs, and the measures that this step can reach.
 
 **Weak references and `@noinline` come later, after part 2 of step 2 of the plan of the calls.** `reference.value` has the type `Any`, and the language gets `Any` there.

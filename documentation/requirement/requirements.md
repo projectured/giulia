@@ -34,6 +34,7 @@ projectured editor and a simulation IDE that is built on it.
 | [GR-ONLY-DEFINITIONS](#gr-only-definitions) | A program is a set of definitions | built |
 | [GR-VERSIONS](#gr-versions) | A definition never changes | built |
 | [GR-JULIA-SYNTAX](#gr-julia-syntax) | The syntax is a subset of Julia | built |
+| [GR-JULIA-PROGRAMS](#gr-julia-programs) | A Julia program runs in Giulia, and a program of Giulia can have more | in part |
 | [GR-FAST-CODE](#gr-fast-code) | Machine code from LLVM, as fast as Julia | in part |
 | [GR-C-LIBRARIES](#gr-c-libraries) | A program uses C and C++ libraries | in part |
 | [GR-EXECUTABLE](#gr-executable) | A program runs without Giulia | in part |
@@ -142,6 +143,19 @@ sends the command `collect`.
 
 Each program of Giulia has the syntax of Julia. Whether it also gives the same result as in stock Julia is an
 open decision; see [design-decisions.md](../design/design-decisions.md#1-a-subset-of-julia-with-the-same-result).
+
+### GR-JULIA-PROGRAMS
+
+A program that is written for stock Julia must run in Giulia with few changes. The owner gave this on 2026-12-18: "Eventually we will need to be able
+to run Julia programs." The compatibility goes one way: "We don't want giulia programs to run on stock Julia, so it's ok to have extra stuff".
+
+- For a feature that Julia has, Giulia takes the form of Julia, such as `GC.gc()`. It adds a new name only for a feature that Julia does not have,
+  such as `fix_address!`.
+- A program of Giulia can use these names, and it does not need to run in stock Julia. The tests give stock Julia the same names, so that the
+  comparison stays.
+- Today Giulia accepts a part of Julia and rejects the rest with an error. A Julia program that Giulia accepts gives the result of stock Julia, with
+  one known exception. When C keeps the address of a value after its call, a search can move the value. Rule B of
+  [the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2) removes this exception.
 
 ### GR-FAST-CODE
 
