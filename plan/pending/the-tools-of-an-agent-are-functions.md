@@ -618,6 +618,26 @@ holders are there, and the server in Julia answers them with the help.
   `instances`; a request that fails, and a kill of the copy of the holder during the code, leave the variables as they were; an instance ends after the
   pause and with the server; two instances of two branches do not wait for each other.
 
+**The work of part 3:**
+
+- [x] **3.1 The run process listens on a socket.** [InstanceRun.c](../../runtime/InstanceRun.c) reads the start from its input: the counts, the memory
+  limit, the backup, the file of the control socket or -1, the program, the code file, the entries, and the texts of the path of the socket, the name
+  and the branch. It writes one byte when it listens, and then reads nothing more from its input. Each request and each answer has the number of its
+  bytes first, so a request that is not complete closes the connection, and the instance takes the next one. An answer to a connection that closed is
+  no fault. `evaluate` gives the microseconds of the code; `forget` gives the names that it forgot; `state` gives the process, the memory, the program,
+  the code file, the seconds since the start, the name, the branch, and the name and the type of each variable; `stop` ends the instance after its
+  answer. *Found during the work:*
+  - A request that does not fit the instance, as an argument with another type than its variable, a block with a wrong size, or an entry outside the
+    code file, gets the outcome -1 and the reason. Before, the instance ended. `has_code` in [Program.c](../../runtime/Program.c) tells whether an
+    offset lies in the code file, so the instance checks an offset before `get_code`, which ends the process.
+  - The backup watches the connection for `POLLHUP` only, which comes when the client closed the connection. A client that only ends its writes still
+    waits for its answer.
+  - When the backup sees the close, it kills the instance only while the instance is its parent, and it is the instance then, also when the instance
+    wrote `d` just before: nobody got an answer, so the request takes no effect.
+  - The test has five new parts: the state and `forget`; a request that does not fit; a second connection that waits; a connection that closes during
+    the code; and the control socket, with a message and with a close. `InstanceTest` has 525 to 535 checks: the kills at random times give a varying
+    count. A mutation without the kill of the backup made the test of the close wait without end, so that test now waits at most 30 s.
+
 ## 11. The proof and the measures
 
 **The proof.** 10,000 random requests to instances: new variables, changes in place, edits of the branch, errors, crashes,

@@ -105,6 +105,7 @@ Program copy_program(const Program *program);
 void replace_code(Program *program, const char *code_path, int64_t slot_count);
 void grow_table(Program *program, int64_t slot_count);
 void read_entries(Program *program, int file, int64_t entry_count);
+bool has_code(Program *program, int64_t offset);
 const char *get_code(Program *program, int64_t offset);
 
 void prepare_calls(size_t memory_size);

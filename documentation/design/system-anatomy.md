@@ -319,7 +319,7 @@ text ── Binder ──> contents with numbers ── Store ──> a new prog
 | [FunctionRun.c](../../runtime/FunctionRun.c) | `giulia run-functions`: runs functions that get a text and give a text, for the tests of the compiler |
 | [TracedRun.c](../../runtime/TracedRun.c), [Comparison.c](../../runtime/Comparison.c) | `giulia compare-test-runs`: runs a test in two programs side by side, and finds the first call that gives something else |
 | [ProgramRun.c](../../runtime/ProgramRun.c) | runs a program, and takes its edits between two steps |
-| [InstanceRun.c](../../runtime/InstanceRun.c) | `giulia run-instance`: an instance, which keeps its variables and its region between requests, and makes a copy of itself before each request, so a request takes effect completely or not at all |
+| [InstanceRun.c](../../runtime/InstanceRun.c) | `giulia run-instance`: an instance, which keeps its variables with their types and its region between requests, listens on a socket file and takes one connection at a time, and makes a copy of itself before each request, so a request takes effect completely or not at all |
 | [Print.c](../../runtime/Print.c), [Printable.h](../../runtime/Printable.h) | prints the value of a request as `repr` of Julia does, with the characters that `isprint` of Julia accepts |
 | [Server.c](../../runtime/Server.c) | loads the code of the server in the language from the store or from a seed, and runs it |
 | [Executable.c](../../runtime/Executable.c) | finds a program behind the end of its own file, and runs it with the arguments of the command line |

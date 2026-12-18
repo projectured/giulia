@@ -3,6 +3,8 @@
 
 load_helpers("LanguageRun", "StoreUse")
 
+using Sockets
+
 const INSTANCE_PROGRAM = """
     struct Point
         x::Int
@@ -119,10 +121,13 @@ const INSTANCE_PROGRAM = """
     end
     """
 
-"An instance of a compiled program in the run process, with the names and the types of its variables."
+"An instance of a compiled program in the run process, its connection, and the names and the types of its variables as the tests know them."
 mutable struct TestInstance
     compiled::CompiledProgram
     process::Base.Process
+    process_number::Int                      # of the process that the tests started
+    path::String                             # of the socket
+    connection::Base.PipeEndpoint
     names::Vector{String}
     types::Vector{String}
     slots::Set{String}                       # the slots that have code in the table of the instance
@@ -131,26 +136,50 @@ end
 "The slots that the code of each slot uses, for each slot that a request added to the code file of a compiled program."
 const ADDED_SLOT_USES = Dict{Tuple{String,String},Vector{String}}()
 
-"What a request gave: the outcome, the process that answered, the changed variables and the text, or the errors of the compiler."
+"The folder of the sockets of the instances. Its path is short, because the path of a socket has at most 107 bytes."
+const INSTANCE_FOLDER = mktempdir("/tmp")
+const INSTANCE_COUNT = Ref(0)
+
+"""
+What a request gave: the outcome, or `:refused` when the request does not fit the instance; the process that answered; the microseconds of
+the code; the changed variables; and the text.
+"""
 struct InstanceAnswer
-    outcome::Giulia.TestOutcome
+    outcome::Union{Giulia.TestOutcome,Symbol}
     process::Int
+    microseconds::Int
     changed::Vector{String}
     text::String
 end
 
 """
-Start an instance. A run process with test points stops at the points that `points` names, in its second request, as `2,13`.
+Start an instance. A run process with test points stops at the points that `points` names, in its second request, as `2,13`. `control` is
+the file that the instance gets as its control socket, or `nothing`.
 """
-function start_instance(compiled::CompiledProgram; has_backup = true, memory_limit = 2^30, runtime = get_runtime_path(), points = "")
-    process = open(addenv(`$runtime run-instance $(compiled.code_path)`, "GIULIA_TEST_POINTS" => points), "r+")
-    header = Int64[length(compiled.slot_numbers), length(compiled.offsets), memory_limit, has_backup]
+function start_instance(compiled::CompiledProgram; has_backup = true, memory_limit = 2^30, runtime = get_runtime_path(), points = "",
+                        control = nothing, name = "a", branch = "main")
+    path = joinpath(INSTANCE_FOLDER, "instance-$(INSTANCE_COUNT[] += 1)")
+    input, output = Pipe(), Pipe()
+    command = addenv(`$runtime run-instance $(compiled.code_path)`, "GIULIA_TEST_POINTS" => points)
+    process = run(command, input, output, stderr, (control === nothing ? () : (RawFD(control),))...; wait = false)
+    close(input.out)
+    close(output.in)
+    header = Int64[length(compiled.slot_numbers), length(compiled.offsets), memory_limit, has_backup, control === nothing ? -1 : 3, 1, 1]
     for (slot, offset) in compiled.offsets
         push!(header, compiled.slot_numbers[slot], offset)
     end
-    write(process, header)
-    flush(process)
-    return TestInstance(compiled, process, String[], String[], Set(keys(compiled.offsets)))
+    write(input, header)
+    foreach(text -> write_instance_text(input, text), (path, name, branch))
+    close(input)
+    @test read(output, UInt8) == UInt8('r')
+    close(output)
+    return TestInstance(compiled, process, getpid(process), path, Sockets.connect(path), String[], String[], Set(keys(compiled.offsets)))
+end
+
+"Close the connection of an instance, and open a new one."
+function connect_again!(instance::TestInstance)
+    close(instance.connection)
+    instance.connection = Sockets.connect(instance.path)
 end
 
 number_slot!(compiled::CompiledProgram, slot) = get!(() -> length(compiled.slot_numbers) + 1, compiled.slot_numbers, slot)
@@ -193,10 +222,27 @@ end
 write_instance_text(io, text) = (write(io, Int64(ncodeunits(text))); write(io, text))
 read_instance_text(io) = String(read(io, read(io, Int64)))
 
-"Run a request. Return the errors of the compiler as `(line, message)`, an `InstanceAnswer`, or `nothing` when the instance is gone."
-function evaluate!(instance::TestInstance, code; time_limit = 10.0)
+"Send a request on the connection of an instance. Return its answer as an `IOBuffer`, or `nothing` when the instance or the connection is gone."
+function request!(instance::TestInstance, message::Vector{UInt8})
+    try
+        write(instance.connection, Int64(length(message)), message)
+        size = read(instance.connection, Int64)
+        bytes = read(instance.connection, size)
+        return length(bytes) == size ? IOBuffer(bytes) : nothing
+    catch exception
+        exception isa Union{EOFError,Base.IOError} || rethrow()
+        return nothing
+    end
+end
+
+"""
+Run a request. Return the errors of the compiler as `(line, message)`, an `InstanceAnswer`, or `nothing` when the instance is gone. `names`
+are the variables that the request can use, which are those that the tests know of by default.
+"""
+function evaluate!(instance::TestInstance, code; time_limit = 10.0, names = instance.names)
     program = instance.compiled.questions
-    text = Compiler.make_request_text(instance.names, instance.types, code)
+    types = [instance.types[findfirst(==(name), instance.names)] for name in names]
+    text = Compiler.make_request_text(names, types, code)
     answer = Compiler.read_request_answer(program, get_answer(program, Compiler.ASK_REQUEST, text))
     isempty(answer.error_lines) || return collect(zip(answer.error_lines, answer.error_messages))
     code_text = Compiler.read_code(program, answer.code)
@@ -207,62 +253,63 @@ function evaluate!(instance::TestInstance, code; time_limit = 10.0)
     layout = answer.layout
     message = IOBuffer()
     write(message, Int64[1, length(instance.compiled.slot_numbers), length(entries) ÷ 2, entries..., offset, round(Int, 1e6 * time_limit),
-                         length(answer.arguments), layout.argument_size])
+                         layout.argument_size, length(answer.arguments)])
     for (index, variable) in enumerate(answer.arguments)
-        write_instance_text(message, instance.names[variable])
+        write_instance_text(message, names[variable])
+        write_instance_text(message, types[variable])
         write(message, Int64[layout.argument_offsets[index], layout.argument_sizes[index]])
     end
     write(message, Int64(layout.value_size))
     write_instance_text(message, answer.description)
-    write(message, Int64[length(answer.result_names), layout.result_size])
+    write(message, Int64[layout.result_size, length(answer.result_names)])
     result_types = Dict{String,String}()
     for (index, name) in enumerate(answer.result_names)
-        write_instance_text(message, program.names.texts[name])
-        write(message, Int64[layout.flag_offsets[index], layout.result_offsets[index], layout.result_sizes[index]])
         result_types[program.names.texts[name]] = program.names.texts[answer.result_types[index]]
+        write_instance_text(message, program.names.texts[name])
+        write_instance_text(message, result_types[program.names.texts[name]])
+        write(message, Int64[layout.flag_offsets[index], layout.result_offsets[index], layout.result_sizes[index]])
     end
-    try
-        write(instance.process, take!(message))
-        flush(instance.process)
-    catch exception
-        exception isa Base.IOError || rethrow()
-        return nothing                       # no process reads the pipe: the instance is gone
-    end
-    return read_instance_answer(instance, result_types)
-end
-
-function read_instance_answer(instance::TestInstance, result_types = Dict{String,String}())
-    io = instance.process.out
-    answer = try
-        outcome, process, count = Giulia.TestOutcome(read(io, Int64)), read(io, Int64), read(io, Int64)
-        changed = [read_instance_text(io) for _ in 1:count]
-        InstanceAnswer(outcome, process, changed, read_instance_text(io))
-    catch exception
-        exception isa EOFError || rethrow()
-        return nothing                       # the instance died before or during its answer
-    end
-    for name in answer.changed
+    io = request!(instance, take!(message))
+    io === nothing && return nothing
+    outcome, process, microseconds, count = (read(io, Int64) for _ in 1:4)
+    changed = [read_instance_text(io) for _ in 1:count]
+    for name in changed
         index = findfirst(==(name), instance.names)
         index === nothing ? (push!(instance.names, name); push!(instance.types, result_types[name])) : (instance.types[index] = result_types[name])
     end
-    return answer
+    return InstanceAnswer(outcome == -1 ? :refused : Giulia.TestOutcome(outcome), process, microseconds, changed, read_instance_text(io))
 end
 
+"Forget variables. Return the names that the instance forgot, or `nothing` when it is gone."
 function forget!(instance::TestInstance, names...)
     message = IOBuffer()
     write(message, Int64[2, length(names)])
     foreach(name -> write_instance_text(message, name), names)
-    write(instance.process, take!(message))
-    flush(instance.process)
-    read(instance.process.out, Int64), read(instance.process.out, Int64)
+    io = request!(instance, take!(message))
+    io === nothing && return nothing
+    read(io, Int64)
+    forgotten = [read_instance_text(io) for _ in 1:read(io, Int64)]
     keep = .!in(names).(instance.names)
     instance.names, instance.types = instance.names[keep], instance.types[keep]
+    return forgotten
 end
 
+"The state of an instance, or `nothing` when it is gone."
+function get_state(instance::TestInstance)
+    io = request!(instance, collect(reinterpret(UInt8, Int64[3])))
+    io === nothing && return nothing
+    process, memory, program, code_file, age = (read(io, Int64) for _ in 1:5)
+    name, branch = read_instance_text(io), read_instance_text(io)
+    variables = [read_instance_text(io) => read_instance_text(io) for _ in 1:read(io, Int64)]
+    return (; process, memory, program, code_file, age, name, branch, variables)
+end
+
+"Stop an instance, and wait for the end of the process that the tests started. Return the process that answered, or `nothing`."
 function stop_instance(instance::TestInstance)
-    close(instance.process.in)
-    read(instance.process.out)
+    io = request!(instance, collect(reinterpret(UInt8, Int64[4])))
+    close(instance.connection)
     wait(instance.process)
+    return io === nothing ? nothing : read(io, Int64)
 end
 
 "Compile the run process with its test points into a folder, and return its path."
@@ -341,6 +388,86 @@ end
             @test answer.text == (has_backup ? "[1, 2]" : "[1, 2, 3]")
             @test (answer.process != first_process) == has_backup
             stop_instance(instance)
+        end
+    end
+
+    @testset "an instance gives its state, and forgets only the variables that it has" begin
+        instance = start_instance(compiled; name = "first", branch = "work")
+        evaluate!(instance, "table = make_table(2)\ncount = 3")
+        state = get_state(instance)
+        @test (state.process, state.name, state.branch, state.program, state.code_file) == (instance.process_number, "first", "work", 1, 1)
+        @test sort(state.variables) == ["count" => "Int", "table" => "Table"]
+        @test state.memory > 0 && state.age >= 0
+        @test forget!(instance, "count", "other") == ["count"]
+        @test get_state(instance).variables == ["table" => "Table"]
+        @test stop_instance(instance) == instance.process_number
+    end
+
+    @testset "a request that does not fit the variables of the instance is refused, and the instance stays" begin
+        instance = start_instance(compiled)
+        evaluate!(instance, "count = 3\nname = \"n\"")
+        names, types = copy(instance.names), copy(instance.types)
+        forget!(instance, "count")
+        instance.names, instance.types = names, types
+        answer = evaluate!(instance, "count + 1")
+        @test (answer.outcome, answer.changed, answer.text) == (:refused, [], "the request uses a variable that the instance does not have with this type")
+        instance.types[2] = "Int"
+        @test evaluate!(instance, "name").outcome == :refused
+        instance.types[2] = "String"
+        @test evaluate!(instance, "name").text == "\"n\""
+        stop_instance(instance)
+    end
+
+    @testset "a second connection waits until the first one closes" begin
+        instance = start_instance(compiled)
+        second = Sockets.connect(instance.path)
+        write(second, Int64(8), Int64(3))
+        answer = @async read(second, Int64)
+        sleep(0.3)
+        @test !istaskdone(answer)
+        close(instance.connection)
+        @test fetch(answer) > 0
+        close(second)
+        instance.connection = Sockets.connect(instance.path)
+        stop_instance(instance)
+    end
+
+    @testset "a connection that closes during the code ends the instance, and its copy keeps the values from before the request" begin
+        instance = start_instance(compiled)
+        evaluate!(instance, "values = make_values(10)\nlimit = 20000")
+        code = "fill_values!(values, 1)\nmake_short_lived(limit)"
+        duration = @elapsed evaluate!(instance, code)
+        evaluate!(instance, "fill_values!(values, 0)\nlimit = $(max(20000, round(Int, 20000 * 2 / duration)))")
+        request = @async evaluate!(instance, code)
+        sleep(0.3)
+        close(instance.connection)
+        @test fetch(request) === nothing
+        @test timedwait(() -> process_exited(instance.process), 30.0) == :ok
+        process_exited(instance.process) || kill(instance.process, 9)
+        @test instance.process.termsignal == 9
+        instance.connection = Sockets.connect(instance.path)
+        answer = evaluate!(instance, "values[1]")
+        @test (answer.text, answer.process != instance.process_number) == ("0", true)
+        stop_instance(instance)
+    end
+
+    @testset "the control socket ends the instance between two requests" begin
+        for how in (:message, :close)
+            ends = zeros(Cint, 2)
+            @test ccall(:socketpair, Cint, (Cint, Cint, Cint, Ptr{Cint}), 1, 5 | 0x80000, 0, ends) == 0
+            instance = start_instance(compiled; control = ends[2])
+            ccall(:close, Cint, (Cint,), ends[2])
+            @test evaluate!(instance, "1 + 1").text == "2"
+            if how == :message
+                @test ccall(:write, Cssize_t, (Cint, Ptr{UInt8}, Csize_t), ends[1], "e", 1) == 1
+            else
+                ccall(:close, Cint, (Cint,), ends[1])
+            end
+            wait(instance.process)
+            @test (how, success(instance.process)) == (how, true)
+            @test evaluate!(instance, "1 + 1") === nothing
+            how == :message && ccall(:close, Cint, (Cint,), ends[1])
+            close(instance.connection)
         end
     end
 
