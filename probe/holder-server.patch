@@ -205,10 +205,10 @@ index 454df10..966c3db 100644
  
  # Start this program again with the code of the store. The round of the start goes up by one.
 diff --git a/server/Server.gl b/server/Server.gl
-index 8c768d5..a8fd40e 100644
+index 8c768d5..757b2d2 100644
 --- a/server/Server.gl
 +++ b/server/Server.gl
-@@ -32,12 +32,64 @@ function make_state()
+@@ -32,12 +32,95 @@ function make_state()
      start_keeper(lock)
      listener = open_socket()
      events = check_call(Int(ccall((:epoll_create1, LIBC), Int32, (Int32,), Int32(CLOSE_ON_EXEC))), "wait for events")
@@ -234,17 +234,33 @@ index 8c768d5..a8fd40e 100644
 +        holder = hold_program(get_environment("GIULIA_PROBE_HOLD"), compiler)
 +        write_text(ready[2], "ready")
 +        close_file(ready[2])
++        # Each request is a copy whose parent is the server. A copy that wrote the new program of the branch becomes the holder, and this one ends.
 +        while true
 +            connection = Int(ccall((:accept4, LIBC), Int32, (Int32, Int, Int, Int32), Int32(listener), 0, 0, Int32(CLOSE_ON_EXEC)))
 +            if connection >= 0
-+                process = copy_process()
-+                if process == 0
++                signal = make_pipe()
++                number = holder.number
++                if copy_beside_parent() == 0
++                    close_file(signal[1])
 +                    answer_connection(connection, compiler, holder)
 +                    ccall((:shutdown, LIBC), Int32, (Int32, Int32), Int32(connection), Int32(2))
-+                    end_process(0)
++                    close_file(connection)
++                    if holder.number <= number
++                        end_process(0)
++                    end
++                    run_commands!(holder.store.database, "COMMIT")
++                    write_text(signal[2], "T")
++                    close_file(signal[2])
++                else
++                    close_file(signal[2])
++                    close_file(connection)
++                    bytes = make_bytes(1)
++                    count = read_bytes!(signal[1], bytes, 1, 1)
++                    close_file(signal[1])
++                    if count == 1
++                        end_process(0)
++                    end
 +                end
-+                close_file(connection)
-+                wait_for_process(process)
 +            end
 +        end
 +    end
@@ -252,6 +268,21 @@ index 8c768d5..a8fd40e 100644
 +    bytes = make_bytes(5)
 +    read_bytes!(ready[1], bytes, 1, 5)
 +    close_file(ready[1])
++end
++
++# A copy of this process whose parent is the parent of this process, as `clone3` makes it with `CLONE_PARENT`. It ends when its new parent ends.
++function copy_beside_parent()
++    parent = ccall((:getppid, LIBC), Int32, ())
++    arguments = make_zeros(11)
++    arguments[1] = 32768                     # `CLONE_PARENT`; the copy gets the exit signal of this process
++    process = check_call(Int(ccall((:syscall, LIBC), Int, (Int, Ptr{UInt8}, Int), 435, arguments, 88)), "make a process")
++    if process == 0
++        ccall((:prctl, LIBC), Int32, (Int32, Int, Int, Int, Int), Int32(1), 9, 0, 0, 0)
++        if ccall((:getppid, LIBC), Int32, ()) != parent
++            end_process(0)
++        end
++    end
++    return process
 +end
 +
 +function hold_program(branch::String, compiler::Int)
@@ -274,7 +305,7 @@ index 8c768d5..a8fd40e 100644
  # Let a copy of this process make the store ready. Keep what it says in memory that the copies of the server share.
  function run_preparation()
      output = make_memory_file()
-@@ -156,7 +208,7 @@ function accept_request(state::ServerState)
+@@ -156,7 +239,7 @@ function accept_request(state::ServerState)
          close_file(state.listener)
          close_file(state.events)
          replace_file(2, fault)
@@ -283,7 +314,7 @@ index 8c768d5..a8fd40e 100644
          end_process(0)
      end
      process_file = check_call(Int(ccall((:pidfd_open, LIBC), Int32, (Int32, UInt32), Int32(process), UInt32(0))), "watch a process")
-@@ -193,7 +245,7 @@ end
+@@ -193,7 +276,7 @@ end
  
  # A request is its size, the number of its arguments, each argument with a zero byte after it, and the input. An answer is one byte, `0` when the request
  # was good, and then the text.
@@ -292,7 +323,7 @@ index 8c768d5..a8fd40e 100644
      header = read_numbers(connection, 2)
      if length(header) == 0
          return
-@@ -210,11 +262,16 @@ function answer_connection(connection::Int, compiler::Int)
+@@ -210,11 +293,16 @@ function answer_connection(connection::Int, compiler::Int)
          place = place + ncodeunits(argument) + 1
      end
      input = read_memory(get_address(request) + place - 1, length(request) - place + 1)

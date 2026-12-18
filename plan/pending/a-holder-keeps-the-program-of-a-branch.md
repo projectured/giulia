@@ -84,10 +84,10 @@ All other choices in this plan are proposals of the assistant. Section 3 names e
 - Each request checks that its branch still has the program of its holder. When another process moved the branch, for example a `load`, a read in the holder
   opens the newest program and keeps it in place of the old one, and a copy of an edit reads the newest program from the store, as now.
 
-**The edit in a copy.** Step 1 showed two causes for an edit of 87 ms in place of 12.6 ms. `update_program!` marks each answer in memory that reads the
-change, and reads the readers of each one from SQLite. And the marks lie in the answers all over the memory of the holder, so the copy writes 56 MB of pages
-that the system must copy first. Mechanism 7 removes both: the holder has the readers of its answers in memory, and the copy of an edit writes its marks into
-a few pages.
+**The edit in a copy.** As a copy of a holder that an edit made, an edit of `wrap` that all others reach takes 35.2 ms, and 45.3 ms now
+(section 7). A third of it is the marks. `update_program!` marks each answer in memory that reads the change, and the marks lie in the answers all over the
+memory of the holder. So the copy writes 56 MB of pages that the system must copy first. Mechanism 7 removes this: the holder has the readers of its answers
+in memory, and the copy of an edit writes its marks into a few pages.
 
 **The ends of a holder.** The server ends a holder after 10 minutes without a request, with the timeout of `epoll_wait`, and the holder that waited longest
 when a new one would be holder N + 1. A holder that ends with a fault while it answers a read gives the agent the answer about the fault, through the server.
@@ -117,7 +117,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
      holder and without it.
   3. The memory of a holder after 1, 10 and 100 changes of the holder by edits.
 - [ ] **Step 2: the edit in a copy.** Mechanism 7 in the compiler and in the store.
-  *Done when* an edit of `wrap` that all others reach takes at most 25 ms as a copy of the holder of
+  *Done when* an edit of `wrap` that all others reach takes at most 25 ms as a copy of a holder that an edit made, with
   [holder-server.patch](../../probe/holder-server.patch), and the whole suite passes. **If it takes more, the plan stops for a decision of the owner,** with a profile.
 - [ ] **Step 3: the holders.** Mechanisms 1 to 5 in the server, with each read in a copy of the holder until step 4. Tests: the path of each command, the change of
   a holder, two edits at the same time, a branch that another process moved, the end after the pause and after N.
@@ -154,28 +154,35 @@ often, and with a pause of 1 s in place of 10 minutes. The tests set both with v
 
 ## 7. What step 1 gave
 
-Step 1 ran on 2026-12-18, with a load of the machine near 5.6 of 32 hardware threads. The files are in `probe/`: [holder-server.patch](../../probe/holder-server.patch),
+Step 1 ran on 2026-12-18. The files are in `probe/`: [holder-server.patch](../../probe/holder-server.patch),
 [holder-times.jl](../../probe/holder-times.jl), [holder-pass.c](../../probe/holder-pass.c) and [holder-profile.jl](../../probe/holder-profile.jl).
+
+**A fault of the first run.** In the first run, each edit of the sample without a holder set the same text as the sample before it, so the edit changed nothing.
+The first run gave 87.4 ms with a holder and 12.6 ms without it for an edit of `wrap`, and the decision of the owner (below) came from these numbers. The second
+run gives each edit a new limit, so each edit changes the program. Table 1 has the numbers of the second run. The reads of both runs agree.
 
 **A fact about the server.** The runtime starts the memory of the server again at each event (`start_run` in `runtime/Machine.c`). So the server itself can
 not keep a program between two requests. The holder of the patch is a copy of the server that never returns from its call: it takes each connection itself,
-and each request is a copy of it. This is the form of section 3, without the pass of the connection.
+and each request is a copy of it. This is the form of section 3, without the pass of the connection. A copy that writes a new program of the branch becomes
+the holder, and the copy before it ends.
 
-**1. The requests as copies of a holder,** with 10,000 functions. Each number is the median of 20 requests. The server starts again before each request after
-an edit, so each one is a copy of a holder of the newest program.
+**1. The requests as copies of a holder,** with 10,000 functions and a load of the machine near 2.7 of 32 hardware threads. Each number is the median of 20
+requests. For a read, the server starts again before each request after an edit, so each read is a copy of a holder that a load made. An edit is a copy of a
+holder that a load made, or of one that an edit made: 21 edits after one start, in three rounds.
 
 | Request | Limit | Copy of a holder | Now |
 |---|---|---|---|
-| the start of the server | the time of `show main` now | 216.1 ms | 29.3 ms |
-| `show main` | | 18.7 ms | 192.9 ms |
-| `list main` | 10 ms | 8.6 ms | 90.3 ms |
-| `list main --in main.gl` | 10 ms | 10.0 ms | 92.8 ms |
-| `list main position` | 10 ms | 16.5 ms | 190.1 ms |
-| `show main wrap`, `uses main wrap` | | 3.1 ms, 2.5 ms | 1.3 ms, 1.4 ms |
-| an edit of `wrap`, all others reach it | 100 ms | 87.4 ms | 12.6 ms |
-| `set --whole`, all others reach `wrap` | 250 ms | 183.5 ms | 192.4 ms |
-| from a failed test to its report, `advance` reaches all | 100 ms | 205.5 ms | 198.2 ms |
-| `save` after an edit, `advance` reaches all | 50 ms | 149.1 ms | 269.8 ms |
+| the start of the server | the time of `show main` now | 198.2 ms | 25.7 ms |
+| `show main` | | 15.1 ms | 176.3 ms |
+| `list main` | 10 ms | 3.3 ms | 81.4 ms |
+| `list main --in main.gl` | 10 ms | 3.4 ms | 83.5 ms |
+| `list main position` | 10 ms | 9.3 ms | 172.7 ms |
+| `show main wrap`, `uses main wrap` | | 2.1 ms, 2.1 ms | 1.4 ms, 1.3 ms |
+| an edit of `wrap`, all others reach it, in a copy of a holder that an edit made | 25 ms (step 2) | 35.2 ms (30.6 to 45.9) | 45.3 ms |
+| an edit of `wrap`, all others reach it, in a copy of a holder that a load made | 100 ms | 64.3 ms | 54.5 ms |
+| `set --whole`, all others reach `wrap` | 250 ms | 148.4 ms | 212.6 ms |
+| from a failed test to its report, `advance` reaches all | 100 ms | 175.2 ms | 199.4 ms |
+| `save` after an edit, `advance` reaches all | 50 ms | 159.3 ms | 288.8 ms |
 
 **2. The copy and the pass,** from the connection of an agent to the first byte of the answer, the median of 2,000 connections in each of three rounds:
 
@@ -201,7 +208,10 @@ The table has the anonymous memory, and the part of it that the copy wrote:
 
 **The profiles of the rest,** with 10 requests each:
 
-- **The edit, 71 ms in the profile.** `update_program!` has 54 % of the time. The edit marks each question in memory that reads `wrap`, and in the holder these
+- **An edit in a copy of a holder that an edit made, 53.3 ms in the profile,** 20 edits after one start. The tests and the compile of the changed code have
+  52 % (`make_blocks` 36 %). `mark_readers!` has 34 %, nearly all of it in the system: the copy writes the marks into pages of the holder, which the system must
+  copy first. `load_readers!` has 1.5 %, because the holder read the readers before. The copies of the process for the tests and the compile have 35 %.
+- **An edit in a copy of a holder that a load made, 71 ms in the profile.** `update_program!` has 54 % of the time. The edit marks each question in memory that reads `wrap`, and in the holder these
   are the questions of all 10,000 functions. For each one, `load_readers!` reads its readers from SQLite (37 %). The copies for the tests and the compile copy a
   process of 180 MB (24 %). The marks are in the questions, so the first edit writes 56 MB of pages of the holder, which the system must copy first. Without a holder
   these questions are not in memory, so the edit marks none of them.
@@ -211,8 +221,8 @@ The table has the anonymous memory, and the part of it that the copy wrote:
   the SHA-256 of the files 25 %, and the check of the folder 13 %. The SHA-256 of the language needs about 40 ms for the text of 10,000 functions.
 - **`list main position`, 16 ms.** The copy of the holder and the pages that the copy writes have about 70 % of the time, and the search through the texts the rest.
 
-**The stop.** `list main position`, `save` and the report stay above their limits, and an edit that many functions reach takes 7 times as long. So the plan stops
-for a decision of the owner, as step 1 says.
+**The stop.** `save` and the report stay above their limits, and the first run gave an edit that many functions reach 7 times as long. So the plan stopped
+for a decision of the owner, as step 1 says. `list main position` took 16.5 ms in the first run and 9.3 ms in the second.
 
 **Proposals of the assistant for the decision:**
 

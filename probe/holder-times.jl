@@ -56,6 +56,9 @@ function edit_program(folder, command, parameters...; input = "")
     return answer
 end
 
+# Each edit gets a limit that no edit before had, so that each one changes the program.
+const LIMITS = Ref(100)
+next_limit() = (LIMITS[] += 1)
 make_edit(limit) = "function wrap(position::Int)\n    if position < $limit\n        return position\n    else\n        return 0\n    end\nend\n"
 
 "The programs of test/run-measures.jl: `advance` reaches each function, or each function reaches `wrap`."
@@ -101,6 +104,30 @@ end
 println("load of the machine: ", round(Sys.loadavg()[1]; digits = 1), " of ", Sys.CPU_THREADS, " hardware threads; $FUNCTION_COUNT functions, $SAMPLE_COUNT samples")
 reaching, callers = make_large_programs()
 
+"""
+Edits of `wrap` one after the other with one start of the server. With a holder, the copy of each edit becomes the holder of the next one. Return the time of the
+first edit, and the times of the others.
+"""
+function measure_edit_chain(folder, is_holder)
+    with_server(folder, is_holder) do _
+        times = [@elapsed(edit_program(folder, "set"; input = make_edit(next_limit()))) for _ in 0:SAMPLE_COUNT]
+        return first(times), times[2:end]
+    end
+end
+
+# The steady state of an edit: as a copy of a holder that the edit before made.
+folder = make_store(callers)
+chain_times = (Float64[], Float64[])
+first_times = (Float64[], Float64[])
+for round in 1:3, is_holder in (true, false)
+    first_time, times = measure_edit_chain(folder, is_holder)
+    push!(first_times[is_holder ? 1 : 2], first_time)
+    append!(chain_times[is_holder ? 1 : 2], times)
+end
+report("the first edit of `wrap` after a start", first_times, "")
+report("each other edit of `wrap`, all others reach it", chain_times, "25 ms")
+get(ENV, "ONLY", "") == "edits" && exit(0)
+
 # The queries do not change the program, so one server answers five of each.
 folder = make_store(callers)
 queries = [("show", "main"), ("show", "main", "wrap"), ("uses", "main", "wrap"), ("list", "main"), ("list", "main", "--in", "main.gl"), ("list", "main", "position")]
@@ -121,19 +148,19 @@ for query in queries
     report(join(query, ' '), query_times[query], startswith(query[1], "list") ? "10 ms" : "")
 end
 
-edit_times = measure_in_turns(sample -> @elapsed(edit_program(folder, "set"; input = make_edit(1000 + sample))), folder)
+edit_times = measure_in_turns(sample -> @elapsed(edit_program(folder, "set"; input = make_edit(next_limit()))), folder)
 report("an edit of `wrap`, all others reach it", edit_times, "100 ms")
 
 whole_times = measure_in_turns(folder) do sample
     text = run_command(folder, "show", "main")
-    changed = replace(text, r"if position < \d+" => "if position < $(5000 + sample)"; count = 1)
+    changed = replace(text, r"if position < \d+" => "if position < $(next_limit())"; count = 1)
     return @elapsed edit_program(folder, "set", "--whole"; input = changed)
 end
 report("set --whole, all others reach `wrap`", whole_times, "250 ms")
 
 folder = make_store(reaching)
-report_times = measure_in_turns(folder; prepare = sample -> (edit_program(folder, "set"; input = make_edit(1000 + sample));
-                                                             edit_program(folder, "set"; input = make_edit(-sample)))) do _
+report_times = measure_in_turns(folder; prepare = sample -> (edit_program(folder, "set"; input = make_edit(next_limit()));
+                                                             edit_program(folder, "set"; input = make_edit(-next_limit())))) do _
     @elapsed begin
         answer = run_command(folder, "explain", "main", "test_advance()")
         occursin("\"first_difference\": {\"call\": \"wrap(", answer) || error("a report names another call: $(first(answer, 500))")
@@ -142,7 +169,7 @@ end
 report("the report, `advance` reaches all", report_times, "100 ms")
 
 files = mktempdir()
-save_times = measure_in_turns(folder; prepare = sample -> edit_program(folder, "set"; input = make_edit(2000 + sample))) do _
+save_times = measure_in_turns(folder; prepare = sample -> edit_program(folder, "set"; input = make_edit(next_limit()))) do _
     @elapsed begin
         answer = run_command(folder, "save", "main", files)
         occursin("\"error\"", answer) && error("save: $(first(answer, 500))")

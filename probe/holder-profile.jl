@@ -81,7 +81,22 @@ foreach(index -> edit(folder; input = make_edit(500 + index)), 1:3)
 stop_server(server)
 const DATA = String[]
 total = 0.0
-for sample in 1:SAMPLES
+# The case `chain`: edits one after the other with one start of the server, as copies of the holder that the edit before made. The first edit is not measured.
+if CASE == "chain"
+    server = start_server(folder, IS_HOLDER)
+    edit(folder; input = make_edit(4000))
+    sleep(0.3)
+    data = joinpath(S, "perf-chain.data")
+    push!(DATA, data)
+    perf = run(pipeline(`perf record -F 5000 -g -p $(find_holder(server)) -o $data`; stdout = devnull, stderr = devnull); wait = false)
+    sleep(1)
+    total = @elapsed foreach(sample -> edit(folder; input = make_edit(4000 + sample)), 1:SAMPLES)
+    sleep(0.3)
+    kill(perf, Base.SIGINT)
+    wait(perf)
+    stop_server(server)
+end
+for sample in (CASE == "chain" ? (1:0) : (1:SAMPLES))
     global total
     if CASE in ("save", "report")
         server = start_server(folder, "")

@@ -1082,8 +1082,9 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
   of `list main position`. And what a read keeps in memory, such as the printed text of each definition, stays for the next read.
 - **Why each edit in a copy:** a request takes effect completely or not at all. A refused edit ends its copy, and the holder does not change. An edit in the
   holder itself would have to undo what it changed in memory, and an edit with errors is common.
-- **Why the readers and the marks of the answers in memory:** as a copy of a holder, an edit of a function that all others reach took 87.4 ms in place of 12.6 ms.
-  It marked each answer in memory that reads the change, read the readers of each one from SQLite, and wrote 56 MB of pages that the system had to copy first.
+- **Why the readers and the marks of the answers in memory:** as a copy of a holder that an edit made, an edit of a function that all others reach took 35.2 ms,
+  and 45.3 ms without a holder. A third of it was the marks: the copy wrote them into 56 MB of pages of the holder, which the system had to copy first. As a copy
+  of a holder that a load made, the edit also read the readers of each answer from SQLite, and took 64.3 ms in place of 54.5 ms.
 - **Why a refused read throws:** today a refused request ends its own process. A holder must go on after a refused read, so it catches the exception of
   [plan C](../../plan/pending/the-program-gets-its-memory-back.md).
 - **The ends:** a holder ends after 10 minutes without a request, and the holder that waited longest ends when a new one would be one more than N, a
