@@ -451,6 +451,11 @@ shows. Without a setting, a search starts as section 5 says.
   - A function that keeps each 100th of 200,000 boxes in a run of 1 MB ends with full memory: each page holds a kept box, so no page becomes free. This is
     the case of part 3, which adds this test.
   - The free pages get the pattern with the setting `GIULIA_CHECK_MEMORY`, and the check after each call walks each value that can live.
+  - The server in the language gave SQLite its texts and lists of numbers with `SQLITE_STATIC`, so SQLite read them in their place when the statement ran.
+    The list of `bind_numbers!` dies when the function returns, so a search before the statement could free it. Both binds now use `SQLITE_TRANSIENT`, and
+    SQLite copies the bytes. No other C function of the server keeps an address after its call. The comparisons `servers`, `store`, `loads` and `exchange`
+    show no difference after the change. In one of 4 runs of NewServerTest, the check that kills a process in its write found no write of one kind in
+    40 tries; the other 3 runs passed. The count of its checks changes with the tries, from 169 to 195, so the check depends on time.
   - [Decision 82](../../documentation/design/design-decisions.md#82-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
     the section "The memory of a run" of the [anatomy](../../documentation/design/system-anatomy.md#the-memory-of-a-run), and the requirement
     [GR-MEMORY-BACK](../../documentation/requirement/requirements.md#gr-memory-back) describe it.
