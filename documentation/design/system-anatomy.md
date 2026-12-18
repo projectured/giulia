@@ -61,7 +61,7 @@ cc -std=c11 -D_GNU_SOURCE -O2 -rdynamic -o giulia runtime/*.c
   with the event. The runtime starts the memory of the server again at each event (`start_run` in `runtime/Machine.c`), so nothing else lives from one
   event to the next.
 - **Planned:** a holder for each branch, a copy of the server that keeps the newest program of the branch in memory. It answers each read itself, and each edit
-  runs in a copy of it, which becomes the holder when it wrote the new program ([decision 86](design-decisions.md#86-a-holder-keeps-the-newest-program-of-a-branch)).
+  runs in a copy of it, which becomes the holder when it wrote the new program ([decision 90](design-decisions.md#90-a-holder-keeps-the-newest-program-of-a-branch)).
 - The process of a request opens the store, and reads a thing or a question the first time that the compiler asks for it
   (`server/StoredThing.gl`, `server/StoredQuestion.gl`). The server in Julia has the same functions in `compiler/NoStore.gl`, which read memory.
 - An edit writes its program, the check of the program and the move of the branch in one transaction (`server/StoreWrite.gl`). When another
@@ -222,6 +222,9 @@ An agent can change this text and send it back. What `set` does with it depends 
 - **A text gives each thing one name.** `set` refuses a text that gives one thing two names, or that gives one name to two things. A number behind the name tells which one is meant.
 
 [WholeText.gl](../../compiler/WholeText.gl) splits the text into its groups, and does what only a whole text does. The rest is the work of the binder.
+
+[The tools of an agent](agent-tools.md) says how the queries, the edits and the results of the tests fit together in the work of an agent, and how
+the planned instances fit to them.
 
 ## Things, names and places
 
@@ -522,7 +525,7 @@ git add -A && git commit
 | --- | --- |
 | programs | the program of each branch, each program that git has, and each program from which a merge of two of these can start. The changes of a program that goes are joined with those of the next one. |
 | contents | those of these programs |
-| machine code | the code of each function in the program of a branch, and all code that a process can call |
+| machine code | the code of each function in the program of a branch and of each C function that it calls, for each machine; the code that calls a test or the start function of an executable; and all code that a process can call |
 | results | each result that holds for a test of a branch |
 
 The number of a slot and the number of a program are never used for another one.
@@ -720,8 +723,8 @@ The file is the run process with a program behind its end:
 The errors come before the form, because the result type of a function with an error is not sure.
 
 The file has the code of each x86-64 processor, and the calls go through the program table, as in a test
-([decision 67](design-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests)). The store keeps this code, so a second build compiles only the
-functions that changed. The blocks keep the numbers of their slots, and the table has empty places for the other slots. The file holds no time and no
+([decision 67](design-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests)). The store keeps this code, also after `collect`, so a second build compiles
+only the functions that changed. The blocks keep the numbers of their slots, and the table has empty places for the other slots. The file holds no time and no
 path, so one program gives the same bytes. The answer gives the program, the count of the functions and of those that the build compiled, the size, and
 the C libraries:
 
@@ -732,14 +735,21 @@ the C libraries:
 **The start** is in `runtime/Executable.c`. The function `main` of `giulia` first looks at the end of its own file. Without the mark, it is the command
 `giulia`. With the mark, it maps the code, fills the program table, and calls the start function with the arguments of the command line, without the name
 of the file. The texts of the arguments lie outside of the region of memory. The region has the size of the memory of the machine, the stack has 8 MB,
-and there is no time limit.
+and there is no time limit. When the system gives fewer addresses, because of `ulimit -v` or of `vm.overcommit_memory = 2`, the region gets the half of
+the largest size that the system gives. The other half is for the stack, the C libraries and the memory of C.
 
-| How the run ends | Exit code |
+| How the run ends | Exit code and lines |
 | --- | --- |
 | the function gives a number from 0 to 255 | this number |
 | the function gives `nothing` | 0 |
-| the function gives another number | 1, with the line `count-words: the exit code 256 is not from 0 to 255` |
-| a fault, a full stack or no more memory | 1, with a line of the name of the file and the reason |
+| the function gives another number | 1, `count-words: the exit code 256 is not from 0 to 255` |
+| a fault, such as `error` or an index outside of an array | 1, `count-words: the index 5 is outside, the number of elements is 1` |
+| a full stack, or the end of the region | 1, `count-words: the stack is full`, or `count-words: the run used 268435456 bytes of memory` |
+| a missing C library, at the first call that needs it | 1, `count-words: libSDL2-2.0.so.0: cannot open shared object file: No such file or directory` |
+| a crash in a C library | the signal, such as `SIGSEGV`; the process has no control after it |
+
+Each end with the exit code 1 has a second line that names the program, such as `count-words: made from program 12 of main`. So the output that a person
+sends names the source. An agent can write a test that calls the start function with the same arguments, and then use `giulia explain`.
 
 The file of `count_words` has 79,393 bytes. It loads only the C library. It runs in a container of `bwrap` that has only the file, the C library and its
 loader, and in a container of Ubuntu 22.04 that has no LLVM and no SQLite.
@@ -905,7 +915,7 @@ see, such as `> 0` in place of `!= 0` for a count. A missed fault is a question 
 - A declaration about a library, such as `LIBC_strlen_is_pure`, holds by the name of its constant. So a new name of the library ends it. Decision 9 plans the
   declaration as data of the program, which holds by the number of the library.
 - A request that reads the whole program reads each thing from the store: with 10,000 functions, `show main` takes 193 ms, and `list main position` 190 ms.
-  Decision 86 plans a holder for each branch.
+  Decision 90 plans a holder for each branch.
 - `set` can change the comment of a group, but only `set --whole` can remove it.
 - The comment of a definition can not start with a line such as `# group motion.gl`, because this line starts a group in the text of a program.
 - A crash of the compiler ends the server.
@@ -913,7 +923,8 @@ see, such as `> 0` in place of `!= 0` for a count. A missed fault is a question 
   after the first one is right. An object counts as another one when only its identity differs.
 - `collect` deletes programs, so the report can find only an older program where the test passed, or none.
 - A program that runs does not see that the file of a C library changed.
+- LLVM can make a loop of a recursion without end, such as `go_deep(depth) = go_deep(depth + 1) + 1`. The run then has no end, and stock Julia gives
+  `StackOverflowError`.
 - An executable keeps all memory that it takes until its end, because the runtime has no garbage collector yet. So it is for short work.
 - `strip` removes the program from an executable.
-- The message of a fault of an executable does not name the program that made it.
 - The line of an error in the source of a clone is the line in the text of all files of the server together, and not the line of its file.

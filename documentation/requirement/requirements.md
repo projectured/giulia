@@ -71,8 +71,9 @@ function, or one that calls it.
 ### GR-AGENT-TOOLS
 
 An agent asks the program, changes it, and controls the instances that run it, with few commands. It can use the same functions in its own code. Text is always a fallback, also
-for the whole program: print, edit, parse. A request takes effect completely, or not at all. The owner decided this on 2026-12-17. The queries and the edits by text are built as
-commands. The functions in code and the instances are planned in [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md).
+for the whole program: print, edit, parse. A request takes effect completely, or not at all. The owner decided this on 2026-12-17. The queries, the edits by text, and the
+results of the tests in the answer of an edit are built as commands. The functions in code and the instances are planned in
+[the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). [The tools of an agent](../design/agent-tools.md) says how the parts fit together.
 
 ### GR-OWN-CYCLE
 
@@ -92,7 +93,7 @@ hold another one.
 Memory is the limited resource, and the disk is cheap. Processes of different agents, versions and tasks
 share equal code and equal data. One more process needs only the memory that it writes. This is built for machine code:
 16 processes have it in memory one time, and each one has 0.2 MB alone with 10,000 functions. Data comes with the memory
-of the language. For the program of a branch, a holder and the copies for its edits share it (planned, [decision 86](../design/design-decisions.md#86-a-holder-keeps-the-newest-program-of-a-branch)).
+of the language. For the program of a branch, a holder and the copies for its edits share it (planned, [decision 90](../design/design-decisions.md#90-a-holder-keeps-the-newest-program-of-a-branch)).
 
 ### GR-ALL-PROCESSORS
 

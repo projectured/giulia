@@ -92,7 +92,7 @@ serves all versions that its preparation fits.
   only itself.
 - **Rejected:** a holder for each version, as in CompilerServer.jl. The code and the tables are in files, so a
   new process of any version needs 0.1 MB of its own.
-- **The first holder of this kind** is planned in [decision 86](#86-a-holder-keeps-the-newest-program-of-a-branch): it prepared the newest program of a branch.
+- **The first holder of this kind** is planned in [decision 90](#90-a-holder-keeps-the-newest-program-of-a-branch): it prepared the newest program of a branch.
 - **Shown by:** [start-process.c](../../probe/start-process.c).
 
 ## 8. The fault report runs the test again
@@ -314,6 +314,8 @@ between two calls of `advance`.
 - **Rejected:** a process that the server starts. The agent then needs more commands, to read, to list and to stop
   the programs.
 - **Cost:** the program stops when the server stops, because nobody then protects its code.
+- **No requests:** a program that runs follows its branch alone, so `giulia run` gets no command that runs code in it. The instances of
+  [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md) are for that: processes that wait for the requests of an agent.
 - **Shown by:** [ProgramRunTest.jl](../../test/ProgramRunTest.jl).
 
 ## 24. A program refuses an edit that changes a struct in its state
@@ -971,8 +973,8 @@ makes a copy of itself for each request. The copy opens the store, reads only wh
 - **A process that gets `SIGKILL`** in its transaction leaves the store as it was before. A request, a compile process, the process of the tests, the copy that makes the message of a run, the
   copy of `load` for a commit and the keeper each end alone, and the answer of the request says why.
 - **Rejected:** a server that holds each program in memory and is the only one that writes, as the server in Julia. It needs about 100 kB for each function, and a fault in one request can stop all others.
-  Each copy for a request would also copy the table of pages of all programs: a copy of a process with 1,320 MB, which is 8 programs of 10,000 functions, takes 40 to 59 ms ([decision 86](#86-a-holder-keeps-the-newest-program-of-a-branch)).
-- **Cost:** a request that reads the whole program, such as `show` of all of it, reads each thing from the store: 193 ms for `show main` with 10,000 functions. [Decision 86](#86-a-holder-keeps-the-newest-program-of-a-branch)
+  Each copy for a request would also copy the table of pages of all programs: a copy of a process with 1,320 MB, which is 8 programs of 10,000 functions, takes 40 to 59 ms ([decision 90](#90-a-holder-keeps-the-newest-program-of-a-branch)).
+- **Cost:** a request that reads the whole program, such as `show` of all of it, reads each thing from the store: 193 ms for `show main` with 10,000 functions. [Decision 90](#90-a-holder-keeps-the-newest-program-of-a-branch)
   plans a holder for each branch, which keeps this program in memory.
 - **Shown by:** [ServerComparison.jl](../../test/ServerComparison.jl), which compares the answers and the stores of the two servers, the probe [store-requests.c](../../probe/store-requests.c), and the
   testsets "a process of the server that gets SIGKILL stops only its own work" and "a copy of load that gets SIGKILL stops the load, and the store keeps each program whole" of
@@ -1095,7 +1097,55 @@ its part.
 - **Shown by:** a file of [WorkersTest.jl](../../test/WorkersTest.jl) that forks three copies after it fills 320 MB. It passes under its limit of
   700 MB, and it failed with the old measure.
 
-## 86. A holder keeps the newest program of a branch
+## 86. A request of an instance is a function
+
+**Planned** in [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). **That an instance is like a REPL: the owner. The form: a
+proposal.** The arguments of the function are the variables of the instance. Its result is the value of the last expression, with each new variable.
+
+- **Why:** the language has no global state, and the compiler checks a request as each other function. An error in the types is found before the code runs.
+- **Rejected:** global variables, as in the REPL of Julia. A function that reads one depends on more than its arguments, and the compiler could not check it
+  alone.
+- **Cost:** a request holds no definition. A function that an agent needs only for some requests goes into the branch, and the agent deletes it later.
+
+## 87. The tools are a program of their own
+
+**Planned** in [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). **Few commands and the same functions in code: the owner.
+The form: a proposal.** The functions that the commands call are a program of Giulia. The server chooses its version, as it chooses the compiler. One table
+gives each command its function, and the help comes from this table and from the comment of each function.
+
+- **Why:** the program of an agent names no tool, so a new version of the tools changes no program. A command and code call the same function, so they give
+  the same answer.
+- **Rejected:** the tools in the program of each agent. Each program then has a copy, and a change of the tools is an edit of each program.
+- **Cost:** a request binds a name in the program of the agent and in the tools. When both have the name, the request is refused, and the agent writes the
+  number of the thing that it means.
+
+## 88. An edit by code waits for the end of the code
+
+**Planned** in [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). **That a request takes effect completely, or not at all:
+the owner. The form: a proposal.** The server holds the program that the code of a request changes in memory. When the code ends well, it stores one
+program and moves the branch.
+
+- **Why:** a change in 40 places is one edit, with one check, one compile and one run of the tests. When the code stops at the 25th place, the branch is
+  as it was.
+- **Rejected:** an edit for each change. A request that stops then leaves a half-done program, and each change costs a check.
+- **Cost:** when another agent changes the branch while the code runs, the request fails, and nothing takes effect. The agent sends it again. A request that
+  only reads goes on with the program that it started with.
+
+## 89. An executable takes the half of the addresses that a limit gives
+
+**Built in [Executable.c](../../runtime/Executable.c). A proposal** in section 17 of
+[a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md). The region of an executable has the size of the memory of the
+machine, and it reserves only addresses. When the system gives fewer addresses, because of `ulimit -v` or of the strict count of
+`vm.overcommit_memory = 2`, the start halves the size until a map works, and then takes the half of this size.
+
+- **Why:** a person can start the file under a limit, and the program must run there too. The other half is for the stack, the C libraries and the
+  memory of C.
+- **Rejected:** a region with a fixed size, such as the 4 GB of a test. A large program then stops on a large machine.
+- **Rejected:** a size from `RLIMIT_AS` alone. It does not see the strict count of the system.
+- **Shown by:** [BuildTest.jl](../../test/BuildTest.jl): under `ulimit -v 1000000`, a file prints its line, and a file that fills its memory ends with
+  the message of the memory.
+
+## 90. A holder keeps the newest program of a branch
 
 **Planned** in [the plan of the holder](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md). **The owner**, who decided that each request of a branch starts from the program of a holder, that the
 request that wrote a new program becomes the holder, that each branch has a holder of its own and the server none, and that a holder answers each read

@@ -27,6 +27,7 @@ against, `guide/` for how to do a task, and `study/` for experiments that are no
 | [requirements.md](requirement/requirements.md) | what | What must the system do, who asked for it, and how is it measured? |
 | [design-decisions.md](design/design-decisions.md) | decision | Why is it built this way, which other way was rejected, and what shows that? |
 | [system-anatomy.md](design/system-anatomy.md) | design | What is the system made of today, and how does an edit go through it? |
+| [agent-tools.md](design/agent-tools.md) | design | How does an agent read, change and try a program, which of these tools are built, and how do the planned ones fit? |
 
 ## The header
 
