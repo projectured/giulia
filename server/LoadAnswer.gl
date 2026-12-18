@@ -68,7 +68,7 @@ function answer_load(store::Store, folder::String, branch::String, name::String)
     skipped = String[]
     faults = String[]
     for commit in commits
-        fault = load_commit!(load, commit)
+        fault = load_commit_in_copy!(load, commit)
         if fault != ""
             if commit.id == id
                 refuse_request(store, fault)
@@ -336,6 +336,109 @@ function find_file_hash(files::CommitFiles, name::String)
 end
 
 # ----------------------------------------------------------------------------------------------------------------------------- the commits
+
+# The same in a copy of this request. The runtime has no garbage collector yet, and a commit of 10,000 functions takes about 40 MB, so the copy gives this
+# memory back at its end. It gives back what `load` keeps for the next commit. A copy that refuses the request answers the agent itself and gives back no
+# byte, and then this request ends too.
+function load_commit_in_copy!(load::GitLoad, commit::GitCommit)
+    store = load.store
+    output = make_memory_file()
+    fault = make_memory_file()
+    process = copy_process()
+    if process == 0
+        replace_file(2, fault)
+        connect_again!(store)
+        start_reading!(store)
+        known = length(load.object_hashes)
+        reason = load_commit!(load, commit)
+        write_bytes(output, make_load_state(load, reason, known))
+        end_process(0)
+    end
+    code = wait_for_process(process)
+    words = read_at(output, 0, get_file_size(output))
+    close_file(output)
+    if code != 0
+        reason = read_memory_file(fault)
+        if reason == ""
+            reason = combine_texts(["the process of the commit ", commit.id, " ended with ", describe_process_end(code)])
+        end
+        refuse_request(store, combine_texts(["a fault in the server: ", reason]))
+    end
+    close_file(fault)
+    if length(words) == 0
+        end_process(0)
+    end
+    # The copy wrote after the start of the transaction that this request reads in.
+    run_commands!(store.database, "COMMIT; BEGIN")
+    return read_load_state!(load, make_text(words))
+end
+
+# What a copy gives back after a commit: why the files of the commit are no program, or "", and what `load` keeps for the next commit. `known` is the count
+# of the objects of git whose SHA-256 the load knew before the copy.
+function make_load_state(load::GitLoad, reason::String, known::Int)
+    bytes = UInt8[]
+    append_field!(bytes, reason)
+    append_number_field!(bytes, load.number)
+    append_number_field!(bytes, load.last_number)
+    append_flag_field!(bytes, load.has_files)
+    # The files of a program that the load printed have no objects of git.
+    files = load.files
+    append_text_fields!(bytes, files.names)
+    append_text_fields!(bytes, files.objects)
+    append_text_fields!(bytes, files.hashes)
+    append_flag_field!(bytes, files.has_hash)
+    append_field!(bytes, files.fault)
+    append_number_field!(bytes, length(load.object_hashes) - known)
+    for number in known + 1:length(load.object_hashes)
+        append_field!(bytes, get_text(load.objects, number))
+        append_field!(bytes, load.object_hashes[number])
+    end
+    return bytes
+end
+
+function append_text_fields!(bytes::Vector{UInt8}, texts::Vector{String})
+    append_number_field!(bytes, length(texts))
+    for text in texts
+        append_field!(bytes, text)
+    end
+end
+
+function read_text_fields!(reader::TextReader)
+    texts = String[]
+    count = read_number_field!(reader)
+    for index in 1:count
+        push!(texts, read_field!(reader))
+    end
+    return texts
+end
+
+function append_flag_field!(bytes::Vector{UInt8}, flag::Bool)
+    if flag
+        append_number_field!(bytes, 1)
+    else
+        append_number_field!(bytes, 0)
+    end
+end
+
+# Take what a copy gave back after a commit into `load`, and return why the files of the commit are no program, or "".
+function read_load_state!(load::GitLoad, text::String)
+    reader = TextReader(text, 1)
+    reason = read_field!(reader)
+    load.number = read_number_field!(reader)
+    load.last_number = read_number_field!(reader)
+    load.has_files = read_number_field!(reader) == 1
+    names = read_text_fields!(reader)
+    objects = read_text_fields!(reader)
+    hashes = read_text_fields!(reader)
+    has_hash = read_number_field!(reader) == 1
+    load.files = CommitFiles(names, objects, hashes, has_hash, read_field!(reader))
+    count = read_number_field!(reader)
+    for index in 1:count
+        get_number!(load.objects, read_field!(reader))
+        push!(load.object_hashes, read_field!(reader))
+    end
+    return reason
+end
 
 # Give a commit its program: one that the store has already and that was made from the programs of all parents, or a new one. Return why the files of the
 # commit are no program, or "".

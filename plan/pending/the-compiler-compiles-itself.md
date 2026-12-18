@@ -1251,6 +1251,35 @@ Written on 2026-12-18, before the work. All choices are proposals of the assista
   The times "in turns" come from the build with frame pointers, with `perf`. A profile of `set --whole` after the fixes has under 1 % in the changed
   functions. So measure 2 holds now for each program. These limits still do not hold, with the causes above: measure 5 when `advance` reaches all
   (174.2 ms in the run with a load near 3 at its start), `save`, the three `list` requests, `set --whole` under load, and the `load` of 100 commits.
+- **A copy of `load` for each commit.** The owner said yes to the fourth proposal, and the owner said that the work lands now, because the plan of
+  executables needs the server. `load_commit_in_copy!` in `server/LoadAnswer.gl` gives each commit its program in a copy of the request, as the copies of
+  the tests and of a run message do. The copy gives back to the request, as fields of one text: why the files are no program, the last program and its
+  files, the last short number, and the hashes of the new objects of git. A copy that refuses the request, for example with the errors of a file, answers
+  the agent itself and gives back no byte, so the request ends too. The testset "a copy of load that gets SIGKILL stops the load, and the store keeps each
+  program whole" kills the copy while it holds the write lock of SQLite. Its first form looked for any process under the request without the command of
+  git, and hit each time a process of git before its `exec`, which still has the command of the server.
+
+  The measures of the server in the language after it, with a load of the machine from 1.5 at the start to 1.6 at the end, so the first clean run of all
+  measures:
+
+  | Measure, 10,000 functions | Value | Limit |
+  |---|---|---|
+  | 2, an edit: `advance` reaches all, all others reach `wrap`, no other reaches `wrap` | 65.7, 44.2, 17.0 ms | 100 ms |
+  | 5, a failed test to its report, `advance` reaches all | **174.5 ms** | 100 ms |
+  | 7, an edit of an older program, 1 and 20 edits by others | 39.4, 40.3 ms | 100 ms |
+  | 8, `save` after an edit | **245.4 ms** | 50 ms |
+  | 9, `load` into an empty store | 1.65 s | 5 s |
+  | | `load` of one more commit: 501.2 ms; 100 commits in one command: 264.0 ms for each | |
+  | 10, `list main`, `list main --in main.gl`, `list main position` | **78.9, 81.8, 171.6 ms** | 10 ms |
+  | 11, `set --whole` after a change of one function | 211.5 ms | 250 ms |
+  | | `show` of the whole program: 176.4 ms | |
+  | 12, 13 | 1.9 ms, 168 kB | 10 ms, 40 MB |
+
+  The `load` of 100 commits works now. The server in Julia takes 48 to 79 ms for each of them. The limits that do not hold have one cause: each request
+  reads the program from the store again.
+- **A difference that the store proof found, from before this work.** Seed 17009 of the kind `store` gives a difference with the server in Julia after
+  an edit that changes the order of the fields of a struct: the two servers give the fields other long numbers. The code of main without the copy of
+  `load` gives the same difference. 36 rounds from seed 13000 and 12 from seed 15000 did not find it.
 
 #### What can go wrong
 

@@ -71,7 +71,8 @@ machine code of the files in `compiler/` and `server/`. `giulia start <folder>` 
 - `save` reads the folder with `opendir` and `readdir`, and writes only the files that changed. A lock of the file `saves` in the store lets one save at
   a time write (`server/SaveAnswer.gl`).
 - `load` runs `git rev-parse` and `git rev-list`, and reads the objects through one process of `git cat-file --batch`. Each new commit gets its program in
-  a transaction of its own (`server/LoadAnswer.gl`).
+  a copy of the request, in a transaction of its own (`server/LoadAnswer.gl`). The runtime has no garbage collector yet, so the copy gives the memory of
+  the commit back at its end. It gives back to the request what the next commit needs: the last program, its files, and the hashes of the objects of git.
 - `collect` deletes the programs, contents, blocks and results that the server in Julia deletes (`server/Collect.gl`). The table `code_file` has the number
   of the code file: `code-1`, `code-2`, and so on. When a block went away, `collect` writes the blocks that stay into a new file. A request holds a shared
   lock of the file of its blocks until its end, and `collect` deletes an older file only when nobody holds its lock. A program that runs takes a new file

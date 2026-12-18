@@ -656,4 +656,33 @@ end
             end
         end
     end
+
+    @testset "a copy of load that gets SIGKILL stops the load, and the store keeps each program whole" begin
+        with_new_stores(1) do files, (one,)
+            mktempdir() do folder
+                server = start_new_server(folder)
+                try
+                    other(arguments...; input = "") = send_command(folder, arguments...; input)
+                    # 300 functions make the write of a commit long enough to find it. Only the copy for a commit writes into the store in this load.
+                    make_program(value) = join("function work_$index(x::Int)\n    return x + $(index == 1 ? value : index)\nend\n" for index in 1:300)
+                    fault = r"^\{\"error\": \"a fault in the server: the process of the commit [0-9a-f]{40} ended with the signal 9\"\}\n$"
+                    # A kill that came too late leaves the commits loaded, so each try has a new commit.
+                    answer = (0, "")
+                    for value in 1:20
+                        ask_text(one, "set", "main"; input = make_program(value)), ask_text(one, "save", "main", files), commit_folder(files)
+                        request = @async send_request(folder, ["load", files, "main"])
+                        kill_first_writer(folder, 2, getpid(server), request)
+                        answer = fetch(request)
+                        occursin(fault, last(answer)) && break
+                    end
+                    @test occursin(fault, last(answer))
+                    @test first(other("load", files, "main")) == 0
+                    @test has_same_main(one, other)
+                finally
+                    kill(server, Base.SIGKILL)
+                    wait(server)
+                end
+            end
+        end
+    end
 end
