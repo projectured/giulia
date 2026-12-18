@@ -340,7 +340,8 @@ ASK_LIBRARY ──────────────────────�
 | `ASK_COMPILER_PART`, `ASK_COMPILER_PARTS` | the version of one function of the compiler, which is an input; the versions of a set of them |
 
 Each answer has a record: the questions that it read, with their answers. `ask` writes it. After an edit,
-`update_program!` marks what the edit can reach, and computes again only an answer whose record does not fit.
+`update_program!` marks what the edit can reach, and computes again only an answer whose record does not fit. The state of each question, such as
+`STATE_MARKED`, is one byte in one list of the program, `states`. So the marks of an edit in a copy of a process write few pages of memory.
 
 | File | What it does |
 | --- | --- |

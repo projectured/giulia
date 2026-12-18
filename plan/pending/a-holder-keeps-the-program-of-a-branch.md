@@ -2,7 +2,7 @@
 
 > **Status (2026-12-18):** approved by the owner on 2026-12-18 after three answers (section 2). Step 1, the probe, stopped it
 > ([section 7](#7-what-step-1-gave)). The owner then made decisions 4 and 5, and this is the new form of the plan for them, with new steps 2 to 5. The owner approved
-> the new form on 2026-12-18. Step 2 is in work. The code builds on the start of the server of step 3 of [the system that needs no Julia](the-system-needs-no-julia.md),
+> the new form on 2026-12-18. Step 2 stopped the plan again for a decision of the owner ([section 8](#8-what-step-2-gave)). The code builds on the start of the server of step 3 of [the system that needs no Julia](the-system-needs-no-julia.md),
 > which landed on 2026-12-18. Step 4 needs steps 2 and 3 of [plan C](the-program-gets-its-memory-back.md): the search for free memory, and `try`.
 
 ## 1. The goal
@@ -116,7 +116,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   2. `clone` with `CLONE_PARENT` and the pass of a connection: the time from the connection of an agent to the first byte of the answer, with a
      holder and without it.
   3. The memory of a holder after 1, 10 and 100 changes of the holder by edits.
-- [ ] **Step 2: the edit in a copy.** Mechanism 7 in the compiler and in the store.
+- [ ] **Step 2: the edit in a copy** (2026-12-18, [section 8](#8-what-step-2-gave)). It stopped the plan for a decision of the owner. Mechanism 7 in the compiler and in the store.
   *Done when* an edit of `wrap` that all others reach takes at most 25 ms as a copy of a holder that an edit made, with
   [holder-server.patch](../../probe/holder-server.patch), and the whole suite passes. **If it takes more, the plan stops for a decision of the owner,** with a profile.
 - [ ] **Step 3: the holders.** Mechanisms 1 to 5 in the server, with each read in a copy of the holder until step 4. Tests: the path of each command, the change of
@@ -239,7 +239,44 @@ store, a SHA-256 that is as fast as one in C, and the code of the traced program
 **What the owner decided:** decision 4 rejects proposal 3. Decision 5 takes a form between proposals 1 and 2: each read in the holder itself, and each edit in a copy
 of the holder, with the step of proposal 2 that makes the edit cheap. The printed texts need no work of their own, because a read in the holder keeps them.
 
-## 8. Risks
+## 8. What step 2 gave
+
+Step 2 ran on 2026-12-18, with a load of the machine near 7.2 of 32 hardware threads.
+
+**The change.** The state of each question, such as `STATE_MARKED`, moved from the question into one list of bytes of the program, `Program.states`, with the
+functions `get_question_state` and `set_question_state!`. So the marks of 10,000 functions write a few pages, and not a page of each question. The readers
+of a question stay in `Question.readers`: a holder reads them from the store at the first edit that reaches the question, and keeps them for the next edits.
+
+**The measures,** with [holder-times.jl](../../probe/holder-times.jl) and `ONLY=edits`, 20 edits after one start in three rounds:
+
+| An edit of `wrap`, all others reach it | Copy of a holder | Now |
+|---|---|---|
+| in a copy of a holder that an edit made, before step 2, load 2.7 | 35.2 ms (30.6 to 45.9) | 45.3 ms |
+| the same after step 2, load 7.4 | 31.7 ms (25.7 to 55.3) | 52.0 ms |
+| the same after step 2, load 7.2 | 29.1 ms (24.1 to 44.5) | 47.4 ms |
+| the first edit after a start, after step 2, load 7.2 | 75.2 ms | 59.5 ms |
+
+**The profile** of 20 edits in a chain gives 27.6 ms for each edit, and 53.3 ms before step 2:
+
+- `update_program!` has 15 % of the time, and 36 % before. Nearly all of it is now the work of the processor: `mark_readers!` 7 % and `load_readers!` 6 %,
+  which go through the readers of each question that the edit reaches. The time of the system under them, which was the copy of the pages that the marks wrote, is gone.
+- The tests and the compile of the changed code have 66 %. Of it, the copies of a process of 180 MB have 31 %: the copies of `make_blocks` for the compile
+  16 %, the copy for the tests in `find_test_answer` 11 %, and the copy before the start of a program in `start_program` 4 %. LLVM has 23 %.
+- The rest is the parse of the edit, the write of the store and the commit.
+
+**The stop.** 29.1 ms is more than the 25 ms of step 2. The rest of the time is not the marks: it is the copies of a large process for the compile and the
+tests, which each edit has, with a holder or without it. So the plan stops for a decision of the owner, as step 2 says.
+
+**Proposals of the assistant for the decision:**
+
+1. **Step 2 is done at 29 ms, and step 3 starts.** The limit of 25 ms was a proposal of the assistant. An edit in a copy of a holder takes 0.6 times the time of
+   an edit now. The copies of a large process get a plan of their own, because each edit and each test report has them. This is the recommendation of the
+   assistant.
+2. **Step 2 also makes the copies cheap.** Two new mechanisms: `start_program` starts a program with `posix_spawn`, which copies no table of pages, and the
+   server keeps a small process for the compile, from which `make_blocks` makes its copies. The texts for LLVM go to it through a pipe. Together they have
+   20 % of the profile, about 5 ms. The copy for the tests stays, because a fault in a test must end only its copy.
+
+## 9. Risks
 
 - `save` can stay above 50 ms because of the SHA-256 of the language, which needs about 40 ms for the text of 10,000 functions.
 - The lists of readers in memory make a holder larger. Step 2 measures how much.

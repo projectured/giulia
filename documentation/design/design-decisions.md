@@ -1112,7 +1112,8 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
   holder itself would have to undo what it changed in memory, and an edit with errors is common.
 - **Why the readers and the marks of the answers in memory:** as a copy of a holder that an edit made, an edit of a function that all others reach took 35.2 ms,
   and 45.3 ms without a holder. A third of it was the marks: the copy wrote them into 56 MB of pages of the holder, which the system had to copy first. As a copy
-  of a holder that a load made, the edit also read the readers of each answer from SQLite, and took 64.3 ms in place of 54.5 ms.
+  of a holder that a load made, the edit also read the readers of each answer from SQLite, and took 64.3 ms in place of 54.5 ms. With the state of each
+  question in one list of bytes of the program, the edit in a copy of a holder that an edit made took 29.1 ms, and 47.4 ms without a holder, at a load of 7.2.
 - **Why a refused read throws:** today a refused request ends its own process. A holder must go on after a refused read, so it catches the exception of
   [plan C](../../plan/pending/the-program-gets-its-memory-back.md).
 - **The ends:** a holder ends after 10 minutes without a request, and the holder that waited longest ends when a new one would be one more than N, a

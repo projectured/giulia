@@ -104,7 +104,7 @@ function list_callers(bound::BoundProgram, slot::Int)
     for read in list_call_questions!(program, slot)
         for reader in load_readers!(program, read)
             question = program.questions[reader]
-            if question.kind == ASK_FUNCTION && question.state == STATE_VALID && is_calling(program, question.answer, slot) && !has_number(callers, question.name)
+            if question.kind == ASK_FUNCTION && get_question_state(program, reader) == STATE_VALID && is_calling(program, question.answer, slot) && !has_number(callers, question.name)
                 push!(callers, question.name)
             end
         end
@@ -160,8 +160,9 @@ function list_faults(bound::BoundProgram)
         slot = load_name!(program, div(item, KIND_ROOM))
         is_function = rem(item, KIND_ROOM) == ASK_FUNCTION
         if is_function || is_thing_number(get_text(program.names, slot))
-            question = program.questions[load_stored_question!(program, item)]
-            if question.answer != 0 && question.state == STATE_VALID && has_fault(program, question)
+            number = load_stored_question!(program, item)
+            question = program.questions[number]
+            if question.answer != 0 && get_question_state(program, number) == STATE_VALID && has_fault(program, question)
                 push!(faults, Fault(slot, is_function, count_errors(bound, slot, is_function) > 0))
             end
         end

@@ -242,7 +242,7 @@ function write_states!(program::Program, check::Int, line::Int, has_parent::Bool
     written = make_number_map()
     for number in program.answered
         question = program.questions[number]
-        if question.state == STATE_VALID && is_stored(question.kind) && find_value(written, number) == 0
+        if get_question_state(program, number) == STATE_VALID && is_stored(question.kind) && find_value(written, number) == 0
             set_value!(written, number, 1)
             write_state!(program, number, check, line, has_parent)
         end
