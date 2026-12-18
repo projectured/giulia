@@ -152,8 +152,10 @@ to a value that was dead at the last search counts for nothing.
 **When it starts.** A search starts when the program took 256 MB since the last one, or as much as was alive after the last one when this is more. An
 instance also does this between two requests. No function runs then, so nothing on a stack stops a move.
 
-**Processes that share memory.** When a process makes a copy of itself, both treat all pages in use as shared. The pages are free for moves again when the
-copy ends. An instance is in this state only during a request, while its backup waits.
+**Processes that share memory.** When a process makes a copy of itself, both share each page until one of them writes it, gives it back, or ends. The
+search asks the kernel which pages are still shared, and moves no value out of such a page. So a copy that lives long stops the moves only in the pages
+that both processes still have unchanged. **The owner chose this on 2026-12-18**, in place of a rule for all pages until the copy ends, after the question
+what happens when a copy lives long. Part 4 of section 16 has the details.
 
 **`objectid`** is a number that a value gets when the program asks for the first time. It is in the 4 bytes that the plan of the calls keeps free before
 each value. After 4 billion values the numbers start again. This does no harm, because an `IdDict` compares the values too. A small value without an
@@ -541,6 +543,32 @@ shows. Without a setting, a search starts as section 5 says.
     - The bit is set in a region too, where nothing moves, so that `free_address!` gives the same outcome in a traced run.
     - The seed stays. All 34 test files pass with the three settings (68,656 checks, 145.0 s in 2 processes), and the ten kinds of comparisons show
       no difference. [Decision 96](../../documentation/design/design-decisions.md#96-a-value-whose-address-c-saw-does-not-move) describes it.
+  - [ ] **The pages that a copy shares (way C). The owner agreed on 2026-12-18.** When a process makes a copy of itself, both processes share each page
+    until one of them writes it. A move writes into the page, and the kernel then makes a second copy of it. The machine does not learn that a copy
+    was made: the holder makes each copy with `clone3` through a `ccall`. So the search asks the kernel about each page. `/proc/self/pagemap` has 8
+    bytes for each page of 4 KB, and bit 56 says that only this process maps the page.
+    - **What the probe showed.** [shared-pages.c](../../probe/shared-pages.c), two runs in each form, on Linux 7.0:
+
+      | Moment | Page 0 | Page 1 | Page 2 |
+      | --- | --- | --- | --- |
+      | parent, before the copy | only here | only here | only here |
+      | parent and copy, after the copy | shared | shared | shared |
+      | copy, after it wrote page 0 and gave page 2 back | only here | shared | absent |
+      | parent, then | only here | shared | only here |
+      | parent, after the copy ended | only here | only here | only here |
+
+      In a huge page of 2 MB, the parent read "only here" for page 1, which the copy still mapped. A move then copies a page that is still shared.
+      This costs memory, and never gives a wrong result. One read of the bits of 256 MB of pages in use took 2.9 to 3.4 ms.
+    - **Rejected:** way A, in which each search compares the process id with that of the last search. Only the copy learns of the copy, and nothing
+      learns when it ends. Way B, a function of the language that makes the copy and tells the machine in both processes. It is a new name, a copy
+      that a program makes through a `ccall` still gets moves, and a copy that lives long, such as the next holder, stops the moves of all older pages
+      for its whole life.
+    - **Proposals of the assistant:** each search reads the bits of all pages in use. A page of 64 KB counts as shared when one of its 16 pages of
+      4 KB is shared. The search moves no value out of a shared page. A value in a shared page also fixes each page that its pointers point into,
+      because the correction of such a pointer would write into the shared page. Without the file, each page counts as only here, and the search
+      moves as now.
+    - *Done when* a test makes a copy of its process with `fork` and calls `GC.gc()` while the copy lives, and the private memory of the process
+      (`Private_Dirty` of `/proc/self/smaps_rollup`) grows by less than 1 MB, the values stay right, and all test files pass with the three settings.
 - [ ] **Part 5: the proof and the measures.** The proof of section 12 for 1,000 random programs, and the measures that this step can reach.
 
 **Weak references and `@noinline` come later, after part 2 of step 2 of the plan of the calls.** `reference.value` has the type `Any`, and the language gets `Any` there.
