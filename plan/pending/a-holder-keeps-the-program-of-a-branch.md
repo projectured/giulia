@@ -106,6 +106,25 @@ and the server could not see the fault of the one that answers. **Rejected:** a 
 what the request of the edit had in memory already. **Rejected:** the server as the holder (decision 4). **Rejected:** each read in a copy of the holder, the form of
 step 1. The copy costs 1.6 ms, and with the pages that it writes it has 70 % of `list main position`. **Rejected:** an edit in the holder itself (decision 5).
 
+**The form of step 3, proposals of the assistant (2026-12-18).** The server keeps nothing in memory between two events, and step 3 keeps this:
+
+- The table of holders is a file in memory of the server. Each row has the branch, the socket of the pair, the file of the process, the number of the
+  process, the program and the time of the last request. A branch with a name of more than 200 bytes gets no holder, and its requests go as now.
+- The server reads the arguments of a new connection with `MSG_PEEK` when the connection has them. The client writes the header and the arguments in two
+  writes, so the server waits for each new byte with an edge of `epoll` (`EPOLLET`), and it does not loop while it waits.
+- A request that waits in a holder has an event on a copy of the file of the holder process (`dup`). When the holder ends before it starts the copy for the
+  request, the server first reads all messages of the holder, and then gives the agent the answer about the fault.
+- The copy of an edit that wrote the new program of the branch makes a copy of itself as the new holder, before it sends the answer. The new holder sends
+  `TAKEOVER` with the server end of its new pair through the pair of the old holder, and the copy of the edit ends as each request. The server finishes a
+  request at the end of its process, as now, so it needs no row for a request. And a holder that waited inside the answer of an edit would make the stack
+  deeper with each edit.
+- The server ends an old holder with a message `END` after the requests that wait in its socket, and not with the signal 9. So a request that the server
+  gave to the old holder before the change still gets its answer. The server keeps its end of a pair until each process that has the other end closed it,
+  because a copy of an old holder can still send `TAKEOVER`.
+- A copy that finds its branch moved by another process sends `STALE`, and the server ends the holder. The request reads from the store, as now.
+- A holder names its process `holder`, so the tests and a person can find it.
+- The settings `GIULIA_HOLDERS` (N, 8 if not set, 0 for no holders) and `GIULIA_HOLDER_PAUSE` (seconds, 600 if not set) come from the environment.
+
 ## 4. The steps
 
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit.
