@@ -839,8 +839,9 @@ the largest size that the system gives. The other half is for the stack, the C l
 Each end with the exit code 1 has a second line that names the program, such as `count-words: made from program 12 of main`. So the output that a person
 sends names the source. An agent can write a test that calls the start function with the same arguments, and then use `giulia explain`.
 
-The file of `count_words` has 79,393 bytes. It loads only the C library. It runs in a container of `bwrap` that has only the file, the C library and its
-loader, and in a container of Ubuntu 22.04 that has no LLVM and no SQLite.
+The file of `count_words` has 87,841 bytes. It loads only the C library. It runs in a container of `bwrap` that has only the file, the C library and its
+loader, and in a container of Ubuntu 22.04 that has no LLVM and no SQLite. The files of 1,000 random programs give the same 6,000 results in Ubuntu
+22.04 and in Debian 12 as on the machine that built them. The text of a fault goes to the error output with each of its bytes, also a 0 byte.
 
 ## The tests
 
@@ -921,7 +922,10 @@ Some kinds of tests are special:
   error stops the start with the error ([SeedTest.jl](../../test/SeedTest.jl)).
 - **An executable:** [BuildTest.jl](../../test/BuildTest.jl) builds a program and runs the file, also in a container of `bwrap` with only the C library
   and its loader. Two builds of one program give the same bytes, and a build after an edit of one function compiles one function. A machine where
-  `bwrap` can not make a container skips this test.
+  `bwrap` can not make a container skips this test. It also runs a small round of the comparisons `executables` and `builds`. With the variable
+  `GIULIA_EXECUTABLES`, the comparison `executables` writes each file and each call into a folder, and
+  [executables-in-container.sh](../../probe/executables-in-container.sh) runs these calls again in a container of `podman`.
+  [executable-measures.jl](../../probe/executable-measures.jl) builds the compiler as a file and measures the build, the size and the speed.
 - **The documents:** [DocumentationTest.jl](../../test/DocumentationTest.jl) checks the header and the links.
 
 ### The random comparisons
@@ -957,6 +961,8 @@ what it printed. The second line has the sum of what the rounds counted, so it a
 | `queries` | 100 edits: `uses`, `list` and `compare` give what a search in all texts gives | the queries, the texts that an agent sees |
 | `texts` | 60 edits: a whole text that did not change changes nothing, and a changed one gives the program of this text | the binder, the text of a program, `set --whole` |
 | `reports` | 5 faults in the compiler: the report names the changed function, or one that calls it | `explain` |
+| `executables` | 20 programs with a start function: each call of a file gives the output, the error output and the exit code of the same call with the code of the tests | the build, the run process, `runtime/Executable.c` |
+| `builds` | 50 edits: a build after the delete of all code of the store gives the answer and the bytes of a build with kept code | the build, the code of the store, `collect` |
 
 The seeds start at 1000, or at `--seed <number>`. A round can take 120 s (`--limit`), and a process ends after at most 5 rounds. When a
 process ends in a round, this round has a fault, and another process does the rounds after it.
@@ -1019,4 +1025,8 @@ see, such as `> 0` in place of `!= 0` for a count. A missed fault is a question 
 - LLVM can make a loop of a recursion without end, such as `go_deep(depth) = go_deep(depth + 1) + 1`. The run then has no end, and stock Julia gives
   `StackOverflowError`.
 - `strip` removes the program from an executable.
+- An executable needs the GNU C library 2.34 or newer and its loader. It does not start on a system with musl, such as Alpine.
+- A request that makes the code of a C function finds the version of its library again: it reads the whole file and computes its hash. The table
+  `libraries` stays empty: only the code of a C function asks for the version, and a build or a run of tests does not write what it asked into the
+  store. So each `build` and each `test` of a program that calls `libc.so.6` needs 37 ms more.
 - The line of an error in the source of a clone is the line in the text of all files of the server together, and not the line of its file.
