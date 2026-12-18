@@ -264,6 +264,35 @@ const C_SOURCE = """
             free_address!(bytes)
             return join_texts([make_number_text(kept), make_number_text(sum)], ",")
         end
+        # The same as a Julia program writes it, without `fix_address!`. Julia needs the use of `bytes` at the end, so that the bytes live while C
+        # holds their address. The short-lived boxes put the elements into another page than the array, which the program holds. The elements do
+        # not move, because C saw their address.
+        function keep_address_as_in_julia(text::String)
+            bytes = UInt8[]
+            for index in 1:5000
+                boxes = [Box(index)]
+            end
+            for index in 1:1000
+                push!(bytes, UInt8(rem(index, 200)))
+            end
+            ccall((:keep_bytes, SMALL), Cvoid, (Ptr{UInt8},), bytes)
+            sum = 0
+            for index in 1:20000
+                boxes = [Box(index), Box(2 * index)]
+                sum = sum + boxes[2].value - boxes[1].value
+            end
+            kept = ccall((:sum_kept_bytes, SMALL), Int, (Int,), 1000)
+            return join_texts([make_number_text(kept), make_number_text(sum + length(bytes))], ",")
+        end
+        # A free ends the mark of `ccall` too, so the second free ends the run. The constant text lies in the code, which the mark must not change.
+        function free_after_c(text::String)
+            ccall((:keep_bytes, SMALL), Cvoid, (Ptr{UInt8},), "constant")
+            bytes = [UInt8(1)]
+            ccall((:keep_bytes, SMALL), Cvoid, (Ptr{UInt8},), bytes)
+            free_address!(bytes)
+            free_address!(bytes)
+            return text
+        end
         function free_twice(text::String)
             fix_address!(text)
             fix_address!(text)
@@ -281,11 +310,15 @@ const C_SOURCE = """
             return text
         end
         """
-    calls = ["run_types" => "d", "run_types" => "e", "run_types" => "\x01", "fail_library" => "", "keep_address" => "", "free_twice" => ""]
+    calls = ["run_types" => "d", "run_types" => "e", "run_types" => "\x01", "fail_library" => "", "keep_address" => "", "keep_address_as_in_julia" => "",
+             "free_twice" => ""]
     @test find_differences(program, calls) == []
-    kept, twice = run_calls(compile_program(program), ["keep_address" => "", "free_twice" => ""])
+    kept, as_in_julia, twice, after_c = run_calls(compile_program(program),
+                                                  ["keep_address" => "", "keep_address_as_in_julia" => "", "free_twice" => "", "free_after_c" => ""])
     @test (kept.outcome, kept.text) == (Giulia.passed, "$(sum(rem.(1:1000, 200))),200010000")
+    @test (as_in_julia.outcome, as_in_julia.text) == (Giulia.passed, "$(sum(rem.(1:1000, 200))),200011000")
     @test (twice.outcome, twice.text) == (Giulia.stopped, "`free_address!` of a value that is not fixed")
+    @test (after_c.outcome, after_c.text) == (Giulia.stopped, "`free_address!` of a value that is not fixed")
     results = run_calls(compile_program(program), ["run_types" => "d", "fail_library" => "library", "fail_library" => "function"])
     @test issubset(["ccall((:add_small, SMALL))", "ccall((:sum, SMALL))"], results[1].used_slots)
     @test results[2].outcome == results[3].outcome == Giulia.stopped

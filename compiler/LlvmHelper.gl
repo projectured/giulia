@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 15 addresses:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 16 addresses:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -17,10 +17,12 @@
 #   13     fix_address(table, value)                     keeps the value at its place, and alive, until `free_address`
 #   14     free_address(table, value)                    ends the run when the value is not fixed
 #   15     search(table)                                 searches for free memory now
+# A `ccall` with the address of a text or of the elements of an array uses the last one:
+#   16     note_c_address(table, value)                  the value does not move any more, until `free_address`
 # `runtime/Machine.c` has these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
-# which is the number of a slot.
+# which is the number of a slot, in the low 4 bytes. The highest bit of the high 4 bytes says that C saw the address of the value.
 
 # Functions of the C library must not be called, because the code can hold no address. A function with a large frame touches
 # each page of it, so that a full stack always reaches the pages without access at its end.
@@ -52,11 +54,13 @@ const HELPER_NOTE_WRITE = 16
 const HELPER_FIX_ADDRESS = 17
 const HELPER_FREE_ADDRESS = 18
 const HELPER_SEARCH = 19
-const HELPER_COUNT = 19
+const HELPER_NOTE_C_ADDRESS = 20
+const HELPER_COUNT = 20
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@remove_element", "@copy_array", "@make_text",
-             "@equal_texts", "@shift_left", "@shift_right", "@start_call", "@end_call", "@note_write", "@fix_address", "@free_address", "@search"]
+             "@equal_texts", "@shift_left", "@shift_right", "@start_call", "@end_call", "@note_write", "@fix_address", "@free_address", "@search",
+             "@note_c_address"]
     return names[helper]
 end
 
@@ -107,6 +111,8 @@ function write_helper(helper::Int)::String
         return write_address_helper("@free_address", 14)
     elseif helper == HELPER_SEARCH
         return combine_texts(["define internal void @search(ptr %table) alwaysinline #0 {\n", read_machine(15), "  call void %f(ptr %table)\n  ret void\n}\n"])
+    elseif helper == HELPER_NOTE_C_ADDRESS
+        return write_address_helper("@note_c_address", 16)
     end
     return write_trace_helper(helper)
 end

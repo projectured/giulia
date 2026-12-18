@@ -187,17 +187,37 @@ static void fix_address(char **table, char *value) {
     fixed_values[fixed_count++] = (FixedValue){value, 1};
 }
 
+// The highest bit of the 4 bytes after the number of the type: C saw the address of the value, so the value does not move any more, as in Julia.
+// A block of elements has a negative number of 8 bytes there, so only a struct that can change, an array and a text has this bit.
+static const uint32_t C_ADDRESS_BIT = (uint32_t)1 << 31;
+
+static uint32_t *get_flags(char *value) { return (uint32_t *)(value - HEADER_SIZE + 4); }
+
+void set_c_address_bit(char *value) { *get_flags(value) |= C_ADDRESS_BIT; }
+
+// Gives whether the value had the bit. It writes only a bit that is there, so it never writes into a constant in the block of the code.
+static bool clear_c_address_bit(char *value) {
+    if (!(*get_flags(value) & C_ADDRESS_BIT)) return false;
+    *get_flags(value) &= ~C_ADDRESS_BIT;
+    return true;
+}
+
+// The last free of a fixed value, or the first free of a value that C saw, lets it move again.
 static void free_address(char **table, char *value) {
     for (int64_t index = 0; index < fixed_count; index++) {
         if (fixed_values[index].value == value) {
-            if (--fixed_values[index].count == 0) fixed_values[index] = fixed_values[--fixed_count];
+            if (--fixed_values[index].count == 0) {
+                fixed_values[index] = fixed_values[--fixed_count];
+                clear_c_address_bit(value);
+            }
             return;
         }
     }
-    stop(table, FAULT_NOT_FIXED, 0, 0);
+    if (!clear_c_address_bit(value)) stop(table, FAULT_NOT_FIXED, 0, 0);
 }
 
 static void search_on_request(char **table);
+static void note_c_address(char **table, char *value);
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
 Machine make_machine(size_t size, void (*leave)(void)) {
@@ -205,7 +225,8 @@ Machine make_machine(size_t size, void (*leave)(void)) {
     fixed_count = 0;
     return (Machine){.next = region, .end = region + size, .stop = stop, .allocate = allocate_in_region, .grow = grow_array, .copy = copy_array,
                      .make_text = make_text, .compare = memcmp, .find_c_function = find_c_function, .fix_address = fix_address,
-                     .free_address = free_address, .search = search_on_request, .region = region, .leave = leave};
+                     .free_address = free_address, .search = search_on_request, .note_c_address = note_c_address, .region = region,
+                     .leave = leave};
 }
 
 // ------------------------------------------------------------------------------------------------------- the pages and the search for free memory
@@ -351,19 +372,23 @@ static void add_work(char *value) {
     if (mark_value(value)) memory.work[memory.work_count++] = value;
 }
 
-// Each fixed value is alive, and its page does not move. C keeps the address of the elements of an array, so the page of its block does not
-// move either.
+// The page of a value whose address C has does not move. C has the address of the elements of an array, so the page of its block does not move
+// either.
+static void fix_pages(char *value, const TypeDescription *description) {
+    memory.pages[find_page(value - HEADER_SIZE)].is_fixed = true;
+    if (description->kind == DESCRIPTION_ARRAY) {
+        char *block = ((Array *)value)->elements - 8;
+        if (is_in_pages(block)) memory.pages[find_page(block - HEADER_SIZE)].is_fixed = true;
+    }
+}
+
+// Each fixed value is alive, and its pages do not move.
 static void add_fixed_values(char **table) {
     for (int64_t index = 0; index < fixed_count; index++) {
         char *value = fixed_values[index].value;
         if (!is_in_pages(value)) continue;
-        memory.pages[find_page(value - HEADER_SIZE)].is_fixed = true;
         add_work(value);
-        int32_t type = get_type(value);
-        if (type > 0 && find_description(table, type, value)->kind == DESCRIPTION_ARRAY) {
-            char *block = ((Array *)value)->elements - 8;
-            if (is_in_pages(block)) memory.pages[find_page(block - HEADER_SIZE)].is_fixed = true;
-        }
+        fix_pages(value, find_description(table, get_type(value), value));
     }
 }
 
@@ -375,6 +400,7 @@ static void follow_values(char **table) {
         const TypeDescription *description = find_description(table, type < 0 ? -type : type, value);
         memory.pages[find_page(value - HEADER_SIZE)].live += get_value_size(table, value);
         memory.live_values++;
+        if (type > 0 && *get_flags(value) & C_ADDRESS_BIT) fix_pages(value, description);
         const char *data = value;
         int64_t count = 0, step = 0;
         if (type < 0) {
@@ -580,6 +606,13 @@ static __attribute__((noinline)) void clear_stack(void) {
 static __attribute__((noinline)) void search_memory(char **table) {
     clear_stack();
     search_pages(table);
+}
+
+// A `ccall` gives C the address of a text or of the elements of an array. The bit goes only into the memory of the run: a constant text lies in
+// the block of the code, which does not change, and never moves. A traced run has its own function, because it has two regions.
+static void note_c_address(char **table, char *value) {
+    const Machine *run = get_machine(table);
+    if (run->allocate == allocate_in_pages ? is_in_pages(value) : value >= run->region && value < run->next) set_c_address_bit(value);
 }
 
 // `GC.gc()`: a search now, in a run with pages. In a region nothing becomes free during a run.

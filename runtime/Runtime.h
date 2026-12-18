@@ -23,7 +23,7 @@ typedef struct {
 } Program;
 
 // A struct that can change, an array and a text is the address of its data. The 8 bytes before the data start with 4 bytes with the number of
-// the type, which is the number of a slot. The elements of an array lie in a block of their own: the 8 bytes before the block hold the number
+// the type, which is the number of a slot. The highest bit of the other 4 bytes says that C saw the address of the value. The elements of an array lie in a block of their own: the 8 bytes before the block hold the number
 // of the type of the array as a negative number, the block starts with the number of elements that have room, and the elements follow.
 enum { HEADER_SIZE = 8, ELEMENTS_START = 16 };
 
@@ -71,10 +71,11 @@ typedef struct {
     char **(*start_call)(char **table, Call *call, int64_t slot, const char *arguments, const char *result);
     void (*end_call)(char **table, Call *call);
     void (*note_write)(char **table, char *object, int64_t index, int64_t type);
-    // `fix_address!`, `free_address!` and `GC.gc()` use these three.
+    // `fix_address!`, `free_address!` and `GC.gc()` use these three, and a `ccall` with the address of a text or an array the fourth.
     void (*fix_address)(char **table, char *value);
     void (*free_address)(char **table, char *value);
     void (*search)(char **table);
+    void (*note_c_address)(char **table, char *value);
     // Only the process uses the rest.
     char *region;
     void (*leave)(void);
@@ -112,6 +113,7 @@ void prepare_calls(size_t memory_size);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
 
 Machine make_machine(size_t size, void (*leave)(void));
+void set_c_address_bit(char *value);
 void prepare_memory(size_t size, void (*leave)(void));
 void prepare_pages(size_t size, void (*leave)(void));
 void move_array(char **table, Array *array, int64_t size);

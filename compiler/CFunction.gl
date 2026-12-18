@@ -142,6 +142,10 @@ function write_c_call!(writer::LlvmWriter, node::Node)
                 push!(arrays, value)
                 push!(array_types, argument.type)
             end
+            # C can keep the address, as in Julia, so the value does not move any more.
+            if argument.type != NAME_POINTER
+                add_line!(writer, ["call void ", use_helper!(writer, HELPER_NOTE_C_ADDRESS), "(ptr %table, ptr ", value, ")"])
+            end
             value = write_c_address!(writer, argument, value)
         end
         append_text!(call, combine_texts([", ", get_c_type(types[index].name), " ", value]))

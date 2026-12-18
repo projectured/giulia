@@ -1247,10 +1247,10 @@ each. A search marks each fixed value, and its page does not move.
   fields of the machine. Stock Julia gets the two functions in each module of a program, from [StockJulia.jl](../../test/StockJulia.jl).
 - **Shown by:** the test "C functions" of [LanguageTest.jl](../../test/LanguageTest.jl), in which a C library keeps the address of bytes while the
   program makes 2 MB of short-lived values, and each search moves each page that can move; a free of a value that is not fixed; the messages of the
-  checker and of the reader. The test can not show yet that bytes without a fix move: in a probe without the fix, a word of the stack pointed to the
-  block of the bytes at each of the 1,600 searches, so their page did not move.
-- **Planned, the owner agreed on 2026-12-18:** a value whose address goes to C through `ccall` does not move any more, so a Julia program needs no
-  `fix_address!`. Both functions stay for an address that C gets in another way, and to end a fix. Part 4 of the plan of the memory does it.
+  checker and of the reader. In this test the array and its elements lie in one page, and a word of the stack that holds the array keeps the page at
+  its place. [Decision 96](#96-a-value-whose-address-c-saw-does-not-move) shows the move with the elements in another page.
+- **A `ccall` fixes too:** [decision 96](#96-a-value-whose-address-c-saw-does-not-move) keeps a value at its place after C saw its address, so a Julia
+  program needs no `fix_address!`. Both functions stay for an address that C gets in another way, and to end a fix.
 
 ## 94. A holder keeps the newest program of a branch
 
@@ -1329,6 +1329,33 @@ a smaller region. Each search first clears 16 KB of the stack below its frame.
 - **Shown by:** the test "a search on request" of [LanguageTest.jl](../../test/LanguageTest.jl). A function that uses its values after three searches
   gives the result of stock Julia, and a run of 256 MB that drops 160 MB of arrays gives 95 MB back, as `/proc/self/statm` shows.
   `run_large_arrays` of [LanguageProgram.gl](../../test/LanguageProgram.gl) calls `GC.gc(false)`, so the printer and the comparisons read it too.
+
+## 96. A value whose address C saw does not move
+
+**Built in [CFunction.gl](../../compiler/CFunction.gl), [Machine.c](../../runtime/Machine.c) and [TracedRun.c](../../runtime/TracedRun.c). The rule:
+the owner agreed on 2026-12-18, with [GR-JULIA-PROGRAMS](../requirement/requirements.md#gr-julia-programs). The bit in the header and the free of the
+bit: proposals in [part 4 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2), which the owner
+agreed to with the rule. The helper of the machine: a proposal.** When a `ccall` gives C the address of a text or of the elements of an array, the
+value does not move any more. It still becomes free when nothing holds it. `free_address!` ends this, so the value can move again.
+
+- **Why:** Julia never moves a value, so a Julia program has no `fix_address!`. Without this rule, a search moves the elements that C keeps, and the
+  program gives another result with no error.
+- **Why a bit in the header, and not the list of `fix_address!`:** a program can give C the same buffer at each call. The list needs a search for
+  each call, and the bit one write. The highest bit of the 4 bytes after the number of the type is free. The plan gives `objectid` the other 31 bits.
+- **Why the bit is on the array, and not on its block:** the 8 bytes before a block hold a negative number, so all their high bits are set. A Julia
+  program must hold the array while C uses its elements. So the search finds the bit on the array, and keeps the page of its block too, as for a
+  fixed array.
+- **Why a helper of the machine, and not a write in the code:** a constant text lies in the block of the code, which can not change. The machine writes
+  the bit only into the memory of the run: the pages, the region, or the two regions of a traced run. A constant never moves. `free_address!` writes
+  only a bit that is set, so it never writes into a constant.
+- **Why the bit in a region too, where nothing moves:** `free_address!` of a value that C saw must give the same outcome in a traced run as in a run
+  with pages.
+- **Cost:** one field of the machine, and a call of it for each text or array at each `ccall`. A page with a value that C saw does not move while the
+  value lives, so more pages can stay part empty.
+- **Shown by:** the test "C functions" of [LanguageTest.jl](../../test/LanguageTest.jl). `keep_address_as_in_julia` gives C the address of 1,000 bytes
+  without `fix_address!`, and the elements lie in another page than the array. Each search moves each page that can move. Without this rule, Giulia
+  gave the sum 0 and stock Julia 99500. Now both give 99500. `free_after_c` gives C a constant text and an array, frees the array, and its second free
+  ends the run.
 
 ## Open decisions
 

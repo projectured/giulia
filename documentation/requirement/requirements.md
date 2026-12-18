@@ -154,9 +154,9 @@ to run Julia programs." The compatibility goes one way: "We don't want giulia pr
   such as `fix_address!`.
 - A program of Giulia can use these names, and it does not need to run in stock Julia. The tests give stock Julia the same names, so that the
   comparison stays.
-- Today Giulia accepts a part of Julia and rejects the rest with an error. A Julia program that Giulia accepts gives the result of stock Julia, with
-  one known exception. When C keeps the address of a value after its call, a search can move the value. Rule B of
-  [the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2) removes this exception.
+- Today Giulia accepts a part of Julia and rejects the rest with an error. A Julia program that Giulia accepts must give the result of stock Julia.
+  For example, a search does not move a value whose address C saw, because Julia never moves a value
+  ([decision 96](../design/design-decisions.md#96-a-value-whose-address-c-saw-does-not-move)).
 
 ### GR-FAST-CODE
 

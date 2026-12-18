@@ -517,7 +517,7 @@ shows. Without a setting, a search starts as section 5 says.
     - A run of 256 MB that drops 160 MB of arrays gives 95 MB back. The test allows 80 to 112 MB.
     - `SeedTest` is near its limit of 60 s on `main` too: 58.2 s in a run of all files with 2 processes.
     [Decision 95](../../documentation/design/design-decisions.md#95-gcgc-starts-a-search-and-a-search-gives-free-pages-back-to-the-system) describes it.
-  - **The address that C saw (rule B). The owner agreed on 2026-12-18.** When the address of a value goes to C through `ccall`, the value does not
+  - [x] **The address that C saw (rule B). The owner agreed on 2026-12-18.** When the address of a value goes to C through `ccall`, the value does not
     move any more. It still becomes free when nothing holds it. Why: Julia never moves a value, so a Julia program has no `fix_address!`. Without
     rule B, a search can move the bytes that C keeps, and the program gives another result with no error. This breaks
     [GR-JULIA-PROGRAMS](../../documentation/requirement/requirements.md#gr-julia-programs), which the owner gave on the same day: a Julia program
@@ -529,6 +529,18 @@ shows. Without a setting, a search starts as section 5 says.
     without a count and without the bit ends the run, as now.
   - *Done when* the test "C functions" also has a copy of `keep_address` without `fix_address!`, which gives the same sum while each page that can
     move moves at each search, and all test files pass with the three settings.
+  - **Rule B is done, on 2026-12-18.** What the work found:
+    - The first copy without `fix_address!` passed without rule B too. The array and its elements lay in one page, and the program held the array,
+      so a word of the stack kept this page at its place. A Julia program must hold the array while C uses the elements, so the copy uses the array
+      at its end, and 400 KB of short-lived values come between the array and its elements. Then Giulia gave the sum 0 without rule B, and stock
+      Julia 99500. With rule B both give 99500.
+    - The bit goes on the array, and not on its block of elements, because the 8 bytes before a block hold a negative number. The search keeps the
+      page of the block of an array with the bit, as for a fixed array.
+    - A constant text lies in the block of the code, which can not change. So the code calls a helper of the machine, field 16, which writes the bit
+      only into the memory of the run: the pages, the region, or the two regions of a traced run. `free_address!` writes only a bit that is set.
+    - The bit is set in a region too, where nothing moves, so that `free_address!` gives the same outcome in a traced run.
+    - The seed stays. All 34 test files pass with the three settings (68,656 checks, 145.0 s in 2 processes), and the ten kinds of comparisons show
+      no difference. [Decision 96](../../documentation/design/design-decisions.md#96-a-value-whose-address-c-saw-does-not-move) describes it.
 - [ ] **Part 5: the proof and the measures.** The proof of section 12 for 1,000 random programs, and the measures that this step can reach.
 
 **Weak references and `@noinline` come later, after part 2 of step 2 of the plan of the calls.** `reference.value` has the type `Any`, and the language gets `Any` there.
