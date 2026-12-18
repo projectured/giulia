@@ -1029,6 +1029,39 @@ the size of each value in a page and the place of each pointer in it.
 - **Shown by:** the check of the memory, which each run process of the tests does after each call that ends, when `GIULIA_CHECK_MEMORY` is set. It walks the whole region and checks each value
   and each pointer against the descriptions. The comparisons `servers` and `store` of [run-comparisons.jl](../../test/run-comparisons.jl) show that both servers keep the same blocks.
 
+## 82. A run keeps its values in pages, and a search frees each page without a live value
+
+**Built for the runs of `call_function`. The pages, the roots on the stack, the clear of a page and the limit of 256 MB: proposals** in
+[section 5 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#5-the-search-for-free-memory), which the owner approved. The owner put the
+search first on 2026-12-18. **The other points: proposals** in [section 16](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2).
+A run of a test, of a program that runs or of the server in the language keeps its values in pages of 64 KB. A search marks each value that the run
+can reach, and frees each page without a marked value.
+
+- **Why pages:** a page without a live value goes back as a whole, so the search needs no list of free places, and the code keeps its short way to
+  memory: a pointer that moves through the room of a page.
+- **Why the words of the stack:** the code has no map of the places of its pointers on the stack. So each word that can be an address counts. This is
+  never wrong, but it can keep a dead value alive. A word that points exactly to the end of a value counts, because LLVM can keep such an address.
+- **Why the marks of the last search:** a page that got no values after the last search has dead values between live ones. A word finds its value by
+  the marks, so a word that points into a dead value counts for nothing.
+- **Why a page is cleared before its use:** the code makes the block of elements before the array. A search between the two sees the block, whose
+  elements the code did not write yet. So these places must be 0.
+- **Why a block counts with all its room:** the code can hold the address of the elements in a register, without the array. The search then does not
+  know the count. A place behind the last element holds 0, or a value that each search kept, so it is always a value.
+- **Why `allocate` of the machine chooses the form:** a traced run pairs the values of its two runs by their places, and the compiler in the process
+  of Julia gives its region back as a whole. So these runs keep one region, and the compiler writes the same code for all runs.
+- **Why the setting of the tests counts the live values too:** a search after each 100 values costs as much as the live data. The server in the language
+  has much live data, so the tests would take a time that grows with its square. With the rule of the bytes, all searches together cost about as much
+  as the new values.
+- **Rejected:** a new value in a free place between the live values of a page. A word of the stack could then not find its value by the marks.
+  [Part 3 of the search](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2) moves the live values out of a nearly empty page in place of this.
+- **Rejected:** a search in a traced run or in the compiler in the process of Julia, for the reasons above.
+- **Cost:** a run that takes less than 256 MB has no search. A page that a run uses again costs a clear: 8 ms for 256 MB, as step 1 of the plan measured.
+  With a search after each 100 values and the check after each call, the 31 test files took 93.9 s in 2 processes. Before the pages, with the check
+  only, they took 91.9 s.
+- **Shown by:** the test "the limits of a run" of [LanguageTest.jl](../../test/LanguageTest.jl), in which a function makes 20 MB of short-lived values
+  in a run of 1 MB; all test files with the two settings of [Setup.jl](../../test/Setup.jl), whose check walks each value that can live after each call.
+  A page with a few live values stays: the test of such a program waits for part 3.
+
 ## Open decisions
 
 | Question | Used now |

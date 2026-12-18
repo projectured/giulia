@@ -72,8 +72,8 @@ machine code of the files in `compiler/` and `server/`. `giulia start <folder>` 
 - `save` reads the folder with `opendir` and `readdir`, and writes only the files that changed. A lock of the file `saves` in the store lets one save at
   a time write (`server/SaveAnswer.gl`).
 - `load` runs `git rev-parse` and `git rev-list`, and reads the objects through one process of `git cat-file --batch`. Each new commit gets its program in
-  a copy of the request, in a transaction of its own (`server/LoadAnswer.gl`). The runtime has no garbage collector yet, so the copy gives the memory of
-  the commit back at its end. It gives back to the request what the next commit needs: the last program, its files, and the hashes of the objects of git.
+  a copy of the request, in a transaction of its own (`server/LoadAnswer.gl`). So the memory of the commit goes back at the end of the copy, as a whole and
+  without a search. It gives back to the request what the next commit needs: the last program, its files, and the hashes of the objects of git.
 - `collect` deletes the programs, contents, blocks and results that the server in Julia deletes (`server/Collect.gl`). The table `code_file` has the number
   of the code file: `code-1`, `code-2`, and so on. When a block went away, `collect` writes the blocks that stay into a new file. A request holds a shared
   lock of the file of its blocks until its end, and `collect` deletes an older file only when nobody holds its lock. A program that runs takes a new file
@@ -279,7 +279,7 @@ text ── Binder ──> contents with numbers ── Store ──> a new prog
 | [Client.c](../../runtime/Client.c) | sends a command and prints the answer |
 | [Program.c](../../runtime/Program.c) | maps the code file and holds the program table |
 | [Call.c](../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit |
-| [Machine.c](../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, and a way to end the run; the check of the memory |
+| [Machine.c](../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, and a way to end the run; the pages, the search for free memory, and the check of the memory |
 | [TestRun.c](../../runtime/TestRun.c) | runs each test in a copy of the process |
 | [FunctionRun.c](../../runtime/FunctionRun.c) | `giulia run-functions`: runs functions that get a text and give a text, for the tests of the compiler |
 | [TracedRun.c](../../runtime/TracedRun.c), [Comparison.c](../../runtime/Comparison.c) | `giulia compare-test-runs`: runs a test in two programs side by side, and finds the first call that gives something else |
@@ -527,20 +527,67 @@ piece of code for its signature, which reads the arguments from memory and write
 Four more things belong to the code:
 
 - **Copies.** A function holds a copy of each small function that it calls. The copy marks the slot of the small function.
-- **The machine.** The entry of slot 0 holds the address of the machine of the process: the free part of the region of
-  memory, and some functions, such as the one that ends the run with a reason.
+- **The machine.** The entry of slot 0 holds the address of the machine of the process: the room, which is the free part of a page or of the
+  region of memory, and some functions, such as the one that gives more memory and the one that ends the run with a reason.
 - **Objects.** A struct that can change, an array and a text is the address of its data. The 8 bytes before the data start with the number of the
   type. This is the number of a slot with a name such as `type Vector{Int}`, so it is the same in each program of a store. The elements of an array lie in a
   block of their own. The 8 bytes before the block hold the number of the type of the array as a negative number, and the next 8 bytes how many elements have room.
 - **Descriptions.** The entry of the slot of a type is its description: the kind, the size of a value or of one element, and the place of each pointer in it. A
   struct that can not change lies inside another value, so it adds its places to those of the value. The compiler writes a description as a constant in a text for
-  LLVM, so its block is made in the same way as the block of a C function. When the variable `GIULIA_CHECK_MEMORY` is set, a run process walks its region after each
-  call that ends, and checks each value and each pointer against the descriptions. The tests set it
+  LLVM, so its block is made in the same way as the block of a C function. The search for free memory reads the descriptions
   ([decision 81](design-decisions.md#81-the-slot-of-a-type-holds-the-description-of-the-type)).
 - **C functions.** A C function has a slot, such as `ccall((:strlen, LIBC))`. Its block gives the address of the function.
   The text of this block has the version of the library, so a new library gives it another key.
 
 Texts and other constants lie in the block, after the code.
+
+## The memory of a run
+
+A run keeps its structs that can change, its arrays and its texts in a region of memory. The region has the size of the limit of the run: 4 GB, or
+less when the request says so. [Machine.c](../../runtime/Machine.c) has two forms of it:
+
+| Run | Where its values lie | When memory becomes free |
+| --- | --- | --- |
+| a run of `call_function`: a test, a function of `run-functions`, a step of a program that runs, an event of the server in the language | in pages of 64 KB | a search frees each page without a live value |
+| a traced run of `compare-test-runs`, and the compiler in the process of Julia | one after the other | at the end of the run |
+
+The function `allocate` of the machine chooses the form. The code of a program takes memory from the room, from `next` to `end` of the machine, and
+calls `allocate` only when the room has no space. So the compiler writes the same code for both forms. A traced run pairs the values of its two runs
+by their places, and the compiler in Julia gives its region back as a whole, so no search starts in these runs.
+
+```
+pages:   | a  b  c  d  ... free |  e  f  g ... |  h (20 KB, pages of its own) |  free  |  ...
+          ^ room: next ... end   (the page of the room)
+```
+
+**The pages.** New values lie one after the other in the room of a page. A value larger than 16 KB gets pages of its own. A page is cleared before
+its next use, so each part of a value that the code did not write yet is 0. Each run starts with all pages free. After a run, the process keeps
+16 MB of pages, and gives the others back to the system.
+
+**When a search starts.** In `allocate`, so only where the program makes a value: when the run took 256 MB of pages since the last search, or as many
+as were alive after it when this is more, and when no free page is left. A run that needs less than 256 MB has no search.
+
+**The search** (`search_memory`):
+
+1. It reads each word of the stack of the run, from its own frame to the start of the run, and the registers that the callers keep. A word counts
+   when it points into a value, with the 8 bytes before the value, or exactly to its end. In a page that got values after the last search, the values
+   lie one after the other, so the search walks from the start of the page to the word. In another page, only a value with a mark of the last search
+   counts, because a value without one was dead then.
+2. It marks these values, and each value that a pointer of a marked value names. The description of the type says where the pointers are. A block of
+   elements counts with all its room, because the code can hold the address of the elements without the array. A place behind the last element holds 0,
+   or a value that a search kept before.
+3. It frees each page without a marked value. A large value frees all its pages. A page with one live value stays; the moves of
+   [part 3 of the search](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2) will empty such pages.
+
+The marks are one bit for each 8 bytes of the region, beside it. The list of the pages, the marks and the lists of the search are mapped without memory
+behind them, so a run uses only what it writes ([decision 82](design-decisions.md#82-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value)).
+
+**The settings of the tests.** [Setup.jl](../../test/Setup.jl) sets two variables for each run process of the tests:
+
+| Variable | What it does |
+| --- | --- |
+| `GIULIA_SEARCH_EACH=100` | A search after each 100 values, or after as many values as were alive after the last search when this is more. `end` of the machine is then `next`, so each value comes through `allocate`. |
+| `GIULIA_CHECK_MEMORY` | A free page gets the byte `0xdb` in each place, so a read of it shows. After each call that ends, a check walks through each value that can live: each value of a page that got values after the last search, and each marked value of another page. Each value needs a description that fits it, each array a block that fits it, and each pointer into the pages must name a value that can live. |
 
 ## The run of a test
 
@@ -552,7 +599,7 @@ outcomes:
 | `passed`, `failed` | The test gave `true` or `false`. |
 | `stack_full` | The program calls too deep. Each test has a stack of 8 MB. |
 | `time_over` | The test used more than 1 s of processor time. |
-| `stopped` | The program ended its run, such as with `error`, with an index outside of an array, or after it used 4 GB of memory. The answer has the reason. |
+| `stopped` | The program ended its run, such as with `error`, with an index outside of an array, or when a search left no free page in its 4 GB of memory. The answer has the reason. |
 | `crashed` | The test ended with a signal. The fault is in the compiler, in the machine or in a C function. |
 
 The marks lie in memory that the copy shares with the run process, so they are known after each outcome.
@@ -707,6 +754,9 @@ Some kinds of tests are special:
 - **The measures:** [run-measures.jl](../../test/run-measures.jl) measures the time of a cycle and the memory of the
   programs that run, and compares them with the limits of the first plan. With `--server language` it measures the server in the language, and also
   the memory of the server alone and of one more process of the tests and of the compiler.
+- **The memory:** each run process searches for free memory after each 100 values, puts a pattern into each free page, and checks its values after each
+  call. A function of [LanguageTest.jl](../../test/LanguageTest.jl) makes 20 MB of short-lived values in a run of 1 MB, so it ends only when the search gives
+  their memory back.
 - **The documents:** [DocumentationTest.jl](../../test/DocumentationTest.jl) checks the header and the links.
 
 ### The random comparisons
@@ -796,3 +846,5 @@ see, such as `> 0` in place of `!= 0` for a count. A missed fault is a question 
   after the first one is right. An object counts as another one when only its identity differs.
 - `collect` deletes programs, so the report can find only an older program where the test passed, or none.
 - A program that runs does not see that the file of a C library changed.
+- A search frees only whole pages, so a page with one live value stays. A word of the stack that looks like an address keeps a dead value alive.
+- A program has no `GC.gc()`, `objectid`, weak references and `fix_address!` yet. C must not keep an address of a value after its call.

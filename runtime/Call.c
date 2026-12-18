@@ -4,7 +4,6 @@
 
 #include "Runtime.h"
 #include <signal.h>
-#include <stdlib.h>
 #include <sys/mman.h>
 #include <sys/time.h>
 #include <ucontext.h>
@@ -14,7 +13,6 @@
 static const size_t STACK_SIZE = 8 << 20, STACK_LIMIT_SIZE = 4096, SIGNAL_STACK_SIZE = 64 << 10;
 
 static char *stack;                     // its first page is the limit
-static bool is_memory_checked;          // the setting `GIULIA_CHECK_MEMORY` of the tests
 
 static struct {
     SignatureCode *code;
@@ -61,8 +59,7 @@ static void leave_function(void) {
 
 // Copies of the process keep what this function does.
 void prepare_calls(size_t memory_size) {
-    prepare_memory(memory_size, leave_function);
-    is_memory_checked = getenv("GIULIA_CHECK_MEMORY") != NULL;
+    prepare_pages(memory_size, leave_function);
     stack = map_memory(STACK_LIMIT_SIZE + STACK_SIZE, PROT_NONE, MAP_PRIVATE | MAP_NORESERVE);
     if (mprotect(stack + STACK_LIMIT_SIZE, STACK_SIZE, PROT_READ | PROT_WRITE) < 0) fail("cannot make a stack");
     // The handler needs a stack of its own, because the stack of the function can be full.
@@ -87,7 +84,7 @@ enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot
     call.arguments = arguments;
     call.time_limit = time_limit;
     call.outcome = COMPLETE;
-    start_run(program);
+    start_run(program, stack + STACK_LIMIT_SIZE + STACK_SIZE);
     ucontext_t function;
     getcontext(&function);
     function.uc_stack = (stack_t){.ss_sp = stack + STACK_LIMIT_SIZE, .ss_size = STACK_SIZE};
@@ -95,6 +92,6 @@ enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot
     makecontext(&function, enter_function, 0);
     if (swapcontext(&call.caller, &function) < 0) fail("cannot call a function");
     if (call.outcome != COMPLETE) madvise(stack + STACK_LIMIT_SIZE, STACK_SIZE, MADV_DONTNEED);     // a full stack has 8 MB
-    if (call.outcome == COMPLETE && is_memory_checked) check_memory(program->table, ((Machine *)program->table[0])->next);
+    if (call.outcome == COMPLETE) check_memory(program->table);
     return call.outcome;
 }

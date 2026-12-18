@@ -434,6 +434,23 @@ shows. Without a setting, a search starts as section 5 says.
   [Decision 81](../../documentation/design/design-decisions.md#81-the-slot-of-a-type-holds-the-description-of-the-type).
 - [ ] **Part 2: the pages, the marks and the free pages.** *Done when* all tests pass with a search after each 100 values, and a program that makes 100 GB of short-lived values
   ends with the right result.
+  **In work.** All 31 test files pass with the setting `GIULIA_SEARCH_EACH=100` and the check (68,410 checks, 93.9 s in 2 processes). The 100 GB are not
+  measured yet. What the work found:
+  - The machine chooses the form of the memory by its function `allocate`: the runs of `call_function` get the pages, and the traced run and the compiler
+    in the process of Julia keep one region. The compiler needs no change, because its code calls `allocate` only when the room has no space.
+  - The code makes the block of elements before the array, so a search can see a block whose elements are not written yet. So each page is cleared before
+    its use, and a block counts with all its room: the code can hold the address of the elements without the array.
+  - The setting of the tests sets `end` of the machine to `next`, so each value comes through `allocate` and the count of values is exact. A search after
+    each 100 values costs as much as the live data, so the setting searches after as many values as were alive after the last search when this is
+    more, as the bytes do outside of the tests.
+  - A word of the stack counts for the value that holds its byte and for the value that holds the byte before it, so an address of the end of a value counts.
+  - A search closes the room, so a page never gets new values after a search, and the marks of the last search find each value of an old page.
+  - A function that keeps each 100th of 200,000 boxes in a run of 1 MB ends with full memory: each page holds a kept box, so no page becomes free. This is
+    the case of part 3, which adds this test.
+  - The free pages get the pattern with the setting `GIULIA_CHECK_MEMORY`, and the check after each call walks each value that can live.
+  - [Decision 82](../../documentation/design/design-decisions.md#82-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
+    the section "The memory of a run" of the [anatomy](../../documentation/design/system-anatomy.md#the-memory-of-a-run), and the requirement
+    [GR-MEMORY-BACK](../../documentation/requirement/requirements.md#gr-memory-back) describe it.
 - [ ] **Part 3: the moves,** with `fix_address!` and `free_address!`. *Done when* all tests pass while each page that can move moves at each search.
 - [ ] **Part 4: what a program and the server use.** `GC.gc()`, `objectid`, a run that keeps its memory, a search between two runs with the roots that its caller gives, and the
   pages that a copy of the process shares with its parent.

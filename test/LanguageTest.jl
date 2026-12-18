@@ -83,11 +83,26 @@ end
             end
             return make_number_text(values[1000].x1)
         end
+        mutable struct Box
+            value::Int
+        end
+        # About 20 MB of values that live only for one step.
+        function use_short_values(text::String)
+            sum = 0
+            for index in 1:200000
+                boxes = [Box(index), Box(2 * index)]
+                sum = sum + boxes[2].value - boxes[1].value
+            end
+            return make_number_text(sum)
+        end
         """)
-    (endless, large, small) = run_calls(program, ["run_without_end" => "", "use_memory" => "", "use_memory_once" => ""]; time_limit = 0.1, memory_limit = 2^20)
+    calls = ["run_without_end" => "", "use_memory" => "", "use_memory_once" => "", "use_short_values" => ""]
+    (endless, large, small, short) = run_calls(program, calls; time_limit = 0.1, memory_limit = 2^20)
     @test endless.outcome == Giulia.time_over && endless.used_slots == Set(["run_without_end(String)"])
     @test (large.outcome, large.text) == (Giulia.stopped, "the run used 1048576 bytes of memory")
     @test (small.outcome, small.text) == (Giulia.passed, "1000")
+    # The run has 1 MB, so it ends only when the search gives the memory of the dead values back.
+    @test (short.outcome, short.text) == (Giulia.passed, string(sum(1:200000)))
 end
 
 # C leaves the bits above a small value undefined, so each side must set those that it needs.

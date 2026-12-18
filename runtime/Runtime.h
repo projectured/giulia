@@ -100,10 +100,11 @@ enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot
 
 Machine make_machine(size_t size, void (*leave)(void));
 void prepare_memory(size_t size, void (*leave)(void));
+void prepare_pages(size_t size, void (*leave)(void));
 void move_array(char **table, Array *array, int64_t size);
-void check_memory(char **table, const char *end);
+void check_memory(char **table);
 _Noreturn void stop_unknown_function(char **table);
-void start_run(Program *program);
+void start_run(Program *program, const char *stack_end);
 const char *get_fault(int64_t *size);
 
 void run_tests(const char *code_path);
