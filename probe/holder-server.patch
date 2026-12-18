@@ -1,5 +1,5 @@
 diff --git a/server/Command.gl b/server/Command.gl
-index af3bea9..85a5315 100644
+index cc6e413..ffeeb4c 100644
 --- a/server/Command.gl
 +++ b/server/Command.gl
 @@ -2,7 +2,7 @@
@@ -20,7 +20,7 @@ index af3bea9..85a5315 100644
      elseif command == "test" && count == 1
          return answer_tests(store, parameters[1])
      elseif (command == "uses" || command == "list" || command == "compare") && count >= 1
-@@ -22,20 +22,22 @@ function answer_request(store::Store, arguments::Vector{String}, input::String)
+@@ -22,22 +22,24 @@ function answer_request(store::Store, arguments::Vector{String}, input::String)
              references = -1
          end
          if command == "uses" && references >= 1
@@ -42,12 +42,14 @@ index af3bea9..85a5315 100644
 +        return answer_save(store, holder, parameters[1], parameters[2])
      elseif command == "write-seed" && count == 2
          return answer_write_seed(store, parameters[1], parameters[2])
+     elseif command == "build" && count == 3
+         return answer_build(store, parameters[1], parameters[2], parameters[3])
 +    elseif command == "probe-chain" && count == 2
 +        return answer_probe_chain(store, holder, parameters[1], read_program_number(parameters[2]))
      elseif command == "collect" && count == 0
          return answer_collect(store)
      elseif command == "load" && (count == 2 || count == 3)
-@@ -54,7 +56,7 @@ function answer_request(store::Store, arguments::Vector{String}, input::String)
+@@ -56,7 +58,7 @@ function answer_request(store::Store, arguments::Vector{String}, input::String)
              words = remove_text(words, "--whole")
          end
          if is_edit_command(command, length(words))
@@ -192,10 +194,10 @@ index 699caa4..8e1896f 100644
      hash = compute_files_hash(files)
      lock = check_call(open_file(SAVE_LOCK, OPEN_READ_WRITE | OPEN_CREATE), "open the lock of the saves")
 diff --git a/server/Seed.gl b/server/Seed.gl
-index 454df10..966c3db 100644
+index bdd2920..5d015ed 100644
 --- a/server/Seed.gl
 +++ b/server/Seed.gl
-@@ -398,7 +398,7 @@ function set_server_branch!(store::Store, clone::String)
+@@ -399,7 +399,7 @@ function set_server_branch!(store::Store, clone::String)
      add_check!(store, ProgramLine(Int[], Int[]), number, 0)
      add_branch!(store, SERVER_BRANCH, number)
      end_writing!(store)
