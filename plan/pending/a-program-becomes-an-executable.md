@@ -3,7 +3,8 @@
 > **Status (2026-12-18):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1 is
 > done ([section 13](#13-what-step-1-gave)). Step 2 is done ([section 15](#15-what-step-2-gave)).
 > [Section 16](#16-a-hello-world-from-a-clone-to-its-run) measures a hello world from a new clone to its run, as the base of a later work on
-> the speed and the size. Step 3 is done ([section 18](#18-what-step-3-gave)). Step 4 is in work ([section 19](#19-the-design-of-step-4)).
+> the speed and the size. Step 3 is done ([section 18](#18-what-step-3-gave)). Step 4 ran ([section 20](#20-what-step-4-gave)): the four parts of the proof hold, and five of
+> the six measures. Measure 2 does not hold, because each build computes the hash of `libc.so.6` again. The owner decides.
 
 ## 1. The goal
 
@@ -175,7 +176,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Needs* step 3 of [the system that needs no Julia](the-system-needs-no-julia.md).
 - [x] **Step 3: the ends of a run** (2026-12-18, design: section 17, result: section 18). The table of section 6, the limits, the missing library, and the rule for `collect`.
   *Done when* each row of the table has a test, and `collect` deletes the general code of a function that no branch has, and no other.
-- [ ] **Step 4: the proof and the measures** for the language of that day (design: section 19). Section 9, with a report in this plan.
+- [ ] **Step 4: the proof and the measures** for the language of that day (design: section 19, result: section 20; measure 2 waits for the owner). Section 9, with a report in this plan.
 - [ ] **Step 5: the parts of plans B to E.** Section 7, and then the proof again.
   *Done when* the proof holds for random programs with open calls, closures, exceptions, tasks and files.
   *Needs* these plans.
@@ -558,8 +559,9 @@ of the fault, with the exit code 1. 50 rounds give the 1,000 programs.
 
 **Part 2, kept code,** is the kind `builds`. A round makes 8 random programs, where the same name has another type, as in the comparison `questions`, and
 gives the first one to the branch. Each of its 50 edits takes one or two definitions of another of the 8 programs, and the file is built again. Then the
-server stops, the test deletes each row of the table `code` of the store with SQLite, and the server starts again on the same store. The build must give
-the same answer, and when it wrote a file, the same bytes. 20 rounds give the 1,000 edits.
+test deletes each row of the table `code` of the store with SQLite, and the file is built a second time. The server keeps running, because it reads the
+table for each block (changed in the work: the design stopped and started the server). The second build must give the same answer, and when it wrote a
+file, the same bytes, and it must compile again. 20 rounds give the 1,000 edits.
 
 - **Rejected:** a second store with the same edits. A slot gets its number at its first code, so the numbers of a second store differ, and with them each
   block.
@@ -586,3 +588,62 @@ When a limit does not hold, the report names the cause. Measure 2 is the one at 
 a build that compiles nothing needs 45 ms.
 
 **The tests:** `BuildTest.jl` runs one small round of each new kind.
+
+## 20. What step 4 gave
+
+Step 4 ran on 2026-12-18. The design of section 19 holds, with one change in part 2: the server keeps running when the test deletes the code.
+
+**The proof:**
+
+| Part | Result |
+|---|---|
+| 1. the same result | 50 rounds, 1,000 programs, 6,000 calls: no difference, 0 faults of the memory, 94.9 s with 4 processes |
+| 2. kept code | 120 rounds, 6,000 edits: 1,062 builds wrote a file and 4,938 refused, all equal to a build after the delete of all code, which compiled again. 98.3 s |
+| 3. without Giulia | the 6,000 calls in `ubuntu:22.04` (GNU C library 2.35): no difference, in 5.2 s. The container has no file of LLVM or SQLite, and no `giulia`. `debian:12` (2.36) gives no difference either |
+| 4. a large program | the compiler as a file of 309,857 bytes compiles its source to 4,458,614 bytes, the same as `run_calls` with `compile_text` |
+
+Most random edits of part 2 refuse, because they mix definitions from programs where one name has another type. So part 2 ran 120 rounds in place of
+20, to compare more than 1,000 files.
+
+**Two faults that the proof found, both fixed:**
+
+- **A 0 byte in the text of a fault.** The first run of part 1 gave 4 different calls in the rounds 1023 and 1045. `error` got a text such as
+  `"a\x7f\0\xc8"`, and the file printed only `a\x7f`, because `fprintf` with `%.*s` stops at a 0 byte. `stop_run` now writes the reason with `fwrite`.
+  `stop_with_error` of `BuildTest.jl` now has a 0 byte in its text.
+- **Lost lines in the list of the calls.** Julia opens a file with `"a"` and goes to its end once, without `O_APPEND`. So the 4 processes of part 1
+  lost 2 of 6,000 lines. Each round now writes its own list, and the container script checks that each output has a line.
+
+**The measures,** from [executable-measures.jl](../../probe/executable-measures.jl) in a job with 8 cores:
+
+| | Measure | Found | Limit | |
+|---|---|---|---|---|
+| 1 | first build of the compiler | `set` 582 ms and `build` 341 ms, 418 functions compiled | 2 s | holds |
+| 2 | build after an edit of one function | 65.5 ms, 1 function compiled; a build without an edit 52.1 ms | 50 ms | **does not hold** |
+| 3 | size of a file that only gives a number | 77,915 bytes | 80 kB | holds |
+| 4 | from start to end of this file | 0.196 ms, the median of 1,000 runs; `/bin/true` 0.163 ms | 1 ms | holds |
+| 5 | the compiler as a file, against the code of the tests | 141 ms against 145 ms, the median of 30 runs: 2.7 % faster | 5 % slower | holds |
+| 6 | the oldest C library | `GLIBC_2.34` | 2.35 | holds |
+
+A time of measures 1 and 2 is that of the client `giulia`, from its start to its end. The server started in the new store in 0.42 s, and the store had
+11.5 MB. Measure 4 starts the file with `posix_spawn` and waits for its end. In measure 5, both runs start a process and read the output through a pipe.
+
+**The cause of measure 2.** A build without an edit needs 4 ms for `give_zero`, but 45 to 55 ms for the hello world. The difference is the C function. A
+trace of the server shows that each such request reads all of `libc.so.6` (2,190,608 bytes) and then computes for 37.5 ms: the hash of the library,
+which is its version. The table `libraries` must keep this hash with the size and the time of the file, but it stays empty. Only the code of a C
+function asks for the version, and a build or a run of tests does not write what it asked into the store, so `LIST_LIBRARIES` stays empty too. With a
+library of 15 kB, the same build needs 6 ms. Each `test` of a program that calls `libc.so.6` has the same 37 ms. Without them, a build after an edit
+of one function would need about 28 ms, and one without an edit about 15 ms. These two numbers are estimates, not measures.
+
+**Proposal for the owner** (the assistant's): a request that computes the version of a library that the table does not have writes it into the table
+when it writes into the store, as a build that compiles does. A request that only reads computes it as today. The check of the size and the time of the
+file stays, so a library that changed gets its new hash. The other ways are a new limit for measure 2, or the version from the size and the time of
+the file without a hash, which does not see a library with the same size and time.
+
+**The tests:** `BuildTest.jl` passes 56 checks in 6.4 s, with a small round of `executables` and of `builds`. The whole suite passes with 3 processes:
+33 files, 68,488 checks, 86.6 s.
+
+**Open points:**
+
+- **musl.** A file does not start in `alpine:3`: the shell says `not found`, because the system has no loader of the GNU C library.
+- **Measure 3 is near its limit.** The run process has 74,160 bytes of the 77,915, and the code starts at a full page.
+

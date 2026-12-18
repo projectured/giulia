@@ -99,7 +99,10 @@ _Noreturn static void stop_run(const char *name, const char *reason, int reason_
     int program_size, branch_size;
     const char *program = find_source_line(source, "program ", &program_size);
     const char *branch = find_source_line(source, "branch ", &branch_size);
-    fprintf(stderr, "%s: %.*s\n%s: made from program %.*s of %.*s\n", name, reason_size, reason, name, program_size, program, branch_size, branch);
+    // The reason is written with fwrite, because the text of an error can hold a 0 byte.
+    fprintf(stderr, "%s: ", name);
+    fwrite(reason, 1, reason_size, stderr);
+    fprintf(stderr, "\n%s: made from program %.*s of %.*s\n", name, program_size, program, branch_size, branch);
     exit(1);
 }
 
