@@ -54,6 +54,17 @@ const TRIED_FILES = Dict(
                 push!(values, fill(1, 10^6)), sleep(0.001)
             end
         end
+        """,
+    # Three copies share the memory of the process until one of them writes it, so the memory counts one time, and the file is under its limit.
+    "Copying.jl" => """
+        @testset "copies" begin
+            values = fill(1, 4 * 10^7)
+            for _ in 1:3
+                @ccall(fork()::Cint) == 0 && @ccall(pause()::Cint)
+            end
+            sleep(2)
+            @test sum(values) == 4 * 10^7
+        end
         """)
 
 const ENDLESS_FILES = ["Endless.jl", "Waiting.jl"]
@@ -75,7 +86,8 @@ const EXPECTED_ANSWERS = Dict(
     "Endless.jl" => "over the limit of 8 s\n  in the test: a loop\n  at: Endless.jl:3",
     "Waiting.jl" => "over the limit of 8 s\n  in the test: a wait\n  at: Waiting.jl:3\nbefore the wait",
     "Crashing.jl" => "ended with the signal 11\n  in the test: a crash\n  at: Crashing.jl:3",
-    "Filling.jl" => "over the limit of 700 MB of memory\n  in the test: memory")
+    "Filling.jl" => "over the limit of 700 MB of memory\n  in the test: memory",
+    "Copying.jl" => "1 checks")
 
 make_test_command(arguments...) = `$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) $(joinpath(@__DIR__, "runtests.jl")) $arguments`
 
@@ -95,7 +107,7 @@ read_group(path) = parse(Int, read(path * ".group", String))
             @testset "$name" for name in basename.(paths)
                 @test startswith(get(answers, name, answer), EXPECTED_ANSWERS[name])
             end
-            @test contains(answer, r"^2 of 2 files did not pass, 0 checks, [\d.]+ s$"m) && contains(answer, r"^4 of 5 files did not pass, 4 checks, [\d.]+ s$"m)
+            @test contains(answer, r"^2 of 2 files did not pass, 0 checks, [\d.]+ s$"m) && contains(answer, r"^4 of 6 files did not pass, 5 checks, [\d.]+ s$"m)
             @test all(path -> has_no_process(read_group(path)), paths)
         end
     end
@@ -149,6 +161,7 @@ read_group(path) = parse(Int, read(path * ".group", String))
         ask(arguments...) = read_errors(make_test_command(arguments...))
         @test ask("--limit", "x") == ask("--unknown", 1) == ask("--limit") == "the options are --processes <number>, --limit <number>, --memory <number>\n"
         @test startswith(read_errors(`$(make_julia_command()) $(joinpath(@__DIR__, "run-comparisons.jl")) unknown 1`), "say a kind and the number of its rounds. The kinds are agents, ")
-        @test startswith(ask("NoTest"), "there is no test file NoTest. The test files are ExplanationTest, ")
+        answer = ask("NoTest")
+        @test startswith(answer, "there is no test file NoTest. The test files are ") && contains(answer, ", WorkersTest, ")
     end
 end

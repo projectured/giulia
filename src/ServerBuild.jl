@@ -1,11 +1,10 @@
 # Makes the server, which is a program in the folders `compiler` and `server`: the executable `giulia`, and beside it the folder `seed`
-# with the machine code.
+# with the machine code. The tests use it. A clone starts from the seed in git instead, which `giulia write-seed` writes.
 
-const SERVER_FILES = ["System", "Sha256", "Json", "Database", "NumberMap", "Sort", "Store", "ProgramStore", "StoredQuestion", "StoredThing", "StoreWrite", "OpenProgram",
-                      "Library", "Llvm", "CodeBlock", "Code", "TestRun", "ShowAnswer", "EditAnswer", "MergeAnswer", "QueryAnswer", "ProgramRun", "Explanation", "SaveAnswer", "LoadAnswer", "Collect", "BranchAnswer", "Keeper", "Server", "Usage", "Command"]
+const ROOT_FOLDER = dirname(@__DIR__)
 # The files that make a block of machine code from a text for LLVM. A block holds only for their version.
 const BLOCK_FILES = ["Llvm", "CodeBlock"]
-const SERVER_FOLDER = joinpath(dirname(@__DIR__), "server")
+const SERVER_FOLDER = joinpath(ROOT_FOLDER, "server")
 
 # The functions of the compiler have the slots before this one, so that a new one changes no number of the server.
 const FIRST_SERVER_SLOT = 2049
@@ -13,12 +12,12 @@ const FIRST_SERVER_SLOT = 2049
 # The server keeps no text, array or struct between two events, so its state holds only numbers.
 const SERVER_STATE = "ServerState"
 
-# The server has a store in the place of these files.
-const COMPILER_PATHS = [joinpath(CompilerInJulia.FOLDER, "$file.gl") for file in CompilerInJulia.FILES if !(file in ("EmptyStore", "NoStore"))]
+"The files of the server, which `server/groups` names in their order."
+read_server_paths() = [joinpath(ROOT_FOLDER, line) for line in readlines(joinpath(SERVER_FOLDER, "groups")) if !isempty(line)]
 
 "The source of the server. `starts` has the first byte of each file, and its path."
 function read_server_source()
-    paths = [COMPILER_PATHS; [joinpath(SERVER_FOLDER, "$file.gl") for file in SERVER_FILES]]
+    paths = read_server_paths()
     source, starts = IOBuffer(), Pair{Int,String}[]
     for path in paths
         push!(starts, position(source) + 1 => path)
@@ -53,7 +52,8 @@ function write_server(folder::String)
     source, starts = read_server_source()
     program = check_server(source, starts)
     slots = [program.names.texts[slot] for slot in list_server_slots(program)]
-    compiler_source = join((read(path, String) for path in COMPILER_PATHS), '\n')
+    compiler_paths = filter(path -> startswith(relpath(path, ROOT_FOLDER), "compiler/"), read_server_paths())
+    compiler_source = join((read(path, String) for path in compiler_paths), '\n')
     parts = Set(program.names.texts[definition.slot] for definition in Compiler.read_definitions(compiler_source, program.names).definitions)
     numbers = number_slots!(joinpath(folder, "slots"), slots, parts)
 
@@ -73,9 +73,10 @@ function write_server(folder::String)
     table = Int[maximum(values(numbers)), length(slots), part_count, numbers[make_slot], offsets[end-2], numbers[advance_slot], offsets[end-1], 8 * length(state.field_names), entries...]
     write_file!(joinpath(folder, "seed", "code"), code)
     write_file!(joinpath(folder, "seed", "table"), reinterpret(UInt8, table))
-    write_file!(joinpath(folder, "seed", "parts"), codeunits(write_parts(program, numbers, part_slots, part_count)))
     block_source = bytes2hex(sha256(join(read(joinpath(SERVER_FOLDER, "$name.gl"), String) for name in BLOCK_FILES)))
-    write_file!(joinpath(folder, "seed", "block-source"), codeunits(block_source))
+    # The tests never start the server of a clone from this seed, so it names the build as its maker.
+    head = "program $(bytes2hex(sha256(source)))\nmaker the build of the tests\nblocks $block_source\n"
+    write_file!(joinpath(folder, "seed", "source"), codeunits(head * write_parts(program, numbers, part_slots, part_count)))
     return joinpath(folder, "giulia")
 end
 
@@ -168,7 +169,7 @@ end
 
 """
 The name and the version of each function of the compiler, with one line for each. The line `n` is for the function whose mark is the byte `n`
-of the array that `share_marks` in `runtime/Server.c` gives.
+before the program table, which `get_marks` in `runtime/Server.c` gives.
 """
 function write_parts(program, numbers::Dict{String,Int}, slots::Vector{String}, part_count::Int)
     lines = fill("", part_count)

@@ -36,7 +36,7 @@ projectured editor and a simulation IDE that is built on it.
 | [GR-JULIA-SYNTAX](#gr-julia-syntax) | The syntax is a subset of Julia | built |
 | [GR-FAST-CODE](#gr-fast-code) | Machine code from LLVM, as fast as Julia | in part |
 | [GR-C-LIBRARIES](#gr-c-libraries) | A program uses C and C++ libraries | in part |
-| [GR-EXECUTABLE](#gr-executable) | A program runs without Giulia | planned |
+| [GR-EXECUTABLE](#gr-executable) | A program runs without Giulia | in part |
 
 ## The cycle
 
@@ -72,8 +72,9 @@ function, or one that calls it.
 ### GR-AGENT-TOOLS
 
 An agent asks the program, changes it, and controls the instances that run it, with few commands. It can use the same functions in its own code. Text is always a fallback, also
-for the whole program: print, edit, parse. A request takes effect completely, or not at all. The owner decided this on 2026-12-17. The queries and the edits by text are built as
-commands. The functions in code and the instances are planned in [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md).
+for the whole program: print, edit, parse. A request takes effect completely, or not at all. The owner decided this on 2026-12-17. The queries, the edits by text, and the
+results of the tests in the answer of an edit are built as commands. The functions in code and the instances are planned in
+[the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). [The tools of an agent](../design/agent-tools.md) says how the parts fit together.
 
 ### GR-OWN-CYCLE
 
@@ -158,5 +159,5 @@ Giulia, and structs that C takes by value, are open.
 ### GR-EXECUTABLE
 
 An agent can make one file from a program, and a person starts it on a Linux system that has no Giulia. The owner asked for this on 2026-12-17. The system must
-have the C libraries that the program uses. It is planned in
-[a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md).
+have the C libraries that the program uses. `giulia build` makes such a file, by step 2 of
+[a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md). The ends of a run, the proof and the measures are open.

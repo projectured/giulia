@@ -7,7 +7,7 @@ the branch `main`.
 
 The system has three parts. The compiler is written in the language itself. A Julia package compiles it one time, and has the
 store and the server. A small program in C, `giulia`, sends the commands of an agent to the server, and it also runs the
-tests and the programs. An agent can edit a program, test it, merge branches, and run a program that takes each edit.
+tests and the programs. The same program in C starts each executable that `giulia build` writes. An agent can edit a program, test it, merge branches, and run a program that takes each edit.
 
 ## The processes
 
@@ -26,6 +26,7 @@ agent ── giulia run ──> a program that runs  <── each change of its 
 | run process | `giulia run-tests`, which the server starts for each request that must run a test. It maps the code file and fills a program table. |
 | copy | One for each test, made with `fork`. |
 | program that runs | `giulia run <branch>`. The process of the command runs the program itself. The server sends it each change of the branch. |
+| executable | a file that `giulia build` writes: the run process with one program behind its end. It runs without a server, a store, LLVM and SQLite. |
 
 The server starts with `julia --threads=auto --project=<giulia> -m Giulia <folder of the store>`. Without `--threads=auto`,
 it uses one processor for the checks and the machine code. It builds `giulia` with the C
@@ -34,9 +35,23 @@ stays.
 
 ### The server that is written in the language
 
-The folder `server/` has a second server, which is in work. The agents do not use it yet. It is a program of the language, and
-`julia --project --threads auto server/build.jl` builds it into the folder `build/`: the executable `giulia`, and the folder `seed/` with the
-machine code of the files in `compiler/` and `server/`. `giulia start <folder>` opens the store in a folder.
+The folder `server/` has a second server, which is in work. The agents do not use it yet. It is a program of the language: the files that
+`server/groups` names, in `compiler/` and `server/`. For the tests, `julia --project --threads auto server/build.jl` builds it into the folder `build/`:
+the executable `giulia`, and the folder `seed/` with its machine code. `giulia start <folder>` opens the store in a folder.
+
+A clone starts it without Julia, from the seed in the folder `seed/` of the repository
+([decision 82](design-decisions.md#82-a-clone-compiles-its-server-until-the-compiler-gives-its-own-code)):
+
+```
+cc -std=c11 -D_GNU_SOURCE -O2 -rdynamic -o giulia runtime/*.c
+./giulia start store &
+```
+
+- `runtime/Server.c` takes the code from the folder `server` of the store, and else from the folder `seed` beside the program `giulia`. The first start of
+  a clone compiles the server from the source of the clone, until the compiler gives its own code. `giulia write-seed` writes a new seed
+  ([The seed and the start of a clone](#the-seed-and-the-start-of-a-clone)).
+- `giulia build <branch> <function> <file>` writes an executable, which runs one function of a program without the server
+  ([An executable](#an-executable)).
 
 - `runtime/Server.c` loads the machine code, and calls `make_state` one time and then `advance` again and again. Each call of `advance`
   waits for one event with `epoll`.
@@ -105,6 +120,8 @@ It now answers `branch`, `delete-branch`, `show`, `test`, `set`, `rename`, `dele
 | `giulia save <branch> <folder>` | writes the program as files into a folder of a git repository |
 | `giulia load <folder> <branch> [<commit>]` | lets a branch have the program of a commit, which is `HEAD` when the command names none |
 | `giulia collect` | deletes what no branch, no file in git and no process needs |
+| `giulia write-seed <branch> <folder>` | writes the seed of a branch into a folder; only the server in the language |
+| `giulia build <branch> <function> <file>` | writes a file that runs a function with the arguments of its command line; only the server in the language |
 
 `--from` is the number of the program in which the agent read the names and the text. Each answer has this number. When the branch has
 a newer program, the server makes the edit in the older one and merges it into the newer one ([Many agents](#many-agents)). The older program must be in the
@@ -203,6 +220,9 @@ An agent can change this text and send it back. What `set` does with it depends 
 
 [WholeText.gl](../../compiler/WholeText.gl) splits the text into its groups, and does what only a whole text does. The rest is the work of the binder.
 
+[The tools of an agent](agent-tools.md) says how the queries, the edits and the results of the tests fit together in the work of an agent, and how
+the planned instances fit to them.
+
 ## Things, names and places
 
 A program is a set of things. A **thing** is a struct, a field, a function, a method of a function, a constant or a group. It has a
@@ -284,6 +304,8 @@ text ── Binder ──> contents with numbers ── Store ──> a new prog
 | [FunctionRun.c](../../runtime/FunctionRun.c) | `giulia run-functions`: runs functions that get a text and give a text, for the tests of the compiler |
 | [TracedRun.c](../../runtime/TracedRun.c), [Comparison.c](../../runtime/Comparison.c) | `giulia compare-test-runs`: runs a test in two programs side by side, and finds the first call that gives something else |
 | [ProgramRun.c](../../runtime/ProgramRun.c) | runs a program, and takes its edits between two steps |
+| [Server.c](../../runtime/Server.c) | loads the code of the server in the language from the store or from a seed, and runs it |
+| [Executable.c](../../runtime/Executable.c) | finds a program behind the end of its own file, and runs it with the arguments of the command line |
 
 ## The compiler
 
@@ -535,20 +557,25 @@ Four more things belong to the code:
 - **Descriptions.** The entry of the slot of a type is its description: the kind, the size of a value or of one element, and the place of each pointer in it. A
   struct that can not change lies inside another value, so it adds its places to those of the value. The compiler writes a description as a constant in a text for
   LLVM, so its block is made in the same way as the block of a C function. The search for free memory reads the descriptions
-  ([decision 81](design-decisions.md#81-the-slot-of-a-type-holds-the-description-of-the-type)).
+  ([decision 89](design-decisions.md#89-the-slot-of-a-type-holds-the-description-of-the-type)).
 - **C functions.** A C function has a slot, such as `ccall((:strlen, LIBC))`. Its block gives the address of the function.
   The text of this block has the version of the library, so a new library gives it another key.
 
 Texts and other constants lie in the block, after the code.
 
+The store keeps the code for two machines. The tests and the programs that run use the code of the processor of this machine. The server in the
+language, a seed and an executable use the code of each x86-64 processor
+([decision 83](design-decisions.md#83-the-server-and-a-seed-have-the-code-of-each-x86-64-processor)). LLVM makes both from the same text, and the key of a
+block holds the machine.
+
 ## The memory of a run
 
 A run keeps its structs that can change, its arrays and its texts in a region of memory. The region has the size of the limit of the run: 4 GB, or
-less when the request says so. [Machine.c](../../runtime/Machine.c) has two forms of it:
+less when the request says so. In an executable, it has the size of the memory of the machine. [Machine.c](../../runtime/Machine.c) has two forms of it:
 
 | Run | Where its values lie | When memory becomes free |
 | --- | --- | --- |
-| a run of `call_function`: a test, a function of `run-functions`, a step of a program that runs, an event of the server in the language | in pages of 64 KB | a search frees each page without a live value |
+| a run of `call_function`: a test, a function of `run-functions`, a step of a program that runs, an event of the server in the language, an executable | in pages of 64 KB | a search frees each page without a live value |
 | a traced run of `compare-test-runs`, and the compiler in the process of Julia | one after the other | at the end of the run |
 
 The function `allocate` of the machine chooses the form. The code of a program takes memory from the room, from `next` to `end` of the machine, and
@@ -590,8 +617,8 @@ after:   page 1 free             page 2 free                  page 3 | d . . . |
 ```
 
 The marks are one bit for each 8 bytes of the region, beside it. The list of the pages, the marks and the lists of the search are mapped without memory
-behind them, so a run uses only what it writes ([decision 82](design-decisions.md#82-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
-[decision 83](design-decisions.md#83-a-search-moves-the-values-of-each-nearly-empty-page)).
+behind them, so a run uses only what it writes ([decision 90](design-decisions.md#90-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
+[decision 91](design-decisions.md#91-a-search-moves-the-values-of-each-nearly-empty-page)).
 
 **The settings of the tests.** [Setup.jl](../../test/Setup.jl) sets three variables for each run process of the tests:
 
@@ -696,6 +723,94 @@ breaks a limit.
 The process maps a range of 64 GB of addresses for the code file, so it sees code that comes later. One program has
 0.12 MB of memory of its own, and 0.20 MB when the program has 10,000 functions.
 
+## The seed and the start of a clone
+
+The server in the language is a program of the language. So a machine needs its machine code before it can compile anything. The folder
+[seed/](../../seed/) of the repository holds this code. A seed is three files
+([decision 81](design-decisions.md#81-a-seed-is-the-code-of-a-server-with-the-slots-of-the-store-that-wrote-it)):
+
+| File | What it holds |
+| --- | --- |
+| `code` | a block for each function that `make_state()` and `advance` reach, in the order of their slots |
+| `table` | the header, and the slot and the place of each block |
+| `source` | the hash of the program, of the compiler and machine that made the code, and of the code that makes a block. Then a line for each function of the compiler: its name as `show` writes it, and the hash of its text for LLVM. |
+
+A block holds the numbers of the slots that it calls. So a seed keeps the numbers of the store that wrote it, and its server has a program table of its own.
+
+**The first start of a clone** goes in rounds ([decision 82](design-decisions.md#82-a-clone-compiles-its-server-until-the-compiler-gives-its-own-code)):
+
+1. `runtime/Server.c` finds no folder `server` in the store, so it loads the seed beside the program `giulia`.
+2. The folder of the program has `server/groups`. A copy of the server gives the branch `server` the files that this list names. It writes the code of
+   this branch into the folder `server` of the store (`server/Seed.gl`).
+3. The server starts again with this code. When the compiler that made the code has another hash than the new compiler, the new one compiles the branch again.
+4. When the result has the bytes of the code before it, the server is ready. Else it starts one more time, and the third result must have the bytes of the second one.
+
+A store that has its own server starts in 0.11 s. A clone of this commit is ready after two rounds: in 4.2 to 4.7 s on 2 cores, and in 22.9 s on 1 core of
+a full machine. An error in the source stops the start, and the answer names the error.
+
+**A new seed.** `giulia write-seed server seed` writes the seed of the branch `server` into a folder. When the server starts to use a new part of the
+language, the old seed can not compile the server. Such a change needs two commits:
+
+1. The compiler learns the new part, and no code uses it. A clone of this commit starts with the old seed, and its `write-seed` gives the new seed.
+2. The server uses the new part, and the commit has the new seed.
+
+The test "the seed in git starts a clone of this commit" in [SeedTest.jl](../../test/SeedTest.jl) fails for a commit that needs a new seed and has none. A probe
+showed both commits with the operator `%`.
+
+**The seed in git** has 1,338 functions in 782,785 bytes: `code` has 692,201 bytes, `table` 21,472 and `source` 69,112.
+
+**The tests** start the server from the build of Julia. `julia --project --threads auto server/build.jl` writes `build/giulia` and `build/seed/`. The
+folder `build/` has no `server/groups`, so a store of a test has no branch `server`, and starts with the code that Julia wrote.
+
+## An executable
+
+`giulia build main 'count_words(Vector{String})' count-words` writes the file `count-words`. A person runs it with `./count-words notes.txt` on a Linux
+system with an x86-64 processor and the C libraries that the program uses. The system needs no Giulia, no LLVM and no SQLite
+([decision 68](design-decisions.md#68-an-executable-is-the-run-process-with-a-program-behind-its-end)).
+
+The file is the run process with a program behind its end:
+
+| Part | What it holds |
+| --- | --- |
+| the run process | the bytes of the program `giulia` of the server, without a program behind its end |
+| the list | eight 64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function, the form, the place and the size of the code, and the size of the source. Then a slot and a place for each block. |
+| the source | the lines `branch main`, `program 12` and `function count_words(Vector{String})`, and the line `llvm` with the version of LLVM |
+| the code | from the next full page: the blocks in the order of their slots, and then the code that calls the start function |
+| the end | the place of the list, and the 8 bytes `giulia:1` |
+
+**The build** is in `server/Build.gl`. It checks the command in this order. When a check fails, the answer names the problem, and the build writes no file:
+
+1. The branch has exactly one function with this text.
+2. No function that it reaches has an error. The answer names each one.
+3. The function takes `Vector{String}` or nothing, and gives `Int` or `nothing`.
+
+The errors come before the form, because the result type of a function with an error is not sure.
+
+The file has the code of each x86-64 processor, and the calls go through the program table, as in a test
+([decision 67](design-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests)). The store keeps this code, so a second build compiles only the
+functions that changed. The blocks keep the numbers of their slots, and the table has empty places for the other slots. The file holds no time and no
+path, so one program gives the same bytes. The answer gives the program, the count of the functions and of those that the build compiled, the size, and
+the C libraries:
+
+```
+{"program": 2, "file": "/home/…/count-words", "functions": 8, "compiled": 8, "size": 79393, "libraries": ["libc.so.6"]}
+```
+
+**The start** is in `runtime/Executable.c`. The function `main` of `giulia` first looks at the end of its own file. Without the mark, it is the command
+`giulia`. With the mark, it maps the code, fills the program table, and calls the start function with the arguments of the command line, without the name
+of the file. The texts of the arguments lie outside of the region of memory. The region has the size of the memory of the machine, the stack has 8 MB,
+and there is no time limit.
+
+| How the run ends | Exit code |
+| --- | --- |
+| the function gives a number from 0 to 255 | this number |
+| the function gives `nothing` | 0 |
+| the function gives another number | 1, with the line `count-words: the exit code 256 is not from 0 to 255` |
+| a fault, a full stack or no more memory | 1, with a line of the name of the file and the reason |
+
+The file of `count_words` has 79,393 bytes. It loads only the C library. It runs in a container of `bwrap` that has only the file, the C library and its
+loader, and in a container of Ubuntu 22.04 that has no LLVM and no SQLite.
+
 ## The tests
 
 `julia --project test/runtests.jl` runs them all, and `julia --project test/runtests.jl StoreTest BinderTest` runs two of the files.
@@ -715,7 +830,9 @@ BinderTest           over the limit of 60 s  62.1 s
 
 [TestFiles.jl](../../test/TestFiles.jl) has the list of the files, and says which ones need the setting `copy limit=0`. [runtests.jl](../../test/runtests.jl) gives each file a
 process of its own. At most 8 run at the same time, and fewer on a machine with fewer free cores or less free memory. A file has limits: 60 s and
-3,000 MB. The options `--processes`, `--limit` and `--memory` change these numbers. [Workers.jl](../../test/Workers.jl) starts the processes. When one reaches
+3,000 MB. The options `--processes`, `--limit` and `--memory` change these numbers. The memory of a process is `Pss_Anon` of
+`/proc/<pid>/smaps_rollup`. A page that many processes share counts in each one only for its part, so a fork that only reads the memory of its parent
+adds little. The runner reads this file only for the processes of the test files, because one read takes about 0.4 ms. [Workers.jl](../../test/Workers.jl) starts the processes. When one reaches
 its limit, the answer says which test ran and in which lines. When the memory of the machine is
 full, the system ends a process. Such a file runs again when there is room, at most two more times. Each process has a group of its own for the processes that it starts, such as a server. This group ends
 with the file, and also when someone stops the command. A path in place of a name runs a file that is not a part of the tests, with all
@@ -769,6 +886,11 @@ Some kinds of tests are special:
 - **The memory:** each run process searches for free memory after each 100 values, moves each page that can move, puts a pattern into each free page,
   and checks its values after each call. Two functions of [LanguageTest.jl](../../test/LanguageTest.jl) make 20 MB of short-lived values in a run of 1 MB.
   The first one ends only when the search gives their memory back. The second one keeps each 100th value, so it ends only when the moves empty the pages.
+- **The seed:** the seed in git starts a clone of this commit, and the compiler of the clone compiles itself to the same bytes. A source with an
+  error stops the start with the error ([SeedTest.jl](../../test/SeedTest.jl)).
+- **An executable:** [BuildTest.jl](../../test/BuildTest.jl) builds a program and runs the file, also in a container of `bwrap` with only the C library
+  and its loader. Two builds of one program give the same bytes, and a build after an edit of one function compiles one function. A machine where
+  `bwrap` can not make a container skips this test.
 - **The documents:** [DocumentationTest.jl](../../test/DocumentationTest.jl) checks the header and the links.
 
 ### The random comparisons
@@ -860,3 +982,6 @@ see, such as `> 0` in place of `!= 0` for a count. A missed fault is a question 
 - A program that runs does not see that the file of a C library changed.
 - A page that a word of the stack points into does not move. A word of the stack that looks like an address keeps a dead value alive.
 - A program has no `GC.gc()`, `objectid`, weak references and `fix_address!` yet. C must not keep an address of a value after its call.
+- `strip` removes the program from an executable.
+- The message of a fault of an executable does not name the program that made it.
+- The line of an error in the source of a clone is the line in the text of all files of the server together, and not the line of its file.

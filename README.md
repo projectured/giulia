@@ -40,6 +40,20 @@ After an edit of one function, the results of its tests come in 4 ms, and in 8 t
 It needs Linux on an x86-64 processor, Julia 1.14, a C compiler with the name `cc`, SQLite 3, and LLVM with a version from 20 to 23. Ubuntu has the
 two libraries in the packages `libsqlite3-0` and `libllvm22`.
 
+The server that is written in the language does not need Julia. The agents do not use it yet. A clone starts it from the machine code in the folder `seed`:
+
+```
+cc -std=c11 -D_GNU_SOURCE -O2 -rdynamic -o giulia runtime/*.c
+./giulia start store &   # the first start compiles the server of the clone, and then runs it; store/giulia is its command
+```
+
+This server also makes a file that runs a function of a program on a Linux system without Giulia, LLVM and SQLite:
+
+```
+store/giulia build main 'count_words(Vector{String})' count-words
+./count-words notes.txt
+```
+
 | Folder | What it holds |
 | --- | --- |
 | [documentation/](documentation/README.md) | why Giulia exists, what it must do, how it is built, and why not otherwise |

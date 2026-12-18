@@ -162,6 +162,7 @@ const QUERY_MOVE_CODE = 86
 const QUERY_CHANGED_CONTENTS = 87
 const QUERY_CHANGED_PLACES = 88
 const QUERY_ALL_RECORDS = 89
+const QUERY_CODE_SIZE = 90
 const QUERY_COUNT = 100
 
 mutable struct Store
@@ -170,6 +171,7 @@ mutable struct Store
     statements::Vector{Int}                  # the statement of each query, or 0 before its first use
     compiler::Int                            # the number of the compiler of this server
     machine::Int                             # the number of the text that says what makes the machine code and what runs it
+    general_machine::Int                     # the same for the code of each x86-64 processor, which a seed has
     part_numbers::Vector{Int}                # for each function of the compiler, the number of its name
     part_versions::NumberMap                 # the hash of the version of each function, by the number of its name
     marks::Int                               # the address of the marks of these functions
@@ -179,7 +181,7 @@ mutable struct Store
 end
 
 function make_store()
-    return Store(0, 0, Int[], 0, 0, Int[], make_number_map(), 0, false, Int[], Int[])
+    return Store(0, 0, Int[], 0, 0, 0, Int[], make_number_map(), 0, false, Int[], Int[])
 end
 
 # The statement of a query, ready for its values. A function reads all rows of a statement before it calls another one that can need the same query.
@@ -197,7 +199,7 @@ function connect_to_store()
     # A loss of power can take the last changes away, and no other one. The keeper brings the log into the database. After that, the log gets smaller again
     # when it is larger than 16 MB.
     run_commands!(database, "PRAGMA synchronous = NORMAL; PRAGMA wal_autocheckpoint = 0; PRAGMA journal_size_limit = 16777216")
-    return Store(0, database, make_zeros(QUERY_COUNT), 0, 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()), false, Int[], Int[])
+    return Store(0, database, make_zeros(QUERY_COUNT), 0, 0, 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()), false, Int[], Int[])
 end
 
 # Give a copy of a request a connection of its own, because a process must not use a connection that another process opened.

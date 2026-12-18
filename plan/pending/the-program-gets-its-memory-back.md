@@ -431,7 +431,7 @@ shows. Without a setting, a search starts as section 5 says.
   description is never called. Now it also keeps the code of each C function and type in the `called_slots` of the answer about each function, as the server in Julia
   does with `made_callers`. The C functions had the same gap, but the random programs have none. All 31 test files pass (68,417 checks), and the comparisons
   `language` 6, `programs` 4, `reports` 2, `servers` 16, `store` 6, `collect` 4, `proof` 4 and `questions` 8 rounds show no difference.
-  [Decision 81](../../documentation/design/design-decisions.md#81-the-slot-of-a-type-holds-the-description-of-the-type).
+  [Decision 89](../../documentation/design/design-decisions.md#89-the-slot-of-a-type-holds-the-description-of-the-type).
 - [x] **Part 2: the pages, the marks and the free pages.** *Done when* all tests pass with a search after each 100 values, and a program that makes 100 GB of short-lived values
   ends with the right result.
   **Done.** All 31 test files pass with the setting `GIULIA_SEARCH_EACH=100` and the check (68,410 checks, 93.9 s in 2 processes). The comparisons
@@ -456,7 +456,7 @@ shows. Without a setting, a search starts as section 5 says.
     SQLite copies the bytes. No other C function of the server keeps an address after its call. The comparisons `servers`, `store`, `loads` and `exchange`
     show no difference after the change. In one of 4 runs of NewServerTest, the check that kills a process in its write found no write of one kind in
     40 tries; the other 3 runs passed. The count of its checks changes with the tries, from 169 to 195, so the check depends on time.
-  - [Decision 82](../../documentation/design/design-decisions.md#82-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
+  - [Decision 90](../../documentation/design/design-decisions.md#90-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
     the section "The memory of a run" of the [anatomy](../../documentation/design/system-anatomy.md#the-memory-of-a-run), and the requirement
     [GR-MEMORY-BACK](../../documentation/requirement/requirements.md#gr-memory-back) describe it.
 - [ ] **Part 3: the moves,** with `fix_address!` and `free_address!`. *Done when* all tests pass while each page that can move moves at each search.
@@ -475,7 +475,7 @@ shows. Without a setting, a search starts as section 5 says.
     the frees clear the marks of each page that they free.
   - With the limit of 256 MB, a run of 1 MB is full before its first search, and no page is free for the moves. So a region smaller than 1 GB searches
     after a quarter of it.
-  - [Decision 83](../../documentation/design/design-decisions.md#83-a-search-moves-the-values-of-each-nearly-empty-page) and the anatomy describe it.
+  - [Decision 91](../../documentation/design/design-decisions.md#91-a-search-moves-the-values-of-each-nearly-empty-page) and the anatomy describe it.
 - [ ] **Part 4: what a program and the server use.** `GC.gc()`, `objectid`, a run that keeps its memory, a search between two runs with the roots that its caller gives, and the
   pages that a copy of the process shares with its parent.
 - [ ] **Part 5: the proof and the measures.** The proof of section 12 for 1,000 random programs, and the measures that this step can reach.
