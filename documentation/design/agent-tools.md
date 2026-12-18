@@ -122,7 +122,8 @@ giulia stop work
 - **A request holds no definition.** A new function or struct goes into the branch with `set`.
 - **A copy of the instance is the backup** ([decision 37](design-decisions.md#37-the-code-of-a-request-runs-in-the-instance-and-a-copy-is-the-backup)).
   The code runs in the instance. When it fails, the instance ends, and the copy takes its place. A probe killed each process at each point of a
-  request: 66,591 kills in 65,334 requests left no half-done state.
+  request: 66,591 kills in 65,334 requests left no half-done state. `giulia start --no-backup` makes an instance without the copy, for many short
+  requests in a large instance, or for a C library with threads of its own. Its variables can then be changed in part after a failure.
 - **An update changes no value.** `update` gives the instance the newest program of its branch. It is refused when a variable is or holds a struct that
   changed, and the answer names the variable and the way to the struct. The agent then moves the data to the new struct with requests of its own. After
   a `set`, each answer of `evaluate` names the functions that the branch has in a newer version.

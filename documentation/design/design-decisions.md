@@ -480,6 +480,9 @@ takes its place only when the code fails.
   instance is then a new process each time.
 - **Cost:** 41 to 80 ms for each request of an instance with 1,000 MB, and 0.4 to 0.9 ms with 10 MB.
 - **Limit:** a file that the code wrote stays.
+- **Without a backup:** the owner decided on 2026-12-18 that the backup is there by default, and that `giulia start --no-backup` makes an instance
+  without it. It is for many short requests in a large instance, and for a C library with threads of its own, which a copy can stop. When the code of
+  such an instance fails, the variables can be changed in part, and the answer says so. The branch still takes an edit only when the code ends well.
 - **Shown by:** [instance-kill.c](../../probe/instance-kill.c), where a process dies at each point of a request, and
   [instance-copy.c](../../probe/instance-copy.c) for the cost.
 

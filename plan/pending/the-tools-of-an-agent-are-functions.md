@@ -44,6 +44,7 @@ way to edit, and this plan adds no command that changes a part of a definition.
 | 5 | An instance takes new versions when the agent asks. The system only checks that no old value of a changed struct exists and that no changed function runs. It converts nothing, and it makes no value again without a request. | the owner, 2026-12-17, in the discussion about the port of the editor |
 | 6 | Giulia is for programs of any kind, and has no knowledge of projectured. | the owner, 2026-12-17 |
 | 7 | `list` with a text prints the lines that contain it, a group limits a query, `uses` takes more than one name, and `compare` prints only the changed lines. | the owner, 2026-12-17, who accepted this proposal after step 1 |
+| 8 | The backup of an instance is there by default. `giulia start --no-backup` makes an instance without it, for many short requests in a large instance, or for a C library with threads of its own. The rule for the branch has no such option. | the owner, 2026-12-18, who accepted this proposal |
 
 All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
 
@@ -148,6 +149,8 @@ A request can change two things: the instance in which it runs, and the branch o
 - **Both together.** The instance first says that the code ended, and it runs no more code of the agent. Then the server
   stores the edit, and then the backup ends. If the instance dies after the server stored the edit, the backup does not take
   its place. The instance is then gone, as after `stop`, and the answer says so.
+- **An instance without a backup** (decision 8). When its code fails, the instance stays, and the answer says that the variables can be changed in part. A
+  crash ends it with all its variables. The rule for the branch holds also for such an instance.
 - **Another agent changed the branch in this time.** A request that changes the program then fails, and nothing takes
   effect. The agent sends it again. A request that only reads goes on with the program that it started with.
 - **An update of the instance** is a request too, and follows the same rule.
@@ -445,6 +448,66 @@ form of the text, an example, and a table of what each of the two commands does.
 | `set --whole` with the whole program, and its tests | 100 ms | 70 MB |
 
 The whole text is a fallback, and no limit was set for it. [run-measures.jl](../../test/run-measures.jl) now has 250 ms as number 11, a proposal of the assistant.
+
+### 10.4 The design of step 4
+
+Written on 2026-12-18, before the work. All choices are proposals of the assistant, but where a line names the owner.
+
+**The parts of the system.**
+
+```
+agent ── giulia evaluate work 'code' ──> server ── a copy of the holder of the branch of `work` ──> instance `work` (a run process)
+                                                    checks the code as a function, and compiles it     makes its backup, runs the code,
+                                                    with the program of `work`                         and prints the value
+```
+
+- **An instance is a run process** with a new way to work, `giulia run-instance`. It maps the code file, as a test and a program that runs, and it keeps
+  its region between two requests. Today `start_run` empties the region before each call.
+- **The server knows each instance in the table of the holders** of [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md): the same way to
+  read the command before a process exists, to give a connection to a process, and to end a process after a pause. An instance ends one hour after its
+  last request, and it does not count in the N of the holders.
+- **A request goes to a copy of the holder of the branch of the instance.** The copy checks and compiles the code, and sends the machine code and the
+  layout of the variables to the instance. When the instance has an older program than the holder, the copy reads that program from the store, as the
+  plan of the holder does for `--from`.
+- **The machine code of a request** goes into the code file, as each other block. Its key is its text for LLVM, so the same code with the same types of
+  variables compiles one time. `collect` keeps the code and the program of each instance.
+
+**A request is a function.** The copy makes a function from the code of the agent. Its arguments are the variables of the instance, with their types.
+The compiler checks it as each other function, and the store gets no definition. Its result is a block in memory with the value of the last expression
+and each variable that the code assigns at its top level. A variable that the code first assigns in a loop belongs to the loop, as in a function of
+Julia. The REPL of Julia makes such a variable a variable of the session, so the comparison with Julia runs the code of a request as a function too.
+
+**The answer.** As section 8: the value, its type, the names of the variables that the code assigned, the time, and the functions that the branch has in
+a newer version. The value is the text that `repr(value; context = :limit => true)` gives in Julia, so an array of 10,000 numbers shows the first ten and
+the last ten. A change in place, such as `push!(table.rows, row)`, is not in the list of the assigned variables.
+
+**The backup.** Before the code runs, the instance makes a copy of itself with `fork`, and the copy waits on a pipe. When the code ends well, the copy
+ends. When it fails, the instance ends, and the copy tells the server that it is the instance now. An instance from `start --no-backup` makes no copy.
+
+**The update.** The copy compares the struct key of the type of each variable in the old and in the new program, as a program that runs does for its
+state. A different key refuses the update, and the answer names the variable and the way to the struct, such as `table.rows[...]`.
+
+**New mechanisms** that step 4 adds:
+
+1. The run process keeps its region between two calls.
+2. The compiler gets a question for the code that calls a request: it reads each variable from a block, and writes the result and each assigned
+   variable into another block. It is like `ASK_CALLER`, but the types of the result block come from the check of the request.
+3. The run process prints a value of each type: numbers, `Bool`, texts, arrays and structs, with the form and the cut of `repr` of Julia. The
+   compiler gives it a description of each type, as the text of a state for a program that runs, but with pointers, arrays and texts.
+4. The backup tells the server through its socket that it took the place of the instance.
+
+**What the language does not have yet.** The block of the result is no value of the language: the code of the agent never sees it. So it needs no tuple.
+But the print of mechanism 3 is a part of [plan A](the-language-gets-the-values-of-julia.md), in its step 4, and that step needs the closures and the type
+parameters of plan B. Mechanism 3 is a print in C for the language of today, and plan A then prints a struct with its own method of `show`.
+
+**The parts of step 4,** each with its tests and a commit:
+
+1. The compiler: a request as a function, its block of variables, and the description of the types for the print. The tests run the same code as a
+   function in stock Julia.
+2. The run process: `run-instance`, the region that stays, the backup, and the print. A test in C kills the instance at each point of a request, as the
+   probe of step 1 did.
+3. The server: `start`, `evaluate`, `forget`, `stop` and `instances`, with the table of the holders. This part starts after the plan of the holder lands.
+4. The done condition of step 4: the example of section 3 without `update`, and each case of section 5 that ends a request.
 
 ## 11. The proof and the measures
 
