@@ -5,7 +5,8 @@
 > [Section 16](#16-a-hello-world-from-a-clone-to-its-run) measures a hello world from a new clone to its run, as the base of a later work on
 > the speed and the size. Step 3 is done ([section 18](#18-what-step-3-gave)). Step 4 ran ([section 20](#20-what-step-4-gave)): the four parts of the proof hold, and five of
 > the six measures. Measure 2 holds since [the store keeps the version of each library](../done/the-store-keeps-the-version-of-each-library.md). Measure 3
-> does not hold, because the search for free memory made the run process larger. The owner decides.
+> does not hold, because the search for free memory made the run process larger. [Section 21](#21-a-study-of-the-size-of-an-executable)
+> studies the size. The owner keeps it as study evidence and changes nothing now, so measure 3 still waits for the owner.
 
 ## 1. The goal
 
@@ -177,7 +178,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Needs* step 3 of [the system that needs no Julia](the-system-needs-no-julia.md).
 - [x] **Step 3: the ends of a run** (2026-12-18, design: section 17, result: section 18). The table of section 6, the limits, the missing library, and the rule for `collect`.
   *Done when* each row of the table has a test, and `collect` deletes the general code of a function that no branch has, and no other.
-- [ ] **Step 4: the proof and the measures** for the language of that day (design: section 19, result: section 20; measure 3 waits for the owner). Section 9, with a report in this plan.
+- [ ] **Step 4: the proof and the measures** for the language of that day (design: section 19, result: section 20; measure 3 waits for the owner; study of the size: section 21). Section 9, with a report in this plan.
 - [ ] **Step 5: the parts of plans B to E.** Section 7, and then the proof again.
   *Done when* the proof holds for random programs with open calls, closures, exceptions, tasks and files.
   *Needs* these plans.
@@ -667,3 +668,76 @@ file starts at a full page, so `give_zero` has 86,016 bytes before its code.
 - **musl.** A file does not start in `alpine:3`: the shell says `not found`, because the system has no loader of the GNU C library.
 - **The memory settings of the tests.** An executable also reads `GIULIA_CHECK_MEMORY`, `GIULIA_SEARCH_EACH` and `GIULIA_MOVE_ALL`. With them, the
   compiler as a file needs 446 ms in place of 173 ms.
+
+## 21. A study of the size of an executable
+
+On 2026-12-18 the owner asked for the compile time, the size and the run time of the file of measure 3, and for ways to make them better. The owner
+decided to keep the result as study evidence and to change nothing now. So measure 3 still does not hold.
+
+**How it was measured.** A server of `main` at 97587f7 built `give_zero` and the compiler (`compile_file(Vector{String})`). A script put the program
+of each file behind other forms of the run process, with new places in its list. A second script cut a run process after the last part that the loader
+loads, and removed the section headers. A start time is the median of 3,000 starts with `posix_spawn`, with the output to `/dev/null`. A time of the
+compiler is the median of 30 runs on the input of part 4. All times come from jobs of `bounded-run`. Each form of the run process gave the same 4,809,381
+bytes of output of the compiler. The scripts were in a scratch folder, and they are not kept.
+
+**The compile time.** `set` of `give_zero` needs 4 ms, its first `build` 7 ms, and a build of kept code 2 to 3 ms. `cc` compiles the run process in
+0.75 s, once for each version of `giulia`.
+
+**The parts of the file.** The run process is 96.7 % of the file:
+
+| Part | Bytes |
+|---|---|
+| the run process | 83,240 |
+| the list: 8 numbers and 1 entry | 80 |
+| the source | 55 |
+| the padding, so that the code starts at a page | 2,641 |
+| the code | 75 |
+| the end | 16 |
+| the file | 86,107 |
+
+**The forms of the run process.** Each form adds options to `cc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -rdynamic`:
+
+| Form | What it removes | Run process | `give_zero` |
+|---|---|---|---|
+| now | | 83,240 | 86,107 |
+| `-s` | the symbol table: 11,352 bytes | 71,888 | 73,819 |
+| `-s -z noseparate-code` | the page between the segments: 4,096 bytes | 67,792 | 69,723 |
+| the same, and `-fno-asynchronous-unwind-tables` | the unwind tables: 8,192 bytes | 59,600 | 61,531 |
+| the same, with `-Os` in place of `-O2` | 12,368 bytes: a smaller code | 47,232 | 49,243 |
+| only the files of a run, with `-O2 -s -z noseparate-code` and no unwind tables | the server, the client and the tests | 30,928 | 32,859 |
+| `-O2`, cut by the build | the symbol table and the section headers | 69,648 | 73,819 |
+| `-O2 -z noseparate-code`, cut by the build | the same | 65,552 | 69,723 |
+
+The files of a run are `Executable.c`, `Machine.c`, `Call.c`, `Program.c` and the helpers of `Main.c`. A cut run process makes the same `give_zero`
+as `-s`, because the code starts at the next page.
+
+Without the padding, the code follows the source. Then `give_zero` has 83,466 bytes with the run process of now, and 65,778 bytes with the last row.
+These sizes are computed, not measured. `open_program_part` maps the code from a place at the start of a page, so this needs a change of the run process.
+
+**The times.** No form changes the start by more than 0.01 ms:
+
+| Job | C program that gives 0 | now | `-s -z noseparate-code`, no unwind tables | other forms | compiler |
+|---|---|---|---|---|---|
+| 1 | 0.137 ms | 0.177 ms | 0.175 ms | with `-z lazy` 0.173 ms; only the files of a run 0.169 ms | 165 to 166 ms; with `-Os` 199 ms |
+| 2 | 0.136 ms | 0.171 ms | 0.168 ms | cut 0.170 ms; `-z noseparate-code`, cut 0.168 ms | 163.8 to 164.6 ms |
+
+`-Os` makes the compiler 21 % slower. `-z lazy` gives no gain. In an earlier job, `/bin/true` needed 0.145 ms.
+
+**Where the start goes.** The `giulia` binary, started without a program to run, needs almost all of the time that a file needs more than a C
+program: 455,000 cycles in the kernel and 222,000 in the process, against 357,000 and 175,000. The steps of the file add about 7 µs: the read of the
+list, the map of the code and the regions of memory. The maps of the regions are cheap. The loader needs about 38,000 cycles and does 178 relocations,
+against 96 for the C program.
+
+**What is debug information.** The symbol table and the unwind tables are debug information. The page between the segments and the padding are only
+layout. The C symbols name the C functions of the runtime, never a Giulia function. A file that stops with an error names its program and its branch,
+and `giulia explain` finds the Giulia source with them. So the symbols help only a person who debugs the runtime in C. A debugger needs the unwind
+tables for a stack of the C functions, also from a core file. They are in a part that the loader loads, so only a compile can remove them.
+
+**Ways that the study found** (the assistant's, not decided):
+
+- The build cuts its copy of the run process. The `giulia` binary keeps its symbols. The `giulia` binary of the same build probably gives a debugger
+  the symbols of a file, because the loaded bytes are the same. This is not tested.
+- `-z noseparate-code` and no padding help in each form.
+- With the three, `give_zero` has 65,778 bytes, under the limit of 80 kB.
+- A second run process with only the files of a run gives 32,859 bytes. It changes decision 68, which makes a file from the run process of the
+  server. This is the time to decide about a form for a release.
