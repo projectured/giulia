@@ -1,8 +1,7 @@
 # A program becomes an executable
 
 > **Status (2026-12-18):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1 is
-> done ([section 13](#13-what-step-1-gave)). Step 3 of [the system that needs no Julia](the-system-needs-no-julia.md) is done too, so step 2 is in work
-> ([section 14](#14-the-design-of-step-2)).
+> done ([section 13](#13-what-step-1-gave)). Step 2 is done ([section 15](#15-what-step-2-gave)). Step 3 is next.
 
 ## 1. The goal
 
@@ -169,7 +168,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 
 - [x] **Step 1: the probe of the direct calls** (2026-12-17, section 13). The compiler, with all its calls direct and all its functions in one module of LLVM, against the normal form. Both compile the source of the compiler.
   *Done when* this plan has the time, the size of the code and the time of LLVM for both. The result changes no other step. If direct calls save a lot, the owner decides about a plan of their own.
-- [ ] **Step 2: the build and the start** (design: section 14). The command, the file of section 5, and steps 1 to 4 of section 6, with the exit code of a good run.
+- [x] **Step 2: the build and the start** (2026-12-18, design: section 14, result: section 15). The command, the file of section 5, and steps 1 to 4 of section 6, with the exit code of a good run.
   *Done when* `count_words` runs in a container that has no Giulia, no LLVM and no SQLite, a second build compiles only what an edit changed, and two builds give the same bytes.
   *Needs* step 3 of [the system that needs no Julia](the-system-needs-no-julia.md).
 - [ ] **Step 3: the ends of a run.** The table of section 6, the limits, the missing library, and the rule for `collect`.
@@ -280,7 +279,7 @@ Written on 2026-12-18, before the work. All choices are proposals of the assista
 |---|---|
 | the run process | the bytes of `/proc/self/exe` of the server, without a program behind its end |
 | the list | 64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function, the form, the place and the size of the code in the file, and the size of the source. Then a slot and a place for each block. |
-| the source | the lines `branch main`, `program 12`, `function count_words(Vector{String})` and `llvm 23.0` |
+| the source | the lines `branch main`, `program 12` and `function count_words(Vector{String})`, and the line `llvm` with the version of LLVM |
 | the code | from the next full page: the blocks in the order of their slots, and then the code that calls the start function |
 | the end | the place of the list in the file, and the 8 bytes `giulia:1` |
 
@@ -290,8 +289,10 @@ command `giulia`.
 **The checks of the command,** in this order. Each one stops the build with an answer that names the problem:
 
 1. The branch has exactly one function with this text, as for `make_state()` of `giulia run`.
-2. It takes `Vector{String}` or nothing, and gives `Int` or `nothing`.
-3. No function that it reaches has an error. The answer names each such function.
+2. No function that it reaches has an error. The answer names each such function.
+3. It takes `Vector{String}` or nothing, and gives `Int` or `nothing`.
+
+The work changed the order of checks 2 and 3: the result type of a function with an error is not sure, so the errors come first.
 
 **The start in C,** in `runtime/Executable.c`: the steps 1 to 4 of section 6. The region has the size of the memory of the machine, the stack has
 8 MB, and there is no time limit. The text of each argument is outside of the region, because each call begins with an empty region.
@@ -305,3 +306,46 @@ code 1. Step 3 gives each row of the table of section 6 its text and its test.
 - The executable runs in a container of `bwrap` that has only the file, the C library and its loader. A machine without `bwrap` skips this test.
 - A second build after an edit of one function compiles one function, and two builds of one program give the same bytes.
 - A function with another form, a function that is not there, and a function that reaches an error each give their answer, and no file.
+
+## 15. What step 2 gave
+
+Step 2 ran on 2026-12-18. The design of section 14 holds, with the order of the checks that it gives now.
+
+**The files of the work:**
+
+- `server/Build.gl`: the command `build`, its three checks, the list of the C libraries, and the file. `make_code_image` of `server/Seed.gl` now also
+  says which blocks it compiled, and `describe_faults` takes the first line of its answer.
+- `runtime/Executable.c`: the start, as section 14 says. `main` calls it first. `runtime/Program.c` maps a part of a file with `open_program_part`.
+- `runtime/Client.c` gives the server the whole path of the file. `server/System.gl` makes the file a program that can run (`chmod 755`) before it
+  gets its name.
+- `test/BuildTest.jl`, and the decisions 66 to 68, 84 and 85 and two sections of [system-anatomy.md](../../documentation/design/system-anatomy.md).
+
+**The program of the test** has `count_words`, which counts the words of a file with `open`, `read` and `close` of the C library. Its executable:
+
+```
+{"program": 2, "file": "…/count-words", "functions": 8, "compiled": 8, "size": 79393, "libraries": ["libc.so.6"]}
+```
+
+| Check | Result |
+|---|---|
+| the file prints the count of the words of a file with 12 words | `12`, exit code 0 |
+| the file without an argument | `give one file`, exit code 2, the number that the function gives |
+| the libraries that the file loads (`LD_DEBUG=files`) | only `libc.so.6` |
+| a container of `bwrap` with only the file, a file of words, the C library and its loader | `12` |
+| a container of `podman` with `ubuntu:22.04`, glibc 2.35, no network, no file of LLVM or SQLite, no Giulia | `12` |
+| a second build of the same program | compiles 0 functions, and gives the same bytes |
+| a build after an edit of `is_space` | compiles 1 function, and gives other bytes; the new file counts other words |
+| a function that the branch does not have | `the program has no count_chapters(Vector{String})`, and no file |
+| a function that takes `String` | the form of section 14, and no file |
+| a function that reaches an error | the answer names the function with the error, and no file |
+| the server in Julia | `only the server in the language builds an executable` |
+
+**The container in the test.** `julia-worktree run` runs the tests in a sandbox of `bwrap`, and a `bwrap` in it can not make a namespace. So the test of
+the container skips there, with `@test_skip`. A probe outside of the sandbox ran both containers of the table. The check of the libraries runs in each place.
+
+**The tests:** `BuildTest.jl` passes 24 checks in 2.9 s. The whole suite of the branch passed 32 of 33 files, with 68,454 checks in 147.9 s. The file that
+failed was `WorkersTest.jl`: its check of a wrong name of a test file expected `ExplanationTest` as the first file of the list, and step 3 of
+[the system that needs no Julia](the-system-needs-no-julia.md) put `SeedTest` there. So `main` had this fault since 9951d15. The check now does not depend
+on the order, and it passes.
+
+**Open points for step 3:** the message of a fault does not name the program yet, and the text of each end of section 6 has no test.

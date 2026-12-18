@@ -75,6 +75,7 @@ _Noreturn void fail(const char *message) {
 }
 
 int main(int argument_count, char **arguments) {
+    run_executable(argument_count, arguments);
     if (argument_count == 3 && strcmp(arguments[1], "run-tests") == 0) {
         run_tests(arguments[2]);
         return 0;

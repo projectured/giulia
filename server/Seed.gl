@@ -86,6 +86,7 @@ struct CodeImage
     offsets::Vector{Int}                     # the place of the block of each function in `code`
     callers::Vector{Int}                     # the place of the code for each signature
     largest::Int                             # the largest number
+    compiled::Vector{Int}                    # the slots whose code this request made
     fault::String
 end
 
@@ -94,7 +95,7 @@ function make_code_image(program::Program, reached::Vector{Int}, signatures::Vec
     store = program.store.store
     use = use_code_for!(program, ASK_CODE, reached, signatures, target)
     if use.fault != ""
-        return CodeImage(UInt8[], Int[], Int[], Int[], Int[], 0, use.fault)
+        return CodeImage(UInt8[], Int[], Int[], Int[], Int[], 0, Int[], use.fault)
     end
     file = find_code_file(store, use.file)
     largest = 0
@@ -119,7 +120,7 @@ function make_code_image(program::Program, reached::Vector{Int}, signatures::Vec
     for index in 1:length(use.callers)
         push!(callers, add_block!(code, store, file, use.caller_keys[index], use.callers[index], target.machine))
     end
-    return CodeImage(code, use.numbers, numbers, offsets, callers, largest, "")
+    return CodeImage(code, use.numbers, numbers, offsets, callers, largest, use.compiled, "")
 end
 
 # The file of a code file that this process holds the lock of.
@@ -157,7 +158,7 @@ function make_seed(bound::BoundProgram)
     end
     faults = list_faults(bound)
     if length(faults) > 0
-        return Seed("", "", SeedSource("", "", "", String[]), describe_faults(bound, faults))
+        return Seed("", "", SeedSource("", "", "", String[]), describe_faults(bound, "the program has errors", faults))
     end
     state_type = entries.state_type
     reached = find_reached_slots(program, [entries.first_slot, entries.advance_slot])
@@ -200,9 +201,9 @@ function make_seed(bound::BoundProgram)
     return Seed(make_text(image.code), make_text(table), source, "")
 end
 
-# The errors of a program, one on each line.
-function describe_faults(bound::BoundProgram, faults::Vector{Fault})
-    texts = ["the program has errors"]
+# A line, and then the errors of some definitions, one on each line.
+function describe_faults(bound::BoundProgram, head::String, faults::Vector{Fault})
+    texts = [head]
     for fault in faults
         for shown in list_errors(bound, fault.slot, fault.is_function)
             push!(texts, combine_texts(["\n", shown.slot, ", line ", make_number_text(shown.line), ": ", shown.message]))

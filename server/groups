@@ -55,6 +55,7 @@ server/SaveAnswer.gl
 server/LoadAnswer.gl
 server/Collect.gl
 server/Seed.gl
+server/Build.gl
 server/BranchAnswer.gl
 server/Keeper.gl
 server/Server.gl

@@ -36,6 +36,8 @@ function answer_request(store::Store, arguments::Vector{String}, input::String)
         return answer_save(store, parameters[1], parameters[2])
     elseif command == "write-seed" && count == 2
         return answer_write_seed(store, parameters[1], parameters[2])
+    elseif command == "build" && count == 3
+        return answer_build(store, parameters[1], parameters[2], parameters[3])
     elseif command == "collect" && count == 0
         return answer_collect(store)
     elseif command == "load" && (count == 2 || count == 3)
