@@ -36,7 +36,8 @@
 //              changed variables and their names; a text: the value, why the run ended, or why the request does not fit
 //   forget:    the process, the count of the variables that it forgot, and their names
 //   state:     the process; the bytes of the region that the instance uses; the number of the program and of its code file; the seconds
-//              since the start; the name and the branch; the count of the variables, and the name and the type of each
+//              since the start; 1 when the instance makes a copy; the name and the branch; the count of the variables, and the name and the
+//              type of each
 //   stop:      the process
 
 #include "Runtime.h"
@@ -534,6 +535,7 @@ static void answer_state(int connection) {
     add_number(&answer, program_number);
     add_number(&answer, code_file_number);
     add_number(&answer, measure_microseconds(&start_time) / 1000000);
+    add_number(&answer, has_backup);
     add_text(&answer, instance_name->bytes, instance_name->count);
     add_text(&answer, branch->bytes, branch->count);
     add_number(&answer, variable_count);

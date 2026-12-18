@@ -119,6 +119,30 @@ const INSTANCE_PROGRAM = """
         end
         return true
     end
+    const LIBC = "libc.so.6"
+    function go_deep(depth::Int)::Int
+        if depth == 0
+            return 1
+        end
+        return 0 - go_deep(depth - 1)
+    end
+    function count_forever()
+        total = 0
+        while total >= 0
+            total = rem(total + 1, 1000)
+        end
+        return total
+    end
+    function fill_memory()
+        rows = Int[]
+        while length(rows) >= 0
+            push!(rows, length(rows))
+        end
+        return length(rows)
+    end
+    function crash()
+        return ccall((:raise, LIBC), Int32, (Int32,), Int32(6))
+    end
     """
 
 "An instance of a compiled program in the run process, its connection, and the names and the types of its variables as the tests know them."
@@ -298,10 +322,10 @@ end
 function get_state(instance::TestInstance)
     io = request!(instance, collect(reinterpret(UInt8, Int64[3])))
     io === nothing && return nothing
-    process, memory, program, code_file, age = (read(io, Int64) for _ in 1:5)
+    process, memory, program, code_file, age, backup = (read(io, Int64) for _ in 1:6)
     name, branch = read_instance_text(io), read_instance_text(io)
     variables = [read_instance_text(io) => read_instance_text(io) for _ in 1:read(io, Int64)]
-    return (; process, memory, program, code_file, age, name, branch, variables)
+    return (; process, memory, program, code_file, age, has_backup = backup == 1, name, branch, variables)
 end
 
 "Stop an instance, and wait for the end of the process that the tests started. Return the process that answered, or `nothing`."
@@ -391,11 +415,37 @@ end
         end
     end
 
+    @testset "each way to end a request leaves the variables as they were, or without a backup keeps the instance" begin
+        for has_backup in (true, false)
+            instance = start_instance(compiled; has_backup, memory_limit = 2^26)
+            first_process = evaluate!(instance, "table = make_table(2)").process
+            for (code, outcome, reason) in [("go_deep(100000000)", Giulia.stack_full, ""), ("count_forever()", Giulia.time_over, ""),
+                                            ("fill_memory()", Giulia.stopped, "the run used")]
+                answer = evaluate!(instance, "push!(table.rows, 9)\n$code"; time_limit = 0.5)
+                @test (answer.outcome, startswith(answer.text, reason), answer.changed) == (outcome, true, [])
+            end
+            answer = evaluate!(instance, "table.rows")
+            @test answer.text == (has_backup ? "[1, 2]" : "[1, 2, 9, 9, 9]")
+            @test (answer.process != first_process) == has_backup
+            answer = evaluate!(instance, "push!(table.rows, 9)\ncrash()")
+            if has_backup
+                @test answer.outcome == Giulia.crashed
+                @test evaluate!(instance, "table.rows").text == "[1, 2]"
+                stop_instance(instance)
+            else
+                # A crash without a backup ends the instance with all its variables.
+                @test answer === nothing
+                @test timedwait(() -> process_exited(instance.process), 30.0) == :ok
+            end
+        end
+    end
+
     @testset "an instance gives its state, and forgets only the variables that it has" begin
         instance = start_instance(compiled; name = "first", branch = "work")
         evaluate!(instance, "table = make_table(2)\ncount = 3")
         state = get_state(instance)
-        @test (state.process, state.name, state.branch, state.program, state.code_file) == (instance.process_number, "first", "work", 1, 1)
+        @test (state.process, state.name, state.branch, state.program, state.code_file, state.has_backup) ==
+              (instance.process_number, "first", "work", 1, 1, true)
         @test sort(state.variables) == ["count" => "Int", "table" => "Table"]
         @test state.memory > 0 && state.age >= 0
         @test forget!(instance, "count", "other") == ["count"]

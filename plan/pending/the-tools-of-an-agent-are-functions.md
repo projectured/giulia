@@ -513,8 +513,10 @@ the digits of Julia: the shortest text that reads back as the same float, which 
    probe of step 1 did.~~ **Done:** [InstanceRun.c](../../runtime/InstanceRun.c), [Print.c](../../runtime/Print.c) and `InstanceTest`, with 412 checks.
    The 35 test files pass with 68,907 checks. *Changed during the work:* the test of each point is in Julia, with a build of the run process that has
    test points, and not in C. See "Part 2 in detail".
-3. The server: `start`, `evaluate`, `forget`, `stop` and `instances`, with the table of the holders. This part starts after the plan of the holder lands.
-4. The done condition of step 4: the example of section 3 without `update`, and each case of section 5 that ends a request.
+3. ~~The server: `start`, `evaluate`, `forget`, `stop` and `instances`, with the table of the holders. This part starts after the plan of the holder
+   lands.~~ **Done** (7fd99fc, 09fcf59): see "The work of part 3". `InstanceCommandTest` has 39 checks.
+4. ~~The done condition of step 4: the example of section 3 without `update`, and each case of section 5 that ends a request.~~ **Done:** see "The
+   work of part 4".
 
 **Part 1 in detail.** All choices are proposals of the assistant.
 
@@ -668,6 +670,25 @@ holders are there, and the server in Julia answers them with the help.
   - The answer shows the names in a value with the names of the program. A text value that holds the internal name of a thing shows that name too.
   - An instance that starts during a `delete-branch` of its branch, after the stops, lives until its pause.
   - The answer of a request that failed does not name the C functions that ran, as section 5 says.
+
+**The work of part 4:**
+
+- [x] **The example of section 3 without `update`.** `InstanceCommandTest` reads a file of rows with `open`, `read` and `close` of libc into the
+  variable `table` of an instance, and then deletes the file. `remove_empty_rows!` changes the table in place, and `sum_column` gives the wrong sum.
+  After a `set` with the fixed body, the instance still gives the wrong sum, because it keeps the program of its start, and the answer has `newer` with
+  `sum_column(Table, Int)`. Nobody reads the file again.
+- [x] **Each case of section 5 that ends a request.** `InstanceTest` runs each case with and without a backup: an error, a full stack, the time limit
+  (0.5 s), the memory limit (64 MB), and a crash. With a backup, the variables are as they were after each case. Without a backup, the changes in place
+  stay, the instance stays, and a crash ends it. `InstanceCommandTest` runs an error, a full stack, a crash and an agent that leaves through the
+  commands. The commands have the fixed limits of 10 s and 4 GB, so the limits are tested in the run process with small values.
+  *Found during the work:*
+  - The state of an instance now has its backup flag. So the answer of a request that failed in an instance without a backup has a `note` that the
+    variables can be changed in part, and `instances` shows `backup`.
+  - An answer that does not come means that the instance ended and no backup took its place. The message says that its variables are gone.
+  - A function that calls itself as `f(x + 1) + 1` becomes a loop in LLVM, and fills no stack. The tests use `0 - f(x - 1)`, as `TestRunTest` does.
+- **Open:** section 10 says that two parts of step 2 come with step 4: the one table of section 7 with its help, and the same answer from a command and
+  from the code of an agent. The design of step 4 does not have them. The calls from code need the variable `program` of step 6. The assistant proposes
+  that both move to step 6. The help of the five commands of step 4 is written by hand in [Usage.gl](../../server/Usage.gl) until then.
 
 ## 11. The proof and the measures
 

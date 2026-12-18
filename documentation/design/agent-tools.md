@@ -124,7 +124,8 @@ giulia stop work
   of a request: 66,591 kills in 65,334 requests left no half-done state. The test of the run process, `giulia run-instance`, stops it at each of its 13
   points. The backup also watches the connection of the request: when the agent leaves during the code, the backup ends the instance and takes its place.
   `giulia start --no-backup` makes an instance without the copy, for many short
-  requests in a large instance, or for a C library with threads of its own. Its variables can then be changed in part after a failure.
+  requests in a large instance, or for a C library with threads of its own. Its variables can then be changed in part after a failure, and the
+  answer says so in the field `note`. A crash ends such an instance with all its variables.
 - **An update changes no value.** `update` gives the instance the newest program of its branch. It is refused when a variable is or holds a struct that
   changed, and the answer names the variable and the way to the struct. The agent then moves the data to the new struct with requests of its own. After
   a `set`, each answer of `evaluate` has the field `newer`, with the newest program of the branch and the functions that it changed.

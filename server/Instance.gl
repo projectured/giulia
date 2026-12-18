@@ -23,6 +23,7 @@ struct InstanceState
     program::Int
     code_file::Int
     age::Int                                 # seconds
+    has_backup::Bool
     name::String
     branch::String
     names::Vector{String}
@@ -130,7 +131,7 @@ function answer_evaluate(store::Store, holder::Holder, name::String, code::Strin
     reader = InstanceReader(ask_instance(connection, make_evaluation(store, program, state, request)), 0)
     close_file(connection)
     if length(reader.bytes) == 0
-        refuse_request(store, combine_texts(["the instance ", name, " ended during the request, with the variables that the request gave"]))
+        refuse_request(store, combine_texts(["the instance ", name, " ended during the request, and its variables are gone"]))
     end
     outcome = take_instance_number!(reader)
     take_instance_number!(reader)
@@ -151,6 +152,9 @@ function answer_evaluate(store::Store, holder::Holder, name::String, code::Strin
         write_text_field!(writer, "type", show_names(bound, get_text(program.names, request.value_type)))
     end
     write_texts_field!(writer, "changed", changed)
+    if outcome != OUTCOME_PASSED && !state.has_backup
+        write_text_field!(writer, "note", "the instance has no backup, so the request can have changed its variables in part")
+    end
     write_number_field!(writer, "milliseconds", div(microseconds, 1000))
     write_newer_field!(writer, store, holder, bound, state)
     close_object!(writer)
@@ -307,6 +311,8 @@ function write_instance_state!(writer::JsonWriter, store::Store, programs::Vecto
     write_number_field!(writer, "process", state.process)
     write_number_field!(writer, "seconds", state.age)
     write_number_field!(writer, "memory", state.memory)
+    write_key!(writer, "backup")
+    append_text!(writer.bytes, show_flag(state.has_backup))
     write_key!(writer, "variables")
     open_list!(writer)
     for index in 1:length(state.names)
@@ -537,6 +543,7 @@ function read_instance_state(answer::Vector{UInt8})
     program = take_instance_number!(reader)
     code_file = take_instance_number!(reader)
     age = take_instance_number!(reader)
+    has_backup = take_instance_number!(reader) == 1
     name = take_instance_text!(reader)
     branch = take_instance_text!(reader)
     names = String[]
@@ -545,7 +552,7 @@ function read_instance_state(answer::Vector{UInt8})
         push!(names, take_instance_text!(reader))
         push!(types, take_instance_text!(reader))
     end
-    return InstanceState(process, memory, program, code_file, age, name, branch, names, types)
+    return InstanceState(process, memory, program, code_file, age, has_backup, name, branch, names, types)
 end
 
 # Send a request to an instance and read its answer. Return no bytes when the instance ended before its whole answer.

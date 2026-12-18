@@ -26,18 +26,98 @@ const INSTANCE_COMMAND_PROGRAM = """
         end
         return total
     end
+
+    const LIBC = "libc.so.6"
+
+    function go_deep(depth::Int)::Int
+        if depth == 0
+            return 1
+        end
+        return 0 - go_deep(depth - 1)
+    end
+
+    function crash()
+        return ccall((:raise, LIBC), Int32, (Int32,), Int32(6))
+    end
+    """
+
+# The example of section 3 of the plan: a table that takes long to read, and a sum with a fault.
+const EXAMPLE_PROGRAM = """
+    const LIBC = "libc.so.6"
+
+    struct Row
+        values::Vector{Int}
+    end
+
+    mutable struct Table
+        rows::Vector{Row}
+    end
+
+    # The rows of a file of whole numbers, with a comma between two numbers and a line for each row.
+    function read_table(path::String)
+        file = ccall((:open, LIBC), Int32, (Ptr{UInt8}, Int32), path, Int32(0))
+        if file < Int32(0)
+            error("can not open the file")
+        end
+        bytes = UInt8[]
+        while length(bytes) < 4096
+            push!(bytes, UInt8(0))
+        end
+        rows = Row[]
+        values = Int[]
+        number = 0
+        size = ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), file, bytes, length(bytes))
+        while size > 0
+            for index in 1:size
+                byte = bytes[index]
+                if byte == UInt8(10) || byte == UInt8(44)
+                    if number > 0
+                        push!(values, number)
+                    end
+                    number = 0
+                    if byte == UInt8(10)
+                        push!(rows, Row(values))
+                        values = Int[]
+                    end
+                else
+                    number = 10 * number + Int(byte) - 48
+                end
+            end
+            size = ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), file, bytes, length(bytes))
+        end
+        ccall((:close, LIBC), Int32, (Int32,), file)
+        return Table(rows)
+    end
+
+    function remove_empty_rows!(table::Table)
+        rows = Row[]
+        for row in table.rows
+            if length(row.values) > 0
+                push!(rows, row)
+            end
+        end
+        table.rows = rows
+    end
+
+    function sum_column(table::Table, column::Int)
+        total = 0
+        for index in 2:length(table.rows)
+            total = total + table.rows[index].values[column]
+        end
+        return total
+    end
     """
 
 """
-Call a function with a function that sends a command to a new server with the program of the test in `main`, the process of the server and the folder of
-its store. `settings` are variables of the environment of the server.
+Call a function with a function that sends a command to a new server with `program` in `main`, the process of the server and the folder of its store.
+`settings` are variables of the environment of the server.
 """
-function with_instance_server(action; settings...)
+function with_instance_server(action; program = INSTANCE_COMMAND_PROGRAM, settings...)
     mktempdir() do folder
         server = withenv(() -> start_new_server(folder; seed = 1), (string(name) => value for (name, value) in settings)...)
         try
             send(arguments...; input = "") = send_command(folder, arguments...; input)
-            @test first(send("set", "main"; input = INSTANCE_COMMAND_PROGRAM)) == 0
+            @test first(send("set", "main"; input = program)) == 0
             action(send, server, folder)
         finally
             kill(server, Base.SIGKILL)
@@ -190,6 +270,47 @@ end
             kill(client, Base.SIGKILL)
             @test wait_until(() -> !isdir("/proc/$first_process"))
             @test ask_json(send, "evaluate", "a", "table.rows")["value"] == "[1, 2]"
+        end
+    end
+
+    @testset "each way to end a request leaves the variables as they were, or without a backup says that it can not" begin
+        with_instance_server() do send, server, folder
+            ask_json(send, "start", "main", "a"), ask_json(send, "start", "main", "b", "--no-backup")
+            for name in ("a", "b")
+                has_backup = name == "a"
+                ask_json(send, "evaluate", name, "table = make_table(2)")
+                answer = ask_json(send, "evaluate", name, "push!(table.rows, 9)\ngo_deep(100000000)")
+                @test (answer["code"], answer["outcome"], answer["changed"], haskey(answer, "note")) == (1, "stack_full", [], !has_backup)
+                @test ask_json(send, "evaluate", name, "table.rows")["value"] == (has_backup ? "[1, 2]" : "[1, 2, 9]")
+                answer = ask_json(send, "evaluate", name, "push!(table.rows, 9)\ncrash()")
+                if has_backup
+                    @test (answer["code"], answer["outcome"]) == (1, "crashed")
+                    @test ask_json(send, "evaluate", name, "table.rows")["value"] == "[1, 2]"
+                else
+                    @test (answer["code"], answer["error"]) == (1, "the instance b ended during the request, and its variables are gone")
+                end
+            end
+            @test wait_until(() -> [entry["name"] for entry in ask_json(send, "instances")["instances"]] == ["a"])
+            @test only(ask_json(send, "instances")["instances"])["backup"] == true
+        end
+    end
+
+    @testset "the example of the plan runs without update: the instance reads the file one time" begin
+        with_instance_server(; program = EXAMPLE_PROGRAM) do send, server, folder
+            path = joinpath(folder, "rows.csv")
+            write(path, "1,10\n2,20\n\n3,30\n")
+            @test first(send("uses", "main", "sum_column")) == 0
+            ask_json(send, "start", "main", "work")
+            answer = ask_json(send, "evaluate", "work", "table = read_table(\"$path\")")
+            @test (answer["code"], answer["changed"]) == (0, ["table"])
+            rm(path)
+            @test ask_json(send, "evaluate", "work", "remove_empty_rows!(table)\nlength(table.rows)")["value"] == "3"
+            @test ask_json(send, "evaluate", "work", "sum_column(table, 2)")["value"] == "50"
+            @test first(send("set", "main"; input = replace(EXAMPLE_PROGRAM, "2:length(table.rows)" => "1:length(table.rows)"))) == 0
+            # Without `update`, the instance keeps the program of its start, and the answer names the newer one.
+            answer = ask_json(send, "evaluate", "work", "sum_column(table, 2)")
+            @test (answer["value"], answer["newer"]["changed"]) == ("50", ["sum_column(Table, Int)"])
+            @test ask_json(send, "stop", "work")["stopped"] == "work"
         end
     end
 
