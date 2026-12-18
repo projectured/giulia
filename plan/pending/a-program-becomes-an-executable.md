@@ -1,8 +1,8 @@
 # A program becomes an executable
 
-> **Status (2026-12-17):** approved by the owner, who decided its main points in a discussion on the same day. Step 1 is
-> done ([section 13](#13-what-step-1-gave)). The other steps start after step 3 of [the system that needs no Julia](the-system-needs-no-julia.md), so the
-> server and the code that writes a program into a file are written one time.
+> **Status (2026-12-18):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1 is
+> done ([section 13](#13-what-step-1-gave)). Step 3 of [the system that needs no Julia](the-system-needs-no-julia.md) is done too, so step 2 is in work
+> ([section 14](#14-the-design-of-step-2)).
 
 ## 1. The goal
 
@@ -169,7 +169,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 
 - [x] **Step 1: the probe of the direct calls** (2026-12-17, section 13). The compiler, with all its calls direct and all its functions in one module of LLVM, against the normal form. Both compile the source of the compiler.
   *Done when* this plan has the time, the size of the code and the time of LLVM for both. The result changes no other step. If direct calls save a lot, the owner decides about a plan of their own.
-- [ ] **Step 2: the build and the start.** The command, the file of section 5, and steps 1 to 4 of section 6, with the exit code of a good run.
+- [ ] **Step 2: the build and the start** (design: section 14). The command, the file of section 5, and steps 1 to 4 of section 6, with the exit code of a good run.
   *Done when* `count_words` runs in a container that has no Giulia, no LLVM and no SQLite, a second build compiles only what an edit changed, and two builds give the same bytes.
   *Needs* step 3 of [the system that needs no Julia](the-system-needs-no-julia.md).
 - [ ] **Step 3: the ends of a run.** The table of section 6, the limits, the missing library, and the rule for `collect`.
@@ -266,3 +266,42 @@ Each number is the range of three runs of the probe, with LLVM 23 and while othe
 
 - It is one program, which works with texts and memory. A program that spends its time in calls can gain more, as the 18 % of the small C program show.
 - The plans B to E change how a program calls and how it gets memory. The editor must be measured again after them.
+
+## 14. The design of step 2
+
+Written on 2026-12-18, before the work. All choices are proposals of the assistant.
+
+**Only the server in the language builds.** `giulia build` is a command of `server/Build.gl`, beside `giulia write-seed`, and both use
+`make_code_image` of `server/Seed.gl`. The server in Julia refuses the command, as it refuses `write-seed`.
+
+**The order of the parts in the file.** The list comes before the code, because the end has room only for one place:
+
+| Part | What it holds |
+|---|---|
+| the run process | the bytes of `/proc/self/exe` of the server, without a program behind its end |
+| the list | 64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function, the form, the place and the size of the code in the file, and the size of the source. Then a slot and a place for each block. |
+| the source | the lines `branch main`, `program 12`, `function count_words(Vector{String})` and `llvm 23.0` |
+| the code | from the next full page: the blocks in the order of their slots, and then the code that calls the start function |
+| the end | the place of the list in the file, and the 8 bytes `giulia:1` |
+
+The form says whether the start function takes the arguments and whether it gives a number. A run process without these 8 bytes at its end is the
+command `giulia`.
+
+**The checks of the command,** in this order. Each one stops the build with an answer that names the problem:
+
+1. The branch has exactly one function with this text, as for `make_state()` of `giulia run`.
+2. It takes `Vector{String}` or nothing, and gives `Int` or `nothing`.
+3. No function that it reaches has an error. The answer names each such function.
+
+**The start in C,** in `runtime/Executable.c`: the steps 1 to 4 of section 6. The region has the size of the memory of the machine, the stack has
+8 MB, and there is no time limit. The text of each argument is outside of the region, because each call begins with an empty region.
+
+**The ends of a run in this step:** a number from 0 to 255, or `nothing`, gives the exit code. Each other end gives one line on the error output and the exit
+code 1. Step 3 gives each row of the table of section 6 its text and its test.
+
+**The tests** are in `test/BuildTest.jl`:
+
+- A program with `count_words` gives an executable, which prints the number of the words of a file, and ends with the exit code that the function gives.
+- The executable runs in a container of `bwrap` that has only the file, the C library and its loader. A machine without `bwrap` skips this test.
+- A second build after an edit of one function compiles one function, and two builds of one program give the same bytes.
+- A function with another form, a function that is not there, and a function that reaches an error each give their answer, and no file.
