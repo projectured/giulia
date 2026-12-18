@@ -508,8 +508,10 @@ the digits of Julia: the shortest text that reads back as the same float, which 
 1. ~~The compiler: a request as a function, its block of variables, and the description of the types for the print. The tests run the same code as a
    function in stock Julia.~~ **Done** (072210a): [Request.gl](../../compiler/Request.gl) and `ASK_REQUEST`. `RequestTest` has 80 checks, and the 34
    test files pass with 68,561 checks. The comparisons `language` (30 rounds), `proof` (10) and `programs` (10) find no difference.
-2. The run process: `run-instance`, the region that stays, the backup, and the print. A test in C kills the instance at each point of a request, as the
-   probe of step 1 did.
+2. ~~The run process: `run-instance`, the region that stays, the backup, and the print. A test in C kills the instance at each point of a request, as the
+   probe of step 1 did.~~ **Done:** [InstanceRun.c](../../runtime/InstanceRun.c), [Print.c](../../runtime/Print.c) and `InstanceTest`, with 412 checks.
+   The 35 test files pass with 68,907 checks. *Changed during the work:* the test of each point is in Julia, with a build of the run process that has
+   test points, and not in C. See "Part 2 in detail".
 3. The server: `start`, `evaluate`, `forget`, `stop` and `instances`, with the table of the holders. This part starts after the plan of the holder lands.
 4. The done condition of step 4: the example of section 3 without `update`, and each case of section 5 that ends a request.
 
@@ -538,6 +540,39 @@ the digits of Julia: the shortest text that reads back as the same float, which 
   place of the long numbers.
 - **The tests** check the answers of `ASK_REQUEST`, and that LLVM compiles each code. A comparison runs each request as a function in stock Julia, and
   compares the types of the variables and of the value. The run of the code comes with part 2.
+
+**Part 2 in detail.** All choices are proposals of the assistant, but where a line names the owner.
+
+- **`giulia run-instance <code file>`** reads its requests from its input and writes its answers to its output. The start gives the slots, the entries,
+  the memory limit and the backup flag. Then three requests: `evaluate` (the code, the time limit, and the offsets of the arguments, of the value and of
+  the variables), `forget` (names), and `state` (the process, the bytes of the region in use, and the names). The head of `InstanceRun.c` gives the bytes.
+  The server of part 3 speaks this form to the instance.
+- **The region stays.** `keep_region` makes `start_run` keep the region of the runs before. A variable is a copy of the bytes of its place in the
+  result block. A value that a variable points to stays in the region.
+- **The order of the end of a request.** The test of each point found two faults of the first form, and the order now is:
+  1. When the code ends well, the instance prints the value, writes `d` into the pipe, waits until the copy ends, and only then answers. A death of the
+     instance after `d` loses the instance with no answer. The first form answered first and wrote `d` after it, so a death between the two gave two
+     answers: `passed` from the instance, then `crashed` from the copy with the old variables.
+  2. When the code fails, the instance writes `f`, the outcome and the text of the fault into the pipe, and ends. The copy writes the answer, so the
+     process of the answer is the copy, which is the instance now. A message that is not complete gives the answer `crashed`.
+  3. The instance ignores `SIGPIPE`. In the first form, a copy that something killed made the write of `d` kill the instance, and section 5 allows a loss
+     only when both die.
+- **Without a backup** (`start --no-backup`), a request that fails keeps its changes in place, and the process stays.
+- **The print** follows `repr(value; context = :limit => true)` of Julia 1.14, as decision 9 says: the type before an array when Julia shows it, the cut
+  of an array with more than 20 elements, `Bool` as `1` and `0` in an array of `Bool`, unsigned numbers in hex, the escapes of a text, the bytes of a
+  character that is not valid, and `#= circular reference @-d =#`. [Printable.h](../../runtime/Printable.h) has the 739 ranges of code points that
+  `isprint` of Julia accepts; [make-printable.jl](../../test/make-printable.jl) makes it.
+- **A new mechanism for the tests: test points.** A build with `-DTEST_POINTS` stops the instance, as a kill does, at the points that
+  `GIULIA_TEST_POINTS` names, in its second request. The normal build has no such code. There are 13 points: 8 on the way of a request that ends well,
+  3 on the way of one that fails, and 2 in the copy.
+- **The tests** (`InstanceTest`):
+  - the variables stay between requests, and `forget` removes one;
+  - a request that fails takes no effect, with and without a backup;
+  - the print equals `repr` of stock Julia for 38 values of all kinds, all code points in texts of 65,536 characters, and 200 texts of random bytes;
+  - each point, and the points 2 and 13 together, for a request that ends well and one that fails: the outcome, and the variables after it, are those
+    of a table in the test. A run with the first order fails at the points 5 and 6, and waits at point 7 for a second answer;
+  - 60 kills at random times in a request of 4,000,000 numbers. A run gave 11 `crashed` with the old variables, 41 `passed` and then no instance, and 8
+    with no answer.
 
 ## 11. The proof and the measures
 
