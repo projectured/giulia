@@ -1154,6 +1154,57 @@ Written on 2026-12-18, before the work. All choices are proposals of the assista
 - **A race in a test of part 6:** "a program that runs keeps its code file until it takes a new program" failed one time with three processes of the
   tests at the same time. After the test ends the run, the request of the run can hold `code-2` for a short time, and then `collect` keeps the file. The
   test now waits until no process holds a lock of `code-2`, at most 10 s. The failure did not come again in 24 runs of this testset alone.
+- **The measures of the first plan and of section 9,** with `run-measures.jl 10000 --server language` and `--server julia`, one after the other. The table has
+  the second run of each server, with a load of the machine of 4.1 and 8.0 on 32 processors. The first run, with a load of 3.6 and 5.2, gave times that
+  differ by at most 10 %, and the same limits that do not hold, but measure 2 with `advance` that reaches all: 95.9 ms. A time is a median in ms.
+
+  | | Measure, 10,000 functions where it says so | Language | Julia | Limit |
+  |---|---|---|---|---|
+  | 1 | from the edit to its results, the example | 7.6 | 3.7 | 50 |
+  | 2 | the same with 10,000 functions, `advance` reaches all | **102.4** | 34.5 | 100 |
+  | 2 | the same, all others reach `wrap` | 50.7 | 14.8 | 100 |
+  | 2 | the same, no other reaches `wrap`, with 999 tests that the edit does not reach | 20.7 | 12.2 | 100 |
+  | | the first edit with its tests, all others reach `wrap` | 4.3 s | 1.54 s | |
+  | 3 | memory that one of 16 programs has alone, 10,000 functions | 200 kB | 200 kB | 1,024 kB |
+  | 4 | copies of the machine code in their memory | 1.0 | 1.0 | 1 |
+  | 5 | from a failed test to its report, the example | 12.9 | 7.9 | 100 |
+  | 5 | the same, `advance` reaches all | **205.8** | 55.5 | 100 |
+  | 6 | a rename of a function with 1,000 callers | 1.1 | 1.1 | 10 |
+  | 7 | from an edit of an older program to its results, 1 and 20 edits by others | 48.8, 52.8 | 31.4, 30.6 | 100 |
+  | 8 | `save` after an edit | **286.9** | 33.8 | 50 |
+  | 9 | `load` into an empty store | 1.83 s | 2.01 s | 5 s |
+  | | `load` of one more commit | 594.2 | 108.7 | |
+  | | `load` of 100 commits in one command | **fault** | 47.8 for each | |
+  | 10 | `show main wrap`, and with 3 things | 1.2, 1.3 | 0.3, 0.4 | 10 |
+  | 10 | `uses main wrap` | 1.3 | 0.3 | 10 |
+  | 10 | `list main`, and `--in main.gl` | **92.8, 92.8** | 1.2, 1.5 | 10 |
+  | 10 | `list main position` | **206.2** | 3.8 | 10 |
+  | 10 | `compare main other` | 4.0 | 4.5 | 10 |
+  | 11 | `set --whole` after a change of one function | 246.1 | 99.7 | 250 |
+  | | `show` of the whole program | 204.6 | 12.4 | |
+  | 12 | an edit that no test reaches: measure 2 of section 9 | 2.0 | 2.6 | 10 |
+  | 13 | memory that the server has alone between two requests, without pages of files: measure 3 of section 9 | 180 kB | 198,260 kB | 40 MB |
+  | 14 | memory that one more compile process has alone at the first look: measure 8 of section 9 | 44 kB | | 512 kB |
+  | 15 | the same for one more process of the tests | 36 kB | | 512 kB |
+
+  Measure 13 also found clean pages of files that no other process mapped: 46,456 kB in the server in the language, nearly all of LLVM, and 88,668 kB
+  in the server in Julia. The system can drop these pages, and a second server shares them, so the limit counts only the other pages. In the first
+  run the script counted them too, and gave 46,664 kB. Measures 1, 4, 5, 6 and 7 of section 9 need the compiler in the store, so step 8 makes them.
+- **The causes of the limits that do not hold.** The causes come from the counts of the measures, and not from a profile.
+  - `list`, `save`, `show` of the whole program, and `load` of one more commit read each of the 10,000 things from the store, one at a time: 206 ms for
+    `list main position` is about 20 µs for each thing. The server in Julia has them in its memory. The section "What can go wrong" expected this.
+  - When `advance` reaches all functions, the tests reach 10,000 slots, and the request reads the code key of each slot from the store with one query
+    for each slot. `explain` makes four such uses: the normal and the traced code, for two programs.
+  - The `load` of 100 commits failed with "the run used 4294967296 bytes of memory". The runtime has no garbage collector yet (plan C), so a request
+    keeps the memory of each commit: at least 40 MB for each commit of 10,000 functions on the average, because 100 commits passed 4 GB. Each commit
+    has a transaction of its own.
+- **Proposals of the assistant for these causes, for the owner to decide.** Section 9 says that the owner decides how to continue when a limit does not
+  hold.
+  - A holder of a program: a process that keeps the things of one program in memory, and the requests that read the whole program are copies of it.
+    This is the proposal of "What can go wrong". It is a new kind of process.
+  - The code keys of all reached slots with one query, or in one row of the check.
+  - Until plan C, a copy of the `load` request for each commit, which gives its memory back at its end.
+  - Part 7 item 4 makes the server in the language the one that agents use. With these limits, it can wait for the decision.
 
 #### What can go wrong
 

@@ -694,7 +694,8 @@ Some kinds of tests are special:
 - **Random faults:** a program of the store holds the whole compiler with tests of its own. Each random fault that breaks a test gets a
   report, and the report must name the changed function or one that calls it.
 - **The measures:** [run-measures.jl](../../test/run-measures.jl) measures the time of a cycle and the memory of the
-  programs that run, and compares them with the limits of the first plan.
+  programs that run, and compares them with the limits of the first plan. With `--server language` it measures the server in the language, and also
+  the memory of the server alone and of one more process of the tests and of the compiler.
 - **The documents:** [DocumentationTest.jl](../../test/DocumentationTest.jl) checks the header and the links.
 
 ### The random comparisons

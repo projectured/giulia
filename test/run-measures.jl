@@ -4,20 +4,28 @@
 # of the queries, and the time of an edit with the whole text. The exit code is 1 when a limit does not hold. Other work
 # on the machine makes the times longer.
 #
-#   julia --project test/run-measures.jl [<functions>]
+#   julia --project test/run-measures.jl [<functions>] [--server julia|language]
+#
+# The server in Julia is the default. The server in the language must be built first, with `julia --project server/build.jl`. For it, the script
+# also measures the memory of the server alone, and of one more process of the tests and of the compiler.
 
 const PROJECT = dirname(Base.active_project())
 
 include("Example.jl")
 
-const FUNCTION_COUNT = parse(Int, get(ARGS, 1, "10000"))
+const SERVER = "--server" in ARGS ? ARGS[findfirst(==("--server"), ARGS) + 1] : "julia"
+SERVER in ("julia", "language") || error("the server is `julia` or `language`")
+const COUNT_ARGUMENT = findfirst(argument -> all(isdigit, argument), ARGS)
+const FUNCTION_COUNT = COUNT_ARGUMENT === nothing ? 10000 : parse(Int, ARGS[COUNT_ARGUMENT])
 const CYCLE_COUNT, REPORT_COUNT, PROGRAM_COUNT, PAGE_SIZE = 100, 20, 16, 4096
 const CALLER_COUNT = min(1000, FUNCTION_COUNT ÷ 2)
 
 "Start a server in a new folder, call the function with the folder, and stop the server."
 function with_server_process(action)
     folder = mktempdir()
-    server = open(pipeline(`$(Base.julia_cmd()) --startup-file=no --threads=auto --project=$PROJECT -m Giulia $folder`; stderr))
+    command = SERVER == "julia" ? `$(Base.julia_cmd()) --startup-file=no --threads=auto --project=$PROJECT -m Giulia $folder` :
+              `$(joinpath(PROJECT, "build", "giulia")) start $folder`
+    server = open(pipeline(command; stderr))
     try
         readline(server)
         return action(folder, server)
@@ -226,6 +234,10 @@ function read_mapping_sizes(process, ending)
     return sizes
 end
 
+"The code file of a store. The server in the language gives each one a number, and `collect` writes the next one."
+find_code_path(folder) = isfile(joinpath(folder, "code")) ? joinpath(folder, "code") :
+    joinpath(folder, last(sort!(filter(startswith("code-"), readdir(folder)); by = name -> parse(Int, chopprefix(name, "code-")))))
+
 "Run the program in many processes. Return the memory that each one has alone, and the memory of the code in all of them."
 function measure_memory(program)
     with_server_process() do folder, _
@@ -234,12 +246,103 @@ function measure_memory(program)
         try
             foreach(process -> foreach(_ -> readline(process), 1:5), programs)
             private = [sum(size for (name, size) in read_mapping_sizes(process, "") if startswith(name, "Private_")) for process in programs]
-            code = [read_mapping_sizes(process, joinpath(folder, "code")) for process in programs]
-            return private, code, filesize(joinpath(folder, "code"))
+            code = [read_mapping_sizes(process, find_code_path(folder)) for process in programs]
+            return private, code, filesize(find_code_path(folder))
         finally
             foreach(kill, programs)
             foreach(wait, programs)
         end
+    end
+end
+
+"""
+Make an edit of a function that no test reaches, many times, in a program where all others reach `wrap`. The request checks the records of the questions
+that the edit reaches, and compiles and runs nothing. Return the median time.
+"""
+function measure_quiet_edits(program)
+    with_server_process() do folder, _
+        edit_program(folder, "set"; input = program)
+        body(index) = "function work_$(FUNCTION_COUNT ÷ 2 + index)(x::Int)\n    return work_$(FUNCTION_COUNT ÷ 20 + index % 10)(x) + $index\nend\n"
+        times = [@elapsed(edit_program(folder, "set"; input = body(index))) for index in 1:10+REPORT_COUNT]
+        return 1000get_median(times[11:end])
+    end
+end
+
+"""
+The memory in kB that a process has alone, from `smaps_rollup`: the clean pages of files, which the system can drop, and the other pages. A page of a library
+that no other process maps counts as clean memory of this process alone.
+"""
+function read_private_sizes(process_id)
+    summary = read("/proc/$process_id/smaps_rollup", String)
+    read_size(name) = parse(Int, match(Regex("$name: +(\\d+) kB"), summary)[1])
+    return read_size("Private_Clean"), read_size("Private_Dirty")
+end
+
+"The processes under a process: the number, the depth and the command line of each one."
+function list_process_tree(process_id, depth = 1)
+    found = NamedTuple{(:id, :depth, :command),Tuple{Int,Int,String}}[]
+    for task in (try readdir("/proc/$process_id/task") catch; String[] end)
+        for child in parse.(Int, split(try read("/proc/$process_id/task/$task/children", String) catch; "" end))
+            push!(found, (; id = child, depth, command = replace(try read("/proc/$child/cmdline", String) catch; "" end, '\0' => ' ')))
+            append!(found, list_process_tree(child, depth + 1))
+        end
+    end
+    return found
+end
+
+"Stop a process with `SIGSTOP`. Return false when it ended before it could stop."
+function stop_process(process_id)
+    ccall(:kill, Cint, (Cint, Cint), process_id, 19)
+    while true
+        status = try read("/proc/$process_id/stat", String) catch; return false end
+        name_end = findlast(')', status)
+        name_end === nothing && return false
+        state = split(status[name_end+2:end])[1]
+        state in ("T", "t") && return true
+        state in ("Z", "X") && return false
+    end
+end
+
+"""
+Send edits until a process under the server that `is_target` takes is seen at work, and return the memory that it has alone at the first look, in kB. The
+process stops for the look, and then goes on.
+"""
+function measure_first_look(is_target, folder, server, edit)
+    for index in 1:20
+        request = @async edit(index)
+        while !istaskdone(request)
+            for process in list_process_tree(server)
+                if is_target(process) && stop_process(process.id)
+                    size = try sum(read_private_sizes(process.id)) catch; 0 end
+                    ccall(:kill, Cint, (Cint, Cint), process.id, 18)
+                    wait(request)
+                    size > 0 && return size
+                end
+            end
+            yield()
+        end
+    end
+    return 0
+end
+
+"""
+The memory of a server. Return the clean and the other memory that the server has alone between two requests, and the memory that one more
+compile process and one more process of the tests have alone at the first look, in kB.
+"""
+function measure_server_memory(program)
+    with_server_process() do folder, server
+        edit_program(folder, "set"; input = program)
+        foreach(index -> edit_program(folder, "set"; input = make_edit(1000 + index)), 1:5)
+        sleep(1)
+        alone = read_private_sizes(getpid(server))
+        # The server in Julia compiles and runs the tests in its own process.
+        SERVER == "julia" && return alone, 0, 0
+        # Each edit has a new limit, so it compiles `wrap` and runs the tests again.
+        limit = Ref(2000)
+        edit(_) = edit_program(folder, "set"; input = make_edit(limit[] += 1))
+        compiler = measure_first_look(process -> process.depth == 3 && !contains(process.command, "run-tests"), folder, getpid(server), edit)
+        tests = measure_first_look(process -> contains(process.command, "run-tests"), folder, getpid(server), edit)
+        return alone, compiler, tests
     end
 end
 
@@ -250,7 +353,8 @@ function report(name, value, limit, unit)
     println(rpad(name, 78), lpad(value, 8), " ", rpad(unit, 7), "limit ", limit, value <= limit ? "" : ", which does not hold")
 end
 
-println("load of the machine: ", round(Sys.loadavg()[1]; digits = 1), " of ", Sys.CPU_THREADS, " hardware threads")
+println("the server in ", SERVER == "julia" ? "Julia" : "the language", "; load of the machine: ", round(Sys.loadavg()[1]; digits = 1), " of ",
+        Sys.CPU_THREADS, " hardware threads")
 time, _, compiled, ran = measure_cycles(EXAMPLE)
 report("1. from the edit to its results, the example", round(time; digits = 1), 50, "ms")
 println("   functions that compiled: $compiled, tests that ran: $ran")
@@ -294,4 +398,16 @@ end
 show_time, set_time = measure_whole_texts(last(programs[2]))
 report("11. `set --whole` after a change of one function, $FUNCTION_COUNT functions", round(set_time; digits = 1), 250, "ms")
 println("   `show` of the whole program takes ", round(show_time; digits = 1), " ms")
+report("12. an edit that no test reaches, $FUNCTION_COUNT functions", round(measure_quiet_edits(last(programs[2])); digits = 1), 10, "ms")
+alone, compiler, tests = measure_server_memory(EXAMPLE)
+if SERVER == "julia"
+    println(rpad("13. memory that the server has alone between two requests, without pages of files", 78), lpad(last(alone), 8), " kB      no limit for the server in Julia")
+else
+    report("13. memory that the server has alone between two requests, without pages of files", last(alone), 40 * 1024, "kB")
+end
+println("   and $(first(alone)) kB of clean pages of files that no other process maps now, such as those of LLVM")
+if SERVER == "language"
+    report("14. memory that one more compile process has alone at the first look", compiler, 512, "kB")
+    report("15. memory that one more process of the tests has alone at the first look", tests, 512, "kB")
+end
 isempty(FAILURES) || (println("does not hold: ", join(FAILURES, "; ")); exit(1))
