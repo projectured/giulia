@@ -50,11 +50,14 @@ mutable struct ProgramStore
     questions::Vector{StoredQuestion}        # by their places in the memory
     things::Vector{StoredThing}
     has_open_field_users::Bool
+    written_states::Vector{Int}              # four numbers for each state that the last write stored: its place, its number, its record and its answer
+    collect_count::Int                       # the number of collects of the store when the memory read the program
+    last_text::Int                           # the largest number of a text of the store when the memory last took the numbers of new texts
 end
 
 function make_program_store()
     return ProgramStore(make_store(), 0, ProgramLine(Int[], Int[]), 0, ProgramLine(Int[], Int[]), true, Int[], make_number_map(), Int[], make_number_map(),
-                        String[], make_number_map(), StoredQuestion[], StoredThing[], false)
+                        String[], make_number_map(), StoredQuestion[], StoredThing[], false, Int[], 0, 0)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- lines
@@ -169,6 +172,71 @@ function get_answer_text!(program::Program, answer::Int)
         set_value!(link.read_answer_places, answer, place)
     end
     return link.read_answer_texts[place]
+end
+
+function read_last_text_number(store::Store)
+    statement = prepare_query!(store, QUERY_LAST_TEXT, "SELECT COALESCE(MAX(number), 0) FROM texts")
+    return take_number!(statement)
+end
+
+# An answer that the memory has with a number above `NEW_ANSWER` gets the number of its text in the store, when the store got the text after the memory
+# last looked. A new request gives it this number, and compares it with the records of the store. A holder keeps its program while other requests write.
+function take_new_text_numbers!(program::Program)
+    link = program.store
+    numbers = make_number_map()
+    count = 0
+    statement = prepare_query!(link.store, QUERY_NEW_TEXTS, "SELECT number, text FROM texts WHERE number > ? ORDER BY number")
+    bind_number!(statement, 1, link.last_text)
+    while next_row!(statement)
+        number = read_number_column(statement, 1)
+        link.last_text = number
+        place = find_number(program.answers, read_text_column(statement, 2))
+        if place != 0 && link.answer_numbers[place] > NEW_ANSWER
+            set_value!(numbers, link.answer_numbers[place], number)
+            link.answer_numbers[place] = number
+            set_value!(link.answer_places, number, place)
+            count = count + 1
+        end
+    end
+    if count > 0
+        renumber_answers!(program, numbers)
+    end
+end
+
+# Give each answer of the memory the number that `numbers` has for it.
+function renumber_answers!(program::Program, numbers::NumberMap)
+    for question in program.questions
+        question.answer = renumber_answer(numbers, question.answer)
+        renumber_reads!(numbers, question.reads)
+        for place in 1:length(question.records)
+            record = question.records[place]
+            renumber_reads!(numbers, record.reads)
+            question.records[place] = Record(record.reads, renumber_answer(numbers, record.answer), record.number)
+        end
+    end
+    for stored in program.store.questions
+        renumber_reads!(numbers, stored.reads)
+        stored.records_answer = renumber_answer(numbers, stored.records_answer)
+    end
+end
+
+function renumber_answer(numbers::NumberMap, answer::Int)
+    if answer > NEW_ANSWER
+        number = find_value(numbers, answer)
+        if number != 0
+            return number
+        end
+    end
+    return answer
+end
+
+# A list of reads is a question and its answer, the next question and its answer, … Two lists can be the same list.
+function renumber_reads!(numbers::NumberMap, reads::Vector{Int})
+    index = 2
+    while index <= length(reads)
+        reads[index] = renumber_answer(numbers, reads[index])
+        index = index + 2
+    end
 end
 
 function has_answer_text(program::Program, answer::Int)

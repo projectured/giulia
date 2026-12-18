@@ -264,8 +264,8 @@ end
 # -------------------------------------------------------------------------------------------------------------------------- the answer
 
 # The result of each test of a branch. The answer is good when each test passed.
-function answer_tests(store::Store, branch::String)
-    answer = find_test_answer(open_program(store, get_branch_program(store, branch)), true)
+function answer_tests(store::Store, holder::Holder, branch::String)
+    answer = find_test_answer(open_held_program(holder, store, get_branch_program(store, branch)), true)
     return make_answer(answer.is_good, answer.value)
 end
 
