@@ -18,7 +18,8 @@ end
 
 """
 How a job ended. `fault` is empty when the exit code is 0. `places` holds the lines that ran when the job reached its time limit or crashed, with
-the line of the last call first. `memory` is the most memory that the processes of the job had without the memory that they share, in bytes.
+the line of the last call first. `memory` is the most memory that the processes of the job had without files, in bytes. A page that they share
+counts one time.
 """
 struct JobResult
     job::Job
@@ -41,7 +42,7 @@ find_process_count(memory = MEMORY_OF_A_PROCESS) = clamp(Int(Sys.free_memory() Ã
 
 """
 Run jobs, and call `show_result` with the result of each one when it ends. Return the results in the order of the jobs. `memory_limit` is in
-bytes, and it counts the memory that the processes of a job do not share.
+bytes, and it counts the memory of the processes of a job without files.
 """
 run_jobs(show_result, jobs; process_count = find_process_count(), time_limit = 60, memory_limit = 3 * 2^30) =
     asyncmap(jobs; ntasks = process_count) do job
@@ -70,6 +71,7 @@ function try_job(job; time_limit, memory_limit)
     # The end of this process closes the input of the job, so the job sees it. Through a pipe, also the last line before a crash comes.
     process = open(pipeline(detach(job.command); stdout = pipe, stderr = pipe), "w")
     group = getpid(process)
+    push!(GROUPS_OF_JOBS, group)
     close(pipe.in)
     # When the memory is full, the system ends this process before the command that has the results.
     ispath("/proc/$group") && write("/proc/$group/oom_score_adj", "1000")
@@ -81,7 +83,7 @@ function try_job(job; time_limit, memory_limit)
     has_ended(seconds) = timedwait(() -> process_exited(process), seconds; pollint = INTERVAL) == :ok
     while !has_ended(0.1)
         # A process can fill much memory in the time for which the table of the groups holds.
-        memory = max(memory, get(get_memory_of_groups(), group, 0), last(something(read_memory(group), (0, 0))))
+        memory = max(memory, get(get_memory_of_groups(), group, 0), something(read_memory(group), 0))
         if time() - start_of_piece > time_limit
             fault = "over the limit of $time_limit s"
             send_signal(group, SIGNAL_SHOW)
@@ -97,6 +99,7 @@ function try_job(job; time_limit, memory_limit)
     end
     send_signal(group, SIGNAL_KILL)
     wait(process)
+    delete!(GROUPS_OF_JOBS, group)
     if isempty(fault) && !success(process)
         fault = process.termsignal == 0 ? "failed" : process.termsignal == SIGNAL_KILL ? ENDED_BY_SYSTEM : "ended with the signal $(process.termsignal)"
     end
@@ -168,32 +171,47 @@ end
 send_signal(group, signal) = @ccall kill((-group)::Cint, signal::Cint)::Cint
 
 const MEMORY_OF_GROUPS = Ref((; time = 0.0, sizes = Dict{Int,Int}()))
+# The groups of the jobs that run. The table reads the memory only of their processes, because that read takes about 0.4 ms for each process.
+const GROUPS_OF_JOBS = Set{Int}()
 
-"The memory that the processes of each group do not share, in bytes. All jobs use one table, which is at most half a second old."
+"The memory of the processes of each group of a job, as `read_memory` counts it, in bytes. All jobs use one table, which is at most half a second old."
 function get_memory_of_groups()
     time() - MEMORY_OF_GROUPS[].time < 0.5 && return MEMORY_OF_GROUPS[].sizes
     sizes = Dict{Int,Int}()
     for name in filter(name -> all(isdigit, name), readdir("/proc"))
-        group, memory = @something read_memory(name) continue
-        sizes[group] = get(sizes, group, 0) + memory
+        group = @something read_process_group(name) continue
+        group in GROUPS_OF_JOBS || continue
+        sizes[group] = get(sizes, group, 0) + something(read_memory(name), 0)
     end
     MEMORY_OF_GROUPS[] = (; time = time(), sizes)
     return sizes
 end
 
-"The group of a process, and the memory that it does not share, in bytes. Or `nothing` when the process has ended."
+"The group of a process, or `nothing` when the process has ended."
+function read_process_group(process)
+    status = read_process_file(process, "stat")
+    isempty(status) && return nothing
+    # The name of the program is in parentheses, and it can hold spaces.
+    return parse(Int, split(status[findlast(')', status)+1:end])[3])
+end
+
+"""
+The memory of a process that holds no file, in bytes, or `nothing` when the process has ended. A page that processes share, as a fork shares the pages
+of its parent until one of them writes the page, counts for each of them with the part of one process.
+"""
 function read_memory(process)
-    status, memory = try
-        read("/proc/$process/stat", String), read("/proc/$process/statm", String)
+    found = match(r"^Pss_Anon:\s+(\d+) kB"m, read_process_file(process, "smaps_rollup"))
+    return isnothing(found) ? nothing : parse(Int, found[1]) * 1024
+end
+
+"A file of a process in `/proc`. The text is empty when the process ended before or during the read."
+function read_process_file(process, name)
+    try
+        return read("/proc/$process/$name", String)
     catch exception
         exception isa Union{SystemError,Base.IOError} || rethrow()
-        return nothing
+        return ""
     end
-    # A process can end between two reads, and then a text is empty.
-    (isempty(status) || isempty(memory)) && return nothing
-    _, resident, shared = parse.(Int, split(memory)[1:3])
-    # The name of the program is in parentheses, and it can hold spaces.
-    return parse(Int, split(status[findlast(')', status)+1:end])[3]), (resident - shared) * 4096
 end
 
 # What Julia prints before the calls of each thread or task: after a crash, for `SIGNAL_SHOW`, and for the input of a job.
