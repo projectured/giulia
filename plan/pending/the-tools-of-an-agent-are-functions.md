@@ -308,8 +308,8 @@ the tools as a program of their own, so they come with step 4: the one table of 
 - [x] **Step 4: the instances.** `start`, `evaluate`, `forget`, `stop` and `instances`.
   *Done when* the example of section 3 runs without its `update`, and each case of section 5 that ends a request leaves the
   variables as they were.
-  *Done 2026-12-18* on the branch `instances`, see 10.4. Both conditions hold. The 37 test files give 69,278 checks, and only `ExplanationTest` fails,
-  with the fault of the moves that `main` has too. The land waits for the fix of that fault on `main`.
+  *Done 2026-12-18* on the branch `instances`, see 10.4. Both conditions hold. After the merge of `main` with the fix of the empty block of an array
+  (90466e2), the 37 test files pass with 69,286 checks.
 - [ ] **Step 5: the update of an instance.**
   *Done when* the two examples with `update` run, and a struct that changed is refused in each place where a variable can
   hold it: a field, an array, and an array in a field.
