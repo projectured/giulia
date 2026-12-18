@@ -268,7 +268,9 @@ An answer is JSON, as today. It goes into the memory of an agent, so its size ha
 - **The store** does not change.
 - **The documents** get a requirement for the tools of an agent, and a decision for each of these: the backup of an
   instance, the request as a function, the tools as a program, and the edit that waits for the end of the code. The entry
-  of decision 23 says why `giulia run` has no such commands, and must name this plan.
+  of decision 23 says why `giulia run` has no such commands, and must name this plan. These are written: GR-AGENT-TOOLS,
+  decisions 37 and 86 to 88, the entry of decision 23, and [the tools of an agent](../../documentation/design/agent-tools.md),
+  which says how the built and the planned parts fit together.
 
 ## 10. The steps
 

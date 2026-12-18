@@ -71,8 +71,9 @@ function, or one that calls it.
 ### GR-AGENT-TOOLS
 
 An agent asks the program, changes it, and controls the instances that run it, with few commands. It can use the same functions in its own code. Text is always a fallback, also
-for the whole program: print, edit, parse. A request takes effect completely, or not at all. The owner decided this on 2026-12-17. The queries and the edits by text are built as
-commands. The functions in code and the instances are planned in [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md).
+for the whole program: print, edit, parse. A request takes effect completely, or not at all. The owner decided this on 2026-12-17. The queries, the edits by text, and the
+results of the tests in the answer of an edit are built as commands. The functions in code and the instances are planned in
+[the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). [The tools of an agent](../design/agent-tools.md) says how the parts fit together.
 
 ### GR-OWN-CYCLE
 
