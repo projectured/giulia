@@ -3,30 +3,32 @@
 
 # Bring the edits of the branch `source` into the branch `target`. Where both sides changed a part, the definitions of `text` hold, and the things of `removed`
 # go away. Without them, the answer has the conflicts, and nothing changes.
-function answer_merge(store::Store, source::String, target::String, text::String, removed::Vector{String})
+function answer_merge(store::Store, holder::Holder, source::String, target::String, text::String, removed::Vector{String})
     while true
         source_number = get_branch_program(store, source)
         known = get_branch_program(store, target)
         if is_ancestor(store, source_number, known)
             # The target has each edit of the source.
-            bound = open_program(store, known)
+            bound = open_held_program(holder, store, known)
             return answer_changes(bound, known, list_edited_things(bound, PartChange[], String[]), true)
         end
         bases = find_merge_bases(store, source_number, known)
         if length(bases) == 1 && bases[1] == known
             # The source was made from the target, so the target takes its program.
+            old = open_held_program(holder, store, known)
             start_writing!(store)
             if find_branch(store, target) == known
                 move_branch!(store, target, source_number)
                 end_writing!(store)
                 bound = open_program(store, source_number)
-                return answer_changes(bound, source_number, list_compared_things(open_program(store, known), bound), true)
+                keep_written_program!(holder, target, bound, source_number)
+                return answer_changes(bound, source_number, list_compared_things(old, bound), true)
             end
             cancel_writing!(store)
         else
             chance = draw_edit_seed(store)
             last_number = find_last_short_number(store)
-            bound = open_program(store, known)
+            bound = open_held_program(holder, store, known)
             numbers = merge_programs(bound, open_program(store, source_number), bases, chance, last_number, text, removed)
             given = list_numbers(bound, bound.given_things)
             for number in numbers
@@ -38,6 +40,7 @@ function answer_merge(store::Store, source::String, target::String, text::String
                 move_short_numbers!(bound, last_number)
                 number = write_program!(bound, target, [known, source_number], changes)
                 end_writing!(store)
+                keep_written_program!(holder, target, bound, number)
                 return answer_changes(bound, number, list_edited_things(bound, changes, given), true)
             end
             # Another agent was faster.

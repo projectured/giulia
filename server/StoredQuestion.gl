@@ -62,9 +62,9 @@ function load_question!(program::Program, number::Int)
     stored.answer = state.answer
     question.answer = state.answer
     question.is_in_circle = state.record < 0
-    question.state = STATE_VALID
+    set_question_state!(program, number, STATE_VALID)
     if !link.is_checked && state.record != 0
-        question.state = STATE_MARKED
+        set_question_state!(program, number, STATE_MARKED)
     end
 end
 
@@ -152,7 +152,7 @@ function load_records!(program::Program, number::Int)
     end
     first_number = load_stored_question!(program, first_read)
     first_question = program.questions[first_number]
-    if first_question.state != STATE_VALID
+    if get_question_state(program, first_number) != STATE_VALID
         if is_in_chain(first_question.kind)
             return first_number
         end

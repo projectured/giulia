@@ -92,6 +92,7 @@ serves all versions that its preparation fits.
   only itself.
 - **Rejected:** a holder for each version, as in CompilerServer.jl. The code and the tables are in files, so a
   new process of any version needs 0.1 MB of its own.
+- **The first holder of this kind** is [decision 94](#94-a-holder-keeps-the-newest-program-of-a-branch): it prepared the newest program of a branch.
 - **Shown by:** [start-process.c](../../probe/start-process.c).
 
 ## 8. The fault report runs the test again
@@ -113,9 +114,15 @@ hash of its file is part of the code of each C function (decision 35). An agent 
 on its arguments. Only then is the result of a test that calls it kept.
 
 - **Why:** a new version of a library repeats the work that used it, and nothing else.
-- **The form of the declaration, a proposal:** a constant with the names of the library and of the function, such as
+- **The form of the declaration, built, a proposal:** a constant with the names of the library and of the function, such as
   `const LIBC_strlen_is_pure = true`. It is valid Julia, and it needs no new syntax. The text of the C function's code has
   it, so a result that was kept with the declaration does not hold without it.
+- **Planned, the owner (2026-12-18):** the declaration becomes data of its own kind in the store, and a part of the program. It has branches, a merge
+  carries it, `save` writes it into git, and an older program does not have it. It holds by the number of the constant of the library, so a new name of
+  the library keeps it. The constant holds by its name, so a new name of the library ends it, and a wrong name gives no error. The form in which an agent
+  writes the declaration is open: a command of its own, or a text.
+- **Rejected by the choice of the owner:** one declaration for the whole store, as the version of a library. A wrong declaration would then change the
+  results of all branches, and a load into another store would lose it.
 - **Rejected:** no kept result for each test that calls C. Most tests of an editor would then run each time.
 - **Planned:** a test that calls a C function without a declaration fails, unless it allows the outside ([decision 61](#61-each-test-is-deterministic)).
 - **Shown by:** [LanguageServerTest.jl](../../test/LanguageServerTest.jl). It builds a library again and changes no
@@ -969,7 +976,9 @@ makes a copy of itself for each request. The copy opens the store, reads only wh
 - **A process that gets `SIGKILL`** in its transaction leaves the store as it was before. A request, a compile process, the process of the tests, the copy that makes the message of a run, the
   copy of `load` for a commit and the keeper each end alone, and the answer of the request says why.
 - **Rejected:** a server that holds each program in memory and is the only one that writes, as the server in Julia. It needs about 100 kB for each function, and a fault in one request can stop all others.
-- **Cost:** a request that reads the whole program, such as `show` of all of it, reads each thing from the store.
+  Each copy for a request would also copy the table of pages of all programs: a copy of a process with 1,320 MB, which is 8 programs of 10,000 functions, takes 40 to 59 ms ([decision 94](#94-a-holder-keeps-the-newest-program-of-a-branch)).
+- **Cost:** a request that reads the whole program, such as `show` of all of it, reads each thing from the store: 193 ms for `show main` with 10,000 functions. [Decision 94](#94-a-holder-keeps-the-newest-program-of-a-branch)
+  plans a holder for each branch, which keeps this program in memory.
 - **Shown by:** [ServerComparison.jl](../../test/ServerComparison.jl), which compares the answers and the stores of the two servers, the probe [store-requests.c](../../probe/store-requests.c), and the
   testsets "a process of the server that gets SIGKILL stops only its own work" and "a copy of load that gets SIGKILL stops the load, and the store keeps each program whole" of
   [NewServerTest.jl](../../test/NewServerTest.jl). They kill each kind of process, and a process that holds the lock of SQLite for a write.
@@ -1240,6 +1249,55 @@ each. A search marks each fixed value, and its page does not move.
   checker and of the reader. The test can not show yet that bytes without a fix move: in a probe without the fix, a word of the stack pointed to the
   block of the bytes at each of the 1,600 searches, so their page did not move.
 
+## 94. A holder keeps the newest program of a branch
+
+**Built in** [Holder.gl](../../server/Holder.gl), with each read in a copy of the holder. [The plan of the holder](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md)
+moves the reads into the holder itself. **The owner**, who decided that each request of a branch starts from the program of a holder, that the
+request that wrote a new program becomes the holder, that each branch has a holder of its own and the server none, and that a holder answers each read
+itself while each edit runs in a copy of it. The other parts are proposals in the plan. A holder is a copy of the server that keeps the newest program of its
+branch in memory, as [decision 7](#7-a-holder-exists-for-what-it-prepared) says for what a holder prepared. The server reads the command and the branch of a
+request with `MSG_PEEK`, and gives the connection to the holder of the branch with `SCM_RIGHTS`. A holder makes the copy for an edit with
+`clone(CLONE_PARENT | CLONE_PIDFD)`, so the server watches each copy as each request now.
+
+- **Why:** a request that reads the whole program reads each thing from the store ([decision 77](#77-each-request-has-a-process-of-its-own-which-writes-the-store)). Step 1 of the
+  plan measured the requests with 10,000 functions as copies of a holder: `show main` took 18.7 ms in place of 192.9 ms, and `list main` 8.6 ms in place of 90.3 ms.
+- **Why each read in the holder itself:** a copy of a process with 170 MB takes 1.6 ms. With the pages that the read writes, the copy had about 70 % of the 16.5 ms
+  of `list main position`. And what a read keeps in memory, such as the printed text of each definition, stays for the next read.
+- **Why each edit in a copy:** a request takes effect completely or not at all. A refused edit ends its copy, and the holder does not change. An edit in the
+  holder itself would have to undo what it changed in memory, and an edit with errors is common.
+- **Why the readers and the marks of the answers in memory:** as a copy of a holder that an edit made, an edit of a function that all others reach took 35.2 ms,
+  and 45.3 ms without a holder. A third of it was the marks: the copy wrote them into 56 MB of pages of the holder, which the system had to copy first. As a copy
+  of a holder that a load made, the edit also read the readers of each answer from SQLite, and took 64.3 ms in place of 54.5 ms. With the state of each
+  question in one list of bytes of the program, the edit in a copy of a holder that an edit made took 29.1 ms, and 47.4 ms without a holder, at a load of 7.2.
+- **Why the copy of an edit takes the written program as the one in the store:** the memory of a program keeps what the store had before the edit, because
+  the answer of the edit reads it. The next edit in the holder compares with it. Without the change, a `delete` after a `move` changed nothing, and a program
+  that ran refused a change of a struct that an edit took back.
+- **Why a count of collects:** `collect` changes the lines and the records of the programs that stay, so a holder must not answer from its program after a
+  collect. A request found `the store has no text 0`. The store counts each collect in the list `LIST_COLLECTS`, and a copy takes the program of its holder
+  only with the same count.
+- **Why the numbers of new texts:** a new request gives an answer the number of its text in the store, and reads the records that start with this answer.
+  A holder kept the number above `NEW_ANSWER` from the time when it computed the answer, so it made an answer again that a record had. A copy reads the
+  texts that the store got since the holder read its program.
+- **Why a holder keeps no connection to the store:** a copy of a process in a transaction of SQLite has the counts of its locks in memory, but not the
+  locks of the system, so a new connection in the copy can read without a lock. And each connection that a copy left open stayed in each next holder.
+- **Why `run` in a copy of the server:** a run lasts long, and a copy of a holder would keep the memory of the program of the holder for that time.
+- **Why a refused read throws:** today a refused request ends its own process. A holder must go on after a refused read, so it catches the exception of
+  [plan C](../../plan/pending/the-program-gets-its-memory-back.md).
+- **The ends:** a holder ends after 10 minutes without a request, and the holder that waited longest ends when a new one would be one more than N. The
+  variables `GIULIA_HOLDERS` (N, 8 if not set, 0 for no holders) and `GIULIA_HOLDER_PAUSE` (600 s if not set) change them.
+- **Memory:** a holder of 10,000 functions has 165 MB, and a copy for an edit shares it. Without a search for free memory, a holder had 221 MB after 100 edits.
+  The search of plan C gives back what the requests leave.
+- **Rejected:** the server as the holder. Each copy for a request would copy the table of pages of all programs: 1.6 ms for 170 MB, and 40 to 59 ms for 1,320 MB,
+  which is 8 programs of 10,000 functions. And the runtime starts the memory of the server again at each event (`start_run` in `runtime/Machine.c`), so a
+  holder waits inside one call. **Rejected:** each read in a copy of the holder, an edit in the holder itself, a holder for each program, and a holder that reads
+  the changes of each edit from the store.
+- **What a holder does not change:** the report of a failed test spends its time in the traced runs, and `save` spends 25 % of its time in the SHA-256 of the language.
+- **Shown by:** [HolderTest.jl](../../test/HolderTest.jl): each command gives the answer that it gives without holders, an edit makes the next holder, two
+  edits at the same time both hold, a request reads the program that a `load` gave, and the two ends. The kinds `servers` and `store` of
+  [run-comparisons.jl](../../test/run-comparisons.jl) find no difference with N = 2 and a pause of 1 s. The probes
+  [holder-server.patch](../../probe/holder-server.patch), [holder-times.jl](../../probe/holder-times.jl), [holder-pass.c](../../probe/holder-pass.c) and
+  [holder-profile.jl](../../probe/holder-profile.jl) gave the numbers above.
+
 ## Open decisions
 
 | Question | Used now |
@@ -1247,3 +1305,5 @@ each. A search marks each fixed value, and its page does not move.
 | Who writes the result type of a function? | The compiler finds it. An agent can write it. |
 | Must an accepted program give the result of stock Julia? | Yes |
 | Which name has the project in public? | `giulia`, which is close to the name of another tool for agents |
+| How does an agent write that a C function is pure: with a command of its own, or with a text? | The constant `const LIBC_strlen_is_pure = true` ([decision 9](#9-a-library-is-a-definition)) |
+| How does an agent say which program it read when it decides a merge conflict? | The decision is about the newest programs of the two branches |

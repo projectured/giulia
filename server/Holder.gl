@@ -1,0 +1,600 @@
+# A holder keeps the newest program of a branch in memory. The server gives it each request of the branch through a pair of sockets, and the holder makes a
+# copy of itself for each one, whose parent is the server. So a request starts from the program in memory, and a fault in a request ends only its copy.
+# A copy of an edit that wrote the new program of the branch makes a copy of itself as the next holder, before it answers.
+
+# ------------------------------------------------------------------------------------------------------------------------------ messages
+
+# A message through a pair starts with five numbers: its kind, and the numbers of its kind. Some kinds have a branch after them, or files.
+const MESSAGE_REQUEST = 1                    # to a holder: the numbers of the connection, of the file of the fault and of the watch in the server; with the connection and the file
+const MESSAGE_END = 2                        # to a holder: end after the requests before this message
+const MESSAGE_READY = 3                      # from a holder: its program, or 0 when the branch has none, and its process
+const MESSAGE_STARTED = 4                    # from a holder: the three numbers of a request, and the process of its copy
+const MESSAGE_TAKEOVER = 5                   # from a copy: the program of the next holder and its process, with the branch, and with the end of its pair for the server
+const MESSAGE_STALE = 6                      # from a copy: the branch has another program than the holder whose process this is
+
+const MESSAGE_WORDS = 5
+const MESSAGE_SIZE = 296                     # the five numbers, and a branch of at most 256 bytes
+const SOCKET_PACKETS = 5                     # `SOCK_SEQPACKET`: each message arrives whole, and alone
+const SEND_NO_WAIT = 64                      # `MSG_DONTWAIT`
+const RECEIVE_CLOSE_ON_EXEC = 1073741824     # `MSG_CMSG_CLOEXEC`
+
+# A message that a socket of a pair received.
+struct HolderMessage
+    size::Int                                # 0 when each process with the other end closed it, and -1 when no message is there now
+    words::Vector{Int}
+    text::String
+    files::Vector{Int}                       # files of this process now
+end
+
+function make_socket_pair()
+    files = [Int32(0), Int32(0)]
+    check_call(Int(ccall((:socketpair, LIBC), Int32, (Int32, Int32, Int32, Ptr{UInt8}), Int32(1), Int32(CLOSE_ON_EXEC | SOCKET_PACKETS), Int32(0), files)),
+               "make a pair of sockets")
+    return [Int(files[1]), Int(files[2])]
+end
+
+# Add a 32-bit number with its 4 bytes, as C has it in memory.
+function append_four_bytes!(bytes::Vector{UInt8}, number::Int)
+    for place in 0:3
+        push!(bytes, UInt8((number >>> (8 * place)) & 255))
+    end
+end
+
+# The number of `size` bytes at a place of an array, as C has it in memory.
+function read_bytes_number(bytes::Vector{UInt8}, place::Int, size::Int)
+    number = 0
+    for index in 1:size
+        number = number | (Int(bytes[place + index - 1]) << (8 * (index - 1)))
+    end
+    return number
+end
+
+# The header of `sendmsg` and of `recvmsg`, `struct msghdr`, with one part of data and with the place for files.
+function make_message_header(parts::Vector{UInt8}, control::Vector{UInt8})
+    header = UInt8[]
+    append_word!(header, 0)
+    append_word!(header, 0)
+    append_word!(header, get_address(parts))
+    append_word!(header, 1)
+    if length(control) > 0
+        append_word!(header, get_address(control))
+    else
+        append_word!(header, 0)
+    end
+    append_word!(header, length(control))
+    append_word!(header, 0)
+    return header
+end
+
+# Send a message through a socket of a pair, with files that the other side gets as files of its own. Return false when the socket can not take it, or when
+# each process with the other end closed it.
+function send_message(socket::Int, words::Vector{Int}, text::String, files::Vector{Int}, flags::Int)
+    data = UInt8[]
+    for word in words
+        append_word!(data, word)
+    end
+    append_text!(data, text)
+    parts = UInt8[]
+    append_word!(parts, get_address(data))
+    append_word!(parts, length(data))
+    control = UInt8[]
+    if length(files) > 0
+        append_word!(control, 16 + 4 * length(files))
+        append_four_bytes!(control, 1)        # `SOL_SOCKET`
+        append_four_bytes!(control, 1)        # `SCM_RIGHTS`
+        for file in files
+            append_four_bytes!(control, file)
+        end
+        while rem(length(control), 8) != 0
+            append_byte!(control, 0)
+        end
+    end
+    header = make_message_header(parts, control)
+    while true
+        count = ccall((:sendmsg, LIBC), Int, (Int32, Ptr{UInt8}, Int32), Int32(socket), header, Int32(flags))
+        if count >= 0
+            return count == length(data)
+        elseif get_error_number() != ERROR_INTERRUPTED
+            return false
+        end
+    end
+end
+
+function receive_message(socket::Int, flags::Int)
+    data = make_bytes(MESSAGE_SIZE)
+    parts = UInt8[]
+    append_word!(parts, get_address(data))
+    append_word!(parts, length(data))
+    control = make_bytes(64)
+    header = make_message_header(parts, control)
+    count = -1
+    while count < 0
+        count = ccall((:recvmsg, LIBC), Int, (Int32, Ptr{UInt8}, Int32), Int32(socket), header, Int32(flags | RECEIVE_CLOSE_ON_EXEC))
+        if count < 0 && get_error_number() != ERROR_INTERRUPTED
+            return HolderMessage(-1, Int[], "", Int[])
+        end
+    end
+    files = Int[]
+    if read_bytes_number(header, 41, 8) >= 16
+        for index in 1:div(read_bytes_number(control, 1, 8) - 16, 4)
+            push!(files, read_bytes_number(control, 13 + 4 * index, 4))
+        end
+    end
+    if count < 8 * MESSAGE_WORDS
+        for file in files
+            close_file(file)
+        end
+        return HolderMessage(count, Int[], "", Int[])
+    end
+    words = Int[]
+    for index in 1:MESSAGE_WORDS
+        push!(words, read_bytes_number(data, 8 * index - 7, 8))
+    end
+    text = UInt8[]
+    for index in (8 * MESSAGE_WORDS + 1):count
+        push!(text, data[index])
+    end
+    return HolderMessage(count, words, make_text(text), files)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the holder
+
+function get_process_number()
+    return Int(ccall((:getpid, LIBC), Int32, ()))
+end
+
+# Give this process a name that `ps` and `/proc/<process>/comm` show.
+function name_process(name::String)
+    ccall((:prctl, LIBC), Int32, (Int32, Ptr{UInt8}, Int, Int, Int), Int32(15), name, 0, 0, 0)
+end
+
+# A copy of this process whose parent is the parent of this process, as `clone3` makes it with `CLONE_PARENT`. It ends when its new parent ends.
+function copy_beside_parent()
+    parent = ccall((:getppid, LIBC), Int32, ())
+    arguments = make_zeros(11)
+    arguments[1] = 32768                     # `CLONE_PARENT`; the copy gets the exit signal of this process
+    process = check_call(Int(ccall((:syscall, LIBC), Int, (Int, Ptr{UInt8}, Int), 435, arguments, 88)), "make a process")
+    if process == 0
+        ccall((:prctl, LIBC), Int32, (Int32, Int, Int, Int, Int), Int32(1), 9, 0, 0, 0)
+        if ccall((:getppid, LIBC), Int32, ()) != parent
+            end_process(0)
+        end
+    end
+    return process
+end
+
+# The holder of a branch, in a copy of the server: keep the newest program of the branch, and make a copy for each request that the server gives.
+function run_holder(socket::Int, branch::String, compiler::Int)
+    name_process("holder")
+    holder = hold_program(branch, compiler)
+    holder.socket = socket
+    holder.process = get_process_number()
+    holder.errors = check_call(Int(ccall((:fcntl, LIBC), Int32, (Int32, Int32, Int32), Int32(2), Int32(1030), Int32(3))), "copy a file")
+    send_message(socket, [MESSAGE_READY, holder.number, holder.process, 0, 0], "", Int[], 0)
+    serve_requests!(holder, compiler)
+end
+
+# Read the newest program of a branch with each thing and its text, and end the transaction, so that the holder does not stop a checkpoint of SQLite.
+function hold_program(branch::String, compiler::Int)
+    store = connect_to_store()
+    load_compiler!(store, compiler)
+    start_reading!(store)
+    holder = Holder(store, branch, BoundProgram[], 0, false, 0, -1, 0, 2, 0, 0)
+    number = find_branch(store, branch)
+    if number != 0
+        bound = open_program(store, number)
+        load_things!(bound)
+        show_program(bound, false)
+        take_held_program!(holder, bound, number)
+    end
+    run_commands!(store.database, "COMMIT")
+    disconnect_store!(store)
+    return holder
+end
+
+# Make a copy for each request, until the server sends `END` or ends. A copy that made the next holder comes back here as the holder.
+function serve_requests!(holder::Holder, compiler::Int)
+    while true
+        message = receive_message(holder.socket, 0)
+        if message.size <= 0 || length(message.words) == 0 || message.words[1] != MESSAGE_REQUEST || length(message.files) != 2
+            end_process(0)
+        end
+        start_request_copy!(holder, message, compiler)
+    end
+end
+
+# Make the copy for a request, and tell the server its process. Return in the holder, and in a next holder that the copy made.
+function start_request_copy!(holder::Holder, message::HolderMessage, compiler::Int)
+    connection = message.files[1]
+    fault = message.files[2]
+    process = copy_beside_parent()
+    if process == 0
+        name_process("request")
+        replace_file(2, fault)
+        close_file(fault)
+        answer = make_held_answer(holder, connection, compiler)
+        if holder.written != 0 && make_next_holder!(holder, connection)
+            return
+        end
+        finish_held_request(holder, connection, answer)
+    end
+    close_file(connection)
+    close_file(fault)
+    send_message(holder.socket, [MESSAGE_STARTED, message.words[2], message.words[3], message.words[4], process], "", Int[], 0)
+end
+
+# The answer to the request of a connection, in a copy of a holder.
+function make_held_answer(holder::Holder, connection::Int, compiler::Int)::Answer
+    request = read_request(connection)
+    store = holder.store
+    connect_again!(store)
+    store.connection = connection
+    start_reading!(store)
+    return answer_request(store, holder, request.arguments, request.input)
+end
+
+# Make a copy of this request as the next holder, with the program that the request wrote. Return true in the next holder. The server takes it when it has
+# no holder of a newer program of the branch.
+function make_next_holder!(holder::Holder, connection::Int)
+    bound = holder.programs[1]
+    link = bound.program.store
+    keep_written_parts!(bound, holder.written)
+    run_commands!(link.store.database, "COMMIT")
+    disconnect_store!(link.store)
+    holder.store = link.store
+    pair = make_socket_pair()
+    process = copy_beside_parent()
+    if process == 0
+        name_process("holder")
+        close_file(pair[1])
+        close_file(holder.socket)
+        close_file(connection)
+        replace_file(2, holder.errors)
+        holder.socket = pair[2]
+        holder.process = get_process_number()
+        take_held_program!(holder, bound, holder.written)
+        holder.written = 0
+        holder.is_given = false
+        return true
+    end
+    close_file(pair[2])
+    send_message(holder.socket, [MESSAGE_TAKEOVER, holder.written, process, 0, 0], holder.branch, [pair[1]], 0)
+    close_file(pair[1])
+    return false
+end
+
+# Send the answer and end the copy. A copy that finds the program of its holder old tells the server before the answer, because the server ends the copy
+# when the connection closes.
+function finish_held_request(holder::Holder, connection::Int, answer::Answer)
+    if holder.written == 0 && !is_held_program_current(holder, holder.store, find_branch(holder.store, holder.branch))
+        send_message(holder.socket, [MESSAGE_STALE, holder.process, 0, 0, 0], "", Int[], 0)
+    end
+    send_answer(connection, answer)
+    ccall((:shutdown, LIBC), Int32, (Int32, Int32), Int32(connection), Int32(2))
+    close_file(connection)
+    end_process(0)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the table in the server
+
+const BRANCH_LIMIT = 200                     # a branch with a longer name gets no holder
+const ROW_SIZE = 264                         # 8 numbers, and the bytes of the branch
+
+const ROW_FREE = 0
+const ROW_HOLDING = 1                        # it gets the requests of its branch
+const ROW_ENDING = 2                         # it got `END`; it ends after the requests that it has
+
+# A row of the table of the holders. A row stays until the process of its holder ended, and each process with the other end of the pair closed it. So no
+# other file gets the number of its socket while an event has the number.
+mutable struct HolderRow
+    state::Int
+    socket::Int                              # the end of the pair for the server
+    process::Int                             # the file that stands for the process of the holder, or 0 after its end
+    process_number::Int
+    program::Int                             # 0 until the holder is ready
+    last_use::Int                            # the time when the server gave it the last request
+    is_socket_open::Bool                     # a process with the other end of the pair can still send
+    branch::String
+end
+
+function list_holder_rows(state::ServerState)
+    rows = HolderRow[]
+    size = get_file_size(state.holders)
+    if size == 0
+        return rows
+    end
+    bytes = read_at(state.holders, 0, size)
+    for index in 1:div(size, ROW_SIZE)
+        place = (index - 1) * ROW_SIZE
+        words = Int[]
+        for word in 1:8
+            push!(words, read_bytes_number(bytes, place + 8 * word - 7, 8))
+        end
+        branch = UInt8[]
+        for byte in 1:words[8]
+            push!(branch, bytes[place + 64 + byte])
+        end
+        push!(rows, HolderRow(words[1], words[2], words[3], words[4], words[5], words[6], words[7] != 0, make_text(branch)))
+    end
+    return rows
+end
+
+function write_holder_row!(state::ServerState, index::Int, row::HolderRow)
+    is_open = 0
+    if row.is_socket_open
+        is_open = 1
+    end
+    bytes = UInt8[]
+    for word in [row.state, row.socket, row.process, row.process_number, row.program, row.last_use, is_open, ncodeunits(row.branch)]
+        append_word!(bytes, word)
+    end
+    append_text!(bytes, row.branch)
+    while length(bytes) < ROW_SIZE
+        append_byte!(bytes, 0)
+    end
+    write_at(state.holders, (index - 1) * ROW_SIZE, bytes)
+end
+
+# Put a row into the first free place of the table. Return its place.
+function add_holder_row!(state::ServerState, row::HolderRow)
+    rows = list_holder_rows(state)
+    index = 0
+    for place in 1:length(rows)
+        if index == 0 && rows[place].state == ROW_FREE
+            index = place
+        end
+    end
+    if index == 0
+        index = length(rows) + 1
+    end
+    write_holder_row!(state, index, row)
+    return index
+end
+
+function remove_holder_row!(state::ServerState, index::Int, row::HolderRow)
+    close_file(row.socket)
+    row.state = ROW_FREE
+    write_holder_row!(state, index, row)
+end
+
+# The place of the holder that gets the requests of a branch, or 0.
+function find_branch_row(rows::Vector{HolderRow}, branch::String)
+    for index in 1:length(rows)
+        if rows[index].state == ROW_HOLDING && rows[index].branch == branch
+            return index
+        end
+    end
+    return 0
+end
+
+function find_socket_row(rows::Vector{HolderRow}, socket::Int)
+    for index in 1:length(rows)
+        if rows[index].state != ROW_FREE && rows[index].socket == socket
+            return index
+        end
+    end
+    return 0
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the holders in the server
+
+# Give a request to the holder of its branch, and start the holder when the branch has none. When the holder can not take it now, a copy of the server answers.
+function give_request!(state::ServerState, connection::Int, branch::String)
+    rows = list_holder_rows(state)
+    index = find_branch_row(rows, branch)
+    if index == 0
+        index = start_holder!(state, rows, branch)
+        rows = list_holder_rows(state)
+    end
+    row = rows[index]
+    fault = make_memory_file()
+    # The holder can end before it starts the copy of the request. A copy of the file of its process tells the server.
+    waiting = check_call(Int(ccall((:fcntl, LIBC), Int32, (Int32, Int32, Int32), Int32(row.process), Int32(1030), Int32(3))), "copy a file")
+    if fault >= FILE_LIMIT || waiting >= FILE_LIMIT || !send_message(row.socket, [MESSAGE_REQUEST, connection, fault, waiting, 0], "", [connection, fault], SEND_NO_WAIT)
+        close_file(fault)
+        close_file(waiting)
+        start_request(state, connection)
+        return
+    end
+    add_event!(state.events, waiting, EVENT_READ, join_files(EVENT_WAITING, connection, fault, waiting, row.socket))
+    row.last_use = get_time()
+    write_holder_row!(state, index, row)
+end
+
+# Make a copy of the server as the holder of a branch. Return the place of its row.
+function start_holder!(state::ServerState, rows::Vector{HolderRow}, branch::String)
+    end_oldest_holder!(state, rows)
+    pair = make_socket_pair()
+    process = copy_process()
+    if process == 0
+        close_file(state.lock)
+        close_file(state.listener)
+        close_file(state.events)
+        close_file(state.holders)
+        close_file(pair[1])
+        run_holder(pair[2], branch, state.compiler)
+    end
+    close_file(pair[2])
+    return add_holder!(state, pair[1], process, 0, branch)
+end
+
+# Watch a holder and its pair, and give it a row.
+function add_holder!(state::ServerState, socket::Int, process::Int, program::Int, branch::String)
+    process_file = open_process_file(process)
+    add_event!(state.events, socket, EVENT_READ, join_files(EVENT_HOLDER, 0, 0, process_file, socket))
+    add_event!(state.events, process_file, EVENT_READ, join_files(EVENT_HOLDER_END, 0, 0, process_file, socket))
+    return add_holder_row!(state, HolderRow(ROW_HOLDING, socket, process_file, process, program, get_time(), true, branch))
+end
+
+# When N holders get requests, end the one that waited longest.
+function end_oldest_holder!(state::ServerState, rows::Vector{HolderRow})
+    oldest = 0
+    count = 0
+    for index in 1:length(rows)
+        if rows[index].state == ROW_HOLDING
+            count = count + 1
+            if oldest == 0 || rows[index].last_use < rows[oldest].last_use
+                oldest = index
+            end
+        end
+    end
+    if count >= state.holder_count && oldest != 0
+        end_holder_row!(state, oldest, rows[oldest])
+    end
+end
+
+# Tell a holder to end after the requests that it has. A holder that can not take the message now ends with the signal 9.
+function end_holder_row!(state::ServerState, index::Int, row::HolderRow)
+    if !send_message(row.socket, [MESSAGE_END, 0, 0, 0, 0], "", Int[], SEND_NO_WAIT) && row.process != 0
+        ccall((:pidfd_send_signal, LIBC), Int32, (Int32, Int32, Int, UInt32), Int32(row.process), Int32(9), 0, UInt32(0))
+    end
+    row.state = ROW_ENDING
+    write_holder_row!(state, index, row)
+end
+
+# The milliseconds until the first holder must end because it got no request for the pause, or -1 when none gets requests.
+function find_pause_end(state::ServerState)
+    wait = -1
+    now = get_time()
+    for row in list_holder_rows(state)
+        if row.state == ROW_HOLDING
+            rest = row.last_use + state.pause - now
+            if rest < 0
+                rest = 0
+            end
+            if wait < 0 || rest < wait
+                wait = rest
+            end
+        end
+    end
+    if wait > 2147483647
+        wait = 2147483647
+    end
+    return wait
+end
+
+function end_paused_holders!(state::ServerState)
+    rows = list_holder_rows(state)
+    now = get_time()
+    for index in 1:length(rows)
+        if rows[index].state == ROW_HOLDING && rows[index].last_use + state.pause <= now
+            end_holder_row!(state, index, rows[index])
+        end
+    end
+end
+
+# Take each message that the pair of a holder has now. Return the watches of the requests whose copies started.
+function read_holder_messages(state::ServerState, socket::Int)
+    started = Int[]
+    is_reading = true
+    while is_reading
+        message = receive_message(socket, SEND_NO_WAIT)
+        if message.size < 0
+            is_reading = false
+        elseif message.size == 0
+            close_holder_socket(state, socket)
+            is_reading = false
+        elseif length(message.words) > 0
+            waiting = take_holder_message!(state, socket, message)
+            if waiting != 0
+                push!(started, waiting)
+            end
+        end
+    end
+    return started
+end
+
+# Act on a message of a holder or of a copy of it. Return the watch of a request whose copy started, or 0.
+function take_holder_message!(state::ServerState, socket::Int, message::HolderMessage)
+    kind = message.words[1]
+    if kind == MESSAGE_STARTED
+        waiting = message.words[4]
+        remove_event!(state.events, waiting)
+        close_file(waiting)
+        watch_request(state, message.words[2], message.words[3], message.words[5])
+        return waiting
+    end
+    rows = list_holder_rows(state)
+    index = find_socket_row(rows, socket)
+    if kind == MESSAGE_TAKEOVER && length(message.files) == 1
+        take_next_holder!(state, rows, message)
+    elseif kind == MESSAGE_READY && index != 0
+        rows[index].program = message.words[2]
+        write_holder_row!(state, index, rows[index])
+        if message.words[2] == 0 && rows[index].state == ROW_HOLDING
+            end_holder_row!(state, index, rows[index])
+        end
+    elseif kind == MESSAGE_STALE && index != 0 && rows[index].state == ROW_HOLDING && rows[index].process_number == message.words[2]
+        end_holder_row!(state, index, rows[index])
+    else
+        for file in message.files
+            close_file(file)
+        end
+    end
+    return 0
+end
+
+# A copy of an edit made the next holder of its branch. It gets the requests of the branch when its program is newer than that of the holder that gets them
+# now. Otherwise it ends at once.
+function take_next_holder!(state::ServerState, rows::Vector{HolderRow}, message::HolderMessage)
+    program = message.words[2]
+    index = find_branch_row(rows, message.text)
+    is_newer = index == 0 || rows[index].program < program
+    if is_newer && index != 0
+        end_holder_row!(state, index, rows[index])
+    elseif is_newer
+        end_oldest_holder!(state, rows)
+    end
+    next = add_holder!(state, message.files[1], message.words[3], program, message.text)
+    if !is_newer || state.holder_count == 0
+        end_holder_row!(state, next, list_holder_rows(state)[next])
+    end
+end
+
+# The process of a holder ended. First take the messages that it sent, so that no request whose copy started gets the answer about the end.
+function finish_holder(state::ServerState, socket::Int, process::Int)
+    read_holder_messages(state, socket)
+    remove_event!(state.events, process)
+    ccall((:waitid, LIBC), Int32, (Int32, Int32, Ptr{UInt8}, Int32), Int32(3), Int32(process), make_zeros(16), Int32(4))
+    close_file(process)
+    rows = list_holder_rows(state)
+    index = find_socket_row(rows, socket)
+    if index != 0
+        row = rows[index]
+        row.process = 0
+        row.state = ROW_ENDING
+        if row.is_socket_open
+            write_holder_row!(state, index, row)
+        else
+            remove_holder_row!(state, index, row)
+        end
+    end
+end
+
+# Each process with the other end of the pair of a holder closed it.
+function close_holder_socket(state::ServerState, socket::Int)
+    remove_event!(state.events, socket)
+    rows = list_holder_rows(state)
+    index = find_socket_row(rows, socket)
+    if index == 0
+        close_file(socket)
+    elseif rows[index].process == 0
+        remove_holder_row!(state, index, rows[index])
+    else
+        rows[index].is_socket_open = false
+        write_holder_row!(state, index, rows[index])
+    end
+end
+
+# The holder of a request ended. When it did not start the copy of the request, a copy of the server answers the request, as without holders. So a
+# holder that can not read its program gives the agent the answer of a new request.
+function finish_waiting_request(state::ServerState, connection::Int, fault::Int, waiting::Int, socket::Int)
+    # A socket without a row is no socket of a holder now, and its messages are not for the server.
+    if find_socket_row(list_holder_rows(state), socket) != 0 && has_number(read_holder_messages(state, socket), waiting)
+        return
+    end
+    remove_event!(state.events, waiting)
+    close_file(waiting)
+    close_file(fault)
+    start_request(state, connection)
+end
