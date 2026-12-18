@@ -500,8 +500,8 @@ state. A different key refuses the update, and the answer names the variable and
 **What the language does not have yet.** The block of the result is no value of the language: the code of the agent never sees it. So it needs no tuple.
 But the print of mechanism 3 is a part of [plan A](the-language-gets-the-values-of-julia.md), in its step 4, and that step needs the closures and the type
 parameters of plan B. Mechanism 3 is a print in C for the language of today, and plan A then prints a struct with its own method of `show`.
-The comparison with Julia checks each printed value against the text of Julia, also the digits of a float: the shortest text that reads back as the
-same float, which `printf` of C does not give directly.
+The comparison with Julia checks each printed value against the text of Julia. The language has no floats yet. When plan A adds them, the print must give
+the digits of Julia: the shortest text that reads back as the same float, which `printf` of C does not give directly.
 
 **The parts of step 4,** each with its tests and a commit:
 
@@ -511,6 +511,31 @@ same float, which `printf` of C does not give directly.
    probe of step 1 did.
 3. The server: `start`, `evaluate`, `forget`, `stop` and `instances`, with the table of the holders. This part starts after the plan of the holder lands.
 4. The done condition of step 4: the example of section 3 without `update`, and each case of section 5 that ends a request.
+
+**Part 1 in detail.** All choices are proposals of the assistant.
+
+- **A new question, `ASK_REQUEST`.** Its name is a text: the count of the variables of the instance, a line with the name and the type of each, and then
+  the code. The answer has the errors with their lines in the code, or: the variables that the code gets, the type of its value, the variables that it
+  gives back, the description of the type of the value, and the code for LLVM with the slots that it needs, as `ASK_CODE`. The first slot of this code is
+  the request itself, and it gets the number 0.
+- **The variables that a request gets.** A variable of the instance is an argument, except when the code first gives it a value at its top level, before
+  any read. Only such a variable can get another type, as `x = "a"` when `x` was an `Int`. An assignment in an `if` or a loop changes the variable of the
+  instance, as the REPL of Julia does, so the type must stay the same there.
+- **The variables that a request gives back** are those that the code assigns, and that do not belong to a loop. Each has a flag in the result: an
+  assignment sets it. A variable that no path assigned keeps its old value, or it does not come into the instance.
+- **The value of a request** is the value of its last statement, as in Julia: an expression, the value of an assignment, `nothing` after a loop, and
+  for an `if` the value of the branch that ran. An `if` without `else` gives `nothing` when its condition is false. Giulia needs one type for a value. If
+  two paths give values of two types, the request is refused, and the message says to write the value after the `if`. A `return` ends the request with
+  its value.
+- **The code of a request** has the form of a caller, `request(table, unused, result, arguments)`, so the run process calls it as each caller. It reads
+  each variable at its offset in the argument block, and writes the value, the flags and the variables at their offsets in the result block. The compiler
+  computes the offsets, with the rules of LLVM for the size and the alignment of each type, and the run process uses the same offsets. The code does not
+  mark a slot, because the request has none.
+- **The description of a type** for the print is a text: for each type that the value can reach, its kind, its size, and the name that Julia prints. A
+  struct has each field with its name, its type and its offset, and an array has the type of its elements. The server gives the names of the user in the
+  place of the long numbers.
+- **The tests** check the answers of `ASK_REQUEST`, and that LLVM compiles each code. A comparison runs each request as a function in stock Julia, and
+  compares the types of the variables and of the value. The run of the code comes with part 2.
 
 ## 11. The proof and the measures
 
