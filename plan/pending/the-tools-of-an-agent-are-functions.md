@@ -585,6 +585,39 @@ the digits of Julia: the shortest text that reads back as the same float, which 
   - 60 kills at random times in a request of 4,000,000 numbers. A run gave 11 `crashed` with the old variables, 41 `passed` and then no instance, and 8
     with no answer.
 
+**Part 3 in detail.** All choices are proposals of the assistant. The commands are in the server in the language only, as `write-seed` and `build`: the
+holders are there, and the server in Julia answers them with the help.
+
+- **The commands.**
+  - `giulia start <branch> <name> [--no-backup]` is a command of its branch, so the holder of the branch answers it. The copy of the holder starts
+    `giulia run-instance` beside the server with `CLONE_PARENT`, so the server is its parent and it ends with the server. The answer has the name, the
+    branch, the program and the process.
+  - `giulia evaluate <name> <code>`, with `-` for the input as the code. The server finds the branch of the instance in its table, and gives the request
+    to the holder of that branch. The copy asks the instance for its variables and their types, checks and compiles the request with the program of the
+    instance, and runs it there. The answer has the value, its type, the changed variables, the outcome and the milliseconds, or the errors of the
+    compiler with their lines.
+  - `giulia forget <name> <variable>...` and `giulia stop <name>`: a copy of the server sends the request to the instance.
+  - `giulia instances`: a copy of the server asks each instance for its state: the name, the branch, the program, the process, the age, the memory, and
+    the variables with their types. An instance that runs a request does not answer within 0.2 s, and the list says that it is busy.
+  - A name has 1 to 64 letters, digits, `-` and `_`, because it is the name of a file.
+- **The instance listens on a socket,** `instances/<name>` in the folder of the store, and takes one connection at a time. So a second request waits until
+  the first one ends, without a lock, and each copy reaches the instance without the server. *Changed during the work:* 10.4 said that the server gives
+  the connection to the process. But the instance compiles nothing, so the copy of the holder must talk with it, and a file of a socket lets it.
+- **The row of an instance** in the table of the holders has the state `ROW_INSTANCE`, the text `<name>`, a line end and `<branch>`, the process, the
+  program, and the end of a socket pair. It does not count in the N of the holders. After one hour without a request (`GIULIA_INSTANCE_PAUSE`, in
+  seconds), the server sends `END` on the pair, and the instance ends between two requests. The row stays until each process of the instance closed its
+  end of the pair, and then the server deletes the file of the socket. The backup has a copy of the end of the pair, so the row stays when the backup
+  takes the place of the instance. *Changed during the work:* mechanism 4 of 10.4, a message of the backup to the server, is not necessary.
+- **The backup watches the connection.** When the connection closes during the code, as when the agent ends the command and the server ends the copy of
+  the holder, the backup ends the instance and takes its place. So the request takes no effect, as section 5 says.
+- **The instance keeps the type of each variable,** because the server keeps nothing between two requests.
+- **The machine code.** The copy gets the code of each slot that the request reaches with `use_code!`, and the code of the request as a block whose key
+  is its text for LLVM. The instance maps the code file that was current at its start, and holds its lock, so `collect` does not delete the file. After
+  `collect` wrote a new code file, `evaluate` is refused with the reason, and the agent starts a new instance. This is a limit of step 4.
+- **The tests** start the server in the language: the variables stay between requests; a second request waits for the first; `stop`, `forget` and
+  `instances`; a request that fails, and a kill of the copy of the holder during the code, leave the variables as they were; an instance ends after the
+  pause and with the server; two instances of two branches do not wait for each other.
+
 ## 11. The proof and the measures
 
 **The proof.** 10,000 random requests to instances: new variables, changes in place, edits of the branch, errors, crashes,
