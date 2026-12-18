@@ -3,7 +3,7 @@
 > **Status (2026-12-18):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1 is
 > done ([section 13](#13-what-step-1-gave)). Step 2 is done ([section 15](#15-what-step-2-gave)).
 > [Section 16](#16-a-hello-world-from-a-clone-to-its-run) measures a hello world from a new clone to its run, as the base of a later work on
-> the speed and the size. Step 3 is in work ([section 17](#17-the-design-of-step-3)).
+> the speed and the size. Step 3 is done ([section 18](#18-what-step-3-gave)). Step 4 is next.
 
 ## 1. The goal
 
@@ -173,7 +173,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - [x] **Step 2: the build and the start** (2026-12-18, design: section 14, result: section 15). The command, the file of section 5, and steps 1 to 4 of section 6, with the exit code of a good run.
   *Done when* `count_words` runs in a container that has no Giulia, no LLVM and no SQLite, a second build compiles only what an edit changed, and two builds give the same bytes.
   *Needs* step 3 of [the system that needs no Julia](the-system-needs-no-julia.md).
-- [ ] **Step 3: the ends of a run** (design: section 17). The table of section 6, the limits, the missing library, and the rule for `collect`.
+- [x] **Step 3: the ends of a run** (2026-12-18, design: section 17, result: section 18). The table of section 6, the limits, the missing library, and the rule for `collect`.
   *Done when* each row of the table has a test, and `collect` deletes the general code of a function that no branch has, and no other.
 - [ ] **Step 4: the proof and the measures** for the language of that day. Section 9, with a report in this plan.
 - [ ] **Step 5: the parts of plans B to E.** Section 7, and then the proof again.
@@ -488,3 +488,38 @@ and `collect` deletes one block and keeps the others with the caller.
 - **LLVM made a loop of a recursion without end.** `go_deep(depth + 1) + 1` ran without end in place of a full stack, because LLVM can change a recursion
   whose result goes into an addition into a loop. Stock Julia gives `StackOverflowError` for the same function. The test uses `depth - go_deep(depth + 1)`.
   The difference from Julia is an open point for [the plan of the compiler](the-compiler-compiles-itself.md).
+
+## 18. What step 3 gave
+
+Step 3 ran on 2026-12-18. The design of section 17 holds, with the two facts that its end names.
+
+**Each row of section 6 has a test** in `test/BuildTest.jl`, with one program of ten start functions:
+
+| Row | The lines on the error output, and the exit code |
+|---|---|
+| a number from 0 to 255 | none; the number |
+| `nothing` | none; 0, also under `ulimit -v 1000000` |
+| another number | `give_large_number: the exit code 256 is not from 0 to 255`, and the same for -1; 1 |
+| `error` | `stop_with_error: the notes are missing`; 1 |
+| an index outside of an array | `read_outside: the index 5 is outside, the number of elements is 1`; 1 |
+| a full stack | `fill_stack: the stack is full`; 1 |
+| no more memory, under `ulimit -v 1000000` | `fill_memory: the run used 256196608 bytes of memory` on this machine; 1 |
+| a crash in a C library | none; the signal `SIGSEGV` |
+| a missing C library | `call_greeting: …/libgreeting.so: cannot open shared object file: No such file or directory`; 1. With the library: 7 |
+
+Each line with the exit code 1 is followed by a line such as `fill_stack: made from program 2 of main`.
+
+**`collect`.** In a program without tests, a build, an edit of `is_space` and a second build give 10 blocks. `collect` deletes 1, the old general code of
+`is_space`, and keeps 9: 4 functions, 4 C functions and the code that calls `count_words`. A build after it compiles 0 functions and gives the same bytes,
+and a second `collect` deletes nothing.
+
+**The tests:** `BuildTest.jl` passes 54 checks in 3.8 s. Its test of the container skips inside of `julia-worktree run`. The whole suite passes with 2 cores:
+33 files, 68,484 checks, 153.4 s. The comparisons `servers`, `store` and `collect` give no difference in 10 rounds each.
+
+**Open points:**
+
+- **The recursion that LLVM makes a loop** of section 17, for the plan of the compiler.
+- **A `SIGSEGV` that does not come from a fault,** such as one that `kill` sends, goes back to the program once, because the handler gives the address back
+  to the system and returns. A real fault comes again and ends the process.
+- **A file that is not complete,** such as a list with a slot outside of the table, ends with `fail`: a line without the name of the file, and the exit
+  code 100.

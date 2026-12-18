@@ -8,11 +8,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/auxv.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #define EXECUTABLE_MARK "giulia:1"
 enum { END_SIZE = 16, MARK_SIZE = 8 };
+static const size_t SMALLEST_REGION_SIZE = 1 << 20;
 enum Form { TAKES_ARGUMENTS = 1, GIVES_NUMBER = 2 };
 
 typedef struct {
@@ -60,13 +62,44 @@ static Array *make_arguments(int count, char **texts) {
     return array;
 }
 
-static size_t get_machine_memory(void) { return (size_t)sysconf(_SC_PHYS_PAGES) * sysconf(_SC_PAGESIZE); }
+// The size of the region: the memory of the machine. When the system gives fewer addresses, because of `ulimit -v` or of the strict count of
+// `vm.overcommit_memory = 2`, the half of the largest size that it gives. The other half is for the stack, the C libraries and the memory of C.
+static size_t find_region_size(void) {
+    size_t page = (size_t)sysconf(_SC_PAGESIZE);
+    size_t size = (size_t)sysconf(_SC_PHYS_PAGES) * page;
+    for (bool is_limited = false; size >= SMALLEST_REGION_SIZE; size = size / 2 / page * page, is_limited = true) {
+        void *region = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+        if (region != MAP_FAILED) {
+            munmap(region, size);
+            return is_limited ? size / 2 / page * page : size;
+        }
+    }
+    fail("the system gives no memory for the program");
+}
 
-_Noreturn static void stop_run(const char *name, enum Outcome outcome) {
-    int64_t size;
-    const char *text = get_fault(&size);
-    if (outcome == STACK_FULL) text = "the stack is full", size = strlen(text);
-    fprintf(stderr, "%s: %.*s\n", name, (int)size, text);
+// The text of a line of the source, such as `main` of `branch main`.
+static const char *find_source_line(const char *source, const char *head, int *size) {
+    for (const char *line = source; *line; line = strchr(line, '\n') + 1) {
+        const char *end = strchr(line, '\n');
+        if (!end) break;
+        if (strncmp(line, head, strlen(head)) == 0) {
+            *size = (int)(end - line - strlen(head));
+            return line + strlen(head);
+        }
+    }
+    *size = 0;
+    return "";
+}
+
+// Ends a run that broke, with a line for the reason and a line for the program that the file holds, so that an agent can find its source.
+_Noreturn static void stop_run(const char *name, const char *reason, int reason_size, int file, int64_t source_place, int64_t source_size) {
+    char *source = allocate(source_size + 1, 1);
+    read_at(file, source, source_size, source_place);
+    source[source_size] = 0;
+    int program_size, branch_size;
+    const char *program = find_source_line(source, "program ", &program_size);
+    const char *branch = find_source_line(source, "branch ", &branch_size);
+    fprintf(stderr, "%s: %.*s\n%s: made from program %.*s of %.*s\n", name, reason_size, reason, name, program_size, program, branch_size, branch);
     exit(1);
 }
 
@@ -91,18 +124,25 @@ void run_executable(int argument_count, char **arguments) {
         program.table[slot] = (char *)program.code + place;
     }
     free(entries);
-    prepare_calls(get_machine_memory());
+    prepare_calls(find_region_size());
 
     const char *name = strrchr(arguments[0], '/') ? strrchr(arguments[0], '/') + 1 : arguments[0];
     Array *values = make_arguments(argument_count - 1, arguments + 1);
     int64_t result = 0;
     enum Outcome outcome = call_function(&program, header.start_caller, header.start_slot, &result,
                                          header.form & TAKES_ARGUMENTS ? &values : NULL, 0);
-    if (outcome != COMPLETE) stop_run(name, outcome);
+    int64_t source_place = list + sizeof header + header.entry_count * 2 * sizeof(int64_t);
+    if (outcome != COMPLETE) {
+        int64_t size;
+        const char *reason = outcome == STACK_FULL ? "the stack is full" : get_fault(&size);
+        if (outcome == STACK_FULL) size = (int64_t)strlen(reason);
+        stop_run(name, reason, (int)size, file, source_place, header.source_size);
+    }
     if (!(header.form & GIVES_NUMBER)) exit(0);
     if (result < 0 || result > 255) {
-        fprintf(stderr, "%s: the exit code %lld is not from 0 to 255\n", name, (long long)result);
-        exit(1);
+        char reason[80];
+        int size = snprintf(reason, sizeof reason, "the exit code %lld is not from 0 to 255", (long long)result);
+        stop_run(name, reason, size, file, source_place, header.source_size);
     }
     exit((int)result);
 }

@@ -1086,6 +1086,20 @@ its part.
 - **Shown by:** a file of [WorkersTest.jl](../../test/WorkersTest.jl) that forks three copies after it fills 320 MB. It passes under its limit of
   700 MB, and it failed with the old measure.
 
+## 89. An executable takes the half of the addresses that a limit gives
+
+**Built in [Executable.c](../../runtime/Executable.c). A proposal** in section 17 of
+[a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md). The region of an executable has the size of the memory of the
+machine, and it reserves only addresses. When the system gives fewer addresses, because of `ulimit -v` or of the strict count of
+`vm.overcommit_memory = 2`, the start halves the size until a map works, and then takes the half of this size.
+
+- **Why:** a person can start the file under a limit, and the program must run there too. The other half is for the stack, the C libraries and the
+  memory of C.
+- **Rejected:** a region with a fixed size, such as the 4 GB of a test. A large program then stops on a large machine.
+- **Rejected:** a size from `RLIMIT_AS` alone. It does not see the strict count of the system.
+- **Shown by:** [BuildTest.jl](../../test/BuildTest.jl): under `ulimit -v 1000000`, a file prints its line, and a file that fills its memory ends with
+  the message of the memory.
+
 ## Open decisions
 
 | Question | Used now |
