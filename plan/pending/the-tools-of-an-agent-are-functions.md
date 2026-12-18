@@ -45,6 +45,7 @@ way to edit, and this plan adds no command that changes a part of a definition.
 | 6 | Giulia is for programs of any kind, and has no knowledge of projectured. | the owner, 2026-12-17 |
 | 7 | `list` with a text prints the lines that contain it, a group limits a query, `uses` takes more than one name, and `compare` prints only the changed lines. | the owner, 2026-12-17, who accepted this proposal after step 1 |
 | 8 | The backup of an instance is there by default. `giulia start --no-backup` makes an instance without it, for many short requests in a large instance, or for a C library with threads of its own. The rule for the branch has no such option. | the owner, 2026-12-18, who accepted this proposal |
+| 9 | The run process prints a value in C until plan A gives the print of the language. Its text is the text that Julia gives for the same value. | the owner, 2026-12-18: "Yes but print should follow Julia's print" |
 
 All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
 
@@ -499,6 +500,8 @@ state. A different key refuses the update, and the answer names the variable and
 **What the language does not have yet.** The block of the result is no value of the language: the code of the agent never sees it. So it needs no tuple.
 But the print of mechanism 3 is a part of [plan A](the-language-gets-the-values-of-julia.md), in its step 4, and that step needs the closures and the type
 parameters of plan B. Mechanism 3 is a print in C for the language of today, and plan A then prints a struct with its own method of `show`.
+The comparison with Julia checks each printed value against the text of Julia, also the digits of a float: the shortest text that reads back as the
+same float, which `printf` of C does not give directly.
 
 **The parts of step 4,** each with its tests and a commit:
 
