@@ -178,7 +178,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Before* step 6 of the bound database.
 - [x] **Step 2: the libraries of the system** (2026-12-17, section 10). LLVM and SQLite, the search for them, and the errors.
   *Done when* the whole suite passes with each of the four versions of LLVM, and a missing library gives an error that names its package.
-- [ ] **Step 3: the seed.** The three files, `giulia write-seed`, and the start with an empty store.
+- [ ] **Step 3: the seed** (design: section 11). The three files, `giulia write-seed`, and the start with an empty store.
   *Done when* a clone starts with the seed, and the compiler that it makes compiles itself to the same bytes. A change that needs a new seed must
   fail the test, and the two commits of section 4 must make it pass.
   The functions that select the code and write it into files are also for [the executables](a-program-becomes-an-executable.md).
@@ -280,3 +280,79 @@ the server can not run: the system has no library libsqlite3.so.0; install SQLit
 ready after 0.72 to 0.76 s (3 runs each). The proportional share of the pages that it has together with other processes grows from 209 to 235 MB.
 
 **What else changed:** the package needs no package from outside of Julia now. So a clone runs without `Pkg.instantiate()`.
+
+## 11. The design of step 3
+
+Written on 2026-12-18, before the work. All choices are proposals of the assistant.
+
+**What a probe showed.** The server of today accepts its own source as a program of its store. One text of its 61 files, with a line such as
+`# group compiler/Parser.gl` before each file, gave a branch 1,831 definitions in 0.88 s, with no error. The seed that Julia writes today has 1,308 functions in
+757 kB: the code has 668 kB, the table 21 kB, and the list of the functions of the compiler 68 kB.
+
+### The seed
+
+The folder `seed` of the repository has three files:
+
+| File | What it holds |
+|---|---|
+| `code` | a block of general x86-64 code for each function that the server reaches |
+| `table` | the header, and the slot and the place of each block, as today |
+| `source` | a text: the hash of the program, the compiler and the machine that made the code, and then a line for each function of the compiler |
+
+The files `parts` and `block-source` of today become a part of `source`.
+
+**The slots of a seed are those of the store that wrote it.** A block holds the numbers of the slots that it calls, so the seed must keep them. The
+functions of the compiler are those of the groups whose names start with `compiler/`. Their marks tell the store which functions of the compiler an
+answer used, as today.
+
+### The command
+
+`giulia write-seed <branch> <folder>` writes the three files of the program of a branch into a folder. The program must have `make_state()` and
+`advance(ServerState)`. Each function that these two reach goes into the seed, in the order of the slots.
+
+The blocks are for the general x86-64 processor. The store keeps them beside the blocks of this processor, with another machine. The functions that
+find the reached functions and put their blocks into one file take a list of start functions, so `giulia build` of [the executables](a-program-becomes-an-executable.md) can use them.
+
+### The start
+
+The server takes its code from the folder `server` of the store. When the store has no such folder, it takes the code from the folder `seed` beside the program `giulia`.
+
+When the store has no branch `server`, and the folder of the program `giulia` has the file `server/groups`, the server makes this branch from the clone:
+
+1. The seed reads each file that `server/groups` names, and gives the branch `server` their text. Each file is a group with the path of the file as its name.
+2. It compiles the program of the branch, and writes the three files into the folder `server` of the store.
+3. It starts again with this code. If the new compiler is equal to the one that made the code, the new server is ready. Otherwise the new compiler compiles the
+   same program. If the result has the same bytes, the new server is ready. Otherwise the server writes the result and starts again one more time, and the
+   third result must have the bytes of the second one. If it does not, the server stops with an error.
+
+A third result is necessary when the seed is older than the source, because an old compiler can make other code than a new one, also when both are correct.
+
+**A store that has the branch `server` starts with its own code,** and reads nothing from the clone. Step 7 of the plan of the compiler gives this branch its updates.
+
+**The tests start as today.** The folder `build` has no file `server/groups`, so a store of a test gets no branch `server`, and it runs the code that Julia writes.
+
+**`server/groups` lists the files of the server, one on each line, in their order.** `compiler/EmptyStore.gl` and `compiler/NoStore.gl` are not in it,
+because only the compiler in Julia uses them. A list says this. A rule about the names of the files would guess it.
+
+### The run process of a clone
+
+A person compiles it with `cc -std=c11 -D_GNU_SOURCE -O2 -rdynamic -o giulia runtime/*.c`. The server calls functions of this program, so
+`-rdynamic` is necessary. When the command gives no `RUNTIME_VERSION`, the version of the run process is the hash of its own file.
+
+### What stays until step 5
+
+`src/ServerBuild.jl` builds the server for the tests, as today, but it writes the new form of the seed. Step 5 removes it.
+
+### The tests
+
+- **The seed starts a clone.** A test copies the files of the commit into an empty folder, compiles the run process, and starts an empty store. The server must
+  answer. If the compiler of the seed can not compile the source, this test fails. This is the test of section 4 that a change which needs a new seed fails.
+- **The compiler compiles itself to the same bytes.** A second test writes the seed of the branch `server` of this store, and starts an empty store of a second
+  clone with it. The code that this store makes must have the bytes of the seed.
+- **The command.** A program without `make_state()` gives an error, and a second `write-seed` gives the same bytes.
+
+### Risks
+
+- **The same program can get other slot numbers in another store.** A request numbers the slots in the order in which it finds them. The second test shows
+  whether this order is the same.
+- **Git grows with each seed.** The seed of today has 757 kB, and it changes only when the language or the machine changes.
