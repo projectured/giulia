@@ -21,7 +21,8 @@ const ASK_CODE = 14                          # the whole text for LLVM of the fu
 const ASK_CALLER = 15                        # the text for LLVM of the code that calls a function of a signature from outside
 const ASK_TRACED_CODE = 16                   # as `ASK_CODE`, for a traced run; it copies no function
 const ASK_NAME_ROLE = 17                     # what the name of a thing says to an answer: "", `ROLE_TEST` or `ROLE_OTHER`
-const KIND_COUNT = 17
+const ASK_REQUEST = 18                       # the answer about the code of a request, whose text `make_request_text` gives
+const KIND_COUNT = 18
 
 const STATE_NEW = 1                          # no answer for this program is known
 const STATE_MARKED = 2                       # the answer is from before an edit that the question can reach
@@ -556,6 +557,8 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_compiler_parts(program, name)
     elseif kind == ASK_NAME_ROLE
         return compute_name_role(program, name)
+    elseif kind == ASK_REQUEST
+        return compute_request(program, name)
     end
     error("there is no such question")
 end

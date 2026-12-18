@@ -88,12 +88,17 @@ void read_entries(Program *program, int file, int64_t entry_count) {
     free(entries);
 }
 
-const char *get_code(Program *program, int64_t offset) {
+// Whether an offset lies in the code file.
+bool has_code(Program *program, int64_t offset) {
     if (offset >= program->code_size) {
         struct stat status;
         if (fstat(program->code_file, &status) < 0) fail("cannot read the size of the code file");
         program->code_size = status.st_size;
     }
-    if (offset < 0 || offset >= program->code_size) fail("an offset is outside the code file");
+    return offset >= 0 && offset < program->code_size;
+}
+
+const char *get_code(Program *program, int64_t offset) {
+    if (!has_code(program, offset)) fail("an offset is outside the code file");
     return program->code + offset;
 }

@@ -111,6 +111,7 @@ Program copy_program(const Program *program);
 void replace_code(Program *program, const char *code_path, int64_t slot_count);
 void grow_table(Program *program, int64_t slot_count);
 void read_entries(Program *program, int file, int64_t entry_count);
+bool has_code(Program *program, int64_t offset);
 const char *get_code(Program *program, int64_t offset);
 
 void prepare_calls(size_t memory_size);
@@ -124,10 +125,15 @@ void move_array(char **table, Array *array, int64_t size);
 void check_memory(char **table);
 _Noreturn void stop_unknown_function(char **table);
 void start_run(Program *program, const char *stack_end);
+void keep_region(void);
+void hold_words(const char *words, int64_t size);
+size_t get_used_memory(void);
 const char *get_fault(int64_t *size);
 
 void run_tests(const char *code_path);
 void run_functions(const char *code_path);
+void run_instance(const char *code_path);
+void print_value(const char *description, const char *value, char **text, size_t *size);
 void compare_test_runs(const char *code_path);
 int run_client(int argument_count, char **arguments);
 _Noreturn void run_program(int connection, const char *folder);
