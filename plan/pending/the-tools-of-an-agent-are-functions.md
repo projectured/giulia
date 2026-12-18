@@ -285,7 +285,8 @@ come before step 7 of the plan of the compiler, because the agents that change t
 **The order.** The owner agreed on 2026-12-17 that step 2 starts before the server in Giulia exists. The things of a program, with
 all their uses, are in the compiler, and the compiler is in Giulia. So the queries are functions of the language now, and only the lines
 of Julia that read a command and write its answer are written again with the new server. The same holds for step 3. Two parts of step 2 need
-the tools as a program of their own, so they come with step 4: the one table of section 7 with its help, and the calls of the queries from the code of an agent.
+the tools as a program of their own, so they come with step 6: the one table of section 7 with its help, and the calls of the queries from the code of an agent.
+The owner agreed on 2026-12-18 that they move from step 4 to step 6, because the calls from code need the variable `program`.
 
 - [x] **Step 1: the probe.** It has two parts, and no compiler.
   *The instance:* the program of section 5, with deliberate kills at random moments, also between the last steps of a
@@ -297,7 +298,7 @@ the tools as a program of their own, so they come with step 4: the one table of 
   *Done 2026-12-17*, see section 10.1. The first condition holds. The second one did not, and the owner accepted a change of
   the queries, with which they answer 90 to 91 %.
 - [x] **Step 2: the queries.** `uses`, `compare`, `list` and `show` with more things, in the forms of section 4, as functions of the
-  compiler and as commands. The table and the help of section 7, and the same answer from a command and from the code of an agent, come with step 4.
+  compiler and as commands. The table and the help of section 7, and the same answer from a command and from the code of an agent, come with step 6.
   *Done when* `find_uses` agrees with a search in the contents of the whole program in 1,000 random programs, and the changed lines of `compare` make one
   text from the other.
   *Done 2026-12-17*, see section 10.2. Both conditions hold.
@@ -313,7 +314,8 @@ the tools as a program of their own, so they come with step 4: the one table of 
 - [ ] **Step 5: the update of an instance.**
   *Done when* the two examples with `update` run, and a struct that changed is refused in each place where a variable can
   hold it: a field, an array, and an array in a field.
-- [ ] **Step 6: code that reads and changes the program.** The variable `program`, with the functions of section 4.
+- [ ] **Step 6: code that reads and changes the program.** The variable `program`, with the functions of section 4, and the one table of section 7
+  that gives each command its function and makes the help.
   *Done when* the second example of section 3 makes one program, an error at caller 25 makes none, and two agents on one
   branch never lose an edit.
 - [ ] **Step 7: the proof, the measures and the comparison.** Section 11, with a report in this plan.
@@ -688,9 +690,10 @@ holders are there, and the server in Julia answers them with the help.
     variables can be changed in part, and `instances` shows `backup`.
   - An answer that does not come means that the instance ended and no backup took its place. The message says that its variables are gone.
   - A function that calls itself as `f(x + 1) + 1` becomes a loop in LLVM, and fills no stack. The tests use `0 - f(x - 1)`, as `TestRunTest` does.
-- **Open:** section 10 says that two parts of step 2 come with step 4: the one table of section 7 with its help, and the same answer from a command and
-  from the code of an agent. The design of step 4 does not have them. The calls from code need the variable `program` of step 6. The assistant proposes
-  that both move to step 6. The help of the five commands of step 4 is written by hand in [Usage.gl](../../server/Usage.gl) until then.
+- **Moved to step 6:** section 10 said that two parts of step 2 come with step 4: the one table of section 7 with its help, and the same answer from a
+  command and from the code of an agent. The design of step 4 did not have them, and the calls from code need the variable `program` of step 6. The
+  owner agreed on 2026-12-18 that both move to step 6. Until then, the help of the five commands of step 4 is written by hand in
+  [Usage.gl](../../server/Usage.gl).
 
 ## 11. The proof and the measures
 
