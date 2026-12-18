@@ -92,7 +92,7 @@ serves all versions that its preparation fits.
   only itself.
 - **Rejected:** a holder for each version, as in CompilerServer.jl. The code and the tables are in files, so a
   new process of any version needs 0.1 MB of its own.
-- **The first holder of this kind** is planned in [decision 84](#84-a-holder-keeps-the-newest-program-of-a-branch): it prepared the newest program of a branch.
+- **The first holder of this kind** is planned in [decision 86](#86-a-holder-keeps-the-newest-program-of-a-branch): it prepared the newest program of a branch.
 - **Shown by:** [start-process.c](../../probe/start-process.c).
 
 ## 8. The fault report runs the test again
@@ -837,30 +837,33 @@ system has, or the file that the variable `GIULIA_LLVM` names. Another version i
 
 ## 66. The command names the function that starts an executable
 
-**Planned** in [a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md). **The owner.** `giulia build main 'count_words(Vector{String})' count-words` makes a file that calls this function with the
+**Built in [Build.gl](../../server/Build.gl)** by step 2 of [a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md). **The owner.** `giulia build main 'count_words(Vector{String})' count-words` makes a file that calls this function with the
 arguments of the command line. The function gives the exit code.
 
 - **Why:** one program can give many executables, and no name of a function is special.
 - **Rejected:** a function with the fixed name `main`. **Rejected:** `make_state` and `advance`, as in `giulia run`. They exist so that a running program can take an edit, and an executable takes none.
+- **Shown by:** [BuildTest.jl](../../test/BuildTest.jl).
 
 ## 67. An executable has the same form of code as the tests
 
-**Planned** in the same plan. **The owner.** A call goes through the program table, as in a test. LLVM makes the code again for each x86-64 processor, from the same text.
+**Built in [Build.gl](../../server/Build.gl)** by step 2 of the same plan. **The owner.** A call goes through the program table, as in a test. LLVM makes the code again for each x86-64 processor, from the same text.
 
 - **Why:** the tests check the form of code that people run, and a second build compiles only what changed.
 - **Rejected:** direct calls. Each proof must then cover two forms of code.
 - **Cost:** the compiler needs 5 to 6 % fewer cycles of the processor with direct calls, and 9 to 10 % fewer when LLVM also sees the whole program and no function has a mark. The small program of
   [call-speed.c](../../probe/call-speed.c) needs 9.8 to 10.3 ms with direct calls and 12.1 to 12.3 ms with the table.
-- **Shown by:** [direct-calls.jl](../../probe/direct-calls.jl), for the cost.
+- **Shown by:** [direct-calls.jl](../../probe/direct-calls.jl), for the cost, and [BuildTest.jl](../../test/BuildTest.jl): a second build after an edit of one
+  function compiles one function.
 
 ## 68. An executable is the run process with a program behind its end
 
-**Planned** in the same plan. **A proposal,** but for the libraries: that an executable uses the C libraries of the system is a decision of the **owner**. The run process looks at the end of its own file. When a program is there, it starts it.
+**Built in [Executable.c](../../runtime/Executable.c) and [Build.gl](../../server/Build.gl)** by step 2 of the same plan. **A proposal,** but for the libraries: that an executable uses the C libraries of the system is a decision of the **owner**. The run process looks at the end of its own file. When a program is there, it starts it.
 
 - **Why:** there is no linker, no C compiler at the build, and no second runtime.
 - **Rejected:** a folder with the executable and its C libraries. It can come later without another form of the file.
 - **Cost:** `strip` removes the program. A person must install the libraries that the program uses.
-- **Shown by:** [program-in-own-file.c](../../probe/program-in-own-file.c), which needs 0.2 ms from start to end.
+- **Shown by:** [program-in-own-file.c](../../probe/program-in-own-file.c), which needs 0.2 ms from start to end, and [BuildTest.jl](../../test/BuildTest.jl):
+  the executable loads only the C library, and it runs in a container of bwrap that has only this library and its loader.
 
 ## 69. The store keeps all answers of the compiler
 
@@ -968,8 +971,8 @@ makes a copy of itself for each request. The copy opens the store, reads only wh
 - **A process that gets `SIGKILL`** in its transaction leaves the store as it was before. A request, a compile process, the process of the tests, the copy that makes the message of a run, the
   copy of `load` for a commit and the keeper each end alone, and the answer of the request says why.
 - **Rejected:** a server that holds each program in memory and is the only one that writes, as the server in Julia. It needs about 100 kB for each function, and a fault in one request can stop all others.
-  Each copy for a request would also copy the table of pages of all programs: a copy of a process with 1,320 MB, which is 8 programs of 10,000 functions, takes 40 to 59 ms ([decision 84](#84-a-holder-keeps-the-newest-program-of-a-branch)).
-- **Cost:** a request that reads the whole program, such as `show` of all of it, reads each thing from the store: 193 ms for `show main` with 10,000 functions. [Decision 84](#84-a-holder-keeps-the-newest-program-of-a-branch)
+  Each copy for a request would also copy the table of pages of all programs: a copy of a process with 1,320 MB, which is 8 programs of 10,000 functions, takes 40 to 59 ms ([decision 86](#86-a-holder-keeps-the-newest-program-of-a-branch)).
+- **Cost:** a request that reads the whole program, such as `show` of all of it, reads each thing from the store: 193 ms for `show main` with 10,000 functions. [Decision 86](#86-a-holder-keeps-the-newest-program-of-a-branch)
   plans a holder for each branch, which keeps this program in memory.
 - **Shown by:** [ServerComparison.jl](../../test/ServerComparison.jl), which compares the answers and the stores of the two servers, the probe [store-requests.c](../../probe/store-requests.c), and the
   testsets "a process of the server that gets SIGKILL stops only its own work" and "a copy of load that gets SIGKILL stops the load, and the store keeps each program whole" of
@@ -1067,7 +1070,32 @@ runs, and the one of each x86-64 processor for the code of the server and of a s
   the compiler compiled its source in 0.113 s with the general code, and in 0.110 s with the code for this processor.
 - **Rejected:** the code of this processor for the server of a store. `write-seed` would then compile the whole server again.
 
-## 84. A holder keeps the newest program of a branch
+## 84. Only the server in the language writes a seed or an executable
+
+**Built in [Seed.gl](../../server/Seed.gl) and [Build.gl](../../server/Build.gl). A proposal** in section 14 of
+[a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md). `giulia write-seed` and `giulia build` are commands of the server
+in the language. Both select the functions that a start function reaches, and both write their blocks with the same function, `make_code_image`. The server
+in Julia refuses both commands.
+
+- **Why:** the system moves away from Julia, and a second form of the same work in Julia must then go away again. With one form, the seed and the
+  executable can not give other bytes for the same program.
+- **Rejected:** both commands in both servers. The comparison of the two servers would then need a test for each one.
+- **Shown by:** [BuildTest.jl](../../test/BuildTest.jl): the server in Julia answers `only the server in the language builds an executable`.
+
+## 85. The test runner counts the memory of a process as `Pss_Anon`
+
+**Built in [Workers.jl](../../test/Workers.jl). A proposal** in step 3 of [the system needs no Julia](../../plan/pending/the-system-needs-no-julia.md#12-what-step-3-gave).
+The runner reads `Pss_Anon` of `/proc/<pid>/smaps_rollup` for each process of a test file. A page that many processes share counts in each one only for
+its part.
+
+- **Why:** a fork shares the pages of its parent until one of them writes a page. The copy that compiles the server has 1.27 GB and forks two processes. The
+  old measure counted 3.8 GB, while the group of the job used 1.4 GB, so the runner stopped a file that was under its limit.
+- **Rejected:** `resident - shared` of `/proc/<pid>/statm`, the measure before. It counts a shared page in each process that has it.
+- **Cost:** one read of `smaps_rollup` takes about 0.4 ms, so the runner reads it only for the processes of the test files.
+- **Shown by:** a file of [WorkersTest.jl](../../test/WorkersTest.jl) that forks three copies after it fills 320 MB. It passes under its limit of
+  700 MB, and it failed with the old measure.
+
+## 86. A holder keeps the newest program of a branch
 
 **Planned** in [the plan of the holder](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md). **The owner**, who decided that each request of a branch starts from the program of a holder, that the
 request that wrote a new program becomes the holder, that each branch has a holder of its own and the server none, and that a holder answers each read

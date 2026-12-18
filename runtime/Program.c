@@ -40,6 +40,16 @@ Program open_program(const char *code_path, int64_t slot_count) {
     return program;
 }
 
+// Maps the code in a part of a file, which starts at a full page, with an empty table. This code never grows.
+Program open_program_part(int file, int64_t place, int64_t size, int64_t slot_count) {
+    if (slot_count < 0 || size <= 0) fail("the program of this file is not complete");
+    Program program = {.code_file = file, .code_size = size};
+    program.code = mmap(NULL, size, PROT_READ | PROT_EXEC, MAP_PRIVATE, file, place);
+    if (program.code == MAP_FAILED) fail("cannot map the code");
+    make_table(&program, slot_count);
+    return program;
+}
+
 // Takes the code of another code file, with an empty table. The code of the old file can not run after this, so
 // its lock ends.
 void replace_code(Program *program, const char *code_path, int64_t slot_count) {

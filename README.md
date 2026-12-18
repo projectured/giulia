@@ -47,6 +47,13 @@ cc -std=c11 -D_GNU_SOURCE -O2 -rdynamic -o giulia runtime/*.c
 ./giulia start store &   # the first start compiles the server of the clone, and then runs it; store/giulia is its command
 ```
 
+This server also makes a file that runs a function of a program on a Linux system without Giulia, LLVM and SQLite:
+
+```
+store/giulia build main 'count_words(Vector{String})' count-words
+./count-words notes.txt
+```
+
 | Folder | What it holds |
 | --- | --- |
 | [documentation/](documentation/README.md) | why Giulia exists, what it must do, how it is built, and why not otherwise |

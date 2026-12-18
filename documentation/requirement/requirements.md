@@ -35,7 +35,7 @@ projectured editor and a simulation IDE that is built on it.
 | [GR-JULIA-SYNTAX](#gr-julia-syntax) | The syntax is a subset of Julia | built |
 | [GR-FAST-CODE](#gr-fast-code) | Machine code from LLVM, as fast as Julia | in part |
 | [GR-C-LIBRARIES](#gr-c-libraries) | A program uses C and C++ libraries | in part |
-| [GR-EXECUTABLE](#gr-executable) | A program runs without Giulia | planned |
+| [GR-EXECUTABLE](#gr-executable) | A program runs without Giulia | in part |
 
 ## The cycle
 
@@ -92,7 +92,7 @@ hold another one.
 Memory is the limited resource, and the disk is cheap. Processes of different agents, versions and tasks
 share equal code and equal data. One more process needs only the memory that it writes. This is built for machine code:
 16 processes have it in memory one time, and each one has 0.2 MB alone with 10,000 functions. Data comes with the memory
-of the language. For the program of a branch, a holder and the copies for its edits share it (planned, [decision 84](../design/design-decisions.md#84-a-holder-keeps-the-newest-program-of-a-branch)).
+of the language. For the program of a branch, a holder and the copies for its edits share it (planned, [decision 86](../design/design-decisions.md#86-a-holder-keeps-the-newest-program-of-a-branch)).
 
 ### GR-ALL-PROCESSORS
 
@@ -149,5 +149,5 @@ Giulia, and structs that C takes by value, are open.
 ### GR-EXECUTABLE
 
 An agent can make one file from a program, and a person starts it on a Linux system that has no Giulia. The owner asked for this on 2026-12-17. The system must
-have the C libraries that the program uses. It is planned in
-[a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md).
+have the C libraries that the program uses. `giulia build` makes such a file, by step 2 of
+[a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md). The ends of a run, the proof and the measures are open.

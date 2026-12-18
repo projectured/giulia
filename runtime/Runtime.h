@@ -1,6 +1,7 @@
-// The executable `giulia`. It sends the command of an agent to the server. For `giulia run`, it then runs
-// the program itself. The server also starts it as the run process of tests. Both hold one program: the code
-// file in shared memory, and a program table of their own.
+// The executable `giulia`. With a program behind the end of its file, it runs this program. Else it sends the
+// command of an agent to the server. For `giulia run`, it then runs the program itself. The server also starts it
+// as the run process of tests. Both hold one program: the code file in shared memory, and a program table of
+// their own.
 //
 // The entry of the slot `n` is the address at `table + 8n`, and the mark of the slot is the byte at
 // `table - n`. A function writes 1 into its mark when it starts. The marks lie in pages of their own,
@@ -81,6 +82,7 @@ enum Outcome { COMPLETE, PASSED = COMPLETE, FAILED, STACK_FULL, TIME_OVER, STOPP
 #endif
 
 Program open_program(const char *code_path, int64_t slot_count);
+Program open_program_part(int file, int64_t place, int64_t size, int64_t slot_count);
 Program copy_program(const Program *program);
 void replace_code(Program *program, const char *code_path, int64_t slot_count);
 void grow_table(Program *program, int64_t slot_count);
@@ -103,6 +105,7 @@ void compare_test_runs(const char *code_path);
 int run_client(int argument_count, char **arguments);
 _Noreturn void run_program(int connection, const char *folder);
 _Noreturn void start_server(const char *folder);
+void run_executable(int argument_count, char **arguments);
 
 bool read_bytes(int file, void *bytes, size_t size);
 void read_request(void *bytes, size_t size);

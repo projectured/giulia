@@ -243,6 +243,11 @@ function read_memory_file(file::Int)
     return read_to_end(file)
 end
 
+# Let each user read and run a file, and its owner change it: the mode 755 in octal.
+function allow_running(path::String)
+    check_call(Int(ccall((:chmod, LIBC), Int32, (Ptr{UInt8}, UInt32), path, UInt32(493))), combine_texts(["let ", path, " run"]))
+end
+
 function rename_file(path::String, new_path::String)
     check_call(Int(ccall((:rename, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}), path, new_path)), combine_texts(["write ", new_path]))
 end

@@ -43,6 +43,8 @@ function write_usage()
         "                                            program that runs needs\n",
         "  giulia write-seed <branch> <folder>       write the machine code of the server that the program of a branch is,\n",
         "                                            for each x86-64 processor, as the seed of a clone into a folder\n",
+        "  giulia build <branch> <function> <file>   write a file that runs a function, such as `count_words(Vector{String})`,\n",
+        "                                            with the arguments of its command line, on each x86-64 processor\n",
         "\n",
         "<program> is the number of the program in which you read the names and the text; each answer has this number.\n",
         "When the branch has a newer program, the edit is merged into it. When another agent changed the same part of a\n",
