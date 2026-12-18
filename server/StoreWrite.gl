@@ -239,6 +239,7 @@ end
 # Write the state of each question that got another record or another input. A check without a parent gets the state of each question.
 function write_states!(program::Program, check::Int, line::Int, has_parent::Bool)
     link = program.store
+    link.written_states = Int[]
     written = make_number_map()
     for number in program.answered
         question = program.questions[number]
@@ -270,6 +271,9 @@ function write_state!(program::Program, number::Int, check::Int, line::Int, has_
     bind_number!(statement, 4, record)
     bind_number!(statement, 5, answer)
     run_statement!(statement)
+    for value in [number, stored_number, record, answer]
+        push!(link.written_states, value)
+    end
     if question.kind == ASK_FUNCTION || question.kind == ASK_LAYOUT
         if has_fault(program, question)
             add_to_list!(link.store, LIST_ERRORS, stored_number)
@@ -376,6 +380,51 @@ function write_program!(bound::BoundProgram, branch::String, origins::Vector{Int
     number = store_program!(bound, origins, changes)
     move_branch!(bound.program.store.store, branch, number)
     return number
+end
+
+# After the answer of a request that wrote a program, the memory takes the written program as the one in the store: its number, its check, each changed
+# thing and each written state. A holder keeps the program for the next edit, which compares with this, as a new request compares with what it reads.
+function keep_written_parts!(bound::BoundProgram, number::Int)
+    program = bound.program
+    link = program.store
+    set_program_number!(link, number)
+    set_check_number!(link, find_check(link.store, number))
+    for index in bound.changed_things
+        thing = load_thing!(bound, index)
+        stored = get_stored_thing!(bound, index)
+        stored.number = find_name_number!(program, thing.number)
+        stored.name = thing.name
+        stored.short_number = thing.short_number
+        stored.group = thing.group
+        stored.key = thing.key
+        stored.content = thing.content
+        stored.kind = thing.kind
+        stored.owner = thing.owner
+        stored.slot = thing.slot
+    end
+    states = link.written_states
+    place = 1
+    while place <= length(states)
+        question = program.questions[states[place]]
+        stored = link.questions[states[place]]
+        stored.number = states[place + 1]
+        stored.record = states[place + 2]
+        stored.answer = states[place + 3]
+        stored.has_reads = true
+        stored.reads = question.reads
+        # The store has each record of the question now, so the question reads them again when it needs them.
+        stored.records_answer = 0
+        question.records = Record[]
+        place = place + 4
+    end
+    link.written_states = Int[]
+    take_new_text_numbers!(program)
+    # A name that the store did not have can be there now.
+    for index in 1:length(link.name_numbers)
+        if link.name_numbers[index] < 0
+            link.name_numbers[index] = 0
+        end
+    end
 end
 
 # Write an edited program, which was made from the programs `origins`, with its check. Return its number.

@@ -71,6 +71,7 @@ const LIST_OPEN_FIELDS = 2                   # things with a use of a field with
 const LIST_ERRORS = 3                        # questions whose answer had an error, or needed a definition with one
 const LIST_TESTS = 4                         # the slots of functions without arguments, which can be tests
 const LIST_LIBRARIES = 5                     # the names of the files of libraries of C that a check read
+const LIST_COLLECTS = 6                      # one item for each `collect`
 
 # The statements that a request prepared. Each constant is the place of one query.
 const QUERY_TEXT = 1
@@ -163,6 +164,9 @@ const QUERY_CHANGED_CONTENTS = 87
 const QUERY_CHANGED_PLACES = 88
 const QUERY_ALL_RECORDS = 89
 const QUERY_CODE_SIZE = 90
+const QUERY_COLLECT_COUNT = 91
+const QUERY_NEW_TEXTS = 92
+const QUERY_LAST_TEXT = 93
 const QUERY_COUNT = 100
 
 mutable struct Store
@@ -200,6 +204,19 @@ function connect_to_store()
     # when it is larger than 16 MB.
     run_commands!(database, "PRAGMA synchronous = NORMAL; PRAGMA wal_autocheckpoint = 0; PRAGMA journal_size_limit = 16777216")
     return Store(0, database, make_zeros(QUERY_COUNT), 0, 0, 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()), false, Int[], Int[])
+end
+
+# Close the connection of this process. A holder keeps no connection, so a copy of it has no connection of another process, and no locks of SQLite
+# that the system does not give the copy.
+function disconnect_store!(store::Store)
+    for statement in store.statements
+        if statement != 0
+            ccall((:sqlite3_finalize, SQLITE), Int32, (Int,), statement)
+        end
+    end
+    ccall((:sqlite3_close, SQLITE), Int32, (Int,), store.database)
+    store.database = 0
+    store.statements = make_zeros(QUERY_COUNT)
 end
 
 # Give a copy of a request a connection of its own, because a process must not use a connection that another process opened.
@@ -326,6 +343,14 @@ function read_list(store::Store, list::Int)
     statement = prepare_query!(store, QUERY_LIST, "SELECT item FROM lists WHERE list = ?")
     bind_number!(statement, 1, list)
     return take_numbers!(statement)
+end
+
+# The number of collects of the store. `collect` changes the lines and the records of the programs that stay, so a program that the memory read before
+# does not fit the store after it.
+function read_collect_count(store::Store)
+    statement = prepare_query!(store, QUERY_COLLECT_COUNT, "SELECT COUNT(*) FROM lists WHERE list = ?")
+    bind_number!(statement, 1, LIST_COLLECTS)
+    return take_number!(statement)
 end
 
 function add_to_list!(store::Store, list::Int, item::Int)

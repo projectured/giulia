@@ -2,7 +2,7 @@
 
 > **Status (2026-12-18):** approved by the owner on 2026-12-18 after three answers (section 2). Step 1, the probe, stopped it
 > ([section 7](#7-what-step-1-gave)). The owner then made decisions 4 and 5, and this is the new form of the plan for them, with new steps 2 to 5. The owner approved
-> the new form on 2026-12-18. Step 2 stopped the plan again ([section 8](#8-what-step-2-gave)), and the owner took proposal 1 (decision 6). Step 3 is in work. The code builds on the start of the server of step 3 of [the system that needs no Julia](the-system-needs-no-julia.md),
+> the new form on 2026-12-18. Step 2 stopped the plan again ([section 8](#8-what-step-2-gave)), and the owner took proposal 1 (decision 6). Step 3 is done ([section 9](#9-what-step-3-gave)). The code builds on the start of the server of step 3 of [the system that needs no Julia](the-system-needs-no-julia.md),
 > which landed on 2026-12-18. Step 4 needs steps 2 and 3 of [plan C](the-program-gets-its-memory-back.md): the search for free memory, and `try`.
 
 ## 1. The goal
@@ -123,6 +123,8 @@ step 1. The copy costs 1.6 ms, and with the pages that it writes it has 70 % of 
   because a copy of an old holder can still send `TAKEOVER`.
 - A copy that finds its branch moved by another process sends `STALE`, and the server ends the holder. The request reads from the store, as now.
 - A holder names its process `holder`, so the tests and a person can find it.
+- `run` goes to a copy of the server, as now. A run lasts long, and a copy of a holder would keep the memory of the program of the holder for that time. The
+  run reads its program one time. `compare` reads two programs, so its copy of the holder reads both from the store.
 - The settings `GIULIA_HOLDERS` (N, 8 if not set, 0 for no holders) and `GIULIA_HOLDER_PAUSE` (seconds, 600 if not set) come from the environment.
 
 ## 4. The steps
@@ -139,7 +141,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - [x] **Step 2: the edit in a copy** (2026-12-18, [section 8](#8-what-step-2-gave)). It stopped the plan, and decision 6 of the owner closed it at 29 ms. Mechanism 7 in the compiler and in the store.
   *Done when* an edit of `wrap` that all others reach takes at most 25 ms as a copy of a holder that an edit made, with
   [holder-server.patch](../../probe/holder-server.patch), and the whole suite passes. **If it takes more, the plan stops for a decision of the owner,** with a profile.
-- [ ] **Step 3: the holders.** Mechanisms 1 to 5 in the server, with each read in a copy of the holder until step 4. Tests: the path of each command, the change of
+- [x] **Step 3: the holders** (2026-12-18, [section 9](#9-what-step-3-gave)). Mechanisms 1 to 5 in the server, with each read in a copy of the holder until step 4. Tests: the path of each command, the change of
   a holder, two edits at the same time, a branch that another process moved, the end after the pause and after N.
 - [ ] **Step 4: the reads in the holder itself.** Mechanism 6, and the search for free memory between two reads. *Needs* steps 2 and 3 of plan C. Tests: a refused
   read and a fault in a read, each followed by another read of the same holder, and 1,000 reads with the memory of the holder.
@@ -299,7 +301,65 @@ tests, which each edit has, with a holder or without it. So the plan stops for a
 
 **What the owner decided:** proposal 1, as decision 6.
 
-## 9. Risks
+## 9. What step 3 gave
+
+Step 3 ran on 2026-12-18. The server has the form of section 3: `server/Server.gl` has the table of the holders and the path of a request,
+`server/Holder.gl` has the holder, its messages and its copies, and `open_held_program` in `server/OpenProgram.gl` gives a copy the program of its holder.
+
+**What the tests found.** Four faults, each with its change. Changes 1, 3 and 4 are proposals of the assistant:
+
+1. **The written program becomes the one in the store.** The memory of a program keeps what the store has for each thing and each question
+   (`StoredThing`, `StoredQuestion`), as it was before the edit, because the answer of the edit reads it: the old result and the old callers. The next edit
+   compares with it. In a holder, it then compared with the program before the last one. NewServerTest found a `delete` after a `move` that changed nothing,
+   and a run that refused a change of `State` because the check of the new program kept the layout of the program before. Now `keep_written_parts!` in
+   `server/StoreWrite.gl` takes, after the answer, the number and the check of the written program, each changed thing, and each state that the write
+   stored. `write_state!` keeps these states in `ProgramStore.written_states`. The records of a written question are read again from the store when it needs
+   them, as in a new request, and a name that the store did not have is looked up again.
+2. **A fast-forward of `merge`** put the program of the source into the holder before it took the held program of the target, so it compared the source with
+   itself. It takes the held program first now.
+3. **A count of collects.** `collect` changes the lines and the records of the programs that stay. The comparison found `the store has no text 0` and a group
+   without its name. `collect` now adds an item to the list `LIST_COLLECTS` of the table `lists` in its transaction, `open_program` keeps the count in
+   `ProgramStore.collect_count`, and a copy takes the program of its holder only with the same count. Else it reads from the store, and sends `STALE`.
+4. **The numbers of new texts.** The memory gives a new answer a number above `NEW_ANSWER`, and a holder kept it after the store got the text, from its own
+   write or from another request. A new request gives the number of the store, so it finds the records that start with this answer. The comparison
+   `store` found a record that the holder made again. Now `take_new_text_numbers!` in `server/ProgramStore.gl` reads the texts after the last one that the
+   memory saw, after the write of an edit and at the start of each copy, and gives each such answer in memory the number of the store.
+
+**What a review found.** A review of the change by an agent found five more faults. Each one has its change now, and changes 5, 8 and 9 are proposals of
+the assistant:
+
+5. Each copy for an edit opened a connection to the store and left it open, so each next holder had one more connection: about 500 edits would use all
+   files of a process. And the copy that became the next holder was in a read transaction of SQLite, so the next copies had the counts of its locks in memory
+   without the locks of the system. Now a holder closes its connection after it read its program, and the copy of an edit closes its own before it makes the
+   next holder (`disconnect_store!` in `server/Store.gl`). HolderTest shows the files of a holder after 2 and after 12 edits.
+6. The server ends the copy of a request when its connection closes. The copy of a read sent `STALE` after its answer, so the server could end it first.
+   The copy sends `STALE` before its answer now.
+7. A connection that closed before the start of its request had no event again, because the bytes stay in the connection with `MSG_PEEK`. The server now
+   closes it when the event says that the agent left. HolderTest shows it.
+8. After a new version of a library of C, `update_libraries!` writes a new check of the same program. Each copy of the holder would write one again. A copy
+   now takes the program of its holder only with the newest check of the program, as a new request reads it. No test shows it: in the test of a library in
+   NewServerTest, the store has no library in its lists and writes no new check, with holders and without them.
+9. A holder that can not read its program gave each waiting request a general answer about a fault. A copy of the server now answers such a request, as
+   without holders. And the server lowers its limit of open files to 16,384, because an event has 14 bits for the number of a file.
+
+Two findings of the review stay, as proposals of the assistant. A request for a branch that does not exist ends the holder that waited longest when
+N holders hold, because the server does not read the store and decision 2 bounds the holders at one time. The next request of the ended branch reads its
+program again. And when an agent leaves while its edit makes the next holder, the server can end the copy before it sends `TAKEOVER`. The next holder then
+ends, and stays a process that nobody waits for until the server ends.
+
+**The measure of step 2** ran before change 1. In its chain each edit gave `wrap` a new limit, so each changed part and each changed state differed from the
+old values and from the program before, and the edit wrote the same rows. Changes 1 and 4 add work to an edit and to each copy. Step 5 measures it.
+
+**The tests.** [HolderTest.jl](../../test/HolderTest.jl), 77 checks: each command of a sequence with a `collect` gives the answer that it gives with
+`GIULIA_HOLDERS=0`; a read keeps the holder, and an edit makes the next one while the old one ends; two edits of a branch at the same time both hold; a
+request reads the program that a `load` gave the branch, and the old holder ends; a holder keeps no connection, and has as many files after 12 edits as
+after 2; the server closes a connection that ends before its request; a holder ends after the pause of 1 s; with N = 2 the holder that waited longest ends. In NewServerTest, the test of `SIGKILL` leaves out the processes with the name `holder`, and `list_process_tree` moved to
+`test/NewServerUse.jl` with the name of each process.
+
+**The results,** with main merged (6ac3b5c) and changes 1 to 9: the whole suite passes, 34 files, 68,580 checks, 75.7 s. The kinds `servers` and `store` of
+`test/run-comparisons.jl`, 10 rounds each, find no difference, with the settings of the server and with `GIULIA_HOLDERS=2` and `GIULIA_HOLDER_PAUSE=1`.
+
+## 10. Risks
 
 - `save` can stay above 50 ms because of the SHA-256 of the language, which needs about 40 ms for the text of 10,000 functions.
 - The lists of readers in memory make a holder larger. Step 2 measures how much.
@@ -309,3 +369,7 @@ tests, which each edit has, with a holder or without it. So the plan stops for a
   send the answer about a fault.
 - A copy must not use a connection to SQLite that another process opened. Each copy of an edit connects again, as the copies for the tests do.
 - The server reads the arguments before a process gets them. An agent that sends its arguments slowly holds a file of the server, but no process.
+- Each copy reads the texts that the store got since its holder read the program. A holder that gets only reads for a long time, while other branches write,
+  reads more texts for each request. The pause of 10 minutes bounds it. Step 5 measures it.
+- A request that read its program before a `collect`, and writes after it, writes with the lines from before. This holds without holders too, and no test
+  shows it. The count of collects can refuse such a write. This plan does not change it.

@@ -23,9 +23,9 @@ struct PassedProgram
 end
 
 # Say why a test of a branch does not pass.
-function answer_explanation(store::Store, branch::String, reference::String)
+function answer_explanation(store::Store, holder::Holder, branch::String, reference::String)
     number = get_branch_program(store, branch)
-    bound = open_program(store, number)
+    bound = open_held_program(holder, store, number)
     program = bound.program
     names = program.names
     meant = reference

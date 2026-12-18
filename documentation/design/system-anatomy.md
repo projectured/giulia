@@ -55,13 +55,25 @@ cc -std=c11 -D_GNU_SOURCE -O2 -rdynamic -o giulia runtime/*.c
 
 - `runtime/Server.c` loads the machine code, and calls `make_state` one time and then `advance` again and again. Each call of `advance`
   waits for one event with `epoll`.
-- Each request gets a process of its own, which is a copy of the server. A fault in a request ends only this process, and the server
+- Each request gets a process of its own, which is a copy of the server or of the holder of its branch. A fault in a request ends only this process, and the server
   sends its reason to the agent, also for a `SIGKILL` of the system. When an agent does not wait for its answer, the server ends the process.
-- The server itself keeps only the numbers of two files in its state. It gives the files of a request to `epoll`, which gives them back
-  with the event. The runtime starts the memory of the server again at each event (`start_run` in `runtime/Machine.c`), so nothing else lives from one
+- The server itself keeps only the numbers of some files in its state, and the table of its holders in a file in memory. It gives the files of a request
+  to `epoll`, which gives them back with the event. The runtime starts the memory of the server again at each event (`start_run` in `runtime/Machine.c`), so nothing else lives from one
   event to the next.
-- **Planned:** a holder for each branch, a copy of the server that keeps the newest program of the branch in memory. It answers each read itself, and each edit
-  runs in a copy of it, which becomes the holder when it wrote the new program ([decision 90](design-decisions.md#90-a-holder-keeps-the-newest-program-of-a-branch)).
+- A holder is a copy of the server, with the name `holder`, that keeps the newest program of a branch in memory (`server/Holder.gl`,
+  [decision 90](design-decisions.md#90-a-holder-keeps-the-newest-program-of-a-branch)). The server reads the command and the branch of a request with `MSG_PEEK`, and gives the
+  connection to the holder of the branch through a socket pair with `SCM_RIGHTS`. The reads `show`, `test`, `uses`, `list`, `compare`, `explain` and `save`,
+  the edits, and `merge` for its target go to a holder. Each other command, and `run`, goes to a copy of the server. A holder makes a copy for each
+  request with `clone(CLONE_PARENT)`, so the server is the parent of the copy and watches it as each request. A plan moves the reads into the holder itself.
+- The copy of an edit that wrote the new program of its branch makes a copy of itself as the next holder, and the server ends the old one with the message
+  `END`. First the copy takes the written program as the one in the store (`keep_written_parts!` in `server/StoreWrite.gl`), because the answer of the edit
+  reads the program before the edit.
+- A holder keeps no connection to the store. It closes its connection after it read its program, and the copy of an edit that becomes the next holder
+  closes its own first. Each copy connects again. A copy takes the program of its holder only when the branch still has it with its newest check, and no
+  `collect` changed the store since (the list `LIST_COLLECTS`). Else it reads from the store, and the server ends the holder. An answer that the memory numbered above `NEW_ANSWER` gets the number of its text when the store got
+  the text since (`take_new_text_numbers!` in `server/ProgramStore.gl`), as in a new request.
+- A holder ends after 10 minutes without a request, and the holder that waited longest ends when a new one would be one more than 8. The variables
+  `GIULIA_HOLDERS` and `GIULIA_HOLDER_PAUSE` (in seconds) change the two numbers, and `GIULIA_HOLDERS=0` gives no holders.
 - The process of a request opens the store, and reads a thing or a question the first time that the compiler asks for it
   (`server/StoredThing.gl`, `server/StoredQuestion.gl`). The server in Julia has the same functions in `compiler/NoStore.gl`, which read memory.
 - An edit writes its program, the check of the program and the move of the branch in one transaction (`server/StoreWrite.gl`). When another
@@ -914,8 +926,8 @@ see, such as `> 0` in place of `!= 0` for a count. A missed fault is a question 
 - When both branches add a field with the same name to a struct, these are two fields, so the content of the struct is a conflict.
 - A declaration about a library, such as `LIBC_strlen_is_pure`, holds by the name of its constant. So a new name of the library ends it. Decision 9 plans the
   declaration as data of the program, which holds by the number of the library.
-- A request that reads the whole program reads each thing from the store: with 10,000 functions, `show main` takes 193 ms, and `list main position` 190 ms.
-  Decision 90 plans a holder for each branch.
+- The first request of a branch, and the first one after a `collect`, waits while a new holder reads each thing from the store: with 10,000 functions,
+  `show main` takes 193 ms without a holder. Until step 4 of the plan of decision 90, each read is a copy of the holder.
 - `set` can change the comment of a group, but only `set --whole` can remove it.
 - The comment of a definition can not start with a line such as `# group motion.gl`, because this line starts a group in the text of a program.
 - A crash of the compiler ends the server.

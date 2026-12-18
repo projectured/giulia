@@ -93,7 +93,7 @@ hold another one.
 Memory is the limited resource, and the disk is cheap. Processes of different agents, versions and tasks
 share equal code and equal data. One more process needs only the memory that it writes. This is built for machine code:
 16 processes have it in memory one time, and each one has 0.2 MB alone with 10,000 functions. Data comes with the memory
-of the language. For the program of a branch, a holder and the copies for its edits share it (planned, [decision 90](../design/design-decisions.md#90-a-holder-keeps-the-newest-program-of-a-branch)).
+of the language. For the program of a branch, a holder and the copies for its edits share it ([decision 90](../design/design-decisions.md#90-a-holder-keeps-the-newest-program-of-a-branch)).
 
 ### GR-ALL-PROCESSORS
 

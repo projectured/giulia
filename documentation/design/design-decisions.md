@@ -92,7 +92,7 @@ serves all versions that its preparation fits.
   only itself.
 - **Rejected:** a holder for each version, as in CompilerServer.jl. The code and the tables are in files, so a
   new process of any version needs 0.1 MB of its own.
-- **The first holder of this kind** is planned in [decision 90](#90-a-holder-keeps-the-newest-program-of-a-branch): it prepared the newest program of a branch.
+- **The first holder of this kind** is [decision 90](#90-a-holder-keeps-the-newest-program-of-a-branch): it prepared the newest program of a branch.
 - **Shown by:** [start-process.c](../../probe/start-process.c).
 
 ## 8. The fault report runs the test again
@@ -1147,7 +1147,8 @@ machine, and it reserves only addresses. When the system gives fewer addresses, 
 
 ## 90. A holder keeps the newest program of a branch
 
-**Planned** in [the plan of the holder](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md). **The owner**, who decided that each request of a branch starts from the program of a holder, that the
+**Built in** [Holder.gl](../../server/Holder.gl), with each read in a copy of the holder. [The plan of the holder](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md)
+moves the reads into the holder itself. **The owner**, who decided that each request of a branch starts from the program of a holder, that the
 request that wrote a new program becomes the holder, that each branch has a holder of its own and the server none, and that a holder answers each read
 itself while each edit runs in a copy of it. The other parts are proposals in the plan. A holder is a copy of the server that keeps the newest program of its
 branch in memory, as [decision 7](#7-a-holder-exists-for-what-it-prepared) says for what a holder prepared. The server reads the command and the branch of a
@@ -1164,10 +1165,22 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
   and 45.3 ms without a holder. A third of it was the marks: the copy wrote them into 56 MB of pages of the holder, which the system had to copy first. As a copy
   of a holder that a load made, the edit also read the readers of each answer from SQLite, and took 64.3 ms in place of 54.5 ms. With the state of each
   question in one list of bytes of the program, the edit in a copy of a holder that an edit made took 29.1 ms, and 47.4 ms without a holder, at a load of 7.2.
+- **Why the copy of an edit takes the written program as the one in the store:** the memory of a program keeps what the store had before the edit, because
+  the answer of the edit reads it. The next edit in the holder compares with it. Without the change, a `delete` after a `move` changed nothing, and a program
+  that ran refused a change of a struct that an edit took back.
+- **Why a count of collects:** `collect` changes the lines and the records of the programs that stay, so a holder must not answer from its program after a
+  collect. A request found `the store has no text 0`. The store counts each collect in the list `LIST_COLLECTS`, and a copy takes the program of its holder
+  only with the same count.
+- **Why the numbers of new texts:** a new request gives an answer the number of its text in the store, and reads the records that start with this answer.
+  A holder kept the number above `NEW_ANSWER` from the time when it computed the answer, so it made an answer again that a record had. A copy reads the
+  texts that the store got since the holder read its program.
+- **Why a holder keeps no connection to the store:** a copy of a process in a transaction of SQLite has the counts of its locks in memory, but not the
+  locks of the system, so a new connection in the copy can read without a lock. And each connection that a copy left open stayed in each next holder.
+- **Why `run` in a copy of the server:** a run lasts long, and a copy of a holder would keep the memory of the program of the holder for that time.
 - **Why a refused read throws:** today a refused request ends its own process. A holder must go on after a refused read, so it catches the exception of
   [plan C](../../plan/pending/the-program-gets-its-memory-back.md).
-- **The ends:** a holder ends after 10 minutes without a request, and the holder that waited longest ends when a new one would be one more than N, a
-  setting such as 8.
+- **The ends:** a holder ends after 10 minutes without a request, and the holder that waited longest ends when a new one would be one more than N. The
+  variables `GIULIA_HOLDERS` (N, 8 if not set, 0 for no holders) and `GIULIA_HOLDER_PAUSE` (600 s if not set) change them.
 - **Memory:** a holder of 10,000 functions has 165 MB, and a copy for an edit shares it. Without a search for free memory, a holder had 221 MB after 100 edits.
   The search of plan C gives back what the requests leave.
 - **Rejected:** the server as the holder. Each copy for a request would copy the table of pages of all programs: 1.6 ms for 170 MB, and 40 to 59 ms for 1,320 MB,
@@ -1175,8 +1188,11 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
   holder waits inside one call. **Rejected:** each read in a copy of the holder, an edit in the holder itself, a holder for each program, and a holder that reads
   the changes of each edit from the store.
 - **What a holder does not change:** the report of a failed test spends its time in the traced runs, and `save` spends 25 % of its time in the SHA-256 of the language.
-- **Shown by:** the probes [holder-server.patch](../../probe/holder-server.patch), [holder-times.jl](../../probe/holder-times.jl),
-  [holder-pass.c](../../probe/holder-pass.c) and [holder-profile.jl](../../probe/holder-profile.jl).
+- **Shown by:** [HolderTest.jl](../../test/HolderTest.jl): each command gives the answer that it gives without holders, an edit makes the next holder, two
+  edits at the same time both hold, a request reads the program that a `load` gave, and the two ends. The kinds `servers` and `store` of
+  [run-comparisons.jl](../../test/run-comparisons.jl) find no difference with N = 2 and a pause of 1 s. The probes
+  [holder-server.patch](../../probe/holder-server.patch), [holder-times.jl](../../probe/holder-times.jl), [holder-pass.c](../../probe/holder-pass.c) and
+  [holder-profile.jl](../../probe/holder-profile.jl) gave the numbers above.
 
 ## Open decisions
 

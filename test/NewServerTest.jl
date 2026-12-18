@@ -39,19 +39,6 @@ function read_row_counts(folder, tables)
     end
 end
 
-"The processes under a process: the number, the depth, the parent and the command line of each one."
-function list_process_tree(process_id, depth = 1)
-    found = NamedTuple{(:id, :depth, :parent, :command),Tuple{Int,Int,Int,String}}[]
-    for task in (try readdir("/proc/$process_id/task") catch; String[] end)
-        for child in parse.(Int, split(try read("/proc/$process_id/task/$task/children", String) catch; "" end))
-            command = replace(try read("/proc/$child/cmdline", String) catch; "" end, '\0' => ' ')
-            push!(found, (; id = child, depth, parent = process_id, command))
-            append!(found, list_process_tree(child, depth + 1))
-        end
-    end
-    return found
-end
-
 "Whether a process holds a lock of a file."
 function has_file_lock(path)
     file = stat(path).inode
@@ -631,7 +618,7 @@ end
                 # The copy that makes the message of a run: the run gets a refusal, and takes the next program.
                 run = open(pipeline(`$(joinpath(folder, "giulia")) run main 10`; stderr = devnull))
                 @test endswith(readline(run), """"changed": ["advance(State)", "make_state()", "wrap(Int)"]}""")
-                list_requests() = filter(process -> process.depth == 1 && process.id != keeper, list_process_tree(root))
+                list_requests() = filter(process -> process.depth == 1 && process.id != keeper && process.name != "holder", list_process_tree(root))
                 # The process of a request that answered can still be there for a short time.
                 timedwait(() -> length(list_requests()) == 1, 10)
                 runner = only(list_requests()).id

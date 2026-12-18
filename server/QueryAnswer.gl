@@ -133,9 +133,9 @@ end
 # ------------------------------------------------------------------------------------------------------------------------------- uses
 
 # Say where some things are used. `unbound` has the definitions with the same name where it has no thing yet.
-function answer_uses(store::Store, branch::String, query::QueryParameters)
+function answer_uses(store::Store, holder::Holder, branch::String, query::QueryParameters)
     number = get_branch_program(store, branch)
-    bound = open_program(store, number)
+    bound = open_held_program(holder, store, number)
     groups = find_query_groups(bound, query)
     entries = make_answer_entries(query)
     uses = make_json_writer()
@@ -190,9 +190,9 @@ end
 # ------------------------------------------------------------------------------------------------------------------------------- lists
 
 # Give the groups of a program, the definitions of some groups, or the definitions that contain a text.
-function answer_list(store::Store, branch::String, query::QueryParameters)
+function answer_list(store::Store, holder::Holder, branch::String, query::QueryParameters)
     number = get_branch_program(store, branch)
-    bound = open_program(store, number)
+    bound = open_held_program(holder, store, number)
     groups = find_query_groups(bound, query)
     entries = make_answer_entries(query)
     writer = make_json_writer()

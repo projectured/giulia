@@ -33,6 +33,7 @@ function answer_collect(store::Store)
     # A program of a branch can need a new check, which a request writes itself. So this part comes before the transaction.
     work = find_kept_work(store)
     start_writing!(store)
+    add_to_list!(store, LIST_COLLECTS, read_collect_count(store) + 1)
     before = count_collected_rows(store)
     collect_programs!(store)
     collect_checks!(store)
