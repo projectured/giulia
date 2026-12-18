@@ -505,8 +505,9 @@ the digits of Julia: the shortest text that reads back as the same float, which 
 
 **The parts of step 4,** each with its tests and a commit:
 
-1. The compiler: a request as a function, its block of variables, and the description of the types for the print. The tests run the same code as a
-   function in stock Julia.
+1. ~~The compiler: a request as a function, its block of variables, and the description of the types for the print. The tests run the same code as a
+   function in stock Julia.~~ **Done** (072210a): [Request.gl](../../compiler/Request.gl) and `ASK_REQUEST`. `RequestTest` has 80 checks, and the 34
+   test files pass with 68,561 checks. The comparisons `language` (30 rounds), `proof` (10) and `programs` (10) find no difference.
 2. The run process: `run-instance`, the region that stays, the backup, and the print. A test in C kills the instance at each point of a request, as the
    probe of step 1 did.
 3. The server: `start`, `evaluate`, `forget`, `stop` and `instances`, with the table of the holders. This part starts after the plan of the holder lands.
@@ -523,10 +524,11 @@ the digits of Julia: the shortest text that reads back as the same float, which 
   instance, as the REPL of Julia does, so the type must stay the same there.
 - **The variables that a request gives back** are those that the code assigns, and that do not belong to a loop. Each has a flag in the result: an
   assignment sets it. A variable that no path assigned keeps its old value, or it does not come into the instance.
-- **The value of a request** is the value of its last statement, as in Julia: an expression, the value of an assignment, `nothing` after a loop, and
-  for an `if` the value of the branch that ran. An `if` without `else` gives `nothing` when its condition is false. Giulia needs one type for a value. If
-  two paths give values of two types, the request is refused, and the message says to write the value after the `if`. A `return` ends the request with
-  its value.
+- **The value of a request** is the value of its last statement when this statement is an expression or an assignment. A statement that gives no
+  value in the language gives the request no value: a loop, an `if`, and a call of a function without `return`, such as `push!`. The answer then has
+  no value, where the REPL of Julia can show one. A `return` ends the request with its value. If two paths give values of two types, the request is
+  refused, because a value has one type. *Changed during the work:* the design said that an `if` gives the value of its branch. But an `if` is no
+  expression in the language, and a function without `return` gives no value, so the request follows the language and needs no rule of its own.
 - **The code of a request** has the form of a caller, `request(table, unused, result, arguments)`, so the run process calls it as each caller. It reads
   each variable at its offset in the argument block, and writes the value, the flags and the variables at their offsets in the result block. The compiler
   computes the offsets, with the rules of LLVM for the size and the alignment of each type, and the run process uses the same offsets. The code does not
