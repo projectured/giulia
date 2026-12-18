@@ -969,6 +969,7 @@ what it printed. The second line has the sum of what the rounds counted, so it a
 | `reader` | 11,000 texts: the reader agrees with the parser of Julia | the reader |
 | `printer` | 60 programs and 1,260 other layouts: the printed text gives the same tree again | the printer |
 | `language` | 20 programs give the results of stock Julia | the checker, the machine code |
+| `memory` | 20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value and with the normal start, and the result of stock Julia | the search, the moves, the run process |
 | `questions` | 500 edits: each kept answer is equal to a new one | the questions of the compiler, what an answer reads |
 | `binder` | 1,500 edits: each name keeps its thing | the binder, the commands |
 | `merges` | 1,000 edits, merges and edits from older programs: each part has the version that the rules say | the merge, the binder |

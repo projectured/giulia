@@ -618,6 +618,32 @@ shows. Without a setting, a search starts as section 5 says.
       - All 34 test files pass with the three settings (68,607 checks, 123.0 s in 2 processes), and the ten kinds of comparisons show no difference.
         [Decision 98](../../documentation/design/design-decisions.md#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask) describes it.
 - [ ] **Part 5: the proof and the measures.** The proof of section 12 for 1,000 random programs, and the measures that this step can reach.
+  The points of this part are proposals of the assistant.
+  - **Points 1 to 3 of the proof:** a kind of comparison `memory`. A round makes 20 programs, as the kind `language` does, and runs each call in
+    four settings: no search, the three settings of the tests, the same with a search after each value, and the normal start. "No search" is a
+    search after each 2^62 values, so a search starts only when the memory is full, and the random programs do not fill it. A search after each
+    value is a search after as many values as were alive after the last search, as in the tests. It makes 18 times as many searches as the
+    settings of the tests, because most calls of the random programs make fewer than 100 values. The four results must be equal, and equal to
+    the result of stock Julia. A call that reaches a limit of its run in one setting is not compared, and the round counts it. 50 rounds are
+    1,000 programs.
+  - **Point 4:** the comparison `store` proves it with the settings of the tests. At the end, a new store gives each answer of the kept one, and the
+    server in the language searches and moves while it works. 10 rounds are 3,000 commands.
+  - **Point 5, and the count of the searches:** a probe. [search-report.patch](../../probe/search-report.patch) makes the run process write one line
+    after each search and one at the end of each call. [memory-proof.jl](../../probe/memory-proof.jl) runs each call of the 1,000 programs two times
+    in each setting that searches, and compares the lines of the two runs. It also counts the searches in each setting, so the proof shows that the
+    programs search. The patch is not a part of the system, because only this probe reads the lines.
+  - **The measures that this step can reach:** 1, 4, 9 and 10. Measures 2 and 3 need the editor in Giulia, and measures 5 to 8 belong to steps 3 and 4.
+    "Before this plan" is the commit 27c014c, the parent of the commit that put the number of the type before each value.
+    - Measure 1: the example of section 3 as a program of the language, in a run of 2 GB with the normal start. The patch gives the pages in use
+      after the last search.
+    - Measure 4: one program without new parts, the compiler of 27c014c with the function `compile_text` of
+      [SelfCompileTest.jl](../../test/SelfCompileTest.jl). Giulia of 27c014c and Giulia now compile it, and both runs compile the same text in a run
+      process with the normal start. The median of 7 runs.
+    - Measure 9: a tree of 100 MB of live values with few children for each value, as the documents of the editor have, in a process that a copy
+      of it shares. The memory of its own that a search adds, as `search_beside_copy` of [LanguageTest.jl](../../test/LanguageTest.jl) measures it.
+    - Measure 10: `compile_compiler` with the source of 27c014c, by the compiler of 27c014c and by the compiler now. The median of 7 runs.
+  - *Done when* the five points hold for 1,000 programs, and this plan has the numbers of the four measures. If a limit does not hold, the report names
+    its cause, and the owner decides.
 
 **Weak references and `@noinline` come later, after part 2 of step 2 of the plan of the calls.** `reference.value` has the type `Any`, and the language gets `Any` there.
 `@noinline` serves only the tests that check that a value is gone, and these tests need weak references. **The owner agreed on 2026-12-18.**
