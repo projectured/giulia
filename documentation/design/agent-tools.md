@@ -117,7 +117,7 @@ giulia evaluate work 'sum_column(table, 2)'                     the correct sum;
 giulia stop work
 ```
 
-- **A request is a function** ([decision 84](design-decisions.md#84-a-request-of-an-instance-is-a-function)). Its arguments are the variables of the
+- **A request is a function** ([decision 86](design-decisions.md#86-a-request-of-an-instance-is-a-function)). Its arguments are the variables of the
   instance, and its result is the value of the last expression with each new variable. The compiler checks it as each other function, before it runs.
 - **A request holds no definition.** A new function or struct goes into the branch with `set`.
 - **A copy of the instance is the backup** ([decision 37](design-decisions.md#37-the-code-of-a-request-runs-in-the-instance-and-a-copy-is-the-backup)).
@@ -151,12 +151,12 @@ for caller in find_callers(program, "sum_column")
 end
 ```
 
-- **The tools are a program of their own** ([decision 85](design-decisions.md#85-the-tools-are-a-program-of-their-own)). The server chooses their version,
+- **The tools are a program of their own** ([decision 87](design-decisions.md#87-the-tools-are-a-program-of-their-own)). The server chooses their version,
   as it chooses the compiler, so the program of an agent names no tool. One table gives each command its function, and the help comes from this table.
 - **`program` is a variable of each instance.** It means the newest program of the branch. `get_program("main")` gives the program of another branch, and
   a request can only read it.
 - **A thing is a text,** such as `"sum_column"` or `"State.speed"`, as in the commands.
-- **The edit waits for the end of the code** ([decision 86](design-decisions.md#86-an-edit-by-code-waits-for-the-end-of-the-code)). The 40 changes of the
+- **The edit waits for the end of the code** ([decision 88](design-decisions.md#88-an-edit-by-code-waits-for-the-end-of-the-code)). The 40 changes of the
   example are one edit, with one check, one compile and one run of the tests. When the code stops at caller 25, the branch is as it was.
 - **Text first, trees later.** `get_text` and `set_text!` need nothing new in the language. Functions that change a tree come with the type `Code` of
   [the macros](../../plan/pending/the-macros-are-a-program-of-their-own.md).

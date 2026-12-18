@@ -57,6 +57,8 @@ const USAGE = """
                                                 program that runs needs
       giulia write-seed <branch> <folder>       write the machine code of the server that the program of a branch is,
                                                 for each x86-64 processor, as the seed of a clone into a folder
+      giulia build <branch> <function> <file>   write a file that runs a function, such as `count_words(Vector{String})`,
+                                                with the arguments of its command line, on each x86-64 processor
 
     <program> is the number of the program in which you read the names and the text; each answer has this number.
     When the branch has a newer program, the edit is merged into it. When another agent changed the same part of a
@@ -122,6 +124,8 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
         return answer_collect!(server)
     elseif command == "write-seed" && length(parameters) == 2
         throw(RequestException("only the server in the language writes a seed"))
+    elseif command == "build" && length(parameters) == 3
+        throw(RequestException("only the server in the language builds an executable"))
     end
     return Answer(false, USAGE)
 end

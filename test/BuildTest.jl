@@ -1,0 +1,180 @@
+# `giulia build`: a file that runs a function of a program on a system without Giulia.
+
+load_helpers("NewServerUse")
+
+# Prints the number of the words of a file.
+const COUNT_WORDS = """
+    const LIBC = "libc.so.6"
+
+    function write_text(text::String)
+        ccall((:write, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(1), text, ncodeunits(text))
+    end
+
+    function make_number_text(number::Int)
+        digits = UInt8[]
+        rest = number
+        while rest > 0 || length(digits) == 0
+            push!(digits, UInt8(48 + rem(rest, 10)))
+            rest = div(rest, 10)
+        end
+        bytes = UInt8[]
+        while length(digits) > 0
+            push!(bytes, pop!(digits))
+        end
+        return String(copy(bytes))
+    end
+
+    function is_space(byte::UInt8)
+        return byte == UInt8(32) || byte == UInt8(10) || byte == UInt8(9)
+    end
+
+    function count_words(arguments::Vector{String})::Int
+        if length(arguments) != 1
+            write_text("give one file\\n")
+            return 2
+        end
+        file = ccall((:open, LIBC), Int32, (Ptr{UInt8}, Int32), arguments[1], Int32(0))
+        if file < Int32(0)
+            write_text("can not open the file\\n")
+            return 1
+        end
+        bytes = UInt8[]
+        while length(bytes) < 4096
+            push!(bytes, UInt8(0))
+        end
+        count = 0
+        is_in_word = false
+        size = ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), file, bytes, length(bytes))
+        while size > 0
+            for index in 1:size
+                if !is_space(bytes[index]) && !is_in_word
+                    count = count + 1
+                end
+                is_in_word = !is_space(bytes[index])
+            end
+            size = ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), file, bytes, length(bytes))
+        end
+        ccall((:close, LIBC), Int32, (Int32,), file)
+        write_text(make_number_text(count))
+        write_text("\\n")
+        return 0
+    end
+    """
+
+const NOTES = "one two  three\nfour\n\n five six seven eight nine ten eleven twelve\n"
+
+"Give the number of a field of the JSON of an answer."
+read_number_field(answer, name) = parse(Int, match(Regex("\"$name\": (\\d+)"), answer)[1])
+
+"The C library and its loader, which each program of Linux needs."
+const C_LIBRARY_FILES = ["/lib/x86_64-linux-gnu/libc.so.6", "/lib64/ld-linux-x86-64.so.2"]
+
+"The libraries that a command loads, as the loader of Linux names them."
+function list_loaded_libraries(command)
+    errors = IOBuffer()
+    run(pipeline(addenv(command, "LD_DEBUG" => "files"); stdout = devnull, stderr = errors))
+    return Set(basename(found[1]) for found in eachmatch(r"file=(\S+) \[", String(take!(errors))))
+end
+
+"Whether bwrap can make a container here. Inside of a container of bwrap, it can not make another one."
+can_make_container() = !isnothing(Sys.which("bwrap")) && all(isfile, C_LIBRARY_FILES) && success(pipeline(`bwrap --ro-bind / / true`; stderr = devnull))
+
+@testset "the build" begin
+    @testset "an executable runs its function with the arguments of its command line, and ends with the number that the function gives" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = COUNT_WORDS)) == 0
+                path = joinpath(folder, "count-words")
+                code, answer = send("build", "main", "count_words(Vector{String})", path)
+                @test code == 0
+                @test contains(answer, "\"file\": \"$path\"") && contains(answer, "\"libraries\": [\"libc.so.6\"]")
+                # Four functions of the program, and four of the C library.
+                @test read_number_field(answer, "functions") == 4 + 4
+                @test read_number_field(answer, "size") == filesize(path)
+                notes = joinpath(folder, "notes.txt")
+                write(notes, NOTES)
+                @test read(`$path $notes`, String) == "12\n"
+                # It needs no library of Giulia, LLVM or SQLite.
+                @test list_loaded_libraries(`$path $notes`) == Set(["libc.so.6"])
+                output = IOBuffer()
+                process = run(pipeline(ignorestatus(`$path`); stdout = output))
+                @test (process.exitcode, String(take!(output))) == (2, "give one file\n")
+                @test success(`$(get_server_program()) runtime-version`)
+            end
+        end
+    end
+
+    @testset "an executable runs in a container that has only the C library" begin
+        if !can_make_container()
+            @test_skip "bwrap can not make a container here"
+        else
+            mktempdir() do folder
+                with_new_server(folder) do send
+                    @test first(send("set", "main"; input = COUNT_WORDS)) == 0
+                    path = joinpath(folder, "count-words")
+                    @test first(send("build", "main", "count_words(Vector{String})", path)) == 0
+                    write(joinpath(folder, "notes.txt"), NOTES)
+                    files = [Base.shell_split("--ro-bind $file $file") for file in C_LIBRARY_FILES]
+                    container = `bwrap $(vcat(files...)) --ro-bind $path /count-words --ro-bind $(joinpath(folder, "notes.txt")) /notes.txt --proc /proc --dev /dev`
+                    @test read(`$container /count-words /notes.txt`, String) == "12\n"
+                    # The container has no other program.
+                    @test !success(pipeline(`$container /bin/sh -c true`; stderr = devnull))
+                end
+            end
+        end
+    end
+
+    @testset "a second build compiles only the function that an edit changed, and one program gives the same bytes" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = COUNT_WORDS)) == 0
+                paths = [joinpath(folder, "count-words-$number") for number in 1:3]
+                code, answer = send("build", "main", "count_words(Vector{String})", paths[1])
+                @test code == 0 && read_number_field(answer, "compiled") == 4 + 4
+                code, answer = send("build", "main", "count_words(Vector{String})", paths[2])
+                @test code == 0 && read_number_field(answer, "compiled") == 0
+                @test read(paths[1]) == read(paths[2])
+                @test first(send("set", "main"; input = replace(COUNT_WORDS[findfirst("function is_space", COUNT_WORDS)[1]:findfirst("function count_words", COUNT_WORDS)[1] - 1],
+                                                                "UInt8(9)" => "UInt8(9) || byte == UInt8(13)"))) == 0
+                code, answer = send("build", "main", "count_words(Vector{String})", paths[3])
+                @test code == 0 && read_number_field(answer, "compiled") == 1
+                @test read(paths[3]) != read(paths[2])
+                notes = joinpath(folder, "notes.txt")
+                write(notes, "one\rtwo\r\n")
+                @test (read(`$(paths[2]) $notes`, String), read(`$(paths[3]) $notes`, String)) == ("1\n", "2\n")
+            end
+        end
+    end
+
+    @testset "a function that can not start an executable gives the reason, and no file" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = COUNT_WORDS * """
+                    function count_letters(text::String)::Int
+                        return ncodeunits(text)
+                    end
+
+                    function count_lines(arguments::Vector{String})::Int
+                        return count_breaks(arguments[1])
+                    end
+                    """)) == 0
+                path = joinpath(folder, "count")
+                @test send("build", "main", "count_chapters(Vector{String})", path) == (1, "{\"error\": \"the program has no count_chapters(Vector{String})\"}\n")
+                code, answer = send("build", "main", "count_letters(String)", path)
+                @test code == 1 && contains(answer, "count_letters(String) gives Int, but an executable starts with a function that takes Vector{String} or nothing")
+                code, answer = send("build", "main", "count_lines(Vector{String})", path)
+                @test code == 1 && contains(answer, "count_lines(Vector{String}) reaches errors") && contains(answer, "count_breaks")
+                @test !ispath(path)
+            end
+        end
+    end
+
+    @testset "the server in Julia does not build" begin
+        mktempdir() do folder
+            with_open_server(folder) do server, send
+                @test send("build", "main", "count_words(Vector{String})", joinpath(folder, "count")) ==
+                      (1, "{\"error\": \"only the server in the language builds an executable\"}\n")
+            end
+        end
+    end
+end
