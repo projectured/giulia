@@ -124,7 +124,8 @@ function make_check(questions::Questions, slot::String)
     errors = map(CodeError, Compiler.find_lines(program, number, answer.error_nodes), answer.error_messages)
     obstacle = find_name(questions, answer.obstacle)
     definition isa StructDefinition && return StructCheck(errors, obstacle)
-    return FunctionCheck(find_name(questions, answer.result_type), [program.names.texts[name] for name in answer.called_slots], errors, obstacle)
+    called_slots = [program.names.texts[name] for name in answer.called_slots]
+    return FunctionCheck(find_name(questions, answer.result_type), called_slots, errors, obstacle)
 end
 
 function read_answer(questions::Questions, slot::String)
@@ -135,15 +136,19 @@ end
 get_error_nodes(questions::Questions, slot::String) = read_answer(questions, slot).error_nodes
 
 is_c_slot(slot::String) = startswith(slot, Compiler.C_SLOT_START)
+is_type_slot(slot::String) = startswith(slot, Compiler.TYPE_SLOT_START)
 
-"The slots of the C functions that the functions in some slots call."
-get_c_slots(checks::Dict{String,Check}, slots) =
-    Set(called_slot for slot in slots for check in (checks[slot],) if check isa FunctionCheck for called_slot in check.called_slots if is_c_slot(called_slot))
+"Whether a slot has no definition, and the compiler makes its code from the slot itself: a C function, or the description of a type."
+is_made_slot(slot::String) = is_c_slot(slot) || is_type_slot(slot)
 
-"Add a check without errors for each C function that the functions of a program call, because its code has a key and a slot too."
-add_c_functions!(checks::Dict{String,Check}) = foreach(slot -> checks[slot] = C_FUNCTION_CHECK, get_c_slots(checks, collect(keys(checks))))
+"The slots without a definition that the functions in some slots need."
+get_made_slots(checks::Dict{String,Check}, slots) =
+    Set(called_slot for slot in slots for check in (checks[slot],) if check isa FunctionCheck for called_slot in check.called_slots if is_made_slot(called_slot))
 
-const C_FUNCTION_CHECK = FunctionCheck(nothing, [], [], nothing)
+"Add a check without errors for each slot without a definition that the functions of a program need, because its code has a key and a slot too."
+add_made_slots!(checks::Dict{String,Check}) = foreach(slot -> checks[slot] = MADE_SLOT_CHECK, get_made_slots(checks, collect(keys(checks))))
+
+const MADE_SLOT_CHECK = FunctionCheck(nothing, [], [], nothing)
 
 """
 Check each definition of a program, with no answer from before.
@@ -151,7 +156,7 @@ Check each definition of a program, with no answer from before.
 check_program(program::Program) = @lock COMPILER_LOCK begin
     questions = use_program!(Questions(), program)
     checks = Dict{String,Check}(slot => make_check(questions, slot) for slot in keys(program.definitions))
-    add_c_functions!(checks)
+    add_made_slots!(checks)
     LAST_CHECKS[] = (checks, questions)
     return checks
 end

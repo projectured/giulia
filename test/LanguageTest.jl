@@ -83,11 +83,43 @@ end
             end
             return make_number_text(values[1000].x1)
         end
+        mutable struct Box
+            value::Int
+        end
+        # About 20 MB of values that live only for one step.
+        function use_short_values(text::String)
+            sum = 0
+            for index in 1:200000
+                boxes = [Box(index), Box(2 * index)]
+                sum = sum + boxes[2].value - boxes[1].value
+            end
+            return make_number_text(sum)
+        end
+        # The same, but each 100th box lives until the end, so each page holds some live boxes.
+        function keep_some_values(text::String)
+            kept = Box[]
+            for index in 1:200000
+                boxes = [Box(index), Box(2 * index)]
+                if rem(index, 100) == 0
+                    push!(kept, boxes[1])
+                end
+            end
+            sum = 0
+            for box in kept
+                sum = sum + box.value
+            end
+            return make_number_text(sum)
+        end
         """)
-    (endless, large, small) = run_calls(program, ["run_without_end" => "", "use_memory" => "", "use_memory_once" => ""]; time_limit = 0.1, memory_limit = 2^20)
+    calls = ["run_without_end" => "", "use_memory" => "", "use_memory_once" => "", "use_short_values" => "", "keep_some_values" => ""]
+    (endless, large, small, short, kept) = run_calls(program, calls; time_limit = 0.1, memory_limit = 2^20)
     @test endless.outcome == Giulia.time_over && endless.used_slots == Set(["run_without_end(String)"])
     @test (large.outcome, large.text) == (Giulia.stopped, "the run used 1048576 bytes of memory")
     @test (small.outcome, small.text) == (Giulia.passed, "1000")
+    # The run has 1 MB, so it ends only when the search gives the memory of the dead values back.
+    @test (short.outcome, short.text) == (Giulia.passed, string(sum(1:200000)))
+    # It ends only when the search moves the live boxes out of the pages that are nearly empty.
+    @test (kept.outcome, kept.text) == (Giulia.passed, string(sum(100:100:200000)))
 end
 
 # C leaves the bits above a small value undefined, so each side must set those that it needs.
@@ -99,6 +131,13 @@ const C_SOURCE = """
     int32_t choose(bool flag, int32_t first, uint32_t second) { return flag ? first : (int32_t)second; }
     uint64_t shift(uint64_t number, uint8_t distance) { return number << distance; }
     int64_t sum(int64_t a, int64_t b, int64_t c, int64_t d, int64_t e, int64_t f, int64_t g, uint8_t h) { return a - b + c - d + e - f + g - h; }
+    static const uint8_t *kept_bytes;
+    void keep_bytes(const uint8_t *bytes) { kept_bytes = bytes; }
+    int64_t sum_kept_bytes(int64_t count) {
+        int64_t sum = 0;
+        for (int64_t index = 0; index < count; index++) sum += kept_bytes[index];
+        return sum;
+    }
     """
 
 @testset "C functions" begin
@@ -125,6 +164,34 @@ const C_SOURCE = """
             return join_texts([make_number_text(Int(sum)), make_number_text(Int(number)), make_number_text(Int(other)), make_number_text(Int(shifted)),
                                make_number_text(many)], ",")
         end
+        mutable struct Box
+            value::Int
+        end
+        # C keeps the address of the bytes while the program makes 2 MB of short-lived values. In the tests, each search moves each page that can move.
+        function keep_address(text::String)
+            bytes = UInt8[]
+            for index in 1:1000
+                push!(bytes, UInt8(rem(index, 200)))
+            end
+            fix_address!(bytes)
+            ccall((:keep_bytes, SMALL), Cvoid, (Ptr{UInt8},), bytes)
+            sum = 0
+            for index in 1:20000
+                boxes = [Box(index), Box(2 * index)]
+                sum = sum + boxes[2].value - boxes[1].value
+            end
+            kept = ccall((:sum_kept_bytes, SMALL), Int, (Int,), 1000)
+            free_address!(bytes)
+            return join_texts([make_number_text(kept), make_number_text(sum)], ",")
+        end
+        function free_twice(text::String)
+            fix_address!(text)
+            fix_address!(text)
+            free_address!(text)
+            free_address!(text)
+            free_address!(text)
+            return text
+        end
         function fail_library(text::String)
             if text == "library"
                 ccall((:strlen, NO_LIBRARY), Int, (Ptr{UInt8},), text)
@@ -134,8 +201,11 @@ const C_SOURCE = """
             return text
         end
         """
-    calls = ["run_types" => "d", "run_types" => "e", "run_types" => "\x01", "fail_library" => ""]
+    calls = ["run_types" => "d", "run_types" => "e", "run_types" => "\x01", "fail_library" => "", "keep_address" => "", "free_twice" => ""]
     @test find_differences(program, calls) == []
+    kept, twice = run_calls(compile_program(program), ["keep_address" => "", "free_twice" => ""])
+    @test (kept.outcome, kept.text) == (Giulia.passed, "$(sum(rem.(1:1000, 200))),200010000")
+    @test (twice.outcome, twice.text) == (Giulia.stopped, "`free_address!` of a value that is not fixed")
     results = run_calls(compile_program(program), ["run_types" => "d", "fail_library" => "library", "fail_library" => "function"])
     @test issubset(["ccall((:add_small, SMALL))", "ccall((:sum, SMALL))"], results[1].used_slots)
     @test results[2].outcome == results[3].outcome == Giulia.stopped

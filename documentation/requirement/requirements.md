@@ -26,6 +26,7 @@ projectured editor and a simulation IDE that is built on it.
 | [GR-OWN-CYCLE](#gr-own-cycle) | The system is developed in itself | in part |
 | [GR-MANY-AGENTS](#gr-many-agents) | Agents do not disturb each other | built |
 | [GR-SHARED-MEMORY](#gr-shared-memory) | Processes share what is equal | in part |
+| [GR-MEMORY-BACK](#gr-memory-back) | A program that runs for days keeps its memory near its live data | in part |
 | [GR-ALL-PROCESSORS](#gr-all-processors) | Work uses each processor that is free | in part |
 | [GR-LOCAL-CRASH](#gr-local-crash) | A crash ends one task | in part |
 | [GR-AGENTS-WRITE](#gr-agents-write) | Agents write the code, and people read it | in part |
@@ -93,7 +94,15 @@ hold another one.
 Memory is the limited resource, and the disk is cheap. Processes of different agents, versions and tasks
 share equal code and equal data. One more process needs only the memory that it writes. This is built for machine code:
 16 processes have it in memory one time, and each one has 0.2 MB alone with 10,000 functions. Data comes with the memory
-of the language. For the program of a branch, a holder and the copies for its edits share it ([decision 90](../design/design-decisions.md#90-a-holder-keeps-the-newest-program-of-a-branch)).
+of the language. For the program of a branch, a holder and the copies for its edits share it ([decision 94](../design/design-decisions.md#94-a-holder-keeps-the-newest-program-of-a-branch)).
+
+### GR-MEMORY-BACK
+
+A program that runs for days, such as the editor, gets back the memory of the data that it can not reach any more. Its memory stays near its live
+data, and a short test pays almost nothing for this. The source is the goal of [the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md),
+which the owner approved on 2026-12-17. On 2026-12-18 the owner put its search first, because other agents need it. Today a run of a test, of a
+program that runs and of the server in the language frees each page without a live value: a function that makes 100 GB of short-lived values ends
+in a run of 1 GB. A search also moves the values of each nearly empty page, so a function that keeps each 100th value of 20 MB ends in a run of 1 MB.
 
 ### GR-ALL-PROCESSORS
 

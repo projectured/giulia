@@ -219,6 +219,10 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return write_copy!(writer, node)
     elseif node.name == NAME_CODEUNIT
         return write_codeunit!(writer, node)
+    elseif node.name == NAME_FIX_ADDRESS
+        return write_address_call!(writer, node, HELPER_FIX_ADDRESS)
+    elseif node.name == NAME_FREE_ADDRESS
+        return write_address_call!(writer, node, HELPER_FREE_ADDRESS)
     end
     text = write_value!(writer, node.children[1])
     return add_value!(writer, ["load i64, ptr ", text])
@@ -277,6 +281,14 @@ function write_pop!(writer::LlvmWriter, node::Node)
     return add_value!(writer, ["load ", type, ", ptr ", address])
 end
 
+# The machine keeps a fixed value at its place, so C can keep its address. `free_address!` of a value that is not fixed ends the run.
+function write_address_call!(writer::LlvmWriter, node::Node, helper::Int)
+    value = write_value!(writer, node.children[1])
+    note_node!(writer, node)
+    add_line!(writer, ["call void ", use_helper!(writer, helper), "(ptr %table, ptr ", value, ")"])
+    return "zeroinitializer"
+end
+
 function write_copy!(writer::LlvmWriter, node::Node)
     array = write_value!(writer, node.children[1])
     type = get_llvm_type!(writer.checker, get_element_type(writer.checker.program.names, node.type))
@@ -287,7 +299,8 @@ end
 function write_new_text!(writer::LlvmWriter, node::Node)
     bytes = node.children[1]
     array = write_value!(writer, bytes.children[1])
-    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_TEXT), "(ptr %table, ptr ", array, ")"])
+    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_TEXT), "(ptr %table, ptr ", array, ", i64 ",
+        get_type_number!(writer, NAME_STRING), ")"])
 end
 
 # A text is the address of its length, and its bytes are after it.

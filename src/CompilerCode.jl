@@ -46,10 +46,10 @@ function ask_compiler(compiler::Module, program, kind::Int, name::Int)
     return compiler.ask(program, kind, name)
 end
 
-"The text for LLVM of a function, with the numbers of the slots that it calls."
+"The text for LLVM of a function, with the numbers of the slots that it calls. The types have the number 0, because the compiler reads none."
 function compute_llvm_text(compiler::Module, program, slot::Int, numbers::Dict{String,Int})
     code = compiler.read_code(program, ask_compiler(compiler, program, compiler.ASK_CODE, slot))
-    return compiler.fill_slot_numbers(code.text, [numbers[program.names.texts[name]] for name in code.slots])
+    return compiler.fill_slot_numbers(code.text, [get(numbers, program.names.texts[name], 0) for name in code.slots])
 end
 
 function compute_signature(compiler::Module, program, definition)

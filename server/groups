@@ -16,6 +16,7 @@ compiler/LlvmHelper.gl
 compiler/LlvmText.gl
 compiler/LlvmOperation.gl
 compiler/CFunction.gl
+compiler/Description.gl
 compiler/CodeText.gl
 compiler/Place.gl
 compiler/Use.gl

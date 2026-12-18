@@ -35,9 +35,9 @@ function bind_number!(statement::Int, place::Int, number::Int)
     ccall((:sqlite3_bind_int64, SQLITE), Int32, (Int, Int32, Int), statement, Int32(place), number)
 end
 
-# SQLite reads the text in its place, because the memory of a request stays until its end.
+# SQLite copies the text (`SQLITE_TRANSIENT`), because a search for free memory can free or move it before the statement runs.
 function bind_text!(statement::Int, place::Int, text::String)
-    ccall((:sqlite3_bind_text, SQLITE), Int32, (Int, Int32, Ptr{UInt8}, Int32, Int), statement, Int32(place), text, Int32(ncodeunits(text)), 0)
+    ccall((:sqlite3_bind_text, SQLITE), Int32, (Int, Int32, Ptr{UInt8}, Int32, Int), statement, Int32(place), text, Int32(ncodeunits(text)), -1)
 end
 
 # Go to the next row of a statement. Return false after the last one. The statement is then ready for other values.
@@ -75,13 +75,13 @@ function read_text_column(statement::Int, column::Int)
     return read_memory(address, Int(ccall((:sqlite3_column_bytes, SQLITE), Int32, (Int, Int32), statement, Int32(column - 1))))
 end
 
-# A list of numbers below 2^31 is one value, with 4 bytes for each number.
+# A list of numbers below 2^31 is one value, with 4 bytes for each number. SQLite copies the bytes, as in `bind_text!`.
 function bind_numbers!(statement::Int, place::Int, numbers::Vector{Int})
     words = Int32[]
     for number in numbers
         push!(words, Int32(number))
     end
-    ccall((:sqlite3_bind_blob, SQLITE), Int32, (Int, Int32, Ptr{UInt8}, Int32, Int), statement, Int32(place), words, Int32(4 * length(words)), 0)
+    ccall((:sqlite3_bind_blob, SQLITE), Int32, (Int, Int32, Ptr{UInt8}, Int32, Int), statement, Int32(place), words, Int32(4 * length(words)), -1)
 end
 
 function read_numbers_column(statement::Int, column::Int)

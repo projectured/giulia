@@ -525,7 +525,7 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
         check_inner_type!(reader, node.children[1])
     elseif node.kind == NODE_CALL
         check_call!(reader, node, assigned)
-        if node.name == NAME_PUSH || node.name == NAME_ERROR
+        if node.name == NAME_PUSH || node.name == NAME_ERROR || node.name == NAME_FIX_ADDRESS || node.name == NAME_FREE_ADDRESS
             add_code_error!(reader.reading, node, "this call gives no value")
         end
     elseif node.kind == NODE_C_CALL
@@ -597,7 +597,7 @@ end
 # The number of values that a function or a type of the language needs, or 0 for each other name.
 function get_argument_count(name::Int)
     if is_number_type(name) || name == NAME_STRING || name == NAME_LENGTH || name == NAME_POP || name == NAME_COPY || name == NAME_NCODEUNITS ||
-       name == NAME_ERROR
+       name == NAME_ERROR || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS
         return 1
     elseif name >= FIRST_FUNCTION && name < LAST_FUNCTION
         return 2
