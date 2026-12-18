@@ -1277,9 +1277,21 @@ Written on 2026-12-18, before the work. All choices are proposals of the assista
 
   The `load` of 100 commits works now. The server in Julia takes 48 to 79 ms for each of them. The limits that do not hold have one cause: each request
   reads the program from the store again.
-- **A difference that the store proof found, from before this work.** Seed 17009 of the kind `store` gives a difference with the server in Julia after
-  an edit that changes the order of the fields of a struct: the two servers give the fields other long numbers. The code of main without the copy of
-  `load` gives the same difference. 36 rounds from seed 13000 and 12 from seed 15000 did not find it.
+- **A difference that the store proof found, from before this work, and its fix.** Seed 17009 of the kinds `store` and `servers` gave a difference with
+  the server in Julia: the new fields of a struct got other long numbers. The code of main without the copy of `load` gave the same difference. The cause
+  was the seed of the tests, `GIULIA_SEED` plus the largest number of a program in the store:
+  1. An edit of the branch `b3` made program 42 and gave a new thing the first number of its seed, `~vqmbyk5wp8`.
+  2. `delete-branch` and `collect` deleted program 42. So the largest number went back to 41, and the next edit had the seed of program 42 again.
+  3. The server in Julia knows only the numbers of the programs in its store, and gave `~vqmbyk5wp8` to a new field. The server in the language keeps
+     each text in the table `texts` after `collect`, so `is_new_name` refused the number, and the fields got the next numbers.
+
+  With a seed from `/dev/urandom`, two edits do not get one seed. The seed of the tests is now `GIULIA_SEED` plus the counter of `AUTOINCREMENT` of
+  `programs`, in `draw_edit_seed` and in `compare_servers`. The counter has the programs that `collect` deleted, so no two edits get the same seed. After
+  the fix: seed 17009 of both kinds, 12 rounds of `servers` from seed 18000, 12 rounds of `store` from seeds 17000 and 19000, 6 rounds of `exchange`
+  from seed 20000, and the whole suite (68,402 checks) give no difference.
+
+  Not changed: the server in Julia can give a new thing the number of a thing that `collect` deleted, and the server in the language can not. With
+  numbers from `/dev/urandom`, a new number is the number of one given deleted thing with a chance of one in 26 × 36^9, about 2.6 × 10^15.
 
 #### What can go wrong
 

@@ -111,13 +111,14 @@ function list_numbers(bound::BoundProgram, indices::Vector{Int})
 end
 
 # The numbers of the new things of an edit, and their places between others, come from this number. With the variable `GIULIA_SEED` of the environment, a test gets the
-# same ones again.
+# same ones again: the number is the variable plus the count of the programs that the store made. The count has the programs that `collect` deleted too, so
+# no two edits get the same number.
 function draw_edit_seed(store::Store)
     seed = read_program_number(get_environment("GIULIA_SEED"))
     if seed == 0
         return draw_seed()
     end
-    return UInt64(seed + read_first_number(store.database, "SELECT MAX(number) FROM programs"))
+    return UInt64(seed + read_first_number(store.database, "SELECT seq FROM sqlite_sequence WHERE name = 'programs'"))
 end
 
 # Edit a branch. `from` is the number of the program in which the agent read the names and the text. When the branch has another program now, the edit is

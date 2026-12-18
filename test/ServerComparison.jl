@@ -13,9 +13,12 @@ that its search looked at, and at the end, each answer of a new store with the p
 """
 function compare_servers(random, command_count; check_store = false)
     counts = Dict(name => 0 for name in (:different, :refused, :late, :restarts))
-    seed, last_number = rand(random, 1:1_000_000), Ref{Function}()
-    with_server(; draw_seed = () -> UInt64(seed + last_number[]())) do server
+    seed, last_number, program_count = rand(random, 1:1_000_000), Ref{Function}(), Ref{Function}()
+    with_server(; draw_seed = () -> UInt64(seed + program_count[]())) do server
         last_number[] = () -> first(only(run_query!(server.store.database, "SELECT MAX(number) FROM programs")))
+        # The seed counts the programs that `collect` deleted too, as `GIULIA_SEED` does in the server in the language. With the largest number of a program,
+        # an edit after a `collect` of the newest program gets the seed of the edit before, and the server in the language does not take its numbers again.
+        program_count[] = () -> first(only(run_query!(server.store.database, "SELECT COALESCE(MAX(seq), 0) FROM sqlite_sequence WHERE name = 'programs'")))
         mktempdir() do folder
             process, programs, has_other_settings, settings = start_new_server(folder; seed), Ref(1), Ref(false), Ref("")
             # The records up to this number had their check after the command that made them.
