@@ -432,10 +432,13 @@ shows. Without a setting, a search starts as section 5 says.
   does with `made_callers`. The C functions had the same gap, but the random programs have none. All 31 test files pass (68,417 checks), and the comparisons
   `language` 6, `programs` 4, `reports` 2, `servers` 16, `store` 6, `collect` 4, `proof` 4 and `questions` 8 rounds show no difference.
   [Decision 81](../../documentation/design/design-decisions.md#81-the-slot-of-a-type-holds-the-description-of-the-type).
-- [ ] **Part 2: the pages, the marks and the free pages.** *Done when* all tests pass with a search after each 100 values, and a program that makes 100 GB of short-lived values
+- [x] **Part 2: the pages, the marks and the free pages.** *Done when* all tests pass with a search after each 100 values, and a program that makes 100 GB of short-lived values
   ends with the right result.
-  **In work.** All 31 test files pass with the setting `GIULIA_SEARCH_EACH=100` and the check (68,410 checks, 93.9 s in 2 processes). The 100 GB are not
-  measured yet. What the work found:
+  **Done.** All 31 test files pass with the setting `GIULIA_SEARCH_EACH=100` and the check (68,410 checks, 93.9 s in 2 processes). The comparisons
+  `language` 6, `programs` 4, `reports` 2, `servers` 8, `store` 4, `collect` 4, `proof` 4 and `questions` 4 rounds show no difference with the settings. NewServerTest,
+  SelfCompileTest and ProgramRunTest made 14,740 searches in 1,050 run processes; one process made 371. A function that makes 420 million steps of 240 bytes
+  of short-lived values (8 boxes and their array) in a run of 1 GB, without the settings, gives the right sum in 6.1 s with its compile: 375 searches
+  freed 1,535,999 pages, that is 100.7 GB, with 18 live values at each search. What the work found:
   - The machine chooses the form of the memory by its function `allocate`: the runs of `call_function` get the pages, and the traced run and the compiler
     in the process of Julia keep one region. The compiler needs no change, because its code calls `allocate` only when the room has no space.
   - The code makes the block of elements before the array, so a search can see a block whose elements are not written yet. So each page is cleared before

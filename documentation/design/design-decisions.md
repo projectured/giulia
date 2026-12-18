@@ -1059,8 +1059,9 @@ can reach, and frees each page without a marked value.
   With a search after each 100 values and the check after each call, the 31 test files took 93.9 s in 2 processes. Before the pages, with the check
   only, they took 91.9 s.
 - **Shown by:** the test "the limits of a run" of [LanguageTest.jl](../../test/LanguageTest.jl), in which a function makes 20 MB of short-lived values
-  in a run of 1 MB; all test files with the two settings of [Setup.jl](../../test/Setup.jl), whose check walks each value that can live after each call.
-  A page with a few live values stays: the test of such a program waits for part 3.
+  in a run of 1 MB; all test files and eight kinds of the random comparisons with the two settings of [Setup.jl](../../test/Setup.jl), whose check walks
+  each value that can live after each call. A function that makes 100.7 GB of short-lived values in a run of 1 GB, without the settings, gives the right
+  result in 6.1 s with its compile, after 375 searches. A page with a few live values stays: the test of such a program waits for part 3.
 
 ## Open decisions
 
