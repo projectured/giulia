@@ -307,6 +307,8 @@ between two calls of `advance`.
 - **Rejected:** a process that the server starts. The agent then needs more commands, to read, to list and to stop
   the programs.
 - **Cost:** the program stops when the server stops, because nobody then protects its code.
+- **No requests:** a program that runs follows its branch alone, so `giulia run` gets no command that runs code in it. The instances of
+  [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md) are for that: processes that wait for the requests of an agent.
 - **Shown by:** [ProgramRunTest.jl](../../test/ProgramRunTest.jl).
 
 ## 24. A program refuses an edit that changes a struct in its state
@@ -1057,6 +1059,40 @@ runs, and the one of each x86-64 processor for the code of the server and of a s
 - **Why:** a seed in git must run on each x86-64 processor, and the server can then copy its own code into a seed. Step 2 of the plan measured the difference:
   the compiler compiled its source in 0.113 s with the general code, and in 0.110 s with the code for this processor.
 - **Rejected:** the code of this processor for the server of a store. `write-seed` would then compile the whole server again.
+
+## 84. A request of an instance is a function
+
+**Planned** in [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). **That an instance is like a REPL: the owner. The form: a
+proposal.** The arguments of the function are the variables of the instance. Its result is the value of the last expression, with each new variable.
+
+- **Why:** the language has no global state, and the compiler checks a request as each other function. An error in the types is found before the code runs.
+- **Rejected:** global variables, as in the REPL of Julia. A function that reads one depends on more than its arguments, and the compiler could not check it
+  alone.
+- **Cost:** a request holds no definition. A function that an agent needs only for some requests goes into the branch, and the agent deletes it later.
+
+## 85. The tools are a program of their own
+
+**Planned** in [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). **Few commands and the same functions in code: the owner.
+The form: a proposal.** The functions that the commands call are a program of Giulia. The server chooses its version, as it chooses the compiler. One table
+gives each command its function, and the help comes from this table and from the comment of each function.
+
+- **Why:** the program of an agent names no tool, so a new version of the tools changes no program. A command and code call the same function, so they give
+  the same answer.
+- **Rejected:** the tools in the program of each agent. Each program then has a copy, and a change of the tools is an edit of each program.
+- **Cost:** a request binds a name in the program of the agent and in the tools. When both have the name, the request is refused, and the agent writes the
+  number of the thing that it means.
+
+## 86. An edit by code waits for the end of the code
+
+**Planned** in [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). **That a request takes effect completely, or not at all:
+the owner. The form: a proposal.** The server holds the program that the code of a request changes in memory. When the code ends well, it stores one
+program and moves the branch.
+
+- **Why:** a change in 40 places is one edit, with one check, one compile and one run of the tests. When the code stops at the 25th place, the branch is
+  as it was.
+- **Rejected:** an edit for each change. A request that stops then leaves a half-done program, and each change costs a check.
+- **Cost:** when another agent changes the branch while the code runs, the request fails, and nothing takes effect. The agent sends it again. A request that
+  only reads goes on with the program that it started with.
 
 ## Open decisions
 

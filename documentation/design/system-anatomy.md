@@ -219,6 +219,9 @@ An agent can change this text and send it back. What `set` does with it depends 
 
 [WholeText.gl](../../compiler/WholeText.gl) splits the text into its groups, and does what only a whole text does. The rest is the work of the binder.
 
+[The tools of an agent](agent-tools.md) says how the queries, the edits and the results of the tests fit together in the work of an agent, and how
+the planned instances fit to them.
+
 ## Things, names and places
 
 A program is a set of things. A **thing** is a struct, a field, a function, a method of a function, a constant or a group. It has a
