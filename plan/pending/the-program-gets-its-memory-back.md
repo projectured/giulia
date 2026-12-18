@@ -498,6 +498,17 @@ shows. Without a setting, a search starts as section 5 says.
   - All 33 test files pass with the three settings and the new seed (68,470 checks, 145.4 s in 2 processes). The comparisons `language` 6,
     `programs` 4, `reports` 2, `servers` 6, `store` 4, `collect` 4, `proof` 4, `questions` 4, `loads` 10 and `exchange` 4 rounds show no difference.
     [Decision 93](../../documentation/design/design-decisions.md#93-fix_address-and-free_address-are-functions-that-the-compiler-knows) describes it.
+
+  **A fault of the moves, fixed on 2026-12-18.** A random fault in the compiler on the branch `instances` ended the run process with "the array at …
+  does not fit its elements at 0xffffffffffffffdd", only with `GIULIA_MOVE_ALL`. What the work found:
+  - An array without room has a block of 16 bytes, so the address of its elements is the end of the block. When this block ended the last used page,
+    the address was the end of the used pages, and the search did not follow it, so the block got no mark.
+  - A search that then emptied the page moved the array but not the block. The correction read the 8 bytes before the block, which hold the number
+    of the type as a negative number, as the new address. So the array got the address -35, which is -43 + 8.
+  - The check after each call, and a check at the start and at the end of each search, found it at the end of search 91. Pages that stayed without
+    access until the next search showed that no code read an old place.
+  - Now the 8 bytes before a value tell if it is in the pages, in the marks, the fixed values, the correction and the check. A test in
+    [LanguageTest.jl](../../test/LanguageTest.jl) fills three pages so that such a block ends the third, and it fails without the fix.
 - [ ] **Part 4: what a program and the server use.** `GC.gc()`, the pages that a copy of the process shares with its parent, and `objectid`, in this order.
   **The owner agreed on 2026-12-18** to this part in place of the first form, which also had a run that keeps its memory and a search between two runs
   with the roots that its caller gives. The plan of the holder changed after section 16 was written: a holder waits inside one call, so it needs none

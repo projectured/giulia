@@ -636,7 +636,9 @@ as were alive after it when this is more, and when no free page is left. In a re
    when it points into a value, with the 8 bytes before the value, or exactly to its end. In a page that got values after the last search, the values
    lie one after the other, so the search walks from the start of the page to the word. In another page, only a value with a mark of the last search
    counts, because a value without one was dead then.
-2. It marks these values, each fixed value, and each value that a pointer of a marked value names. The description of the type says where the pointers are. A block of
+2. It marks these values, each fixed value, and each value that a pointer of a marked value names. The description of the type says where the pointers are.
+   The 8 bytes before a value tell if it is in the pages, and not its address: an array without room has a block of 16 bytes, so the address of its
+   elements is the end of the block, and it can be the end of the used pages. A block of
    elements counts with all its room, because the code can hold the address of the elements without the array. A place behind the last element holds 0,
    or a value that a search kept before.
 3. It frees each page without a marked value. A large value frees all its pages.
