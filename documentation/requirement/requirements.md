@@ -34,6 +34,7 @@ projectured editor and a simulation IDE that is built on it.
 | [GR-ONLY-DEFINITIONS](#gr-only-definitions) | A program is a set of definitions | built |
 | [GR-VERSIONS](#gr-versions) | A definition never changes | built |
 | [GR-JULIA-SYNTAX](#gr-julia-syntax) | The syntax is a subset of Julia | built |
+| [GR-JULIA-PROGRAMS](#gr-julia-programs) | A Julia program runs in Giulia, and a program of Giulia can have more | in part |
 | [GR-FAST-CODE](#gr-fast-code) | Machine code from LLVM, as fast as Julia | in part |
 | [GR-C-LIBRARIES](#gr-c-libraries) | A program uses C and C++ libraries | in part |
 | [GR-EXECUTABLE](#gr-executable) | A program runs without Giulia | in part |
@@ -95,6 +96,8 @@ Memory is the limited resource, and the disk is cheap. Processes of different ag
 share equal code and equal data. One more process needs only the memory that it writes. This is built for machine code:
 16 processes have it in memory one time, and each one has 0.2 MB alone with 10,000 functions. Data comes with the memory
 of the language. For the program of a branch, a holder and the copies for its edits share it ([decision 94](../design/design-decisions.md#94-a-holder-keeps-the-newest-program-of-a-branch)).
+A search keeps each page that a copy still shares at its place, so a search beside a copy gives the process 944 kB of its own, and not 4,860 kB
+([decision 97](../design/design-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)).
 
 ### GR-MEMORY-BACK
 
@@ -103,6 +106,7 @@ data, and a short test pays almost nothing for this. The source is the goal of [
 which the owner approved on 2026-12-17. On 2026-12-18 the owner put its search first, because other agents need it. Today a run of a test, of a
 program that runs and of the server in the language frees each page without a live value: a function that makes 100 GB of short-lived values ends
 in a run of 1 GB. A search also moves the values of each nearly empty page, so a function that keeps each 100th value of 20 MB ends in a run of 1 MB.
+A search gives free pages back to the system during the run, and a program starts one with `GC.gc()`: a run of 256 MB that drops 160 MB gives 95 MB back.
 
 ### GR-ALL-PROCESSORS
 
@@ -142,6 +146,19 @@ sends the command `collect`.
 
 Each program of Giulia has the syntax of Julia. Whether it also gives the same result as in stock Julia is an
 open decision; see [design-decisions.md](../design/design-decisions.md#1-a-subset-of-julia-with-the-same-result).
+
+### GR-JULIA-PROGRAMS
+
+A program that is written for stock Julia must run in Giulia with few changes. The owner gave this on 2026-12-18: "Eventually we will need to be able
+to run Julia programs." The compatibility goes one way: "We don't want giulia programs to run on stock Julia, so it's ok to have extra stuff".
+
+- For a feature that Julia has, Giulia takes the form of Julia, such as `GC.gc()`. It adds a new name only for a feature that Julia does not have,
+  such as `fix_address!`.
+- A program of Giulia can use these names, and it does not need to run in stock Julia. The tests give stock Julia the same names, so that the
+  comparison stays.
+- Today Giulia accepts a part of Julia and rejects the rest with an error. A Julia program that Giulia accepts must give the result of stock Julia.
+  For example, a search does not move a value whose address C saw, because Julia never moves a value
+  ([decision 96](../design/design-decisions.md#96-a-value-whose-address-c-saw-does-not-move)).
 
 ### GR-FAST-CODE
 

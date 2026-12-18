@@ -11,7 +11,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <fcntl.h>
 #include <sys/mman.h>
+#include <sys/prctl.h>
+#include <unistd.h>
 
 // After a run, the process keeps this much memory for the next one.
 static const size_t KEPT_SIZE = 16 << 20;
@@ -187,15 +190,50 @@ static void fix_address(char **table, char *value) {
     fixed_values[fixed_count++] = (FixedValue){value, 1};
 }
 
+// The highest bit of the 4 bytes after the number of the type: C saw the address of the value, so the value does not move any more, as in Julia.
+// A block of elements has a negative number of 8 bytes there, so only a struct that can change, an array and a text has this bit.
+static const uint32_t C_ADDRESS_BIT = (uint32_t)1 << 31;
+
+static uint32_t *get_flags(char *value) { return (uint32_t *)(value - HEADER_SIZE + 4); }
+
+void set_c_address_bit(char *value) { *get_flags(value) |= C_ADDRESS_BIT; }
+
+// Gives whether the value had the bit. It writes only a bit that is there, so it never writes into a constant in the block of the code.
+static bool clear_c_address_bit(char *value) {
+    if (!(*get_flags(value) & C_ADDRESS_BIT)) return false;
+    *get_flags(value) &= ~C_ADDRESS_BIT;
+    return true;
+}
+
+// The last free of a fixed value, or the first free of a value that C saw, lets it move again.
 static void free_address(char **table, char *value) {
     for (int64_t index = 0; index < fixed_count; index++) {
         if (fixed_values[index].value == value) {
-            if (--fixed_values[index].count == 0) fixed_values[index] = fixed_values[--fixed_count];
+            if (--fixed_values[index].count == 0) {
+                fixed_values[index] = fixed_values[--fixed_count];
+                clear_c_address_bit(value);
+            }
             return;
         }
     }
-    stop(table, FAULT_NOT_FIXED, 0, 0);
+    if (!clear_c_address_bit(value)) stop(table, FAULT_NOT_FIXED, 0, 0);
 }
+
+// The number of `objectid` of an array or of a struct that can change: the next number of the run at the first ask. It lies in the other 31 bits
+// of the flags, so a move copies it with the value. After 2^31 - 1 numbers the numbers start again at 1. This does no harm, because an `IdDict`
+// compares the values too.
+static int64_t compute_object_number(char **table, char *value) {
+    uint32_t *flags = get_flags(value);
+    if (!(*flags & ~C_ADDRESS_BIT)) {
+        Machine *run = get_machine(table);
+        run->object_count = run->object_count % ~C_ADDRESS_BIT + 1;
+        *flags |= run->object_count;
+    }
+    return *flags & ~C_ADDRESS_BIT;
+}
+
+static void search_on_request(char **table);
+static void note_c_address(char **table, char *value);
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
 Machine make_machine(size_t size, void (*leave)(void)) {
@@ -203,7 +241,8 @@ Machine make_machine(size_t size, void (*leave)(void)) {
     fixed_count = 0;
     return (Machine){.next = region, .end = region + size, .stop = stop, .allocate = allocate_in_region, .grow = grow_array, .copy = copy_array,
                      .make_text = make_text, .compare = memcmp, .find_c_function = find_c_function, .fix_address = fix_address,
-                     .free_address = free_address, .region = region, .leave = leave};
+                     .free_address = free_address, .search = search_on_request, .note_c_address = note_c_address,
+                     .compute_object_number = compute_object_number, .region = region, .leave = leave};
 }
 
 // ------------------------------------------------------------------------------------------------------- the pages and the search for free memory
@@ -230,6 +269,7 @@ typedef struct {
     bool is_new;                        // it got values after the last search, so they lie one after the other and have no marks
     bool is_dirty;                      // it can have bytes other than 0
     bool is_fixed;                      // in a search: a word of the stack points into it, so its values stay
+    bool is_shared;                     // in a search: a copy of the process, or the process that this is a copy of, still has it
     bool is_target;                     // in a search: it gets the moved values
     bool is_emptied;                    // in a search: its values moved, and the 8 bytes before each one hold its new address
 } Page;
@@ -353,20 +393,67 @@ static void add_work(char *value) {
     if (mark_value(value)) memory.work[memory.work_count++] = value;
 }
 
-// Each fixed value is alive, and its page does not move. C keeps the address of the elements of an array, so the page of its block does not
-// move either.
+// The page of a value whose address C has does not move. C has the address of the elements of an array, so the page of its block does not move
+// either.
+static void fix_pages(char *value, const TypeDescription *description) {
+    memory.pages[find_page(value - HEADER_SIZE)].is_fixed = true;
+    if (description->kind == DESCRIPTION_ARRAY) {
+        char *block = ((Array *)value)->elements - 8;
+        if (is_value_in_pages(block)) memory.pages[find_page(block - HEADER_SIZE)].is_fixed = true;
+    }
+}
+
+// The copy of a test or of a call is not dumpable, so that the system writes no report of its crash, and then only root can open its pagemap. So
+// it is dumpable for the open only. The open file reads the pages of this process, also after the flag goes back.
+static int open_pagemap(void) {
+    int was_dumpable = prctl(PR_GET_DUMPABLE);
+    if (was_dumpable == 0) prctl(PR_SET_DUMPABLE, 1);
+    int file = open("/proc/self/pagemap", O_RDONLY | O_CLOEXEC);
+    if (was_dumpable == 0) prctl(PR_SET_DUMPABLE, 0);
+    return file;
+}
+
+// Reads from the kernel which pages the process still shares with a copy of itself, or with the process that it is a copy of. A move would write
+// into such a page, and the kernel would then make a second copy of it, so the page does not move. `/proc/self/pagemap` has 8 bytes for each page
+// of 4 KB: bit 63 says that the page is in memory, and bit 56 that only this process maps it. A large value counts as shared when one of its pages
+// is. Without the file, each page counts as only here.
+static void find_shared_pages(void) {
+    enum { SYSTEM_PAGE = 4096, PARTS = PAGE_SIZE / SYSTEM_PAGE, GROUP = 32 };
+    for (int64_t page = 0; page < memory.page_count; page++) memory.pages[page].is_shared = false;
+    int file = open_pagemap();
+    if (file < 0) return;
+    uint64_t entries[GROUP * PARTS];
+    int64_t first = 0;
+    for (int64_t start = 0; start < memory.page_count; start += GROUP) {
+        int64_t count = memory.page_count - start < GROUP ? memory.page_count - start : GROUP;
+        ssize_t size = count * PARTS * (ssize_t)sizeof *entries;
+        if (pread(file, entries, size, (off_t)((uintptr_t)get_page_start(start) / SYSTEM_PAGE * 8)) != size) break;
+        for (int64_t index = 0; index < count; index++) {
+            int64_t page = start + index;
+            if (memory.pages[page].state != PAGE_LARGE_REST) first = page;
+            for (int64_t part = 0; part < PARTS; part++) {
+                uint64_t entry = entries[index * PARTS + part];
+                if ((entry >> 63 & 1) && !(entry >> 56 & 1)) memory.pages[page].is_shared = memory.pages[first].is_shared = true;
+            }
+            if (memory.pages[page].is_shared) memory.pages[page].is_fixed = true;
+        }
+    }
+    close(file);
+}
+
+// Each fixed value is alive, and its pages do not move.
 static void add_fixed_values(char **table) {
     for (int64_t index = 0; index < fixed_count; index++) {
         char *value = fixed_values[index].value;
         if (!is_value_in_pages(value)) continue;
-        memory.pages[find_page(value - HEADER_SIZE)].is_fixed = true;
         add_work(value);
-        int32_t type = get_type(value);
-        if (type > 0 && find_description(table, type, value)->kind == DESCRIPTION_ARRAY) {
-            char *block = ((Array *)value)->elements - 8;
-            if (is_value_in_pages(block)) memory.pages[find_page(block - HEADER_SIZE)].is_fixed = true;
-        }
+        fix_pages(value, find_description(table, get_type(value), value));
     }
+}
+
+static void add_followed_value(char *value, bool is_fixed) {
+    if (is_fixed) memory.pages[find_page(value - HEADER_SIZE)].is_fixed = true;
+    add_work(value);
 }
 
 // Follows each pointer of each value in the work, and marks each value that it reaches.
@@ -377,6 +464,9 @@ static void follow_values(char **table) {
         const TypeDescription *description = find_description(table, type < 0 ? -type : type, value);
         memory.pages[find_page(value - HEADER_SIZE)].live += get_value_size(table, value);
         memory.live_values++;
+        if (type > 0 && *get_flags(value) & C_ADDRESS_BIT) fix_pages(value, description);
+        // The correction of a pointer in a shared page would write into it, so a value that it points to does not move.
+        bool is_shared = memory.pages[find_page(value - HEADER_SIZE)].is_shared;
         const char *data = value;
         int64_t count = 0, step = 0;
         if (type < 0) {
@@ -387,12 +477,12 @@ static void follow_values(char **table) {
             count = 1;
         } else if (description->kind == DESCRIPTION_ARRAY) {
             char *elements = ((const Array *)value)->elements;
-            if (is_value_in_pages(elements - 8)) add_work(elements - 8);
+            if (is_value_in_pages(elements - 8)) add_followed_value(elements - 8, is_shared);
         }
         for (int64_t element = 0; element < count; element++)
             for (int64_t index = 0; index < description->place_count; index++) {
                 char *pointer = *(char *const *)(data + element * step + description->places[index]);
-                if (is_value_in_pages(pointer)) add_work(pointer);
+                if (is_value_in_pages(pointer)) add_followed_value(pointer, is_shared);
             }
     }
 }
@@ -529,9 +619,25 @@ static void correct_pointers(char **table) {
 // The bytes after which a search starts outside of the tests: 256 MB, or a quarter of a smaller region, so that a move finds free pages.
 static int64_t get_search_size(void) { return (int64_t)memory.size / 4 < SEARCH_SIZE ? (int64_t)memory.size / 4 : SEARCH_SIZE; }
 
+// Gives the system back each free page that the run wrote, beyond the `room` bytes that the run can take until the next search. These stay,
+// because a clear costs less than a new page from the system.
+static void give_back_pages(int64_t room) {
+    int64_t kept = room / PAGE_SIZE, written = 0, first = -1;
+    for (int64_t page = 0; page <= memory.dirty_count; page++) {
+        bool is_given = page < memory.dirty_count && memory.pages[page].state == PAGE_UNUSED && memory.pages[page].is_dirty && written++ >= kept;
+        if (is_given && first < 0) first = page;
+        if (!is_given && first >= 0) {
+            madvise(get_page_start(first), (page - first) * PAGE_SIZE, MADV_DONTNEED);
+            for (int64_t given = first; given < page; given++) memory.pages[given].is_dirty = false;
+            first = -1;
+        }
+    }
+    while (memory.dirty_count > 0 && !memory.pages[memory.dirty_count - 1].is_dirty) memory.dirty_count--;
+}
+
 // Marks each value that the run can reach, frees each page without one, moves the values of the nearly empty pages, and frees these
 // pages too. The registers that a caller keeps lie on the stack then, where `find_held_values` reads them.
-static __attribute__((noinline)) void search_memory(char **table) {
+static __attribute__((noinline)) void search_pages(char **table) {
     __builtin_unwind_init();
     close_room(get_machine(table));
     find_held_values(table);
@@ -539,6 +645,7 @@ static __attribute__((noinline)) void search_memory(char **table) {
     for (int64_t page = 0; page < memory.page_count; page++) memory.pages[page].live = 0;
     memory.live_values = memory.work_count = 0;
     for (int64_t index = 0; index < memory.held_count; index++) add_work(memory.held[index]);
+    find_shared_pages();
     add_fixed_values(table);
     follow_values(table);
     free_pages();
@@ -547,11 +654,37 @@ static __attribute__((noinline)) void search_memory(char **table) {
         for (int64_t page = 0; page < memory.page_count; page++)
             if (memory.pages[page].is_emptied) memory.pages[page].live = 0;
     }
-    int64_t live = free_pages();
+    int64_t live = free_pages(), room = live > get_search_size() ? live : get_search_size();
+    give_back_pages(room);
     for (int64_t page = 0; page < memory.page_count; page++) memory.pages[page].is_fixed = memory.pages[page].is_target = false;
     memory.since = 0;
     if (memory.values_between_searches) memory.limit = memory.live_values > memory.values_between_searches ? memory.live_values : memory.values_between_searches;
-    else memory.limit = live > get_search_size() ? live : get_search_size();
+    else memory.limit = room;
+}
+
+// Clears 16 KB of the stack below the caller.
+static __attribute__((noinline)) void clear_stack(void) {
+    char area[16 << 10];
+    explicit_bzero(area, sizeof area);
+}
+
+// The frames of the search lie where a function that returned had its frames. The stack below is clear first, so that an old address there does not
+// keep a dead value alive.
+static __attribute__((noinline)) void search_memory(char **table) {
+    clear_stack();
+    search_pages(table);
+}
+
+// A `ccall` gives C the address of a text or of the elements of an array. The bit goes only into the memory of the run: a constant text lies in
+// the block of the code, which does not change, and never moves. A traced run has its own function, because it has two regions.
+static void note_c_address(char **table, char *value) {
+    const Machine *run = get_machine(table);
+    if (run->allocate == allocate_in_pages ? is_value_in_pages(value) : value >= run->region && value < run->next) set_c_address_bit(value);
+}
+
+// `GC.gc()`: a search now, in a run with pages. In a region nothing becomes free during a run.
+static void search_on_request(char **table) {
+    if (get_machine(table)->allocate == allocate_in_pages) search_memory(table);
 }
 
 // The first of `count` free pages in a row, or -1.

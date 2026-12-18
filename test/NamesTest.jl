@@ -7,7 +7,7 @@ const SIGN_TEXTS = Dict(
     "DECLARE" => "::", "ARROW" => "->", "DOTS" => "...", "DOT" => ".", "NOT" => "!", "QUOTE_SIGN" => "'", "DOLLAR" => "\$", "AT" => "@",
     "LEFT_PARENTHESIS" => "(", "RIGHT_PARENTHESIS" => ")", "LEFT_BRACKET" => "[", "RIGHT_BRACKET" => "]", "LEFT_BRACE" => "{", "RIGHT_BRACE" => "}",
     "COMMA" => ",", "SEMICOLON" => ";", "TILDE" => "~", "BAR" => "|", "GREATER" => ">", "GREATER_EQUAL" => ">=", "LESS_EQUAL" => "<=",
-    "NOT_EQUAL" => "!=", "SHIFT_LEFT" => "<<", "SHIFT_RIGHT" => ">>>", "PUSH" => "push!", "POP" => "pop!", "FIX_ADDRESS" => "fix_address!", "FREE_ADDRESS" => "free_address!", "POINTER" => "Ptr{UInt8}",
+    "NOT_EQUAL" => "!=", "SHIFT_LEFT" => "<<", "SHIFT_RIGHT" => ">>>", "PUSH" => "push!", "POP" => "pop!", "FIX_ADDRESS" => "fix_address!", "FREE_ADDRESS" => "free_address!", "GC" => "GC.gc", "POINTER" => "Ptr{UInt8}",
     "UINT8" => "UInt8", "UINT32" => "UInt32", "UINT64" => "UInt64")
 
 "The names that no function can have: the types that `Core` and `Base` give to each module, and the two functions of each module."

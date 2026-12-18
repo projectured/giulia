@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 14 addresses:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 17 addresses:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -13,13 +13,19 @@
 #   10     start_call(table, call, slot, arguments, result)   gives the table for the calls in this one
 #   11     end_call(table, call)                         after the result is at its address
 #   12     note_write(table, object, index, type)        after a write into an array or a struct
-# `fix_address!` and `free_address!` use the last two:
+# `fix_address!`, `free_address!` and `GC.gc()` use the last three:
 #   13     fix_address(table, value)                     keeps the value at its place, and alive, until `free_address`
 #   14     free_address(table, value)                    ends the run when the value is not fixed
+#   15     search(table)                                 searches for free memory now
+# A `ccall` with the address of a text or of the elements of an array uses the last one:
+#   16     note_c_address(table, value)                  the value does not move any more, until `free_address`
+# `objectid` of an array or of a struct that can change uses the last one:
+#   17     compute_object_number(table, value)           gives the number of the value, and the next number of the run at the first ask
 # `runtime/Machine.c` has these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
-# which is the number of a slot.
+# which is the number of a slot, in the low 4 bytes. The highest bit of the high 4 bytes says that C saw the address of the value, and the
+# other 31 bits hold the number of `objectid`, or 0.
 
 # Functions of the C library must not be called, because the code can hold no address. A function with a large frame touches
 # each page of it, so that a full stack always reaches the pages without access at its end.
@@ -50,11 +56,17 @@ const HELPER_END_CALL = 15
 const HELPER_NOTE_WRITE = 16
 const HELPER_FIX_ADDRESS = 17
 const HELPER_FREE_ADDRESS = 18
-const HELPER_COUNT = 18
+const HELPER_SEARCH = 19
+const HELPER_NOTE_C_ADDRESS = 20
+const HELPER_COMPUTE_OBJECT_NUMBER = 21
+const HELPER_COMPUTE_TEXT_HASH = 22
+const HELPER_MIX_OBJECT_ID = 23
+const HELPER_COUNT = 23
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@remove_element", "@copy_array", "@make_text",
-             "@equal_texts", "@shift_left", "@shift_right", "@start_call", "@end_call", "@note_write", "@fix_address", "@free_address"]
+             "@equal_texts", "@shift_left", "@shift_right", "@start_call", "@end_call", "@note_write", "@fix_address", "@free_address", "@search",
+             "@note_c_address", "@compute_object_number", "@compute_text_hash", "@mix_object_id"]
     return names[helper]
 end
 
@@ -103,6 +115,17 @@ function write_helper(helper::Int)::String
         return write_address_helper("@fix_address", 13)
     elseif helper == HELPER_FREE_ADDRESS
         return write_address_helper("@free_address", 14)
+    elseif helper == HELPER_SEARCH
+        return combine_texts(["define internal void @search(ptr %table) alwaysinline #0 {\n", read_machine(15), "  call void %f(ptr %table)\n  ret void\n}\n"])
+    elseif helper == HELPER_NOTE_C_ADDRESS
+        return write_address_helper("@note_c_address", 16)
+    elseif helper == HELPER_COMPUTE_OBJECT_NUMBER
+        return combine_texts(["define internal i64 @compute_object_number(ptr %table, ptr %value) alwaysinline #0 {\n", read_machine(17),
+            "  %number = call i64 %f(ptr %table, ptr %value)\n  ret i64 %number\n}\n"])
+    elseif helper == HELPER_COMPUTE_TEXT_HASH
+        return write_text_hash_helper()
+    elseif helper == HELPER_MIX_OBJECT_ID
+        return write_mix_helper()
     end
     return write_trace_helper(helper)
 end
@@ -238,6 +261,54 @@ end
 function write_make_text_helper()
     return combine_texts(["define internal ptr @make_text(ptr %table, ptr %array, i64 %type) alwaysinline #0 {\n", read_machine(7),
         "  %text = call ptr %f(ptr %table, ptr %array, i64 %type)\n  ret ptr %text\n}\n"])
+end
+
+# The hash of Fowler, Noll and Vo of the bytes of a text, with a last step that brings the high bits down, as `compute_text_hash` of the
+# compiler. It only reads, so a constant text in the code has a hash too.
+function write_text_hash_helper()
+    return "define internal i64 @compute_text_hash(ptr %text) alwaysinline #0 {
+start:
+  %count = load i64, ptr %text
+  %bytes = getelementptr i8, ptr %text, i64 8
+  br label %next
+next:
+  %index = phi i64 [0, %start], [%next_index, %add]
+  %hash = phi i64 [1469598103934665603, %start], [%next_hash, %add]
+  %is_end = icmp eq i64 %index, %count
+  br i1 %is_end, label %end, label %add
+add:
+  %place = getelementptr i8, ptr %bytes, i64 %index
+  %byte = load i8, ptr %place
+  %wide = zext i8 %byte to i64
+  %mixed = xor i64 %hash, %wide
+  %next_hash = mul i64 %mixed, 1099511628211
+  %next_index = add i64 %index, 1
+  br label %next
+end:
+  %high = lshr i64 %hash, 32
+  %result = xor i64 %hash, %high
+  ret i64 %result
+}
+"
+end
+
+# Mixes the bits of a value into a seed, with the last step of SplitMix64: `objectid` of a number, and of each field of a struct that can
+# not change.
+function write_mix_helper()
+    return "define internal i64 @mix_object_id(i64 %bits, i64 %seed) alwaysinline #0 {
+  %scaled = mul i64 %seed, -7046029254386353131
+  %start = add i64 %bits, %scaled
+  %high_1 = lshr i64 %start, 30
+  %mixed_1 = xor i64 %start, %high_1
+  %step_1 = mul i64 %mixed_1, -4658895280553007687
+  %high_2 = lshr i64 %step_1, 27
+  %mixed_2 = xor i64 %step_1, %high_2
+  %step_2 = mul i64 %mixed_2, -7723592293110705685
+  %high_3 = lshr i64 %step_2, 31
+  %result = xor i64 %step_2, %high_3
+  ret i64 %result
+}
+"
 end
 
 function write_equal_texts_helper()

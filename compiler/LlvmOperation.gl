@@ -223,9 +223,46 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return write_address_call!(writer, node, HELPER_FIX_ADDRESS)
     elseif node.name == NAME_FREE_ADDRESS
         return write_address_call!(writer, node, HELPER_FREE_ADDRESS)
+    elseif node.name == NAME_GC
+        # Giulia has one kind of search, so `GC.gc(false)` does what `GC.gc(true)` does.
+        for value in node.children
+            write_value!(writer, value)
+        end
+        add_line!(writer, ["call void ", use_helper!(writer, HELPER_SEARCH), "(ptr %table)"])
+        return "zeroinitializer"
+    elseif node.name == NAME_OBJECTID
+        return write_object_id!(writer, write_value!(writer, node.children[1]), node.children[1].type)
     end
     text = write_value!(writer, node.children[1])
     return add_value!(writer, ["load i64, ptr ", text])
+end
+
+# `objectid` as in Julia. A text gets its number from its bytes, an array and a struct that can change get the next number of the run at
+# the first ask, and each other value from its bits and its type. A struct that can not change mixes the numbers of its fields into the hash
+# of its name, so two such structs with the same fields have the same number.
+function write_object_id!(writer::LlvmWriter, value::String, type::Int)::String
+    checker = writer.checker
+    if type == NAME_STRING
+        return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_COMPUTE_TEXT_HASH), "(ptr ", value, ")"])
+    elseif is_vector_type(checker.program.names, type) || (!is_plain_type(type) && get_layout!(checker, type).is_mutable)
+        return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_COMPUTE_OBJECT_NUMBER), "(ptr %table, ptr ", value, ")"])
+    elseif is_plain_type(type)
+        bits = value
+        if type == NAME_POINTER
+            bits = add_value!(writer, ["ptrtoint ptr ", value, " to i64"])
+        elseif get_plain_llvm_type(type) != "i64"
+            bits = add_value!(writer, ["zext ", get_plain_llvm_type(type), " ", value, " to i64"])
+        end
+        return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MIX_OBJECT_ID), "(i64 ", bits, ", i64 ", make_number_text(type), ")"])
+    end
+    layout = get_layout!(checker, type)
+    id = make_number_text(Int(compute_text_hash(get_text(checker.program.names, type)) >>> 1))
+    for index in 1:length(layout.field_types)
+        field = add_value!(writer, ["extractvalue ", layout.fields_type, " ", value, ", ", make_number_text(index - 1)])
+        field_id = write_object_id!(writer, field, layout.field_types[index])
+        id = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MIX_OBJECT_ID), "(i64 ", field_id, ", i64 ", id, ")"])
+    end
+    return id
 end
 
 # The smallest number divided by -1 does not fit, so it ends the run in Julia too. The rest of this division is 0.

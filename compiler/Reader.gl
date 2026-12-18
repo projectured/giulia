@@ -525,7 +525,7 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
         check_inner_type!(reader, node.children[1])
     elseif node.kind == NODE_CALL
         check_call!(reader, node, assigned)
-        if node.name == NAME_PUSH || node.name == NAME_ERROR || node.name == NAME_FIX_ADDRESS || node.name == NAME_FREE_ADDRESS
+        if node.name == NAME_PUSH || node.name == NAME_ERROR || node.name == NAME_FIX_ADDRESS || node.name == NAME_FREE_ADDRESS || node.name == NAME_GC
             add_code_error!(reader.reading, node, "this call gives no value")
         end
     elseif node.kind == NODE_C_CALL
@@ -582,7 +582,11 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
         add_code_error!(reader.reading, node, combine_texts([name, " is a variable here, so it can not be called"]))
     end
     count = get_argument_count(node.name)
-    if count != 0 && count != length(node.children)
+    if node.name == NAME_GC
+        if length(node.children) > 1
+            add_code_error!(reader.reading, node, "`GC.gc` needs 0 or 1 values")
+        end
+    elseif count != 0 && count != length(node.children)
         add_code_error!(reader.reading, node, combine_texts(["`", name, "` needs ", make_number_text(count), " values"]))
     elseif node.name == NAME_STRING && count == 1
         value = node.children[1]
@@ -597,7 +601,7 @@ end
 # The number of values that a function or a type of the language needs, or 0 for each other name.
 function get_argument_count(name::Int)
     if is_number_type(name) || name == NAME_STRING || name == NAME_LENGTH || name == NAME_POP || name == NAME_COPY || name == NAME_NCODEUNITS ||
-       name == NAME_ERROR || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS
+       name == NAME_ERROR || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_OBJECTID
         return 1
     elseif name >= FIRST_FUNCTION && name < LAST_FUNCTION
         return 2

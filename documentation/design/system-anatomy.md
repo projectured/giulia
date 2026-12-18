@@ -569,7 +569,8 @@ Four more things belong to the code:
 - **The machine.** The entry of slot 0 holds the address of the machine of the process: the room, which is the free part of a page or of the
   region of memory, and some functions, such as the one that gives more memory and the one that ends the run with a reason.
 - **Objects.** A struct that can change, an array and a text is the address of its data. The 8 bytes before the data start with the number of the
-  type. This is the number of a slot with a name such as `type Vector{Int}`, so it is the same in each program of a store. The elements of an array lie in a
+  type, in 4 bytes. The highest bit of the other 4 bytes says that C saw the address of the value, and the other 31 bits hold the number of
+  `objectid`, or 0 ([decision 98](design-decisions.md#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask)). The number of the type is the number of a slot with a name such as `type Vector{Int}`, so it is the same in each program of a store. The elements of an array lie in a
   block of their own. The 8 bytes before the block hold the number of the type of the array as a negative number, and the next 8 bytes how many elements have room.
 - **Descriptions.** The entry of the slot of a type is its description: the kind, the size of a value or of one element, and the place of each pointer in it. A
   struct that can not change lies inside another value, so it adds its places to those of the value. The compiler writes a description as a constant in a text for
@@ -577,10 +578,12 @@ Four more things belong to the code:
   ([decision 90](design-decisions.md#90-the-slot-of-a-type-holds-the-description-of-the-type)).
 - **C functions.** A C function has a slot, such as `ccall((:strlen, LIBC))`. Its block gives the address of the function.
   The text of this block has the version of the library, so a new library gives it another key.
-- **Fixed values.** When C keeps the address of a text, of the elements of an array or of a struct that can change after its call, the program calls
-  `fix_address!(x)` before, and `free_address!(x)` when C does not need the address any more. Both are functions of the language. The machine keeps a list
-  of the fixed values with a count for each, so two fixes need two frees, and `free_address!` of a value that is not fixed ends the run. A search keeps each
-  fixed value alive and at its place. In stock Julia, both only keep the value alive
+- **Fixed values.** A `ccall` that gives C the address of a text or of the elements of an array sets the bit of C in the value, so the value does not
+  move any more, as in Julia ([decision 96](design-decisions.md#96-a-value-whose-address-c-saw-does-not-move)). A constant text lies in the block of the code, so it gets no bit, and it never
+  moves. When C gets an address in another way, for example in a struct, the program calls `fix_address!(x)` before. `free_address!(x)` ends a fix or
+  the bit, so the value can move again. Both are functions of the language. The machine keeps a list of the fixed values with a count for each, so two
+  fixes need two frees, and `free_address!` of a value without a fix and without the bit ends the run. A search keeps each fixed value alive and at its
+  place, and each value with the bit at its place. In stock Julia, both functions only keep the value alive
   ([decision 93](design-decisions.md#93-fix_address-and-free_address-are-functions-that-the-compiler-knows)).
 
 Texts and other constants lie in the block, after the code.
@@ -613,13 +616,16 @@ pages:   | a  b  c  d  ... free |  e  f  g ... |  h (20 KB, pages of its own) | 
 
 **The pages.** New values lie one after the other in the room of a page. A value larger than 16 KB gets pages of its own. A page is cleared before
 its next use, so each part of a value that the code did not write yet is 0. Each run starts with all pages free. After a run, the process keeps
-16 MB of pages, and gives the others back to the system.
+16 MB of pages, and gives the others back to the system. A search gives pages back during the run too, in step 6 below.
 
 **When a search starts.** In `allocate`, so only where the program makes a value: when the run took 256 MB of pages since the last search, or as many
 as were alive after it when this is more, and when no free page is left. In a region smaller than 1 GB, a quarter of the region takes the place of the
-256 MB, so a move finds free pages. A run that needs less than 256 MB has no search.
+256 MB, so a move finds free pages. A run that needs less than 256 MB has no search. A program can also start a search with `GC.gc()`, as in Julia.
+In a traced run and in the compiler in the process of Julia, `GC.gc()` does nothing, because nothing becomes free during these runs
+([decision 95](design-decisions.md#95-gcgc-starts-a-search-and-a-search-gives-free-pages-back-to-the-system)).
 
-**The search** (`search_memory`):
+**The search** (`search_memory`) first clears 16 KB of the stack below its frame. Its frames lie where a function that returned had its frames, and an
+old address there would keep a dead value alive.
 
 1. It reads each word of the stack of the run, from its own frame to the start of the run, and the registers that the callers keep. A word counts
    when it points into a value, with the 8 bytes before the value, or exactly to its end. In a page that got values after the last search, the values
@@ -633,10 +639,15 @@ as were alive after it when this is more, and when no free page is left. In a re
 3. It frees each page without a marked value. A large value frees all its pages.
 4. It moves the values of each nearly empty page, with less than half of its bytes alive, into free pages, one after the other. The 8 bytes before an
    old value then hold its new address. A page that a word of the stack points into does not move, so a word of the stack never needs a correction.
-   The page of a fixed value does not move, and for an array also the page of its block of elements, because C keeps the address of the elements.
+   The page of a fixed value or of a value with the bit of C does not move, and for an array also the page of its block of elements, because C keeps
+   the address of the elements. A page that the process still shares with a copy of itself, or with the process that it is a copy of, does not move,
+   and neither does a page that such a page points into. The search reads which pages are shared from `/proc/self/pagemap`
+   ([decision 97](design-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)).
    A page moves only when its values fit into free memory, and a large value never moves.
 5. It corrects each pointer of each marked value, and the elements of each array, to the new address. It writes only where a pointer changes. Then it
    frees the emptied pages.
+6. It gives the system back each free page that the run wrote, beyond as many as the run can take until the next search. The pages that stay cost
+   only a clear when the run takes them again.
 
 ```
 before:  page 1 | a . . . . . b |   page 2 | . . c . . . . |   page 3 (a word of the stack points to d) | d . . . |   free
@@ -1024,7 +1035,7 @@ see, such as `> 0` in place of `!= 0` for a count. A missed fault is a question 
 - `collect` deletes programs, so the report can find only an older program where the test passed, or none.
 - A program that runs does not see that the file of a C library changed.
 - A page that a word of the stack points into does not move. A word of the stack that looks like an address keeps a dead value alive.
-- A program has no `GC.gc()`, `objectid` and weak references yet. A value stays fixed only until the end of its run, because the memory of the run ends then.
+- A program has no weak references yet. A value stays fixed only until the end of its run, because the memory of the run ends then.
 - LLVM can make a loop of a recursion without end, such as `go_deep(depth) = go_deep(depth + 1) + 1`. The run then has no end, and stock Julia gives
   `StackOverflowError`.
 - `strip` removes the program from an executable.

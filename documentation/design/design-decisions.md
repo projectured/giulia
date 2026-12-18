@@ -11,8 +11,9 @@ approved.
 
 ## 1. A subset of Julia, with the same result
 
-**Built. The syntax: the owner. The same result: a proposal, open.** Giulia takes the syntax of Julia. It can
-reject a Julia program, but a program that it accepts gives the result that stock Julia gives.
+**Built. The syntax: the owner. The same result: a proposal, open. One way: the owner, 2026-12-18.** Giulia takes the syntax of Julia. It can
+reject a Julia program, but a Julia program that it accepts gives the result that stock Julia gives. The compatibility goes one way, as
+[GR-JULIA-PROGRAMS](../requirement/requirements.md#gr-julia-programs) says: a program of Giulia can use names that stock Julia does not have.
 
 - **Why:** agents write Julia well, existing code can move one function at a time, and stock Julia checks the
   compiler. The comparison found two faults that the example did not show.
@@ -1246,8 +1247,10 @@ each. A search marks each fixed value, and its page does not move.
   fields of the machine. Stock Julia gets the two functions in each module of a program, from [StockJulia.jl](../../test/StockJulia.jl).
 - **Shown by:** the test "C functions" of [LanguageTest.jl](../../test/LanguageTest.jl), in which a C library keeps the address of bytes while the
   program makes 2 MB of short-lived values, and each search moves each page that can move; a free of a value that is not fixed; the messages of the
-  checker and of the reader. The test can not show yet that bytes without a fix move: in a probe without the fix, a word of the stack pointed to the
-  block of the bytes at each of the 1,600 searches, so their page did not move.
+  checker and of the reader. In this test the array and its elements lie in one page, and a word of the stack that holds the array keeps the page at
+  its place. [Decision 96](#96-a-value-whose-address-c-saw-does-not-move) shows the move with the elements in another page.
+- **A `ccall` fixes too:** [decision 96](#96-a-value-whose-address-c-saw-does-not-move) keeps a value at its place after C saw its address, so a Julia
+  program needs no `fix_address!`. Both functions stay for an address that C gets in another way, and to end a fix.
 
 ## 94. A holder keeps the newest program of a branch
 
@@ -1297,6 +1300,116 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
   [run-comparisons.jl](../../test/run-comparisons.jl) find no difference with N = 2 and a pause of 1 s. The probes
   [holder-server.patch](../../probe/holder-server.patch), [holder-times.jl](../../probe/holder-times.jl), [holder-pass.c](../../probe/holder-pass.c) and
   [holder-profile.jl](../../probe/holder-profile.jl) gave the numbers above.
+
+## 95. `GC.gc()` starts a search, and a search gives free pages back to the system
+
+**Built in [compiler/](../../compiler/) and [Machine.c](../../runtime/Machine.c). `GC.gc()`: the owner agreed on 2026-12-18 to it as the first point
+of part 4 of [the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2). The form of Julia: the rule
+[GR-JULIA-PROGRAMS](../requirement/requirements.md#gr-julia-programs), which the owner gave on the same day. The pages for the next search:
+[section 5 of the plan](../../plan/pending/the-program-gets-its-memory-back.md#5-the-search-for-free-memory), which the owner approved. The other points:
+proposals.** `GC.gc()` and `GC.gc(full)` start a search in a run with pages. After each search, the machine gives back to the system each free page that
+the run wrote, beyond as many as the run can take until the next search. These are as many bytes as are alive, and at least 256 MB, or a quarter of
+a smaller region. Each search first clears 16 KB of the stack below its frame.
+
+- **Why `GC.gc()`:** a holder waits inside one call, so its run does not end. It needs a search between two reads, when it holds the least data.
+- **Why the give-back during the run:** the end of a run gives pages back, and a holder does not reach it. Without the give-back, a program that held
+  160 MB one time keeps 160 MB.
+- **Why the form of Julia:** a Julia program calls `GC.gc()`, and it must run in Giulia. Giulia has no modules, so the parser reads `GC.gc(...)` as one
+  name that the compiler knows. Each other name of the module, such as `GC.enable`, stays rejected. `full` changes nothing, because Giulia has one kind
+  of search. A use of the value of the call is rejected, as for `push!`, while Julia gives `nothing`.
+- **Why the pages for the bytes until the next search:** a run with more live data than 256 MB takes as many bytes as are alive before its next
+  search. With pages for only 256 MB, it gave pages back at each search and took them again from the system. `SeedTest`, whose clone starts a server,
+  then went over its limit of 60 s two times in a run of all files. With this rule it took 53.2 s, and 58.2 s on `main`.
+- **Why the clear of the stack:** the frames of a search lie where a function that returned had its frames. A word that the search does not write keeps
+  its old value, and an old address there keeps a dead value alive.
+- **Why `GC.gc()` does nothing in a region:** in a traced run and in the compiler in the process of Julia, nothing becomes free during a run.
+- **Cost:** one name of the language and one field of the machine. The numbers of the names after `GC.gc` change by 1, and a store keeps its slots
+  by their text, so no store changes. A clear of 16 KB before each search. A page that a run takes again after a give-back costs a fault of the
+  system in place of a clear.
+- **Shown by:** the test "a search on request" of [LanguageTest.jl](../../test/LanguageTest.jl). A function that uses its values after three searches
+  gives the result of stock Julia, and a run of 256 MB that drops 160 MB of arrays gives 95 MB back, as `/proc/self/statm` shows.
+  `run_large_arrays` of [LanguageProgram.gl](../../test/LanguageProgram.gl) calls `GC.gc(false)`, so the printer and the comparisons read it too.
+
+## 96. A value whose address C saw does not move
+
+**Built in [CFunction.gl](../../compiler/CFunction.gl), [Machine.c](../../runtime/Machine.c) and [TracedRun.c](../../runtime/TracedRun.c). The rule:
+the owner agreed on 2026-12-18, with [GR-JULIA-PROGRAMS](../requirement/requirements.md#gr-julia-programs). The bit in the header and the free of the
+bit: proposals in [part 4 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2), which the owner
+agreed to with the rule. The helper of the machine: a proposal.** When a `ccall` gives C the address of a text or of the elements of an array, the
+value does not move any more. It still becomes free when nothing holds it. `free_address!` ends this, so the value can move again.
+
+- **Why:** Julia never moves a value, so a Julia program has no `fix_address!`. Without this rule, a search moves the elements that C keeps, and the
+  program gives another result with no error.
+- **Why a bit in the header, and not the list of `fix_address!`:** a program can give C the same buffer at each call. The list needs a search for
+  each call, and the bit one write. The highest bit of the 4 bytes after the number of the type is free. The plan gives `objectid` the other 31 bits.
+- **Why the bit is on the array, and not on its block:** the 8 bytes before a block hold a negative number, so all their high bits are set. A Julia
+  program must hold the array while C uses its elements. So the search finds the bit on the array, and keeps the page of its block too, as for a
+  fixed array.
+- **Why a helper of the machine, and not a write in the code:** a constant text lies in the block of the code, which can not change. The machine writes
+  the bit only into the memory of the run: the pages, the region, or the two regions of a traced run. A constant never moves. `free_address!` writes
+  only a bit that is set, so it never writes into a constant.
+- **Why the bit in a region too, where nothing moves:** `free_address!` of a value that C saw must give the same outcome in a traced run as in a run
+  with pages.
+- **Cost:** one field of the machine, and a call of it for each text or array at each `ccall`. A page with a value that C saw does not move while the
+  value lives, so more pages can stay part empty.
+- **Shown by:** the test "C functions" of [LanguageTest.jl](../../test/LanguageTest.jl). `keep_address_as_in_julia` gives C the address of 1,000 bytes
+  without `fix_address!`, and the elements lie in another page than the array. Each search moves each page that can move. Without this rule, Giulia
+  gave the sum 0 and stock Julia 99500. Now both give 99500. `free_after_c` gives C a constant text and an array, frees the array, and its second free
+  ends the run.
+
+## 97. A search moves no value out of a page that a copy of the process shares
+
+**Built in [Machine.c](../../runtime/Machine.c). That the search asks the kernel about each page: the owner chose this on 2026-12-18, after the
+[probe](../../probe/shared-pages.c), in place of a rule for all pages until the copy ends. The other points: proposals in
+[part 4 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2).** When a process makes a copy of
+itself, both share each page until one of them writes it, gives it back, or ends. Before it marks, the search reads `/proc/self/pagemap`, which has
+8 bytes for each page of 4 KB: bit 63 says that the page is in memory, and bit 56 that only this process maps it. A page of 64 KB is shared when one of
+its 16 pages is. The search moves no value out of a shared page, and no value that a value in a shared page points to.
+
+- **Why:** a move writes into the old page, and the kernel then makes a second copy of it. A holder makes a copy of itself for each request.
+- **Why the kernel, and not the moment of the copy:** the machine does not learn that a copy was made, because the holder makes it with `clone3`
+  through a `ccall`. A rule for all pages until the copy ends would stop the moves of all older pages for the whole life of a copy, such as the next
+  holder. With the kernel, the rule ends for each page when it stops being shared, also in the parent.
+- **Why the pages that a shared page points to:** the correction of a pointer to a moved value would write into the shared page.
+- **Why the flag for the open:** the copy of a test or of a call is not dumpable, so that the system writes no report of its crash, and then only root
+  can open its pagemap. So the copy is dumpable only for the open. Without the file, each page counts as only here, and the search moves as before.
+- **Rejected:** that each search compares the process id with that of the last one, because only the copy learns of the copy, and nothing learns of
+  its end. A function of the language that makes the copy, because it is a new name, and a copy made through a `ccall` still gets moves.
+- **Cost:** one read of 8 bytes for each 4 KB page in use at each search: 2.9 to 3.4 ms for 256 MB in the probe. In a huge page of 2 MB, the parent
+  can read "only here" for a page that the copy still maps. A move then copies a page that is still shared, which costs memory and never gives a wrong
+  result.
+- **Shown by:** the test "a search on request" of [LanguageTest.jl](../../test/LanguageTest.jl). A function keeps 100,000 boxes, makes a copy of its
+  process with `fork`, and calls `GC.gc()` while the copy waits. Each search of the tests moves each page that can move. Its own memory
+  (`Private_Dirty` of `/proc/self/smaps_rollup`) grew by 4,860 kB before this rule, and by 944 kB with it, of which 800 kB is the list of the work of the
+  search.
+
+## 98. `objectid` gives a value its number as Julia does: from its contents, or from the run at the first ask
+
+**Built in [LlvmOperation.gl](../../compiler/LlvmOperation.gl), [LlvmHelper.gl](../../compiler/LlvmHelper.gl) and [Machine.c](../../runtime/Machine.c).
+That a value gets its number at the first ask, in the 4 bytes before it: section 5 of the
+[plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#5-the-search-for-free-memory), which the owner approved. The other points:
+proposals in part 4 of the same plan.** `objectid(x)` gives a `UInt64`, as in Julia. The compiler knows the type of `x`, so it writes the code for
+this type:
+
+| Type | The number |
+| --- | --- |
+| text | the hash of its bytes, as the text table of the compiler computes it, so two texts with the same bytes have the same number |
+| array, struct that can change | the next number of the run at the first ask, in the 31 low bits of the 4 bytes after the number of the type |
+| number, `Bool`, `Ptr{UInt8}` | a mix of its bits and its type with the last step of SplitMix64, so `1` and `UInt64(1)` differ |
+| struct that can not change | the hash of its name, mixed with the number of each field, so two such structs with the same fields have the same number |
+
+- **Why:** Julia promises the same. A value that can change has a number of its own, and each other value gets its number from its contents. Julia
+  takes the number of a value that can change from its address, but in Giulia a search can move the value.
+- **Why at the first ask:** most values never get a number, and a value keeps its number when it moves, because a move copies the 8 bytes before it.
+- **Why a counter in the machine:** each run of a traced run has a machine of its own, so both runs give the same numbers to the same values. After
+  2^31 - 1 numbers the counter starts again at 1. This does no harm, because an `IdDict` compares the values too.
+- **Why the hash of a text in LLVM:** the helper only reads, so a constant text in the block of the code, which can not change, gets a number too.
+- **Where it differs from stock Julia:** the numbers themselves, which
+  [section 4 of the plan](../../plan/pending/the-program-gets-its-memory-back.md#4-what-the-language-gets) allows.
+- **Shown by:** the function `run_object_ids` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which stock Julia runs too. It asks 17
+  questions, such as whether two arrays with the same elements differ, and both give "yes" to each. With the settings of the tests, its array and
+  its struct moved 1,398 times each in one run. The function keeps them from deep in the stack, because an old word of the stack keeps the page of a
+  value at its place.
 
 ## Open decisions
 

@@ -154,6 +154,150 @@ end
     @test (moved.outcome, moved.text) == (Giulia.passed, "1")
 end
 
+@testset "a search on request" begin
+    program = TEXT_FUNCTIONS * """
+        const LIBC = "libc.so.6"
+        mutable struct Box
+            value::Int
+        end
+        # The program uses each value after each search. In the tests, each search moves each page that can move.
+        function search_often(text::String)
+            boxes = Box[]
+            texts = String[]
+            for index in 1:300
+                push!(boxes, Box(index))
+                push!(texts, make_number_text(index))
+                if index == 100
+                    GC.gc()
+                elseif index == 200
+                    GC.gc(false)
+                elseif index == 300
+                    GC.gc(true)
+                end
+            end
+            sum = 0
+            for box in boxes
+                sum = sum + box.value
+            end
+            return join_texts([make_number_text(sum), texts[1], texts[300], text], ",")
+        end
+        # The bytes of a small file of the system, and zeros after them.
+        function read_small_file(path::String)
+            name = UInt8[]
+            for index in 1:ncodeunits(path)
+                push!(name, codeunit(path, index))
+            end
+            push!(name, UInt8(0))
+            bytes = UInt8[]
+            for index in 1:4096
+                push!(bytes, UInt8(0))
+            end
+            file = ccall((:open, LIBC), Int32, (Ptr{UInt8}, Int32), name, Int32(0))
+            ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), file, bytes, 4095)
+            ccall((:close, LIBC), Int32, (Int32,), file)
+            return bytes
+        end
+        # The number that starts at `index`, after spaces.
+        function read_number(bytes::Vector{UInt8}, index::Int)
+            place = index
+            while bytes[place] == UInt8(32)
+                place = place + 1
+            end
+            number = 0
+            while bytes[place] >= UInt8(48) && bytes[place] <= UInt8(57)
+                number = 10 * number + Int(bytes[place] - UInt8(48))
+                place = place + 1
+            end
+            return number
+        end
+        # The pages of the process in memory: the second number of `/proc/self/statm`, in pages of 4 kB.
+        function read_resident_pages()
+            bytes = read_small_file("/proc/self/statm")
+            index = 1
+            while bytes[index] != UInt8(32)
+                index = index + 1
+            end
+            return read_number(bytes, index)
+        end
+        function has_text_at(bytes::Vector{UInt8}, index::Int, text::String)
+            for offset in 1:ncodeunits(text)
+                if bytes[index + offset - 1] != codeunit(text, offset)
+                    return false
+                end
+            end
+            return true
+        end
+        # The memory that only this process has, in kB: the line `Private_Dirty:` of `/proc/self/smaps_rollup`.
+        function read_private_memory()
+            bytes = read_small_file("/proc/self/smaps_rollup")
+            name = "Private_Dirty:"
+            index = 1
+            while !has_text_at(bytes, index, name)
+                index = index + 1
+            end
+            return read_number(bytes, index + ncodeunits(name))
+        end
+        # A copy of the process shares each page with it. While the copy lives, a search moves no value out of a page that both have, so the
+        # pages stay shared. In the tests, each search moves each page that can move.
+        function search_beside_copy(text::String)
+            boxes = Box[]
+            for index in 1:100000
+                push!(boxes, Box(index))
+            end
+            ends = [Int32(0), Int32(0)]
+            ccall((:pipe, LIBC), Int32, (Ptr{UInt8},), ends)
+            process = ccall((:fork, LIBC), Int32, ())
+            if process == Int32(0)
+                ccall((:close, LIBC), Int32, (Int32,), ends[2])
+                byte = [UInt8(0)]
+                ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), ends[1], byte, 1)
+                ccall((:_exit, LIBC), Cvoid, (Int32,), Int32(0))
+            end
+            before = read_private_memory()
+            GC.gc()
+            grown = read_private_memory() - before
+            ccall((:close, LIBC), Int32, (Int32,), ends[2])
+            status = [Int32(0)]
+            ccall((:waitpid, LIBC), Int32, (Int32, Ptr{UInt8}, Int32), process, status, Int32(0))
+            sum = 0
+            for box in boxes
+                sum = sum + box.value
+            end
+            return join_texts([make_number_text(grown), make_number_text(sum)], ",")
+        end
+        # Holds 160 arrays of 1 MB, and then drops them. The search gives their pages to the system, beyond the room for the next search.
+        function give_back_pages(text::String)
+            block = UInt8[]
+            for index in 1:1048576
+                push!(block, UInt8(1))
+            end
+            arrays = Vector{UInt8}[]
+            for index in 1:160
+                push!(arrays, copy(block))
+            end
+            held = read_resident_pages()
+            for index in 1:160
+                arrays[index] = UInt8[]
+            end
+            GC.gc()
+            given = held - read_resident_pages()
+            return make_number_text(div(4096 * given, 1048576))
+        end
+        """
+    @test find_differences(program, ["search_often" => "a"]) == []
+    # The run has 256 MB, so the room for the next search is 64 MB, and about 96 MB of the 160 MB go back.
+    (given,) = run_calls(compile_program(program), ["give_back_pages" => ""]; memory_limit = 2^28)
+    @test given.outcome == Giulia.passed
+    @test 80 <= parse(Int, given.text) <= 112
+    # The boxes take 2.4 MB. A move of each page gives the process 4,860 kB of its own. Without moves, it gets 944 kB, most of it for the list
+    # of the work of the search: 8 bytes for each box.
+    (beside_copy,) = run_calls(compile_program(program), ["search_beside_copy" => ""])
+    @test beside_copy.outcome == Giulia.passed
+    grown, sum_of_boxes = parse.(Int, split(beside_copy.text, ","))
+    @test grown < 2048
+    @test sum_of_boxes == sum(1:100000)
+end
+
 # C leaves the bits above a small value undefined, so each side must set those that it needs.
 const C_SOURCE = """
     #include <stdbool.h>
@@ -216,6 +360,35 @@ const C_SOURCE = """
             free_address!(bytes)
             return join_texts([make_number_text(kept), make_number_text(sum)], ",")
         end
+        # The same as a Julia program writes it, without `fix_address!`. Julia needs the use of `bytes` at the end, so that the bytes live while C
+        # holds their address. The short-lived boxes put the elements into another page than the array, which the program holds. The elements do
+        # not move, because C saw their address.
+        function keep_address_as_in_julia(text::String)
+            bytes = UInt8[]
+            for index in 1:5000
+                boxes = [Box(index)]
+            end
+            for index in 1:1000
+                push!(bytes, UInt8(rem(index, 200)))
+            end
+            ccall((:keep_bytes, SMALL), Cvoid, (Ptr{UInt8},), bytes)
+            sum = 0
+            for index in 1:20000
+                boxes = [Box(index), Box(2 * index)]
+                sum = sum + boxes[2].value - boxes[1].value
+            end
+            kept = ccall((:sum_kept_bytes, SMALL), Int, (Int,), 1000)
+            return join_texts([make_number_text(kept), make_number_text(sum + length(bytes))], ",")
+        end
+        # A free ends the mark of `ccall` too, so the second free ends the run. The constant text lies in the code, which the mark must not change.
+        function free_after_c(text::String)
+            ccall((:keep_bytes, SMALL), Cvoid, (Ptr{UInt8},), "constant")
+            bytes = [UInt8(1)]
+            ccall((:keep_bytes, SMALL), Cvoid, (Ptr{UInt8},), bytes)
+            free_address!(bytes)
+            free_address!(bytes)
+            return text
+        end
         function free_twice(text::String)
             fix_address!(text)
             fix_address!(text)
@@ -233,11 +406,15 @@ const C_SOURCE = """
             return text
         end
         """
-    calls = ["run_types" => "d", "run_types" => "e", "run_types" => "\x01", "fail_library" => "", "keep_address" => "", "free_twice" => ""]
+    calls = ["run_types" => "d", "run_types" => "e", "run_types" => "\x01", "fail_library" => "", "keep_address" => "", "keep_address_as_in_julia" => "",
+             "free_twice" => ""]
     @test find_differences(program, calls) == []
-    kept, twice = run_calls(compile_program(program), ["keep_address" => "", "free_twice" => ""])
+    kept, as_in_julia, twice, after_c = run_calls(compile_program(program),
+                                                  ["keep_address" => "", "keep_address_as_in_julia" => "", "free_twice" => "", "free_after_c" => ""])
     @test (kept.outcome, kept.text) == (Giulia.passed, "$(sum(rem.(1:1000, 200))),200010000")
+    @test (as_in_julia.outcome, as_in_julia.text) == (Giulia.passed, "$(sum(rem.(1:1000, 200))),200011000")
     @test (twice.outcome, twice.text) == (Giulia.stopped, "`free_address!` of a value that is not fixed")
+    @test (after_c.outcome, after_c.text) == (Giulia.stopped, "`free_address!` of a value that is not fixed")
     results = run_calls(compile_program(program), ["run_types" => "d", "fail_library" => "library", "fail_library" => "function"])
     @test issubset(["ccall((:add_small, SMALL))", "ccall((:sum, SMALL))"], results[1].used_slots)
     @test results[2].outcome == results[3].outcome == Giulia.stopped
