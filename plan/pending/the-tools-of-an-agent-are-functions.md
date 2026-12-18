@@ -695,6 +695,63 @@ holders are there, and the server in Julia answers them with the help.
   owner agreed on 2026-12-18 that both move to step 6. Until then, the help of the five commands of step 4 is written by hand in
   [Usage.gl](../../server/Usage.gl).
 
+### 10.5 The design of step 5
+
+Written on 2026-12-19, before the work. All choices are proposals of the assistant.
+
+**The command.** `giulia update <name>` goes to the holder of the branch of the instance, as `evaluate` does. The copy reads the state of the instance and
+the newest program of its branch.
+
+- When the instance has the newest program, the answer says so, and nothing changes.
+- Else the copy checks the type of each variable, as below. When a variable holds a struct that changed, the answer names the variable, the way to the
+  struct and the struct, and nothing changes:
+  `{"instance": "work", "program": 2, "newest": 3, "old_values": [{"variable": "table", "way": "table.rows[...]", "struct": "Row"}]}`.
+- Else the copy runs `GC.gc()` in the instance with the old program, and then gives the instance the number of the new program. The answer has the new
+  program and the functions that changed, as `newer` has them: `{"instance": "work", "program": 3, "old_program": 2, "changed": ["sum_column(Table, Int)"]}`.
+  Then `evaluate` compiles with the new program, and its answers have no `newer`.
+
+**The check of a variable.** The copy walks the type of each variable in the old and in the new program: each field of a struct, and the element of an
+array. A struct changed when the new program does not have it, or when the count, the order, the names or the types of its fields differ, or the flag
+`mutable`. A function puts nothing into memory, so only the structs count (decision 5). The way starts with the name of the variable, and adds `.field`
+for a field and `[...]` for an element: `table.rows[...]`. The walk goes into each type one time, so a struct that holds itself ends the walk. A struct
+that holds a changed struct does not change itself, but its value is refused too, because the way leads through it.
+
+**Why a search first.** A value has the number of the slot of its type before it, and the search reads the description of the type in the table of the
+instance. A page that got values after the last search has no marks, so the search goes from value to value there, with the size from the description.
+Such a page can hold a value that no variable holds any more, of a struct that changed. After the update, a request can put the new description of this
+struct into the table, and the search then reads a wrong size. A search before the update marks only the values that the variables reach, and after it
+no page is new. So each later search reads only marked values, and the check accepted the type of each of them.
+
+**A value whose address C keeps.** `fix_address!` keeps a value alive until `free_address!`, also when no variable holds it. The check does not know its
+type, so the instance refuses the update while it has such a value, and the answer says how many it has.
+
+**`--time`.** Section 6 says that the agent can give the seconds of a request with `--time`. Step 4 did not build it, so step 5 adds it to `evaluate`.
+
+**Limits that stay.** After `collect` wrote a new code file, `update` is refused, as `evaluate` is, and the agent starts a new instance. No field can hold
+a value of any type yet; when one can, [the program gets its memory back](the-program-gets-its-memory-back.md) replaces the check with a look at the real
+values, as section 6 says.
+
+**New mechanisms** that step 5 adds:
+
+1. **A request `update` of the run process.** It takes the number of the new program, and it is refused while C keeps the address of a value. The
+   instance keeps the number of its program only to give it in its state, so nothing else changes in it.
+2. **The search before the change** is a request with the code `GC.gc()`, so it uses the request of step 4 and adds nothing to the run process.
+   *Alternative:* the request `update` runs the search itself. But a search reads the stack of a run, and between two requests no run exists.
+3. **The check walks the types of the variables in two programs.** The check of a run (decision 24, `compute_state_key`) knows only numbers and structs
+   that can not change. So the check of an instance is a walk of its own, for arrays, texts, structs that can change, and structs that hold themselves.
+   *Alternative:* `compute_state_key` for all types, and a comparison of the keys of each variable. A key says that a variable changed, but not the way
+   to the struct.
+4. **The refusal while C keeps an address.** *Alternative:* the instance gives the type of each such value in its state, and the copy checks it as the
+   type of a variable. That needs one more list in the state, for a rare case.
+
+**The parts of step 5,** each with its tests and a commit:
+
+1. The run process: the request `update`, with its test in `InstanceTest`.
+2. The server: the command `update` with the check and the search first, `--time` for `evaluate`, and the help, with tests in `InstanceCommandTest`.
+3. The done condition: the example of section 3 and the example of section 6 run with `update`, and a struct that changed is refused in each place
+   where a variable can hold it: in the variable, in a field, in an array, and in an array in a field. Also: a value of a changed struct that no
+   variable holds does not break a search after the update.
+
 ## 11. The proof and the measures
 
 **The proof.** 10,000 random requests to instances: new variables, changes in place, edits of the branch, errors, crashes,
