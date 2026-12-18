@@ -1213,6 +1213,8 @@ Written on 2026-12-18, before the work. All choices are proposals of the assista
 
   Not shown: whether the machine code of the language is slower than that of Julia for the same function. Julia parses the 10,000 functions in 93 to
   126 ms. The first `set` of the new server took 4.2 to 7.9 s without `perf` with a load of 31, so its share of `read_definitions` gives no exact time.
+  The owner, 2026-12-18: [the plan of executables](a-program-becomes-an-executable.md) needs the server, and when it is done, it will make the server
+  faster too.
 - **Proposals of the assistant for these causes, for the owner to decide.** Section 9 says that the owner decides how to continue when a limit does not
   hold.
   - The searches through lists in an edit of many things: a `NumberMap` by the number of the thing, as the server already uses in other places. This
@@ -1222,6 +1224,33 @@ Written on 2026-12-18, before the work. All choices are proposals of the assista
     keeps the things in memory, with requests as copies of it, as "What can go wrong" proposes. It is a new kind of process.
   - Until plan C, a copy of the `load` request for each commit, which gives its memory back at its end.
   - Part 7 item 4 makes the server in the language the one that agents use. With these limits, it can wait for the decision.
+- **The fixes of the two faults of the port.** The owner said yes to the first two proposals, and they are done:
+  - `server/EditAnswer.gl`: `find_said_changes` puts the number of the thing and the kind of its change into a `NumberMap` once, and `is_said` asks
+    it. `list_edited_things` uses a `NumberMap` and a `TextTable` in place of the searches through lists.
+  - `server/ProgramStore.gl`: `get_answer_text!` keeps a text from the store by its number in `read_answer_texts`, without an entry in the name table.
+    A text that the compiler computes gets its number in `get_answer_number!`, which asks the store when the text is not in the table.
+
+  The checks after the fixes: the tests of the new server (166 pass), 12 rounds of the comparison of the servers from seed 14000, and 12 rounds of the
+  proof of the store from seed 15000 (5,595 compared answers), each with no difference.
+
+  The load of the machine rose from about 3 to about 30 in each of the two measure runs after the fixes, so the later measures of a run give no
+  comparison. For example, `list main` took 86.3 ms in one run and 164.8 ms in the other. The first measures of both runs agree. A comparison in turns
+  of a build from before the fixes and a build after them, 20 requests each, gives the effect under the same load:
+
+  | Request, 10,000 functions | Before the fixes | After the fixes | Server in Julia |
+  |---|---|---|---|
+  | measure 2, an edit, `advance` reaches all | 102.4 ms | **66.7, 65.6 ms** | 34.5 ms |
+  | measure 2, an edit, all others reach `wrap` | 50.7 ms | 44.4, 44.2 ms | 14.8 ms |
+  | measure 2, an edit, no other reaches `wrap` | 20.7 ms | 17.0, 17.1 ms | 12.2 ms |
+  | the first edit with its tests, `advance` reaches all | 8.04 s | 5.49, 5.57 s | 5.84 s |
+  | the first edit with its tests, all others reach `wrap` | 4.07 s | 1.21, 1.22 s | 1.53 s |
+  | the first edit with its tests, no other reaches `wrap` | 4.49 s | 1.61, 1.69 s | 1.99 s |
+  | in turns: an edit, `advance` reaches all | 94.4, 91.9 ms | 68.4, 67.6 ms | |
+  | in turns: `set --whole` | 220.2, 215.7 ms | 219.0, 214.9 ms | |
+
+  The times "in turns" come from the build with frame pointers, with `perf`. A profile of `set --whole` after the fixes has under 1 % in the changed
+  functions. So measure 2 holds now for each program. These limits still do not hold, with the causes above: measure 5 when `advance` reaches all
+  (174.2 ms in the run with a load near 3 at its start), `save`, the three `list` requests, `set --whole` under load, and the `load` of 100 commits.
 
 #### What can go wrong
 

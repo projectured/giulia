@@ -45,6 +45,8 @@ mutable struct ProgramStore
     name_places::NumberMap                   # the other direction
     answer_numbers::Vector{Int}              # the number of each text in `answers`
     answer_places::NumberMap
+    read_answer_texts::Vector{String}        # the texts of answers that came from the store, which have no place in `answers`
+    read_answer_places::NumberMap            # the place in `read_answer_texts` of a number in the store
     questions::Vector{StoredQuestion}        # by their places in the memory
     things::Vector{StoredThing}
     has_open_field_users::Bool
@@ -52,7 +54,7 @@ end
 
 function make_program_store()
     return ProgramStore(make_store(), 0, ProgramLine(Int[], Int[]), 0, ProgramLine(Int[], Int[]), true, Int[], make_number_map(), Int[], make_number_map(),
-                        StoredQuestion[], StoredThing[], false)
+                        String[], make_number_map(), StoredQuestion[], StoredThing[], false)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- lines
@@ -152,20 +154,26 @@ function get_answer_number!(program::Program, text::String)
     return number
 end
 
+# The text of an answer. A text from the store gets no place in `answers`, so the request computes no hash of it: a request reads the code of each
+# function that a test reaches, and a code is long. An equal text that the compiler computes gets the number from the store in `get_answer_number!`.
 function get_answer_text!(program::Program, answer::Int)
     link = program.store
     place = find_value(link.answer_places, answer)
-    if place == 0
-        place = get_number!(program.answers, read_text(link.store, answer))
-        push!(link.answer_numbers, answer)
-        set_value!(link.answer_places, answer, place)
+    if place != 0
+        return program.answers.texts[place]
     end
-    return program.answers.texts[place]
+    place = find_value(link.read_answer_places, answer)
+    if place == 0
+        push!(link.read_answer_texts, read_text(link.store, answer))
+        place = length(link.read_answer_texts)
+        set_value!(link.read_answer_places, answer, place)
+    end
+    return link.read_answer_texts[place]
 end
 
 function has_answer_text(program::Program, answer::Int)
     link = program.store
-    return find_value(link.answer_places, answer) != 0
+    return find_value(link.answer_places, answer) != 0 || find_value(link.read_answer_places, answer) != 0
 end
 
 function is_new_name(program::Program, text::String)

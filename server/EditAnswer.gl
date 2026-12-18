@@ -307,17 +307,23 @@ end
 function list_edited_things(bound::BoundProgram, changes::Vector{PartChange}, given::Vector{String})
     names = bound.program.names
     indices = Int[]
+    is_listed = make_number_map()
     for change in changes
-        if !has_number(indices, change.index)
+        if find_value(is_listed, change.index) == 0
+            set_value!(is_listed, change.index, 1)
             push!(indices, change.index)
         end
+    end
+    given_names = make_text_table()
+    for name in given
+        get_number!(given_names, name)
     end
     befores = StoredThing[]
     is_given = Bool[]
     for index in indices
         thing = load_thing!(bound, index)
         push!(befores, get_stored_thing!(bound, index))
-        push!(is_given, has_text(given, get_text(names, thing.number)))
+        push!(is_given, find_number(given_names, get_text(names, thing.number)) != 0)
     end
     return ChangedThings(bound, indices, indices, befores, is_given)
 end
@@ -379,9 +385,10 @@ function find_change_kinds(bound::BoundProgram, changed::ChangedThings)
     for place in 1:length(changed.indices)
         push!(changes, find_change(bound, changed.indices[place], changed.befores[place], changed.is_given[place]))
     end
+    said = find_said_changes(bound, changed, changes)
     kinds = ThingChange[]
     for place in 1:length(changes)
-        if changes[place] != "" && !is_said(bound, changed, changes, place)
+        if changes[place] != "" && !is_said(bound, changed, changes, said, place)
             push!(kinds, ThingChange(place, get_changed_slot(bound, changed, place), changes[place]))
         end
     end
@@ -422,19 +429,49 @@ function find_change(bound::BoundProgram, index::Int, before::StoredThing, is_gi
     return ""
 end
 
+const CHANGE_ROOM = 8                        # a key of `find_said_changes` is the place of a function times this, plus the number of a change
+
+# The changes that the methods say about their functions: a key for each function and each change of one of its methods.
+function find_said_changes(bound::BoundProgram, changed::ChangedThings, changes::Vector{String})
+    said = make_number_map()
+    for place in 1:length(changes)
+        function_index = get_function(bound, changed.indices[place], changed.befores[place])
+        change = find_change_number(changes[place])
+        if function_index != 0 && change != 0
+            set_value!(said, function_index * CHANGE_ROOM + change, 1)
+        end
+    end
+    return said
+end
+
+# The number of a change that `find_change` gives, or 0 for none.
+function find_change_number(change::String)
+    if change == "added"
+        return 1
+    elseif change == "removed"
+        return 2
+    elseif change == "changed"
+        return 3
+    elseif change == "bound"
+        return 4
+    elseif change == "renamed"
+        return 5
+    elseif change == "moved"
+        return 6
+    elseif change == "renumbered"
+        return 7
+    end
+    return 0
+end
+
 # Whether a method says the change of its function too. It does not say the comment of the function.
-function is_said(bound::BoundProgram, changed::ChangedThings, changes::Vector{String}, place::Int)
+function is_said(bound::BoundProgram, changed::ChangedThings, changes::Vector{String}, said::NumberMap, place::Int)
     change = changes[place]
     index = changed.indices[place]
     if change == "changed" || (change == "added" || change == "removed") && has_first_comment(bound, index, changed.befores[place])
         return false
     end
-    for other in 1:length(changes)
-        if changes[other] == change && get_function(bound, changed.indices[other], changed.befores[other]) == index
-            return true
-        end
-    end
-    return false
+    return find_value(said, index * CHANGE_ROOM + find_change_number(change)) != 0
 end
 
 # The function of a method, also when the method went away, or 0.
