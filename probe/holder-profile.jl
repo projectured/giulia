@@ -1,8 +1,8 @@
-# The profiles of step 1 of plan/pending/a-holder-keeps-the-program-of-a-branch.md: requests as copies of the holder of probe/holder-server.patch, with perf. Each
+# The profiles of steps 1 and 2 of plan/pending/a-holder-keeps-the-program-of-a-branch.md: requests as copies of the holder of probe/holder-server.patch, with perf. Each
 # request has a new start of the server, so that it is a new copy of a new holder. The server must be built with frame pointers into the folder `BUILD`,
 # with the patch applied: the LLVM text of each function has `"frame-pointer"="all"` in its group of attributes. With `HOLDER=""` the requests are those of the server without a holder.
 #
-#   BUILD=<folder> julia --project probe/holder-profile.jl <case> <samples>       the cases: save, report, list, edit, whole
+#   BUILD=<folder> julia --project probe/holder-profile.jl <case> <samples>       the cases: save, report, list, edit, whole, chain
 const PROJECT = dirname(@__DIR__)
 const S = mktempdir()
 mkpath(joinpath(S, "saved"))
@@ -134,7 +134,7 @@ function analyze()
     describe(sym, dso) = occursin("seed/code+0x", dso) ? find_function(starts, parse(Int, match(r"\+0x([0-9a-f]+)", dso)[1]; base = 16)) :
                          occursin("kernel", dso) ? "(kernel)" : occursin("libsqlite3", dso) ? "sqlite: $(replace(sym, r"\+0x[0-9a-f]+$" => ""))" :
                          "$(basename(first(split(dso, '+'))))): $(replace(sym, r"\+0x[0-9a-f]+$" => ""))"
-    selfs, inclusive, groups = Dict{String,Int}(), Dict{String,Int}(), Dict{String,Int}()
+    selfs, inclusive, groups, forks = Dict{String,Int}(), Dict{String,Int}(), Dict{String,Int}(), Dict{String,Int}()
     sample_count = 0
     frames = String[]
     function add_sample!()
@@ -146,6 +146,12 @@ function analyze()
         groups[group] = get(groups, group, 0) + 1
         for name in unique(frames)
             inclusive[name] = get(inclusive, name, 0) + 1
+        end
+        place = findfirst(frame -> occursin("_Fork", frame), frames)
+        if place !== nothing
+            callers = filter(frame -> !occursin("): ", frame) && frame != "(kernel)", frames[place:end])
+            key = join(first(callers, 3), " < ")
+            forks[key] = get(forks, key, 0) + 1
         end
         empty!(frames)
     end
@@ -165,5 +171,7 @@ function analyze()
     foreach(((name, count),) -> println("  ", rpad(first(name, 90), 92), share(count)), sort!(collect(selfs); by = pair -> -last(pair))[1:min(30, length(selfs))])
     println("on the stack:")
     foreach(((name, count),) -> println("  ", rpad(first(name, 90), 92), share(count)), sort!(collect(inclusive); by = pair -> -last(pair))[1:min(70, length(inclusive))])
+    println("the callers of fork:")
+    foreach(((name, count),) -> println("  ", rpad(first(name, 140), 142), share(count)), sort!(collect(forks); by = pair -> -last(pair))[1:min(15, length(forks))])
 end
 analyze()
