@@ -51,7 +51,8 @@ machine code of the files in `compiler/` and `server/`. `giulia start <folder>` 
 - A check names its compiler. A request that opens a program with another compiler checks it again ([decision 78](design-decisions.md#78-a-check-is-apart-from-its-program)).
 - The keeper is a copy of the server that holds the store open. After each pause of 10 s it brings the log of SQLite into the database (`server/Keeper.gl`).
   When the keeper ends, the requests go on, and the last process that closes the store brings the log into the database.
-- The environment variable `GIULIA_SEED` is for the tests: with it, the random keys and numbers of an edit are the same as those of the server in Julia.
+- The environment variable `GIULIA_SEED` is for the tests: with it, the random keys and numbers of an edit are the same as those of the server in Julia. The seed
+  of an edit is the variable plus the count of the programs that the store made, with those that `collect` deleted.
 
 - The server opens the newest LLVM of the system with `RTLD_GLOBAL` before it makes copies, so its copies share it (`server/Llvm.gl`). A request that needs
   machine code makes a copy of itself for each processor, and each copy compiles a share of the functions (`server/Code.gl`). The blocks go into the code
