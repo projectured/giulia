@@ -85,7 +85,7 @@ function compile_program(text::String; settings...)
             code = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot))
             numbers = [number_slot!(program.names.texts[name]) for name in code.slots]
             offsets[slot] = add_block!(Compiler.fill_slot_numbers(code.text, numbers))
-            append!(slots, filter(name -> startswith(name, "ccall(") && !(name in slots), keys(slot_numbers)))         # the loop also comes to them
+            append!(slots, filter(name -> Giulia.is_made_slot(name) && !(name in slots), keys(slot_numbers)))         # the loop also comes to them
         end
         caller_offset = add_block!(get_answer(program, Compiler.ASK_CALLER, "String\nString"))
     end

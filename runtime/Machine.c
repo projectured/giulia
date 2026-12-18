@@ -70,14 +70,27 @@ static char *make_object(char **table, int64_t type, int64_t size) {
     return memory + HEADER_SIZE;
 }
 
-static int64_t get_type(const void *object) { return ((const int64_t *)object)[-1]; }
+static int32_t get_type(const void *object) { return *(const int32_t *)((const char *)object - HEADER_SIZE); }
+
+// Gives memory for the elements of an array, after the 16 bytes that `Runtime.h` describes.
+static char *make_elements(char **table, int32_t array_type, int64_t room, int64_t size) {
+    int64_t *block = (int64_t *)allocate_memory(table, ELEMENTS_START + room * size);
+    block[0] = -(int64_t)array_type;
+    block[1] = room;
+    return (char *)(block + 2);
+}
+
+static void set_room(Array *array, int64_t room) {
+    array->room = room;
+    ((int64_t *)array->elements)[-1] = room;
+}
 
 static int64_t get_larger_room(const Array *array) { return array->room < 4 ? 8 : 2 * array->room; }
 
 // Gives the array room for two times as many elements at another place.
 void move_array(char **table, Array *array, int64_t size) {
     int64_t room = get_larger_room(array);
-    char *elements = allocate_memory(table, room * size);
+    char *elements = make_elements(table, get_type(array), room, size);
     if (array->count > 0) memcpy(elements, array->elements, array->count * size);
     array->elements = elements;
     array->room = room;
@@ -91,12 +104,12 @@ static void grow_array(char **table, Array *array, int64_t size) {
     }
     int64_t room = get_larger_room(array);
     allocate_memory(table, round_size(room * size) - round_size(array->room * size));
-    array->room = room;
+    set_room(array, room);
 }
 
 static Array *copy_array(char **table, const Array *array, int64_t size) {
     Array *copy = (Array *)make_object(table, get_type(array), sizeof *copy);
-    *copy = (Array){allocate_memory(table, array->count * size), array->count, array->count};
+    *copy = (Array){make_elements(table, get_type(array), array->count, size), array->count, array->count};
     if (array->count > 0) memcpy(copy->elements, array->elements, array->count * size);
     return copy;
 }
@@ -140,6 +153,80 @@ Machine make_machine(size_t size, void (*leave)(void)) {
     char *region = map_memory(size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     return (Machine){.next = region, .end = region + size, .stop = stop, .allocate = allocate_memory, .grow = grow_array, .copy = copy_array,
                      .make_text = make_text, .compare = memcmp, .find_c_function = find_c_function, .region = region, .leave = leave};
+}
+
+// ------------------------------------------------------------------------------------------------------------------------ the check
+
+static const TypeDescription *find_description(char **table, int32_t type, const char *value) {
+    char message[200];
+    if (type <= 0 || !table[type]) {
+        snprintf(message, sizeof message, "the value at %p has the type %d, which has no description", (void *)value, type);
+        fail(message);
+    }
+    return (const TypeDescription *)table[type];
+}
+
+// The size of the value at `value`, with the 8 bytes before it, rounded up to 8.
+static int64_t get_value_size(char **table, const char *value) {
+    int32_t type = get_type(value);
+    if (type < 0) {
+        const TypeDescription *description = find_description(table, -type, value);
+        return round_size(HEADER_SIZE + 8 + *(const int64_t *)value * description->size);
+    }
+    const TypeDescription *description = find_description(table, type, value);
+    if (description->kind == DESCRIPTION_ARRAY) return HEADER_SIZE + sizeof(Array);
+    if (description->kind == DESCRIPTION_TEXT) return round_size(HEADER_SIZE + sizeof(Text) + ((const Text *)value)->count + 1);
+    return round_size(HEADER_SIZE + description->size);
+}
+
+static bool has_bit(const uint64_t *bits, int64_t bit) { return bits[bit / 64] >> (bit % 64) & 1; }
+
+// Walks through the values from the start of the region to `end`, and checks that each one has a description that fits it, and that each
+// pointer in it points to the start of a value. It is for the tests of the search for free memory.
+void check_memory(char **table, const char *end) {
+    const char *start = get_machine(table)->region;
+    char message[200];
+    uint64_t *starts = calloc((end - start) / 512 + 1, sizeof *starts);         // one bit for each 8 bytes
+    if (!starts) fail("cannot get memory");
+    for (const char *place = start; place < end; place += get_value_size(table, place + HEADER_SIZE)) {
+        int64_t bit = (place + HEADER_SIZE - start) / 8;
+        starts[bit / 64] |= (uint64_t)1 << (bit % 64);
+    }
+    for (const char *place = start; place < end;) {
+        const char *value = place + HEADER_SIZE;
+        int32_t type = get_type(value);
+        int64_t size = get_value_size(table, value);
+        const TypeDescription *description = find_description(table, type < 0 ? -type : type, value);
+        int64_t count = 0, step = 0;
+        const char *data = value;
+        if (type > 0 && description->kind == DESCRIPTION_STRUCT) count = 1;
+        if (type > 0 && description->kind == DESCRIPTION_ARRAY) {
+            const Array *array = (const Array *)value;
+            const char *elements = array->elements;
+            bool is_inside = elements - ELEMENTS_START >= start && elements < end && has_bit(starts, (elements - 8 - start) / 8);
+            if (!is_inside || get_type(elements - 8) != -type || array->count > array->room || ((const int64_t *)elements)[-1] != array->room) {
+                snprintf(message, sizeof message, "the array at %p does not fit its elements at %p", (void *)value, (void *)elements);
+                fail(message);
+            }
+            data = elements;
+            count = array->count;
+            step = description->size;
+        }
+        for (int64_t element = 0; element < count; element++)
+            for (int64_t index = 0; index < description->place_count; index++) {
+                const char *pointer = *(char *const *)(data + element * step + description->places[index]);
+                if (pointer >= start && pointer < end && ((pointer - start) % 8 != 0 || !has_bit(starts, (pointer - start) / 8))) {
+                    snprintf(message, sizeof message, "the value at %p points to %p, where no value starts", (void *)value, (void *)pointer);
+                    fail(message);
+                }
+            }
+        place += size;
+        if (place > end) {
+            snprintf(message, sizeof message, "the value at %p is larger than the used memory", (void *)value);
+            fail(message);
+        }
+    }
+    free(starts);
 }
 
 // Copies of the process keep what this function does.

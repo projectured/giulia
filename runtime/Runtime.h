@@ -21,9 +21,19 @@ typedef struct {
     size_t marks_size;
 } Program;
 
-// A struct that can change, an array and a text is the address of its data. The 8 bytes before the data start with the number of the type,
-// which is the number of a slot.
-enum { HEADER_SIZE = 8 };
+// A struct that can change, an array and a text is the address of its data. The 8 bytes before the data start with 4 bytes with the number of
+// the type, which is the number of a slot. The elements of an array lie in a block of their own: the 8 bytes before the block hold the number
+// of the type of the array as a negative number, the block starts with the number of elements that have room, and the elements follow.
+enum { HEADER_SIZE = 8, ELEMENTS_START = 16 };
+
+// The entry of the slot of a type is its description. `compiler/Description.gl` writes it.
+enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TEXT };
+typedef struct {
+    int64_t kind;
+    int64_t size;                       // of a struct, or of one element of an array
+    int64_t place_count;
+    int64_t places[];                   // the places of the pointers in a struct, or in one element
+} TypeDescription;
 
 // A text of the language. A zero byte is after the bytes.
 typedef struct {
@@ -91,6 +101,7 @@ enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot
 Machine make_machine(size_t size, void (*leave)(void));
 void prepare_memory(size_t size, void (*leave)(void));
 void move_array(char **table, Array *array, int64_t size);
+void check_memory(char **table, const char *end);
 _Noreturn void stop_unknown_function(char **table);
 void start_run(Program *program);
 const char *get_fault(int64_t *size);

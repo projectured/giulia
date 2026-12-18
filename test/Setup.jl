@@ -10,6 +10,9 @@ using Giulia: CodeError, Compiler, CompilerInJulia, FunctionCheck, FunctionDefin
 using Random: MersenneTwister, shuffle
 using Test
 
+# Each run process of the tests checks its memory after each call that ends: each value has a description that fits it.
+ENV["GIULIA_CHECK_MEMORY"] = "1"
+
 const LOADED_HELPERS = Set{String}()
 
 """

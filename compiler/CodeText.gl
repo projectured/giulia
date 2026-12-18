@@ -44,6 +44,8 @@ end
 function compute_code(program::Program, slot::Int)
     if is_c_slot(program.names, slot)
         return write_code(program, [slot], write_c_function(program, slot))
+    elseif is_type_slot(program.names, slot)
+        return write_code(program, [slot], write_description(program, slot))
     end
     text = ask(program, ASK_FUNCTION, slot)
     if program.needed != 0 || text == ""
@@ -77,7 +79,7 @@ end
 
 # The code of a function for a traced run. It calls each function through the table.
 function compute_traced_code(program::Program, slot::Int)
-    if is_c_slot(program.names, slot)
+    if is_c_slot(program.names, slot) || is_type_slot(program.names, slot)
         return ask(program, ASK_CODE, slot)
     end
     text = ask(program, ASK_FUNCTION, slot)

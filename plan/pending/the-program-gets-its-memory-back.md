@@ -396,8 +396,8 @@ things get it:
 - **The elements of an array** lie in a block of their own. The 8 bytes before the block hold the number of the type of the array as a negative number. The next 8 bytes
   hold how many elements have room, and the elements follow. So the search knows the size of each block in a page.
 - **The type of each slot `type X`** gets an entry in the program table: the description of the type. It is a list of numbers of 8 bytes: the kind (a struct that can
-  change, a struct that can not, an array, or a text), the size of a value or of one element, and the place of each pointer in it. A struct inside another value adds its
-  places to those of the value. The compiler writes a description as a constant in a text for LLVM, so both servers make its block in the same way as the code of a C
+  change, an array, or a text), the size of a value or of one element, the count of the pointers, and the place of each pointer in it. A struct that can not change lies
+  inside another value, so it adds its places to those of the value, and it needs no description of its own. The compiler writes a description as a constant in a text for LLVM, so both servers make its block in the same way as the code of a C
   function, and no new kind of block exists. The server in the language and the compiled compiler get real numbers of types too, because they search too.
 
 A pointer can point to a value, to the elements of an array, to a text in the code file, or to the elements of an empty array. Only an address in the region counts.
@@ -417,8 +417,21 @@ shows. Without a setting, a search starts as section 5 says.
 
 **The parts.** Each one ends with its tests green, the documents up to date, and one commit.
 
-- [ ] **Part 1: the descriptions.** The description of each type, and the 8 bytes before each block of elements. *Done when* a check after each test of the test files walks
+- [x] **Part 1: the descriptions.** The description of each type, and the 8 bytes before each block of elements. *Done when* a check after each test of the test files walks
   from the result through each value that it reaches, and finds a description that fits each one.
+  **Done.** [Description.gl](../../compiler/Description.gl) writes the description; LLVM computes each offset with `getelementptr` on `null`. The servers treat a type slot as
+  a slot without a definition, as a C slot (`is_made_slot`), so no new question and no new kind of block exists. The check `check_memory` in
+  [Machine.c](../../runtime/Machine.c) is stronger than the condition above: it walks the whole region, not only what the result reaches. For each value it finds a
+  description, checks that each array fits its block of elements, and that each pointer into the region points to the start of a value. `call_function` runs it after
+  each call that ends when `GIULIA_CHECK_MEMORY` is set, and [Setup.jl](../../test/Setup.jl) sets it, so each run process of the tests checks: the tests, the programs
+  that run, the server in the language and the functions of `run-functions`. The traced run does not use `call_function`, so it does not check. The first run of the
+  check found one place without descriptions: the code that `LanguageRun.jl` builds took only the C slots, and not the type slots. The C type has the name
+  `TypeDescription`, because the traced run has a type `Description` for the text of its report. The comparisons `servers` and `store` then found that `collect` of
+  the server in the language deleted a description that the server in Julia kept: it kept only the code of each function, and the slots that a test run used, and a
+  description is never called. Now it also keeps the code of each C function and type in the `called_slots` of the answer about each function, as the server in Julia
+  does with `made_callers`. The C functions had the same gap, but the random programs have none. All 31 test files pass (68,417 checks), and the comparisons
+  `language` 6, `programs` 4, `reports` 2, `servers` 16, `store` 6, `collect` 4, `proof` 4 and `questions` 8 rounds show no difference.
+  [Decision 81](../../documentation/design/design-decisions.md#81-the-slot-of-a-type-holds-the-description-of-the-type).
 - [ ] **Part 2: the pages, the marks and the free pages.** *Done when* all tests pass with a search after each 100 values, and a program that makes 100 GB of short-lived values
   ends with the right result.
 - [ ] **Part 3: the moves,** with `fix_address!` and `free_address!`. *Done when* all tests pass while each page that can move moves at each search.

@@ -88,8 +88,8 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------- code and results
 
-# The code and the results that the programs of the branches use: the code of each function, the code that calls the tests, and the results of the tests
-# with this code.
+# The code and the results that the programs of the branches use: the code of each function and of each C function and type that it needs, the code
+# that calls the tests, and the results of the tests with this code.
 function find_kept_work(store::Store)
     work = KeptWork(make_number_map(), Int[], Vector{Int}[])
     statement = prepare_query!(store, QUERY_BRANCH_PROGRAMS, "SELECT DISTINCT program FROM branches")
@@ -102,6 +102,11 @@ function find_kept_work(store::Store)
             thing = load_thing!(bound, index)
             if is_live(thing) && thing.kind == NODE_FUNCTION && thing.slot != 0
                 keep_answer!(work, find_question_answer!(program, ASK_CODE, thing.slot))
+                for called in read_function_answer(program, ask(program, ASK_FUNCTION, thing.slot)).called_slots
+                    if is_made_slot(program.names, called)
+                        keep_answer!(work, find_question_answer!(program, ASK_CODE, called))
+                    end
+                end
             end
         end
         add_kept_results!(work, program)

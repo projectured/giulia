@@ -13,7 +13,7 @@ const PRIVATE_MEMORY = 0x4022                # `MAP_PRIVATE | MAP_ANONYMOUS | MA
 
 # The start of a region has the arguments and the result of a call.
 const RESULT_PLACE, FIRST_PLACE = 512, 1024
-const HEADER_SIZE = 8                        # as in `runtime/Runtime.h`
+const HEADER_SIZE, ELEMENTS_START = 8, 16    # as in `runtime/Runtime.h`
 
 # The garbage collector does not see the regions. So it runs when they used this much memory since it last ran, and after this many new
 # regions, because a process has addresses for only 8,192 of them.
@@ -62,6 +62,13 @@ end
 
 "Give memory for the data of an object, with the place for the number of its type before it. The system gives memory that is 0."
 make_object!(region::Region, size::Int) = allocate!(region, HEADER_SIZE + size) + HEADER_SIZE
+
+"Give memory for the elements of an array, after the number of those that have room. The number of the type of the array is 0 here too."
+function make_elements!(region::Region, room::Int, size::Int)
+    block = allocate!(region, ELEMENTS_START + room * size)
+    unsafe_store!(Ptr{Int}(block + HEADER_SIZE), room)
+    return block + ELEMENTS_START
+end
 
 "A struct that can change. Its fields are at `address`."
 abstract type Place end
@@ -122,7 +129,7 @@ end
 
 function write_value!(::Type{Elements{T}}, address::Ptr{UInt8}, values::Vector, region::Region) where {T}
     array = make_object!(region, 24)
-    write_array!(array, allocate!(region, length(values) * get_size(T)), length(values), length(values))
+    write_array!(array, make_elements!(region, length(values), get_size(T)), length(values), length(values))
     elements = Elements{T}(array, region)
     foreach(index -> elements[index] = values[index], eachindex(values))
     write_address!(address, array)
@@ -155,7 +162,7 @@ function Base.push!(values::Elements{T}, value) where {T}
         elements = read_address(address)
         if count == room
             room = max(8, 2 * room)
-            new_elements = allocate!(region, room * get_size(T))
+            new_elements = make_elements!(region, room, get_size(T))
             unsafe_copyto!(new_elements, elements, count * get_size(T))
             elements = new_elements
         end

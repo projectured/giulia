@@ -1012,6 +1012,23 @@ request can know whether another one still calls a block.
 - **Shown by:** the tests "collect deletes what no branch and no save needs", "a program that runs keeps its code file until it takes a new program" and "requests that run tests give
   good answers while other requests collect" in [NewServerTest.jl](../../test/NewServerTest.jl). The tests do not reach the repeat of a request whose block went away.
 
+## 81. The slot of a type holds the description of the type
+
+**Built for the search for free memory. A proposal** in [step 2 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2). The search must know
+the size of each value in a page and the place of each pointer in it.
+
+- **The description** is a list of numbers of 8 bytes: the kind (a struct that can change, an array, or a text), the size of a value or of one element, the count of the pointers, and the
+  place of each pointer. A struct that can not change lies inside another value, so it adds its places to those of the value, and it has no description of its own.
+- **The block of elements:** the 8 bytes before it hold the number of the type of the array as a negative number, and the next 8 bytes how many elements have room. So each block in a page says
+  what it is.
+- **How it reaches a process:** the compiler answers the question of the code of the slot `type X` with a constant in a text for LLVM. LLVM computes each offset. The servers treat the slot as
+  a slot without a definition, as the slot of a C function. So no new kind of block and no new question exists. `collect` keeps the block of each C function and each
+  description that a function of a branch needs; the server in the language reads them from the `called_slots` of the answer about the function.
+- **Rejected:** a table of the descriptions that the server writes apart from the code. The server would need to know the layout of each type, which only the compiler knows.
+- **Cost:** a block for each type that a program makes, and 16 bytes more for each block of elements.
+- **Shown by:** the check of the memory, which each run process of the tests does after each call that ends, when `GIULIA_CHECK_MEMORY` is set. It walks the whole region and checks each value
+  and each pointer against the descriptions. The comparisons `servers` and `store` of [run-comparisons.jl](../../test/run-comparisons.jl) show that both servers keep the same blocks.
+
 ## Open decisions
 
 | Question | Used now |

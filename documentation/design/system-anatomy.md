@@ -279,7 +279,7 @@ text ── Binder ──> contents with numbers ── Store ──> a new prog
 | [Client.c](../../runtime/Client.c) | sends a command and prints the answer |
 | [Program.c](../../runtime/Program.c) | maps the code file and holds the program table |
 | [Call.c](../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit |
-| [Machine.c](../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, and a way to end the run |
+| [Machine.c](../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, and a way to end the run; the check of the memory |
 | [TestRun.c](../../runtime/TestRun.c) | runs each test in a copy of the process |
 | [FunctionRun.c](../../runtime/FunctionRun.c) | `giulia run-functions`: runs functions that get a text and give a text, for the tests of the compiler |
 | [TracedRun.c](../../runtime/TracedRun.c), [Comparison.c](../../runtime/Comparison.c) | `giulia compare-test-runs`: runs a test in two programs side by side, and finds the first call that gives something else |
@@ -337,6 +337,7 @@ Each answer has a record: the questions that it read, with their answers. `ask` 
 | [Question.gl](../../compiler/Question.gl), [Field.gl](../../compiler/Field.gl) | the questions, the records, and the way of an edit; the parts of an answer |
 | [Layout.gl](../../compiler/Layout.gl), [Checker.gl](../../compiler/Checker.gl) | the answers about structs and types |
 | [LlvmText.gl](../../compiler/LlvmText.gl), [LlvmOperation.gl](../../compiler/LlvmOperation.gl), [CFunction.gl](../../compiler/CFunction.gl) | the code of statements and calls; of operators and functions of the language; of C functions |
+| [Description.gl](../../compiler/Description.gl) | the description of a type: its kind, its size, and the place of each pointer in it |
 | [LlvmHelper.gl](../../compiler/LlvmHelper.gl), [CodeText.gl](../../compiler/CodeText.gl) | the code that each function can use, such as the check of an index; the whole text of a function, with its copies |
 
 The Julia package runs the compiler as machine code:
@@ -499,7 +500,7 @@ git add -A && git commit
 | --- | --- |
 | programs | the program of each branch, each program that git has, and each program from which a merge of two of these can start. The changes of a program that goes are joined with those of the next one. |
 | contents | those of these programs |
-| machine code | the code of each function in the program of a branch, and all code that a process can call |
+| machine code | the code of each function in the program of a branch, of each C function and of the description of each type that such a function needs, and all code that a process can call |
 | results | each result that holds for a test of a branch |
 
 The number of a slot and the number of a program are never used for another one.
@@ -523,13 +524,19 @@ Each function gets the address of the **program table** as a hidden first argume
 A block starts at a multiple of 64 bytes in the code file. Other programs reach a function through a small
 piece of code for its signature, which reads the arguments from memory and writes the result there.
 
-Three more things belong to the code:
+Four more things belong to the code:
 
 - **Copies.** A function holds a copy of each small function that it calls. The copy marks the slot of the small function.
 - **The machine.** The entry of slot 0 holds the address of the machine of the process: the free part of the region of
   memory, and some functions, such as the one that ends the run with a reason.
 - **Objects.** A struct that can change, an array and a text is the address of its data. The 8 bytes before the data start with the number of the
-  type. This is the number of a slot with a name such as `type Vector{Int}`, so it is the same in each program of a store.
+  type. This is the number of a slot with a name such as `type Vector{Int}`, so it is the same in each program of a store. The elements of an array lie in a
+  block of their own. The 8 bytes before the block hold the number of the type of the array as a negative number, and the next 8 bytes how many elements have room.
+- **Descriptions.** The entry of the slot of a type is its description: the kind, the size of a value or of one element, and the place of each pointer in it. A
+  struct that can not change lies inside another value, so it adds its places to those of the value. The compiler writes a description as a constant in a text for
+  LLVM, so its block is made in the same way as the block of a C function. When the variable `GIULIA_CHECK_MEMORY` is set, a run process walks its region after each
+  call that ends, and checks each value and each pointer against the descriptions. The tests set it
+  ([decision 81](design-decisions.md#81-the-slot-of-a-type-holds-the-description-of-the-type)).
 - **C functions.** A C function has a slot, such as `ccall((:strlen, LIBC))`. Its block gives the address of the function.
   The text of this block has the version of the library, so a new library gives it another key.
 
