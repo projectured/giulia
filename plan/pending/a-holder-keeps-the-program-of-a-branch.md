@@ -6,7 +6,7 @@
 > again with `execv` before it takes a request. The table of holders starts empty at each start, so step 2 builds on that code.
 >
 > **Step 1 is done (2026-12-18), and it stopped the plan** ([section 7](#7-what-step-1-gave)): `list main position`, `save` and the report stay above their
-> limits as copies of a holder, and an edit that many functions reach takes 7 times as long. The plan waits for a decision of the owner.
+> limits as copies of a holder, and an edit that many functions reach takes 7 times as long. The owner then chose a holder for each branch, and not the server (decision 4). The plan waits for a decision between the proposals 1 and 2 of section 7.
 
 ## 1. The goal
 
@@ -40,6 +40,7 @@ The owner answered three questions on 2026-12-18:
 | 1 | Each request of a branch starts from the newest program of the branch in a **holder**: a process that keeps this program in memory. Each request is a copy of the holder. This holds for edits and test reports too, and not only for the requests that read the whole program. |
 | 2 | A holder ends after 10 minutes without a request, and at most N holders are there at one time. N is a setting of the server, such as 8. A new holder ends the holder that waited longest. |
 | 3 | The owner: "We should go on the direction where garbage collection will be implemented soon." The question had three options for the change of a holder after an edit. This plan takes option 1, without the bound that the assistant proposed with it: the request that wrote the new program of a branch becomes its holder, and the old holder ends. The search for free memory of [plan C](the-program-gets-its-memory-back.md) gives the memory of a holder back. |
+| 4 | After step 1, on 2026-12-18: a holder for each branch, and not the server. The owner asked whether the server can keep the programs, because another agent makes the garbage collector of plan C. A copy of the server would then copy the programs of all branches for each request: a copy of a process with 1,320 MB, which is 8 programs of 10,000 functions, takes 40 to 59 ms (section 7). |
 
 All other choices in this plan are proposals of the assistant. Section 3 names each new mechanism.
 
@@ -171,6 +172,7 @@ an edit, so each one is a copy of a holder of the newest program.
 |---|---|
 | a copy of a server with little memory, as now | 0.04 ms |
 | a copy of a process with 170 MB | 1.6 to 1.7 ms |
+| a copy of a process with 1,320 MB, as a server with 8 programs of 10,000 functions | 40 to 59 ms, 300 connections in each round |
 | `MSG_PEEK`, the pass with `SCM_RIGHTS`, and a copy of a holder with 170 MB by `clone3(CLONE_PARENT \| CLONE_PIDFD)` | 1.6 to 1.7 ms, and 2.5 ms for 90 % |
 
 The pass costs no time that the probe can see. The copy of a large process costs 1.6 ms, because the system copies the table of its pages. `clone3` refuses an
@@ -208,7 +210,7 @@ for a decision of the owner, as step 1 says.
    decision 1 of the owner. It is the recommendation of the assistant: the reads get 10 times faster, and an edit stays as fast as now.
 2. **Each request in the holder, as decided,** with one more step that makes an edit in a holder cheap: the readers of each question in memory, and the marks
    of the questions in one list that a copy writes in a few pages. A probe must show the gain first. The copies for the tests and the compile stay large.
-3. **No holder.** Each slow request gets faster where its profile shows the work.
+3. **No holder.** Each slow request gets faster where its profile shows the work. Decision 4 of the owner rejects it.
 
 With each of the three, `save` and the report need work of their own, because a holder does not remove it: the printed text of each definition kept in the
 store, a SHA-256 that is as fast as one in C, and the code of the traced program kept in the store.
