@@ -16,7 +16,7 @@ An agent repeats a few steps. Each step is one command, and no step needs a file
 | 2 | change the code | `set`, `set --whole`, `rename`, `move`, `delete`, `bind` | built |
 | 3 | know whether the change is good | the answer of the edit, which has the results of the tests | built |
 | 4 | find why a test fails | `explain` | built |
-| 5 | try code on values that took long to make | `start`, `evaluate`, `update`, `forget`, `stop`, `instances` | planned |
+| 5 | try code on values that took long to make | `start`, `evaluate`, `update`, `forget`, `stop`, `instances` | built in the server in the language, except `update` |
 | 6 | change many definitions with code | the functions of the tools, called from code in an instance | planned |
 
 `merge` brings the work of a branch into another one, and `compare` shows what changed. `save` writes the program into git, and `load` reads it back.
@@ -32,8 +32,7 @@ they mean this:
   `rename`, are shorter, but no work needs them.
 - **A request takes effect completely, or not at all.** An edit gives one new program, or none. An error in the text, a refused edit and a conflict
   change nothing.
-- **An instance is like a REPL.** The agent keeps values between two requests, and the system changes none of them without a request. This rule is for the
-  planned instances.
+- **An instance is like a REPL.** The agent keeps values between two requests, and the system changes none of them without a request.
 
 Giulia is for programs of any kind. The tools know nothing about a project.
 
@@ -104,7 +103,7 @@ results into its answer ([decision 76](design-decisions.md#76-an-edit-runs-the-t
 
 ## The instances
 
-**Planned** in steps 4 and 5 of the plan. An instance is a process with the program of a branch and the variables of an agent, as a REPL. An agent
+**Built** in step 4 of the plan, in the server in the language. `update` is planned in step 5. An instance is a process with the program of a branch and the variables of an agent, as a REPL. An agent
 makes values one time and uses them in many requests:
 
 ```
@@ -121,15 +120,20 @@ giulia stop work
   instance, and its result is the value of the last expression with each new variable. The compiler checks it as each other function, before it runs.
 - **A request holds no definition.** A new function or struct goes into the branch with `set`.
 - **A copy of the instance is the backup** ([decision 37](design-decisions.md#37-the-code-of-a-request-runs-in-the-instance-and-a-copy-is-the-backup)).
-  The code runs in the instance. When it fails, the instance ends, and the copy takes its place. A probe killed each process at each point of a
-  request: 66,591 kills in 65,334 requests left no half-done state.
+  The code runs in the instance. When it fails, the instance ends, and the copy takes its place and answers. A probe killed each process at each point
+  of a request: 66,591 kills in 65,334 requests left no half-done state. The test of the run process, `giulia run-instance`, stops it at each of its 13
+  points. The backup also watches the connection of the request: when the agent leaves during the code, the backup ends the instance and takes its place.
+  `giulia start --no-backup` makes an instance without the copy, for many short
+  requests in a large instance, or for a C library with threads of its own. Its variables can then be changed in part after a failure, and the
+  answer says so in the field `note`. A crash ends such an instance with all its variables.
 - **An update changes no value.** `update` gives the instance the newest program of its branch. It is refused when a variable is or holds a struct that
   changed, and the answer names the variable and the way to the struct. The agent then moves the data to the new struct with requests of its own. After
-  a `set`, each answer of `evaluate` names the functions that the branch has in a newer version.
+  a `set`, each answer of `evaluate` has the field `newer`, with the newest program of the branch and the functions that it changed.
 - **The limits are those of each run:** one region of memory with at most 4 GB, and 10 s of processor time for a request. `forget` removes a variable, but
   it gives no memory back until [the program gets its memory back](../../plan/pending/the-program-gets-its-memory-back.md).
-- **One request at a time** for each instance. An instance ends one hour after its last request, when its branch is deleted, or when the server stops.
-  The store keeps nothing of it.
+- **One request at a time** for each instance. A request reaches the instance through its socket file `instances/<name>` in the folder of the store, and
+  the instance takes one connection at a time, so a second request waits for the first one. An instance ends one hour after its last request, when its
+  branch is deleted, or when the server stops. The store keeps nothing of it.
 
 ### Three kinds of processes that keep state
 
@@ -137,7 +141,7 @@ giulia stop work
 | --- | --- | --- | --- |
 | a program that runs, `giulia run` | the state of a program, which its own steps change | no request goes to it. It takes each new program of its branch between two steps ([decision 23](design-decisions.md#23-the-command-giulia-run-is-the-process-that-runs-the-program)). | built |
 | a holder | the things of the newest program of a branch | each request of the branch is a copy of the holder. The request that writes a new program becomes the holder. | planned in [the plan of the holder](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md) |
-| an instance | the variables of an agent | the code runs in the instance, and a copy of it waits as the backup | planned |
+| an instance | the variables of an agent | the code runs in the instance, and a copy of it waits as the backup | built in the server in the language |
 
 ## Code that changes the program
 
@@ -176,7 +180,7 @@ The tests of the tools are [QueryTest.jl](../../test/QueryTest.jl) and [WholeTex
 
 ## Limits of today
 
-- The code of an agent can not call the tools yet, and there are no instances.
+- The code of an agent can not call the tools yet. Only the server in the language has instances, and `update` is not built.
 - The comment of a definition can not start with a line such as `# group motion.gl`, because such a line starts a group in the text of a program.
 - The text of a whole program is a fallback, and it costs more than an edit of some definitions. With 10,000 functions, `set --whole` takes 100 ms and
   adds 70 MB to the memory of the compiler in the server in Julia. The server in the language reads the whole program from the store for each such

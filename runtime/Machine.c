@@ -20,6 +20,8 @@
 static const size_t KEPT_SIZE = 16 << 20;
 
 static Machine machine;                 // that of the normal runs
+static bool is_region_kept;             // an instance keeps what its requests made
+static bool has_kept_run;               // and its first run started with a free region
 static char fault_text[400];
 static const char *fault;               // why the last run ended, and the number of its bytes
 static int64_t fault_size;
@@ -258,7 +260,8 @@ Machine make_machine(size_t size, void (*leave)(void)) {
 // room, so a place behind the last element holds 0 or a value that lives.
 
 enum { PAGE_SIZE = 1 << 16, LARGE_SIZE = PAGE_SIZE / 4, FREE_PATTERN = 0xdb };
-enum { HELD_ROOM = 4 << 20 };          // two for each word of a stack of 16 MB
+enum { HELD_WORD_ROOM = 1 << 20 };     // the held words of `hold_words`
+enum { HELD_ROOM = (4 << 20) + 2 * HELD_WORD_ROOM };              // two for each word of a stack of 16 MB, and for each held word
 static const int64_t SEARCH_SIZE = (int64_t)256 << 20;
 enum PageState { PAGE_UNUSED, PAGE_SMALL, PAGE_LARGE_FIRST, PAGE_LARGE_REST };
 
@@ -299,6 +302,8 @@ typedef struct {
     char *moved_next, *moved_end;       // the free part of the page that gets the moved values
     int64_t moved_page;
     const char *stack_end;              // the highest address of the stack of the run
+    const char *const *held_words;      // words outside of the stack that count as those of the stack: the variables of an instance
+    int64_t held_word_count;
 } Memory;
 
 static Memory memory;
@@ -379,14 +384,19 @@ static void add_held_value(char *value) {
     memory.pages[find_page(value - HEADER_SIZE)].is_fixed = true;
 }
 
-// Reads each word of the stack from the frame of this function to the start of the run. It runs before the marks of the last search go.
+static void add_held_word(char **table, const char *word) {
+    add_held_value(find_value(table, word));
+    add_held_value(find_value(table, (const char *)((uintptr_t)word - 1)));             // a word that points exactly to the end of a value
+}
+
+// Reads each word of the stack from the frame of this function to the start of the run, and each held word of `hold_words`. It runs before the
+// marks of the last search go.
 static __attribute__((noinline)) void find_held_values(char **table) {
     volatile int64_t here = 0;
     memory.held_count = 0;
-    for (const char *const *word = (const char *const *)((uintptr_t)&here & -(uintptr_t)8); (const char *)word < memory.stack_end; word++) {
-        add_held_value(find_value(table, *word));
-        add_held_value(find_value(table, (const char *)((uintptr_t)*word - 1)));       // a word that points exactly to the end of a value
-    }
+    for (const char *const *word = (const char *const *)((uintptr_t)&here & -(uintptr_t)8); (const char *)word < memory.stack_end; word++)
+        add_held_word(table, *word);
+    for (int64_t index = 0; index < memory.held_word_count; index++) add_held_word(table, memory.held_words[index]);
 }
 
 static void add_work(char *value) {
@@ -837,9 +847,19 @@ void prepare_pages(size_t size, void (*leave)(void)) {
     machine.next = machine.end = NULL;
 }
 
-// Gives the machine to a program, with its whole region free. `stack_end` is the highest address of the stack of the run.
+// Each run after this one continues with all that the runs before it made: the values, the marks of the last search, and the fixed values.
+void keep_region(void) { is_region_kept = true; }
+
+// Gives the machine to a program, with its whole region free, or with what the runs of an instance made. `stack_end` is the highest address of
+// the stack of the run.
 void start_run(Program *program, const char *stack_end) {
     program->table[0] = (char *)&machine;
+    set_fault(0);
+    if (is_region_kept && has_kept_run) {
+        memory.stack_end = stack_end;
+        return;
+    }
+    has_kept_run = is_region_kept;
     if (!memory.is_used) {
         char *kept_end = machine.region + KEPT_SIZE;
         if (machine.next > kept_end) madvise(kept_end, machine.next - kept_end, MADV_DONTNEED);
@@ -859,7 +879,22 @@ void start_run(Program *program, const char *stack_end) {
         machine.next = machine.end = memory.room_end = NULL;
     }
     fixed_count = 0;
-    set_fault(0);
+}
+
+// The values that `words` point into live in the next runs, and their pages do not move, as for the words of the stack. `size` is in bytes, and
+// the words stay where they are until the next call of this function.
+void hold_words(const char *words, int64_t size) {
+    if (size / 8 > HELD_WORD_ROOM) fail("the held words are too many");
+    memory.held_words = (const char *const *)words;
+    memory.held_word_count = size / 8;
+}
+
+// The bytes of the pages that hold values, or of the region that the runs use without pages.
+size_t get_used_memory(void) {
+    if (!memory.is_used) return machine.next - machine.region;
+    size_t size = 0;
+    for (int64_t page = 0; page < memory.page_count; page++) size += memory.pages[page].state != PAGE_UNUSED ? PAGE_SIZE : 0;
+    return size;
 }
 
 const char *get_fault(int64_t *size) {

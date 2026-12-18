@@ -44,6 +44,8 @@ way to edit, and this plan adds no command that changes a part of a definition.
 | 5 | An instance takes new versions when the agent asks. The system only checks that no old value of a changed struct exists and that no changed function runs. It converts nothing, and it makes no value again without a request. | the owner, 2026-12-17, in the discussion about the port of the editor |
 | 6 | Giulia is for programs of any kind, and has no knowledge of projectured. | the owner, 2026-12-17 |
 | 7 | `list` with a text prints the lines that contain it, a group limits a query, `uses` takes more than one name, and `compare` prints only the changed lines. | the owner, 2026-12-17, who accepted this proposal after step 1 |
+| 8 | The backup of an instance is there by default. `giulia start --no-backup` makes an instance without it, for many short requests in a large instance, or for a C library with threads of its own. The rule for the branch has no such option. | the owner, 2026-12-18, who accepted this proposal |
+| 9 | The run process prints a value in C until plan A gives the print of the language. Its text is the text that `repr(value; context = :limit => true)` gives in Julia for the same value: one line, Julia code, the first ten and the last ten items of a long array. | the owner, 2026-12-18: "Yes but print should follow Julia's print", and "Yes" to the form of `repr` |
 
 All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
 
@@ -142,12 +144,15 @@ A request can change two things: the instance in which it runs, and the branch o
   waits. The code runs in the instance. When it ends well, the backup is thrown away. In each other case the instance ends,
   and the backup takes its place. The other cases are an error, a full stack, a limit, a crash, and an agent that ends the
   command. The server ends an instance only after the backup said that it is there, because an agent can end a request before
-  the copy exists.
+  the copy exists. *Changed during the work* (part 3.2): the backup ends the instance itself when the connection of the request closes, so the server
+  ends no instance when an agent leaves.
 - **The branch.** The server holds the changed program in memory until the code ends. Then it stores one program and moves
   the branch. So 40 changes are one edit, with one check, one compile and one run of the tests.
 - **Both together.** The instance first says that the code ended, and it runs no more code of the agent. Then the server
   stores the edit, and then the backup ends. If the instance dies after the server stored the edit, the backup does not take
   its place. The instance is then gone, as after `stop`, and the answer says so.
+- **An instance without a backup** (decision 8). When its code fails, the instance stays, and the answer says that the variables can be changed in part. A
+  crash ends it with all its variables. The rule for the branch holds also for such an instance.
 - **Another agent changed the branch in this time.** A request that changes the program then fails, and nothing takes
   effect. The agent sends it again. A request that only reads goes on with the program that it started with.
 - **An update of the instance** is a request too, and follows the same rule.
@@ -280,7 +285,8 @@ come before step 7 of the plan of the compiler, because the agents that change t
 **The order.** The owner agreed on 2026-12-17 that step 2 starts before the server in Giulia exists. The things of a program, with
 all their uses, are in the compiler, and the compiler is in Giulia. So the queries are functions of the language now, and only the lines
 of Julia that read a command and write its answer are written again with the new server. The same holds for step 3. Two parts of step 2 need
-the tools as a program of their own, so they come with step 4: the one table of section 7 with its help, and the calls of the queries from the code of an agent.
+the tools as a program of their own, so they come with step 6: the one table of section 7 with its help, and the calls of the queries from the code of an agent.
+The owner agreed on 2026-12-18 that they move from step 4 to step 6, because the calls from code need the variable `program`.
 
 - [x] **Step 1: the probe.** It has two parts, and no compiler.
   *The instance:* the program of section 5, with deliberate kills at random moments, also between the last steps of a
@@ -292,7 +298,7 @@ the tools as a program of their own, so they come with step 4: the one table of 
   *Done 2026-12-17*, see section 10.1. The first condition holds. The second one did not, and the owner accepted a change of
   the queries, with which they answer 90 to 91 %.
 - [x] **Step 2: the queries.** `uses`, `compare`, `list` and `show` with more things, in the forms of section 4, as functions of the
-  compiler and as commands. The table and the help of section 7, and the same answer from a command and from the code of an agent, come with step 4.
+  compiler and as commands. The table and the help of section 7, and the same answer from a command and from the code of an agent, come with step 6.
   *Done when* `find_uses` agrees with a search in the contents of the whole program in 1,000 random programs, and the changed lines of `compare` make one
   text from the other.
   *Done 2026-12-17*, see section 10.2. Both conditions hold.
@@ -300,13 +306,16 @@ the tools as a program of their own, so they come with step 4: the one table of 
   *Done when* `show` and then `set --whole` change nothing in 1,000 random programs, and random changes of the whole text
   give the program of this text.
   *Done 2026-12-17*, see section 10.3. Both conditions hold.
-- [ ] **Step 4: the instances.** `start`, `evaluate`, `forget`, `stop` and `instances`.
+- [x] **Step 4: the instances.** `start`, `evaluate`, `forget`, `stop` and `instances`.
   *Done when* the example of section 3 runs without its `update`, and each case of section 5 that ends a request leaves the
   variables as they were.
+  *Done 2026-12-18* on the branch `instances`, see 10.4. Both conditions hold. After the merge of `main` with the fix of the empty block of an array
+  (90466e2), the 37 test files pass with 69,286 checks.
 - [ ] **Step 5: the update of an instance.**
   *Done when* the two examples with `update` run, and a struct that changed is refused in each place where a variable can
   hold it: a field, an array, and an array in a field.
-- [ ] **Step 6: code that reads and changes the program.** The variable `program`, with the functions of section 4.
+- [ ] **Step 6: code that reads and changes the program.** The variable `program`, with the functions of section 4, and the one table of section 7
+  that gives each command its function and makes the help.
   *Done when* the second example of section 3 makes one program, an error at caller 25 makes none, and two agents on one
   branch never lose an edit.
 - [ ] **Step 7: the proof, the measures and the comparison.** Section 11, with a report in this plan.
@@ -445,6 +454,246 @@ form of the text, an example, and a table of what each of the two commands does.
 | `set --whole` with the whole program, and its tests | 100 ms | 70 MB |
 
 The whole text is a fallback, and no limit was set for it. [run-measures.jl](../../test/run-measures.jl) now has 250 ms as number 11, a proposal of the assistant.
+
+### 10.4 The design of step 4
+
+Written on 2026-12-18, before the work. All choices are proposals of the assistant, but where a line names the owner.
+
+**The parts of the system.**
+
+```
+agent ── giulia evaluate work 'code' ──> server ── a copy of the holder of the branch of `work` ──> instance `work` (a run process)
+                                                    checks the code as a function, and compiles it     makes its backup, runs the code,
+                                                    with the program of `work`                         and prints the value
+```
+
+- **An instance is a run process** with a new way to work, `giulia run-instance`. It maps the code file, as a test and a program that runs, and it keeps
+  its region between two requests. Today `start_run` empties the region before each call.
+- **The server knows each instance in the table of the holders** of [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md): the same way to
+  read the command before a process exists, to give a connection to a process, and to end a process after a pause. An instance ends one hour after its
+  last request, and it does not count in the N of the holders.
+- **A request goes to a copy of the holder of the branch of the instance.** The copy checks and compiles the code, and sends the machine code and the
+  layout of the variables to the instance. When the instance has an older program than the holder, the copy reads that program from the store, as the
+  plan of the holder does for `--from`.
+- **The machine code of a request** goes into the code file, as each other block. Its key is its text for LLVM, so the same code with the same types of
+  variables compiles one time. `collect` keeps the code and the program of each instance.
+
+**A request is a function.** The copy makes a function from the code of the agent. Its arguments are the variables of the instance, with their types.
+The compiler checks it as each other function, and the store gets no definition. Its result is a block in memory with the value of the last expression
+and each variable that the code assigns at its top level. A variable that the code first assigns in a loop belongs to the loop, as in a function of
+Julia. The REPL of Julia makes such a variable a variable of the session, so the comparison with Julia runs the code of a request as a function too.
+
+**The answer.** As section 8: the value, its type, the names of the variables that the code assigned, the time, and the functions that the branch has in
+a newer version. The value is the text that `repr(value; context = :limit => true)` gives in Julia, so an array of 10,000 numbers shows the first ten and
+the last ten. A change in place, such as `push!(table.rows, row)`, is not in the list of the assigned variables.
+
+**The backup.** Before the code runs, the instance makes a copy of itself with `fork`, and the copy waits on a pipe. When the code ends well, the copy
+ends. When it fails, the instance ends, and the copy tells the server that it is the instance now. An instance from `start --no-backup` makes no copy.
+
+**The update.** The copy compares the struct key of the type of each variable in the old and in the new program, as a program that runs does for its
+state. A different key refuses the update, and the answer names the variable and the way to the struct, such as `table.rows[...]`.
+
+**New mechanisms** that step 4 adds:
+
+1. The run process keeps its region between two calls.
+2. The compiler gets a question for the code that calls a request: it reads each variable from a block, and writes the result and each assigned
+   variable into another block. It is like `ASK_CALLER`, but the types of the result block come from the check of the request.
+3. The run process prints a value of each type: numbers, `Bool`, texts, arrays and structs, with the form and the cut of `repr` of Julia. The
+   compiler gives it a description of each type, as the text of a state for a program that runs, but with pointers, arrays and texts.
+4. The backup tells the server through its socket that it took the place of the instance.
+
+**What the language does not have yet.** The block of the result is no value of the language: the code of the agent never sees it. So it needs no tuple.
+But the print of mechanism 3 is a part of [plan A](the-language-gets-the-values-of-julia.md), in its step 4, and that step needs the closures and the type
+parameters of plan B. Mechanism 3 is a print in C for the language of today, and plan A then prints a struct with its own method of `show`.
+The comparison with Julia checks each printed value against the text of Julia. The language has no floats yet. When plan A adds them, the print must give
+the digits of Julia: the shortest text that reads back as the same float, which `printf` of C does not give directly.
+
+**The parts of step 4,** each with its tests and a commit:
+
+1. ~~The compiler: a request as a function, its block of variables, and the description of the types for the print. The tests run the same code as a
+   function in stock Julia.~~ **Done** (072210a): [Request.gl](../../compiler/Request.gl) and `ASK_REQUEST`. `RequestTest` has 80 checks, and the 34
+   test files pass with 68,561 checks. The comparisons `language` (30 rounds), `proof` (10) and `programs` (10) find no difference.
+2. ~~The run process: `run-instance`, the region that stays, the backup, and the print. A test in C kills the instance at each point of a request, as the
+   probe of step 1 did.~~ **Done:** [InstanceRun.c](../../runtime/InstanceRun.c), [Print.c](../../runtime/Print.c) and `InstanceTest`, with 412 checks.
+   The 35 test files pass with 68,907 checks. *Changed during the work:* the test of each point is in Julia, with a build of the run process that has
+   test points, and not in C. See "Part 2 in detail".
+3. ~~The server: `start`, `evaluate`, `forget`, `stop` and `instances`, with the table of the holders. This part starts after the plan of the holder
+   lands.~~ **Done** (7fd99fc, 09fcf59): see "The work of part 3". `InstanceCommandTest` has 39 checks.
+4. ~~The done condition of step 4: the example of section 3 without `update`, and each case of section 5 that ends a request.~~ **Done:** see "The
+   work of part 4".
+
+**Part 1 in detail.** All choices are proposals of the assistant.
+
+- **A new question, `ASK_REQUEST`.** Its name is a text: the count of the variables of the instance, a line with the name and the type of each, and then
+  the code. The answer has the errors with their lines in the code, or: the variables that the code gets, the type of its value, the variables that it
+  gives back, the description of the type of the value, and the code for LLVM with the slots that it needs, as `ASK_CODE`. The first slot of this code is
+  the request itself, and it gets the number 0.
+- **The variables that a request gets.** A variable of the instance is an argument, except when the code first gives it a value at its top level, before
+  any read. Only such a variable can get another type, as `x = "a"` when `x` was an `Int`. An assignment in an `if` or a loop changes the variable of the
+  instance, as the REPL of Julia does, so the type must stay the same there.
+- **The variables that a request gives back** are those that the code assigns, and that do not belong to a loop. Each has a flag in the result: an
+  assignment sets it. A variable that no path assigned keeps its old value, or it does not come into the instance.
+- **The value of a request** is the value of its last statement when this statement is an expression or an assignment. A statement that gives no
+  value in the language gives the request no value: a loop, an `if`, and a call of a function without `return`, such as `push!`. The answer then has
+  no value, where the REPL of Julia can show one. A `return` ends the request with its value. If two paths give values of two types, the request is
+  refused, because a value has one type. *Changed during the work:* the design said that an `if` gives the value of its branch. But an `if` is no
+  expression in the language, and a function without `return` gives no value, so the request follows the language and needs no rule of its own.
+- **The code of a request** has the form of a caller, `request(table, unused, result, arguments)`, so the run process calls it as each caller. It reads
+  each variable at its offset in the argument block, and writes the value, the flags and the variables at their offsets in the result block. The compiler
+  computes the offsets, with the rules of LLVM for the size and the alignment of each type, and the run process uses the same offsets. The code does not
+  mark a slot, because the request has none.
+- **The description of a type** for the print is a text: for each type that the value can reach, its kind, its size, and the name that Julia prints. A
+  struct has each field with its name, its type and its offset, and an array has the type of its elements. The server gives the names of the user in the
+  place of the long numbers.
+- **The tests** check the answers of `ASK_REQUEST`, and that LLVM compiles each code. A comparison runs each request as a function in stock Julia, and
+  compares the types of the variables and of the value. The run of the code comes with part 2.
+
+**Part 2 in detail.** All choices are proposals of the assistant, but where a line names the owner.
+
+- **`giulia run-instance <code file>`** reads its requests from its input and writes its answers to its output. The start gives the slots, the entries,
+  the memory limit and the backup flag. Then three requests: `evaluate` (the code, the time limit, and the offsets of the arguments, of the value and of
+  the variables), `forget` (names), and `state` (the process, the bytes of the region in use, and the names). The head of `InstanceRun.c` gives the bytes.
+  The server of part 3 speaks this form to the instance.
+- **The region stays.** `keep_region` makes `start_run` keep the region of the runs before. A variable is a copy of the bytes of its place in the
+  result block. A value that a variable points to stays in the region.
+- **The order of the end of a request.** The test of each point found two faults of the first form, and the order now is:
+  1. When the code ends well, the instance prints the value, writes `d` into the pipe, waits until the copy ends, and only then answers. A death of the
+     instance after `d` loses the instance with no answer. The first form answered first and wrote `d` after it, so a death between the two gave two
+     answers: `passed` from the instance, then `crashed` from the copy with the old variables.
+  2. When the code fails, the instance writes `f`, the outcome and the text of the fault into the pipe, and ends. The copy writes the answer, so the
+     process of the answer is the copy, which is the instance now. A message that is not complete gives the answer `crashed`.
+  3. The instance ignores `SIGPIPE`. In the first form, a copy that something killed made the write of `d` kill the instance, and section 5 allows a loss
+     only when both die.
+- **The variables of an instance are held words of the search for free memory.** After the merge of the search of plan C (decisions 91 and 92), a
+  run keeps its values in pages, and a search frees and moves values that no word of the stack reaches. The variables of an instance lie outside of
+  the stack, so before each request the instance gives the bytes of all variables to `hold_words`: the search treats them as words of the stack, so
+  their values live and their pages do not move. The kept region keeps the pages, the marks of the last search and the fixed values. A test makes
+  60,000 short-lived values in three requests while other variables wait, with the settings of the tests that search after each 100 values and
+  move each page. Without the held words, it fails.
+- **A request can bring slots.** A request can make a type that the program did not make before, such as `Vector{Vector{Int}}`, and then needs the
+  slot of its description (decision 90). So `evaluate` gives the count of the slots, which can grow, and the entries of the new slots.
+- **Open: a fault of the moves of `main` shows on this branch.** The test "random faults in the compiler" of `ExplanationTest` puts the fault
+  `index > 0` → `index > 1` into `find_checked_variable` of the compiler. With the compiler of this branch, the run of its tests then ends with "the
+  array at … does not fit its elements at 0xfffffffffffffff6". It needs `GIULIA_MOVE_ALL`, it comes with the runtime of `main` too, and with the
+  compiler of `main` the same fault gives a test that fails as it must. Code without C calls can not break memory, so the fault is in the moves.
+- **The print** follows `repr(value; context = :limit => true)` of Julia 1.14, as decision 9 says: the type before an array when Julia shows it, the cut
+  of an array with more than 20 elements, `Bool` as `1` and `0` in an array of `Bool`, unsigned numbers in hex, the escapes of a text, the bytes of a
+  character that is not valid, and `#= circular reference @-d =#`. [Printable.h](../../runtime/Printable.h) has the 739 ranges of code points that
+  `isprint` of Julia accepts; [make-printable.jl](../../test/make-printable.jl) makes it.
+- **A new mechanism for the tests: test points.** A build with `-DTEST_POINTS` stops the instance, as a kill does, at the points that
+  `GIULIA_TEST_POINTS` names, in its second request. The normal build has no such code. There are 13 points: 8 on the way of a request that ends well,
+  3 on the way of one that fails, and 2 in the copy.
+- **The tests** (`InstanceTest`):
+  - the variables stay between requests, and `forget` removes one;
+  - a request that fails takes no effect, with and without a backup;
+  - the print equals `repr` of stock Julia for 38 values of all kinds, all code points in texts of 65,536 characters, and 200 texts of random bytes;
+  - each point, and the points 2 and 13 together, for a request that ends well and one that fails: the outcome, and the variables after it, are those
+    of a table in the test. A run with the first order fails at the points 5 and 6, and waits at point 7 for a second answer;
+  - 60 kills at random times in a request of 4,000,000 numbers. A run gave 11 `crashed` with the old variables, 41 `passed` and then no instance, and 8
+    with no answer.
+
+**Part 3 in detail.** All choices are proposals of the assistant. The commands are in the server in the language only, as `write-seed` and `build`: the
+holders are there, and the server in Julia answers them with the help.
+
+- **The commands.**
+  - `giulia start <branch> <name> [--no-backup]` is a command of its branch, so the holder of the branch answers it. The copy of the holder starts
+    `giulia run-instance` beside the server with `CLONE_PARENT`, so the server is its parent and it ends with the server. The answer has the name, the
+    branch, the program and the process.
+  - `giulia evaluate <name> <code>`, with `-` for the input as the code. The server finds the branch of the instance in its table, and gives the request
+    to the holder of that branch. The copy asks the instance for its variables and their types, checks and compiles the request with the program of the
+    instance, and runs it there. The answer has the value, its type, the changed variables, the outcome and the milliseconds, or the errors of the
+    compiler with their lines.
+  - `giulia forget <name> <variable>...` and `giulia stop <name>`: a copy of the server sends the request to the instance.
+  - `giulia instances`: a copy of the server asks each instance for its state: the name, the branch, the program, the process, the age, the memory, and
+    the variables with their types. An instance that runs a request does not answer within 0.2 s, and the list says that it is busy.
+  - A name has 1 to 64 letters, digits, `-` and `_`, because it is the name of a file.
+- **The instance listens on a socket,** `instances/<name>` in the folder of the store, and takes one connection at a time. So a second request waits until
+  the first one ends, without a lock, and each copy reaches the instance without the server. *Changed during the work:* 10.4 said that the server gives
+  the connection to the process. But the instance compiles nothing, so the copy of the holder must talk with it, and a file of a socket lets it.
+- **The row of an instance** in the table of the holders has the state `ROW_INSTANCE`, the text `<name>`, a line end and `<branch>`, the process, the
+  program, and the end of a socket pair. It does not count in the N of the holders. After one hour without a request (`GIULIA_INSTANCE_PAUSE`, in
+  seconds), the server sends `END` on the pair, and the instance ends between two requests. The row stays until each process of the instance closed its
+  end of the pair, and then the server deletes the file of the socket. The backup has a copy of the end of the pair, so the row stays when the backup
+  takes the place of the instance. *Changed during the work:* mechanism 4 of 10.4, a message of the backup to the server, is not necessary.
+- **The backup watches the connection.** When the connection closes during the code, as when the agent ends the command and the server ends the copy of
+  the holder, the backup ends the instance and takes its place. So the request takes no effect, as section 5 says.
+- **The instance keeps the type of each variable,** because the server keeps nothing between two requests.
+- **The machine code.** The copy gets the code of each slot that the request reaches with `use_code!`, and the code of the request as a block whose key
+  is its text for LLVM. The instance maps the code file that was current at its start, and holds its lock, so `collect` does not delete the file. After
+  `collect` wrote a new code file, `evaluate` is refused with the reason, and the agent starts a new instance. This is a limit of step 4.
+- **The tests** start the server in the language: the variables stay between requests; a second request waits for the first; `stop`, `forget` and
+  `instances`; a request that fails, and a kill of the copy of the holder during the code, leave the variables as they were; an instance ends after the
+  pause and with the server; two instances of two branches do not wait for each other.
+
+**The work of part 3:**
+
+- [x] **3.1 The run process listens on a socket.** [InstanceRun.c](../../runtime/InstanceRun.c) reads the start from its input: the counts, the memory
+  limit, the backup, the file of the control socket or -1, the program, the code file, the entries, and the texts of the path of the socket, the name
+  and the branch. It writes one byte when it listens, and then reads nothing more from its input. Each request and each answer has the number of its
+  bytes first, so a request that is not complete closes the connection, and the instance takes the next one. An answer to a connection that closed is
+  no fault. `evaluate` gives the microseconds of the code; `forget` gives the names that it forgot; `state` gives the process, the memory, the program,
+  the code file, the seconds since the start, the name, the branch, and the name and the type of each variable; `stop` ends the instance after its
+  answer. *Found during the work:*
+  - A request that does not fit the instance, as an argument with another type than its variable, a block with a wrong size, or an entry outside the
+    code file, gets the outcome -1 and the reason. Before, the instance ended. `has_code` in [Program.c](../../runtime/Program.c) tells whether an
+    offset lies in the code file, so the instance checks an offset before `get_code`, which ends the process.
+  - The backup watches the connection for `POLLHUP` only, which comes when the client closed the connection. A client that only ends its writes still
+    waits for its answer.
+  - When the backup sees the close, it kills the instance only while the instance is its parent, and it is the instance then, also when the instance
+    wrote `d` just before: nobody got an answer, so the request takes no effect.
+  - The test has five new parts: the state and `forget`; a request that does not fit; a second connection that waits; a connection that closes during
+    the code; and the control socket, with a message and with a close. `InstanceTest` has 525 to 535 checks: the kills at random times give a varying
+    count. A mutation without the kill of the backup made the test of the close wait without end, so that test now waits at most 30 s.
+- [x] **3.2 The commands in the server in the language.** [Instance.gl](../../server/Instance.gl) answers `start`, `evaluate`, `forget`, `stop` and
+  `instances`; [Holder.gl](../../server/Holder.gl) keeps the rows of the instances, ends them after their pause, and deletes their socket files.
+  `delete-branch` stops each instance of the branch. The server in Julia refuses the five commands: only the server in the language has instances.
+  *Found during the work:*
+  - `ask` gives an empty text for a question that needs the questions of its chain first. `find_question_text!` in
+    [TestRun.gl](../../server/TestRun.gl) asks them, and `find_reached_slots` uses it too.
+  - The names in a stored program are numbers of things. So the copy binds the names of the request to the things of the program of the instance, and
+    the answer shows the names in the value, in the types and in the errors.
+  - The code of a request is a block whose key is its text, with `use_request_code!` in [Code.gl](../../server/Code.gl).
+  - A second `start` with a name that exists fails in the bind of the socket file, and the answer says that an instance with this name exists.
+  - At its start, the server deletes the socket files of the instances of an earlier server, because those instances ended with it.
+  - `start` needs the holders: with `GIULIA_HOLDERS=0` it is refused.
+  - When the branch moved after the start of the instance, the answer of `evaluate` has `newer`: the newest program of the branch and the functions
+    that it changed. The instance still runs the program of its start until `update`.
+  - `delete-branch` asks each instance for its state before it reads the first answer, and then stops the instances of the branch. An instance that runs
+    a request answers after the request, so `delete-branch` can wait up to the time limit of a request.
+  - *Changed during the work:* section 5 says that the server ends an instance only after the backup said that it is there. The server never ends an
+    instance when an agent leaves: the backup watches the connection and ends the instance itself. When the connection closed before the backup
+    existed, the backup sees the close at once, because the close stays set on the connection. So the message of the backup is not necessary.
+- [x] **3.3 The tests and the documents.** [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl) starts the server in the language: the variables
+  stay between requests and a request that fails changes none; `newer` after a `set`; `forget`, `stop` and `instances`; a second request waits for the
+  first, and an instance of another branch does not; `delete-branch` stops the instances of its branch; an agent that leaves during the code leaves the
+  variables as they were; an instance ends after its pause and with the server. [agent-tools.md](../../documentation/design/agent-tools.md) and
+  [system-anatomy.md](../../documentation/design/system-anatomy.md) name the commands.
+- **Limits that part 3 leaves open:**
+  - A copy of a holder that is killed after the start of the instance and before its message to the server leaves an instance without a row. It ends
+    with the server, and its process stays as a zombie of the server until then.
+  - The answer shows the names in a value with the names of the program. A text value that holds the internal name of a thing shows that name too.
+  - An instance that starts during a `delete-branch` of its branch, after the stops, lives until its pause.
+  - The answer of a request that failed does not name the C functions that ran, as section 5 says.
+
+**The work of part 4:**
+
+- [x] **The example of section 3 without `update`.** `InstanceCommandTest` reads a file of rows with `open`, `read` and `close` of libc into the
+  variable `table` of an instance, and then deletes the file. `remove_empty_rows!` changes the table in place, and `sum_column` gives the wrong sum.
+  After a `set` with the fixed body, the instance still gives the wrong sum, because it keeps the program of its start, and the answer has `newer` with
+  `sum_column(Table, Int)`. Nobody reads the file again.
+- [x] **Each case of section 5 that ends a request.** `InstanceTest` runs each case with and without a backup: an error, a full stack, the time limit
+  (0.5 s), the memory limit (64 MB), and a crash. With a backup, the variables are as they were after each case. Without a backup, the changes in place
+  stay, the instance stays, and a crash ends it. `InstanceCommandTest` runs an error, a full stack, a crash and an agent that leaves through the
+  commands. The commands have the fixed limits of 10 s and 4 GB, so the limits are tested in the run process with small values.
+  *Found during the work:*
+  - The state of an instance now has its backup flag. So the answer of a request that failed in an instance without a backup has a `note` that the
+    variables can be changed in part, and `instances` shows `backup`.
+  - An answer that does not come means that the instance ended and no backup took its place. The message says that its variables are gone.
+  - A function that calls itself as `f(x + 1) + 1` becomes a loop in LLVM, and fills no stack. The tests use `0 - f(x - 1)`, as `TestRunTest` does.
+- **Moved to step 6:** section 10 said that two parts of step 2 come with step 4: the one table of section 7 with its help, and the same answer from a
+  command and from the code of an agent. The design of step 4 did not have them, and the calls from code need the variable `program` of step 6. The
+  owner agreed on 2026-12-18 that both move to step 6. Until then, the help of the five commands of step 4 is written by hand in
+  [Usage.gl](../../server/Usage.gl).
 
 ## 11. The proof and the measures
 

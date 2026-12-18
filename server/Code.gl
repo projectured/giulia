@@ -196,6 +196,25 @@ function try_to_use_code!(program::Program, kind::Int, slots::Vector{Int}, signa
     return CodeUse(numbers, places, callers, compiled, keys, caller_keys, "", file)
 end
 
+# The place of the block of the code of a request of an instance, for the processor of this machine. The key of the block is the number of its text for LLVM
+# in the store, so the same text compiles one time.
+function use_request_code!(program::Program, text::String)
+    store = program.store.store
+    target = get_local_target(store)
+    start_writing!(store)
+    key = store_text!(store, text)
+    end_writing!(store)
+    if find_code_place(store, key, target.machine) < 0
+        works = [CodeWork(key, text, 0)]
+        made = make_blocks(program, works, target.processor)
+        if made.fault != ""
+            error(made.fault)
+        end
+        add_blocks!(store, works, made.blocks, target.machine)
+    end
+    return find_code_place(store, key, target.machine)
+end
+
 function find_code_places(store::Store, keys::Vector{Int}, machine::Int)
     places = Int[]
     for key in keys

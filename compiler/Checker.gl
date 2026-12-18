@@ -17,6 +17,9 @@ mutable struct FunctionChecker
     obstacle_node::Int
     field_nodes::Vector{Int}                 # the uses of fields that the binder or the printer must know about
     field_names::Vector{Int}
+    is_request::Bool                         # the function is the code of a request, and its result type is the type of its value
+    value_variable::Int                      # in a request, the variable without a name that keeps the value of the last statement, or 0
+    value_node::Int                          # the number of this statement
 end
 
 # The text for LLVM of a function, in the parts that `compute_code` puts together.
@@ -155,7 +158,7 @@ function read_function_answer(program::Program, text::String)
 end
 
 function check_function(program::Program, slot::Int, tree::Node)
-    checker = FunctionChecker(program, slot, tree, Int[], Int[], Int[], Layout[], Int[], Int[], String[], 0, 0, 0, Int[], Int[])
+    checker = FunctionChecker(program, slot, tree, Int[], Int[], Int[], Layout[], Int[], Int[], String[], 0, 0, 0, Int[], Int[], false, 0, 0)
     name = get_text(program.names, tree.name)
     if !is_thing_number(name)
         # The long number of a thing belongs to nothing else. Only a program without numbers can have this error.
@@ -258,24 +261,30 @@ end
 
 function check_statements!(checker::FunctionChecker, block::Node)
     for statement in block.children
-        if statement.kind == NODE_ASSIGNMENT
-            check_assignment!(checker, statement)
-        elseif statement.kind == NODE_IF
-            check_type_of!(checker, statement.children[1], NAME_BOOL, "`if`")
-            check_statements!(checker, statement.children[2])
-            check_statements!(checker, statement.children[3])
-        elseif statement.kind == NODE_RETURN && length(statement.children) > 0
-            check_result!(checker, statement)
-        elseif statement.kind == NODE_WHILE
-            check_type_of!(checker, statement.children[1], NAME_BOOL, "`while`")
-            check_loop_body!(checker, statement.children[2], length(checker.variables))
-        elseif statement.kind == NODE_FOR
-            check_for!(checker, statement)
-        elseif statement.kind == NODE_CALL
-            statement.type = find_call_type!(checker, statement)
-        elseif statement.kind == NODE_C_CALL
-            statement.type = find_c_call_type!(checker, statement)
-        end
+        check_statement_types!(checker, statement)
+    end
+end
+
+function check_statement_types!(checker::FunctionChecker, statement::Node)
+    if statement.kind == NODE_ASSIGNMENT
+        check_assignment!(checker, statement)
+    elseif statement.kind == NODE_IF
+        check_type_of!(checker, statement.children[1], NAME_BOOL, "`if`")
+        check_statements!(checker, statement.children[2])
+        check_statements!(checker, statement.children[3])
+    elseif statement.kind == NODE_RETURN && length(statement.children) > 0
+        check_result!(checker, statement)
+    elseif statement.kind == NODE_RETURN && checker.is_request
+        add_request_value!(checker, statement, NAME_NOTHING)
+    elseif statement.kind == NODE_WHILE
+        check_type_of!(checker, statement.children[1], NAME_BOOL, "`while`")
+        check_loop_body!(checker, statement.children[2], length(checker.variables))
+    elseif statement.kind == NODE_FOR
+        check_for!(checker, statement)
+    elseif statement.kind == NODE_CALL
+        statement.type = find_call_type!(checker, statement)
+    elseif statement.kind == NODE_C_CALL
+        statement.type = find_c_call_type!(checker, statement)
     end
 end
 
@@ -369,7 +378,9 @@ end
 
 function check_result!(checker::FunctionChecker, node::Node)
     type = find_value_type!(checker, node.children[1])
-    if checker.result_type == 0 && checker.tree.children[2].kind == NODE_NONE
+    if checker.is_request
+        add_request_value!(checker, node, type)
+    elseif checker.result_type == 0 && checker.tree.children[2].kind == NODE_NONE
         checker.result_type = type
     elseif type != 0 && checker.result_type != 0 && type != checker.result_type
         add_check_error!(checker, node, combine_texts(["the result of ", get_text(checker.program.names, checker.slot), " is ",
