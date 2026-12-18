@@ -460,6 +460,22 @@ shows. Without a setting, a search starts as section 5 says.
     the section "The memory of a run" of the [anatomy](../../documentation/design/system-anatomy.md#the-memory-of-a-run), and the requirement
     [GR-MEMORY-BACK](../../documentation/requirement/requirements.md#gr-memory-back) describe it.
 - [ ] **Part 3: the moves,** with `fix_address!` and `free_address!`. *Done when* all tests pass while each page that can move moves at each search.
+  **The moves: done.** `fix_address!` and `free_address!` are open. All 31 test files pass with the three settings (68,443 checks, 98.5 s in 2 processes,
+  against 93.9 s without the moves). The comparisons `language` 6, `programs` 4, `reports` 2, `servers` 6, `store` 4, `collect` 4, `proof` 4, `questions` 4,
+  `loads` 10 and `exchange` 4 rounds show no difference. The function that keeps each 100th of 200,000 boxes now ends in a run of 1 MB, also without the
+  settings, and [LanguageTest.jl](../../test/LanguageTest.jl) tests it. The function of 100.7 GB still takes 6.1 s. With `GIULIA_MOVE_ALL`, NewServerTest,
+  SelfCompileTest and ProgramRunTest made 27,137 searches in 1,235 run processes; one process emptied 11,311 pages, one search had at most 18 pages that
+  did not move, and one search had at most 202,756 live values. What the work found:
+  - A word of the stack can be a number, so the search can not change it. So a page that a word points into is fixed for the search, and never moves.
+  - The frees come first, so the moves take free pages, and a dead page never moves. A page moves only when its values fit into the room of the moved
+    values and one free page.
+  - The new address goes into the 8 bytes before the old value. The correction walks the marked values of each page that did not move, and each large
+    value, and writes only where a pointer changes, so a page without a moved value stays clean.
+  - A page that the frees give back can take moved values in the same search. The correction and the next search find these values by the marks, so
+    the frees clear the marks of each page that they free.
+  - With the limit of 256 MB, a run of 1 MB is full before its first search, and no page is free for the moves. So a region smaller than 1 GB searches
+    after a quarter of it.
+  - [Decision 83](../../documentation/design/design-decisions.md#83-a-search-moves-the-values-of-each-nearly-empty-page) and the anatomy describe it.
 - [ ] **Part 4: what a program and the server use.** `GC.gc()`, `objectid`, a run that keeps its memory, a search between two runs with the roots that its caller gives, and the
   pages that a copy of the process shares with its parent.
 - [ ] **Part 5: the proof and the measures.** The proof of section 12 for 1,000 random programs, and the measures that this step can reach.

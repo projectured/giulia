@@ -11,9 +11,11 @@ using Random: MersenneTwister, shuffle
 using Test
 
 # Each run process of the tests searches for free memory after each 100 values, or after as many as were alive after the last search when
-# this is more. Free pages get a pattern, and a check after each call that ends finds a value without a description that fits it.
+# this is more. Each search moves the values of each page that can move. Free pages get a pattern, and a check after each call that ends finds
+# a value without a description that fits it.
 ENV["GIULIA_CHECK_MEMORY"] = "1"
 ENV["GIULIA_SEARCH_EACH"] = "100"
+ENV["GIULIA_MOVE_ALL"] = "1"
 
 const LOADED_HELPERS = Set{String}()
 

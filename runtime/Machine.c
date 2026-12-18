@@ -191,12 +191,16 @@ typedef struct {
     uint8_t state;
     bool is_new;                        // it got values after the last search, so they lie one after the other and have no marks
     bool is_dirty;                      // it can have bytes other than 0
+    bool is_fixed;                      // in a search: a word of the stack points into it, so its values stay
+    bool is_target;                     // in a search: it gets the moved values
+    bool is_emptied;                    // in a search: its values moved, and the 8 bytes before each one hold its new address
 } Page;
 
 typedef struct {
     bool is_used;                       // the runs of `call_function` keep their values in pages
     bool is_checked;                    // the setting `GIULIA_CHECK_MEMORY`: a check after each call, and a pattern in each free page
     int64_t values_between_searches;    // the setting `GIULIA_SEARCH_EACH`, or 0
+    int64_t move_below;                 // a page with fewer live bytes is nearly empty; all pages with the setting `GIULIA_MOVE_ALL`
     char *region;
     size_t size;                        // of the region
     int64_t page_room;                  // the number of the pages of the region
@@ -214,6 +218,8 @@ typedef struct {
     int64_t work_count;
     char **held;                        // the values that the words of the stack point into
     int64_t held_count;
+    char *moved_next, *moved_end;       // the free part of the page that gets the moved values
+    int64_t moved_page;
     const char *stack_end;              // the highest address of the stack of the run
 } Memory;
 
@@ -286,7 +292,9 @@ static char *find_value(char **table, const char *byte) {
 }
 
 static void add_held_value(char *value) {
-    if (value) memory.held[memory.held_count++] = value;
+    if (!value) return;
+    memory.held[memory.held_count++] = value;
+    memory.pages[find_page(value - HEADER_SIZE)].is_fixed = true;
 }
 
 // Reads each word of the stack from the frame of this function to the start of the run. It runs before the marks of the last search go.
@@ -344,8 +352,10 @@ static int64_t free_pages(void) {
             for (int64_t used = page; used < page + count; used++) memory.pages[used].is_new = false;
         } else {
             for (int64_t freed = page; freed < page + count; freed++) {
-                if (memory.is_checked && memory.pages[freed].state != PAGE_UNUSED) memset(get_page_start(freed), FREE_PATTERN, PAGE_SIZE);
-                if (memory.pages[freed].state != PAGE_UNUSED) memory.pages[freed] = (Page){.is_dirty = true};
+                if (memory.pages[freed].state == PAGE_UNUSED) continue;
+                if (memory.is_checked) memset(get_page_start(freed), FREE_PATTERN, PAGE_SIZE);
+                memset(&memory.marks[freed * (PAGE_SIZE / 512)], 0, PAGE_SIZE / 64);
+                memory.pages[freed] = (Page){.is_dirty = true};
             }
             if (memory.free_page < 0) memory.free_page = page;
         }
@@ -356,8 +366,113 @@ static int64_t free_pages(void) {
     return live;
 }
 
-// Marks each value that the run can reach, and frees each page without one. The registers that a caller keeps lie on the stack then,
-// where `find_held_values` reads them.
+static int64_t find_free_pages(int64_t count);
+
+static bool has_free_page(void) {
+    for (int64_t page = memory.free_page; page < memory.page_room; page++)
+        if (memory.pages[page].state == PAGE_UNUSED) return true;
+    return false;
+}
+
+static void close_moved_room(void) {
+    if (memory.moved_next) memory.pages[memory.moved_page].used = memory.moved_next - get_page_start(memory.moved_page);
+    memory.moved_next = memory.moved_end = NULL;
+}
+
+// Gives memory for a moved value. The caller knows that a free page is left when the room has no space.
+static char *allocate_moved(int64_t size) {
+    if (!memory.moved_next || size > memory.moved_end - memory.moved_next) {
+        close_moved_room();
+        int64_t page = find_free_pages(1);
+        if (memory.pages[page].is_dirty) memset(get_page_start(page), 0, PAGE_SIZE);
+        memory.pages[page] = (Page){.state = PAGE_SMALL, .is_dirty = true, .is_target = true};
+        if (page >= memory.page_count) memory.page_count = page + 1;
+        if (memory.page_count > memory.dirty_count) memory.dirty_count = memory.page_count;
+        memory.moved_page = page;
+        memory.moved_next = get_page_start(page);
+        memory.moved_end = memory.moved_next + PAGE_SIZE;
+    }
+    char *place = memory.moved_next;
+    memory.moved_next += size;
+    return place;
+}
+
+// Copies a marked value into the page of the moved values, and writes its new address into the 8 bytes before it.
+static void move_value(char **table, char *value) {
+    int64_t size = get_value_size(table, value);
+    char *moved = allocate_moved(size) + HEADER_SIZE;
+    memcpy(moved - HEADER_SIZE, value - HEADER_SIZE, size);
+    *(char **)(value - HEADER_SIZE) = moved;
+    mark_value(moved);
+    memory.pages[memory.moved_page].live += size;
+}
+
+// Moves the values of each nearly empty page that no word of the stack points into, and gives whether a value moved. A page moves only
+// when its values fit into the room and one free page.
+static bool empty_pages(char **table) {
+    bool has_moved = false;
+    for (int64_t page = 0; page < memory.page_count; page++) {
+        Page *entry = &memory.pages[page];
+        if (entry->state != PAGE_SMALL || entry->is_fixed || entry->is_target || entry->live == 0 || entry->live >= memory.move_below) continue;
+        if (entry->live > memory.moved_end - memory.moved_next && !has_free_page()) break;
+        for (int64_t bit = page * (PAGE_SIZE / 8), last = bit + PAGE_SIZE / 8; bit < last; bit++)
+            if (has_bit(memory.marks, bit)) move_value(table, memory.region + bit * 8 + HEADER_SIZE);
+        entry->is_emptied = true;
+        has_moved = true;
+    }
+    close_moved_room();
+    return has_moved;
+}
+
+// The new address of a value that moved, or the same address.
+static char *get_moved(char *pointer) {
+    if (!is_in_pages(pointer) || !memory.pages[find_page(pointer - HEADER_SIZE)].is_emptied) return pointer;
+    return *(char **)(pointer - HEADER_SIZE);
+}
+
+// Corrects each pointer of a marked value to a value that moved. A write only where a pointer changes keeps a page that a copy of the
+// process shares equal.
+static void correct_value(char **table, char *value) {
+    int32_t type = get_type(value);
+    const TypeDescription *description = find_description(table, type < 0 ? -type : type, value);
+    char *data = value;
+    int64_t count = 0, step = 0;
+    if (type < 0) {
+        count = *(const int64_t *)value;
+        data = value + 8;
+        step = description->size;
+    } else if (description->kind == DESCRIPTION_STRUCT) {
+        count = 1;
+    } else if (description->kind == DESCRIPTION_ARRAY) {
+        Array *array = (Array *)value;
+        char *block = get_moved(array->elements - 8);
+        if (block != array->elements - 8) array->elements = block + 8;
+    }
+    for (int64_t element = 0; element < count; element++)
+        for (int64_t index = 0; index < description->place_count; index++) {
+            char **place = (char **)(data + element * step + description->places[index]);
+            char *moved = get_moved(*place);
+            if (moved != *place) *place = moved;
+        }
+}
+
+static void correct_pointers(char **table) {
+    for (int64_t page = 0; page < memory.page_count; page++) {
+        const Page *entry = &memory.pages[page];
+        if (entry->state == PAGE_LARGE_FIRST) {
+            correct_value(table, get_page_start(page) + HEADER_SIZE);
+        } else if (entry->state == PAGE_SMALL && !entry->is_emptied) {
+            for (int64_t bit = page * (PAGE_SIZE / 8), last = bit + PAGE_SIZE / 8; bit < last; bit++)
+                if (has_bit(memory.marks, bit)) correct_value(table, memory.region + bit * 8 + HEADER_SIZE);
+        }
+    }
+}
+
+// The bytes after which a search starts outside of the tests: 256 MB, or a quarter of a smaller region, so that a move finds free pages.
+static int64_t get_search_size(void) { return (int64_t)memory.size / 4 < SEARCH_SIZE ? (int64_t)memory.size / 4 : SEARCH_SIZE; }
+
+// Marks each value that the run can reach, frees each page without one, moves the values of the nearly empty pages, and frees these
+// pages too. The registers that a caller keeps lie on the stack then, where `find_held_values` reads them.
 static __attribute__((noinline)) void search_memory(char **table) {
     __builtin_unwind_init();
     close_room(get_machine(table));
@@ -367,10 +482,17 @@ static __attribute__((noinline)) void search_memory(char **table) {
     memory.live_values = memory.work_count = 0;
     for (int64_t index = 0; index < memory.held_count; index++) add_work(memory.held[index]);
     follow_values(table);
+    free_pages();
+    if (empty_pages(table)) {
+        correct_pointers(table);
+        for (int64_t page = 0; page < memory.page_count; page++)
+            if (memory.pages[page].is_emptied) memory.pages[page].live = 0;
+    }
     int64_t live = free_pages();
+    for (int64_t page = 0; page < memory.page_count; page++) memory.pages[page].is_fixed = memory.pages[page].is_target = false;
     memory.since = 0;
     if (memory.values_between_searches) memory.limit = memory.live_values > memory.values_between_searches ? memory.live_values : memory.values_between_searches;
-    else memory.limit = live > SEARCH_SIZE ? live : SEARCH_SIZE;
+    else memory.limit = live > get_search_size() ? live : get_search_size();
 }
 
 // The first of `count` free pages in a row, or -1.
@@ -504,7 +626,8 @@ void prepare_memory(size_t size, void (*leave)(void)) { machine = make_machine(s
 void prepare_pages(size_t size, void (*leave)(void)) {
     prepare_memory(size, leave);
     const char *checked = getenv("GIULIA_CHECK_MEMORY"), *each = getenv("GIULIA_SEARCH_EACH");
-    memory = (Memory){.is_used = true, .is_checked = checked != NULL, .values_between_searches = each ? atoll(each) : 0, .region = machine.region,
+    memory = (Memory){.is_used = true, .is_checked = checked != NULL, .values_between_searches = each ? atoll(each) : 0,
+                      .move_below = getenv("GIULIA_MOVE_ALL") ? PAGE_SIZE + 1 : PAGE_SIZE / 2, .region = machine.region,
                               .size = size, .page_room = size / PAGE_SIZE};
     memory.pages = map_memory(memory.page_room * sizeof *memory.pages + 1, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     memory.marks = map_memory(size / 64 + 8, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
@@ -531,7 +654,7 @@ void start_run(Program *program, const char *stack_end) {
             memory.dirty_count = kept;
         }
         memory.page_count = memory.free_page = memory.since = 0;
-        memory.limit = memory.values_between_searches ? memory.values_between_searches : SEARCH_SIZE;
+        memory.limit = memory.values_between_searches ? memory.values_between_searches : get_search_size();
         memory.stack_end = stack_end;
         machine.next = machine.end = memory.room_end = NULL;
     }

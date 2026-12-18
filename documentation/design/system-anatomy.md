@@ -565,7 +565,8 @@ its next use, so each part of a value that the code did not write yet is 0. Each
 16 MB of pages, and gives the others back to the system.
 
 **When a search starts.** In `allocate`, so only where the program makes a value: when the run took 256 MB of pages since the last search, or as many
-as were alive after it when this is more, and when no free page is left. A run that needs less than 256 MB has no search.
+as were alive after it when this is more, and when no free page is left. In a region smaller than 1 GB, a quarter of the region takes the place of the
+256 MB, so a move finds free pages. A run that needs less than 256 MB has no search.
 
 **The search** (`search_memory`):
 
@@ -576,17 +577,28 @@ as were alive after it when this is more, and when no free page is left. A run t
 2. It marks these values, and each value that a pointer of a marked value names. The description of the type says where the pointers are. A block of
    elements counts with all its room, because the code can hold the address of the elements without the array. A place behind the last element holds 0,
    or a value that a search kept before.
-3. It frees each page without a marked value. A large value frees all its pages. A page with one live value stays; the moves of
-   [part 3 of the search](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2) will empty such pages.
+3. It frees each page without a marked value. A large value frees all its pages.
+4. It moves the values of each nearly empty page, with less than half of its bytes alive, into free pages, one after the other. The 8 bytes before an
+   old value then hold its new address. A page that a word of the stack points into does not move, so a word of the stack never needs a correction.
+   A page moves only when its values fit into free memory, and a large value never moves.
+5. It corrects each pointer of each marked value, and the elements of each array, to the new address. It writes only where a pointer changes. Then it
+   frees the emptied pages.
+
+```
+before:  page 1 | a . . . . . b |   page 2 | . . c . . . . |   page 3 (a word of the stack points to d) | d . . . |   free
+after:   page 1 free             page 2 free                  page 3 | d . . . |                          | a b c |
+```
 
 The marks are one bit for each 8 bytes of the region, beside it. The list of the pages, the marks and the lists of the search are mapped without memory
-behind them, so a run uses only what it writes ([decision 82](design-decisions.md#82-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value)).
+behind them, so a run uses only what it writes ([decision 82](design-decisions.md#82-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
+[decision 83](design-decisions.md#83-a-search-moves-the-values-of-each-nearly-empty-page)).
 
-**The settings of the tests.** [Setup.jl](../../test/Setup.jl) sets two variables for each run process of the tests:
+**The settings of the tests.** [Setup.jl](../../test/Setup.jl) sets three variables for each run process of the tests:
 
 | Variable | What it does |
 | --- | --- |
 | `GIULIA_SEARCH_EACH=100` | A search after each 100 values, or after as many values as were alive after the last search when this is more. `end` of the machine is then `next`, so each value comes through `allocate`. |
+| `GIULIA_MOVE_ALL` | Each search moves the values of each page that can move, also of a page that is not nearly empty. |
 | `GIULIA_CHECK_MEMORY` | A free page gets the byte `0xdb` in each place, so a read of it shows. After each call that ends, a check walks through each value that can live: each value of a page that got values after the last search, and each marked value of another page. Each value needs a description that fits it, each array a block that fits it, and each pointer into the pages must name a value that can live. |
 
 ## The run of a test
@@ -754,9 +766,9 @@ Some kinds of tests are special:
 - **The measures:** [run-measures.jl](../../test/run-measures.jl) measures the time of a cycle and the memory of the
   programs that run, and compares them with the limits of the first plan. With `--server language` it measures the server in the language, and also
   the memory of the server alone and of one more process of the tests and of the compiler.
-- **The memory:** each run process searches for free memory after each 100 values, puts a pattern into each free page, and checks its values after each
-  call. A function of [LanguageTest.jl](../../test/LanguageTest.jl) makes 20 MB of short-lived values in a run of 1 MB, so it ends only when the search gives
-  their memory back.
+- **The memory:** each run process searches for free memory after each 100 values, moves each page that can move, puts a pattern into each free page,
+  and checks its values after each call. Two functions of [LanguageTest.jl](../../test/LanguageTest.jl) make 20 MB of short-lived values in a run of 1 MB.
+  The first one ends only when the search gives their memory back. The second one keeps each 100th value, so it ends only when the moves empty the pages.
 - **The documents:** [DocumentationTest.jl](../../test/DocumentationTest.jl) checks the header and the links.
 
 ### The random comparisons
@@ -846,5 +858,5 @@ see, such as `> 0` in place of `!= 0` for a count. A missed fault is a question 
   after the first one is right. An object counts as another one when only its identity differs.
 - `collect` deletes programs, so the report can find only an older program where the test passed, or none.
 - A program that runs does not see that the file of a C library changed.
-- A search frees only whole pages, so a page with one live value stays. A word of the stack that looks like an address keeps a dead value alive.
+- A page that a word of the stack points into does not move. A word of the stack that looks like an address keeps a dead value alive.
 - A program has no `GC.gc()`, `objectid`, weak references and `fix_address!` yet. C must not keep an address of a value after its call.

@@ -95,14 +95,31 @@ end
             end
             return make_number_text(sum)
         end
+        # The same, but each 100th box lives until the end, so each page holds some live boxes.
+        function keep_some_values(text::String)
+            kept = Box[]
+            for index in 1:200000
+                boxes = [Box(index), Box(2 * index)]
+                if rem(index, 100) == 0
+                    push!(kept, boxes[1])
+                end
+            end
+            sum = 0
+            for box in kept
+                sum = sum + box.value
+            end
+            return make_number_text(sum)
+        end
         """)
-    calls = ["run_without_end" => "", "use_memory" => "", "use_memory_once" => "", "use_short_values" => ""]
-    (endless, large, small, short) = run_calls(program, calls; time_limit = 0.1, memory_limit = 2^20)
+    calls = ["run_without_end" => "", "use_memory" => "", "use_memory_once" => "", "use_short_values" => "", "keep_some_values" => ""]
+    (endless, large, small, short, kept) = run_calls(program, calls; time_limit = 0.1, memory_limit = 2^20)
     @test endless.outcome == Giulia.time_over && endless.used_slots == Set(["run_without_end(String)"])
     @test (large.outcome, large.text) == (Giulia.stopped, "the run used 1048576 bytes of memory")
     @test (small.outcome, small.text) == (Giulia.passed, "1000")
     # The run has 1 MB, so it ends only when the search gives the memory of the dead values back.
     @test (short.outcome, short.text) == (Giulia.passed, string(sum(1:200000)))
+    # It ends only when the search moves the live boxes out of the pages that are nearly empty.
+    @test (kept.outcome, kept.text) == (Giulia.passed, string(sum(100:100:200000)))
 end
 
 # C leaves the bits above a small value undefined, so each side must set those that it needs.

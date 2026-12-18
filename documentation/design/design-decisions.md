@@ -1053,7 +1053,7 @@ can reach, and frees each page without a marked value.
   has much live data, so the tests would take a time that grows with its square. With the rule of the bytes, all searches together cost about as much
   as the new values.
 - **Rejected:** a new value in a free place between the live values of a page. A word of the stack could then not find its value by the marks.
-  [Part 3 of the search](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2) moves the live values out of a nearly empty page in place of this.
+  [Decision 83](#83-a-search-moves-the-values-of-each-nearly-empty-page) moves the live values out of a nearly empty page in place of this.
 - **Rejected:** a search in a traced run or in the compiler in the process of Julia, for the reasons above.
 - **Cost:** a run that takes less than 256 MB has no search. A page that a run uses again costs a clear: 8 ms for 256 MB, as step 1 of the plan measured.
   With a search after each 100 values and the check after each call, the 31 test files took 93.9 s in 2 processes. Before the pages, with the check
@@ -1061,7 +1061,31 @@ can reach, and frees each page without a marked value.
 - **Shown by:** the test "the limits of a run" of [LanguageTest.jl](../../test/LanguageTest.jl), in which a function makes 20 MB of short-lived values
   in a run of 1 MB; all test files and eight kinds of the random comparisons with the two settings of [Setup.jl](../../test/Setup.jl), whose check walks
   each value that can live after each call. A function that makes 100.7 GB of short-lived values in a run of 1 GB, without the settings, gives the right
-  result in 6.1 s with its compile, after 375 searches. A page with a few live values stays: the test of such a program waits for part 3.
+  result in 6.1 s with its compile, after 375 searches.
+
+## 83. A search moves the values of each nearly empty page
+
+**Built for the runs of `call_function`. The rule of half a page, the fixed pages and the limit of a quarter of a small region: proposals** in
+[section 16 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2). A program that keeps each 100th
+value keeps one value in each page, so the frees of [decision 82](#82-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value)
+give no page back. After the frees, a search moves the values of each page with less than half of its bytes alive into free pages. The 8 bytes before
+an old value hold its new address. Then the search corrects each pointer of each marked value, and frees the emptied pages.
+
+- **Why a page that a word of the stack points into does not move:** the search does not know if a word of the stack is a pointer or a number. So it
+  can not change the word. Such a page stays where it is, and no word of the stack needs a correction.
+- **Why the frees come first:** a free page then takes the moved values, and a dead page never moves.
+- **Why less than half of a page:** a page that is more than half alive gives back less than half a page for a copy of more than half a page.
+- **Why a write only where a pointer changes:** a page with no moved value then stays clean, so a copy of the process shares it.
+- **Why a quarter of a region smaller than 1 GB:** with the limit of 256 MB, a small region is full before its first search, so no page is free for
+  the moves.
+- **Rejected:** a move of each live value at each search, as a copy of the whole memory. It writes each live page at each search.
+- **Rejected:** a list of the pages that point to a moved value. The search walks the marked values in any case.
+- **Cost:** with each page moved at each search, the 31 test files took 98.5 s in 2 processes, against 93.9 s without the moves. A program with few
+  moves pays a walk of the marked values.
+- **Shown by:** the test "the limits of a run" of [LanguageTest.jl](../../test/LanguageTest.jl), in which a function keeps each 100th value of 20 MB in
+  a run of 1 MB, and gives the right result also without the settings; all test files and ten kinds of the random comparisons with the three settings
+  of [Setup.jl](../../test/Setup.jl). With `GIULIA_MOVE_ALL`, which moves each page that can move, the tests made 27,137 searches in 1,235 processes.
+  One process emptied 11,311 pages, and at most 18 pages of one search did not move because a word of the stack pointed into them.
 
 ## Open decisions
 

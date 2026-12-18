@@ -101,7 +101,7 @@ A program that runs for days, such as the editor, gets back the memory of the da
 data, and a short test pays almost nothing for this. The source is the goal of [the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md),
 which the owner approved on 2026-12-17. On 2026-12-18 the owner put its search first, because other agents need it. Today a run of a test, of a
 program that runs and of the server in the language frees each page without a live value: a function that makes 100 GB of short-lived values ends
-in a run of 1 GB. A page with a few live values stays.
+in a run of 1 GB. A search also moves the values of each nearly empty page, so a function that keeps each 100th value of 20 MB ends in a run of 1 MB.
 
 ### GR-ALL-PROCESSORS
 
