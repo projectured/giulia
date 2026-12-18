@@ -380,6 +380,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   the records of section 6, and section 9.
   *Done when* the rows of section 10 without closures come from the real server, and each rule of sections 5, 6 and 9 has a test that
   compares with stock Julia.
+  Section 17 has the design of this step and its six parts.
 - [ ] **Step 3: closures.** Section 8.
   *Done when* the rows of section 10 with closures hold, and each rule of section 8 has a test that compares with stock Julia.
 - [ ] **Step 4: type parameters.** The last rows of section 4, the general code, and the exact codes that the text names.
@@ -470,9 +471,65 @@ The tests of the cells have 459 checks:
 
 After that, the JSON editor needs steps 2 to 4 of [plan D](a-field-is-found-by-its-name.md), more of the library, the print, the search for free memory, and a window through C libraries.
 
+**The owner, 2026-12-18:** "let's have a GC first, other agents will need it". So step 2 of [plan C](the-program-gets-its-memory-back.md), the search for free memory, comes
+before the rest of step 2 of this plan. It takes from this step only the description of each type, which part 2 of section 17 named. Part 2 continues after it, on its branch
+`abstract-types`.
+
 Three rules make the way short:
 
 1. **The language plans do not wait for the server in Giulia.** They waited so that nothing is written two times. But the compiler is already in Giulia, and the run process stays in C. Only
    the record of a test is in Julia, in two files with 123 lines, and it changes again with the server.
 2. **The converter expands the macros with Julia,** so it gives plain code. [The plan of the macros](the-macros-are-a-program-of-their-own.md) comes after the JSON editor.
 3. **The large proofs come later.** The last step of each plan has 10,000 random edits and the measures. It comes after the JSON editor. Each other step has its own tests, which compare with stock Julia.
+
+## 17. The design of step 2
+
+These points are proposals of the assistant. The sections above do not decide them.
+
+**One mechanism for all that has a number.** A function has a slot: a number in the store, an entry in the program table, a mark, a key, and the slots that it needs.
+Step 2 gives the same to five other things. So the record of a test, the code file and the search for what a test can reach stay as they are.
+
+| Slot | What its entry points to | Who makes it |
+|---|---|---|
+| `type Label` | the description of the type, as data | the first function that needs the number or the description |
+| `nothing` | the one value `nothing` | a function that uses it |
+| `select width(Item)` | the small code behind a call whose caller knows only `Item` | such a caller |
+| `methods width(Item)` | the list of the methods that can fit this call, as data | the code above |
+| `open width(Label)`, `boxed width(Label)` | the second entry of a method. The second form also puts the result into a box. | the list above |
+
+- **The number of a type is the number of its slot.** The text for LLVM holds `$1`, as for a function. A description is a value of `DataType`, so
+  `typeof(x)` and `Label` as a value give its address.
+- **A row of the table of selections is also a slot in the record of the test:** `selected width(Label)`. Its key is the answer of the compiler: the method, that none fits, or the two
+  without a winner. So the store needs no new table, and a result holds when each key is the same.
+- **The method with exactly the types of the call** wins always. So a call with exact types reads the list of the methods only when no such method exists.
+
+**The types.**
+
+| | Types | In memory |
+|---|---|---|
+| exact | numbers, `Bool`, `String`, `Ptr{UInt8}`, structs, `Vector{T}`, `Nothing`, `DataType` | as today |
+| open | `Any`, abstract types, `Union{...}` | one pointer |
+
+- A union has one form: without double members, with `Nothing` first, and then in the order of the text.
+- An argument or a field without a type means `Any`. The printer writes it without a type.
+- A variable has the type of all its values: one type, or this type and `nothing`, or an open type. Two different exact types stay an error, as today.
+- Behind a test, an assignment or a statement that always leaves, the compiler knows the type of now. At the start of a loop it forgets this for each
+  variable that the loop changes.
+
+**What the checker refuses,** with a message that says what to write in its place:
+
+- an operation on a value of an open type. `isa` gives the type.
+- `[x]` with such a value, because Julia takes the type of the array from the value. `Item[]` and `push!` do the same.
+- `new` outside of a struct, and a method with the types of the default constructor outside of its struct.
+- an argument of a default constructor that Julia would convert.
+
+**The parts.** Each one ends with its tests green, the documents up to date, and one commit.
+
+- [x] **Part 1:** the 8 bytes with the number of the type before each struct that can change, array and text. The language does not change. Done on 2026-12-17.
+- [ ] **Part 2:** abstract types, `<:`, `Any`, `Union`, `nothing`, the boxes, `isa`, `===`, `typeof`, `x isa Label || return 0`, and what the compiler knows behind a test. A call
+  with exact types selects its method in the compiler. The description of each type comes from step 2 of plan C, which comes first (section 16). This part adds the types above a
+  type to it.
+- [ ] **Part 3:** the calls that select when the program runs: the table, the lists, the entries, and the record of a test.
+- [ ] **Part 4:** methods of a type, and `new`.
+- [ ] **Part 5:** `hasmethod`, the message for two methods without a winner, a program that runs, and the report of a fault with open values.
+- [ ] **Part 6:** random programs and the comparisons with stock Julia, the rows of section 10 from the real server, and the limits of section 13 that step 2 can reach.

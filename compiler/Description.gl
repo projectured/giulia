@@ -1,0 +1,98 @@
+# The description of a type, which the search for free memory reads. The entry of the slot `type X` is the description of `X`. It is a list of
+# numbers of 8 bytes: the kind of the type, the size of a value or of one element, the number of the pointers, and the place of each pointer
+# in a value or in one element. A struct that lies inside another value adds its pointers to those of the value. `runtime/Runtime.h` has the
+# same numbers.
+#
+# The description is a constant in a text for LLVM, so its block comes from LLVM as the code of a function does. LLVM computes the places
+# from the types of the fields, so they are the places that the code uses.
+
+const DESCRIPTION_STRUCT = 1                 # a struct that can change
+const DESCRIPTION_ARRAY = 2                  # the size is that of one element, and the places are those in one element
+const DESCRIPTION_TEXT = 3
+
+# Whether a slot is that of a type, such as `type State`.
+function is_type_slot(names::TextTable, slot::Int)
+    return starts_with(get_text(names, slot), TYPE_SLOT_START)
+end
+
+# Whether a slot has no definition, and the compiler makes its code from the slot itself: a C function, or the description of a type.
+function is_made_slot(names::TextTable, slot::Int)
+    return is_c_slot(names, slot) || is_type_slot(names, slot)
+end
+
+# The type of a slot such as `type State`.
+function get_slot_type(names::TextTable, slot::Int)
+    text = get_text(names, slot)
+    return get_number!(names, get_text_part(text, ncodeunits(TYPE_SLOT_START) + 1, ncodeunits(text)))
+end
+
+# The text for LLVM of the description of the type of a slot, or "" when the type has none.
+function write_description(program::Program, slot::Int)
+    names = program.names
+    type = get_slot_type(names, slot)
+    kind = DESCRIPTION_STRUCT
+    llvm_type = ""
+    places = String[]
+    if type == NAME_STRING
+        kind = DESCRIPTION_TEXT
+        llvm_type = "i8"
+    elseif is_vector_type(names, type)
+        kind = DESCRIPTION_ARRAY
+        element_type = get_element_type(names, type)
+        llvm_type = ask_llvm_type(program, element_type)
+        if is_pointer_type(program, element_type)
+            push!(places, "i64 0")
+        else
+            add_places!(program, places, element_type, llvm_type, "i32 0")
+        end
+    elseif is_plain_type(type) || !has_layout(program, type) || program.needed != 0
+        return ""
+    else
+        layout = ask_layout(program, type)
+        if !layout.is_mutable || !is_layout_valid(layout)
+            return ""
+        end
+        llvm_type = layout.fields_type
+        add_places!(program, places, type, llvm_type, "i32 0")
+    end
+    if program.needed != 0
+        return ""
+    end
+    places_type = combine_texts(["[", make_number_text(length(places)), " x i64]"])
+    places_value = "zeroinitializer"
+    if length(places) > 0
+        places_value = combine_texts(["[", join_texts(places, ", "), "]"])
+    end
+    return combine_texts(["; the description of ", get_text(names, type), "\n@f\$0 = constant { i64, i64, i64, ", places_type, " } { i64 ",
+                          make_number_text(kind), ", i64 ptrtoint (ptr getelementptr (", llvm_type, ", ptr null, i32 1) to i64), i64 ",
+                          make_number_text(length(places)), ", ", places_type, " ", places_value, " }, align 8\n"])
+end
+
+# Whether a value of a type is the address of a value with a type number before it.
+function is_pointer_type(program::Program, type::Int)
+    if type == NAME_STRING || is_vector_type(program.names, type)
+        return true
+    elseif is_plain_type(type)
+        return false
+    end
+    layout = ask_layout(program, type)
+    return layout.is_mutable
+end
+
+# Add the place of each pointer in the fields of a struct. `llvm_type` is the type of the value whose places these are, and `path` leads to the
+# fields of the struct in it.
+function add_places!(program::Program, places::Vector{String}, type::Int, llvm_type::String, path::String)
+    if is_plain_type(type) || type == NAME_STRING || is_vector_type(program.names, type)
+        return
+    end
+    layout = ask_layout(program, type)
+    for index in 1:length(layout.field_types)
+        field_type = layout.field_types[index]
+        field_path = combine_texts([path, ", i32 ", make_number_text(index - 1)])
+        if is_pointer_type(program, field_type)
+            push!(places, combine_texts(["i64 ptrtoint (ptr getelementptr (", llvm_type, ", ptr null, ", field_path, ") to i64)"]))
+        elseif !is_plain_type(field_type)
+            add_places!(program, places, field_type, llvm_type, field_path)
+        end
+    end
+end

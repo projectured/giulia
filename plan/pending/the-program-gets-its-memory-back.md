@@ -4,6 +4,9 @@
 > section 12 has their numbers. It is the third of five language plans for the port of the projectured editor. The other steps start after the steps of
 > [the calls that select their method](a-call-selects-its-method-when-the-program-runs.md) that section 11 names. Exceptions, scoped
 > values and sets come before the search: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
+>
+> **The owner, 2026-12-18:** "let's have a GC first, other agents will need it". Step 2, the search, starts now. It takes the description of each type from step 2 of
+> the plan of the calls. [Section 16](#16-the-design-of-step-2) has its design and its parts.
 
 ## 1. The goal
 
@@ -299,7 +302,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Done when* this plan has the numbers for measures 1 to 8 of section 12. **If measure 1, 2 or 3 does not hold, the plan stops for a decision of the owner.**
 - [ ] **Step 2: the search.** Sections 5 and 6, with `GC.gc()`, `objectid`, the fixed values, and `@noinline` for a function that is never copied into its caller.
   *Done when* the proof of section 12 holds for 1,000 random programs, and a program that makes 100 GB of short-lived values ends with the right result.
-  *Needs* step 2 of the plan of the calls.
+  *Needs* the description of each type, which this step makes itself (section 16).
 - [ ] **Step 3: exceptions.** Section 7, with the report of a fault.
   *Done when* each fault that ends a run today has a test that compares the exception with stock Julia, and a random fault that throws in one of two runs gives
   a report that names the changed function or one that calls it, 100 of 100 times.
@@ -381,3 +384,126 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **A value that C keeps, and that nobody declared as fixed.** The program then crashes, and only sometimes. A run of the tests in which each page moves at each search finds such a
   place more often.
 - **Other orders in the port.** A test of the editor that depends on the order of a `Dict` gives another result than in Julia. Each one needs a look.
+
+## 16. The design of step 2
+
+These points are proposals of the assistant. The sections above do not decide them.
+
+**What the search reads in a value.** The 8 bytes before each value hold the number of its type in the first 4 bytes, and its `objectid` in the other 4 bytes, which
+stay 0 until the program asks for it. Part 1 of step 2 of the plan of the calls put the number there for each struct that can change, each array and each text. Two more
+things get it:
+
+- **The elements of an array** lie in a block of their own. The 8 bytes before the block hold the number of the type of the array as a negative number. The next 8 bytes
+  hold how many elements have room, and the elements follow. So the search knows the size of each block in a page.
+- **The type of each slot `type X`** gets an entry in the program table: the description of the type. It is a list of numbers of 8 bytes: the kind (a struct that can
+  change, an array, or a text), the size of a value or of one element, the count of the pointers, and the place of each pointer in it. A struct that can not change lies
+  inside another value, so it adds its places to those of the value, and it needs no description of its own. The compiler writes a description as a constant in a text for LLVM, so both servers make its block in the same way as the code of a C
+  function, and no new kind of block exists. The server in the language and the compiled compiler get real numbers of types too, because they search too.
+
+A pointer can point to a value, to the elements of an array, to a text in the code file, or to the elements of an empty array. Only an address in the region counts.
+
+**The roots.**
+
+- **The stack of the run,** from the frame of the search to the start of the run, and the registers. A word counts when it points into a value, or exactly to its end. So an
+  address that LLVM keeps behind the end of a value keeps it alive, and the risk of section 15 does not occur.
+- **The fixed values** of `fix_address!`.
+
+**Where no search starts:** in a traced run, because the report of a fault pairs values by their places, and in the compiler that runs in the process of Julia, which
+gives its memory back as a whole.
+
+**Three settings for the tests:** a search after each 100 new values; each page that can move moves at each search; free memory gets a fixed pattern, so a read of it
+shows. Without a setting, a search starts as section 5 says.
+
+**The parts.** Each one ends with its tests green, the documents up to date, and one commit.
+
+- [x] **Part 1: the descriptions.** The description of each type, and the 8 bytes before each block of elements. *Done when* a check after each test of the test files walks
+  from the result through each value that it reaches, and finds a description that fits each one.
+  **Done.** [Description.gl](../../compiler/Description.gl) writes the description; LLVM computes each offset with `getelementptr` on `null`. The servers treat a type slot as
+  a slot without a definition, as a C slot (`is_made_slot`), so no new question and no new kind of block exists. The check `check_memory` in
+  [Machine.c](../../runtime/Machine.c) is stronger than the condition above: it walks the whole region, not only what the result reaches. For each value it finds a
+  description, checks that each array fits its block of elements, and that each pointer into the region points to the start of a value. `call_function` runs it after
+  each call that ends when `GIULIA_CHECK_MEMORY` is set, and [Setup.jl](../../test/Setup.jl) sets it, so each run process of the tests checks: the tests, the programs
+  that run, the server in the language and the functions of `run-functions`. The traced run does not use `call_function`, so it does not check. The first run of the
+  check found one place without descriptions: the code that `LanguageRun.jl` builds took only the C slots, and not the type slots. The C type has the name
+  `TypeDescription`, because the traced run has a type `Description` for the text of its report. The comparisons `servers` and `store` then found that `collect` of
+  the server in the language deleted a description that the server in Julia kept: it kept only the code of each function, and the slots that a test run used, and a
+  description is never called. Now it also keeps the code of each C function and type in the `called_slots` of the answer about each function, as the server in Julia
+  does with `made_callers`. The C functions had the same gap, but the random programs have none. All 31 test files pass (68,417 checks), and the comparisons
+  `language` 6, `programs` 4, `reports` 2, `servers` 16, `store` 6, `collect` 4, `proof` 4 and `questions` 8 rounds show no difference.
+  [Decision 90](../../documentation/design/design-decisions.md#90-the-slot-of-a-type-holds-the-description-of-the-type).
+- [x] **Part 2: the pages, the marks and the free pages.** *Done when* all tests pass with a search after each 100 values, and a program that makes 100 GB of short-lived values
+  ends with the right result.
+  **Done.** All 31 test files pass with the setting `GIULIA_SEARCH_EACH=100` and the check (68,410 checks, 93.9 s in 2 processes). The comparisons
+  `language` 6, `programs` 4, `reports` 2, `servers` 8, `store` 4, `collect` 4, `proof` 4 and `questions` 4 rounds show no difference with the settings. NewServerTest,
+  SelfCompileTest and ProgramRunTest made 14,740 searches in 1,050 run processes; one process made 371. A function that makes 420 million steps of 240 bytes
+  of short-lived values (8 boxes and their array) in a run of 1 GB, without the settings, gives the right sum in 6.1 s with its compile: 375 searches
+  freed 1,535,999 pages, that is 100.7 GB, with 18 live values at each search. What the work found:
+  - The machine chooses the form of the memory by its function `allocate`: the runs of `call_function` get the pages, and the traced run and the compiler
+    in the process of Julia keep one region. The compiler needs no change, because its code calls `allocate` only when the room has no space.
+  - The code makes the block of elements before the array, so a search can see a block whose elements are not written yet. So each page is cleared before
+    its use, and a block counts with all its room: the code can hold the address of the elements without the array.
+  - The setting of the tests sets `end` of the machine to `next`, so each value comes through `allocate` and the count of values is exact. A search after
+    each 100 values costs as much as the live data, so the setting searches after as many values as were alive after the last search when this is
+    more, as the bytes do outside of the tests.
+  - A word of the stack counts for the value that holds its byte and for the value that holds the byte before it, so an address of the end of a value counts.
+  - A search closes the room, so a page never gets new values after a search, and the marks of the last search find each value of an old page.
+  - A function that keeps each 100th of 200,000 boxes in a run of 1 MB ends with full memory: each page holds a kept box, so no page becomes free. This is
+    the case of part 3, which adds this test.
+  - The free pages get the pattern with the setting `GIULIA_CHECK_MEMORY`, and the check after each call walks each value that can live.
+  - The server in the language gave SQLite its texts and lists of numbers with `SQLITE_STATIC`, so SQLite read them in their place when the statement ran.
+    The list of `bind_numbers!` dies when the function returns, so a search before the statement could free it. Both binds now use `SQLITE_TRANSIENT`, and
+    SQLite copies the bytes. No other C function of the server keeps an address after its call. The comparisons `servers`, `store`, `loads` and `exchange`
+    show no difference after the change. In one of 4 runs of NewServerTest, the check that kills a process in its write found no write of one kind in
+    40 tries; the other 3 runs passed. The count of its checks changes with the tries, from 169 to 195, so the check depends on time.
+  - [Decision 91](../../documentation/design/design-decisions.md#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
+    the section "The memory of a run" of the [anatomy](../../documentation/design/system-anatomy.md#the-memory-of-a-run), and the requirement
+    [GR-MEMORY-BACK](../../documentation/requirement/requirements.md#gr-memory-back) describe it.
+- [x] **Part 3: the moves,** with `fix_address!` and `free_address!`. *Done when* all tests pass while each page that can move moves at each search.
+  **The moves: done.** All 31 test files pass with the three settings (68,443 checks, 98.5 s in 2 processes,
+  against 93.9 s without the moves). The comparisons `language` 6, `programs` 4, `reports` 2, `servers` 6, `store` 4, `collect` 4, `proof` 4, `questions` 4,
+  `loads` 10 and `exchange` 4 rounds show no difference. The function that keeps each 100th of 200,000 boxes now ends in a run of 1 MB, also without the
+  settings, and [LanguageTest.jl](../../test/LanguageTest.jl) tests it. The function of 100.7 GB still takes 6.1 s. With `GIULIA_MOVE_ALL`, NewServerTest,
+  SelfCompileTest and ProgramRunTest made 27,137 searches in 1,235 run processes; one process emptied 11,311 pages, one search had at most 18 pages that
+  did not move, and one search had at most 202,756 live values. What the work found:
+  - A word of the stack can be a number, so the search can not change it. So a page that a word points into is fixed for the search, and never moves.
+  - The frees come first, so the moves take free pages, and a dead page never moves. A page moves only when its values fit into the room of the moved
+    values and one free page.
+  - The new address goes into the 8 bytes before the old value. The correction walks the marked values of each page that did not move, and each large
+    value, and writes only where a pointer changes, so a page without a moved value stays clean.
+  - A page that the frees give back can take moved values in the same search. The correction and the next search find these values by the marks, so
+    the frees clear the marks of each page that they free.
+  - With the limit of 256 MB, a run of 1 MB is full before its first search, and no page is free for the moves. So a region smaller than 1 GB searches
+    after a quarter of it.
+  - [Decision 92](../../documentation/design/design-decisions.md#92-a-search-moves-the-values-of-each-nearly-empty-page) and the anatomy describe it.
+
+  **`fix_address!` and `free_address!`: done.** A value of any type has no form in the language before part 2 of step 2 of the plan of the calls. The
+  assistant proposed a function of the library with `x::Any` after that part. On the question which way is more correct and combines better, the
+  assistant named the other way, and **the owner agreed on 2026-12-18**: both are functions that the compiler knows, with a helper in the machine.
+  What the work found:
+  - The two names come before `ccall` in the fixed names, so the numbers of the names after them change by 2. A store keeps its slots by their text,
+    so no store changes.
+  - The checker accepts a text, an array and a struct that can change, and refuses each other value. C gets the address of the elements of an array,
+    so a search also fixes the page of the block of a fixed array.
+  - The machine keeps a list of the fixed values with a count for each. Each machine has the two functions, and only the search of the pages reads
+    the list. A run starts with an empty list, because the memory of the run ends with it. Part 4 makes a run that keeps its memory, and its list
+    must stay too.
+  - `free_address!` of a value that is not fixed ends the run with the fault "`free_address!` of a value that is not fixed". Stock Julia gives the same
+    message with `error`. Each module of a program in stock Julia gets both functions from [StockJulia.jl](../../test/StockJulia.jl).
+  - The merge of `main` brought `server/groups` and the executable. The list got `compiler/Description.gl`. An executable runs with
+    `call_function`, so it gets the pages and the search; its build holds the descriptions of the two types of its program too.
+  - The machine got another form in parts 1 and 2, so the old seed failed: "the value at 0x7a83000a0008 has the type 0, which has no description".
+    A clone of the build seed wrote the new seed with `write-seed server`, and a second write gave the same bytes.
+  - A probe without `fix_address!` gave the right sum too. A word of the stack pointed to the block of the bytes at each of the 1,600 searches, so
+    the page did not move. So the test shows that a fixed value keeps its place and lives, but not that a value without a fix moves. Part 5 looks at it.
+  - All 33 test files pass with the three settings and the new seed (68,470 checks, 145.4 s in 2 processes). The comparisons `language` 6,
+    `programs` 4, `reports` 2, `servers` 6, `store` 4, `collect` 4, `proof` 4, `questions` 4, `loads` 10 and `exchange` 4 rounds show no difference.
+    [Decision 93](../../documentation/design/design-decisions.md#93-fix_address-and-free_address-are-functions-that-the-compiler-knows) describes it.
+- [ ] **Part 4: what a program and the server use.** `GC.gc()`, the pages that a copy of the process shares with its parent, and `objectid`, in this order.
+  **The owner agreed on 2026-12-18** to this part in place of the first form, which also had a run that keeps its memory and a search between two runs
+  with the roots that its caller gives. The plan of the holder changed after section 16 was written: a holder waits inside one call, so it needs none
+  of the two. It needs `GC.gc()` for a search between two reads, and pages that a copy for an edit shares with it. The two parts come back only when a
+  program needs them.
+- [ ] **Part 5: the proof and the measures.** The proof of section 12 for 1,000 random programs, and the measures that this step can reach.
+
+**Weak references and `@noinline` come later, after part 2 of step 2 of the plan of the calls.** `reference.value` has the type `Any`, and the language gets `Any` there.
+`@noinline` serves only the tests that check that a value is gone, and these tests need weak references. **The owner agreed on 2026-12-18.**

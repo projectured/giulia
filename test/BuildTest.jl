@@ -165,8 +165,9 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 code, answer = send("build", "main", "count_words(Vector{String})", path)
                 @test code == 0
                 @test contains(answer, "\"file\": \"$path\"") && contains(answer, "\"libraries\": [\"libc.so.6\"]")
-                # Four functions of the program, and four of the C library.
-                @test read_number_field(answer, "functions") == 4 + 4
+                # Four functions of the program, four of the C library, and the descriptions of `Vector{UInt8}` and `String`, whose values the
+                # program makes.
+                @test read_number_field(answer, "functions") == 4 + 4 + 2
                 @test read_number_field(answer, "size") == filesize(path)
                 notes = joinpath(folder, "notes.txt")
                 write(notes, NOTES)
@@ -207,7 +208,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test first(send("set", "main"; input = COUNT_WORDS)) == 0
                 paths = [joinpath(folder, "count-words-$number") for number in 1:3]
                 code, answer = send("build", "main", "count_words(Vector{String})", paths[1])
-                @test code == 0 && read_number_field(answer, "compiled") == 4 + 4
+                @test code == 0 && read_number_field(answer, "compiled") == 4 + 4 + 2
                 code, answer = send("build", "main", "count_words(Vector{String})", paths[2])
                 @test code == 0 && read_number_field(answer, "compiled") == 0
                 @test read(paths[1]) == read(paths[2])
@@ -294,7 +295,8 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
     @testset "collect keeps the general code of each function of a branch, and the code that calls a start function" begin
         mktempdir() do folder
             with_new_server(folder) do send
-                # A program without tests has only general code: 4 functions, 4 C functions and the code that calls the start function.
+                # A program without tests has only general code: 4 functions, 4 C functions, the descriptions of 2 types and the code that calls the
+                # start function.
                 @test first(send("set", "main"; input = COUNT_WORDS)) == 0
                 paths = [joinpath(folder, "count-words-$number") for number in 1:2]
                 @test first(send("build", "main", "count_words(Vector{String})", paths[1])) == 0
@@ -303,13 +305,13 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test first(send("build", "main", "count_words(Vector{String})", paths[1])) == 0
                 code, answer = send("collect")
                 count_code(part) = parse(Int, match(Regex("\"$part\": \\{[^}]*\"code\": (\\d+)"), answer)[1])
-                # Only the old code of is_space goes away. The C functions are slots without a thing, and their code stays too.
-                @test code == 0 && (count_code("deleted"), count_code("kept")) == (1, 4 + 4 + 1)
+                # Only the old code of is_space goes away. The C functions and the types are slots without a thing, and their code stays too.
+                @test code == 0 && (count_code("deleted"), count_code("kept")) == (1, 4 + 4 + 2 + 1)
                 code, answer = send("build", "main", "count_words(Vector{String})", paths[2])
                 @test code == 0 && read_number_field(answer, "compiled") == 0
                 @test read(paths[1]) == read(paths[2])
                 code, answer = send("collect")
-                @test code == 0 && (count_code("deleted"), count_code("kept")) == (0, 4 + 4 + 1)
+                @test code == 0 && (count_code("deleted"), count_code("kept")) == (0, 4 + 4 + 2 + 1)
             end
         end
     end
