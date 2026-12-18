@@ -305,9 +305,11 @@ the tools as a program of their own, so they come with step 4: the one table of 
   *Done when* `show` and then `set --whole` change nothing in 1,000 random programs, and random changes of the whole text
   give the program of this text.
   *Done 2026-12-17*, see section 10.3. Both conditions hold.
-- [ ] **Step 4: the instances.** `start`, `evaluate`, `forget`, `stop` and `instances`.
+- [x] **Step 4: the instances.** `start`, `evaluate`, `forget`, `stop` and `instances`.
   *Done when* the example of section 3 runs without its `update`, and each case of section 5 that ends a request leaves the
   variables as they were.
+  *Done 2026-12-18* on the branch `instances`, see 10.4. Both conditions hold. The 37 test files give 69,278 checks, and only `ExplanationTest` fails,
+  with the fault of the moves that `main` has too. The land waits for the fix of that fault on `main`.
 - [ ] **Step 5: the update of an instance.**
   *Done when* the two examples with `update` run, and a struct that changed is refused in each place where a variable can
   hold it: a field, an array, and an array in a field.
