@@ -376,6 +376,7 @@ function run_large_arrays(text::String)
         end
     end
     other = copy(numbers)
+    GC.gc(false)
     while length(numbers) > 10
         pop!(numbers)
     end

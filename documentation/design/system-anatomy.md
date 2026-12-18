@@ -596,13 +596,16 @@ pages:   | a  b  c  d  ... free |  e  f  g ... |  h (20 KB, pages of its own) | 
 
 **The pages.** New values lie one after the other in the room of a page. A value larger than 16 KB gets pages of its own. A page is cleared before
 its next use, so each part of a value that the code did not write yet is 0. Each run starts with all pages free. After a run, the process keeps
-16 MB of pages, and gives the others back to the system.
+16 MB of pages, and gives the others back to the system. A search gives pages back during the run too, in step 6 below.
 
 **When a search starts.** In `allocate`, so only where the program makes a value: when the run took 256 MB of pages since the last search, or as many
 as were alive after it when this is more, and when no free page is left. In a region smaller than 1 GB, a quarter of the region takes the place of the
-256 MB, so a move finds free pages. A run that needs less than 256 MB has no search.
+256 MB, so a move finds free pages. A run that needs less than 256 MB has no search. A program can also start a search with `GC.gc()`, as in Julia.
+In a traced run and in the compiler in the process of Julia, `GC.gc()` does nothing, because nothing becomes free during these runs
+([decision 95](design-decisions.md#95-gcgc-starts-a-search-and-a-search-gives-free-pages-back-to-the-system)).
 
-**The search** (`search_memory`):
+**The search** (`search_memory`) first clears 16 KB of the stack below its frame. Its frames lie where a function that returned had its frames, and an
+old address there would keep a dead value alive.
 
 1. It reads each word of the stack of the run, from its own frame to the start of the run, and the registers that the callers keep. A word counts
    when it points into a value, with the 8 bytes before the value, or exactly to its end. In a page that got values after the last search, the values
@@ -618,6 +621,8 @@ as were alive after it when this is more, and when no free page is left. In a re
    A page moves only when its values fit into free memory, and a large value never moves.
 5. It corrects each pointer of each marked value, and the elements of each array, to the new address. It writes only where a pointer changes. Then it
    frees the emptied pages.
+6. It gives the system back each free page that the run wrote, beyond as many as the run can take until the next search. The pages that stay cost
+   only a clear when the run takes them again.
 
 ```
 before:  page 1 | a . . . . . b |   page 2 | . . c . . . . |   page 3 (a word of the stack points to d) | d . . . |   free
@@ -996,7 +1001,7 @@ see, such as `> 0` in place of `!= 0` for a count. A missed fault is a question 
 - `collect` deletes programs, so the report can find only an older program where the test passed, or none.
 - A program that runs does not see that the file of a C library changed.
 - A page that a word of the stack points into does not move. A word of the stack that looks like an address keeps a dead value alive.
-- A program has no `GC.gc()`, `objectid` and weak references yet. A value stays fixed only until the end of its run, because the memory of the run ends then.
+- A program has no `objectid` and no weak references yet. A value stays fixed only until the end of its run, because the memory of the run ends then.
 - LLVM can make a loop of a recursion without end, such as `go_deep(depth) = go_deep(depth + 1) + 1`. The run then has no end, and stock Julia gives
   `StackOverflowError`.
 - `strip` removes the program from an executable.

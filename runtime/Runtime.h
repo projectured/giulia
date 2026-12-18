@@ -71,9 +71,10 @@ typedef struct {
     char **(*start_call)(char **table, Call *call, int64_t slot, const char *arguments, const char *result);
     void (*end_call)(char **table, Call *call);
     void (*note_write)(char **table, char *object, int64_t index, int64_t type);
-    // `fix_address!` and `free_address!` use these two.
+    // `fix_address!`, `free_address!` and `GC.gc()` use these three.
     void (*fix_address)(char **table, char *value);
     void (*free_address)(char **table, char *value);
+    void (*search)(char **table);
     // Only the process uses the rest.
     char *region;
     void (*leave)(void);

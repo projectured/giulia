@@ -122,6 +122,86 @@ end
     @test (kept.outcome, kept.text) == (Giulia.passed, string(sum(100:100:200000)))
 end
 
+@testset "a search on request" begin
+    program = TEXT_FUNCTIONS * """
+        const LIBC = "libc.so.6"
+        mutable struct Box
+            value::Int
+        end
+        # The program uses each value after each search. In the tests, each search moves each page that can move.
+        function search_often(text::String)
+            boxes = Box[]
+            texts = String[]
+            for index in 1:300
+                push!(boxes, Box(index))
+                push!(texts, make_number_text(index))
+                if index == 100
+                    GC.gc()
+                elseif index == 200
+                    GC.gc(false)
+                elseif index == 300
+                    GC.gc(true)
+                end
+            end
+            sum = 0
+            for box in boxes
+                sum = sum + box.value
+            end
+            return join_texts([make_number_text(sum), texts[1], texts[300], text], ",")
+        end
+        # The pages of the process in memory: the second number of `/proc/self/statm`, in pages of 4 kB.
+        function read_resident_pages()
+            path = "/proc/self/statm"
+            name = UInt8[]
+            for index in 1:ncodeunits(path)
+                push!(name, codeunit(path, index))
+            end
+            push!(name, UInt8(0))
+            bytes = UInt8[]
+            for index in 1:100
+                push!(bytes, UInt8(0))
+            end
+            file = ccall((:open, LIBC), Int32, (Ptr{UInt8}, Int32), name, Int32(0))
+            ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), file, bytes, 100)
+            ccall((:close, LIBC), Int32, (Int32,), file)
+            index = 1
+            while bytes[index] != UInt8(32)
+                index = index + 1
+            end
+            pages = 0
+            index = index + 1
+            while bytes[index] != UInt8(32)
+                pages = 10 * pages + Int(bytes[index] - UInt8(48))
+                index = index + 1
+            end
+            return pages
+        end
+        # Holds 160 arrays of 1 MB, and then drops them. The search gives their pages to the system, beyond the room for the next search.
+        function give_back_pages(text::String)
+            block = UInt8[]
+            for index in 1:1048576
+                push!(block, UInt8(1))
+            end
+            arrays = Vector{UInt8}[]
+            for index in 1:160
+                push!(arrays, copy(block))
+            end
+            held = read_resident_pages()
+            for index in 1:160
+                arrays[index] = UInt8[]
+            end
+            GC.gc()
+            given = held - read_resident_pages()
+            return make_number_text(div(4096 * given, 1048576))
+        end
+        """
+    @test find_differences(program, ["search_often" => "a"]) == []
+    # The run has 256 MB, so the room for the next search is 64 MB, and about 96 MB of the 160 MB go back.
+    (given,) = run_calls(compile_program(program), ["give_back_pages" => ""]; memory_limit = 2^28)
+    @test given.outcome == Giulia.passed
+    @test 80 <= parse(Int, given.text) <= 112
+end
+
 # C leaves the bits above a small value undefined, so each side must set those that it needs.
 const C_SOURCE = """
     #include <stdbool.h>

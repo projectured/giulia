@@ -223,6 +223,13 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return write_address_call!(writer, node, HELPER_FIX_ADDRESS)
     elseif node.name == NAME_FREE_ADDRESS
         return write_address_call!(writer, node, HELPER_FREE_ADDRESS)
+    elseif node.name == NAME_GC
+        # Giulia has one kind of search, so `GC.gc(false)` does what `GC.gc(true)` does.
+        for value in node.children
+            write_value!(writer, value)
+        end
+        add_line!(writer, ["call void ", use_helper!(writer, HELPER_SEARCH), "(ptr %table)"])
+        return "zeroinitializer"
     end
     text = write_value!(writer, node.children[1])
     return add_value!(writer, ["load i64, ptr ", text])

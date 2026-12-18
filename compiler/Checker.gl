@@ -629,6 +629,12 @@ end
 # The type that a function of the language gives. The reader already counted its arguments.
 function find_language_call_type!(checker::FunctionChecker, node::Node)
     user = get_text(checker.program.names, node.name)
+    if node.name == NAME_GC
+        if length(node.children) == 1
+            check_type_of!(checker, node.children[1], NAME_BOOL, user)
+        end
+        return NAME_NOTHING
+    end
     first = node.children[1]
     if node.name == NAME_DIV || node.name == NAME_REM
         return find_number_type!(checker, node, false)

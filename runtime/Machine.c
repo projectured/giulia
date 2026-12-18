@@ -197,13 +197,15 @@ static void free_address(char **table, char *value) {
     stop(table, FAULT_NOT_FIXED, 0, 0);
 }
 
+static void search_on_request(char **table);
+
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
 Machine make_machine(size_t size, void (*leave)(void)) {
     char *region = map_memory(size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     fixed_count = 0;
     return (Machine){.next = region, .end = region + size, .stop = stop, .allocate = allocate_in_region, .grow = grow_array, .copy = copy_array,
                      .make_text = make_text, .compare = memcmp, .find_c_function = find_c_function, .fix_address = fix_address,
-                     .free_address = free_address, .region = region, .leave = leave};
+                     .free_address = free_address, .search = search_on_request, .region = region, .leave = leave};
 }
 
 // ------------------------------------------------------------------------------------------------------- the pages and the search for free memory
@@ -525,9 +527,25 @@ static void correct_pointers(char **table) {
 // The bytes after which a search starts outside of the tests: 256 MB, or a quarter of a smaller region, so that a move finds free pages.
 static int64_t get_search_size(void) { return (int64_t)memory.size / 4 < SEARCH_SIZE ? (int64_t)memory.size / 4 : SEARCH_SIZE; }
 
+// Gives the system back each free page that the run wrote, beyond the `room` bytes that the run can take until the next search. These stay,
+// because a clear costs less than a new page from the system.
+static void give_back_pages(int64_t room) {
+    int64_t kept = room / PAGE_SIZE, written = 0, first = -1;
+    for (int64_t page = 0; page <= memory.dirty_count; page++) {
+        bool is_given = page < memory.dirty_count && memory.pages[page].state == PAGE_UNUSED && memory.pages[page].is_dirty && written++ >= kept;
+        if (is_given && first < 0) first = page;
+        if (!is_given && first >= 0) {
+            madvise(get_page_start(first), (page - first) * PAGE_SIZE, MADV_DONTNEED);
+            for (int64_t given = first; given < page; given++) memory.pages[given].is_dirty = false;
+            first = -1;
+        }
+    }
+    while (memory.dirty_count > 0 && !memory.pages[memory.dirty_count - 1].is_dirty) memory.dirty_count--;
+}
+
 // Marks each value that the run can reach, frees each page without one, moves the values of the nearly empty pages, and frees these
 // pages too. The registers that a caller keeps lie on the stack then, where `find_held_values` reads them.
-static __attribute__((noinline)) void search_memory(char **table) {
+static __attribute__((noinline)) void search_pages(char **table) {
     __builtin_unwind_init();
     close_room(get_machine(table));
     find_held_values(table);
@@ -543,11 +561,30 @@ static __attribute__((noinline)) void search_memory(char **table) {
         for (int64_t page = 0; page < memory.page_count; page++)
             if (memory.pages[page].is_emptied) memory.pages[page].live = 0;
     }
-    int64_t live = free_pages();
+    int64_t live = free_pages(), room = live > get_search_size() ? live : get_search_size();
+    give_back_pages(room);
     for (int64_t page = 0; page < memory.page_count; page++) memory.pages[page].is_fixed = memory.pages[page].is_target = false;
     memory.since = 0;
     if (memory.values_between_searches) memory.limit = memory.live_values > memory.values_between_searches ? memory.live_values : memory.values_between_searches;
-    else memory.limit = live > get_search_size() ? live : get_search_size();
+    else memory.limit = room;
+}
+
+// Clears 16 KB of the stack below the caller.
+static __attribute__((noinline)) void clear_stack(void) {
+    char area[16 << 10];
+    explicit_bzero(area, sizeof area);
+}
+
+// The frames of the search lie where a function that returned had its frames. The stack below is clear first, so that an old address there does not
+// keep a dead value alive.
+static __attribute__((noinline)) void search_memory(char **table) {
+    clear_stack();
+    search_pages(table);
+}
+
+// `GC.gc()`: a search now, in a run with pages. In a region nothing becomes free during a run.
+static void search_on_request(char **table) {
+    if (get_machine(table)->allocate == allocate_in_pages) search_memory(table);
 }
 
 // The first of `count` free pages in a row, or -1.

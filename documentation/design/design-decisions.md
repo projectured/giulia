@@ -1243,6 +1243,35 @@ each. A search marks each fixed value, and its page does not move.
 - **Planned, the owner agreed on 2026-12-18:** a value whose address goes to C through `ccall` does not move any more, so a Julia program needs no
   `fix_address!`. Both functions stay for an address that C gets in another way, and to end a fix. Part 4 of the plan of the memory does it.
 
+## 95. `GC.gc()` starts a search, and a search gives free pages back to the system
+
+**Built in [compiler/](../../compiler/) and [Machine.c](../../runtime/Machine.c). `GC.gc()`: the owner agreed on 2026-12-18 to it as the first point
+of part 4 of [the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2). The form of Julia: the rule
+[GR-JULIA-PROGRAMS](../requirement/requirements.md#gr-julia-programs), which the owner gave on the same day. The pages for the next search:
+[section 5 of the plan](../../plan/pending/the-program-gets-its-memory-back.md#5-the-search-for-free-memory), which the owner approved. The other points:
+proposals.** `GC.gc()` and `GC.gc(full)` start a search in a run with pages. After each search, the machine gives back to the system each free page that
+the run wrote, beyond as many as the run can take until the next search. These are as many bytes as are alive, and at least 256 MB, or a quarter of
+a smaller region. Each search first clears 16 KB of the stack below its frame.
+
+- **Why `GC.gc()`:** a holder waits inside one call, so its run does not end. It needs a search between two reads, when it holds the least data.
+- **Why the give-back during the run:** the end of a run gives pages back, and a holder does not reach it. Without the give-back, a program that held
+  160 MB one time keeps 160 MB.
+- **Why the form of Julia:** a Julia program calls `GC.gc()`, and it must run in Giulia. Giulia has no modules, so the parser reads `GC.gc(...)` as one
+  name that the compiler knows. Each other name of the module, such as `GC.enable`, stays rejected. `full` changes nothing, because Giulia has one kind
+  of search. A use of the value of the call is rejected, as for `push!`, while Julia gives `nothing`.
+- **Why the pages for the bytes until the next search:** a run with more live data than 256 MB takes as many bytes as are alive before its next
+  search. With pages for only 256 MB, it gave pages back at each search and took them again from the system. `SeedTest`, whose clone starts a server,
+  then went over its limit of 60 s two times in a run of all files. With this rule it took 53.2 s, and 58.2 s on `main`.
+- **Why the clear of the stack:** the frames of a search lie where a function that returned had its frames. A word that the search does not write keeps
+  its old value, and an old address there keeps a dead value alive.
+- **Why `GC.gc()` does nothing in a region:** in a traced run and in the compiler in the process of Julia, nothing becomes free during a run.
+- **Cost:** one name of the language and one field of the machine. The numbers of the names after `GC.gc` change by 1, and a store keeps its slots
+  by their text, so no store changes. A clear of 16 KB before each search. A page that a run takes again after a give-back costs a fault of the
+  system in place of a clear.
+- **Shown by:** the test "a search on request" of [LanguageTest.jl](../../test/LanguageTest.jl). A function that uses its values after three searches
+  gives the result of stock Julia, and a run of 256 MB that drops 160 MB of arrays gives 95 MB back, as `/proc/self/statm` shows.
+  `run_large_arrays` of [LanguageProgram.gl](../../test/LanguageProgram.gl) calls `GC.gc(false)`, so the printer and the comparisons read it too.
+
 ## Open decisions
 
 | Question | Used now |

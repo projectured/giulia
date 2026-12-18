@@ -503,6 +503,20 @@ shows. Without a setting, a search starts as section 5 says.
   and a search between two runs with the roots that its caller gives. The plan of the holder changed after section 16 was written: a holder waits inside
   one call, so it needs none of the two. It needs `GC.gc()` for a search between two reads, and pages that a copy for an edit shares with it. The two
   parts come back only when a program needs them.
+  - [x] **`GC.gc()`.** Done on 2026-12-18. What the work found:
+    - `GC.gc()` and `GC.gc(full::Bool)` are the form of Julia. The owner asked on the same day not to move away from the syntax of Julia. Giulia has
+      no modules, so the parser reads `GC.gc(...)` as one name that the compiler knows, before `ccall` in the fixed names. `full` changes nothing,
+      because Giulia has one kind of search. The helper `@search` reads field 15 of the machine.
+    - Section 5 says that the process keeps pages for the next 256 MB and gives the others back. Part 2 gave pages back only at the start of a run,
+      which a holder does not reach. So each search now gives back each free page that the run wrote, beyond the room for the next search. This room
+      is as many bytes as are alive, and at least 256 MB, because the next search starts only then. A first form kept pages for 256 MB only. Then
+      a run with more live data gave pages back at each search and took them again, and `SeedTest` went over its limit of 60 s two times.
+    - Each search first clears 16 KB of the stack below its frame, so that an old address of a function that returned keeps no dead value alive.
+      This is for all searches, and not only for `GC.gc()`.
+    - The seed stays: the source of the compiler and of the server does not call `GC.gc()`, and the seed reads only fields 1 to 14 of the machine.
+    - A run of 256 MB that drops 160 MB of arrays gives 95 MB back. The test allows 80 to 112 MB.
+    - `SeedTest` is near its limit of 60 s on `main` too: 58.2 s in a run of all files with 2 processes.
+    [Decision 95](../../documentation/design/design-decisions.md#95-gcgc-starts-a-search-and-a-search-gives-free-pages-back-to-the-system) describes it.
   - **The address that C saw (rule B). The owner agreed on 2026-12-18.** When the address of a value goes to C through `ccall`, the value does not
     move any more. It still becomes free when nothing holds it. Why: Julia never moves a value, so a Julia program has no `fix_address!`. Without
     rule B, a search can move the bytes that C keeps, and the program gives another result with no error. This breaks
