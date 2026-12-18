@@ -457,4 +457,4 @@ shows. Without a setting, a search starts as section 5 says.
 - [ ] **Part 5: the proof and the measures.** The proof of section 12 for 1,000 random programs, and the measures that this step can reach.
 
 **Weak references and `@noinline` come later, after part 2 of step 2 of the plan of the calls.** `reference.value` has the type `Any`, and the language gets `Any` there.
-`@noinline` serves only the tests that check that a value is gone, and these tests need weak references. This is a proposal that waits for the word of the owner.
+`@noinline` serves only the tests that check that a value is gone, and these tests need weak references. **The owner agreed on 2026-12-18.**
