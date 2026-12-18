@@ -1,7 +1,7 @@
 # The store keeps the version of each library
 
-> **Status (2026-12-18):** written on the owner's request, after step 4 of [the executables](a-program-becomes-an-executable.md) found the cause of its
-> measure 2. Approved by the owner for implementation on the same day. Each decision in section 3 is proposed by the assistant and approved with the
+> **Status (2026-12-18):** complete, and each limit of section 5 holds. Written on the owner's request, after step 4 of
+> [the executables](../pending/a-program-becomes-an-executable.md) found the cause of its measure 2. Approved by the owner for implementation on the same day. Each decision in section 3 is proposed by the assistant and approved with the
 > plan.
 
 ## 1. The goal
@@ -65,7 +65,7 @@ All decisions are proposed by the assistant, and approved with the plan on 2026-
   - The test "a new version of a library of C runs the tests that call it again" still passes.
 
   The anatomy loses the limit about the hash of a library, and says when the table gets a row.
-- [ ] **Step 2: the measures.** Measure 2 with [executable-measures.jl](../../probe/executable-measures.jl), and the build and the test of the hello
+- [x] **Step 2: the measures** (done 2026-12-18, section 9). Measure 2 with [executable-measures.jl](../../probe/executable-measures.jl), and the build and the test of the hello
   world with [hello-world.sh](../../probe/hello-world.sh). The result goes into this plan and into section 20 of the executables plan.
 
 ## 5. The proof and the limits
@@ -86,7 +86,8 @@ Measure 3 of the executables, the size of the run process. The server in Julia.
 ## 7. Risks
 
 - **A copy of a holder starts with the list of its parent.** If the list is not empty then, each copy writes the same rows again. The values are the
-  same, so this costs only time.
+  same, so this costs only time. The holder ends two transactions with a plain `COMMIT`, in `hold_program` and in `make_next_holder!`, so these do
+  not write the list. A holder makes no code, so its list is empty there.
 - **A library that changes and keeps its size and its time** to the nanosecond keeps its old version. This is the rule of the table today.
 
 ## 8. What step 1 gave
@@ -102,3 +103,17 @@ one request hashes a library only once.
   71.7 s. The comparisons `servers` and `store` give no difference in 10 rounds each.
 - The session of the holder found the same cause on the same day, and proposed this form as its proposal (b). It knows that this plan does it.
 
+## 9. What step 2 gave
+
+Step 2 ran on 2026-12-18, on the branch of step 1, which has `main` with the search for free memory and the holder.
+
+| Measure | Before | After | Limit |
+|---|---|---|---|
+| measure 2 of the executables, a build of the compiler after an edit of one function | 72.1 ms | 25.3 ms | 50 ms, holds |
+| a build of the compiler without an edit | 57.6 ms | 12.2 ms | |
+| `build` of the hello world without an edit | 45 to 55 ms | 3 to 4 ms | 10 ms, holds |
+| `test` of the hello world without an edit | 50 to 52 ms | 4 ms | 20 ms, holds |
+
+The times are those of the client `giulia`, from its start to its end. The compiler numbers are from
+[executable-measures.jl](../../probe/executable-measures.jl) in a job with 8 cores, the hello world numbers from
+[hello-world.sh](../../probe/hello-world.sh) in a job with 4 cores. The other measures of the executables did not change.
