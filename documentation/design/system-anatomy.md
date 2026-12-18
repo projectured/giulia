@@ -442,6 +442,7 @@ process at a time can open it.
 | `saves` | the hash of the files that `giulia save` wrote or that `giulia load` read, and the program that they have |
 | `commits` | a commit of git, a folder in its repository, and the program that it has there |
 | `code` | a key, and the place, the size and the hash of its block in the code file |
+| `libraries` | the path of a C library, the size and the time of its file, and its version, which is the hash of the file. A request that computes a version keeps it in memory, and writes it at the end of its next transaction that writes. So a request reads the file of a library again only when its size or its time changed. |
 | `test_runs` | the key of a test, and one set of slots that ran for it |
 | `results` | one such set, a hash of the keys in these slots and of the run process, and the outcome |
 
@@ -1037,7 +1038,4 @@ see, such as `> 0` in place of `!= 0` for a count. A missed fault is a question 
   `StackOverflowError`.
 - `strip` removes the program from an executable.
 - An executable needs the GNU C library 2.34 or newer and its loader. It does not start on a system with musl, such as Alpine.
-- A request that makes the code of a C function finds the version of its library again: it reads the whole file and computes its hash. The table
-  `libraries` stays empty: only the code of a C function asks for the version, and a build or a run of tests does not write what it asked into the
-  store. So each `build` and each `test` of a program that calls `libc.so.6` needs 37 ms more.
 - The line of an error in the source of a clone is the line in the text of all files of the server together, and not the line of its file.
