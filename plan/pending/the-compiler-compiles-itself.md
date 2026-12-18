@@ -1094,6 +1094,43 @@ process that runs can still use the old block, and only the server in Julia know
 Also rejected: the blocks that stay at their old places in the new file. The file then never gets smaller, and a request must read all its places in
 one state anyway.
 
+#### The design of part 7
+
+Written on 2026-12-18, before the work. All choices are proposals of the assistant.
+
+1. **The proof of the store,** with the 10,000 random edits of step 6: the kind `store` of `run-comparisons.jl`. A round sends the random commands of
+   `ServerComparison.jl` to the server in the language alone, with a start again after 2 % of the commands and `collect` after 1 %, until the edits of all
+   rounds reach 10,000. Two checks:
+   - After each command, no new row of `records` has the same question, reads and answer as an older row that the compiler looked at. Such a row is an
+     answer that the compiler made although the store had it, because the search of the request did not find it. A question looks at the 8 newest records
+     that start with its first read and the answer of that read (`LARGEST_RECORD_COUNT`), so an equal row with 8 or more such records between the two is
+     the bound of the search and no fault.
+   - At the end of each round, each branch goes through `save` and `load` into a new store. Each answer of the new store must be the answer of the same
+     question in the kept store, with the same text. The kept answer is the newest one in the line of the check of the program.
+
+   A record that fits but that the compiler refuses gives no new row. When the new answer is equal, no check sees it, and measure 7 of section 9 finds it.
+2. **Faults in each kind of process:** a testset kills a request while it writes, a compile process, a process of the tests, the copy that makes the
+   message of a run, and the keeper, each with `SIGKILL`. The answer of the killed request says what went wrong, the other requests answer as before, and
+   the store keeps each block and each answer: the checks of 1 hold.
+3. **The measures:** `run-measures.jl` gets the option `--server language`, so the eleven limits of the first plan are measured for both servers, one
+   after the other, with the load of the machine. These limits have the measures of parts 2 and 3, the cost of a look at each test (the program with
+   1,000 tests), the queries of the whole program, and measure 9 of section 9. Measures 2, 3 and 8 of section 9 come in the same script. Measures 1, 4,
+   5, 6 and 7 need the compiler and its tests in the store, so step 8 makes them.
+4. **The documents:** the server in the language becomes the one that agents use. The README, the guides and `system-anatomy.md` say how to build and
+   start it, and the server in Julia stays only for the comparison until the plan without Julia removes it.
+
+#### What part 7 gave
+
+- **The proof of the store holds.** 36 rounds of the kind `store` from seed 13000 gave no difference in 91.9 s, with a load average of 7 to 11:
+  10,649 edits (5,809 `set`, 1,134 `rename`, 772 `delete`, 793 `move`, 1,259 `bind`, 537 `merge`, 345 `load`), 204 starts again, 91 `collect`, and
+  19,561 answers of a new store that are equal to the kept ones. 190 questions were only in a new store: a check made again after a start with other
+  settings has no parent, so it asks only some questions.
+- **The search of a question has a bound, and the first run found it.** The first run of 36 rounds gave 4 rounds with an answer that the compiler made
+  again. In the round of seed 13019, question 43564 had 13 records with the same start, and the compiler looked at the 8 newest
+  (`LARGEST_RECORD_COUNT`). The equal record was older than these 8. The check now counts only an equal row with fewer than 8 such records between the
+  two, and the 4 rounds then gave no difference. A check after `collect` can not count the records that were between the two rows, so each row gets its
+  check only after the command that made it.
+
 #### What can go wrong
 
 - **A query that reads the whole program** loads it from the store. Today it is in memory, and `list main position` takes less than 10 ms with 10,000 functions. If the new server breaks this limit, a second holder can keep

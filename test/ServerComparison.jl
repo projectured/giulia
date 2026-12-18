@@ -7,14 +7,19 @@ load_helpers("BinderComparison", "GitUse", "NamedProgram", "NewServerUse", "Serv
 """
 Send random commands to both servers, and compare each answer and each new program in the stores. Each server has a store of its own. Sometimes the server in the
 language starts again, also with other settings of its compiler. Return how many commands of each kind there were.
+
+With `check_store`, two more checks prove the store of the server in the language: after each command, the compiler made no answer that the store had and
+that its search looked at, and at the end, each answer of a new store with the program of a branch is the answer of the kept store.
 """
-function compare_servers(random, command_count)
+function compare_servers(random, command_count; check_store = false)
     counts = Dict(name => 0 for name in (:different, :refused, :late, :restarts))
     seed, last_number = rand(random, 1:1_000_000), Ref{Function}()
     with_server(; draw_seed = () -> UInt64(seed + last_number[]())) do server
         last_number[] = () -> first(only(run_query!(server.store.database, "SELECT MAX(number) FROM programs")))
         mktempdir() do folder
-            process, programs, has_other_settings = start_new_server(folder; seed), Ref(1), Ref(false)
+            process, programs, has_other_settings, settings = start_new_server(folder; seed), Ref(1), Ref(false), Ref("")
+            # The records up to this number had their check after the command that made them.
+            judged_records = Ref(0)
             # Each server saves into a folder of its own. Both folders are git repositories with the same commits.
             old_files, new_files, commits = mktempdir(), mktempdir(), String[]
             foreach(files -> git(files, "init", "-q", "-b", "main"), (old_files, new_files))
@@ -45,6 +50,12 @@ function compare_servers(random, command_count)
                                                            sort_parts(setdiff(parts, expected_parts)), sort_parts(setdiff(expected_parts, parts)))
                 end
                 programs[] = max(programs[], number)
+                if check_store
+                    made_again = count_made_again(folder, judged_records)
+                    made_again == 0 || println("after $(join(arguments, ' ')), the compiler made $made_again answers that the store had")
+                    counts[:different] += made_again > 0
+                    judged_records[] = only(only(read_parts_query(folder, "SELECT COALESCE(MAX(number), 0) FROM records")))
+                end
                 return expected
             end
             try
@@ -105,13 +116,14 @@ function compare_servers(random, command_count)
                     if rand(random) < 0.02
                         kill(process, Base.SIGKILL)
                         wait(process)
-                        settings = rand(random, ("", "copy limit=0"))
-                        process = start_new_server(folder; seed, settings)
-                        has_other_settings[] |= settings != ""
+                        settings[] = rand(random, ("", "copy limit=0"))
+                        process = start_new_server(folder; seed, settings = settings[])
+                        has_other_settings[] |= settings[] != ""
                         counts[:restarts] += 1
                     end
                 end
                 counts[:checks_again] = length(read_parts_query(folder, "SELECT number FROM checks WHERE parent = 0")) - 1
+                check_store && (counts[:compared_answers] = compare_with_new_stores(counts, folder, branches, seed, settings[]))
             finally
                 kill(process, Base.SIGKILL)
                 wait(process)
@@ -214,6 +226,87 @@ function count_outcomes!(counts, text)
     end
     counts[:blocked_tests] = get(counts, :blocked_tests, 0) + count("\"error_in\":", text)
     counts[:conflicts] = get(counts, :conflicts, 0) + contains(text, "\"conflicts\": ")
+end
+
+"The number of a question in the store of the server in the language is that of its name, times this, and its kind, as `server/StoredQuestion.gl` says."
+const KIND_ROOM = 32
+
+"""
+The number of the answers that the compiler made although it looked at a record with the same answer. A question looks at the newest `LARGEST_RECORD_COUNT` = 8
+records that start with its first read and the answer of that read, so a new record that has the same reads and answer as an older one is a fault only when fewer
+than 8 records with that start are between the two. Only the records after `judged_records` get a check: `collect` deletes records, so a later check can not
+count the records that were between them when the compiler made the new one. The answer of a circle has no record that another check can use, so it is made
+again.
+"""
+count_made_again(folder, judged_records) = only(only(read_parts_query(folder, """SELECT COUNT(*) FROM records AS new WHERE new.number > ?
+    AND new.number NOT IN (SELECT 0 - record FROM states WHERE record < 0) AND EXISTS (SELECT 1 FROM records AS old WHERE old.question = new.question
+    AND old.first_read = new.first_read AND old.first_answer = new.first_answer AND old.answer = new.answer AND old.reads IS new.reads AND old.number < new.number
+    AND old.number NOT IN (SELECT 0 - record FROM states WHERE record < 0) AND (SELECT COUNT(*) FROM records AS other WHERE other.question = new.question
+    AND other.first_read = new.first_read AND other.first_answer = new.first_answer AND other.number > old.number AND other.number < new.number) < 8)""",
+    judged_records[])))
+
+"""
+The answer of each question in the newest check of a program in a store of the server in the language, by the text of the name of the question and its kind. The
+answer is the newest row of the question in the line of the check.
+"""
+function read_check_answers(folder, program)
+    check = only(only(read_parts_query(folder, "SELECT MAX(number) FROM checks WHERE program = ?", program)))
+    line = Int[]
+    while check != 0
+        push!(line, check)
+        check = only(only(read_parts_query(folder, "SELECT parent FROM checks WHERE number = ?", check)))
+    end
+    newest = Dict{Tuple{String,Int},Tuple{Int,String}}()
+    for (question, check, name, answer) in read_parts_query(folder, """SELECT states.question, states.check_number, names.text, answers.text FROM states
+            JOIN texts AS names ON names.number = states.question / $KIND_ROOM LEFT JOIN texts AS answers ON answers.number = states.answer
+            WHERE states.check_number IN ($(join(line, ", ")))""")
+        key = (name, question % KIND_ROOM)
+        haskey(newest, key) && first(newest[key]) > check && continue
+        newest[key] = (check, something(answer, ""))
+    end
+    return Dict(key => last(value) for (key, value) in newest)
+end
+
+"""
+Bring the program of each branch through `save` and `load` into a new store, with the same settings, and run its tests there and in the kept store. Each question
+that both stores answered must have the same answer. A check asks only the questions that it needs, so each store can have answers that the other one does not
+have. Return the number of the compared answers.
+"""
+function compare_with_new_stores(counts, folder, branches, seed, settings)
+    read_program_number(folder, branch) = parse(Int, match(r"^# program (\d+)", last(send_request(folder, ["show", branch])))[1])
+    compared = 0
+    for branch in branches
+        files = mktempdir()
+        git(files, "init", "-q", "-b", "main")
+        # The test gives the program a check with the compiler of these settings.
+        send_request(folder, ["test", branch])
+        first(send_request(folder, ["save", branch, files])) == 0 || continue
+        commit_folder(files)
+        kept = read_check_answers(folder, read_program_number(folder, branch))
+        mktempdir() do new_folder
+            process = start_new_server(new_folder; seed, settings)
+            try
+                code, answer = send_request(new_folder, ["load", files, "main"])
+                code == 0 || error("the new store can not load the branch $branch: $answer")
+                send_request(new_folder, ["test", "main"])
+                for (key, answer) in read_check_answers(new_folder, read_program_number(new_folder, "main"))
+                    kept_answer = get(kept, key, nothing)
+                    if kept_answer === nothing
+                        counts[:only_in_new_store] = get(counts, :only_in_new_store, 0) + 1
+                        continue
+                    end
+                    compared += 1
+                    kept_answer == answer && continue
+                    println("the question $key of the branch $branch has in the kept store the answer\n$kept_answer\nand in a new store\n$answer\n")
+                    counts[:different] += 1
+                end
+            finally
+                kill(process, Base.SIGKILL)
+                wait(process)
+            end
+        end
+    end
+    return compared
 end
 
 "An answer without the counts and the names of the compiled functions and of the tests that ran, and without the counts of the blocks of code and of the results."
