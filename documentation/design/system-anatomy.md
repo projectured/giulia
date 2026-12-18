@@ -839,7 +839,7 @@ the largest size that the system gives. The other half is for the stack, the C l
 Each end with the exit code 1 has a second line that names the program, such as `count-words: made from program 12 of main`. So the output that a person
 sends names the source. An agent can write a test that calls the start function with the same arguments, and then use `giulia explain`.
 
-The file of `count_words` has 79,393 bytes. It loads only the C library. It runs in a container of `bwrap` that has only the file, the C library and its
+The file of `count_words` has 87,841 bytes. It loads only the C library. It runs in a container of `bwrap` that has only the file, the C library and its
 loader, and in a container of Ubuntu 22.04 that has no LLVM and no SQLite. The files of 1,000 random programs give the same 6,000 results in Ubuntu
 22.04 and in Debian 12 as on the machine that built them. The text of a fault goes to the error output with each of its bytes, also a 0 byte.
 
