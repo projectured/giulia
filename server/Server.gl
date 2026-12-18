@@ -15,6 +15,7 @@ struct ServerState
     holders::Int                             # the table of the holders
     holder_count::Int                        # the most holders that get requests at one time
     pause::Int                               # the milliseconds without a request after which a holder ends
+    instance_pause::Int                      # the same for an instance
 end
 
 const EVENT_CONNECTION = 0                   # an agent sends a request
@@ -45,9 +46,11 @@ function make_state()
     events = check_call(Int(ccall((:epoll_create1, LIBC), Int32, (Int32,), Int32(CLOSE_ON_EXEC))), "wait for events")
     add_event!(events, listener, EVENT_READ, EVENT_CONNECTION)
     holders = make_memory_file()
+    delete_instance_files()
     folder = get_working_folder()
     write_text(1, combine_texts(["The server is ready. Its command is ", folder, "/", COMMAND_FILE, "\n"]))
-    return ServerState(lock, listener, events, compiler, holders, read_setting("GIULIA_HOLDERS", 8), 1000 * read_setting("GIULIA_HOLDER_PAUSE", 600))
+    return ServerState(lock, listener, events, compiler, holders, read_setting("GIULIA_HOLDERS", 8), 1000 * read_setting("GIULIA_HOLDER_PAUSE", 600),
+                       1000 * read_setting("GIULIA_INSTANCE_PAUSE", 3600))
 end
 
 # The number of a variable of the environment, or `default` without the variable. A text that is no number gives 0.
@@ -235,6 +238,9 @@ function route_request(state::ServerState, connection::Int, flags::Int)
     end
     remove_event!(state.events, connection)
     branch = find_request_branch(arguments)
+    if branch == "" && length(arguments) >= 2
+        branch = use_instance_row!(state, arguments[1], arguments[2])
+    end
     if branch == "" || state.holder_count == 0
         start_request(state, connection)
     else
@@ -279,7 +285,7 @@ end
 
 # The reads and the edits of one branch. `run` keeps its process while its program runs, so a copy of the server answers it.
 function is_held_command(command::String)
-    for held in ["show", "test", "uses", "list", "compare", "explain", "save", "set", "rename", "delete", "move", "bind"]
+    for held in ["show", "test", "uses", "list", "compare", "explain", "save", "set", "rename", "delete", "move", "bind", "start"]
         if command == held
             return true
         end

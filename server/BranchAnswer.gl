@@ -31,9 +31,13 @@ function answer_branch_end(store::Store, branch::String)
     bind_text!(statement, 1, branch)
     run_statement!(statement)
     end_writing!(store)
+    stopped = stop_branch_instances(branch)
     writer = make_json_writer()
     open_object!(writer)
     write_text_field!(writer, "deleted", branch)
+    if length(stopped) > 0
+        write_texts_field!(writer, "stopped", stopped)
+    end
     close_object!(writer)
     return make_answer(true, writer)
 end

@@ -552,7 +552,11 @@ static int listen_on(const Text *path) {
     memcpy(address.sun_path, path->bytes, path->count);
     int listener = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (listener < 0) fail("cannot make a socket");
-    if (bind(listener, (struct sockaddr *)&address, sizeof address) < 0) fail("cannot give the socket its path");
+    if (bind(listener, (struct sockaddr *)&address, sizeof address) < 0) {
+        if (errno != EADDRINUSE) fail("cannot give the socket its path");
+        errno = 0;
+        fail("an instance with this name exists");
+    }
     if (listen(listener, CONNECTION_WAIT) < 0) fail("cannot listen on the socket");
     return listener;
 }

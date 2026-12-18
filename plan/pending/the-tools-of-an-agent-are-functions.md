@@ -144,7 +144,8 @@ A request can change two things: the instance in which it runs, and the branch o
   waits. The code runs in the instance. When it ends well, the backup is thrown away. In each other case the instance ends,
   and the backup takes its place. The other cases are an error, a full stack, a limit, a crash, and an agent that ends the
   command. The server ends an instance only after the backup said that it is there, because an agent can end a request before
-  the copy exists.
+  the copy exists. *Changed during the work* (part 3.2): the backup ends the instance itself when the connection of the request closes, so the server
+  ends no instance when an agent leaves.
 - **The branch.** The server holds the changed program in memory until the code ends. Then it stores one program and moves
   the branch. So 40 changes are one edit, with one check, one compile and one run of the tests.
 - **Both together.** The instance first says that the code ended, and it runs no more code of the agent. Then the server
@@ -637,6 +638,36 @@ holders are there, and the server in Julia answers them with the help.
   - The test has five new parts: the state and `forget`; a request that does not fit; a second connection that waits; a connection that closes during
     the code; and the control socket, with a message and with a close. `InstanceTest` has 525 to 535 checks: the kills at random times give a varying
     count. A mutation without the kill of the backup made the test of the close wait without end, so that test now waits at most 30 s.
+- [x] **3.2 The commands in the server in the language.** [Instance.gl](../../server/Instance.gl) answers `start`, `evaluate`, `forget`, `stop` and
+  `instances`; [Holder.gl](../../server/Holder.gl) keeps the rows of the instances, ends them after their pause, and deletes their socket files.
+  `delete-branch` stops each instance of the branch. The server in Julia refuses the five commands: only the server in the language has instances.
+  *Found during the work:*
+  - `ask` gives an empty text for a question that needs the questions of its chain first. `find_question_text!` in
+    [TestRun.gl](../../server/TestRun.gl) asks them, and `find_reached_slots` uses it too.
+  - The names in a stored program are numbers of things. So the copy binds the names of the request to the things of the program of the instance, and
+    the answer shows the names in the value, in the types and in the errors.
+  - The code of a request is a block whose key is its text, with `use_request_code!` in [Code.gl](../../server/Code.gl).
+  - A second `start` with a name that exists fails in the bind of the socket file, and the answer says that an instance with this name exists.
+  - At its start, the server deletes the socket files of the instances of an earlier server, because those instances ended with it.
+  - `start` needs the holders: with `GIULIA_HOLDERS=0` it is refused.
+  - When the branch moved after the start of the instance, the answer of `evaluate` has `newer`: the newest program of the branch and the functions
+    that it changed. The instance still runs the program of its start until `update`.
+  - `delete-branch` asks each instance for its state before it reads the first answer, and then stops the instances of the branch. An instance that runs
+    a request answers after the request, so `delete-branch` can wait up to the time limit of a request.
+  - *Changed during the work:* section 5 says that the server ends an instance only after the backup said that it is there. The server never ends an
+    instance when an agent leaves: the backup watches the connection and ends the instance itself. When the connection closed before the backup
+    existed, the backup sees the close at once, because the close stays set on the connection. So the message of the backup is not necessary.
+- [x] **3.3 The tests and the documents.** [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl) starts the server in the language: the variables
+  stay between requests and a request that fails changes none; `newer` after a `set`; `forget`, `stop` and `instances`; a second request waits for the
+  first, and an instance of another branch does not; `delete-branch` stops the instances of its branch; an agent that leaves during the code leaves the
+  variables as they were; an instance ends after its pause and with the server. [agent-tools.md](../../documentation/design/agent-tools.md) and
+  [system-anatomy.md](../../documentation/design/system-anatomy.md) name the commands.
+- **Limits that part 3 leaves open:**
+  - A copy of a holder that is killed after the start of the instance and before its message to the server leaves an instance without a row. It ends
+    with the server, and its process stays as a zombie of the server until then.
+  - The answer shows the names in a value with the names of the program. A text value that holds the internal name of a thing shows that name too.
+  - An instance that starts during a `delete-branch` of its branch, after the stops, lives until its pause.
+  - The answer of a request that failed does not name the C functions that ran, as section 5 says.
 
 ## 11. The proof and the measures
 

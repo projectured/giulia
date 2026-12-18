@@ -63,7 +63,7 @@ cc -std=c11 -D_GNU_SOURCE -O2 -rdynamic -o giulia runtime/*.c
 - A holder is a copy of the server, with the name `holder`, that keeps the newest program of a branch in memory (`server/Holder.gl`,
   [decision 94](design-decisions.md#94-a-holder-keeps-the-newest-program-of-a-branch)). The server reads the command and the branch of a request with `MSG_PEEK`, and gives the
   connection to the holder of the branch through a socket pair with `SCM_RIGHTS`. The reads `show`, `test`, `uses`, `list`, `compare`, `explain` and `save`,
-  the edits, and `merge` for its target go to a holder. Each other command, and `run`, goes to a copy of the server. A holder makes a copy for each
+  the edits, `merge` for its target, `start`, and `evaluate` for the branch of its instance go to a holder. Each other command, and `run`, goes to a copy of the server. A holder makes a copy for each
   request with `clone(CLONE_PARENT)`, so the server is the parent of the copy and watches it as each request. A plan moves the reads into the holder itself.
 - The copy of an edit that wrote the new program of its branch makes a copy of itself as the next holder, and the server ends the old one with the message
   `END`. First the copy takes the written program as the one in the store (`keep_written_parts!` in `server/StoreWrite.gl`), because the answer of the edit
@@ -99,6 +99,13 @@ cc -std=c11 -D_GNU_SOURCE -O2 -rdynamic -o giulia runtime/*.c
   gives a refused line, and the program runs on. A run holds a shared lock of a file for its branch in `runs/`, so `delete-branch` refuses while a program
   runs with the branch (`server/ProgramRun.gl`, [decision 79](design-decisions.md#79-a-program-that-runs-learns-of-a-new-program-from-a-file)).
 - `explain` makes the traced code of the functions that changed, and runs `giulia compare-test-runs` (`server/Explanation.gl`).
+- `start` makes an instance in a copy of the holder of its branch. The copy starts `giulia run-instance` with `CLONE_PARENT`, so the server is its parent,
+  and gives the server its process and the end of a pair of sockets with the message `MESSAGE_INSTANCE`. The server keeps a row with the state
+  `ROW_INSTANCE` in the table of the holders, which does not count in their number. It sends `END` on the pair after one hour without a request
+  (`GIULIA_INSTANCE_PAUSE`, in seconds), and deletes the socket file `instances/<name>` when each process of the instance closed its end of the pair.
+  `evaluate` asks the instance for the types of its variables, puts the long number of its thing in the place of each name in the code, compiles the
+  request with the program of the instance, and sends the code on the same connection. `forget`, `stop` and `instances` go to a copy of the server.
+  `delete-branch` stops each instance of the branch through its socket file (`server/Instance.gl`).
 - `save` reads the folder with `opendir` and `readdir`, and writes only the files that changed. A lock of the file `saves` in the store lets one save at
   a time write (`server/SaveAnswer.gl`).
 - `load` runs `git rev-parse` and `git rev-list`, and reads the objects through one process of `git cat-file --batch`. Each new commit gets its program in
@@ -127,7 +134,7 @@ It now answers `branch`, `delete-branch`, `show`, `test`, `set`, `rename`, `dele
 | `giulia move <branch> --from <program> <thing> <group> [<thing>]` | puts a thing at the end of a group, or behind another thing |
 | `giulia delete <branch> --from <program> <thing>` | removes a thing; a function goes with its methods |
 | `giulia bind <branch> --from <program> <thing> <thing>` | lets each use of the first thing mean the second one |
-| `giulia delete-branch <branch>` | removes a branch, when no program runs with it |
+| `giulia delete-branch <branch>` | removes a branch, when no program runs with it, and stops its instances |
 | `giulia test <branch>` | gives the result of each test, and says what compiled and what ran |
 | `giulia explain <branch> <test>` | says why a test does not pass |
 | `giulia run <branch> [<milliseconds>]` | runs the program until the command ends, and prints each state and each edit that it takes |
