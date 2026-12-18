@@ -1,6 +1,6 @@
 # A holder keeps the program of a branch
 
-> **Status (2026-12-18):** written after three answers of the owner (section 2), and not approved yet. Its code starts after step 3 of
+> **Status (2026-12-18):** written after three answers of the owner (section 2), and approved by the owner on 2026-12-18, with its five new mechanisms (section 3). Its code starts after step 3 of
 > [the system that needs no Julia](the-system-needs-no-julia.md) lands, because both change `runtime/Server.c`, `server/OpenProgram.gl` and
 > `test/NewServerTest.jl`. That step changes the start of the server: the code comes from `open_code`, and the server can compile itself and start
 > again with `execv` before it takes a request. The table of holders starts empty at each start, so step 2 builds on that code.
