@@ -1,0 +1,373 @@
+# An instance in the run process: requests that keep their variables, the print of each kind of value compared with `repr` of stock Julia,
+# and a request that takes effect completely or not at all, also when the instance is killed during it.
+
+load_helpers("LanguageRun", "StoreUse")
+
+const INSTANCE_PROGRAM = """
+    struct Point
+        x::Int
+        y::Int
+    end
+    struct Empty
+    end
+    struct Wide
+        small::Int32
+        byte::UInt8
+        middle::UInt32
+        large::UInt64
+        flag::Bool
+        name::String
+    end
+    mutable struct Table
+        rows::Vector{Int}
+        name::String
+    end
+    mutable struct Tree
+        children::Vector{Tree}
+    end
+    function make_table(count::Int)
+        rows = Int[]
+        for index in 1:count
+            push!(rows, index)
+        end
+        return Table(rows, "t")
+    end
+    function sum_rows(table::Table)
+        total = 0
+        for row in table.rows
+            total = total + row
+        end
+        return total
+    end
+    function add_row!(table::Table, row::Int)
+        push!(table.rows, row)
+    end
+    function make_wide()
+        return Wide(Int32(-3), UInt8(7), UInt32(9), UInt64(11), true, "w")
+    end
+    function make_tree()
+        tree = Tree(Tree[])
+        push!(tree.children, tree)
+        push!(tree.children, Tree(Tree[]))
+        return tree
+    end
+    function add_code_point!(bytes::Vector{UInt8}, code::Int)
+        if code < 128
+            push!(bytes, UInt8(code))
+        elseif code < 2048
+            push!(bytes, UInt8(192 + div(code, 64)))
+            push!(bytes, UInt8(128 + rem(code, 64)))
+        elseif code < 65536
+            push!(bytes, UInt8(224 + div(code, 4096)))
+            push!(bytes, UInt8(128 + rem(div(code, 64), 64)))
+            push!(bytes, UInt8(128 + rem(code, 64)))
+        else
+            push!(bytes, UInt8(240 + div(code, 262144)))
+            push!(bytes, UInt8(128 + rem(div(code, 4096), 64)))
+            push!(bytes, UInt8(128 + rem(div(code, 64), 64)))
+            push!(bytes, UInt8(128 + rem(code, 64)))
+        end
+    end
+    function make_code_points(first::Int, last::Int)
+        bytes = UInt8[]
+        for code in first:last
+            add_code_point!(bytes, code)
+        end
+        return String(copy(bytes))
+    end
+    function make_nul_before_digit()
+        bytes = UInt8[]
+        push!(bytes, UInt8(0))
+        push!(bytes, UInt8(55))
+        return String(copy(bytes))
+    end
+    function make_bytes(seed::Int, count::Int)
+        bytes = UInt8[]
+        state = seed
+        for index in 1:count
+            state = rem(state * 1103515245 + 12345, 2147483648)
+            push!(bytes, UInt8(rem(div(state, 256), 256)))
+        end
+        return String(copy(bytes))
+    end
+    function make_values(count::Int)
+        values = Int[]
+        for index in 1:count
+            push!(values, 0)
+        end
+        return values
+    end
+    function fill_values!(values::Vector{Int}, value::Int)
+        for index in 1:length(values)
+            values[index] = value
+        end
+    end
+    function is_filled(values::Vector{Int})
+        for value in values
+            if value != values[1]
+                return false
+            end
+        end
+        return true
+    end
+    """
+
+"An instance of a compiled program in the run process, with the names and the types of its variables."
+mutable struct TestInstance
+    compiled::CompiledProgram
+    process::Base.Process
+    names::Vector{String}
+    types::Vector{String}
+end
+
+"What a request gave: the outcome, the process that answered, the changed variables and the text, or the errors of the compiler."
+struct InstanceAnswer
+    outcome::Giulia.TestOutcome
+    process::Int
+    changed::Vector{String}
+    text::String
+end
+
+"""
+Start an instance. A run process with test points stops at the points that `points` names, in its second request, as `2,13`.
+"""
+function start_instance(compiled::CompiledProgram; has_backup = true, memory_limit = 2^30, runtime = get_runtime_path(), points = "")
+    process = open(addenv(`$runtime run-instance $(compiled.code_path)`, "GIULIA_TEST_POINTS" => points), "r+")
+    header = Int64[length(compiled.slot_numbers), length(compiled.offsets), memory_limit, has_backup]
+    for (slot, offset) in compiled.offsets
+        push!(header, compiled.slot_numbers[slot], offset)
+    end
+    write(process, header)
+    flush(process)
+    return TestInstance(compiled, process, String[], String[])
+end
+
+"Put a block of code at the end of the code file, and return its offset."
+function add_code_block!(compiled::CompiledProgram, llvm_text)
+    return open(compiled.code_path, "a") do file
+        write(file, zeros(UInt8, mod(-position(file), 64)))
+        offset = position(file)
+        write(file, make_block(llvm_text))
+        offset
+    end
+end
+
+write_instance_text(io, text) = (write(io, Int64(ncodeunits(text))); write(io, text))
+read_instance_text(io) = String(read(io, read(io, Int64)))
+
+"Run a request. Return the errors of the compiler as `(line, message)`, an `InstanceAnswer`, or `nothing` when the instance is gone."
+function evaluate!(instance::TestInstance, code; time_limit = 10.0)
+    program = instance.compiled.questions
+    text = Compiler.make_request_text(instance.names, instance.types, code)
+    answer = Compiler.read_request_answer(program, get_answer(program, Compiler.ASK_REQUEST, text))
+    isempty(answer.error_lines) || return collect(zip(answer.error_lines, answer.error_messages))
+    code_text = Compiler.read_code(program, answer.code)
+    numbers = [0; [instance.compiled.slot_numbers[program.names.texts[slot]] for slot in code_text.slots[2:end]]]
+    offset = add_code_block!(instance.compiled, Compiler.fill_slot_numbers(code_text.text, numbers))
+    layout = answer.layout
+    message = IOBuffer()
+    write(message, Int64[1, 0, offset, round(Int, 1e6 * time_limit), length(answer.arguments), layout.argument_size])
+    for (index, variable) in enumerate(answer.arguments)
+        write_instance_text(message, instance.names[variable])
+        write(message, Int64[layout.argument_offsets[index], layout.argument_sizes[index]])
+    end
+    write(message, Int64(layout.value_size))
+    write_instance_text(message, answer.description)
+    write(message, Int64[length(answer.result_names), layout.result_size])
+    result_types = Dict{String,String}()
+    for (index, name) in enumerate(answer.result_names)
+        write_instance_text(message, program.names.texts[name])
+        write(message, Int64[layout.flag_offsets[index], layout.result_offsets[index], layout.result_sizes[index]])
+        result_types[program.names.texts[name]] = program.names.texts[answer.result_types[index]]
+    end
+    try
+        write(instance.process, take!(message))
+        flush(instance.process)
+    catch exception
+        exception isa Base.IOError || rethrow()
+        return nothing                       # no process reads the pipe: the instance is gone
+    end
+    return read_instance_answer(instance, result_types)
+end
+
+function read_instance_answer(instance::TestInstance, result_types = Dict{String,String}())
+    io = instance.process.out
+    answer = try
+        outcome, process, count = Giulia.TestOutcome(read(io, Int64)), read(io, Int64), read(io, Int64)
+        changed = [read_instance_text(io) for _ in 1:count]
+        InstanceAnswer(outcome, process, changed, read_instance_text(io))
+    catch exception
+        exception isa EOFError || rethrow()
+        return nothing                       # the instance died before or during its answer
+    end
+    for name in answer.changed
+        index = findfirst(==(name), instance.names)
+        index === nothing ? (push!(instance.names, name); push!(instance.types, result_types[name])) : (instance.types[index] = result_types[name])
+    end
+    return answer
+end
+
+function forget!(instance::TestInstance, names...)
+    message = IOBuffer()
+    write(message, Int64[2, length(names)])
+    foreach(name -> write_instance_text(message, name), names)
+    write(instance.process, take!(message))
+    flush(instance.process)
+    read(instance.process.out, Int64), read(instance.process.out, Int64)
+    keep = .!in(names).(instance.names)
+    instance.names, instance.types = instance.names[keep], instance.types[keep]
+end
+
+function stop_instance(instance::TestInstance)
+    close(instance.process.in)
+    read(instance.process.out)
+    wait(instance.process)
+end
+
+"Compile the run process with its test points into a folder, and return its path."
+function build_test_point_runtime(folder)
+    path = joinpath(folder, "giulia")
+    sources = filter(endswith(".c"), readdir(Giulia.RUNTIME_FOLDER; join = true))
+    run(`$(Giulia.C_COMPILER) -DTEST_POINTS -o $path $sources`)
+    return path
+end
+
+"""
+Stop an instance at test points in a request, and return the outcome of the request and then the value of `values[1]`. Each is `nothing` when no
+answer came.
+"""
+function stop_at_points(compiled, runtime, points, code)
+    instance = start_instance(compiled; runtime, points)
+    evaluate!(instance, "values = make_values(10)")
+    answer = evaluate!(instance, code)
+    answer isa InstanceAnswer && answer.outcome == Giulia.stopped && @test (points, answer.text) == (points, "no")
+    state = evaluate!(instance, "values[1]")
+    state isa InstanceAnswer && @test (points, evaluate!(instance, "is_filled(values)").text) == (points, "true")
+    stop_instance(instance)
+    return (answer isa InstanceAnswer ? answer.outcome : answer, state isa InstanceAnswer ? state.text : state)
+end
+
+"What `repr` of stock Julia gives for the value of a request that uses no variable."
+function repr_in_julia(program_module, code)
+    value = Core.eval(program_module, Meta.parse("begin\n$code\nend"))
+    return repr(value; context = IOContext(stdout, :limit => true, :module => program_module))
+end
+
+@testset "instances" begin
+    compiled = compile_program(INSTANCE_PROGRAM)
+    program_module = define_in_julia(INSTANCE_PROGRAM)
+
+    @testset "the variables stay between the requests" begin
+        instance = start_instance(compiled)
+        answer = evaluate!(instance, "table = make_table(3)")
+        @test (answer.outcome, answer.changed, answer.text) == (Giulia.passed, ["table"], "Table([1, 2, 3], \"t\")")
+        @test evaluate!(instance, "add_row!(table, 4)").text == ""
+        @test evaluate!(instance, "sum_rows(table)").text == "10"
+        answer = evaluate!(instance, "total = sum_rows(table)")
+        @test (answer.changed, answer.text) == (["total"], "10")
+        @test evaluate!(instance, "total = total + 1\ntotal * 2").text == "22"
+        @test evaluate!(instance, "total = \"x\"").text == "\"x\""
+        @test instance.types == ["Table", "String"]
+        forget!(instance, "total")
+        @test evaluate!(instance, "total") == [(1, "there is no variable or constant total")]
+        @test evaluate!(instance, "table.rows").text == "[1, 2, 3, 4]"
+        stop_instance(instance)
+    end
+
+    @testset "a request that fails takes no effect" begin
+        for has_backup in (true, false)
+            instance = start_instance(compiled; has_backup)
+            first_process = evaluate!(instance, "table = make_table(2)").process
+            answer = evaluate!(instance, "push!(table.rows, 3)\nx = 1\nerror(\"no\")")
+            @test (answer.outcome, answer.changed, answer.text) == (Giulia.stopped, [], "no")
+            @test evaluate!(instance, "x") == [(1, "there is no variable or constant x")]
+            answer = evaluate!(instance, "table.rows")
+            # Without a backup, the change in place stays, and the process stays.
+            @test answer.text == (has_backup ? "[1, 2]" : "[1, 2, 3]")
+            @test (answer.process != first_process) == has_backup
+            stop_instance(instance)
+        end
+    end
+
+    @testset "the print is the one of Julia" begin
+        instance = start_instance(compiled)
+        codes = ["5", "Int32(-5)", "UInt8(7)", "UInt32(9)", "UInt64(11)", "true", "[true, false]", "UInt8[]", "[UInt8(1), UInt8(255)]", "[[1, 2], Int[]]",
+                 "[Int[]]", "Vector{Int}[]", "[[UInt8(1)]]", "[Int32(1)]", "[UInt64(1)]", "make_wide()", "[make_wide(), make_wide()]", "Empty()",
+                 "[Empty(), Empty()]", "Empty[]", "Point(1, -2)", "[Point(1, 2)]", "[[Point(1, 2)]]", "make_table(0)", "make_table(25)",
+                 "make_table(25).rows", "make_table(21).rows", "make_table(20).rows", "[make_table(2), make_table(1)]", "make_tree()",
+                 "[make_tree()]", "\"\"", "\"a\\\$b\\\"c\\\\d\"", "make_code_points(0, 127)", "make_nul_before_digit()",
+                 "[make_code_points(1, 2), \"\"]", "String[]", "[[\"a\"]]"]
+        for code in codes
+            answer = evaluate!(instance, code)
+            @test (code, answer isa InstanceAnswer ? answer.text : answer) == (code, repr_in_julia(program_module, code))
+        end
+        for first in 0:65536:0x10ffff
+            code = "make_code_points($first, $(first + 65535))"
+            @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
+        end
+        for seed in 1:200
+            code = "make_bytes($seed, $(rem(seed, 40) + 1))"
+            @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
+        end
+        stop_instance(instance)
+    end
+
+    @testset "a kill at each point of a request gives one answer, and the old values, the new values or no instance" begin
+        succeeds, fails = "fill_values!(values, 1)", "fill_values!(values, 1)\nerror(\"no\")"
+        # The points of `runtime/InstanceRun.c`, and for each: the outcome of a request that ends well and `values[1]` after it, then the same for a
+        # request that fails. The copy is the instance after the points 2, 3, 4, 9, 10 and 11. Point 8 comes after a complete answer.
+        expected = ["" => (Giulia.passed, "1", Giulia.stopped, "0"),
+                    "1" => (nothing, nothing, nothing, nothing),
+                    "2" => (Giulia.crashed, "0", Giulia.crashed, "0"),
+                    "3" => (Giulia.crashed, "0", Giulia.stopped, "0"),
+                    "4" => (Giulia.crashed, "0", Giulia.stopped, "0"),
+                    "5" => (nothing, nothing, Giulia.stopped, "0"),
+                    "6" => (nothing, nothing, Giulia.stopped, "0"),
+                    "7" => (nothing, nothing, Giulia.stopped, "0"),
+                    "8" => (Giulia.passed, nothing, Giulia.stopped, "0"),
+                    "9" => (Giulia.passed, "1", Giulia.crashed, "0"),
+                    "10" => (Giulia.passed, "1", Giulia.crashed, "0"),
+                    "11" => (Giulia.passed, "1", Giulia.stopped, "0"),
+                    "12" => (Giulia.passed, "1", nothing, nothing),
+                    "13" => (Giulia.passed, "1", nothing, nothing),
+                    "2,13" => (nothing, nothing, nothing, nothing)]
+        mktempdir() do folder
+            runtime = build_test_point_runtime(folder)
+            for (points, outcomes) in expected
+                found = (stop_at_points(compiled, runtime, points, succeeds)..., stop_at_points(compiled, runtime, points, fails)...)
+                @test (points, found) == (points, outcomes)
+            end
+        end
+    end
+
+    @testset "a kill during a request gives one answer, and the old values or no instance" begin
+        # A kill between the copy and its end gives the answer `crashed`, and the copy keeps the values from before the request. A kill
+        # before the copy exists, or after it ended, loses the instance: no answer, or the answer `passed`, and then nothing more.
+        counts = Dict(:crashed => 0, :passed => 0, :lost => 0)
+        restart() = (instance = start_instance(compiled); (instance, evaluate!(instance, "values = make_values(4000000)").process))
+        instance, process = restart()
+        duration = @elapsed evaluate!(instance, "fill_values!(values, 0)")
+        for round in 1:60
+            request = @async evaluate!(instance, "fill_values!(values, $round)")
+            sleep(2 * duration * rand())
+            ccall(:kill, Cint, (Cint, Cint), process, 9)
+            answer = fetch(request)
+            if answer isa InstanceAnswer && answer.outcome == Giulia.crashed
+                counts[:crashed] += 1
+                state = evaluate!(instance, "is_filled(values) && values[1] == 0")
+                @test (round, state isa InstanceAnswer ? state.text : state) == (round, "true")
+                state isa InstanceAnswer && (process = state.process; continue)
+            else
+                counts[answer === nothing ? :lost : :passed] += 1
+                answer === nothing || @test (round, answer.outcome) == (round, Giulia.passed)
+                @test (round, evaluate!(instance, "1")) == (round, nothing)
+            end
+            stop_instance(instance)
+            instance, process = restart()
+        end
+        stop_instance(instance)
+        @info "the kills of the instance" counts
+        @test sum(values(counts)) == 60
+        @test counts[:crashed] > 0
+    end
+end

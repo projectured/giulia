@@ -121,8 +121,9 @@ giulia stop work
   instance, and its result is the value of the last expression with each new variable. The compiler checks it as each other function, before it runs.
 - **A request holds no definition.** A new function or struct goes into the branch with `set`.
 - **A copy of the instance is the backup** ([decision 37](design-decisions.md#37-the-code-of-a-request-runs-in-the-instance-and-a-copy-is-the-backup)).
-  The code runs in the instance. When it fails, the instance ends, and the copy takes its place. A probe killed each process at each point of a
-  request: 66,591 kills in 65,334 requests left no half-done state. `giulia start --no-backup` makes an instance without the copy, for many short
+  The code runs in the instance. When it fails, the instance ends, and the copy takes its place and answers. A probe killed each process at each point
+  of a request: 66,591 kills in 65,334 requests left no half-done state. The run process of an instance, `giulia run-instance`, is built, and its test
+  stops it at each of its 13 points; the commands wait for the server. `giulia start --no-backup` makes an instance without the copy, for many short
   requests in a large instance, or for a C library with threads of its own. Its variables can then be changed in part after a failure.
 - **An update changes no value.** `update` gives the instance the newest program of its branch. It is refused when a variable is or holds a struct that
   changed, and the answer names the variable and the way to the struct. The agent then moves the data to the new struct with requests of its own. After
@@ -138,7 +139,7 @@ giulia stop work
 | --- | --- | --- | --- |
 | a program that runs, `giulia run` | the state of a program, which its own steps change | no request goes to it. It takes each new program of its branch between two steps ([decision 23](design-decisions.md#23-the-command-giulia-run-is-the-process-that-runs-the-program)). | built |
 | a holder | the things of the newest program of a branch | each request of the branch is a copy of the holder. The request that writes a new program becomes the holder. | planned in [the plan of the holder](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md) |
-| an instance | the variables of an agent | the code runs in the instance, and a copy of it waits as the backup | planned |
+| an instance | the variables of an agent | the code runs in the instance, and a copy of it waits as the backup | the run process built, the commands planned |
 
 ## Code that changes the program
 

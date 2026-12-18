@@ -107,6 +107,10 @@ const REQUEST_CODES = ["sum_rows(table)", "total = sum_rows(table)", "total = to
         @test (answer.arguments, answer.value, answer.results) == ([], nothing, [])
         answer = ask_request(program, "add_row!(table, 5)")
         @test (answer.arguments, answer.value, answer.results) == (["table"], nothing, [])
+        # Each path ends with `error`.
+        answer = ask_request(program, "x = total\nerror(\"no\")")
+        @test (answer.arguments, answer.value, answer.results) == (["total"], nothing, ["x" => "Int"])
+        @test !isempty(compile_request_code(program, answer.code))
     end
 
     @testset "a return ends the request with its value" begin

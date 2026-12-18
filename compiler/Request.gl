@@ -328,6 +328,10 @@ function check_request(program::Program, request::RequestReading)
             add_request_value!(checker, last, NAME_NOTHING)
         end
     end
+    # Each path can end with `error`.
+    if checker.result_type == 0 && length(checker.error_nodes) == 0
+        checker.result_type = NAME_NOTHING
+    end
     return checker
 end
 

@@ -16,6 +16,7 @@
 static const size_t KEPT_SIZE = 16 << 20;
 
 static Machine machine;                 // that of the normal runs
+static bool is_region_kept;             // an instance keeps what its requests made
 static char fault_text[400];
 static const char *fault;               // why the last run ended, and the number of its bytes
 static int64_t fault_size;
@@ -136,14 +137,22 @@ Machine make_machine(size_t size, void (*leave)(void)) {
 // Copies of the process keep what this function does.
 void prepare_memory(size_t size, void (*leave)(void)) { machine = make_machine(size, leave); }
 
-// Gives the machine to a program, with its whole region free.
+// Each run after this one continues in the region where the run before it ended.
+void keep_region(void) { is_region_kept = true; }
+
+// Gives the machine to a program, with its whole region free, or with what the runs of an instance made.
 void start_run(Program *program) {
     program->table[0] = (char *)&machine;
-    char *kept_end = machine.region + KEPT_SIZE;
-    if (machine.next > kept_end) madvise(kept_end, machine.next - kept_end, MADV_DONTNEED);
-    machine.next = machine.region;
+    if (!is_region_kept) {
+        char *kept_end = machine.region + KEPT_SIZE;
+        if (machine.next > kept_end) madvise(kept_end, machine.next - kept_end, MADV_DONTNEED);
+        machine.next = machine.region;
+    }
     set_fault(0);
 }
+
+// The bytes of the region that the runs use now.
+size_t get_used_memory(void) { return machine.next - machine.region; }
 
 const char *get_fault(int64_t *size) {
     *size = fault_size;

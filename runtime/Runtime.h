@@ -97,10 +97,14 @@ void prepare_memory(size_t size, void (*leave)(void));
 void move_array(char **table, Array *array, int64_t size);
 _Noreturn void stop_unknown_function(char **table);
 void start_run(Program *program);
+void keep_region(void);
+size_t get_used_memory(void);
 const char *get_fault(int64_t *size);
 
 void run_tests(const char *code_path);
 void run_functions(const char *code_path);
+void run_instance(const char *code_path);
+void print_value(const char *description, const char *value, char **text, size_t *size);
 void compare_test_runs(const char *code_path);
 int run_client(int argument_count, char **arguments);
 _Noreturn void run_program(int connection, const char *folder);
