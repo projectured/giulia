@@ -396,6 +396,19 @@ function check_type_of!(checker::FunctionChecker, node::Node, type::Int, user::S
     end
 end
 
+# Only a text, an array and a struct that can change have an address that C can keep.
+function check_address!(checker::FunctionChecker, node::Node, user::String)
+    program = checker.program
+    type = find_value_type!(checker, node)
+    if type == 0 || type == NAME_STRING || is_vector_type(program.names, type)
+        return
+    elseif !is_plain_type(type) && has_layout(program, type) && ask_layout(program, type).is_mutable
+        return
+    end
+    add_check_error!(checker, node, combine_texts([user, " needs a text, an array or a struct that can change, ", describe_value(checker, node), " gives ",
+        get_text(program.names, type)]))
+end
+
 function describe_value(checker::FunctionChecker, node::Node)
     if node.kind == NODE_NAME
         return get_text(checker.program.names, node.name)
@@ -630,6 +643,9 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         return NAME_INT
     elseif node.name == NAME_ERROR
         check_type_of!(checker, first, NAME_STRING, user)
+        return NAME_NOTHING
+    elseif node.name == NAME_FIX_ADDRESS || node.name == NAME_FREE_ADDRESS
+        check_address!(checker, first, user)
         return NAME_NOTHING
     end
     type = find_array_element!(checker, first, user)

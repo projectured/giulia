@@ -146,7 +146,9 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                 "ccall((:strlen, NAME), Int, (Ptr{UInt8},), \"\")" => "there is no constant NAME with the name of a library",
                 "ccall((:strlen, NUMBER), Int, (Ptr{UInt8},), \"\")" => "there is no constant NUMBER with the name of a library",
                 "ccall((:abs, LIBC), Int32, (Int32,), x)" => "C needs Int32, x gives Int",
-                "ccall((:strlen, LIBC), Int, (Ptr{UInt8},), [\"\"])" => "C needs Ptr{UInt8}, the value gives Vector{String}")
+                "ccall((:strlen, LIBC), Int, (Ptr{UInt8},), [\"\"])" => "C needs Ptr{UInt8}, the value gives Vector{String}",
+                "fix_address!(x)" => "fix_address! needs a text, an array or a struct that can change, x gives Int",
+                "free_address!(s)" => "free_address! needs a text, an array or a struct that can change, s gives State")
             text = STATE * "const NUMBER = 1\nconst LIBC = \"libc.so.6\"\nfunction f(v::Vector{Int}, x::Int, s::State)\n $statement\nend"
             @test find_check_errors(text) == Dict("f(Vector{Int}, Int, State)" => [(2, message)])
         end

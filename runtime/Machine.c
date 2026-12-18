@@ -49,6 +49,7 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
     case FAULT_MEMORY: set_fault(sprintf(fault_text, "the run used %zu bytes of memory", get_memory_size(machine))); break;
     case FAULT_C_FUNCTION: set_fault(snprintf(fault_text, sizeof fault_text, "%s", dlerror())); break;
     case FAULT_UNKNOWN_FUNCTION: set_fault(sprintf(fault_text, "the run called a function that the test did not call before")); break;
+    case FAULT_NOT_FIXED: set_fault(sprintf(fault_text, "`free_address!` of a value that is not fixed")); break;
     }
     machine->leave();
     fail("cannot leave a run");
@@ -161,11 +162,48 @@ static void *find_c_function(char **table, int64_t slot, const char *library, co
     return address;
 }
 
+// The values whose address C keeps, from `fix_address!` until `free_address!`. A value that the program fixes two times needs two frees.
+// A program fixes few values, so a list is enough. A search keeps each one alive and at its place.
+typedef struct {
+    char *value;
+    int64_t count;
+} FixedValue;
+
+static FixedValue *fixed_values;
+static int64_t fixed_count, fixed_room;
+
+static void fix_address(char **table, char *value) {
+    (void)table;
+    for (int64_t index = 0; index < fixed_count; index++) {
+        if (fixed_values[index].value == value) {
+            fixed_values[index].count++;
+            return;
+        }
+    }
+    if (fixed_count == fixed_room) {
+        fixed_room = 2 * fixed_room + 8;
+        fixed_values = reallocate(fixed_values, fixed_room * sizeof *fixed_values);
+    }
+    fixed_values[fixed_count++] = (FixedValue){value, 1};
+}
+
+static void free_address(char **table, char *value) {
+    for (int64_t index = 0; index < fixed_count; index++) {
+        if (fixed_values[index].value == value) {
+            if (--fixed_values[index].count == 0) fixed_values[index] = fixed_values[--fixed_count];
+            return;
+        }
+    }
+    stop(table, FAULT_NOT_FIXED, 0, 0);
+}
+
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
 Machine make_machine(size_t size, void (*leave)(void)) {
     char *region = map_memory(size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
+    fixed_count = 0;
     return (Machine){.next = region, .end = region + size, .stop = stop, .allocate = allocate_in_region, .grow = grow_array, .copy = copy_array,
-                     .make_text = make_text, .compare = memcmp, .find_c_function = find_c_function, .region = region, .leave = leave};
+                     .make_text = make_text, .compare = memcmp, .find_c_function = find_c_function, .fix_address = fix_address,
+                     .free_address = free_address, .region = region, .leave = leave};
 }
 
 // ------------------------------------------------------------------------------------------------------- the pages and the search for free memory
@@ -309,6 +347,22 @@ static __attribute__((noinline)) void find_held_values(char **table) {
 
 static void add_work(char *value) {
     if (mark_value(value)) memory.work[memory.work_count++] = value;
+}
+
+// Each fixed value is alive, and its page does not move. C keeps the address of the elements of an array, so the page of its block does not
+// move either.
+static void add_fixed_values(char **table) {
+    for (int64_t index = 0; index < fixed_count; index++) {
+        char *value = fixed_values[index].value;
+        if (!is_in_pages(value)) continue;
+        memory.pages[find_page(value - HEADER_SIZE)].is_fixed = true;
+        add_work(value);
+        int32_t type = get_type(value);
+        if (type > 0 && find_description(table, type, value)->kind == DESCRIPTION_ARRAY) {
+            char *block = ((Array *)value)->elements - 8;
+            if (is_in_pages(block)) memory.pages[find_page(block - HEADER_SIZE)].is_fixed = true;
+        }
+    }
 }
 
 // Follows each pointer of each value in the work, and marks each value that it reaches.
@@ -481,6 +535,7 @@ static __attribute__((noinline)) void search_memory(char **table) {
     for (int64_t page = 0; page < memory.page_count; page++) memory.pages[page].live = 0;
     memory.live_values = memory.work_count = 0;
     for (int64_t index = 0; index < memory.held_count; index++) add_work(memory.held[index]);
+    add_fixed_values(table);
     follow_values(table);
     free_pages();
     if (empty_pages(table)) {
@@ -658,6 +713,7 @@ void start_run(Program *program, const char *stack_end) {
         memory.stack_end = stack_end;
         machine.next = machine.end = memory.room_end = NULL;
     }
+    fixed_count = 0;
     set_fault(0);
 }
 

@@ -459,8 +459,8 @@ shows. Without a setting, a search starts as section 5 says.
   - [Decision 90](../../documentation/design/design-decisions.md#90-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
     the section "The memory of a run" of the [anatomy](../../documentation/design/system-anatomy.md#the-memory-of-a-run), and the requirement
     [GR-MEMORY-BACK](../../documentation/requirement/requirements.md#gr-memory-back) describe it.
-- [ ] **Part 3: the moves,** with `fix_address!` and `free_address!`. *Done when* all tests pass while each page that can move moves at each search.
-  **The moves: done.** `fix_address!` and `free_address!` are open. All 31 test files pass with the three settings (68,443 checks, 98.5 s in 2 processes,
+- [x] **Part 3: the moves,** with `fix_address!` and `free_address!`. *Done when* all tests pass while each page that can move moves at each search.
+  **The moves: done.** All 31 test files pass with the three settings (68,443 checks, 98.5 s in 2 processes,
   against 93.9 s without the moves). The comparisons `language` 6, `programs` 4, `reports` 2, `servers` 6, `store` 4, `collect` 4, `proof` 4, `questions` 4,
   `loads` 10 and `exchange` 4 rounds show no difference. The function that keeps each 100th of 200,000 boxes now ends in a run of 1 MB, also without the
   settings, and [LanguageTest.jl](../../test/LanguageTest.jl) tests it. The function of 100.7 GB still takes 6.1 s. With `GIULIA_MOVE_ALL`, NewServerTest,
@@ -476,6 +476,29 @@ shows. Without a setting, a search starts as section 5 says.
   - With the limit of 256 MB, a run of 1 MB is full before its first search, and no page is free for the moves. So a region smaller than 1 GB searches
     after a quarter of it.
   - [Decision 91](../../documentation/design/design-decisions.md#91-a-search-moves-the-values-of-each-nearly-empty-page) and the anatomy describe it.
+
+  **`fix_address!` and `free_address!`: done.** A value of any type has no form in the language before part 2 of step 2 of the plan of the calls. The
+  assistant proposed a function of the library with `x::Any` after that part. On the question which way is more correct and combines better, the
+  assistant named the other way, and **the owner agreed on 2026-12-18**: both are functions that the compiler knows, with a helper in the machine.
+  What the work found:
+  - The two names come before `ccall` in the fixed names, so the numbers of the names after them change by 2. A store keeps its slots by their text,
+    so no store changes.
+  - The checker accepts a text, an array and a struct that can change, and refuses each other value. C gets the address of the elements of an array,
+    so a search also fixes the page of the block of a fixed array.
+  - The machine keeps a list of the fixed values with a count for each. Each machine has the two functions, and only the search of the pages reads
+    the list. A run starts with an empty list, because the memory of the run ends with it. Part 4 makes a run that keeps its memory, and its list
+    must stay too.
+  - `free_address!` of a value that is not fixed ends the run with the fault "`free_address!` of a value that is not fixed". Stock Julia gives the same
+    message with `error`. Each module of a program in stock Julia gets both functions from [StockJulia.jl](../../test/StockJulia.jl).
+  - The merge of `main` brought `server/groups` and the executable. The list got `compiler/Description.gl`. An executable runs with
+    `call_function`, so it gets the pages and the search; its build holds the descriptions of the two types of its program too.
+  - The machine got another form in parts 1 and 2, so the old seed failed: "the value at 0x7a83000a0008 has the type 0, which has no description".
+    A clone of the build seed wrote the new seed with `write-seed server`, and a second write gave the same bytes.
+  - A probe without `fix_address!` gave the right sum too. A word of the stack pointed to the block of the bytes at each of the 1,600 searches, so
+    the page did not move. So the test shows that a fixed value keeps its place and lives, but not that a value without a fix moves. Part 5 looks at it.
+  - All 33 test files pass with the three settings and the new seed (68,470 checks, 145.4 s in 2 processes). The comparisons `language` 6,
+    `programs` 4, `reports` 2, `servers` 6, `store` 4, `collect` 4, `proof` 4, `questions` 4, `loads` 10 and `exchange` 4 rounds show no difference.
+    [Decision 92](../../documentation/design/design-decisions.md#92-fix_address-and-free_address-are-functions-that-the-compiler-knows) describes it.
 - [ ] **Part 4: what a program and the server use.** `GC.gc()`, `objectid`, a run that keeps its memory, a search between two runs with the roots that its caller gives, and the
   pages that a copy of the process shares with its parent.
 - [ ] **Part 5: the proof and the measures.** The proof of section 12 for 1,000 random programs, and the measures that this step can reach.

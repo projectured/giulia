@@ -88,8 +88,9 @@ can_make_container() = !isnothing(Sys.which("bwrap")) && all(isfile, C_LIBRARY_F
                 code, answer = send("build", "main", "count_words(Vector{String})", path)
                 @test code == 0
                 @test contains(answer, "\"file\": \"$path\"") && contains(answer, "\"libraries\": [\"libc.so.6\"]")
-                # Four functions of the program, and four of the C library.
-                @test read_number_field(answer, "functions") == 4 + 4
+                # Four functions of the program, four of the C library, and the descriptions of `Vector{UInt8}` and `String`, whose values the
+                # program makes.
+                @test read_number_field(answer, "functions") == 4 + 4 + 2
                 @test read_number_field(answer, "size") == filesize(path)
                 notes = joinpath(folder, "notes.txt")
                 write(notes, NOTES)
@@ -130,7 +131,7 @@ can_make_container() = !isnothing(Sys.which("bwrap")) && all(isfile, C_LIBRARY_F
                 @test first(send("set", "main"; input = COUNT_WORDS)) == 0
                 paths = [joinpath(folder, "count-words-$number") for number in 1:3]
                 code, answer = send("build", "main", "count_words(Vector{String})", paths[1])
-                @test code == 0 && read_number_field(answer, "compiled") == 4 + 4
+                @test code == 0 && read_number_field(answer, "compiled") == 4 + 4 + 2
                 code, answer = send("build", "main", "count_words(Vector{String})", paths[2])
                 @test code == 0 && read_number_field(answer, "compiled") == 0
                 @test read(paths[1]) == read(paths[2])

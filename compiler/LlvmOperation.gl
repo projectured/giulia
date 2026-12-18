@@ -219,6 +219,10 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return write_copy!(writer, node)
     elseif node.name == NAME_CODEUNIT
         return write_codeunit!(writer, node)
+    elseif node.name == NAME_FIX_ADDRESS
+        return write_address_call!(writer, node, HELPER_FIX_ADDRESS)
+    elseif node.name == NAME_FREE_ADDRESS
+        return write_address_call!(writer, node, HELPER_FREE_ADDRESS)
     end
     text = write_value!(writer, node.children[1])
     return add_value!(writer, ["load i64, ptr ", text])
@@ -275,6 +279,14 @@ function write_pop!(writer::LlvmWriter, node::Node)
     elements = add_value!(writer, ["load ptr, ptr ", array])
     address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", place])
     return add_value!(writer, ["load ", type, ", ptr ", address])
+end
+
+# The machine keeps a fixed value at its place, so C can keep its address. `free_address!` of a value that is not fixed ends the run.
+function write_address_call!(writer::LlvmWriter, node::Node, helper::Int)
+    value = write_value!(writer, node.children[1])
+    note_node!(writer, node)
+    add_line!(writer, ["call void ", use_helper!(writer, helper), "(ptr %table, ptr ", value, ")"])
+    return "zeroinitializer"
 end
 
 function write_copy!(writer::LlvmWriter, node::Node)

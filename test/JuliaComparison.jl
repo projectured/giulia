@@ -1,11 +1,13 @@
 # Runs a program of the language in stock Julia, so that a test can compare the two.
 
+load_helpers("StockJulia")
+
 """
 Define a program in a new module of Julia. A definition comes after the structs that its types name. To interpret saves the time of
 the compiler. Each function calls `start_call` with its slot when it starts.
 """
 function load_in_julia(program; is_interpreted = false, start_call = nothing)
-    julia_module = Module(:Program)
+    julia_module = add_language_functions!(Module(:Program))
     is_interpreted && Core.eval(julia_module, :(Base.Experimental.@compiler_options compile = min optimize = 0 infer = false))
     loaded = Set{String}()
     function load(definition)

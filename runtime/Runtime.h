@@ -71,13 +71,17 @@ typedef struct {
     char **(*start_call)(char **table, Call *call, int64_t slot, const char *arguments, const char *result);
     void (*end_call)(char **table, Call *call);
     void (*note_write)(char **table, char *object, int64_t index, int64_t type);
+    // `fix_address!` and `free_address!` use these two.
+    void (*fix_address)(char **table, char *value);
+    void (*free_address)(char **table, char *value);
     // Only the process uses the rest.
     char *region;
     void (*leave)(void);
 } Machine;
 
 // `compiler/LlvmHelper.gl` has the same numbers for the first five.
-enum Fault { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_MEMORY, FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION };
+enum Fault { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_MEMORY, FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION,
+             FAULT_NOT_FIXED };
 
 // Calls a function of one signature from outside of the language.
 typedef void SignatureCode(char **table, const char *function, void *result, const void *arguments);

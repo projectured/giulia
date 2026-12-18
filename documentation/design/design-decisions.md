@@ -1200,6 +1200,32 @@ an old value hold its new address. Then the search corrects each pointer of each
   of [Setup.jl](../../test/Setup.jl). With `GIULIA_MOVE_ALL`, which moves each page that can move, the tests made 27,137 searches in 1,235 processes.
   One process emptied 11,311 pages, and at most 18 pages of one search did not move because a word of the stack pointed into them.
 
+## 92. `fix_address!` and `free_address!` are functions that the compiler knows
+
+**Built in [compiler/](../../compiler/) and [Machine.c](../../runtime/Machine.c). The owner decided on 2026-12-18** that both are functions that the compiler
+knows, with a helper in the machine, and not functions of the library. **The list with a count, the fault, and the block of an array: proposals** in
+[section 16 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2). When C keeps the address of a value
+after its call, the program calls `fix_address!(x)` before, and `free_address!(x)` later. The machine keeps a list of the fixed values with a count for
+each. A search marks each fixed value, and its page does not move.
+
+- **Why the machine:** the code reaches the memory only through the machine, as `allocate`, `grow` and `make_text` do. Each machine has the same two
+  functions, and only the search of the pages reads the list. In a region nothing moves or becomes free during a run.
+- **Why the compiler knows them:** the compiler knows the exact type at the call, so the checker refuses a value without an address, such as a number.
+  Julia refuses such a value in `pointer_from_objref` too.
+- **Why a count:** two parts of a program can fix the same value, and each one frees it when its C function does not need it any more.
+- **Why the page of the block of an array:** C gets the address of the elements of an array, which lie in a block of their own.
+- **Why `free_address!` of a value that is not fixed ends the run:** it shows a fault in the code that talks to C. Stock Julia gives the same message
+  with `error`.
+- **Rejected:** a function of the library with `x::Any`, which calls the run process with `ccall`. It needs `Any`, which part 2 of step 2 of the plan
+  of the calls adds. It is a second path to the memory, which the compiler in the process of Julia does not have. And it gives a number a box, which the
+  program fixes, while C never sees this box.
+- **Cost:** two names of the language, so the numbers of the names after them change. A store keeps its slots by their text, so no store changes. Two
+  fields of the machine. Stock Julia gets the two functions in each module of a program, from [StockJulia.jl](../../test/StockJulia.jl).
+- **Shown by:** the test "C functions" of [LanguageTest.jl](../../test/LanguageTest.jl), in which a C library keeps the address of bytes while the
+  program makes 2 MB of short-lived values, and each search moves each page that can move; a free of a value that is not fixed; the messages of the
+  checker and of the reader. The test can not show yet that bytes without a fix move: in a probe without the fix, a word of the stack pointed to the
+  block of the bytes at each of the 1,600 searches, so their page did not move.
+
 ## Open decisions
 
 | Question | Used now |
