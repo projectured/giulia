@@ -1,0 +1,349 @@
+diff --git a/server/Command.gl b/server/Command.gl
+index af3bea9..85a5315 100644
+--- a/server/Command.gl
++++ b/server/Command.gl
+@@ -2,7 +2,7 @@
+ # `compiler/Edit.gl` says, and an answer has names and no long numbers of things.
+ 
+ # Answer one request. A request that fails changes nothing.
+-function answer_request(store::Store, arguments::Vector{String}, input::String)
++function answer_request(store::Store, holder::Holder, arguments::Vector{String}, input::String)
+     command = get_parameter(arguments, 1, "")
+     parameters = get_texts_behind(arguments, 1)
+     count = length(parameters)
+@@ -12,7 +12,7 @@ function answer_request(store::Store, arguments::Vector{String}, input::String)
+         return answer_branch_end(store, parameters[1])
+     elseif command == "show" && count >= 1
+         words = get_texts_behind(parameters, 1)
+-        return answer_show(store, parameters[1], remove_text(words, "--numbers"), has_text(words, "--numbers"))
++        return answer_show(store, holder, parameters[1], remove_text(words, "--numbers"), has_text(words, "--numbers"))
+     elseif command == "test" && count == 1
+         return answer_tests(store, parameters[1])
+     elseif (command == "uses" || command == "list" || command == "compare") && count >= 1
+@@ -22,20 +22,22 @@ function answer_request(store::Store, arguments::Vector{String}, input::String)
+             references = -1
+         end
+         if command == "uses" && references >= 1
+-            return answer_uses(store, parameters[1], query)
++            return answer_uses(store, holder, parameters[1], query)
+         elseif command == "list" && (references == 0 || references == 1)
+-            return answer_list(store, parameters[1], query)
++            return answer_list(store, holder, parameters[1], query)
+         elseif command == "compare" && references == 1 && length(query.groups) == 0
+             return answer_compare(store, parameters[1], query.references[1], query)
+         end
+     elseif command == "run" && (count == 1 || count == 2)
+         return answer_run(store, parameters[1], get_parameter(parameters, 2, "100"))
+     elseif command == "explain" && count == 2
+-        return answer_explanation(store, parameters[1], parameters[2])
++        return answer_explanation(store, holder, parameters[1], parameters[2])
+     elseif command == "save" && count == 2
+-        return answer_save(store, parameters[1], parameters[2])
++        return answer_save(store, holder, parameters[1], parameters[2])
+     elseif command == "write-seed" && count == 2
+         return answer_write_seed(store, parameters[1], parameters[2])
++    elseif command == "probe-chain" && count == 2
++        return answer_probe_chain(store, holder, parameters[1], read_program_number(parameters[2]))
+     elseif command == "collect" && count == 0
+         return answer_collect(store)
+     elseif command == "load" && (count == 2 || count == 3)
+@@ -54,7 +56,7 @@ function answer_request(store::Store, arguments::Vector{String}, input::String)
+             words = remove_text(words, "--whole")
+         end
+         if is_edit_command(command, length(words))
+-            return answer_edit(store, parameters[1], parameters[3], EditCommand(command, words, input))
++            return answer_edit(store, holder, parameters[1], parameters[3], EditCommand(command, words, input))
+         end
+     end
+     return Answer(false, write_usage())
+diff --git a/server/EditAnswer.gl b/server/EditAnswer.gl
+index 332c2d7..acac8cb 100644
+--- a/server/EditAnswer.gl
++++ b/server/EditAnswer.gl
+@@ -123,7 +123,7 @@ end
+ 
+ # Edit a branch. `from` is the number of the program in which the agent read the names and the text. When the branch has another program now, the edit is
+ # made in the old one, and then merged.
+-function answer_edit(store::Store, branch::String, from::String, command::EditCommand)
++function answer_edit(store::Store, holder::Holder, branch::String, from::String, command::EditCommand)
+     known = get_branch_program(store, branch)
+     number = read_program_number(from)
+     if number != known && !is_ancestor(store, number, known)
+@@ -131,7 +131,7 @@ function answer_edit(store::Store, branch::String, from::String, command::EditCo
+     end
+     chance = draw_edit_seed(store)
+     last_number = find_last_short_number(store)
+-    edited = open_program(store, number)
++    edited = open_held_program(holder, store, number)
+     start_edit!(edited, chance, last_number)
+     make_edit!(edited, command)
+     finish_edit!(edited)
+@@ -151,6 +151,10 @@ function answer_edit(store::Store, branch::String, from::String, command::EditCo
+             move_short_numbers!(bound, last_number)
+             new_number = write_program!(bound, branch, [known], changes)
+             end_writing!(store)
++            if length(holder.programs) > 0
++                holder.programs[1] = bound
++                holder.number = new_number
++            end
+             return answer_changes(bound, new_number, list_edited_things(bound, changes, given), has_tests(command))
+         end
+         # Another agent was faster.
+@@ -605,3 +609,19 @@ function write_same_names!(writer::JsonWriter, bound::BoundProgram, changed::Cha
+     end
+     close_list!(writer)
+ end
++
++# The probe of a holder: make edits of `wrap` one after the other in this process, as a holder that each edit changes. Give the memory of the process at the
++# start and after 1, 10 and 100 edits.
++function answer_probe_chain(store::Store, holder::Holder, branch::String, count::Int)
++    parts = [combine_texts(["== 0\n", read_file("/proc/self/smaps_rollup")])]
++    for index in 1:count
++        number = get_branch_program(store, branch)
++        text = combine_texts(["function wrap(position::Int)\n    if position < ", make_number_text(3000 + index),
++                              "\n        return position\n    else\n        return 0\n    end\nend\n"])
++        answer_edit(store, holder, branch, make_number_text(number), EditCommand("set", String[], text))
++        if index == 1 || index == 10 || index == 100
++            push!(parts, combine_texts(["== ", make_number_text(index), "\n", read_file("/proc/self/smaps_rollup")]))
++        end
++    end
++    return Answer(true, combine_texts(parts))
++end
+diff --git a/server/Explanation.gl b/server/Explanation.gl
+index 53e2956..c1b082a 100644
+--- a/server/Explanation.gl
++++ b/server/Explanation.gl
+@@ -23,9 +23,9 @@ struct PassedProgram
+ end
+ 
+ # Say why a test of a branch does not pass.
+-function answer_explanation(store::Store, branch::String, reference::String)
++function answer_explanation(store::Store, holder::Holder, branch::String, reference::String)
+     number = get_branch_program(store, branch)
+-    bound = open_program(store, number)
++    bound = open_held_program(holder, store, number)
+     program = bound.program
+     names = program.names
+     meant = reference
+diff --git a/server/OpenProgram.gl b/server/OpenProgram.gl
+index d675b88..80ea2b8 100644
+--- a/server/OpenProgram.gl
++++ b/server/OpenProgram.gl
+@@ -154,6 +154,17 @@ function open_program(store::Store, number::Int)::BoundProgram
+     return bound
+ end
+ 
++# The probe of a holder: the program that the holder keeps, one time, or a new one.
++function open_held_program(holder::Holder, store::Store, number::Int)::BoundProgram
++    if number != 0 && number == holder.number
++        holder.number = 0
++        held = holder.programs[1]
++        update_libraries!(held)
++        return held
++    end
++    return open_program(store, number)
++end
++
+ # The newest check of a program, or 0. One from this compiler comes before all others.
+ function find_check(store::Store, program::Int)
+     statement = prepare_query!(store, QUERY_CHECK_OF_PROGRAM, "SELECT number FROM checks WHERE program = ? ORDER BY compiler = ? DESC, number DESC LIMIT 1")
+diff --git a/server/QueryAnswer.gl b/server/QueryAnswer.gl
+index be75f4c..395af5d 100644
+--- a/server/QueryAnswer.gl
++++ b/server/QueryAnswer.gl
+@@ -133,9 +133,9 @@ end
+ # ------------------------------------------------------------------------------------------------------------------------------- uses
+ 
+ # Say where some things are used. `unbound` has the definitions with the same name where it has no thing yet.
+-function answer_uses(store::Store, branch::String, query::QueryParameters)
++function answer_uses(store::Store, holder::Holder, branch::String, query::QueryParameters)
+     number = get_branch_program(store, branch)
+-    bound = open_program(store, number)
++    bound = open_held_program(holder, store, number)
+     groups = find_query_groups(bound, query)
+     entries = make_answer_entries(query)
+     uses = make_json_writer()
+@@ -190,9 +190,9 @@ end
+ # ------------------------------------------------------------------------------------------------------------------------------- lists
+ 
+ # Give the groups of a program, the definitions of some groups, or the definitions that contain a text.
+-function answer_list(store::Store, branch::String, query::QueryParameters)
++function answer_list(store::Store, holder::Holder, branch::String, query::QueryParameters)
+     number = get_branch_program(store, branch)
+-    bound = open_program(store, number)
++    bound = open_held_program(holder, store, number)
+     groups = find_query_groups(bound, query)
+     entries = make_answer_entries(query)
+     writer = make_json_writer()
+diff --git a/server/SaveAnswer.gl b/server/SaveAnswer.gl
+index 699caa4..8e1896f 100644
+--- a/server/SaveAnswer.gl
++++ b/server/SaveAnswer.gl
+@@ -13,9 +13,9 @@ end
+ 
+ # Write the files of a branch into a folder. Only a file with another text is written, and the file of a group that the program does not have any more is
+ # deleted. The answer has the number of the program, and the names of both kinds of files.
+-function answer_save(store::Store, branch::String, folder::String)
++function answer_save(store::Store, holder::Holder, branch::String, folder::String)
+     number = get_branch_program(store, branch)
+-    bound = open_program(store, number)
++    bound = open_held_program(holder, store, number)
+     files = make_folder_files(print_files!(bound))
+     hash = compute_files_hash(files)
+     lock = check_call(open_file(SAVE_LOCK, OPEN_READ_WRITE | OPEN_CREATE), "open the lock of the saves")
+diff --git a/server/Seed.gl b/server/Seed.gl
+index 454df10..966c3db 100644
+--- a/server/Seed.gl
++++ b/server/Seed.gl
+@@ -398,7 +398,7 @@ function set_server_branch!(store::Store, clone::String)
+     add_check!(store, ProgramLine(Int[], Int[]), number, 0)
+     add_branch!(store, SERVER_BRANCH, number)
+     end_writing!(store)
+-    answer_edit(store, SERVER_BRANCH, make_number_text(number), EditCommand("set --whole", String[], combine_texts(texts)))
++    answer_edit(store, make_holder(), SERVER_BRANCH, make_number_text(number), EditCommand("set --whole", String[], combine_texts(texts)))
+ end
+ 
+ # Start this program again with the code of the store. The round of the start goes up by one.
+diff --git a/server/Server.gl b/server/Server.gl
+index 8c768d5..a8fd40e 100644
+--- a/server/Server.gl
++++ b/server/Server.gl
+@@ -32,12 +32,64 @@ function make_state()
+     start_keeper(lock)
+     listener = open_socket()
+     events = check_call(Int(ccall((:epoll_create1, LIBC), Int32, (Int32,), Int32(CLOSE_ON_EXEC))), "wait for events")
+-    add_event!(events, listener, 1, EVENT_CONNECTION)
++    if get_environment("GIULIA_PROBE_HOLD") == ""
++        add_event!(events, listener, 1, EVENT_CONNECTION)
++    else
++        start_holder(lock, listener, compiler)
++    end
+     folder = get_working_folder()
+     write_text(1, combine_texts(["The server is ready. Its command is ", folder, "/", COMMAND_FILE, "\n"]))
+     return ServerState(lock, listener, events, compiler)
+ end
+ 
++# The probe of a holder: with the variable `GIULIA_PROBE_HOLD` of the environment, a copy of the server keeps the newest program of this branch, with each
++# thing and its text. The server memory is new at each event, so the copy never returns: it takes each connection, and each request is a copy of it. The
++# server returns when the holder is ready.
++function start_holder(lock::Int, listener::Int, compiler::Int)
++    ready = make_pipe()
++    if copy_process() == 0
++        close_file(lock)
++        close_file(ready[1])
++        holder = hold_program(get_environment("GIULIA_PROBE_HOLD"), compiler)
++        write_text(ready[2], "ready")
++        close_file(ready[2])
++        while true
++            connection = Int(ccall((:accept4, LIBC), Int32, (Int32, Int, Int, Int32), Int32(listener), 0, 0, Int32(CLOSE_ON_EXEC)))
++            if connection >= 0
++                process = copy_process()
++                if process == 0
++                    answer_connection(connection, compiler, holder)
++                    ccall((:shutdown, LIBC), Int32, (Int32, Int32), Int32(connection), Int32(2))
++                    end_process(0)
++                end
++                close_file(connection)
++                wait_for_process(process)
++            end
++        end
++    end
++    close_file(ready[2])
++    bytes = make_bytes(5)
++    read_bytes!(ready[1], bytes, 1, 5)
++    close_file(ready[1])
++end
++
++function hold_program(branch::String, compiler::Int)
++    store = connect_to_store()
++    load_compiler!(store, compiler)
++    start_reading!(store)
++    holder = Holder(store, BoundProgram[], 0)
++    number = find_branch(store, branch)
++    if number != 0
++        bound = open_program(store, number)
++        load_things!(bound)
++        show_program(bound, false)
++        push!(holder.programs, bound)
++        holder.number = number
++    end
++    run_commands!(store.database, "COMMIT")
++    return holder
++end
++
+ # Let a copy of this process make the store ready. Keep what it says in memory that the copies of the server share.
+ function run_preparation()
+     output = make_memory_file()
+@@ -156,7 +208,7 @@ function accept_request(state::ServerState)
+         close_file(state.listener)
+         close_file(state.events)
+         replace_file(2, fault)
+-        answer_connection(connection, state.compiler)
++        answer_connection(connection, state.compiler, make_holder())
+         end_process(0)
+     end
+     process_file = check_call(Int(ccall((:pidfd_open, LIBC), Int32, (Int32, UInt32), Int32(process), UInt32(0))), "watch a process")
+@@ -193,7 +245,7 @@ end
+ 
+ # A request is its size, the number of its arguments, each argument with a zero byte after it, and the input. An answer is one byte, `0` when the request
+ # was good, and then the text.
+-function answer_connection(connection::Int, compiler::Int)
++function answer_connection(connection::Int, compiler::Int, holder::Holder)
+     header = read_numbers(connection, 2)
+     if length(header) == 0
+         return
+@@ -210,11 +262,16 @@ function answer_connection(connection::Int, compiler::Int)
+         place = place + ncodeunits(argument) + 1
+     end
+     input = read_memory(get_address(request) + place - 1, length(request) - place + 1)
+-    store = connect_to_store()
++    store = holder.store
++    if holder.number != 0
++        connect_again!(store)
++    else
++        store = connect_to_store()
++        load_compiler!(store, compiler)
++    end
+     store.connection = connection
+-    load_compiler!(store, compiler)
+     start_reading!(store)
+-    send_answer(connection, answer_request(store, arguments, input))
++    send_answer(connection, answer_request(store, holder, arguments, input))
+ end
+ 
+ # Answer a request that can not go on, and end its process. The store does not get what the request did not end to write.
+diff --git a/server/ShowAnswer.gl b/server/ShowAnswer.gl
+index 696733e..d3c20ce 100644
+--- a/server/ShowAnswer.gl
++++ b/server/ShowAnswer.gl
+@@ -309,9 +309,9 @@ end
+ # ------------------------------------------------------------------------------------------------------------------------ the definitions
+ 
+ # Show a program, a group, or definitions. With `has_numbers`, each definition and each field has its number. The first line of a text, and the JSON of a definition, have the number of the program.
+-function answer_show(store::Store, branch::String, references::Vector{String}, has_numbers::Bool)
++function answer_show(store::Store, holder::Holder, branch::String, references::Vector{String}, has_numbers::Bool)
+     number = get_branch_program(store, branch)
+-    bound = open_program(store, number)
++    bound = open_held_program(holder, store, number)
+     head = combine_texts(["# program ", make_number_text(number)])
+     if length(references) == 0
+         groups = String[]
+diff --git a/server/Store.gl b/server/Store.gl
+index b7ec78b..b55cdfb 100644
+--- a/server/Store.gl
++++ b/server/Store.gl
+@@ -334,3 +334,14 @@ function add_to_list!(store::Store, list::Int, item::Int)
+     bind_number!(statement, 2, item)
+     run_statement!(statement)
+ end
++
++# The probe of a holder: the program that this process keeps, with the store that it was read from, or none.
++mutable struct Holder
++    store::Store
++    programs::Vector{BoundProgram}
++    number::Int
++end
++
++function make_holder()
++    return Holder(make_store(), BoundProgram[], 0)
++end
