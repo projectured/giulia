@@ -3,7 +3,7 @@
 > **Status (2026-12-18):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1 is
 > done ([section 13](#13-what-step-1-gave)). Step 2 is done ([section 15](#15-what-step-2-gave)).
 > [Section 16](#16-a-hello-world-from-a-clone-to-its-run) measures a hello world from a new clone to its run, as the base of a later work on
-> the speed and the size. Step 3 is done ([section 18](#18-what-step-3-gave)). Step 4 is next.
+> the speed and the size. Step 3 is done ([section 18](#18-what-step-3-gave)). Step 4 is in work ([section 19](#19-the-design-of-step-4)).
 
 ## 1. The goal
 
@@ -175,7 +175,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Needs* step 3 of [the system that needs no Julia](the-system-needs-no-julia.md).
 - [x] **Step 3: the ends of a run** (2026-12-18, design: section 17, result: section 18). The table of section 6, the limits, the missing library, and the rule for `collect`.
   *Done when* each row of the table has a test, and `collect` deletes the general code of a function that no branch has, and no other.
-- [ ] **Step 4: the proof and the measures** for the language of that day. Section 9, with a report in this plan.
+- [ ] **Step 4: the proof and the measures** for the language of that day (design: section 19). Section 9, with a report in this plan.
 - [ ] **Step 5: the parts of plans B to E.** Section 7, and then the proof again.
   *Done when* the proof holds for random programs with open calls, closures, exceptions, tasks and files.
   *Needs* these plans.
@@ -523,3 +523,66 @@ and a second `collect` deletes nothing.
   to the system and returns. A real fault comes again and ends the process.
 - **A file that is not complete,** such as a list with a slot outside of the table, ends with `fail`: a line without the name of the file, and the exit
   code 100.
+
+## 19. The design of step 4
+
+Written on 2026-12-18, before the work. All choices are proposals of the assistant.
+
+**The programs.** Parts 1 to 3 use the random programs of the comparison `language`: up to 4 structs, 4 constants, 2 to 8 functions, and the functions
+`run_1`, `run_2` and `run_3`, which take a text and give a text that describes a result. Each program also gets a start function:
+
+```julia
+function start_run(arguments::Vector{String})::Int
+    text = ""
+    if arguments[1] == "1"
+        text = run_1(arguments[2])
+    elseif arguments[1] == "2"
+        text = run_2(arguments[2])
+    else
+        text = run_3(arguments[2])
+    end
+    write_output(text)
+    return 0
+end
+```
+
+**Part 1, the same result,** is a new kind of `run-comparisons.jl`, `executables`. A round makes 20 programs. For each one, the server in the language
+builds a file, and the file runs with the arguments `k ""` and `k héllo` for each `run_k`. `run_calls` of `LanguageRun.jl` runs the same calls with the
+code of the tests. A call that ends well must print the text of `run_calls`, with the exit code 0. A call that stops must print `start_run: ` and the text
+of the fault, with the exit code 1. 50 rounds give the 1,000 programs.
+
+- A fault of the memory counts apart, because the region of a test has 1 GB and that of a file has the memory of the machine. Its text has the size of the
+  region.
+- When the variable `GIULIA_EXECUTABLES` names a folder, each round writes each file there, with a line for each call and what the file gave on this
+  machine. Part 3 needs this.
+
+**Part 2, kept code,** is the kind `builds`. A round makes 8 random programs, where the same name has another type, as in the comparison `questions`, and
+gives the first one to the branch. Each of its 50 edits takes one or two definitions of another of the 8 programs, and the file is built again. Then the
+server stops, the test deletes each row of the table `code` of the store with SQLite, and the server starts again on the same store. The build must give
+the same answer, and when it wrote a file, the same bytes. 20 rounds give the 1,000 edits.
+
+- **Rejected:** a second store with the same edits. A slot gets its number at its first code, so the numbers of a second store differ, and with them each
+  block.
+
+**Part 3, without Giulia,** is [executables-in-container.sh](../../probe/executables-in-container.sh). It runs each call of the folder of part 1 in one
+container of `podman` with `ubuntu:22.04` and no network, and compares the output, the error output and the exit code with what the file gave on this
+machine. It runs outside of `julia-worktree run`, because a container can not start in its sandbox.
+
+**Part 4 and the measures** are [executable-measures.jl](../../probe/executable-measures.jl). The program is the compiler with `compile_text` of
+`SelfCompileTest.jl`, as in step 1, and the start function `compile_file(Vector{String})`, which reads a file with the C library, and writes what
+`compile_text` gives:
+
+| Measure of section 9 | How the probe measures it |
+|---|---|
+| part 4 | the file compiles the source of the compiler; the bytes must be those of `run_calls` with `compile_text` |
+| 1. the first build of the compiler | the time of `build` in a new store, in a job with 8 cores |
+| 2. a build after an edit of one function | the time of `build` after `set` of one changed function that `compile_file` reaches |
+| 3. the size of a file that only gives a number | the size of the file of `give_zero()::Int` |
+| 4. the time of this file | the median of 1,000 runs, from the start to the end of the process |
+| 5. the compiler as a file | the median of 30 runs of the file against 30 runs of `giulia run-functions` with the code of the tests |
+| 6. the oldest C library | the highest version `GLIBC_` that `objdump -T` finds in the run process |
+
+When a limit does not hold, the report names the cause. Measure 2 is the one at risk: [section 16](#16-a-hello-world-from-a-clone-to-its-run) found that
+a build that compiles nothing needs 45 ms.
+
+**The tests:** `BuildTest.jl` runs one small round of each new kind.
