@@ -158,7 +158,8 @@ that both processes still have unchanged. **The owner chose this on 2026-12-18**
 what happens when a copy lives long. Part 4 of section 16 has the details.
 
 **`objectid`** is a number that a value gets when the program asks for the first time. It is in the 4 bytes that the plan of the calls keeps free before
-each value. After 4 billion values the numbers start again. This does no harm, because an `IdDict` compares the values too. A small value without an
+each value. The highest bit of these 4 bytes marks a value whose address C saw (part 4 of section 16), so after 2 billion values the numbers start
+again. This does no harm, because an `IdDict` compares the values too. A small value without an
 address gets its number from its contents, as in Julia.
 
 **C functions.** During a call of C, its arguments are on the stack of the caller, so they stay. When C keeps an address after the call, the program
@@ -511,7 +512,7 @@ shows. Without a setting, a search starts as section 5 says.
     access until the next search showed that no code read an old place.
   - Now the 8 bytes before a value tell if it is in the pages, in the marks, the fixed values, the correction and the check. A test in
     [LanguageTest.jl](../../test/LanguageTest.jl) fills three pages so that such a block ends the third, and it fails without the fix.
-- [ ] **Part 4: what a program and the server use.** `GC.gc()`, the address that C saw, the pages that a copy of the process shares with its parent,
+- [x] **Part 4: what a program and the server use.** `GC.gc()`, the address that C saw, the pages that a copy of the process shares with its parent,
   and `objectid`, in this order. **The owner agreed on 2026-12-18** to this part in place of the first form, which also had a run that keeps its memory
   and a search between two runs with the roots that its caller gives. The plan of the holder changed after section 16 was written: a holder waits inside
   one call, so it needs none of the two. It needs `GC.gc()` for a search between two reads, and pages that a copy for an edit shares with it. The two
@@ -589,6 +590,33 @@ shows. Without a setting, a search starts as section 5 says.
       - The file is opened at each search, because a file that the parent opened reads the pages of the parent in a copy.
       - All 34 test files pass with the three settings (68,642 checks, 151.1 s in 2 processes), and the ten kinds of comparisons show no difference.
         [Decision 97](../../documentation/design/design-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares) describes it.
+  - [x] **`objectid`.** Section 5 gives the form: a value gets its number at the first ask, in the 4 bytes before it, and a small value without an
+    address gets its number from its contents, as in Julia. **Proposals of the assistant:**
+    - The result is a `UInt64`, as in Julia. `objectid` is a name that the compiler knows, after `GC.gc` in the fixed names.
+    - The compiler knows the type of each value, so it writes the code for the type:
+
+      | Type | The number | Where |
+      | --- | --- | --- |
+      | text | the hash of its bytes, as in Julia, where two texts with the same bytes have the same `objectid` | a helper in LLVM; it writes nothing, so a constant text works too |
+      | array, struct that can change | the next number of the run at the first ask, in the 31 low bits of the 4 bytes | field 17 of the machine, in C |
+      | number, `Bool`, `Ptr{UInt8}` | a mix of its bits and its type, so `1` and `UInt64(1)` differ, as in Julia | a helper in LLVM |
+      | struct that can not change | the hash of its name, mixed with the number of each field, as in Julia | the code of the compiler for this type |
+
+    - A move copies the 8 bytes before a value, so the number stays. The machine keeps the counter, so each run of a traced run counts from 1, and
+      the two runs give the same numbers. After 2^31 - 1 numbers the counter starts again at 1.
+    - The hash of a text is the hash of the text table of the compiler. The mix is the last step of SplitMix64.
+    - *Done when* a function of [LanguageProgram.gl](../../test/LanguageProgram.gl) gives the same answers as stock Julia to these questions: does
+      a value keep its number while the searches move it, do two arrays with the same elements differ, do two texts with the same bytes agree, do
+      `1` and `UInt64(1)` differ, do two structs that can not change with the same fields agree; and all test files pass with the three settings.
+    - **`objectid` is done, on 2026-12-18.** What the work found:
+      - The function of the compiler for a struct that can not change calls itself for each field, so it needs a written result type.
+      - The first test moved no value with a number. The stack held the arrays that keep the two values, and an old word of the function that made
+        them held their page. A search reads the stack only from its own frame up, so the test now makes them 200 calls deep. Then the array and the
+        struct moved 1,398 times each in one run, and both kept their numbers.
+      - The function asks 17 questions, and Giulia and stock Julia give "yes" to each. The name `objectid` moves the numbers of the fixed names after
+        it by 1. The seed stays.
+      - All 34 test files pass with the three settings (68,607 checks, 123.0 s in 2 processes), and the ten kinds of comparisons show no difference.
+        [Decision 98](../../documentation/design/design-decisions.md#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask) describes it.
 - [ ] **Part 5: the proof and the measures.** The proof of section 12 for 1,000 random programs, and the measures that this step can reach.
 
 **Weak references and `@noinline` come later, after part 2 of step 2 of the plan of the calls.** `reference.value` has the type `Any`, and the language gets `Any` there.

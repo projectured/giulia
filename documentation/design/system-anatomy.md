@@ -569,7 +569,8 @@ Four more things belong to the code:
 - **The machine.** The entry of slot 0 holds the address of the machine of the process: the room, which is the free part of a page or of the
   region of memory, and some functions, such as the one that gives more memory and the one that ends the run with a reason.
 - **Objects.** A struct that can change, an array and a text is the address of its data. The 8 bytes before the data start with the number of the
-  type, in 4 bytes. The highest bit of the other 4 bytes says that C saw the address of the value. The number of the type is the number of a slot with a name such as `type Vector{Int}`, so it is the same in each program of a store. The elements of an array lie in a
+  type, in 4 bytes. The highest bit of the other 4 bytes says that C saw the address of the value, and the other 31 bits hold the number of
+  `objectid`, or 0 ([decision 98](design-decisions.md#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask)). The number of the type is the number of a slot with a name such as `type Vector{Int}`, so it is the same in each program of a store. The elements of an array lie in a
   block of their own. The 8 bytes before the block hold the number of the type of the array as a negative number, and the next 8 bytes how many elements have room.
 - **Descriptions.** The entry of the slot of a type is its description: the kind, the size of a value or of one element, and the place of each pointer in it. A
   struct that can not change lies inside another value, so it adds its places to those of the value. The compiler writes a description as a constant in a text for
@@ -1034,7 +1035,7 @@ see, such as `> 0` in place of `!= 0` for a count. A missed fault is a question 
 - `collect` deletes programs, so the report can find only an older program where the test passed, or none.
 - A program that runs does not see that the file of a C library changed.
 - A page that a word of the stack points into does not move. A word of the stack that looks like an address keeps a dead value alive.
-- A program has no `objectid` and no weak references yet. A value stays fixed only until the end of its run, because the memory of the run ends then.
+- A program has no weak references yet. A value stays fixed only until the end of its run, because the memory of the run ends then.
 - LLVM can make a loop of a recursion without end, such as `go_deep(depth) = go_deep(depth + 1) + 1`. The run then has no end, and stock Julia gives
   `StackOverflowError`.
 - `strip` removes the program from an executable.

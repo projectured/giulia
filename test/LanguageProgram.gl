@@ -388,6 +388,59 @@ function run_large_arrays(text::String)
     return join_texts([describe(sum), describe(numbers), describe(ncodeunits(combine_texts(texts))), describe(other[11])], "; ")
 end
 
+# Keeps an array and a struct that can change only in arrays, so that no word of the stack points into their page and a search can move
+# them, and adds their numbers to `ids`.
+function keep_values!(arrays::Vector{Vector{Int}}, counters::Vector{Counter}, ids::Vector{UInt64})
+    numbers = [1, 2, 3]
+    push!(arrays, numbers)
+    push!(counters, Counter(1, true, UInt8(2)))
+    push!(ids, objectid(numbers))
+    push!(ids, objectid(counters[1]))
+end
+
+# Calls `keep_values!` deep in the stack. A search reads the stack only above its own frame, so no old word of `keep_values!` keeps the page of
+# the kept values at its place.
+function keep_values_deep!(depth::Int, arrays::Vector{Vector{Int}}, counters::Vector{Counter}, ids::Vector{UInt64})::Int
+    if depth == 0
+        keep_values!(arrays, counters, ids)
+        return 0
+    end
+    return keep_values_deep!(depth - 1, arrays, counters, ids) - depth
+end
+
+function count_number_bytes(count::Int)
+    byte_count = 0
+    for index in 1:count
+        byte_count = byte_count + ncodeunits(make_number_text(index))
+    end
+    return byte_count
+end
+
+# The numbers of `objectid` differ from stock Julia, so the function gives only what Julia promises: a value keeps its number while searches
+# move it, two arrays differ, and two texts, two numbers or two structs that can not change with the same contents agree.
+function run_object_ids(text::String)
+    arrays = Vector{Int}[]
+    counters = Counter[]
+    ids = UInt64[]
+    # The short-lived texts before put the kept values into a later page than the three arrays.
+    byte_count = count_number_bytes(1000)
+    byte_count = byte_count + keep_values_deep!(200, arrays, counters, ids) + count_number_bytes(20000)
+    numbers = arrays[1]
+    mixed = Mixed(UInt8(1), 2, true, Int32(3))
+    nested = Nested(mixed, "name", Nothing_In_It(), numbers)
+    answers = [describe(objectid(numbers) == ids[1]), describe(objectid(counters[1]) == ids[2]), describe(objectid(numbers) != objectid([1, 2, 3])),
+               describe(objectid(GREETING) == objectid(combine_texts(["héllo \"you\" \$name ", "\\ \t end\r\n"]))),
+               describe(objectid("a") != objectid("b")), describe(objectid(EMPTY_TEXT) == objectid(combine_texts(String[]))),
+               describe(objectid(7) == objectid(LIMIT - 3)), describe(objectid(1) != objectid(2)), describe(objectid(1) != objectid(UInt64(1))),
+               describe(objectid(1) != objectid(Int32(1))), describe(objectid(UInt8(1)) != objectid(true)), describe(objectid(true) == objectid(IS_ON)),
+               describe(objectid(mixed) == objectid(Mixed(UInt8(1), 2, true, Int32(3)))),
+               describe(objectid(mixed) != objectid(Mixed(UInt8(1), 2, false, Int32(3)))),
+               describe(objectid(nested) == objectid(Nested(mixed, "name", Nothing_In_It(), numbers))),
+               describe(objectid(nested) != objectid(Nested(mixed, "name", Nothing_In_It(), [1, 2, 3]))),
+               describe(objectid(Nothing_In_It()) == objectid(Nothing_In_It())), describe(byte_count)]
+    return join_texts(answers, " ")
+end
+
 # -------------------------------------------------------------------------------------------------------------------------- texts
 
 function run_texts(text::String)

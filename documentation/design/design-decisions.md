@@ -1383,6 +1383,34 @@ its 16 pages is. The search moves no value out of a shared page, and no value th
   (`Private_Dirty` of `/proc/self/smaps_rollup`) grew by 4,860 kB before this rule, and by 944 kB with it, of which 800 kB is the list of the work of the
   search.
 
+## 98. `objectid` gives a value its number as Julia does: from its contents, or from the run at the first ask
+
+**Built in [LlvmOperation.gl](../../compiler/LlvmOperation.gl), [LlvmHelper.gl](../../compiler/LlvmHelper.gl) and [Machine.c](../../runtime/Machine.c).
+That a value gets its number at the first ask, in the 4 bytes before it: section 5 of the
+[plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#5-the-search-for-free-memory), which the owner approved. The other points:
+proposals in part 4 of the same plan.** `objectid(x)` gives a `UInt64`, as in Julia. The compiler knows the type of `x`, so it writes the code for
+this type:
+
+| Type | The number |
+| --- | --- |
+| text | the hash of its bytes, as the text table of the compiler computes it, so two texts with the same bytes have the same number |
+| array, struct that can change | the next number of the run at the first ask, in the 31 low bits of the 4 bytes after the number of the type |
+| number, `Bool`, `Ptr{UInt8}` | a mix of its bits and its type with the last step of SplitMix64, so `1` and `UInt64(1)` differ |
+| struct that can not change | the hash of its name, mixed with the number of each field, so two such structs with the same fields have the same number |
+
+- **Why:** Julia promises the same. A value that can change has a number of its own, and each other value gets its number from its contents. Julia
+  takes the number of a value that can change from its address, but in Giulia a search can move the value.
+- **Why at the first ask:** most values never get a number, and a value keeps its number when it moves, because a move copies the 8 bytes before it.
+- **Why a counter in the machine:** each run of a traced run has a machine of its own, so both runs give the same numbers to the same values. After
+  2^31 - 1 numbers the counter starts again at 1. This does no harm, because an `IdDict` compares the values too.
+- **Why the hash of a text in LLVM:** the helper only reads, so a constant text in the block of the code, which can not change, gets a number too.
+- **Where it differs from stock Julia:** the numbers themselves, which
+  [section 4 of the plan](../../plan/pending/the-program-gets-its-memory-back.md#4-what-the-language-gets) allows.
+- **Shown by:** the function `run_object_ids` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which stock Julia runs too. It asks 17
+  questions, such as whether two arrays with the same elements differ, and both give "yes" to each. With the settings of the tests, its array and
+  its struct moved 1,398 times each in one run. The function keeps them from deep in the stack, because an old word of the stack keeps the page of a
+  value at its place.
+
 ## Open decisions
 
 | Question | Used now |

@@ -219,6 +219,19 @@ static void free_address(char **table, char *value) {
     if (!clear_c_address_bit(value)) stop(table, FAULT_NOT_FIXED, 0, 0);
 }
 
+// The number of `objectid` of an array or of a struct that can change: the next number of the run at the first ask. It lies in the other 31 bits
+// of the flags, so a move copies it with the value. After 2^31 - 1 numbers the numbers start again at 1. This does no harm, because an `IdDict`
+// compares the values too.
+static int64_t compute_object_number(char **table, char *value) {
+    uint32_t *flags = get_flags(value);
+    if (!(*flags & ~C_ADDRESS_BIT)) {
+        Machine *run = get_machine(table);
+        run->object_count = run->object_count % ~C_ADDRESS_BIT + 1;
+        *flags |= run->object_count;
+    }
+    return *flags & ~C_ADDRESS_BIT;
+}
+
 static void search_on_request(char **table);
 static void note_c_address(char **table, char *value);
 
@@ -228,8 +241,8 @@ Machine make_machine(size_t size, void (*leave)(void)) {
     fixed_count = 0;
     return (Machine){.next = region, .end = region + size, .stop = stop, .allocate = allocate_in_region, .grow = grow_array, .copy = copy_array,
                      .make_text = make_text, .compare = memcmp, .find_c_function = find_c_function, .fix_address = fix_address,
-                     .free_address = free_address, .search = search_on_request, .note_c_address = note_c_address, .region = region,
-                     .leave = leave};
+                     .free_address = free_address, .search = search_on_request, .note_c_address = note_c_address,
+                     .compute_object_number = compute_object_number, .region = region, .leave = leave};
 }
 
 // ------------------------------------------------------------------------------------------------------- the pages and the search for free memory
