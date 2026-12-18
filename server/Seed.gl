@@ -1,0 +1,419 @@
+# The seed: the machine code of a server in three files, from which a clone starts. `giulia write-seed` writes them for the program of a branch. A server that
+# starts from a clone writes them into the folder `server` of its store, and then runs this code.
+
+const SEED_CODE_FILE = "code"
+const SEED_TABLE_FILE = "table"
+const SEED_SOURCE_FILE = "source"            # the last file that a seed gets, so a folder with a source has the other two
+const SERVER_BRANCH = "server"
+const SERVER_FOLDER = "server"               # in the folder of the store
+const SERVER_GROUPS_FILE = "server/groups"   # in the folder of the program `giulia`: the files of the server, in their order
+const COMPILER_GROUP_START = "compiler/"
+const START_ROUND_VARIABLE = "GIULIA_START_ROUND"
+const LAST_START_ROUND = 3                   # a start makes the result 1 from the seed, and the result `n` in the round `n`
+const START_AGAIN = 3                        # the exit code of the copy that wrote new code for the server
+
+# The text of the file `source`. Its first three lines are `program`, `maker` and `blocks` with a hash. Each line after them is for a slot from 1 on: the name
+# and the hash of the code of a function of the compiler, with a tab between them, or an empty line.
+struct SeedSource
+    program::String                          # the text of the program that the code is made from
+    maker::String                            # the compiler and the machine that made the code
+    blocks::String                           # the code that makes a block
+    part_lines::Vector{String}
+end
+
+# The three files of a seed. `fault` is the reason when the code could not be made.
+struct Seed
+    code::String
+    table::String
+    source::SeedSource
+    fault::String
+end
+
+function read_seed_source(text::String)
+    lines = split_lines(text)
+    if length(lines) < 3 || !starts_with_text(lines[1], "program ") || !starts_with_text(lines[2], "maker ") || !starts_with_text(lines[3], "blocks ")
+        error("the file `source` of the seed has another form than this server reads")
+    end
+    parts = String[]
+    for index in 4:length(lines)
+        push!(parts, lines[index])
+    end
+    return SeedSource(remove_head_word(lines[1]), remove_head_word(lines[2]), remove_head_word(lines[3]), parts)
+end
+
+function write_seed_source(source::SeedSource)
+    texts = ["program ", source.program, "\nmaker ", source.maker, "\nblocks ", source.blocks, "\n"]
+    for line in source.part_lines
+        push!(texts, line)
+        push!(texts, "\n")
+    end
+    return combine_texts(texts)
+end
+
+function starts_with_text(text::String, start::String)
+    return ncodeunits(text) >= ncodeunits(start) && get_text_part(text, 1, ncodeunits(start)) == start
+end
+
+function remove_head_word(line::String)
+    return get_text_part(line, find_byte(line, 32) + 1, ncodeunits(line))
+end
+
+# The hash of the compiler of a seed with the settings of this process. Each answer of the store belongs to one compiler.
+function compute_compiler_hash(source::SeedSource)
+    texts = String[]
+    for line in source.part_lines
+        push!(texts, line)
+        push!(texts, "\n")
+    end
+    push!(texts, get_environment("GIULIA_SETTINGS"))
+    return compute_text_sha256(combine_texts(texts))
+end
+
+# The hash of what makes the general code in this server: its compiler with the settings, and its machine.
+function compute_maker_hash()
+    source = read_seed_source(read_file(combine_texts([get_code_folder(), SEED_SOURCE_FILE])))
+    return compute_text_sha256(combine_texts([compute_compiler_hash(source), "\n", describe_machine(make_general_processor(), source.blocks)]))
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the code
+
+# The machine code of some functions in one file. Their blocks stand in the order of their slots, and then the code that calls a function of each
+# signature.
+struct CodeImage
+    code::Vector{UInt8}
+    slot_numbers::Vector{Int}                # the number in the program table of each slot that the image was made for, in their order
+    numbers::Vector{Int}                     # the numbers again, in the order of the blocks
+    offsets::Vector{Int}                     # the place of the block of each function in `code`
+    callers::Vector{Int}                     # the place of the code for each signature
+    largest::Int                             # the largest number
+    fault::String
+end
+
+# The code of the functions in some slots, which must have each slot that they call, and of the code that calls a function of each signature, for a target.
+function make_code_image(program::Program, reached::Vector{Int}, signatures::Vector{String}, target::CodeTarget)
+    store = program.store.store
+    use = use_code_for!(program, ASK_CODE, reached, signatures, target)
+    if use.fault != ""
+        return CodeImage(UInt8[], Int[], Int[], Int[], Int[], 0, use.fault)
+    end
+    file = find_code_file(store, use.file)
+    largest = 0
+    places = make_number_map()
+    for index in 1:length(use.numbers)
+        set_value!(places, use.numbers[index], index)
+        if use.numbers[index] > largest
+            largest = use.numbers[index]
+        end
+    end
+    code = UInt8[]
+    numbers = Int[]
+    offsets = Int[]
+    for number in 1:largest
+        index = find_value(places, number)
+        if index != 0
+            push!(numbers, number)
+            push!(offsets, add_block!(code, store, file, use.keys[index], use.places[index], target.machine))
+        end
+    end
+    callers = Int[]
+    for index in 1:length(use.callers)
+        push!(callers, add_block!(code, store, file, use.caller_keys[index], use.callers[index], target.machine))
+    end
+    return CodeImage(code, use.numbers, numbers, offsets, callers, largest, "")
+end
+
+# The file of a code file that this process holds the lock of.
+function find_code_file(store::Store, number::Int)
+    for index in 1:length(store.code_numbers)
+        if store.code_numbers[index] == number
+            return store.code_files[index]
+        end
+    end
+    error("the request does not hold the code file")
+end
+
+# Put a block at the end of some code, at a place that a block can have. Return the place.
+function add_block!(code::Vector{UInt8}, store::Store, file::Int, key::Int, place::Int, machine::Int)
+    offset = BLOCK_ALIGNMENT * div(length(code) + BLOCK_ALIGNMENT - 1, BLOCK_ALIGNMENT)
+    while length(code) < offset
+        push!(code, UInt8(0))
+    end
+    statement = prepare_query!(store, QUERY_CODE_SIZE, "SELECT size FROM code WHERE answer = ? AND machine = ?")
+    bind_number!(statement, 1, key)
+    bind_number!(statement, 2, machine)
+    append_bytes!(code, read_at(file, place, take_number!(statement)))
+    return offset
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the seed
+
+# The seed of the program of a branch: the server that `make_state()` and `advance` of the program are.
+function make_seed(bound::BoundProgram)
+    program = bound.program
+    store = program.store.store
+    entries = find_run_entries(bound, "")
+    if entries.reason != ""
+        return Seed("", "", SeedSource("", "", "", String[]), show_names(bound, entries.reason))
+    end
+    faults = list_faults(bound)
+    if length(faults) > 0
+        return Seed("", "", SeedSource("", "", "", String[]), describe_faults(bound, faults))
+    end
+    state_type = entries.state_type
+    reached = find_reached_slots(program, [entries.first_slot, entries.advance_slot])
+    image = make_code_image(program, reached, [combine_texts([state_type, "\n", state_type]), state_type], get_general_target(store))
+    if image.fault != ""
+        return Seed("", "", SeedSource("", "", "", String[]), image.fault)
+    end
+    parts = make_number_map()
+    part_count = 0
+    for index in 1:length(reached)
+        if is_compiler_part(bound, reached[index])
+            number = image.slot_numbers[index]
+            set_value!(parts, number, reached[index])
+            if number > part_count
+                part_count = number
+            end
+        end
+    end
+    # The mark of the slot `n` is the byte `n` before the table, so the line of the slot `n` is the line `part_count + 1 - n`. The name and the text for
+    # LLVM of a line have no long number of a thing, which each store gives in another way, so two stores give one program the same lines.
+    part_lines = String[]
+    for line in 1:part_count
+        slot = find_value(parts, part_count + 1 - line)
+        if slot == 0
+            push!(part_lines, "")
+        else
+            push!(part_lines, combine_texts([show_names(bound, get_text(program.names, slot)), "\t", compute_text_sha256(make_code_text!(program, ASK_CODE, slot))]))
+        end
+    end
+    table = UInt8[]
+    for word in [image.largest, length(image.numbers), part_count, image.slot_numbers[1], image.callers[2], image.slot_numbers[2], image.callers[1],
+                 compute_state_layout(program, state_type).size]
+        append_word!(table, word)
+    end
+    for index in 1:length(image.numbers)
+        append_word!(table, image.numbers[index])
+        append_word!(table, image.offsets[index])
+    end
+    source = SeedSource(compute_text_sha256(show_program(bound, false)), compute_maker_hash(), compute_blocks_hash(bound), part_lines)
+    return Seed(make_text(image.code), make_text(table), source, "")
+end
+
+# The errors of a program, one on each line.
+function describe_faults(bound::BoundProgram, faults::Vector{Fault})
+    texts = ["the program has errors"]
+    for fault in faults
+        for shown in list_errors(bound, fault.slot, fault.is_function)
+            push!(texts, combine_texts(["\n", shown.slot, ", line ", make_number_text(shown.line), ": ", shown.message]))
+        end
+    end
+    return combine_texts(texts)
+end
+
+# Whether the function in a slot is a part of the compiler: its group has a name such as `compiler/Parser.gl`.
+function is_compiler_part(bound::BoundProgram, slot::Int)
+    index = find_slot_thing(bound, slot)
+    if index == 0
+        return false
+    end
+    thing = load_thing!(bound, index)
+    group = thing.group
+    if group == 0 && thing.owner != 0
+        group = load_thing!(bound, thing.owner).group
+    end
+    return group != 0 && starts_with_text(get_thing_name(bound, group), COMPILER_GROUP_START)
+end
+
+# The hash of the groups that make a block of machine code. A block in the store holds only for their version.
+function compute_blocks_hash(bound::BoundProgram)
+    texts = String[]
+    for name in ["server/Llvm.gl", "server/CodeBlock.gl"]
+        group = find_group_by_name(bound, name)
+        if group == 0
+            error(combine_texts(["the server has no group ", name]))
+        end
+        push!(texts, show_group(bound, group, false))
+    end
+    return compute_text_sha256(combine_texts(texts))
+end
+
+function find_group_by_name(bound::BoundProgram, name::String)
+    for group in load_groups!(bound)
+        if get_thing_name(bound, group) == name
+            return group
+        end
+    end
+    return 0
+end
+
+# Write the three files of a seed into a folder. A server that runs from the folder keeps the old files.
+function write_seed(seed::Seed, folder::String)
+    if !make_folders(folder)
+        error(combine_texts(["can not make the folder ", folder, ": ", describe_error()]))
+    end
+    write_seed_file(folder, SEED_CODE_FILE, seed.code)
+    write_seed_file(folder, SEED_TABLE_FILE, seed.table)
+    write_seed_file(folder, SEED_SOURCE_FILE, write_seed_source(seed.source))
+end
+
+function write_seed_file(folder::String, name::String, text::String)
+    path = combine_texts([folder, "/", name])
+    new_path = combine_texts([path, ".new"])
+    if !write_file(new_path, text)
+        error(combine_texts(["can not write ", path, ": ", describe_error()]))
+    end
+    rename_file(new_path, path)
+end
+
+# Whether two seeds have the same code: the same bytes, except the maker.
+function has_same_code(seed::Seed, other::Seed)
+    if seed.code != other.code || seed.table != other.table || seed.source.program != other.source.program || seed.source.blocks != other.source.blocks ||
+       length(seed.source.part_lines) != length(other.source.part_lines)
+        return false
+    end
+    for index in 1:length(seed.source.part_lines)
+        if seed.source.part_lines[index] != other.source.part_lines[index]
+            return false
+        end
+    end
+    return true
+end
+
+function read_seed(folder::String)
+    return Seed(read_file(combine_texts([folder, "/", SEED_CODE_FILE])), read_file(combine_texts([folder, "/", SEED_TABLE_FILE])),
+                read_seed_source(read_file(combine_texts([folder, "/", SEED_SOURCE_FILE]))), "")
+end
+
+# `giulia write-seed`.
+function answer_write_seed(store::Store, branch::String, folder::String)
+    number = get_branch_program(store, branch)
+    seed = make_seed(open_program(store, number))
+    if seed.fault != ""
+        refuse_request(store, seed.fault)
+    end
+    write_seed(seed, folder)
+    writer = make_json_writer()
+    open_object!(writer)
+    write_number_field!(writer, "program", number)
+    write_number_field!(writer, "functions", div(ncodeunits(seed.table), 16) - 4)
+    write_number_field!(writer, "bytes", ncodeunits(seed.code) + ncodeunits(seed.table) + ncodeunits(write_seed_source(seed.source)))
+    close_object!(writer)
+    return make_answer(true, writer)
+end
+
+# ----------------------------------------------------------------------------------------------------------------------------- the start
+
+# Let a copy of this process make the server of a clone, when the store needs it. Return true when the server must start again with new code.
+function prepare_server(compiler::Int)
+    answer = make_memory_file()
+    process = copy_process()
+    if process == 0
+        end_process(make_server_of_clone(compiler, answer))
+    end
+    code = wait_for_process(process)
+    message = read_memory_file(answer)
+    close_file(answer)
+    if ncodeunits(message) > 1
+        error(combine_texts(["the server of the clone can not be made: ", get_text_part(message, 2, ncodeunits(message))]))
+    elseif code != 0 && code != START_AGAIN
+        error("the server of the clone can not be made")
+    end
+    return code == START_AGAIN
+end
+
+# The server of a clone: the program `giulia` lies in a clone, whose file `server/groups` names the files of the server. Its store has the branch `server`, and
+# runs the code of this branch from its folder `server`. A new store gets this branch from the files of the clone. The new code runs when the server starts
+# again, until a compiler gives its own code. Return the exit code of the copy.
+function make_server_of_clone(compiler::Int, answer::Int)
+    store = connect_to_store()
+    store.connection = answer
+    load_compiler!(store, compiler)
+    start_reading!(store)
+    folder = combine_texts([get_working_folder(), "/", SERVER_FOLDER])
+    clone = get_program_folder()
+    if get_code_folder() != combine_texts([folder, "/"])
+        if !has_file(combine_texts([clone, SERVER_GROUPS_FILE]))
+            return 0
+        end
+        if find_branch(store, SERVER_BRANCH) == 0
+            set_server_branch!(store, clone)
+        end
+        write_server_seed(make_seed(open_program(store, get_branch_program(store, SERVER_BRANCH))), folder)
+        return START_AGAIN
+    end
+    if find_branch(store, SERVER_BRANCH) == 0
+        return 0
+    end
+    bound = open_program(store, get_branch_program(store, SERVER_BRANCH))
+    own = read_seed(folder)
+    if own.source.maker == compute_maker_hash()
+        return 0
+    end
+    seed = make_seed(bound)
+    if has_same_code(seed, own)
+        write_server_seed(seed, folder)
+        return 0
+    end
+    round = read_program_number(get_environment(START_ROUND_VARIABLE))
+    if round >= LAST_START_ROUND
+        error(combine_texts(["the compiler does not compile itself to the same bytes: the result ", make_number_text(round), " differs from the result ",
+                             make_number_text(round - 1)]))
+    end
+    write_server_seed(seed, folder)
+    return START_AGAIN
+end
+
+function write_server_seed(seed::Seed, folder::String)
+    if seed.fault != ""
+        error(seed.fault)
+    end
+    write_seed(seed, folder)
+end
+
+# The folder of the program `giulia`, with a `/` at its end.
+function get_program_folder()
+    path = read_link("/proc/self/exe")
+    last = ncodeunits(path)
+    while get_byte(path, last) != 47
+        last = last - 1
+    end
+    return get_text_part(path, 1, last)
+end
+
+# Give the new branch `server` the files of the clone that `server/groups` names. Each file is a group, with its path as its name.
+function set_server_branch!(store::Store, clone::String)
+    texts = String[]
+    for name in split_lines(read_file(combine_texts([clone, SERVER_GROUPS_FILE])))
+        if name != ""
+            path = combine_texts([clone, name])
+            if !has_file(path)
+                error(combine_texts(["the clone has no file ", name, ", which ", SERVER_GROUPS_FILE, " names"]))
+            end
+            push!(texts, combine_texts([GROUP_LINE, name, "\n\n", read_file(path), "\n"]))
+        end
+    end
+    start_writing!(store)
+    number = add_program!(store, ProgramLine(Int[], Int[]), Int[])
+    add_check!(store, ProgramLine(Int[], Int[]), number, 0)
+    add_branch!(store, SERVER_BRANCH, number)
+    end_writing!(store)
+    answer_edit(store, SERVER_BRANCH, make_number_text(number), EditCommand("set --whole", String[], combine_texts(texts)))
+end
+
+# Start this program again with the code of the store. The round of the start goes up by one.
+function start_again()
+    round = read_program_number(get_environment(START_ROUND_VARIABLE))
+    if round == 0
+        round = 1
+    end
+    ccall((:setenv, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}, Int32), START_ROUND_VARIABLE, make_number_text(round + 1), Int32(1))
+    arguments = ["giulia", "start", "."]
+    addresses = Int[]
+    for argument in arguments
+        push!(addresses, get_text_address(argument))
+    end
+    push!(addresses, 0)
+    ccall((:execv, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}), "/proc/self/exe", addresses)
+    error(combine_texts(["can not start the server again: ", describe_error()]))
+end

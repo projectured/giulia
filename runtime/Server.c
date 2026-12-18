@@ -1,5 +1,6 @@
-// Starts the server, which is a program of the language. The folder `seed` beside this executable has its machine code: the file `code`
-// with the blocks, and the file `table` with 64-bit numbers: the header, and then a slot and an offset for each function.
+// Starts the server, which is a program of the language. Its machine code is in the folder `server` of the store, or else in the folder
+// `seed` beside this executable: the file `code` with the blocks, and the file `table` with 64-bit numbers: the header, and then a slot
+// and an offset for each function.
 //
 // The server makes copies of this process for its requests. A copy ends inside of `advance`. When it stops at a fault instead, it
 // writes why, and ends with another exit code than 0. The server takes a fault of its own as an event that it could not handle, and goes on.
@@ -24,6 +25,7 @@ typedef struct {
 
 static ServerHeader header;
 static Program program;
+static char code_folder[4200];          // with a `/` at its end
 
 // The address of the marks of the functions of the compiler. The function `n` has the slot `part_count + 1 - n`, so its mark is the
 // byte `n` at this address.
@@ -42,24 +44,38 @@ static void describe_fault(enum Outcome outcome) {
     fflush(stderr);
 }
 
-static void open_seed(void) {
-    static char path[4200];
-    ssize_t size = readlink("/proc/self/exe", path, 4096);
-    char *end = size > 0 ? memrchr(path, '/', size) : NULL;
+// The folder of the machine code of the server.
+const char *get_code_folder(void) { return code_folder; }
+
+// The working folder is the store. A store that has its own server has it in its folder `server`.
+static void find_code_folder(void) {
+    if (access("server/table", F_OK) == 0) {
+        if (!getcwd(code_folder, 4096)) fail("cannot find the folder of the store");
+        strcat(code_folder, "/server/");
+        return;
+    }
+    ssize_t size = readlink("/proc/self/exe", code_folder, 4096);
+    char *end = size > 0 ? memrchr(code_folder, '/', size) : NULL;
     if (!end) fail("cannot find the folder of this program");
-    strcpy(end, "/seed/table");
+    strcpy(end, "/seed/");
+}
+
+static void open_code(void) {
+    char path[4300];
+    find_code_folder();
+    snprintf(path, sizeof path, "%stable", code_folder);
     int table = open(path, O_RDONLY | O_CLOEXEC);
     if (table < 0 || !read_bytes(table, &header, sizeof header)) fail(path);
-    strcpy(end, "/seed/code");
+    snprintf(path, sizeof path, "%scode", code_folder);
     program = open_program(path, header.slot_count);
     read_entries(&program, table, header.entry_count);
     close(table);
 }
 
 _Noreturn void start_server(const char *folder) {
-    open_seed();
     if (mkdir(folder, 0755) < 0 && errno != EEXIST) fail(folder);
     if (chdir(folder) < 0) fail(folder);
+    open_code();
     errno = 0;
     signal(SIGPIPE, SIG_IGN);           // a connection that an agent closed is no fault
     signal(SIGCHLD, SIG_DFL);

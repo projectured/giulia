@@ -178,7 +178,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Before* step 6 of the bound database.
 - [x] **Step 2: the libraries of the system** (2026-12-17, section 10). LLVM and SQLite, the search for them, and the errors.
   *Done when* the whole suite passes with each of the four versions of LLVM, and a missing library gives an error that names its package.
-- [ ] **Step 3: the seed** (design: section 11). The three files, `giulia write-seed`, and the start with an empty store.
+- [x] **Step 3: the seed** (2026-12-18, design: section 11, result: section 12). The three files, `giulia write-seed`, and the start with an empty store.
   *Done when* a clone starts with the seed, and the compiler that it makes compiles itself to the same bytes. A change that needs a new seed must
   fail the test, and the two commits of section 4 must make it pass.
   The functions that select the code and write it into files are also for [the executables](a-program-becomes-an-executable.md).
@@ -356,3 +356,51 @@ A person compiles it with `cc -std=c11 -D_GNU_SOURCE -O2 -rdynamic -o giulia run
 - **The same program can get other slot numbers in another store.** A request numbers the slots in the order in which it finds them. The second test shows
   whether this order is the same.
 - **Git grows with each seed.** The seed of today has 757 kB, and it changes only when the language or the machine changes.
+
+## 12. What step 3 gave
+
+Step 3 ran on 2026-12-18. The design of section 11 holds, with one change: a line of `source` for a function of the compiler has the name as `show` writes
+it and the hash of its text for LLVM ([decision 81](../../documentation/design/design-decisions.md#81-a-seed-is-the-code-of-a-server-with-the-slots-of-the-store-that-wrote-it)).
+The first form had the name of the slot and the answer `ASK_CODE`, and both hold the long numbers of things that each store draws in another way. With
+it, two clones of one commit gave other bytes.
+
+**The seed in git** is the code of the branch `server` of a clone that started from the seed of the build. It has 1,338 functions in 782,785 bytes: `code` has
+692,201 bytes, `table` 21,472 and `source` 69,112. The three files have the bytes of the code of the store that wrote them.
+
+**The start of a clone,** from an empty store to the first answer:
+
+| Seed | Rounds | Time |
+|---|---|---|
+| the seed of this commit, 2 cores | 2 | 4.2 to 4.7 s |
+| the same, 1 core on a full machine | 2 | 22.9 s |
+| a store that has its own server | 1 | 0.11 s |
+
+Round 2 compiles the branch again only when the compiler that made the code has another hash than the new one.
+
+**The two commits of section 4,** in a probe with copies of the worktree:
+
+1. The compiler learns `%`, as `rem`, in 6 lines, and no code uses it. A clone of this state starts with the seed of git (S0), and writes the seed S1.
+2. The server uses `%` in `make_code_image`. A clone of this state with S0 does not start, after 0.11 s:
+
+   ```
+   the server can not run: the server of the clone can not be made: {"errors": [{"line": 19854, "message": "`length(code) % BLOCK_ALIGNMENT`: the operators are …"}, …]}
+   ```
+
+3. With S1, the same state starts in round 2. Its seed S2 starts a clone whose code has the bytes of S2.
+
+So a change that needs a new seed fails the test "the seed in git starts a clone of this commit", and the two commits make it pass.
+
+**A fault of the test runner** showed in the first run of `SeedTest.jl`. The runner measured the memory of a process as `resident - shared` of `statm`. A
+fork shares the pages of its parent until one of them writes a page, but `statm` counts them for each process. The copy that compiles the server has
+1.27 GB and forks two processes, so the runner counted 3.8 GB, while the group of the job used 1.4 GB. The runner now reads `Pss_Anon` of `smaps_rollup`,
+only for the processes of the jobs, because this read takes about 0.4 ms for each process. A new file of `WorkersTest.jl` forks three copies after it
+fills 320 MB. It passes under its limit of 700 MB, and it failed with the old measure.
+
+**The tests:** the whole suite passes with 2 cores and 4 GB: 32 files, 68,431 checks, 151 s. `SeedTest.jl` takes 26.3 s, the longest file, and its four tests
+start four clones. The comparisons `servers 10` and `store 10` give no difference.
+
+**Open points:**
+
+- **The line of an error in the source of a clone** is the line in the text of all 61 files together, such as `19854` above. `set_server_branch!` uses
+  `answer_edit`, which ends the request with its answer. To name the file and its line, the function must do the steps of the edit itself.
+- **`server/groups` and `src/ServerBuild.jl`** both know the files of the server until step 5 removes the build in Julia. The build reads the list.

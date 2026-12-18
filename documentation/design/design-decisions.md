@@ -1012,6 +1012,52 @@ request can know whether another one still calls a block.
 - **Shown by:** the tests "collect deletes what no branch and no save needs", "a program that runs keeps its code file until it takes a new program" and "requests that run tests give
   good answers while other requests collect" in [NewServerTest.jl](../../test/NewServerTest.jl). The tests do not reach the repeat of a request whose block went away.
 
+## 81. A seed is the code of a server with the slots of the store that wrote it
+
+**Built in [Seed.gl](../../server/Seed.gl). A proposal** in [step 3 of the plan](../../plan/pending/the-system-needs-no-julia.md#11-the-design-of-step-3). A seed is three
+files: `code` with a block for each function that `make_state()` and `advance` reach, in the order of their slots; `table` with the header and the slot and
+place of each block; and `source`, a text with the hash of the program, of the compiler and machine that made the code, and of the code that makes a block, and
+then a line for each function of the compiler.
+
+- **Why:** a block holds the numbers of the slots that it calls, so a seed must keep the numbers of the store that made the blocks. The server of the seed
+  has a program table of its own, so these numbers do not meet those of another store.
+- **The functions of the compiler** are those of the groups whose names start with `compiler/`. A line has the name as `show` writes it and the hash of
+  the text for LLVM with the numbers of the slots, so two stores give one program the same lines and the same bytes.
+- **Rejected:** a line with the name of the slot and the answer `ASK_CODE`. Both have the long numbers of things, which each store draws in another way.
+- **Rejected:** the files `parts` and `block-source` beside the other two. The plan asks for three files, and the text of `source` holds both.
+- **Shown by:** "a clone starts from a seed, and its compiler compiles itself to the same bytes" in [SeedTest.jl](../../test/SeedTest.jl).
+
+## 82. A clone compiles its server until the compiler gives its own code
+
+**Built in [Seed.gl](../../server/Seed.gl) and [Server.c](../../runtime/Server.c). A proposal** in step 3 of the plan. `runtime/Server.c` takes the code from the
+folder `server` of the store, and else from the folder `seed` beside the program `giulia`. When the store has no own code, and the folder of the program
+has `server/groups`, a copy of the server gives the branch `server` the files that this list names, and writes the seed of this branch into the folder
+`server` of the store. Then the server starts again with this code. When the compiler that made the code has another hash than the new one, the new one
+compiles the branch again. When the result has the same bytes, the server is ready. Else it starts one more time, and the third result must have the bytes of
+the second one.
+
+- **Why:** the seed is older than the source, and an old compiler can make other code than a new one, also when both are correct. A compiler that is equal
+  to the one that made its code gives the same code again, so the hash of the maker saves this compile.
+- **A store with the branch `server`** reads nothing from the clone after its first start. Step 7 of the plan of the compiler gives this branch its updates.
+- **`server/groups`** names the files of the server, because two files of `compiler/` are only for the compiler in Julia. A rule about the names would guess this.
+- **A run process without a version:** a person compiles it with `cc -std=c11 -D_GNU_SOURCE -O2 -rdynamic -o giulia runtime/*.c`, which gives no
+  `RUNTIME_VERSION`. Its version is then the hash of its file.
+- **Rejected:** a start that compares the source of the clone with the program of the seed, and compiles nothing when both are equal. A start then never
+  shows that the seed can compile the source.
+- **Cost:** the first start of a clone compiles the whole server one time, or two times when the seed has another compiler. The second probe of step 3
+  needed 4.4 s on two cores for one time, and 8.6 s for two.
+- **Shown by:** [SeedTest.jl](../../test/SeedTest.jl): "the seed in git starts a clone of this commit", and a source with an error, which stops the start
+  with the error.
+
+## 83. The server and a seed have the code of each x86-64 processor
+
+**Built in [Code.gl](../../server/Code.gl). A proposal** in step 3 of the plan. The store keeps two machines: the one of this processor for the tests and the
+runs, and the one of each x86-64 processor for the code of the server and of a seed. A block has its key and its machine, as before.
+
+- **Why:** a seed in git must run on each x86-64 processor, and the server can then copy its own code into a seed. Step 2 of the plan measured the difference:
+  the compiler compiled its source in 0.113 s with the general code, and in 0.110 s with the code for this processor.
+- **Rejected:** the code of this processor for the server of a store. `write-seed` would then compile the whole server again.
+
 ## Open decisions
 
 | Question | Used now |

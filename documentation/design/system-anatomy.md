@@ -34,9 +34,25 @@ stays.
 
 ### The server that is written in the language
 
-The folder `server/` has a second server, which is in work. The agents do not use it yet. It is a program of the language, and
-`julia --project --threads auto server/build.jl` builds it into the folder `build/`: the executable `giulia`, and the folder `seed/` with the
-machine code of the files in `compiler/` and `server/`. `giulia start <folder>` opens the store in a folder.
+The folder `server/` has a second server, which is in work. The agents do not use it yet. It is a program of the language: the files that
+`server/groups` names, in `compiler/` and `server/`. For the tests, `julia --project --threads auto server/build.jl` builds it into the folder `build/`:
+the executable `giulia`, and the folder `seed/` with its machine code. `giulia start <folder>` opens the store in a folder.
+
+A clone starts it without Julia, from the seed in the folder `seed/` of the repository
+([decision 82](design-decisions.md#82-a-clone-compiles-its-server-until-the-compiler-gives-its-own-code)):
+
+```
+cc -std=c11 -D_GNU_SOURCE -O2 -rdynamic -o giulia runtime/*.c
+./giulia start store &
+```
+
+- `runtime/Server.c` takes the code from the folder `server` of the store, and else from the folder `seed` beside the program `giulia`. A seed is three files:
+  `code`, `table` and `source` ([decision 81](design-decisions.md#81-a-seed-is-the-code-of-a-server-with-the-slots-of-the-store-that-wrote-it)).
+- When the store has no own server, and the folder of the program has `server/groups`, the server gives the branch `server` the files of the clone, writes its
+  code into the folder `server` of the store, and starts again with it (`server/Seed.gl`). The new compiler compiles the branch again, until a result has the
+  bytes of the one before.
+- `giulia write-seed server seed` writes a new seed from the branch `server`. The folder `build/` has no `server/groups`, so a store of a test has no branch
+  `server`, and starts with the code that Julia wrote.
 
 - `runtime/Server.c` loads the machine code, and calls `make_state` one time and then `advance` again and again. Each call of `advance`
   waits for one event with `epoll`.
