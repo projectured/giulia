@@ -4,6 +4,9 @@
 > section 12 has their numbers. It is the third of five language plans for the port of the projectured editor. The other steps start after the steps of
 > [the calls that select their method](a-call-selects-its-method-when-the-program-runs.md) that section 11 names. Exceptions, scoped
 > values and sets come before the search: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
+>
+> **The owner, 2026-12-18:** "let's have a GC first, other agents will need it". Step 2, the search, starts now. It takes the description of each type from step 2 of
+> the plan of the calls. [Section 16](#16-the-design-of-step-2) has its design and its parts.
 
 ## 1. The goal
 
@@ -299,7 +302,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Done when* this plan has the numbers for measures 1 to 8 of section 12. **If measure 1, 2 or 3 does not hold, the plan stops for a decision of the owner.**
 - [ ] **Step 2: the search.** Sections 5 and 6, with `GC.gc()`, `objectid`, the fixed values, and `@noinline` for a function that is never copied into its caller.
   *Done when* the proof of section 12 holds for 1,000 random programs, and a program that makes 100 GB of short-lived values ends with the right result.
-  *Needs* step 2 of the plan of the calls.
+  *Needs* the description of each type, which this step makes itself (section 16).
 - [ ] **Step 3: exceptions.** Section 7, with the report of a fault.
   *Done when* each fault that ends a run today has a test that compares the exception with stock Julia, and a random fault that throws in one of two runs gives
   a report that names the changed function or one that calls it, 100 of 100 times.
@@ -381,3 +384,47 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **A value that C keeps, and that nobody declared as fixed.** The program then crashes, and only sometimes. A run of the tests in which each page moves at each search finds such a
   place more often.
 - **Other orders in the port.** A test of the editor that depends on the order of a `Dict` gives another result than in Julia. Each one needs a look.
+
+## 16. The design of step 2
+
+These points are proposals of the assistant. The sections above do not decide them.
+
+**What the search reads in a value.** The 8 bytes before each value hold the number of its type in the first 4 bytes, and its `objectid` in the other 4 bytes, which
+stay 0 until the program asks for it. Part 1 of step 2 of the plan of the calls put the number there for each struct that can change, each array and each text. Two more
+things get it:
+
+- **The elements of an array** lie in a block of their own. The 8 bytes before the block hold the number of the type of the array as a negative number. The next 8 bytes
+  hold how many elements have room, and the elements follow. So the search knows the size of each block in a page.
+- **The type of each slot `type X`** gets an entry in the program table: the description of the type. It is a list of numbers of 8 bytes: the kind (a struct that can
+  change, a struct that can not, an array, or a text), the size of a value or of one element, and the place of each pointer in it. A struct inside another value adds its
+  places to those of the value. The compiler writes a description as a constant in a text for LLVM, so both servers make its block in the same way as the code of a C
+  function, and no new kind of block exists. The server in the language and the compiled compiler get real numbers of types too, because they search too.
+
+A pointer can point to a value, to the elements of an array, to a text in the code file, or to the elements of an empty array. Only an address in the region counts.
+
+**The roots.**
+
+- **The stack of the run,** from the frame of the search to the start of the run, and the registers. A word counts when it points into a value, or exactly to its end. So an
+  address that LLVM keeps behind the end of a value keeps it alive, and the risk of section 15 does not occur.
+- **The fixed values** of `fix_address!`.
+- **The roots that the caller gives** to a search between two runs. A holder keeps its program in such a run.
+
+**Where no search starts:** in a traced run, because the report of a fault pairs values by their places, and in the compiler that runs in the process of Julia, which
+gives its memory back as a whole.
+
+**Three settings for the tests:** a search after each 100 new values; each page that can move moves at each search; free memory gets a fixed pattern, so a read of it
+shows. Without a setting, a search starts as section 5 says.
+
+**The parts.** Each one ends with its tests green, the documents up to date, and one commit.
+
+- [ ] **Part 1: the descriptions.** The description of each type, and the 8 bytes before each block of elements. *Done when* a check after each test of the test files walks
+  from the result through each value that it reaches, and finds a description that fits each one.
+- [ ] **Part 2: the pages, the marks and the free pages.** *Done when* all tests pass with a search after each 100 values, and a program that makes 100 GB of short-lived values
+  ends with the right result.
+- [ ] **Part 3: the moves,** with `fix_address!` and `free_address!`. *Done when* all tests pass while each page that can move moves at each search.
+- [ ] **Part 4: what a program and the server use.** `GC.gc()`, `objectid`, a run that keeps its memory, a search between two runs with the roots that its caller gives, and the
+  pages that a copy of the process shares with its parent.
+- [ ] **Part 5: the proof and the measures.** The proof of section 12 for 1,000 random programs, and the measures that this step can reach.
+
+**Weak references and `@noinline` come later, after part 2 of step 2 of the plan of the calls.** `reference.value` has the type `Any`, and the language gets `Any` there.
+`@noinline` serves only the tests that check that a value is gone, and these tests need weak references. This is a proposal that waits for the word of the owner.

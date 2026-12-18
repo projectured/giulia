@@ -471,6 +471,10 @@ The tests of the cells have 459 checks:
 
 After that, the JSON editor needs steps 2 to 4 of [plan D](a-field-is-found-by-its-name.md), more of the library, the print, the search for free memory, and a window through C libraries.
 
+**The owner, 2026-12-18:** "let's have a GC first, other agents will need it". So step 2 of [plan C](the-program-gets-its-memory-back.md), the search for free memory, comes
+before the rest of step 2 of this plan. It takes from this step only the description of each type, which part 2 of section 17 named. Part 2 continues after it, on its branch
+`abstract-types`.
+
 Three rules make the way short:
 
 1. **The language plans do not wait for the server in Giulia.** They waited so that nothing is written two times. But the compiler is already in Giulia, and the run process stays in C. Only
@@ -523,7 +527,8 @@ Step 2 gives the same to five other things. So the record of a test, the code fi
 
 - [x] **Part 1:** the 8 bytes with the number of the type before each struct that can change, array and text. The language does not change. Done on 2026-12-17.
 - [ ] **Part 2:** abstract types, `<:`, `Any`, `Union`, `nothing`, the boxes, `isa`, `===`, `typeof`, `x isa Label || return 0`, and what the compiler knows behind a test. A call
-  with exact types selects its method in the compiler.
+  with exact types selects its method in the compiler. The description of each type comes from step 2 of plan C, which comes first (section 16). This part adds the types above a
+  type to it.
 - [ ] **Part 3:** the calls that select when the program runs: the table, the lists, the entries, and the record of a test.
 - [ ] **Part 4:** methods of a type, and `new`.
 - [ ] **Part 5:** `hasmethod`, the message for two methods without a winner, a program that runs, and the report of a fault with open values.
