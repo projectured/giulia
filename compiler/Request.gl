@@ -1,0 +1,531 @@
+# A request is code that runs in an instance. The compiler makes a function of it: its arguments are variables of the instance, and its result
+# block holds its value and each variable that it gives back. The store gets no definition of it. `ASK_REQUEST` gives its answer.
+#
+# A variable of the instance is an argument, except when the code first assigns it at its top level, before any read. Only such a variable can
+# get another type. A request gives back each variable that it assigns and that belongs to no loop. Its value is the value of its last statement:
+# an expression or an assignment. A statement that gives no value in the language, such as a loop, an `if` or a call of a function without
+# `return`, gives the request no value.
+
+const REQUEST_NAME = "request"
+
+# The kinds of a value in the description of a type. `runtime/Runtime.h` has the same numbers.
+const VALUE_INT = 1
+const VALUE_BOOL = 2
+const VALUE_UINT8 = 3
+const VALUE_INT32 = 4
+const VALUE_UINT32 = 5
+const VALUE_UINT64 = 6
+const VALUE_TEXT = 7
+const VALUE_POINTER = 8
+const VALUE_ARRAY = 9
+const VALUE_STRUCT = 10
+const VALUE_MUTABLE_STRUCT = 11
+
+# The code of a request, read as the body of a function whose arguments are variables of the instance. The reading holds no definition.
+mutable struct RequestReading
+    reading::Reading
+    tree::Node                               # a `NODE_FUNCTION` when the reading has no error
+    arguments::Vector{Int}                   # the place of each argument in the list of the variables of the instance
+    reaches_end::Bool                        # whether a path reaches the end of the code
+end
+
+# The answer about a request. It has errors, or all other fields.
+mutable struct RequestAnswer
+    error_lines::Vector{Int}                 # counted from the first line of the code
+    error_messages::Vector{String}
+    arguments::Vector{Int}
+    layout::RequestLayout
+    value_type::Int                          # 0 when the request gives no value
+    result_names::Vector{Int}                # the variables that it gives back
+    result_types::Vector{Int}
+    description::String                      # of the type of the value, or ""
+    code::String                             # the slots and the text for LLVM, as the answer of `ASK_CODE`
+end
+
+function make_request_answer()
+    return RequestAnswer(Int[], String[], Int[], make_request_layout(), 0, Int[], Int[], "", "")
+end
+
+# The text of a request, which is the name of its question: the count of the variables of the instance, the name and the type of each, and the code.
+function make_request_text(names::Vector{String}, types::Vector{String}, code::String)
+    bytes = UInt8[]
+    append_number_field!(bytes, length(names))
+    for index in 1:length(names)
+        append_field!(bytes, names[index])
+        append_field!(bytes, types[index])
+    end
+    append_field!(bytes, code)
+    return make_text(bytes)
+end
+
+function compute_request(program::Program, name::Int)
+    reader = TextReader(get_text(program.names, name), 1)
+    variables = Int[]
+    types = Int[]
+    count = read_number_field!(reader)
+    for index in 1:count
+        push!(variables, read_name_field!(reader, program))
+        push!(types, read_name_field!(reader, program))
+    end
+    request = read_request(read_field!(reader), program.names, variables, types)
+    answer = make_request_answer()
+    reading = request.reading
+    if length(reading.error_lines) == 0
+        checker = check_request(program, request)
+        if program.needed != 0
+            return ""
+        end
+        for index in 1:length(checker.error_nodes)
+            add_error!(reading, find_request_line(request.tree, checker.error_nodes[index]), checker.error_messages[index])
+        end
+        if checker.obstacle != 0 && length(checker.error_nodes) == 0
+            add_error!(reading, find_request_line(request.tree, checker.obstacle_node),
+                       combine_texts(["the request calls ", get_text(program.names, checker.obstacle), ", which can not run"]))
+        end
+        if length(reading.error_lines) == 0
+            answer.arguments = request.arguments
+            answer.layout = compute_request_layout(program, checker, length(request.arguments))
+            writer = ModuleWriter(program, [request.tree.name], [""], Int[], UInt8[], UInt8[])
+            function_answer = FunctionAnswer(0, Int[], String[], 0, checker.called_slots, write_request_code(checker, answer.layout), Int[], Int[])
+            add_function!(writer, function_answer, 1, "define ", " #0 ")
+            answer.code = write_code(program, writer.slots, finish_module!(writer))
+            if program.needed != 0
+                return ""
+            end
+            if checker.result_type != NAME_NOTHING
+                answer.value_type = checker.result_type
+                answer.description = describe_type(program, checker.result_type)
+            end
+            for variable in answer.layout.results
+                push!(answer.result_names, checker.variables[variable])
+                push!(answer.result_types, checker.variable_types[variable])
+            end
+        end
+    end
+    answer.error_lines = reading.error_lines
+    answer.error_messages = reading.error_messages
+    return write_request_answer(program, answer)
+end
+
+# The line of a node of a request. A node that the code does not show, such as an argument, belongs to the first line.
+function find_request_line(tree::Node, number::Int)
+    line = find_line(tree, number)
+    if line == 0
+        return 1
+    end
+    return line
+end
+
+function write_request_answer(program::Program, answer::RequestAnswer)
+    bytes = UInt8[]
+    append_errors!(bytes, answer.error_lines, answer.error_messages)
+    if length(answer.error_lines) > 0
+        return make_text(bytes)
+    end
+    layout = answer.layout
+    append_number_field!(bytes, length(answer.arguments))
+    for index in 1:length(answer.arguments)
+        append_number_field!(bytes, answer.arguments[index])
+        append_number_field!(bytes, layout.argument_offsets[index])
+        append_number_field!(bytes, layout.argument_sizes[index])
+    end
+    append_number_field!(bytes, layout.argument_size)
+    append_name_field!(bytes, program, answer.value_type)
+    append_number_field!(bytes, layout.value_size)
+    append_number_field!(bytes, length(answer.result_names))
+    for index in 1:length(answer.result_names)
+        append_name_field!(bytes, program, answer.result_names[index])
+        append_name_field!(bytes, program, answer.result_types[index])
+        append_number_field!(bytes, layout.flag_offsets[index])
+        append_number_field!(bytes, layout.result_offsets[index])
+        append_number_field!(bytes, layout.result_sizes[index])
+    end
+    append_number_field!(bytes, layout.result_size)
+    append_field!(bytes, answer.description)
+    append_field!(bytes, answer.code)
+    return make_text(bytes)
+end
+
+function read_request_answer(program::Program, text::String)
+    reader = TextReader(text, 1)
+    answer = make_request_answer()
+    read_errors!(reader, answer.error_lines, answer.error_messages)
+    if length(answer.error_lines) > 0
+        return answer
+    end
+    layout = answer.layout
+    count = read_number_field!(reader)
+    for index in 1:count
+        push!(answer.arguments, read_number_field!(reader))
+        push!(layout.argument_offsets, read_number_field!(reader))
+        push!(layout.argument_sizes, read_number_field!(reader))
+    end
+    layout.argument_size = read_number_field!(reader)
+    answer.value_type = read_name_field!(reader, program)
+    layout.value_size = read_number_field!(reader)
+    count = read_number_field!(reader)
+    for index in 1:count
+        push!(answer.result_names, read_name_field!(reader, program))
+        push!(answer.result_types, read_name_field!(reader, program))
+        push!(layout.flag_offsets, read_number_field!(reader))
+        push!(layout.result_offsets, read_number_field!(reader))
+        push!(layout.result_sizes, read_number_field!(reader))
+    end
+    layout.result_size = read_number_field!(reader)
+    answer.description = read_field!(reader)
+    answer.code = read_field!(reader)
+    return answer
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the reader
+
+function read_request(code::String, names::TextTable, variables::Vector{Int}, types::Vector{Int})
+    reading = Reading(code, names, "", Definition[], Int[], String[])
+    request = RequestReading(reading, make_node(NODE_NONE, 0, Node[]), Int[], false)
+    lexer = read_tokens(code, names)
+    parser = make_parser(code, names, lexer.tokens)
+    block = parse_block!(parser)
+    token = get_token(parser)
+    if !parser.has_fault && token.kind != TOKEN_END_OF_TEXT
+        fail!(parser, combine_texts(["`", get_text(names, token.name), "` has no start"]))
+    end
+    if parser.has_fault
+        add_error!(reading, parser.fault_line, parser.fault_message)
+        return request
+    elseif length(block.children) == 0
+        add_error!(reading, 1, "the request holds no code")
+        return request
+    end
+    request.arguments = find_request_arguments(block, variables)
+    arguments = Node[]
+    for index in request.arguments
+        push!(arguments, make_node(NODE_TYPED_NAME, variables[index], [make_node(NODE_NAME, types[index], Node[])]))
+    end
+    request.tree = make_node(NODE_FUNCTION, get_number!(names, REQUEST_NAME), [make_node(NODE_LIST, 0, arguments), make_node(NODE_NONE, 0, Node[]), block])
+    request.reaches_end = check_request_paths!(reading, request.tree)
+    number_nodes!(request.tree, 1)
+    return request
+end
+
+# The variables of the instance that a request gets.
+function find_request_arguments(block::Node, variables::Vector{Int})
+    states = make_zeros(length(variables))  # 1 when the request gets the variable, 2 when it assigns it first
+    for statement in block.children
+        if statement.kind == NODE_ASSIGNMENT && statement.children[1].kind == NODE_NAME
+            mark_used_variables!(states, statement.children[2], variables)
+            place = find_number_place(variables, statement.children[1].name)
+            if place != 0 && states[place] == 0
+                states[place] = 2
+            end
+        else
+            mark_used_variables!(states, statement, variables)
+        end
+    end
+    arguments = Int[]
+    for index in 1:length(variables)
+        if states[index] == 1
+            push!(arguments, index)
+        end
+    end
+    return arguments
+end
+
+# Mark each variable of the instance that a part of the code uses before the request assigns it. A type and the name of a library are no use.
+function mark_used_variables!(states::Vector{Int}, node::Node, variables::Vector{Int})
+    if node.kind == NODE_NAME || node.kind == NODE_FOR
+        place = find_number_place(variables, node.name)
+        if place != 0 && states[place] == 0
+            states[place] = 1
+        end
+    end
+    if node.kind == NODE_EMPTY_ARRAY
+        return
+    end
+    first = 1
+    if node.kind == NODE_C_CALL
+        first = 4
+    end
+    for index in first:length(node.children)
+        mark_used_variables!(states, node.children[index], variables)
+    end
+end
+
+# The place of a number in a list, or 0.
+function find_number_place(numbers::Vector{Int}, number::Int)
+    for index in 1:length(numbers)
+        if numbers[index] == number
+            return index
+        end
+    end
+    return 0
+end
+
+# Check the paths through a request, as for a function. The last statement can be a value. Return whether a path reaches the end.
+function check_request_paths!(reading::Reading, tree::Node)
+    reader = PathReader(reading, Int[], has_result(tree.children[3]), 0)
+    assigned = Bool[]
+    for argument in tree.children[1].children
+        push!(reader.variables, argument.name)
+        push!(assigned, true)
+    end
+    block = tree.children[3]
+    collect_variables!(reader.variables, block)
+    while length(assigned) < length(reader.variables)
+        push!(assigned, false)
+    end
+    count = length(block.children)
+    for index in 1:count
+        statement = block.children[index]
+        if index == count && is_request_value(statement)
+            check_expression!(reader, statement, assigned)
+        elseif !check_statement!(reader, statement, assigned)
+            if index < count
+                add_code_error!(reading, block.children[index + 1], "this can never run, because no path before it continues")
+            end
+            return false
+        end
+    end
+    return true
+end
+
+# Whether a statement is a value, which only the last statement of a request can be.
+function is_request_value(node::Node)
+    return node.kind == NODE_NAME || node.kind == NODE_INTEGER || node.kind == NODE_BOOL || node.kind == NODE_TEXT || node.kind == NODE_FIELD ||
+           node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_EMPTY_ARRAY ||
+           node.kind == NODE_CALL && node.name >= FIRST_SIGN && node.name <= LAST_SIGN
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the checker
+
+# Check the types of a request. The result type of the checker is the type of its value, or `nothing`.
+function check_request(program::Program, request::RequestReading)
+    tree = request.tree
+    checker = FunctionChecker(program, tree.name, tree, Int[], Int[], Int[], Layout[], Int[], Int[], String[], 0, 0, 0, Int[], Int[], true, 0, 0)
+    for argument in tree.children[1].children
+        push!(checker.variables, argument.name)
+        push!(checker.variable_types, find_type!(checker, argument.children[1].name, argument))
+    end
+    block = tree.children[3]
+    count = length(block.children)
+    for index in 1:(count - 1)
+        check_statement_types!(checker, block.children[index])
+    end
+    last = block.children[count]
+    if is_request_value(last)
+        add_last_value!(checker, last, find_value_type!(checker, last))
+    elseif last.kind == NODE_CALL && last.name != NAME_ERROR
+        last.type = find_call_type!(checker, last)
+        add_last_value!(checker, last, last.type)
+    elseif last.kind == NODE_C_CALL
+        last.type = find_c_call_type!(checker, last)
+        add_last_value!(checker, last, last.type)
+    elseif last.kind == NODE_ASSIGNMENT
+        check_assignment!(checker, last)
+        add_last_value!(checker, last, last.children[2].type)
+    else
+        check_statement_types!(checker, last)
+        if request.reaches_end
+            add_request_value!(checker, last, NAME_NOTHING)
+        end
+    end
+    return checker
+end
+
+# The value of the last statement is the value of the request. A variable without a name keeps it until the end.
+function add_last_value!(checker::FunctionChecker, node::Node, type::Int)
+    if type == 0
+        return
+    end
+    add_request_value!(checker, node, type)
+    if type != NAME_NOTHING
+        push!(checker.variables, 0)
+        push!(checker.variable_types, type)
+        checker.value_variable = length(checker.variables)
+        checker.value_node = node.number
+    end
+end
+
+# A path ends the request with a value of a type. Each path must give the same type.
+function add_request_value!(checker::FunctionChecker, node::Node, type::Int)
+    if checker.result_type == 0
+        checker.result_type = type
+    elseif type != 0 && type != checker.result_type
+        names = checker.program.names
+        add_check_error!(checker, node, combine_texts(["the request gives ", get_text(names, checker.result_type), " on one path and ", get_text(names, type),
+            " on another, and a value has one type"]))
+    end
+end
+
+# The variables that a request gives back, in their order.
+function find_request_results(checker::FunctionChecker)
+    assigned = make_zeros(length(checker.variables))
+    mark_assigned_variables!(assigned, checker.tree.children[3])
+    results = Int[]
+    for index in 1:length(checker.variables)
+        if assigned[index] == 1 && checker.variables[index] != 0
+            push!(results, index)
+        end
+    end
+    return results
+end
+
+function mark_assigned_variables!(assigned::Vector{Int}, node::Node)
+    if node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_NAME && node.target != 0
+        assigned[node.target] = 1
+    end
+    for child in node.children
+        mark_assigned_variables!(assigned, child)
+    end
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the memory
+
+# The size and the alignment of a type in memory, with the offset of each field of a struct that can not change. LLVM puts a value into
+# memory in the same way.
+mutable struct MemoryLayout
+    size::Int
+    alignment::Int
+    offsets::Vector{Int}
+end
+
+function compute_memory_layout(program::Program, type::Int)::MemoryLayout
+    if type == NAME_BOOL || type == NAME_UINT8
+        return MemoryLayout(1, 1, Int[])
+    elseif type == NAME_INT32 || type == NAME_UINT32
+        return MemoryLayout(4, 4, Int[])
+    elseif is_plain_type(type) || is_vector_type(program.names, type)
+        return MemoryLayout(8, 8, Int[])
+    end
+    layout = ask_layout(program, type)
+    if layout.is_mutable
+        return MemoryLayout(8, 8, Int[])
+    end
+    size = 0
+    alignment = 1
+    offsets = Int[]
+    for field_type in layout.field_types
+        field = compute_memory_layout(program, field_type)
+        offset = round_up(size, field.alignment)
+        push!(offsets, offset)
+        size = offset + field.size
+        if field.alignment > alignment
+            alignment = field.alignment
+        end
+    end
+    return MemoryLayout(round_up(size, alignment), alignment, offsets)
+end
+
+function round_up(size::Int, alignment::Int)
+    return div(size + alignment - 1, alignment) * alignment
+end
+
+function compute_request_layout(program::Program, checker::FunctionChecker, argument_count::Int)
+    layout = make_request_layout()
+    size = 0
+    for index in 1:argument_count
+        memory = compute_memory_layout(program, checker.variable_types[index])
+        size = round_up(size, memory.alignment)
+        push!(layout.argument_offsets, size)
+        push!(layout.argument_sizes, memory.size)
+        size = size + memory.size
+    end
+    layout.argument_size = size
+    if checker.result_type != NAME_NOTHING
+        layout.value_size = compute_memory_layout(program, checker.result_type).size
+    end
+    layout.results = find_request_results(checker)
+    size = layout.value_size
+    for variable in layout.results
+        push!(layout.flag_offsets, size)
+        size = size + 1
+    end
+    for variable in layout.results
+        memory = compute_memory_layout(program, checker.variable_types[variable])
+        size = round_up(size, memory.alignment)
+        push!(layout.result_offsets, size)
+        push!(layout.result_sizes, memory.size)
+        size = size + memory.size
+    end
+    layout.result_size = size
+    return layout
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- the description
+
+# The description of a type for the print of a value: a line with the count of the types that a value of it can reach, and then each type, the
+# first one first. A type has a line with its kind, its size and the name that Julia prints. An array has a line with the place of the type of
+# its elements, and a struct a line with the count of its fields and then a line for each: its offset, the place of its type and its name.
+function describe_type(program::Program, type::Int)
+    types = [type]
+    bytes = UInt8[]
+    index = 1
+    while index <= length(types)
+        append_type_description!(bytes, program, types, types[index])
+        index = index + 1
+    end
+    return combine_texts([make_number_text(length(types)), "\n", make_text(bytes)])
+end
+
+function append_type_description!(bytes::Vector{UInt8}, program::Program, types::Vector{Int}, type::Int)
+    kind = get_value_kind(program, type)
+    append_text!(bytes, combine_texts([make_number_text(kind), " ", make_number_text(compute_memory_layout(program, type).size), " ",
+                                       get_julia_type_name(program, type), "\n"]))
+    if kind == VALUE_ARRAY
+        append_text!(bytes, combine_texts([make_number_text(find_type_place!(types, get_element_type(program.names, type))), "\n"]))
+    elseif kind == VALUE_STRUCT || kind == VALUE_MUTABLE_STRUCT
+        layout = ask_layout(program, type)
+        offsets = compute_field_offsets(program, type)
+        append_text!(bytes, combine_texts([make_number_text(length(layout.field_types)), "\n"]))
+        for index in 1:length(layout.field_types)
+            place = find_type_place!(types, layout.field_types[index])
+            append_text!(bytes, combine_texts([make_number_text(offsets[index]), " ", make_number_text(place), " ",
+                                               get_text(program.names, layout.field_names[index]), "\n"]))
+        end
+    end
+end
+
+# The place of a type in the list of the description, which gets it when it is not there.
+function find_type_place!(types::Vector{Int}, type::Int)
+    place = find_number_place(types, type)
+    if place == 0
+        push!(types, type)
+        place = length(types)
+    end
+    return place
+end
+
+# The offsets of the fields of a struct. A struct that can change holds its fields in its own memory, in the same way as one that can not.
+function compute_field_offsets(program::Program, type::Int)
+    offsets = Int[]
+    size = 0
+    for field_type in ask_layout(program, type).field_types
+        field = compute_memory_layout(program, field_type)
+        size = round_up(size, field.alignment)
+        push!(offsets, size)
+        size = size + field.size
+    end
+    return offsets
+end
+
+function get_value_kind(program::Program, type::Int)
+    plain = [NAME_INT, NAME_BOOL, NAME_UINT8, NAME_INT32, NAME_UINT32, NAME_UINT64, NAME_STRING, NAME_POINTER]
+    place = find_number_place(plain, type)
+    if place != 0
+        return place
+    elseif is_vector_type(program.names, type)
+        return VALUE_ARRAY
+    elseif ask_layout(program, type).is_mutable
+        return VALUE_MUTABLE_STRUCT
+    end
+    return VALUE_STRUCT
+end
+
+# The name of a type as Julia prints it.
+function get_julia_type_name(program::Program, type::Int)::String
+    if type == NAME_INT
+        return "Int64"
+    elseif is_vector_type(program.names, type)
+        return combine_texts(["Vector{", get_julia_type_name(program, get_element_type(program.names, type)), "}"])
+    end
+    return get_text(program.names, type)
+end

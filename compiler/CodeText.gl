@@ -55,6 +55,13 @@ function compute_code(program::Program, slot::Int)
     end
     writer = ModuleWriter(program, [slot], [""], Int[], UInt8[], UInt8[])
     add_function!(writer, answer, 1, "define ", " #0 ")
+    return write_code(program, writer.slots, finish_module!(writer))
+end
+
+# Add a copy of each small function that the first function calls, a caller of each other one, and the helpers. Return the text for LLVM,
+# or "" when an answer is not known yet.
+function finish_module!(writer::ModuleWriter)
+    program = writer.program
     last_copy = length(writer.slots)         # the copies add the functions that they call after these
     place = 2
     while place <= length(writer.slots)
@@ -72,7 +79,7 @@ function compute_code(program::Program, slot::Int)
         place = place + 1
     end
     add_helpers!(writer)
-    return write_code(program, writer.slots, combine_texts([make_text(writer.constants), make_text(writer.bytes)]))
+    return combine_texts([make_text(writer.constants), make_text(writer.bytes)])
 end
 
 # The code of a function for a traced run. It calls each function through the table. The types of what it writes have numbers after those of

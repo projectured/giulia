@@ -337,6 +337,7 @@ ASK_LIBRARY ──────────────────────�
 | `ASK_CODE` | the whole text for LLVM of a function, with the copies of the small functions that it calls |
 | `ASK_TRACED_CODE` | the text of a function for the report of a fault, which tells each call and each write |
 | `ASK_CALLER` | the text for LLVM of the code that calls a function of a signature from outside |
+| `ASK_REQUEST` | the answer about the code of a request of an instance: the variables that it gets and gives back, its value with the description of its type for the print, the offsets in its blocks, and its text for LLVM, or its errors |
 | `ASK_COMPILER_PART`, `ASK_COMPILER_PARTS` | the version of one function of the compiler, which is an input; the versions of a set of them |
 
 Each answer has a record: the questions that it read, with their answers. `ask` writes it. After an edit,
@@ -360,6 +361,7 @@ Each answer has a record: the questions that it read, with their answers. `ask` 
 | [Layout.gl](../../compiler/Layout.gl), [Checker.gl](../../compiler/Checker.gl) | the answers about structs and types |
 | [LlvmText.gl](../../compiler/LlvmText.gl), [LlvmOperation.gl](../../compiler/LlvmOperation.gl), [CFunction.gl](../../compiler/CFunction.gl) | the code of statements and calls; of operators and functions of the language; of C functions |
 | [LlvmHelper.gl](../../compiler/LlvmHelper.gl), [CodeText.gl](../../compiler/CodeText.gl) | the code that each function can use, such as the check of an index; the whole text of a function, with its copies |
+| [Request.gl](../../compiler/Request.gl) | a request of an instance as a function: its reader, its check, its blocks in memory, and the description of a type for the print |
 
 The Julia package runs the compiler as machine code:
 
