@@ -1357,6 +1357,32 @@ value does not move any more. It still becomes free when nothing holds it. `free
   gave the sum 0 and stock Julia 99500. Now both give 99500. `free_after_c` gives C a constant text and an array, frees the array, and its second free
   ends the run.
 
+## 97. A search moves no value out of a page that a copy of the process shares
+
+**Built in [Machine.c](../../runtime/Machine.c). That the search asks the kernel about each page: the owner chose this on 2026-12-18, after the
+[probe](../../probe/shared-pages.c), in place of a rule for all pages until the copy ends. The other points: proposals in
+[part 4 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2).** When a process makes a copy of
+itself, both share each page until one of them writes it, gives it back, or ends. Before it marks, the search reads `/proc/self/pagemap`, which has
+8 bytes for each page of 4 KB: bit 63 says that the page is in memory, and bit 56 that only this process maps it. A page of 64 KB is shared when one of
+its 16 pages is. The search moves no value out of a shared page, and no value that a value in a shared page points to.
+
+- **Why:** a move writes into the old page, and the kernel then makes a second copy of it. A holder makes a copy of itself for each request.
+- **Why the kernel, and not the moment of the copy:** the machine does not learn that a copy was made, because the holder makes it with `clone3`
+  through a `ccall`. A rule for all pages until the copy ends would stop the moves of all older pages for the whole life of a copy, such as the next
+  holder. With the kernel, the rule ends for each page when it stops being shared, also in the parent.
+- **Why the pages that a shared page points to:** the correction of a pointer to a moved value would write into the shared page.
+- **Why the flag for the open:** the copy of a test or of a call is not dumpable, so that the system writes no report of its crash, and then only root
+  can open its pagemap. So the copy is dumpable only for the open. Without the file, each page counts as only here, and the search moves as before.
+- **Rejected:** that each search compares the process id with that of the last one, because only the copy learns of the copy, and nothing learns of
+  its end. A function of the language that makes the copy, because it is a new name, and a copy made through a `ccall` still gets moves.
+- **Cost:** one read of 8 bytes for each 4 KB page in use at each search: 2.9 to 3.4 ms for 256 MB in the probe. In a huge page of 2 MB, the parent
+  can read "only here" for a page that the copy still maps. A move then copies a page that is still shared, which costs memory and never gives a wrong
+  result.
+- **Shown by:** the test "a search on request" of [LanguageTest.jl](../../test/LanguageTest.jl). A function keeps 100,000 boxes, makes a copy of its
+  process with `fork`, and calls `GC.gc()` while the copy waits. Each search of the tests moves each page that can move. Its own memory
+  (`Private_Dirty` of `/proc/self/smaps_rollup`) grew by 4,860 kB before this rule, and by 944 kB with it, of which 800 kB is the list of the work of the
+  search.
+
 ## Open decisions
 
 | Question | Used now |

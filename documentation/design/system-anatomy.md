@@ -636,7 +636,9 @@ old address there would keep a dead value alive.
 4. It moves the values of each nearly empty page, with less than half of its bytes alive, into free pages, one after the other. The 8 bytes before an
    old value then hold its new address. A page that a word of the stack points into does not move, so a word of the stack never needs a correction.
    The page of a fixed value or of a value with the bit of C does not move, and for an array also the page of its block of elements, because C keeps
-   the address of the elements.
+   the address of the elements. A page that the process still shares with a copy of itself, or with the process that it is a copy of, does not move,
+   and neither does a page that such a page points into. The search reads which pages are shared from `/proc/self/pagemap`
+   ([decision 97](design-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)).
    A page moves only when its values fit into free memory, and a large value never moves.
 5. It corrects each pointer of each marked value, and the elements of each array, to the new address. It writes only where a pointer changes. Then it
    frees the emptied pages.

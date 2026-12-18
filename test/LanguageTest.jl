@@ -149,32 +149,89 @@ end
             end
             return join_texts([make_number_text(sum), texts[1], texts[300], text], ",")
         end
-        # The pages of the process in memory: the second number of `/proc/self/statm`, in pages of 4 kB.
-        function read_resident_pages()
-            path = "/proc/self/statm"
+        # The bytes of a small file of the system, and zeros after them.
+        function read_small_file(path::String)
             name = UInt8[]
             for index in 1:ncodeunits(path)
                 push!(name, codeunit(path, index))
             end
             push!(name, UInt8(0))
             bytes = UInt8[]
-            for index in 1:100
+            for index in 1:4096
                 push!(bytes, UInt8(0))
             end
             file = ccall((:open, LIBC), Int32, (Ptr{UInt8}, Int32), name, Int32(0))
-            ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), file, bytes, 100)
+            ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), file, bytes, 4095)
             ccall((:close, LIBC), Int32, (Int32,), file)
+            return bytes
+        end
+        # The number that starts at `index`, after spaces.
+        function read_number(bytes::Vector{UInt8}, index::Int)
+            place = index
+            while bytes[place] == UInt8(32)
+                place = place + 1
+            end
+            number = 0
+            while bytes[place] >= UInt8(48) && bytes[place] <= UInt8(57)
+                number = 10 * number + Int(bytes[place] - UInt8(48))
+                place = place + 1
+            end
+            return number
+        end
+        # The pages of the process in memory: the second number of `/proc/self/statm`, in pages of 4 kB.
+        function read_resident_pages()
+            bytes = read_small_file("/proc/self/statm")
             index = 1
             while bytes[index] != UInt8(32)
                 index = index + 1
             end
-            pages = 0
-            index = index + 1
-            while bytes[index] != UInt8(32)
-                pages = 10 * pages + Int(bytes[index] - UInt8(48))
+            return read_number(bytes, index)
+        end
+        function has_text_at(bytes::Vector{UInt8}, index::Int, text::String)
+            for offset in 1:ncodeunits(text)
+                if bytes[index + offset - 1] != codeunit(text, offset)
+                    return false
+                end
+            end
+            return true
+        end
+        # The memory that only this process has, in kB: the line `Private_Dirty:` of `/proc/self/smaps_rollup`.
+        function read_private_memory()
+            bytes = read_small_file("/proc/self/smaps_rollup")
+            name = "Private_Dirty:"
+            index = 1
+            while !has_text_at(bytes, index, name)
                 index = index + 1
             end
-            return pages
+            return read_number(bytes, index + ncodeunits(name))
+        end
+        # A copy of the process shares each page with it. While the copy lives, a search moves no value out of a page that both have, so the
+        # pages stay shared. In the tests, each search moves each page that can move.
+        function search_beside_copy(text::String)
+            boxes = Box[]
+            for index in 1:100000
+                push!(boxes, Box(index))
+            end
+            ends = [Int32(0), Int32(0)]
+            ccall((:pipe, LIBC), Int32, (Ptr{UInt8},), ends)
+            process = ccall((:fork, LIBC), Int32, ())
+            if process == Int32(0)
+                ccall((:close, LIBC), Int32, (Int32,), ends[2])
+                byte = [UInt8(0)]
+                ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), ends[1], byte, 1)
+                ccall((:_exit, LIBC), Cvoid, (Int32,), Int32(0))
+            end
+            before = read_private_memory()
+            GC.gc()
+            grown = read_private_memory() - before
+            ccall((:close, LIBC), Int32, (Int32,), ends[2])
+            status = [Int32(0)]
+            ccall((:waitpid, LIBC), Int32, (Int32, Ptr{UInt8}, Int32), process, status, Int32(0))
+            sum = 0
+            for box in boxes
+                sum = sum + box.value
+            end
+            return join_texts([make_number_text(grown), make_number_text(sum)], ",")
         end
         # Holds 160 arrays of 1 MB, and then drops them. The search gives their pages to the system, beyond the room for the next search.
         function give_back_pages(text::String)
@@ -200,6 +257,13 @@ end
     (given,) = run_calls(compile_program(program), ["give_back_pages" => ""]; memory_limit = 2^28)
     @test given.outcome == Giulia.passed
     @test 80 <= parse(Int, given.text) <= 112
+    # The boxes take 2.4 MB. A move of each page gives the process 4,860 kB of its own. Without moves, it gets 944 kB, most of it for the list
+    # of the work of the search: 8 bytes for each box.
+    (beside_copy,) = run_calls(compile_program(program), ["search_beside_copy" => ""])
+    @test beside_copy.outcome == Giulia.passed
+    grown, sum_of_boxes = parse.(Int, split(beside_copy.text, ","))
+    @test grown < 2048
+    @test sum_of_boxes == sum(1:100000)
 end
 
 # C leaves the bits above a small value undefined, so each side must set those that it needs.

@@ -11,7 +11,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <fcntl.h>
 #include <sys/mman.h>
+#include <sys/prctl.h>
+#include <unistd.h>
 
 // After a run, the process keeps this much memory for the next one.
 static const size_t KEPT_SIZE = 16 << 20;
@@ -253,6 +256,7 @@ typedef struct {
     bool is_new;                        // it got values after the last search, so they lie one after the other and have no marks
     bool is_dirty;                      // it can have bytes other than 0
     bool is_fixed;                      // in a search: a word of the stack points into it, so its values stay
+    bool is_shared;                     // in a search: a copy of the process, or the process that this is a copy of, still has it
     bool is_target;                     // in a search: it gets the moved values
     bool is_emptied;                    // in a search: its values moved, and the 8 bytes before each one hold its new address
 } Page;
@@ -382,6 +386,44 @@ static void fix_pages(char *value, const TypeDescription *description) {
     }
 }
 
+// The copy of a test or of a call is not dumpable, so that the system writes no report of its crash, and then only root can open its pagemap. So
+// it is dumpable for the open only. The open file reads the pages of this process, also after the flag goes back.
+static int open_pagemap(void) {
+    int was_dumpable = prctl(PR_GET_DUMPABLE);
+    if (was_dumpable == 0) prctl(PR_SET_DUMPABLE, 1);
+    int file = open("/proc/self/pagemap", O_RDONLY | O_CLOEXEC);
+    if (was_dumpable == 0) prctl(PR_SET_DUMPABLE, 0);
+    return file;
+}
+
+// Reads from the kernel which pages the process still shares with a copy of itself, or with the process that it is a copy of. A move would write
+// into such a page, and the kernel would then make a second copy of it, so the page does not move. `/proc/self/pagemap` has 8 bytes for each page
+// of 4 KB: bit 63 says that the page is in memory, and bit 56 that only this process maps it. A large value counts as shared when one of its pages
+// is. Without the file, each page counts as only here.
+static void find_shared_pages(void) {
+    enum { SYSTEM_PAGE = 4096, PARTS = PAGE_SIZE / SYSTEM_PAGE, GROUP = 32 };
+    for (int64_t page = 0; page < memory.page_count; page++) memory.pages[page].is_shared = false;
+    int file = open_pagemap();
+    if (file < 0) return;
+    uint64_t entries[GROUP * PARTS];
+    int64_t first = 0;
+    for (int64_t start = 0; start < memory.page_count; start += GROUP) {
+        int64_t count = memory.page_count - start < GROUP ? memory.page_count - start : GROUP;
+        ssize_t size = count * PARTS * (ssize_t)sizeof *entries;
+        if (pread(file, entries, size, (off_t)((uintptr_t)get_page_start(start) / SYSTEM_PAGE * 8)) != size) break;
+        for (int64_t index = 0; index < count; index++) {
+            int64_t page = start + index;
+            if (memory.pages[page].state != PAGE_LARGE_REST) first = page;
+            for (int64_t part = 0; part < PARTS; part++) {
+                uint64_t entry = entries[index * PARTS + part];
+                if ((entry >> 63 & 1) && !(entry >> 56 & 1)) memory.pages[page].is_shared = memory.pages[first].is_shared = true;
+            }
+            if (memory.pages[page].is_shared) memory.pages[page].is_fixed = true;
+        }
+    }
+    close(file);
+}
+
 // Each fixed value is alive, and its pages do not move.
 static void add_fixed_values(char **table) {
     for (int64_t index = 0; index < fixed_count; index++) {
@@ -390,6 +432,11 @@ static void add_fixed_values(char **table) {
         add_work(value);
         fix_pages(value, find_description(table, get_type(value), value));
     }
+}
+
+static void add_followed_value(char *value, bool is_fixed) {
+    if (is_fixed) memory.pages[find_page(value - HEADER_SIZE)].is_fixed = true;
+    add_work(value);
 }
 
 // Follows each pointer of each value in the work, and marks each value that it reaches.
@@ -401,6 +448,8 @@ static void follow_values(char **table) {
         memory.pages[find_page(value - HEADER_SIZE)].live += get_value_size(table, value);
         memory.live_values++;
         if (type > 0 && *get_flags(value) & C_ADDRESS_BIT) fix_pages(value, description);
+        // The correction of a pointer in a shared page would write into it, so a value that it points to does not move.
+        bool is_shared = memory.pages[find_page(value - HEADER_SIZE)].is_shared;
         const char *data = value;
         int64_t count = 0, step = 0;
         if (type < 0) {
@@ -411,12 +460,12 @@ static void follow_values(char **table) {
             count = 1;
         } else if (description->kind == DESCRIPTION_ARRAY) {
             char *elements = ((const Array *)value)->elements;
-            if (is_in_pages(elements)) add_work(elements - 8);
+            if (is_in_pages(elements)) add_followed_value(elements - 8, is_shared);
         }
         for (int64_t element = 0; element < count; element++)
             for (int64_t index = 0; index < description->place_count; index++) {
                 char *pointer = *(char *const *)(data + element * step + description->places[index]);
-                if (is_in_pages(pointer)) add_work(pointer);
+                if (is_in_pages(pointer)) add_followed_value(pointer, is_shared);
             }
     }
 }
@@ -579,6 +628,7 @@ static __attribute__((noinline)) void search_pages(char **table) {
     for (int64_t page = 0; page < memory.page_count; page++) memory.pages[page].live = 0;
     memory.live_values = memory.work_count = 0;
     for (int64_t index = 0; index < memory.held_count; index++) add_work(memory.held[index]);
+    find_shared_pages();
     add_fixed_values(table);
     follow_values(table);
     free_pages();

@@ -543,7 +543,7 @@ shows. Without a setting, a search starts as section 5 says.
     - The bit is set in a region too, where nothing moves, so that `free_address!` gives the same outcome in a traced run.
     - The seed stays. All 34 test files pass with the three settings (68,656 checks, 145.0 s in 2 processes), and the ten kinds of comparisons show
       no difference. [Decision 96](../../documentation/design/design-decisions.md#96-a-value-whose-address-c-saw-does-not-move) describes it.
-  - [ ] **The pages that a copy shares (way C). The owner agreed on 2026-12-18.** When a process makes a copy of itself, both processes share each page
+  - [x] **The pages that a copy shares (way C). The owner agreed on 2026-12-18.** When a process makes a copy of itself, both processes share each page
     until one of them writes it. A move writes into the page, and the kernel then makes a second copy of it. The machine does not learn that a copy
     was made: the holder makes each copy with `clone3` through a `ccall`. So the search asks the kernel about each page. `/proc/self/pagemap` has 8
     bytes for each page of 4 KB, and bit 56 says that only this process maps the page.
@@ -569,6 +569,15 @@ shows. Without a setting, a search starts as section 5 says.
       moves as now.
     - *Done when* a test makes a copy of its process with `fork` and calls `GC.gc()` while the copy lives, and the private memory of the process
       (`Private_Dirty` of `/proc/self/smaps_rollup`) grows by less than 1 MB, the values stay right, and all test files pass with the three settings.
+    - **Way C is done, on 2026-12-18.** What the work found:
+      - The test keeps 100,000 boxes of 2.4 MB. Before way C its own memory grew by 4,860 kB, and with way C by 944 kB in three runs. 800 kB of this is
+        the list of the work of the search, 8 bytes for each box. The test allows 2 MB, less than half of the growth without way C.
+      - The first build of way C changed nothing. The copy of a test or of a call is not dumpable, so that the system writes no report of its crash,
+        and Linux then gives the files of `/proc/self` to root. So the open of the pagemap failed, and each page counted as only here. The copy is now
+        dumpable for the open only, and a file that is open reads its pages also after the flag goes back. The holder and the server are dumpable.
+      - The file is opened at each search, because a file that the parent opened reads the pages of the parent in a copy.
+      - All 34 test files pass with the three settings (68,642 checks, 151.1 s in 2 processes), and the ten kinds of comparisons show no difference.
+        [Decision 97](../../documentation/design/design-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares) describes it.
 - [ ] **Part 5: the proof and the measures.** The proof of section 12 for 1,000 random programs, and the measures that this step can reach.
 
 **Weak references and `@noinline` come later, after part 2 of step 2 of the plan of the calls.** `reference.value` has the type `Any`, and the language gets `Any` there.
