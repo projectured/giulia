@@ -1190,19 +1190,36 @@ Written on 2026-12-18, before the work. All choices are proposals of the assista
   Measure 13 also found clean pages of files that no other process mapped: 46,456 kB in the server in the language, nearly all of LLVM, and 88,668 kB
   in the server in Julia. The system can drop these pages, and a second server shares them, so the limit counts only the other pages. In the first
   run the script counted them too, and gave 46,664 kB. Measures 1, 4, 5, 6 and 7 of section 9 need the compiler in the store, so step 8 makes them.
-- **The causes of the limits that do not hold.** The causes come from the counts of the measures, and not from a profile.
-  - `list`, `save`, `show` of the whole program, and `load` of one more commit read each of the 10,000 things from the store, one at a time: 206 ms for
-    `list main position` is about 20 µs for each thing. The server in Julia has them in its memory. The section "What can go wrong" expected this.
-  - When `advance` reaches all functions, the tests reach 10,000 slots, and the request reads the code key of each slot from the store with one query
-    for each slot. `explain` makes four such uses: the normal and the traced code, for two programs.
+- **The causes of the limits that do not hold, from profiles.** On the owner's word "before we change the algorithm, let's figure out why it's slower",
+  `perf` recorded the requests of a build of the server with frame pointers, in a folder apart. The machine code of the server is a map of the file
+  `seed/code`, and `seed/table` with `slots` gives the function of each offset. Each share is the part of the samples where a function is on the stack.
+  The server in Julia runs the same functions of the compiler, but it keeps their results in its memory between requests. A request of the new server
+  starts with an empty program, and builds again what it needs:
+  - `list main position` and `show main`: `list_definitions!` 50 %, with `load_members!` and `sort_members!`, which load each of the 10,000 things
+    and keep their texts; `make_shown_definition` 33 %, which prints each definition again; `read_definitions` 19 %, which parses the stored text of
+    each definition again. SQLite has 37 % of the leaf samples in these steps, the kernel about 14 %. `save` prints the whole program too.
+  - An edit when the tests reach all 10,000 functions: `find_reached_slots` 60 %. For each reached function it asks the code answer, reads its text
+    from the store, and enters the whole text into the name table of the request (`get_answer_text!` in `server/ProgramStore.gl`), where
+    `compute_text_hash` alone has 23 %. Then `read_code` parses each text to find the functions that it calls. In the server in Julia,
+    `get_answer_text!` reads an array. The use of the code keys has 22 %, most of it the compile of the changed function.
+  - An edit of `wrap` when all others reach it (in the limit, but 3.4 times the time of Julia): `mark_readers!` 70 %, which loads each question that
+    reads a changed answer, and each reader of these, with its record from the store.
+  - The first `set` of 10,000 functions: `find_change_kinds` 59 %. `is_said` in `server/EditAnswer.gl` compares each changed thing with each other
+    one, so 10,000 new functions make about 10^8 comparisons. `list_edited_things` has two more searches through lists (`has_number`, `has_text`).
+    The server in Julia uses a `Set` in these places; the language has none, and the port made them searches through lists.
   - The `load` of 100 commits failed with "the run used 4294967296 bytes of memory". The runtime has no garbage collector yet (plan C), so a request
     keeps the memory of each commit: at least 40 MB for each commit of 10,000 functions on the average, because 100 commits passed 4 GB. Each commit
-    has a transaction of its own.
+    has a transaction of its own. No profile was made for it.
+
+  Not shown: whether the machine code of the language is slower than that of Julia for the same function. Julia parses the 10,000 functions in 93 to
+  126 ms. The first `set` of the new server took 4.2 to 7.9 s without `perf` with a load of 31, so its share of `read_definitions` gives no exact time.
 - **Proposals of the assistant for these causes, for the owner to decide.** Section 9 says that the owner decides how to continue when a limit does not
   hold.
-  - A holder of a program: a process that keeps the things of one program in memory, and the requests that read the whole program are copies of it.
-    This is the proposal of "What can go wrong". It is a new kind of process.
-  - The code keys of all reached slots with one query, or in one row of the check.
+  - The searches through lists in an edit of many things: a `NumberMap` by the number of the thing, as the server already uses in other places. This
+    changes no answer.
+  - `get_answer_text!`: keep the text of an answer by its number in the store, without its entry in the name table, when nothing searches it by text.
+  - The work that a request builds again from the store, for a whole program and for the readers of a changed answer: a holder of a program, which
+    keeps the things in memory, with requests as copies of it, as "What can go wrong" proposes. It is a new kind of process.
   - Until plan C, a copy of the `load` request for each commit, which gives its memory back at its end.
   - Part 7 item 4 makes the server in the language the one that agents use. With these limits, it can wait for the decision.
 
