@@ -17,20 +17,26 @@ struct EditedProgram
     given::Set{String}
 end
 
-"A number from chance. The numbers of the new things of an edit come from it."
+"A number from chance. The long numbers of the new things of an edit come from it."
 draw_seed() = open(file -> read(file, UInt64), "/dev/urandom")
 
-edit_program(edit::Function, checked::CheckedProgram, seed::UInt64 = draw_seed()) = edit_program(edit, checked.questions, checked.program, seed)
+edit_program(edit::Function, checked::CheckedProgram, seed::UInt64 = draw_seed(), last_number::Ref{Int} = find_last_number(checked.program)) =
+    edit_program(edit, checked.questions, checked.program, seed, last_number)
+
+"The largest short number of a program."
+find_last_number(program::Program) = Ref(maximum(number -> parse(Int, number), values(program.short_numbers); init = 0))
 
 """
 Edit a program with a function that gets its things in the memory of the compiler. The function can return an exception, which refuses the edit. Throw
 a `ReadException` when a text has errors, and an `EditException` when the program can not take the edit.
+
+The new things get the short numbers after `last_number`. All edits of a store share this counter, so no two things of a store get the same number.
 """
-edit_program(edit::Function, questions::Questions, program::Program, seed::UInt64) = @lock COMPILER_LOCK begin
+edit_program(edit::Function, questions::Questions, program::Program, seed::UInt64, last_number::Ref{Int}) = @lock COMPILER_LOCK begin
     (; bound) = use_program!(questions, program)
     refusal = nothing
     edited = try
-        Compiler.start_edit!(bound, seed)
+        Compiler.start_edit!(bound, seed, last_number[])
         refusal = edit(bound)
         refusal isa Exception || Compiler.finish_edit!(bound)
         make_edited_program(program, bound)
@@ -43,6 +49,7 @@ edit_program(edit::Function, questions::Questions, program::Program, seed::UInt6
     isempty(bound.error_lines) || throw(ReadException(map(CodeError, bound.error_lines, bound.error_messages)))
     isempty(bound.fault) || throw(EditException(bound.fault))
     refusal isa Exception && throw(refusal)
+    last_number[] = bound.last_short_number
     return edited
 end
 
@@ -56,6 +63,8 @@ function make_edited_program(program::Program, bound::Compiler.BoundProgram)
         name == get_version(program, number, PART_NAME) || push!(changes, PartChange(number, PART_NAME, name))
         place = isempty(place) ? nothing : place
         place == get_version(program, number, PART_PLACE) || push!(changes, PartChange(number, PART_PLACE, place))
+        short_number = thing.short_number == 0 ? nothing : string(thing.short_number)
+        short_number == get_version(program, number, PART_SHORT_NUMBER) || push!(changes, PartChange(number, PART_SHORT_NUMBER, short_number))
         text = thing.content
         hash = isempty(text) ? nothing : compute_hash(text)
         hash == get_version(program, number, PART_CONTENT) && continue
@@ -71,10 +80,14 @@ remove_head(text::String) = replace(text, r"^# program \d+.*" => ""; count = 1)
 "Put a text into a checked program. New things go into a group, or into `main.gl`, or beside their function."
 set_text(checked::CheckedProgram, text::String, group::String = "") = edit_program(bound -> Compiler.set_text!(bound, remove_head(text), group), checked)
 
+"Make the program of a text, or the group of a text. A definition that the text does not have goes away."
+set_whole_text(checked::CheckedProgram, text::String, group::String = "") =
+    edit_program(bound -> Compiler.set_whole_text!(bound, remove_head(text), group), checked)
+
 # ------------------------------------------------------------------------------------------------------------------------- shown names
 
 """
-Put the names into each text of a value that has the numbers of things, as a person sees them in a program. `before` is a program that can
+Put the names into each text of a value that has the long numbers of things, as a person sees them in a program. `before` is a program that can
 have names of things that this one does not have. A text that has its names already stays.
 """
 function show_names(checked::CheckedProgram, value, before::Program = checked.program)
@@ -82,12 +95,12 @@ function show_names(checked::CheckedProgram, value, before::Program = checked.pr
     replace_texts(text -> (push!(texts, text); text), value)
     isempty(texts) && return value
     shown = @lock COMPILER_LOCK Compiler.write_names(use_questions!(checked).bound, join(texts, '\0'))
-    shown = replace(shown, r"(?<![\w!])~[a-z][a-z0-9]{9}" => number -> get(before.names, number, number))
+    shown = replace(shown, r"~[a-z][a-z0-9]{9}" => number -> get(before.names, number, number))
     names = Iterators.Stateful(eachsplit(shown, '\0'))
     return replace_texts(_ -> String(popfirst!(names)), value)
 end
 
-"Sort slots by the names that a person sees, because the numbers of things have no order that means something."
+"Sort slots by the names that a person sees, because the long numbers of things have no order that means something."
 sort_by_names!(checked::CheckedProgram, slots::Vector{String}) = permute!(slots, sortperm(show_names(checked, slots)))
 
 find_obstacles(checked::CheckedProgram) = find_obstacles(checked.checks, slots -> sort_by_names!(checked, slots))
@@ -97,15 +110,15 @@ replace_texts(change::Function, text::String) = contains(text, '~') ? change(tex
 replace_texts(change::Function, values::Vector) = [replace_texts(change, value) for value in values]
 replace_texts(change::Function, values::NamedTuple) = map(value -> replace_texts(change, value), values)
 
-"The text of a program, as an agent reads it."
-write_program(checked::CheckedProgram) = @lock COMPILER_LOCK Compiler.show_program(use_questions!(checked).bound)
+"The text of a program, as an agent reads it. With `has_numbers`, each definition and each field has its number, as in the files of git."
+write_program(checked::CheckedProgram, has_numbers::Bool = false) = @lock COMPILER_LOCK Compiler.show_program(use_questions!(checked).bound, has_numbers)
 
 "The text of a definition or of a group, or `nothing` when the program has no such thing."
-show_text(checked::CheckedProgram, thing::String) = @lock COMPILER_LOCK begin
+show_text(checked::CheckedProgram, thing::String, has_numbers::Bool = false) = @lock COMPILER_LOCK begin
     haskey(checked.program.contents, thing) || return nothing
     (; bound) = use_questions!(checked)
     index = get_index(bound, thing)
-    return bound.things[index].kind == Compiler.KIND_GROUP ? Compiler.show_group(bound, index) : Compiler.show_definition(bound, index)
+    return bound.things[index].kind == Compiler.KIND_GROUP ? Compiler.show_group(bound, index, has_numbers) : Compiler.show_thing(bound, index, has_numbers)
 end
 
 get_index(bound::Compiler.BoundProgram, thing::String) = Compiler.get_thing!(bound, Compiler.get_number!(bound.program.names, thing))

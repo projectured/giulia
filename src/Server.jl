@@ -24,6 +24,7 @@ struct Server
     runtime_version::String
     branches::Dict{String,BranchState}
     runs::Vector{ProgramRun}
+    folder_lock::ReentrantLock             # a task holds it while it writes the files of a program
 end
 
 """
@@ -33,7 +34,7 @@ function open_server(folder::String; time_limit::Real = 1.0, draw_seed::Function
     get_llvm_version()                                           # without LLVM the server ends here, and not at the first edit
     store = open_store(folder)
     runtime_path = build_runtime(joinpath(abspath(folder), "giulia"))
-    return Server(store, time_limit, draw_seed, runtime_path, compute_runtime_version(), Dict(), [])
+    return Server(store, time_limit, draw_seed, runtime_path, compute_runtime_version(), Dict(), [], ReentrantLock())
 end
 
 close_server!(server::Server) = close_store!(server.store)
@@ -102,10 +103,10 @@ struct TestReport
 end
 
 """
-Give the result of each test of a branch. Compile and run only what no kept result answers.
+Give the result of each test of a program. Compile and run only what no kept result answers.
 """
-function run_branch_tests!(server::Server, branch::String)
-    (; checked, results) = get_branch_state!(server, branch)
+function run_state_tests!(server::Server, state::BranchState)
+    (; checked, results) = state
     store = server.store
     tests = [slot for slot in keys(checked.program.definitions) if is_test(checked.program, slot)]
     obstacles = filter(((slot, _),) -> is_test(checked.program, slot), find_obstacles(checked))
@@ -128,6 +129,8 @@ function run_branch_tests!(server::Server, branch::String)
     foreach(result -> known_results[result.test] = result, new_results)
     return TestReport(checked, [known_results[test] for test in tests], obstacles, compiled, waiting)
 end
+
+run_branch_tests!(server::Server, branch::String) = run_state_tests!(server, get_branch_state!(server, branch))
 
 "Run tests of a checked program. Return their results, and the slots whose code was made for this run."
 function run_checked_tests(server::Server, checked::CheckedProgram, tests::Vector{String})

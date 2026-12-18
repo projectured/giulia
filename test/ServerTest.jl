@@ -5,10 +5,10 @@ load_helpers("Example", "JuliaComparison", "NamedProgram", "RandomProgram", "Ser
 @testset "server" begin
     @testset "the commands give the table of the plan" begin
         mktempdir() do folder
-            with_server_process(folder) do send
+            with_open_server(folder) do server, send
                 "Edit a branch, test it, and compare what compiled and what ran."
                 function check_row(branch, compiled, ran; failed = Set(), changes = [], input = replace(EXAMPLE, changes...))
-                    isempty(input) || @test first(send("set", branch; input)) == 0
+                    isempty(input) || @test set_without_tests(server, branch, input)
                     exit_code, answer = send("test", branch)
                     @test exit_code == (isempty(failed) ? 0 : 1)
                     @test read_list(answer, "compiled") == Set(compiled)
@@ -26,8 +26,9 @@ load_helpers("Example", "JuliaComparison", "NamedProgram", "RandomProgram", "Ser
                 make_branch("agent-b")
                 check_row("agent-b", ["make_state()"], get_tests("make_state", "second_step"); changes = ["State(0, 2)" => "State(10, 2)"])  # 4
                 make_branch("merged", "agent-a")
-                @test first(send("merge", "agent-b", "merged")) == 0
-                check_row("merged", [], get_tests("second_step"); input = "")                                               # 5
+                exit_code, answer = send("merge", "agent-b", "merged")                                                      # 5
+                @test exit_code == 0 && contains(answer, "\"tests\": {\"passed\": 4, \"problems\": [], \"blocked\": [], \"compiled_count\": 0, \"ran_count\": 1}")
+                check_row("merged", [], Set(); input = "")
                 check_row("agent-a", [], Set())                                                                             # 6
                 make_branch("fault")
                 check_row("fault", ["wrap(Int)"], get_tests("wrap", "advance", "second_step");
@@ -40,7 +41,7 @@ load_helpers("Example", "JuliaComparison", "NamedProgram", "RandomProgram", "Ser
                           changes = ["    speed::Int\n" => "    speed::Int\n    paused::Bool\n", "State(0, 2)" => "State(0, 2, false)",
                                      "), state.speed)" => "), state.speed, state.paused)", "State(5, 2)" => "State(5, 2, false)"])  # 9
                 exit_code, text = send("show", "main")
-                @test exit_code == 0 && text == "# program 2, groups: main.gl\n\n" * EXAMPLE
+                @test exit_code == 0 && text == "# program 2, groups: main.gl\n\n# group main.gl\n\n" * EXAMPLE
             end
             # A new server knows the results too.
             with_server_process(folder) do send
@@ -62,15 +63,15 @@ load_helpers("Example", "JuliaComparison", "NamedProgram", "RandomProgram", "Ser
             end
             @test first(ask("set", "main"; input = EXAMPLE))
             @test ask("branch", "agent-a", "main") == (true, """{"branch": "agent-a", "program": 2}""")
+            test_results = """"passed": 1, "problems": [], "blocked": [{"test": "test_advance()", "error_in": "advance(State)"}, """ *
+                           """{"test": "test_second_step()", "error_in": "advance(State)"}, {"test": "test_wrap()", "error_in": "test_wrap()"}]"""
             @test ask("set", "agent-a"; input = "function wrap(position::Int)\n    return position < 100\nend") ==
                 (true, """{"program": 3, "changes": [{"slot": "wrap(Int)", "change": "changed", "result": {"old": "Int", "new": "Bool"}, """ *
                        """"callers": ["advance(State)", "test_wrap()"]}], """ *
                        """"errors": [{"slot": "advance(State)", "line": 2, "message": "field position needs Int, wrap(Int) gives Bool"}, """ *
-                       """{"slot": "test_wrap()", "line": 2, "message": "`==` needs two numbers, two Bool or two texts, it gets Bool and Int"}], "blocked_count": 2}""")
-            @test ask("test", "agent-a") ==
-                (false, """{"passed": 1, "problems": [], "blocked": [{"test": "test_advance()", "error_in": "advance(State)"}, """ *
-                        """{"test": "test_second_step()", "error_in": "advance(State)"}, {"test": "test_wrap()", "error_in": "test_wrap()"}], """ *
-                        """"compiled": ["make_state()", "test_make_state()"], "ran": ["test_make_state()"]}""")
+                       """{"slot": "test_wrap()", "line": 2, "message": "`==` needs two numbers, two Bool or two texts, it gets Bool and Int"}], "blocked_count": 2, """ *
+                       """"tests": {$test_results, "compiled_count": 0, "ran_count": 0}}""")
+            @test ask("test", "agent-a") == (false, """{$test_results, "compiled": [], "ran": []}""")
             @test ask("show", "agent-a", "advance(State)") ==
                 (true, """{"program": 3, "slot": "advance(State)", "group": "main.gl", "text": "function advance(state::State)\\n    return State(wrap(state.position + state.speed), state.speed)\\nend", """ *
                        """"result": null, "callers": ["test_advance()", "test_second_step()"], """ *
@@ -78,15 +79,16 @@ load_helpers("Example", "JuliaComparison", "NamedProgram", "RandomProgram", "Ser
             @test ask("show", "main", "State") ==
                 (true, """{"program": 2, "slot": "State", "group": "main.gl", "text": "struct State\\n    position::Int\\n    speed::Int\\nend", "errors": [], "blocked_by": null}""")
             @test hide_numbers(last(ask("delete", "agent-a", "wrap"))) == string(
-                       """{"program": 4, "changes": [{"slot": "wrap~(Int)", "change": "removed", "result": {"old": "Bool", "new": null}, """,
-                       """"callers": ["advance(State)", "test_wrap()"]}], "errors": [{"slot": "advance(State)", "line": 2, "message": "wrap~ was deleted"}, """,
-                       """{"slot": "test_wrap()", "line": 2, "message": "wrap~ was deleted"}], "blocked_count": 2}""")
+                       """{"program": 4, "changes": [{"slot": "wrapₙ(Int)", "change": "removed", "result": {"old": "Bool", "new": null}, """,
+                       """"callers": ["advance(State)", "test_wrap()"]}], "errors": [{"slot": "advance(State)", "line": 2, "message": "wrapₙ was deleted"}, """,
+                       """{"slot": "test_wrap()", "line": 2, "message": "wrapₙ was deleted"}], "blocked_count": 2, "tests": {$test_results, "compiled_count": 0, "ran_count": 0}}""")
             # Both branches change `wrap`. The merge stops, and its repeat gives the definition that holds.
             set_wrap(limit) = "function wrap(position::Int)\n    if position < $limit\n        return position\n    end\n    return 0\nend"
             ask("set", "main"; input = set_wrap(60))
             @test ask("merge", "agent-a", "main") == (false, """{"program": 5, "conflicts": [{"slot": "wrap(Int)", "part": "content", "from": null, "into": $(sprint(write_json, set_wrap(60)))}]}""")
             @test ask("merge", "agent-a", "main", "-"; input = set_wrap(70)) ==
-                (true, """{"program": 6, "changes": [{"slot": "wrap(Int)", "change": "changed", "result": {"old": "Int", "new": "Int"}}], "errors": [], "blocked_count": 0}""")
+                (true, """{"program": 6, "changes": [{"slot": "wrap(Int)", "change": "changed", "result": {"old": "Int", "new": "Int"}}], "errors": [], "blocked_count": 0, """ *
+                       """"tests": {"passed": 4, "problems": [], "blocked": [], "compiled_count": 1, "ran_count": 3}}""")
             ask("merge", "main", "agent-a"), ask("set", "agent-a"; input = set_wrap(80)), ask("set", "main"; input = set_wrap(90))
             @test first(ask("merge", "agent-a", "main", "wrap(Int)"))
             @test ask("show", "main", "wrap(Int)") == (false, """{"error": "the program has no wrap(Int)"}""")
@@ -105,7 +107,7 @@ load_helpers("Example", "JuliaComparison", "NamedProgram", "RandomProgram", "Ser
 
     @testset "a test that ends in another way runs each time" begin
         with_server() do server
-            test(text) = (ask_server(server, "set", "main"; input = text); ask_server(server, "test", "main"))
+            test(text) = (set_without_tests(server, "main", text); ask_server(server, "test", "main"))
             text = "function f(x::Int)::Int\n return 0 - f(x + 1)\nend\nfunction test_stack()\n return f(1) == 1\nend\n"
             expected = """{"passed": 0, "problems": [{"test": "test_stack()", "outcome": "stack_full", "signal": 0, "used": ["f(Int)", "test_stack()"]}], "blocked": [], """
             @test test(text).text == expected * """"compiled": ["f(Int)", "test_stack()"], "ran": ["test_stack()"]}\n"""
@@ -117,8 +119,11 @@ load_helpers("Example", "JuliaComparison", "NamedProgram", "RandomProgram", "Ser
 
     @testset "a fault in the server is an answer, and the server then starts from the store" begin
         with_server() do server
-            ask_server(server, "set", "main"; input = EXAMPLE)
             mv(server.runtime_path, server.runtime_path * ".away")
+            # The program is in the store before the tests run. So the edit holds, and the answer says what happened to the tests.
+            answer = @test_logs (:error, "the tests after an edit gave a fault in the server") ask_server(server, "set", "main"; input = EXAMPLE)
+            @test answer.is_good && contains(answer.text, """"blocked_count": 0, "tests": {"error": "a fault in the server: """)
+            @test get_texts(server.store, "main") == get_texts(EXAMPLE)
             answer = @test_logs (:error, "a request gave a fault in the server: test main") ask_server(server, "test", "main")
             @test !answer.is_good && startswith(answer.text, """{"error": "a fault in the server: """)
             mv(server.runtime_path * ".away", server.runtime_path)

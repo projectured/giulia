@@ -4,7 +4,9 @@
 > port of the projectured editor. Step 1 is done (2026-12-17). It found three rules of this plan that did not work. The
 > owner agreed to a new rule for each one on the same day, and [section 13](#13-what-step-1-gave) has the reasons. Step 2 is done
 > too (2026-12-17, [section 14](#14-what-step-2-gave)), and so are step 3 (2026-12-17, [section 16](#16-what-step-3-gave)), step 4
-> (2026-12-17, [section 17](#17-what-step-4-gave)) and step 5 (2026-12-17, [section 19](#19-what-step-5-gave)). Step 6 is next. The plan comes before step 6 of [the compiler that compiles itself](the-compiler-compiles-itself.md), which writes the server and the
+> (2026-12-17, [section 17](#17-what-step-4-gave)), step 5 (2026-12-17, [section 19](#19-what-step-5-gave)) and step 6
+> (2026-12-17, [section 21](#21-what-step-6-gave)). Step 7 is done too (2026-12-17, [section 22](#22-what-step-7-gave)), so
+> this plan is complete. The plan comes before step 6 of [the compiler that compiles itself](../pending/the-compiler-compiles-itself.md), which writes the server and the
 > store again. Steps 2 to 5 of that plan do not change.
 
 ## 1. The goal
@@ -38,6 +40,7 @@ This plan answers one question:
 | 9 | One more file holds the hash of all others. A load accepts files only when the hash is right. | a proposal after step 1; the owner agreed, 2026-12-17 |
 | 10 | `set` says from which program the agent read the text. The server binds the names there, and merges the result into the branch. | a proposal after step 1; the owner agreed, 2026-12-17 |
 | 11 | The number of a thing is a part of its name, and not a comment. The text for an agent shows it only where the name alone is not clear, in definitions and in uses. The files in git show it at each definition. The number has a form that no ordinary name can have. | the owner, 2026-12-17, in the session about the port of the editor, which sent it here |
+| 12 | The number in a name is a small one: `wrap₄₁₂`. The long number `k3f9a2m7qd` stays inside the store, and one more file in git has the long number of each small one. | the owner, 2026-12-17, about the form `var"wrap~k3f9a2m7qd"`, which the owner did not like |
 
 All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
 
@@ -46,9 +49,12 @@ All other choices in this plan are proposals of the assistant, which the owner a
 ### A thing
 
 A **thing** is what a name can mean: a struct, a field, a function, a method of a function, a constant, a
-library, or a group. It has a **number** that never changes. The number has 10 characters, such as `k3f9a2m7qd`,
-and it is random. Two stores that know nothing of each other then do not give one number to two things. The
+library, or a group. It has a **long number** that never changes. The long number has 10 characters, such as `k3f9a2m7qd`,
+and it is random. Two stores that know nothing of each other then do not give one long number to two things. The
 chance of one clash among 100,000 things is about 1 in 200,000.
+
+No person and no agent reads a long number. Each thing except a method has a small **number** too, such as 412, and a name with its number is `wrap₄₁₂`
+([section 20](#20-the-design-of-step-6)).
 
 Arguments and variables are no things. They belong to one definition, which holds a list of their names.
 
@@ -117,7 +123,7 @@ the language of the editor, such a use keeps the name of the field.
 What the old version of the definition used under this name does not matter. If two things have the name, `show` writes the
 number, so an agent that changes one line of the text keeps all the other uses.
 
-The number can be written in a name: `var"wrap~k3f9a2m7qd"`. Julia has this form for a name with any characters.
+The number can be written in a name: `wrap₄₁₂`. An ordinary name can not have this form, because a name in Giulia has only plain letters, digits, `_` and `!`.
 
 | Command | What it does |
 |---|---|
@@ -162,26 +168,26 @@ giulia set agent-a --from 12 < new-advance        `wrap` in this text still mean
 ```julia
 # The motion of one body.
 
-struct var"State~h5n2r9v3bk"
-    var"position~c6j3u8e5hf"::Int
-    var"speed~z1y7d4g8sm"::Int
+struct State₁₂
+    position₁₃::Int
+    speed₁₄::Int
 end
 
 # Back to the start after 100 steps.
-function var"wrap~k3f9a2m7qd~p8w4c6t1xz"(position::Int)
+function wrap₄₁₂(position::Int)
     return rem(position, 100)
 end
 ```
 
-- **The number is a part of the name** (decision 11). So it stays with the name when a person or an agent moves or copies a line, and a definition and its uses have the
-  same form. Another name with the old number is a rename: `function var"turn~k3f9a2m7qd"(position::Int)`. Before, the plan had the number in a comment at the end of the line.
+- **The number is a part of the name** (decisions 11 and 12). So it stays with the name when a person or an agent moves or copies a line, and a definition and its uses have the
+  same form. Another name with the old number is a rename: `function turn₄₁₂(position::Int)`.
 - **An empty line after a comment** says that it belongs to the file and not to the first definition.
 - **The order in the file is the place.** The text has no other mark for it.
-- **A use is only a name.** It gets its number, as `var"wrap~k3f9a2m7qd"`, where the name would not lead back to
+- **A use is only a name.** It gets its number, as `wrap₄₁₂`, where the name would not lead back to
   the same thing: when two things have the name, when a variable of the definition has it, or when the thing was
   deleted. A field needs it when the struct of the object has no such field, or two.
-- **The syntax is that of Julia, but not always the meaning,** because two functions can have one name. To run a program in
-  stock Julia, the printer writes the number into each name.
+- **Stock Julia can not run this text,** because two functions can have one name. To compare a program with stock Julia, a test takes the contents of the store, which have a
+  long number in the place of each name.
 - **The answers of `giulia show` have no numbers,** except where a name needs one, in a definition or in a use. An agent pays for each character. This is built
   ([decision 44](../../documentation/design/design-decisions.md#44-a-name-has-its-number-only-where-the-name-is-not-enough)).
 - **A made thing is never written.**
@@ -189,18 +195,11 @@ end
 How rare is a name that needs its number? In projectured, 2 of about 11,100 public names belong to more than one
 module, and 207 of about 8,300 private ones (count of 2026-12-10).
 
-**Three points are open.** The example shows what the assistant proposes for each. The owner decides them before step 6.
-
-| | Question | Proposal | Other ways |
-|---|---|---|---|
-| 1 | Which form has a name with its number? | `var"wrap~k3f9a2m7qd"`. The commands, the answers and the store have it already, and Julia reads it, so a test can compare a file with stock Julia. | `wrap~k3f9a2m7qd` without `var"…"`. It is 5 characters shorter and easier to read, but a parser of Julia refuses it. |
-| 2 | Where is the number of a method? It has no name of its own. | Behind the number of its function: `var"wrap~k3f9a2m7qd~p8w4c6t1xz"`. It must be in the file, because a method keeps its number when its types change. | In a comment, which is against decision 11. Or a line `function wrap end` for each function, and then each method has only its own number. |
-| 3 | Where is the number of a group? | In the name of the file, and only when the name does not give the number: `motion~a7w3k9p2ds.gl`. A new group gets its number from the hash of its name, so this happens only after a rename of the group. | In the name of each file. |
-
 ### Save and load
 
 - **One commit is one program,** and the store knows which one.
 - **`save` writes only files that changed.** An agent makes the commit with git.
+- **`save` also writes the file `numbers`.** It has one line for each thing: its number and its long number. No person has to read it.
 - **`save` also writes the file `hash`.** It has one line: the SHA-256 of a list with the name and the SHA-256 of each other
   file. The folder `macro/` of the macro program has a file of its own.
 - **`load` reads each commit that the store does not know,** in the order of git, and makes one program from each.
@@ -310,13 +309,17 @@ can start at any time. The others start after step 5 of the plan of the compiler
 - [x] **Step 5: the merge** (2026-12-17, sections 18 and 19).
   *Done when* each row of section 6 has a test, and both merges of section 7 give the column "bound". 1,000 random texts from
   older programs give no use that means another thing than in the program of the text.
-- [ ] **Step 6: git.** The commands `save` and `load`, the number in the name at each definition (decision 11), and the file `hash`.
-  Step 1 of [the system that needs no Julia](the-system-needs-no-julia.md) comes before this step, because `save` writes the names of the
+- [x] **Step 6: git** (2026-12-17, sections 20 and 21). The commands `save` and `load`, the small numbers (decisions 11 and 12), and the files `numbers` and `hash`.
+  Step 1 of [the system that needs no Julia](../pending/the-system-needs-no-julia.md) comes before this step, because `save` writes the names of the
   groups as files into git, and they must then end in `.gl`.
   *Done when* two stores exchange 100 random edits through one git repository and have equal programs after each
   load. Git must stop at each merge where both sides changed the program, also at the one of section 7, and the load must
   refuse a file that a person changed.
-- [ ] **Step 7: the proof and the measures.** Section 10, with a report in this plan.
+  - [x] Part A: the small numbers (2026-12-17, section 21).
+  - [x] Part B: `giulia save` (2026-12-17, section 21).
+  - [x] Part C: `giulia load` (2026-12-17, section 21).
+  - [x] Part D: the exchange of two stores through git, and the measures (2026-12-17, section 21).
+- [x] **Step 7: the proof and the measures** (2026-12-17, section 22). Section 10, with a report in this plan.
 
 A store of the old form is not converted. `giulia show` of the old version and `giulia set` of the new one bring
 each branch over, without its history.
@@ -348,7 +351,7 @@ If a limit does not hold, the report names the cause. The owner then decides how
 
 ## 11. Not in this plan
 
-- **Macros.** They have [a plan of their own](the-macros-are-a-program-of-their-own.md), which stands on this one.
+- **Macros.** They have [a plan of their own](../pending/the-macros-are-a-program-of-their-own.md), which stands on this one.
 - **Abstract types and the other features of the editor.** A function with many methods is already a thing here, so
   they fit into this form.
 - **The converter from the Julia sources of the editor.** It can give each thing its number, because a text with
@@ -418,7 +421,7 @@ the old rule, the load accepts such a text.
 
 **Decision 10.** The probe tried the new rule for 6,864 of these texts: no name changed its meaning, and no text was refused. Code
 of an agent in a request needs no number of a program, because [a request works with one
-program](the-tools-of-an-agent-are-functions.md#5-a-request-takes-effect-completely-or-not-at-all).
+program](../pending/the-tools-of-an-agent-are-functions.md#5-a-request-takes-effect-completely-or-not-at-all).
 
 ### Smaller corrections
 
@@ -630,7 +633,7 @@ way of the edit ends there. Only two answers still read a name itself: the use o
 |---|---|
 | section 7 of this plan | [BinderTest.jl](../../test/BinderTest.jl), now with the number of the functions that the compiler checks again |
 | section 5 of the first plan, rows 1 to 9 | [ServerTest.jl](../../test/ServerTest.jl) and [StoreTest.jl](../../test/StoreTest.jl) |
-| section 3 of [the compiler that compiles itself](the-compiler-compiles-itself.md#3-the-compiler-records-what-it-reads), rows 1 to 14 | [QuestionTest.jl](../../test/QuestionTest.jl) |
+| section 3 of [the compiler that compiles itself](../pending/the-compiler-compiles-itself.md#3-the-compiler-records-what-it-reads), rows 1 to 14 | [QuestionTest.jl](../../test/QuestionTest.jl) |
 
 | Check | Number | Faults |
 |---|---|---|
@@ -663,7 +666,7 @@ These are proposals of the assistant.
 
 - **The declaration of a pure C function is still a name.** After `giulia rename main LIBC C`, the constant `LIBC_abs_is_pure` says nothing about `C`. The C function
   compiles again, and the tests that call it run each time. This is the one place where a new name does work. Plan E of the port adds
-  a declaration for [a test that needs the outside](a-program-has-tasks-files-and-processes.md#a-test-that-needs-the-outside). It is a call in the code, and it needs no name. The
+  a declaration for [a test that needs the outside](../pending/a-program-has-tasks-files-and-processes.md#a-test-that-needs-the-outside). It is a call in the code, and it needs no name. The
   owner can decide about both forms together.
 - **A new text with a field is checked two times:** once to find the things that its fields mean, and once with their numbers. In the first text of the example, these are 4 of 7
   functions. The measures of step 3 have this cost already.
@@ -770,3 +773,203 @@ These are proposals of the assistant, beside those of section 18.
 - **A merge can be refused with "the function has another method h(a) already".** A new name in one branch then gives two methods of the other branch the same types. This
   came 4 times in 14,927 merges. An agent must change one branch first. The same rule holds for a new name without a merge.
 - **An open name with two possible things** has the error "there is no function …". It must say that there are two.
+
+## 20. The design of step 6
+
+The small numbers are the decision of the owner. All other choices here are proposals of the assistant.
+
+### The small numbers
+
+```
+in the store          ~k3f9a2m7qd         never changes, random
+in each program       412                 a part of the thing, like its name
+what an agent reads   wrap                and wrap₄₁₂ where the name is not clear
+what git has          wrap₄₁₂             at each definition
+```
+
+- **The number is the fourth part of a thing,** with versions of its own. A content still holds long numbers, so a new small number compiles nothing.
+- **One counter for each store.** The server gives each new thing the next number. So in one store no two things get the same number, and the number of a thing never changes. Step 7 found one
+  exception, the group ([section 22](#22-what-step-7-gave)).
+- **A field takes its number from this counter too,** and not from its struct. A use shows the number of a field exactly when the object has another type by now. Then `x.speed₂` can
+  not say whose second field it means, but `x.speed₁₄` can.
+- **A method has no number.** It is `wrap₄₁₂(Int)`.
+- **Two machines can give one number to two things.** They work on the same git repository, and both take 413. This shows only when `giulia merge` brings them together. The thing of
+  the target keeps its number, and the other one gets a new one. This is the one case in which a number changes.
+- **`var"wrap~k3f9a2m7qd"` goes away** in all answers and in all texts of an agent.
+
+### The files
+
+| File | What it has |
+|---|---|
+| `motion.gl`, one for each group | the definitions, in the order of their places |
+| `numbers` | the long number of each small number, of each method, and of each group with the name of its file |
+| `hash` | one line: the SHA-256 of the list that `sha256sum` gives for all other files, in the order of their names |
+
+```
+12 h5n2r9v3bk
+13 c6j3u8e5hf
+412 k3f9a2m7qd
+412(Int) p8w4c6t1xz
+50 a7w3k9p2ds motion.gl
+```
+
+- **A function has a line of its own,** `function wrap₄₁₂ end`, only when it has a comment or no method, or when it does not stand directly before its first method. Otherwise the load puts it there.
+- **Two groups with one name** have their numbers in the names of their files, as in `motion₅₀.gl`.
+- **The keys of the places are not in the files.** The load keeps the key of each thing that did not move, for the longest list of such things, and makes new ones for the others.
+
+### `giulia save <branch> <folder>`
+
+- It prints only the definitions whose text can be another one. The compiler keeps each text with what it was made from: the content and the shown names.
+- It writes only files with other bytes, and deletes the files of groups that went away.
+- **It must not destroy the work of a person.** When the folder has files that end in `.gl` and that `save` did not write, or that a person changed after `save`, the command is refused and names them.
+  After a merge of git that stopped, `hash` has the marks of the conflict. Then `save` writes over the files, because git has both versions.
+
+### `giulia load <folder> <branch> [<commit>]`
+
+- Without a commit it takes the one that the folder has now. During a merge of git, the agent loads the other side with `MERGE_HEAD`.
+- A new branch gets the program of the commit. A branch that exists gets it when its own program is empty, or when the commit was made from it. When the branch has the commit already, nothing
+  changes. Otherwise the command is refused: the agent loads the commit into another branch, and uses `giulia merge`. So there is one way to merge.
+- **The store knows the program of a commit** by the name of the commit. A commit that it did not load can still be a program that it saved: the one with the same hash that was made from the
+  programs of the parents.
+- **`giulia collect` keeps each program that `save` wrote or `load` read,** because a later commit can start from it.
+- **One commit after the other.** The load gives the program of the first parent the files that changed. Then it prints the whole program again and compares it with all files of the commit. A file that
+  is not equal is read too. So a name in a file that did not change can not keep a wrong thing.
+- A commit that can not be read stops the load, and nothing changes in the store.
+
+## 21. What step 6 gave
+
+**Status (2026-12-17):** done.
+
+### Part A: the small numbers
+
+- **The store has the form 5.** The number is the part 4 of a thing. The counter is in the memory of the server, and it starts at the largest number that the store has.
+- **A use needs the right name.** `warp₄₁₂` is an error when 412 is `wrap`, so a wrong number never gives another thing without a message. In a definition, another name before the
+  number is a new name.
+- **`var"…"` is an error in a text of an agent.** The form stays for the contents in the store, where only the long number stands in it.
+- **A new number of a merge is larger than all numbers of the source.** So only the thing with the clash changes its number.
+
+The random edits now give a definition the number of any thing, and they name methods. This found four faults that `main` has too:
+
+| Fault | Now |
+|---|---|
+| A text could turn a deleted field, which something still used, into a function or a constant. | It is refused: "speed₁₄ is a field". |
+| A text gave a deleted constant back, and the edit was then refused. The compiler kept the constant as if it lived. | The refused edit leaves nothing. |
+| A thing was a struct in one branch and a function in another one. When the server went from one branch to the other, the function lost its methods. | It keeps them. |
+| In a merge with two common programs, a method got other types on one side. The merge then lost it without a message. | It is a conflict. |
+
+Checks: 67,372 in 26 files. Random comparisons without a difference: 120 rounds of merges (17,968 merges, 16,363 requests), 40 rounds of the binder with 29,077 edits, 20 rounds of the proof with
+2,000 edits, and the comparisons `questions`, `agents`, `collect` and `programs`.
+
+### Part B: `giulia save`
+
+- **The line `function wrap₄₁₂ end`** goes by the order of all files, and not of one group. The first method of a function can stand in another group than the function.
+- **A save that ends in the middle** leaves a text in `hash` that says so. The next save writes over these files.
+- **The program of a save stays in the store,** in the table `saves`.
+- **The client makes the folder a whole path,** because the server has another working folder.
+
+Measures in the process of the server, without the client, in a program with 10,002 functions. One edit of one function comes before each save, and each save writes two files.
+
+| What | With 100 groups | With one group |
+|---|---|---|
+| A save after one edit, the median (the limit is 50 ms) | 27 ms | 35 ms |
+| The same, the longest of the saves | 31 ms | 48 ms |
+| The first save | 0.33 s | 0.15 s |
+
+All files have 2.27 MB. The file `numbers` has 371 kB of it (16 %), and the digits below the line have 117 kB (5 %).
+
+Checks: 67,407 in 27 files. Random comparisons without a difference: 20 rounds of the binder with 14,753 edits, which compare the files of the kept compiler with those of a new one, and 20 rounds
+of `collect`.
+
+### Part C: `giulia load`
+
+Four choices of section 20 changed. All are proposals of the assistant.
+
+| Section 20 | Now |
+|---|---|
+| A commit that can not be read stops the load, and nothing changes in the store. | Each commit is one change of the store, and the branch moves at the end. A load that stops leaves the branch as it was, and the next load goes on from there. |
+| The same rule for each commit. | A bad commit in the middle of the history is passed over, and the answer names it under `skipped`. A bad commit at the end refuses the load. Otherwise one bad commit would close the history for all later ones. |
+| The load reads each file that changed. | It reads only the definitions with another text in these files. The comparison of all files at the end is the same. |
+| A branch gets the program when the commit was made from its own. | It also gets it when a program with the same files as its own is before the commit. This occurs when an edit was made and taken back before the save. |
+
+**A merge without a common program** starts from the empty program. Two repositories that begin apart can so come together, and each thing that both have in another form is a conflict.
+
+**A thing that only gets another small number** after a merge is "renumbered" in the answer, with the old and the new number. This is a new word in the answers, and a proposal of the assistant.
+
+The random comparisons and their tests found five faults in the first form of the load:
+
+- A field that was deleted kept its old name when its struct stood in a later file.
+- A load was refused after an edit that was made and taken back. The fourth row of the table comes from it.
+- A load was refused when a method kept its text but not its types, and a new method got the old types. Now a load refuses a commit only after it has read all files completely.
+- `giulia merge` failed when a group got only another small number.
+- After a merge of git, each thing of the second parent got a new key for its place. So the next `giulia merge` said that it moved, and it could give a conflict that nobody made. Now the load
+  takes the keys from all programs that the commit was made from.
+
+Checks: 67,462 in 28 files. Random comparisons without a difference, with the last form of the code: 1,000 rounds of `loads` (224,682 loads of random programs into other ones), and 100 rounds of
+`exchange` (12,201 edits, 2,434 exchanges, 891 stops of git). Random faults in `Load.gl`: the checks found 84 of 104 faults. The other 20 change no result, because the load then takes its slower way, or
+the comparison at the end corrects it.
+
+### Part D: the exchange and the measures
+
+**The exchange** is the comparison `exchange`. Two servers edit one program in two copies of a git repository, and a third one loads all commits at the end. Each round has 60 steps with about 120 edits, 24
+exchanges and 9 stops of git. After each exchange, both servers have equal programs. [LoadTest.jl](../../test/LoadTest.jl) has the merge of section 7 and the files that a person changed.
+
+**The measures** are in `run-measures.jl` now, with real servers and the real command. The program has 10,000 functions in one file.
+
+| | Measure | Limit | Result |
+|---|---|---|---|
+| 8 | `save` after one edit, the median | 50 ms | 28 ms |
+| 9 | `load` into an empty store | 5 s | 1.9 s |
+| | `load` of one more commit, the median | | 87 ms |
+| | each commit when one `load` reads 100 | | 52 ms |
+
+The other seven measures keep their limits too. From an edit to its results takes 13 to 37 ms.
+
+In the process of the server, the same program with a comment at each function gives:
+
+| What | With 100 groups | With one group |
+|---|---|---|
+| A load into an empty store | 2.1 s | 2.0 s |
+| A load of a commit that the same store saved | 15 ms | 12 ms |
+| A load of one more commit with one edit, the median | 74 ms | 96 ms |
+| Each commit of a long history | 36 ms (1,000 commits) | 75 ms (100 commits) |
+| What the store grows for each commit | 0.7 kB | 0.7 kB |
+
+## 22. What step 7 gave
+
+### The proof
+
+The comparison `proof` now does all edits of section 10 in one sequence, in three branches of one server: new texts, renames, moves, deletes, merges, and texts from older programs. It checks all four
+things after each edit, where step 4 compares with stock Julia the program with the number in each name.
+
+| Check | Number | Differences |
+|---|---|---|
+| edits of the proof | 27,100 | 0 |
+| outcomes of tests, each one in the server, in an empty store and in stock Julia | 733,474 | 0 |
+| loads of random programs into other ones (`loads`) | 224,682 | 0 |
+| edits of two servers that share a program through git (`exchange`) | 12,201 | 0 |
+
+**Do the tests find a fault?** 113 random faults went into the files of the binder, the merge, `save` and `load`. The tests found 89 of them. I read the other 24:
+
+- Three showed a missing test, which is there now: a thing that gets back a name it had before, a function that comes back in a merge and needs its deleted group, and a use such as `wrap₀`.
+- Two are found by the long random comparisons `loads` and `merges`.
+- One has an effect only in a text with more than 45,000 definitions. No test has such a text.
+- The other 18 give the same answers: they make the work slower, change a random number, or are in code that no text of an agent reaches.
+
+**One rule of section 20 was not exact.** Two branches can make the same group, such as `other.gl`, because its long number comes from its name. Each branch gives it a small number of its own, and a merge
+takes one of them. So the small number of a group can change in one store. An agent sees this number only when two groups have one name. The answer of a merge does not say "renumbered" for a group.
+
+### The measures
+
+All limits of section 10 hold, in a program with 10,000 functions.
+
+| | Measure | Limit | Result |
+|---|---|---|---|
+| 1 | from a new body to its test results, the median of 100 | 100 ms | 13 to 37 ms |
+| 2 | a rename of a function with 1,000 callers | 10 ms | 1.0 ms, and nothing compiles |
+| 3 | `save` after one edit | 50 ms | 28 ms, and two files are written |
+| 4 | `load` into an empty store | 5 s | 1.9 s |
+| 5 | the size of the store, against the store before step 3 | a report | 11.9 MB, against 6.4 MB |
+| 6 | the share of the numbers in the saved text | a report | 16 % in the file `numbers`, and 5 % in the texts |
+
+**The store is larger** because each part of a thing is a row of its own: a name, a place, a content and a number. A function with one method has six such rows. After the first text, the growth is the
+same as before: 2 kB for each edit of one function. The code has 0.65 MB in both.

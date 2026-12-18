@@ -83,7 +83,8 @@ end
 
 "Give a thing in the memory of the compiler the parts that it has in a program."
 set_thing!(bound::Compiler.BoundProgram, program::Program, thing::String) =
-    Compiler.set_thing!(bound, thing, get(program.names, thing, ""), get(program.places, thing, ""), haskey(program.contents, thing) ? program.contents[thing].text : "")
+    Compiler.set_thing!(bound, thing, get(program.names, thing, ""), get(program.places, thing, ""), haskey(program.contents, thing) ? program.contents[thing].text : "",
+                        get(program.short_numbers, thing, ""))
 
 function get_question(questions::Questions, kind::Int, slot::String)
     (; program) = questions

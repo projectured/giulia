@@ -1,0 +1,607 @@
+# The edits of a branch, and what their answers say.
+
+# A command that edits a branch, with all that comes behind the number of the program but the word `--whole`.
+struct EditCommand
+    name::String
+    parameters::Vector{String}
+    input::String
+end
+
+function is_edit_command(name::String, count::Int)
+    if name == "set" || name == "set --whole"
+        return count <= 1
+    elseif name == "move"
+        return count == 2 || count == 3
+    end
+    return name == "delete" && count == 1 || (name == "rename" || name == "bind") && count == 2
+end
+
+# The text `fallback` stands for a parameter that the command does not have.
+function get_parameter(parameters::Vector{String}, index::Int, fallback::String)
+    if index > length(parameters)
+        return fallback
+    end
+    return parameters[index]
+end
+
+function make_edit!(bound::BoundProgram, command::EditCommand)
+    parameters = command.parameters
+    if command.name == "set"
+        set_text!(bound, remove_head(command.input), get_parameter(parameters, 1, ""))
+    elseif command.name == "set --whole"
+        set_whole_text!(bound, remove_head(command.input), get_parameter(parameters, 1, ""))
+    elseif command.name == "rename"
+        rename_thing!(bound, parameters[1], parameters[2])
+    elseif command.name == "delete"
+        delete_thing!(bound, parameters[1])
+    elseif command.name == "move"
+        move_thing!(bound, parameters[1], parameters[2], get_parameter(parameters, 3, ""))
+    elseif command.name == "bind"
+        bind_thing!(bound, parameters[1], parameters[2])
+    end
+end
+
+# The text of a program starts with a line such as `# program 12`. It is not a part of the program, and the numbers of the lines stay.
+function remove_head(text::String)
+    start = "# program "
+    if !starts_with(text, start) || !is_digit(peek_byte(text, ncodeunits(start) + 1))
+        return text
+    end
+    last = 1
+    while last <= ncodeunits(text) && get_byte(text, last) != 10
+        last = last + 1
+    end
+    return get_text_part(text, last, ncodeunits(text))
+end
+
+# End the request when a program can not take the edit.
+function check_edit(bound::BoundProgram)
+    link = bound.program.store
+    if length(bound.error_lines) > 0
+        writer = make_json_writer()
+        open_object!(writer)
+        write_key!(writer, "errors")
+        open_list!(writer)
+        for index in 1:length(bound.error_lines)
+            start_value!(writer)
+            open_object!(writer)
+            write_error!(writer, ShownError("", bound.error_lines[index], bound.error_messages[index]))
+            close_object!(writer)
+        end
+        close_list!(writer)
+        close_object!(writer)
+        end_request(link.store, make_answer(false, writer))
+    elseif bound.fault != ""
+        refuse_request(link.store, bound.fault)
+    end
+end
+
+# The number of a program in a request, or 0.
+function read_program_number(text::String)
+    if ncodeunits(text) == 0 || ncodeunits(text) > 18
+        return 0
+    end
+    for index in 1:ncodeunits(text)
+        if !is_digit(get_byte(text, index))
+            return 0
+        end
+    end
+    return read_number_text(text)
+end
+
+# Whether a program was made from another one, or is this one. A program has a larger number than those that it was made from.
+function is_ancestor(store::Store, ancestor::Int, number::Int)
+    statement = prepare_query!(store, QUERY_ANCESTOR, "WITH RECURSIVE ancestors(number) AS (
+        SELECT ? UNION SELECT origins.origin FROM ancestors JOIN origins ON origins.program = ancestors.number WHERE origins.origin >= ?)
+        SELECT 1 FROM ancestors WHERE number = ?")
+    bind_number!(statement, 1, number)
+    bind_number!(statement, 2, ancestor)
+    bind_number!(statement, 3, ancestor)
+    return take_number!(statement) != 0
+end
+
+# The numbers of some things.
+function list_numbers(bound::BoundProgram, indices::Vector{Int})
+    numbers = String[]
+    for index in indices
+        thing = load_thing!(bound, index)
+        push!(numbers, get_text(bound.program.names, thing.number))
+    end
+    return numbers
+end
+
+# The numbers of the new things of an edit, and their places between others, come from this number. With the variable `GIULIA_SEED` of the environment, a test gets the
+# same ones again: the number is the variable plus the count of the programs that the store made. The count has the programs that `collect` deleted too, so
+# no two edits get the same number.
+function draw_edit_seed(store::Store)
+    seed = read_program_number(get_environment("GIULIA_SEED"))
+    if seed == 0
+        return draw_seed()
+    end
+    return UInt64(seed + read_first_number(store.database, "SELECT seq FROM sqlite_sequence WHERE name = 'programs'"))
+end
+
+# Edit a branch. `from` is the number of the program in which the agent read the names and the text. When the branch has another program now, the edit is
+# made in the old one, and then merged.
+function answer_edit(store::Store, branch::String, from::String, command::EditCommand)
+    known = get_branch_program(store, branch)
+    number = read_program_number(from)
+    if number != known && !is_ancestor(store, number, known)
+        refuse_request(store, combine_texts(["the history of the branch ", branch, " has no program ", from, "; read the program again"]))
+    end
+    chance = draw_edit_seed(store)
+    last_number = find_last_short_number(store)
+    edited = open_program(store, number)
+    start_edit!(edited, chance, last_number)
+    make_edit!(edited, command)
+    finish_edit!(edited)
+    check_edit(edited)
+    given = list_numbers(edited, edited.given_things)
+    while true
+        bound = edited
+        if number != known
+            bound = merge_edit(edited, known, number, chance)
+        end
+        changes = list_changes(bound)
+        if length(changes) == 0
+            return answer_changes(bound, known, list_edited_things(bound, changes, given), has_tests(command))
+        end
+        start_writing!(store)
+        if find_branch(store, branch) == known
+            move_short_numbers!(bound, last_number)
+            new_number = write_program!(bound, branch, [known], changes)
+            end_writing!(store)
+            return answer_changes(bound, new_number, list_edited_things(bound, changes, given), has_tests(command))
+        end
+        # Another agent was faster.
+        cancel_writing!(store)
+        known = get_branch_program(store, branch)
+    end
+end
+
+# The program `target` of the branch with an edit that a request made in the older program `base`. The whole edit holds, or the request ends with the conflicts.
+function merge_edit(edited::BoundProgram, target::Int, base::Int, chance::UInt64)
+    link = edited.program.store
+    bound = open_program(link.store, target)
+    numbers = String[]
+    versions = String[]
+    things = list_merged_things(edited)
+    for place in compute_text_order(list_numbers(edited, things))
+        number = list_numbers(edited, [things[place]])[1]
+        sides = list_versions(edited, things[place], false)
+        for version in list_versions(edited, things[place], true)
+            push!(sides, version)
+        end
+        if is_needed(sides, list_versions(bound, get_thing!(bound, get_number!(bound.program.names, number)), false))
+            push!(numbers, number)
+            for version in sides
+                push!(versions, version)
+            end
+        end
+    end
+    start_edit!(bound, chance, edited.last_short_number)
+    conflicts = merge_things!(bound, numbers, versions, 1, true, String[], "")
+    if length(conflicts) == 0
+        finish_edit!(bound)
+    end
+    check_edit(bound)
+    if length(conflicts) > 0
+        end_request(link.store, make_conflict_answer(target, conflicts))
+    end
+    return bound
+end
+
+# The things that an edit changed, and those that the merged program must have for them: what they use, their functions, and their groups.
+function list_merged_things(edited::BoundProgram)
+    things = copy(edited.changed_things)
+    for index in edited.changed_things
+        thing = load_thing!(edited, index)
+        for list in [thing.uses, thing.members]
+            for used in list
+                push!(things, used)
+            end
+        end
+    end
+    listed = Int[]
+    is_listed = make_number_map()
+    while length(things) > 0
+        index = pop!(things)
+        if find_value(is_listed, index) == 0
+            set_value!(is_listed, index, 1)
+            push!(listed, index)
+            thing = load_thing!(edited, index)
+            for other in [thing.group, thing.owner]
+                if other != 0
+                    push!(things, other)
+                end
+            end
+        end
+    end
+    return listed
+end
+
+# The parts of a thing, in the order of their numbers: now, or before the edit. The text "" says that the program has no such part.
+function list_versions(bound::BoundProgram, index::Int, is_before_edit::Bool)
+    names = bound.program.names
+    thing = load_thing!(bound, index)
+    name = thing.name
+    group = thing.group
+    key = thing.key
+    content = thing.content
+    short_number = thing.short_number
+    if is_before_edit
+        stored = get_stored_thing!(bound, index)
+        name = stored.name
+        group = stored.group
+        key = stored.key
+        content = stored.content
+        short_number = stored.short_number
+    end
+    versions = ["", "", content, ""]
+    if name != 0
+        versions[PART_NAME] = get_text(names, name)
+    end
+    if group != 0
+        versions[PART_PLACE] = combine_texts([list_numbers(bound, [group])[1], " ", key])
+    end
+    if short_number != 0
+        versions[PART_SHORT_NUMBER] = make_number_text(short_number)
+    end
+    return versions
+end
+
+# Whether a merge must look at a thing. `sides` has its parts in the source, and then in each base. A merge also needs what the target does not have, because
+# the source can use it.
+function is_needed(sides::Vector{String}, target::Vector{String})
+    for part in 1:PART_COUNT
+        place = part
+        is_changed = target[part] == ""
+        while place <= length(sides)
+            is_changed = is_changed || sides[place] != sides[part]
+            place = place + PART_COUNT
+        end
+        if is_changed && sides[part] != target[part]
+            return true
+        end
+    end
+    return false
+end
+
+function make_conflict_answer(program::Int, conflicts::Vector{MergeConflict})
+    keys = String[]
+    for conflict in conflicts
+        push!(keys, combine_texts([conflict.slot, "\n", make_number_text(conflict.part)]))
+    end
+    writer = make_json_writer()
+    open_object!(writer)
+    write_number_field!(writer, "program", program)
+    write_key!(writer, "conflicts")
+    open_list!(writer)
+    for index in compute_text_order(keys)
+        conflict = conflicts[index]
+        start_value!(writer)
+        open_object!(writer)
+        write_text_field!(writer, "slot", conflict.slot)
+        write_text_field!(writer, "part", ["name", "place", "content"][conflict.part])
+        write_open_field!(writer, "from", conflict.source)
+        write_open_field!(writer, "into", conflict.target)
+        close_object!(writer)
+    end
+    close_list!(writer)
+    close_object!(writer)
+    return make_answer(false, writer)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- the changes
+
+# The things that can differ in two programs: their places in the memory of each one, and their parts in the first one with the names and the places of the second
+# one. After an edit, the first program is the bound program as the store has it.
+struct ChangedThings
+    old_bound::BoundProgram
+    old_indices::Vector{Int}
+    indices::Vector{Int}
+    befores::Vector{StoredThing}
+    is_given::Vector{Bool}                   # the content came with the request; each other content changed because its names have a thing now
+end
+
+# The things that the edit of a bound program changed. `given` has the numbers of the things whose content came with the request.
+function list_edited_things(bound::BoundProgram, changes::Vector{PartChange}, given::Vector{String})
+    names = bound.program.names
+    indices = Int[]
+    is_listed = make_number_map()
+    for change in changes
+        if find_value(is_listed, change.index) == 0
+            set_value!(is_listed, change.index, 1)
+            push!(indices, change.index)
+        end
+    end
+    given_names = make_text_table()
+    for name in given
+        get_number!(given_names, name)
+    end
+    befores = StoredThing[]
+    is_given = Bool[]
+    for index in indices
+        thing = load_thing!(bound, index)
+        push!(befores, get_stored_thing!(bound, index))
+        push!(is_given, find_number(given_names, get_text(names, thing.number)) != 0)
+    end
+    return ChangedThings(bound, indices, indices, befores, is_given)
+end
+
+# How a thing changed: its place in the changed things, and its slot before it gets its names. A thing with more than one new part has the most important change.
+struct ThingChange
+    place::Int
+    slot::String
+    change::String
+end
+
+# Say what changed from the first program to the bound one, and what is wrong now.
+function answer_changes(bound::BoundProgram, number::Int, changed::ChangedThings, is_tested::Bool)
+    kinds = find_change_kinds(bound, changed)
+    slots = String[]
+    keys = String[]
+    for kind in kinds
+        push!(slots, show_changed_names(bound, changed, kind.slot))
+        # Two things can have the same slot, such as a method that went away and a new one. Then the long numbers give the order.
+        push!(keys, combine_texts([slots[length(slots)], "\n", get_text(bound.program.names, load_thing!(bound, changed.indices[kind.place]).number)]))
+    end
+    writer = make_json_writer()
+    open_object!(writer)
+    write_number_field!(writer, "program", number)
+    write_key!(writer, "changes")
+    open_list!(writer)
+    for index in compute_text_order(keys)
+        start_value!(writer)
+        open_object!(writer)
+        write_text_field!(writer, "slot", slots[index])
+        write_text_field!(writer, "change", kinds[index].change)
+        write_change!(writer, bound, changed, kinds[index])
+        close_object!(writer)
+    end
+    close_list!(writer)
+    write_faults!(writer, bound)
+    write_same_names!(writer, bound, changed)
+    if is_tested
+        write_key!(writer, "tests")
+        write_made_value!(writer, find_test_answer(bound, false).value)
+    end
+    close_object!(writer)
+    return make_answer(true, writer)
+end
+
+# Whether an edit can change the result of a test, so that its answer has the results. A rename and a move can not.
+function has_tests(command::EditCommand)
+    return command.name == "set" || command.name == "set --whole" || command.name == "delete" || command.name == "bind"
+end
+
+# Put the names of the bound program into a text. A thing that it does not have has its name from the first program.
+function show_changed_names(bound::BoundProgram, changed::ChangedThings, text::String)
+    return write_stored_names(changed.old_bound, write_names(bound, text))
+end
+
+# How each thing changed. A function without its methods is in the list only when its methods do not say the same.
+function find_change_kinds(bound::BoundProgram, changed::ChangedThings)
+    changes = String[]
+    for place in 1:length(changed.indices)
+        push!(changes, find_change(bound, changed.indices[place], changed.befores[place], changed.is_given[place]))
+    end
+    said = find_said_changes(bound, changed, changes)
+    kinds = ThingChange[]
+    for place in 1:length(changes)
+        if changes[place] != "" && !is_said(bound, changed, changes, said, place)
+            push!(kinds, ThingChange(place, get_changed_slot(bound, changed, place), changes[place]))
+        end
+    end
+    return kinds
+end
+
+# The slot of a changed thing. A thing that went away has the one of the first program.
+function get_changed_slot(bound::BoundProgram, changed::ChangedThings, place::Int)
+    if load_thing!(bound, changed.indices[place]).content == "" && changed.befores[place].content != ""
+        return get_thing_slot(changed.old_bound, changed.old_indices[place])
+    end
+    return get_thing_slot(bound, changed.indices[place])
+end
+
+# The change of a thing from its parts `before`, or "" for one that says nothing to an agent.
+function find_change(bound::BoundProgram, index::Int, before::StoredThing, is_given::Bool)
+    thing = load_thing!(bound, index)
+    if before.content == "" && thing.content != ""
+        return "added"
+    elseif before.content != "" && thing.content == ""
+        return "removed"
+    elseif before.content != thing.content
+        if is_given
+            return "changed"
+        end
+        return "bound"
+    elseif before.name != thing.name
+        if before.name != 0 && thing.name != 0
+            return "renamed"
+        end
+        return ""
+    elseif before.group != thing.group || before.key != thing.key
+        return "moved"
+    elseif before.short_number != thing.short_number && before.short_number != 0 && thing.short_number != 0 && thing.kind != KIND_GROUP
+        # Two branches can make the same group, each with a number of its own. This says nothing to an agent.
+        return "renumbered"
+    end
+    return ""
+end
+
+const CHANGE_ROOM = 8                        # a key of `find_said_changes` is the place of a function times this, plus the number of a change
+
+# The changes that the methods say about their functions: a key for each function and each change of one of its methods.
+function find_said_changes(bound::BoundProgram, changed::ChangedThings, changes::Vector{String})
+    said = make_number_map()
+    for place in 1:length(changes)
+        function_index = get_function(bound, changed.indices[place], changed.befores[place])
+        change = find_change_number(changes[place])
+        if function_index != 0 && change != 0
+            set_value!(said, function_index * CHANGE_ROOM + change, 1)
+        end
+    end
+    return said
+end
+
+# The number of a change that `find_change` gives, or 0 for none.
+function find_change_number(change::String)
+    if change == "added"
+        return 1
+    elseif change == "removed"
+        return 2
+    elseif change == "changed"
+        return 3
+    elseif change == "bound"
+        return 4
+    elseif change == "renamed"
+        return 5
+    elseif change == "moved"
+        return 6
+    elseif change == "renumbered"
+        return 7
+    end
+    return 0
+end
+
+# Whether a method says the change of its function too. It does not say the comment of the function.
+function is_said(bound::BoundProgram, changed::ChangedThings, changes::Vector{String}, said::NumberMap, place::Int)
+    change = changes[place]
+    index = changed.indices[place]
+    if change == "changed" || (change == "added" || change == "removed") && has_first_comment(bound, index, changed.befores[place])
+        return false
+    end
+    return find_value(said, index * CHANGE_ROOM + find_change_number(change)) != 0
+end
+
+# The function of a method, also when the method went away, or 0.
+function get_function(bound::BoundProgram, index::Int, before::StoredThing)
+    thing = load_thing!(bound, index)
+    if thing.content != ""
+        if thing.kind == NODE_FUNCTION
+            return thing.owner
+        end
+    elseif before.kind == NODE_FUNCTION
+        return before.owner
+    end
+    return 0
+end
+
+# Whether the content of a thing starts with a comment.
+function has_first_comment(bound::BoundProgram, index::Int, before::StoredThing)
+    thing = load_thing!(bound, index)
+    if thing.content != ""
+        return peek_byte(thing.content, 1) == 35
+    end
+    return peek_byte(before.content, 1) == 35
+end
+
+function has_text(texts::Vector{String}, text::String)
+    for other in texts
+        if other == text
+            return true
+        end
+    end
+    return false
+end
+
+# Write the rest of what an answer says about a change. The callers matter when the result type changed, because their types can change too.
+function write_change!(writer::JsonWriter, bound::BoundProgram, changed::ChangedThings, kind::ThingChange)
+    program = bound.program
+    old_bound = changed.old_bound
+    index = changed.indices[kind.place]
+    before = changed.befores[kind.place]
+    thing = load_thing!(bound, index)
+    if kind.change == "renamed"
+        write_text_field!(writer, "old_name", get_text(program.names, before.name))
+        return
+    elseif kind.change == "moved"
+        write_text_field!(writer, "group", show_changed_names(bound, changed, get_text(program.names, load_thing!(bound, thing.group).number)))
+        return
+    elseif kind.change == "renumbered"
+        # The other agent worked in another store, where the thing got another number after a merge.
+        write_number_field!(writer, "old_number", before.short_number)
+        write_number_field!(writer, "number", thing.short_number)
+        return
+    elseif get_function(bound, index, before) == 0
+        return
+    end
+    slot = get_number!(program.names, kind.slot)
+    old_slot = move_name(bound, old_bound, slot)
+    old_result = get_name_text(old_bound, read_old_result_type(old_bound, old_slot))
+    result = get_name_text(bound, read_result_type(program, ask(program, ASK_FUNCTION, slot)))
+    write_key!(writer, "result")
+    open_object!(writer)
+    write_open_field!(writer, "old", show_changed_names(bound, changed, old_result))
+    write_open_field!(writer, "new", show_changed_names(bound, changed, result))
+    close_object!(writer)
+    if old_result != result
+        callers = Int[]
+        for caller in list_old_callers(old_bound, old_slot)
+            push!(callers, move_name(old_bound, bound, caller))
+        end
+        for caller in list_callers(bound, slot)
+            if !has_number(callers, caller)
+                push!(callers, caller)
+            end
+        end
+        shown = Int[]
+        for caller in callers
+            if ask(program, ASK_FUNCTION, caller) != ""
+                push!(shown, caller)
+            end
+        end
+        write_texts_field!(writer, "callers", show_sorted_names(bound, shown))
+    end
+end
+
+# The text of a name, or "" for none.
+function get_name_text(bound::BoundProgram, name::Int)
+    if name == 0
+        return ""
+    end
+    return get_text(bound.program.names, name)
+end
+
+# Write the names that an edit gave to a thing while another thing has them too. Each one is a list of the things, with their numbers. An agent can have two
+# functions for one purpose after a merge, and no error says so.
+function write_same_names!(writer::JsonWriter, bound::BoundProgram, changed::ChangedThings)
+    names = Int[]
+    for place in 1:length(changed.indices)
+        thing = load_thing!(bound, changed.indices[place])
+        before = changed.befores[place]
+        if thing.content != "" && thing.name != 0 && (before.content == "" || before.name != thing.name) && !has_number(names, thing.name)
+            push!(names, thing.name)
+        end
+    end
+    lists = Vector{String}[]
+    keys = String[]
+    for name in names
+        things = find_things(bound, get_text(bound.program.names, name))
+        if length(things) > 1
+            shown = String[]
+            for index in things
+                push!(shown, get_exact_name(bound, index))
+            end
+            shown = sort_shown_texts(shown)
+            push!(lists, shown)
+            push!(keys, join_texts(shown, "\n"))
+        end
+    end
+    if length(lists) == 0
+        return
+    end
+    write_key!(writer, "same_names")
+    open_list!(writer)
+    for index in compute_text_order(keys)
+        start_value!(writer)
+        open_list!(writer)
+        for text in lists[index]
+            start_value!(writer)
+            write_text_value!(writer, text)
+        end
+        close_list!(writer)
+    end
+    close_list!(writer)
+end

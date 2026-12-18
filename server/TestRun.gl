@@ -1,0 +1,385 @@
+# Runs the tests of a program with the run process, `giulia run-tests`, and keeps their results. `runtime/TestRun.c` describes the numbers that the two
+# processes send. A result holds again in each program in which the functions that ran have the same code.
+
+const TEST_SIGNATURE = "Bool"                # a test has no argument and gives a Bool
+const TEST_TIME_LIMIT = 1000000              # microseconds of processor time for each test
+const OUTCOME_PASSED = 0                     # the numbers of `Outcome` in `runtime/Runtime.h`
+const OUTCOME_FAILED = 1
+const OUTCOME_TIME_OVER = 3
+const OUTCOME_STOPPED = 4
+const OUTCOME_CRASHED = 5
+
+function get_outcome_name(outcome::Int)
+    names = ["passed", "failed", "stack_full", "time_over", "stopped", "crashed"]
+    return names[outcome + 1]
+end
+
+# The result of a test. `used` has each slot whose function ran, also when the test did not end. `signal` is that of a crash, and `reason` says why a test
+# stopped. The slots are names in the memory.
+struct TestResult
+    test::Int
+    outcome::Int
+    signal::Int
+    used::Vector{Int}
+    reason::String
+end
+
+# The result of each test of a program that can run, the tests that can not run with the definition that has the error, and what the run needed.
+struct TestReport
+    results::Vector{TestResult}
+    blocked::Vector{Int}
+    error_slots::Vector{Int}
+    compiled::Vector{Int}
+    ran::Vector{Int}
+end
+
+# The slots of the tests of a program.
+function list_tests(program::Program)
+    tests = Int[]
+    for number in read_list(program.store.store, LIST_TESTS)
+        slot = load_name!(program, number)
+        if ask(program, ASK_SOURCE, slot) != ""
+            tree = ask_tree(program, slot)
+            if tree.kind == NODE_FUNCTION && ask(program, ASK_NAME_ROLE, tree.name) == ROLE_TEST
+                push!(tests, slot)
+            end
+        end
+    end
+    return tests
+end
+
+# Give the result of each test of a program. Compile and run only what no kept result answers.
+function run_program_tests(bound::BoundProgram)
+    program = bound.program
+    obstacles = find_obstacles(bound, list_faults(bound))
+    report = TestReport(TestResult[], Int[], Int[], Int[], Int[])
+    for test in list_tests(program)
+        error_slot = find_value(obstacles.error_slots, test)
+        if error_slot != 0
+            push!(report.blocked, test)
+            push!(report.error_slots, error_slot)
+        else
+            result = find_kept_result(program, test)
+            if result.outcome < 0
+                push!(report.ran, test)
+            else
+                push!(report.results, result)
+            end
+        end
+    end
+    if length(report.ran) > 0
+        for result in run_and_keep_tests!(program, report.ran, report.compiled)
+            push!(report.results, result)
+        end
+    end
+    return report
+end
+
+# Run some tests and keep their results. `compiled` gets the slots whose code the run made.
+function run_and_keep_tests!(program::Program, tests::Vector{Int}, compiled::Vector{Int})
+    reached = find_reached_slots(program, tests)
+    use = use_code!(program, reached, [TEST_SIGNATURE])
+    if use.fault != ""
+        error(use.fault)
+    end
+    for slot in use.compiled
+        push!(compiled, slot)
+    end
+    results = run_tests(use, reached, tests)
+    keep_results!(program, results)
+    return results
+end
+
+# The slots that some functions call, and the slots that these call, and so on, with the functions themselves.
+function find_reached_slots(program::Program, slots::Vector{Int})
+    reached = make_number_map()
+    list = Int[]
+    for slot in slots
+        set_value!(reached, slot, 1)
+        push!(list, slot)
+    end
+    index = 1
+    while index <= length(list)
+        for called in read_code(program, ask(program, ASK_CODE, list[index])).slots
+            if find_value(reached, called) == 0
+                set_value!(reached, called, 1)
+                push!(list, called)
+            end
+        end
+        index = index + 1
+    end
+    return list
+end
+
+# --------------------------------------------------------------------------------------------------------------------------- the run
+
+# Run tests with the code that `use_code!` gave for the slots `reached`, which has the slots of the tests.
+function run_tests(use::CodeUse, reached::Vector{Int}, tests::Vector{Int})
+    slots = make_number_map()
+    numbers = make_number_map()
+    largest = 0
+    bytes = UInt8[]
+    for index in 1:length(reached)
+        set_value!(slots, use.numbers[index], reached[index])
+        set_value!(numbers, reached[index], use.numbers[index])
+        if use.numbers[index] > largest
+            largest = use.numbers[index]
+        end
+    end
+    for word in [largest, length(reached), length(tests), use.callers[1], TEST_TIME_LIMIT, count_processors()]
+        append_word!(bytes, word)
+    end
+    for index in 1:length(reached)
+        append_word!(bytes, use.numbers[index])
+        append_word!(bytes, use.places[index])
+    end
+    for test in tests
+        append_word!(bytes, find_value(numbers, test))
+    end
+    ending = run_program([read_link("/proc/self/exe"), "run-tests", make_code_path(use.file)], bytes)
+    if ending.code != 0
+        error(combine_texts(["the run process stopped with ", describe_process_end(ending.code), ": ", ending.message]))
+    end
+    words = read_text_words(ending.output)
+    results = TestResult[]
+    place = 1
+    while place <= length(words)
+        used = Int[]
+        for offset in 1:words[place + 4]
+            push!(used, find_value(slots, words[place + 4 + offset]))
+        end
+        size = words[place + 3]
+        start = place + 5 + words[place + 4]
+        reason = read_memory(get_text_address(ending.output) + 8 * (start - 1), size)
+        push!(results, TestResult(find_value(slots, words[place]), words[place + 1], words[place + 2], used, reason))
+        place = start + div(size + 7, 8)
+    end
+    return results
+end
+
+# The 64-bit numbers whose bytes a text has.
+function read_text_words(text::String)
+    words = make_zeros(div(ncodeunits(text), 8))
+    ccall((:memcpy, LIBC), Int, (Ptr{UInt8}, Ptr{UInt8}, Int), words, text, 8 * length(words))
+    return words
+end
+
+# ------------------------------------------------------------------------------------------------------------------------ kept results
+
+# Only the code decides whether a test passes or fails. The other outcomes can come from the machine. A C function can also read what the store does not see,
+# such as a file or a clock, unless the program declares that its result depends only on its arguments.
+function is_kept(program::Program, result::TestResult)
+    if result.outcome != OUTCOME_PASSED && result.outcome != OUTCOME_FAILED
+        return false
+    end
+    for slot in result.used
+        if is_c_slot(program.names, slot) && !is_c_function_pure(program, slot)
+            return false
+        end
+    end
+    return true
+end
+
+# The kept result of a test, or a result with the outcome -1.
+function find_kept_result(program::Program, test::Int)
+    store = program.store.store
+    none = TestResult(test, 0 - 1, 0, Int[], "")
+    key = find_question_answer!(program, ASK_CODE, test)
+    if key == 0
+        return none
+    end
+    statement = prepare_query!(store, QUERY_RUNS, "SELECT number, slots FROM runs WHERE test = ?")
+    bind_number!(statement, 1, key)
+    runs = Int[]
+    lists = Vector{Int}[]
+    while next_row!(statement)
+        push!(runs, read_number_column(statement, 1))
+        push!(lists, read_numbers_column(statement, 2))
+    end
+    for index in 1:length(runs)
+        used = Int[]
+        codes = [store.machine]
+        for number in lists[index]
+            slot = load_name!(program, number)
+            push!(used, slot)
+            push!(codes, find_question_answer!(program, ASK_CODE, slot))
+        end
+        statement = prepare_query!(store, QUERY_RESULT, "SELECT outcome FROM results WHERE run = ? AND codes = ?")
+        bind_number!(statement, 1, runs[index])
+        bind_numbers!(statement, 2, codes)
+        if next_row!(statement)
+            outcome = read_number_column(statement, 1)
+            end_rows!(statement)
+            return TestResult(test, outcome, 0, used, "")
+        end
+    end
+    return none
+end
+
+function keep_results!(program::Program, results::Vector{TestResult})
+    store = program.store.store
+    start_writing!(store)
+    for result in results
+        if is_kept(program, result)
+            numbers = Int[]
+            for slot in result.used
+                push!(numbers, store_name!(program, slot))
+            end
+            sort_numbers!(numbers)
+            test = store_question_answer!(program, ASK_CODE, result.test)
+            statement = prepare_query!(store, QUERY_ADD_RUN, "INSERT OR IGNORE INTO runs (test, slots) VALUES (?, ?)")
+            bind_number!(statement, 1, test)
+            bind_numbers!(statement, 2, numbers)
+            run_statement!(statement)
+            statement = prepare_query!(store, QUERY_RUN, "SELECT number FROM runs WHERE test = ? AND slots = ?")
+            bind_number!(statement, 1, test)
+            bind_numbers!(statement, 2, numbers)
+            run = take_number!(statement)
+            codes = [store.machine]
+            for number in numbers
+                push!(codes, store_question_answer!(program, ASK_CODE, load_name!(program, number)))
+            end
+            statement = prepare_query!(store, QUERY_ADD_RESULT, "INSERT OR REPLACE INTO results VALUES (?, ?, ?)")
+            bind_number!(statement, 1, run)
+            bind_numbers!(statement, 2, codes)
+            bind_number!(statement, 3, result.outcome)
+            run_statement!(statement)
+        end
+    end
+    end_writing!(store)
+end
+
+function sort_numbers!(numbers::Vector{Int})
+    for index in 2:length(numbers)
+        number = numbers[index]
+        place = index
+        while place > 1 && numbers[place - 1] > number
+            numbers[place] = numbers[place - 1]
+            place = place - 1
+        end
+        numbers[place] = number
+    end
+end
+
+# -------------------------------------------------------------------------------------------------------------------------- the answer
+
+# The result of each test of a branch. The answer is good when each test passed.
+function answer_tests(store::Store, branch::String)
+    answer = find_test_answer(open_program(store, get_branch_program(store, branch)), true)
+    return make_answer(answer.is_good, answer.value)
+end
+
+# The results of the tests as an object, and whether each test passed.
+struct TestAnswer
+    is_good::Bool
+    value::JsonWriter
+end
+
+# The results of the tests of a program. A copy of this request runs them, so a fault in the run ends only the copy, and the answer says why. The program is in
+# the store already. `has_lists` gives the names of the compiled functions and of the tests that ran, and not only their number.
+function find_test_answer(bound::BoundProgram, has_lists::Bool)
+    output = make_memory_file()
+    fault = make_memory_file()
+    process = copy_process()
+    if process == 0
+        replace_file(2, fault)
+        store = bound.program.store.store
+        connect_again!(store)
+        start_reading!(store)
+        report = run_program_tests(bound)
+        bytes = UInt8[]
+        if length(report.blocked) == 0 && count_passed(report) == length(report.results)
+            append_byte!(bytes, 1)
+        else
+            append_byte!(bytes, 0)
+        end
+        writer = make_json_writer()
+        write_test_report!(writer, bound, report, has_lists)
+        append_bytes!(bytes, writer.bytes)
+        write_bytes(output, bytes)
+        end_process(0)
+    end
+    code = wait_for_process(process)
+    writer = make_json_writer()
+    is_good = false
+    if code == 0
+        bytes = read_at(output, 0, get_file_size(output))
+        is_good = bytes[1] == UInt8(1)
+        for index in 2:length(bytes)
+            push!(writer.bytes, bytes[index])
+        end
+    else
+        message = read_memory_file(fault)
+        if message == ""
+            message = combine_texts(["the process of the tests ended with ", describe_process_end(code)])
+        end
+        open_object!(writer)
+        write_text_field!(writer, "error", combine_texts(["a fault in the server: ", message]))
+        close_object!(writer)
+    end
+    close_file(output)
+    close_file(fault)
+    return TestAnswer(is_good, writer)
+end
+
+function count_passed(report::TestReport)
+    count = 0
+    for result in report.results
+        if result.outcome == OUTCOME_PASSED
+            count = count + 1
+        end
+    end
+    return count
+end
+
+function write_test_report!(writer::JsonWriter, bound::BoundProgram, report::TestReport, has_lists::Bool)
+    open_object!(writer)
+    problems = TestResult[]
+    names = String[]
+    for result in report.results
+        if result.outcome != OUTCOME_PASSED
+            push!(problems, result)
+            push!(names, show_name(bound, result.test))
+        end
+    end
+    write_number_field!(writer, "passed", count_passed(report))
+    write_key!(writer, "problems")
+    open_list!(writer)
+    for index in compute_text_order(names)
+        problem = problems[index]
+        start_value!(writer)
+        open_object!(writer)
+        write_text_field!(writer, "test", names[index])
+        write_text_field!(writer, "outcome", get_outcome_name(problem.outcome))
+        if problem.outcome == OUTCOME_STOPPED
+            write_text_field!(writer, "reason", problem.reason)
+        else
+            write_number_field!(writer, "signal", problem.signal)
+        end
+        write_texts_field!(writer, "used", show_sorted_names(bound, problem.used))
+        close_object!(writer)
+    end
+    close_list!(writer)
+    names = String[]
+    for test in report.blocked
+        push!(names, show_name(bound, test))
+    end
+    write_key!(writer, "blocked")
+    open_list!(writer)
+    for index in compute_text_order(names)
+        start_value!(writer)
+        open_object!(writer)
+        write_text_field!(writer, "test", names[index])
+        write_text_field!(writer, "error_in", show_name(bound, report.error_slots[index]))
+        close_object!(writer)
+    end
+    close_list!(writer)
+    if has_lists
+        write_texts_field!(writer, "compiled", show_sorted_names(bound, report.compiled))
+        write_texts_field!(writer, "ran", show_sorted_names(bound, report.ran))
+    else
+        write_number_field!(writer, "compiled_count", length(report.compiled))
+        write_number_field!(writer, "ran_count", length(report.ran))
+    end
+    close_object!(writer)
+end

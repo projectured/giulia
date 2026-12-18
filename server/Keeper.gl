@@ -1,0 +1,28 @@
+# The keeper is a process that holds the store open while the server runs. So a request opens it in 0.1 ms and not in 3 ms, because the last process that closes a store
+# of SQLite writes its log into it. The keeper does this work in the place of the requests. It ends with the server.
+
+const KEEPER_PAUSE = 10                      # seconds from a change to the write of the log; a loss of power can take the changes of this time away
+const CHANGE_OF_FILE = 2                     # `IN_MODIFY`
+
+function start_keeper(lock::Int)
+    if copy_process() == 0
+        close_file(lock)
+        keep_store()
+    end
+end
+
+function keep_store()
+    store = connect_to_store()
+    # The first read opens the files.
+    read_first_number(store.database, "SELECT COUNT(*) FROM branches")
+    watch = check_call(Int(ccall((:inotify_init1, LIBC), Int32, (Int32,), Int32(CLOSE_ON_EXEC))), "watch a file")
+    log = combine_texts([STORE_FILE, "-wal"])
+    check_call(Int(ccall((:inotify_add_watch, LIBC), Int32, (Int32, Ptr{UInt8}, UInt32), Int32(watch), log, UInt32(CHANGE_OF_FILE))), "watch the log of the store")
+    # This loop has no end, so nothing in it can take new memory.
+    changes = make_bytes(4096)
+    while true
+        ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(watch), changes, length(changes))
+        ccall((:sleep, LIBC), UInt32, (UInt32,), UInt32(KEEPER_PAUSE))
+        run_commands!(store.database, "PRAGMA wal_checkpoint(PASSIVE)")
+    end
+end

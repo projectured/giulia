@@ -52,7 +52,21 @@ static int connect_to_server(void) {
     return connection;
 }
 
+// The server has another working folder than the agent, so it gets the whole path.
+static char *make_whole_path(char *path) {
+    char folder[4096];
+    if (path[0] == '/') return path;
+    if (!getcwd(folder, sizeof folder)) fail("cannot find the working folder");
+    size_t folder_size = strlen(folder), size = strlen(path) + 1;
+    char *result = memcpy(allocate(folder_size + 1 + size, 1), folder, folder_size);
+    result[folder_size] = '/';
+    memcpy(result + folder_size + 1, path, size);
+    return result;
+}
+
 int run_client(int argument_count, char **arguments) {
+    if (argument_count == 3 && strcmp(arguments[0], "save") == 0) arguments[2] = make_whole_path(arguments[2]);
+    if (argument_count > 1 && strcmp(arguments[0], "load") == 0) arguments[1] = make_whole_path(arguments[1]);
     // The input is read only when the command says that there is one. An agent can have an input that never ends.
     bool has_input = argument_count > 0 && (strcmp(arguments[0], "set") == 0 || strcmp(arguments[argument_count - 1], "-") == 0);
     Buffer request = {0};
@@ -69,7 +83,7 @@ int run_client(int argument_count, char **arguments) {
     write_bytes(connection, request.bytes, request.size);
     char kind;
     if (!read_bytes(connection, &kind, 1)) fail("the server gave no answer");
-    if (kind == 'r') run_program(connection, make_store_path("code"));
+    if (kind == 'r') run_program(connection, make_store_path(""));
     Buffer answer = {0};
     read_all(&answer, connection);
     write_bytes(STDOUT_FILENO, answer.bytes, answer.size);

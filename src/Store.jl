@@ -48,17 +48,20 @@ struct Store
     code_offsets::Dict{String,Int}
     free_places::Vector{UnitRange{Int}}
     # What the tasks do now.
+    last_number::Base.RefValue{Int}              # the short number of the newest thing; an edit changes it under `COMPILER_LOCK`
     compile_works::Dict{String,CompileWork}
     code_uses::Base.IdSet{CodeUse}
 end
 
 # `programs.parent` is the program that `changes` counts from. A change has a thing, one of its parts and the
-# new version of this part: a name, a place, or the hash of a content. A change without a version takes the
-# part away. `origins` holds each program that a program was made from: its parent, and for a merge also the
-# other one. The number of a program is greater than those of its origins. `test_runs` holds each set of
-# slots that ran for a test, where `test` is the key of the test. `results` has an outcome for one set of
-# keys in these slots.
-const STORE_VERSION = 4
+# new version of this part: a name, a place, the hash of a content, or a short number. A change without a version
+# takes the part away. `origins` holds each program that a program was made from: its parent, and for a merge also the
+# other one. The number of a program is greater than those of its origins. `saves` holds the hash of the files of each
+# program that `giulia save` wrote into a folder or that `giulia load` read. `commits` holds the program of each commit
+# of git that a load read, for one folder of its repository. A commit whose files are no program stands there with the
+# programs of its parents. `test_runs` holds each set of slots that ran for a test, where `test` is the key of the test.
+# `results` has an outcome for one set of keys in these slots.
+const STORE_VERSION = 5
 const STORE_TABLES = """
     PRAGMA locking_mode = EXCLUSIVE;
     PRAGMA journal_mode = WAL;
@@ -71,6 +74,8 @@ const STORE_TABLES = """
     CREATE TABLE IF NOT EXISTS changes (program INTEGER, thing TEXT, part INTEGER, version TEXT, PRIMARY KEY (program, thing, part)) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS changes_of_things ON changes (thing, part);
     CREATE TABLE IF NOT EXISTS branches (name TEXT PRIMARY KEY, program INTEGER NOT NULL) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS saves (hash TEXT, program INTEGER, PRIMARY KEY (hash, program)) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS commits (folder TEXT, id TEXT, program INTEGER, PRIMARY KEY (folder, id, program)) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS code (key TEXT PRIMARY KEY, offset INTEGER NOT NULL, size INTEGER NOT NULL, hash TEXT NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS test_runs (number INTEGER PRIMARY KEY, test TEXT NOT NULL, slots TEXT NOT NULL, UNIQUE (test, slots));
     CREATE TABLE IF NOT EXISTS results (run INTEGER, keys TEXT, outcome INTEGER NOT NULL, PRIMARY KEY (run, keys)) WITHOUT ROWID;
@@ -91,11 +96,12 @@ function open_store(folder::String)
     code_path = joinpath(folder, "code")
     code_file = open(code_path; read = true, write = true, create = true)
     wait_for_old_processes(code_file)
-    store = Store(ReentrantLock(), database, code_path, code_file, Dict(), Dict(), Dict(), [], Dict(), Base.IdSet{CodeUse}())
+    last_number = Ref(something(only(only(run_query!(database, "SELECT MAX(CAST(version AS INTEGER)) FROM changes WHERE part = ?", PART_SHORT_NUMBER))), 0))
+    store = Store(ReentrantLock(), database, code_path, code_file, Dict(), Dict(), Dict(), [], last_number, Dict(), Base.IdSet{CodeUse}())
     remove_damaged_code!(store)
     run_transaction!(database) do
         if isempty(run_query!(database, "SELECT 1 FROM programs LIMIT 1"))
-            run_query!(database, "INSERT INTO branches VALUES ('main', ?)", add_program!(store, Int[], EditedProgram(EMPTY_PROGRAM.program, [], Set())))
+            add_branch!(store, "main", add_program!(store, Int[], EditedProgram(EMPTY_PROGRAM.program, [], Set())))
         end
     end
     return store
@@ -235,10 +241,12 @@ Make a branch that points to the program of another branch.
 function create_branch!(store::Store, name::String, source::String)
     change_store!(store) do
         isempty(run_query!(store.database, "SELECT 1 FROM branches WHERE name = ?", name)) || throw(StoreException("the branch $name exists"))
-        run_query!(store.database, "INSERT INTO branches VALUES (?, ?)", name, get_program_number(store, source))
+        add_branch!(store, name, get_program_number(store, source))
     end
     return nothing
 end
+
+add_branch!(store::Store, name::String, program::Int) = run_query!(store.database, "INSERT INTO branches VALUES (?, ?)", name, program)
 
 "Remove a branch. Its program stays until `collect_garbage!`."
 function delete_branch!(store::Store, name::String)

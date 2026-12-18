@@ -655,7 +655,7 @@ function parse_c_name!(parser::Parser, children::Vector{Node})
     end
     take_token!(parser)
     name = get_token(parser)
-    if name.kind != TOKEN_NAME || !is_adjacent(parser) || find_thing_number(get_text(parser.names, name.name)) != 0
+    if name.kind != TOKEN_NAME || !is_adjacent(parser) || is_thing_number(get_text(parser.names, name.name))
         return 0
     end
     take_token!(parser)

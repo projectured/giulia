@@ -1,6 +1,6 @@
 # The random comparison of the binder: after random edits with each command, each name has the thing that it had.
 
-using Giulia: EditException, edit_program, show_names
+using Giulia: EditException, edit_program, get_files, show_names
 
 load_helpers("NamedProgram")
 
@@ -13,12 +13,16 @@ find_content_names(content) = [String(match.match) for match in eachmatch(r"\.?(
 const RANDOM_NAMES = Dict("struct" => ["A", "B", "C"], "function" => ["f", "g", "h", "i"], "constant" => ["k", "l", "m"], "field" => ["a", "b", "c"])
 choose_name(random, kind) = rand(random, RANDOM_NAMES[rand(random) < 0.03 ? rand(random, sort!(collect(keys(RANDOM_NAMES)))) : kind])
 
-"Make a random definition, where the same few names come again and again. A name can have the number of a thing."
+"""
+Make a random definition, where the same few names come again and again. A name can have the number of a thing. Sometimes this is a thing with another name: a
+definition then gives it a new name, and a use is refused.
+"""
 function make_random_text(random, checked)
-    function make_name(kind)
+    function make_name(kind, other_share = 0.005)
         name = choose_name(random, kind)
         things = [thing for (thing, other) in checked.program.names if other == name && haskey(checked.program.contents, thing)]
-        (length(things) > 1 || rand(random) < 0.1) && !isempty(things) && return "var\"$name$(rand(random, sort!(things)))\""
+        rand(random) < other_share && (things = [thing for (thing, other) in checked.program.names if other in RANDOM_NAMES[kind]])
+        (length(things) > 1 || rand(random) < 0.1) && !isempty(things) && return name * write_low(checked.program.short_numbers[rand(random, sort!(things))])
         return name
     end
     type() = rand(random) < 0.5 ? "Int" : make_name("struct")
@@ -30,18 +34,25 @@ function make_random_text(random, checked)
         choice == 4 && return "x"
         return "$(make_name("function"))($(join((make_value(depth - 1) for _ in 1:rand(random, 0:2)), ", ")))"
     end
+    # A comment belongs to the definition below it. A function without a method can have one too.
+    rand(random) < 0.1 && return "# Note $(rand(random, 1:3)).\n" * (rand(random) < 0.3 ? "function $(make_name("function", 0.1)) end" : make_random_text(random, checked))
     choice = rand(random, 1:7)
-    choice == 1 && return "const $(make_name("constant")) = $(rand(random, 0:9))"
-    choice <= 3 && return "struct $(make_name("struct"))\n" * join(" $field::$(type())\n" for field in shuffle(random, RANDOM_NAMES["field"])[1:rand(random, 0:3)]) * "end"
+    choice == 1 && return "const $(make_name("constant", 0.1)) = $(rand(random, 0:9))"
+    choice <= 3 && return "struct $(make_name("struct", 0.1))\n" * join(" $field::$(type())\n" for field in shuffle(random, RANDOM_NAMES["field"])[1:rand(random, 0:3)]) * "end"
     # An argument or a variable can have the name of a thing.
     argument, variable = rand(random) < 0.7 ? "x" : choose_name(random, "function"), choose_name(random, "constant")
-    return "function $(make_name("function"))($argument::$(type()))\n $variable = $(make_value(1))\n return $(make_value(2))\nend"
+    return "function $(make_name("function", 0.1))($argument::$(type()))\n $variable = $(make_value(1))\n return $(make_value(2))\nend"
 end
 
-"Whether a text can not come back, because a name in it has no number and more than one field has this name. The agent must then choose."
-function is_field_unclear(exception, texts)
-    found = exception isa EditException ? match(r"has more than one field (\w+):", exception.message) : nothing
-    return found !== nothing && any(text -> contains(text, Regex("\\.$(found[1])\\b")), texts)
+"""
+Whether a text can not come back, because a name in it has no number and more than one thing has this name. The agent must then choose. One edit can give two
+things a name that no thing had.
+"""
+function is_name_unclear(exception, texts)
+    found = exception isa EditException ? match(r"(has more than one field|more than one thing has the name) (\w+):", exception.message) : nothing
+    found === nothing && return false
+    start = startswith(found[1], "has") ? "\\." : "(?<![\\w.])"
+    return any(text -> contains(text, Regex("$start$(found[2])\\b")), texts)
 end
 
 """
@@ -59,7 +70,9 @@ end
 "Choose a random command and its input for a program. The command has its name first."
 function choose_random_edit(random, checked)
     (; program) = checked
-    references = sort!([show_names(checked, ["~" * thing for thing in keys(program.contents)]); [only(show_names(checked, ["~" * thing])) for thing in keys(program.names)]])
+    # Two `~` ask for the name with its number. A method has the names and the numbers of its function and of its types.
+    slots = Set(Giulia.get_thing_slot(program, thing) for thing in Iterators.flatten((keys(program.contents), keys(program.names))))
+    references = sort!(show_names(checked, [replace(slot, "~" => "~~") for slot in slots]))
     choice = rand(random)
     (choice < 0.5 || isempty(references)) && return ["set"], join((make_random_text(random, checked) for _ in 1:rand(random, 1:3)), "\n")
     choice < 0.65 && return ["rename", rand(random, references), choose_name(random, rand(random, ["struct", "function", "constant", "field"]))], ""
@@ -77,7 +90,12 @@ function check_edited_program(checked)
         any(name in names for names in values(RANDOM_NAMES)) && length(get_live_things(checked.program, name)) == 1 || continue
         contains(content.text, Regex("\\b$name(::| = )")) || error("$name has no thing in $(content.text)")
     end
-    is_same(checked, make_checked_program(checked.program)) || error("the checks are not those of a new compiler")
+    (; names, short_numbers) = checked.program
+    keys(names) == keys(short_numbers) && allunique(values(short_numbers)) || error("not each name has a number of its own: $names $short_numbers")
+    other = make_checked_program(checked.program)
+    is_same(checked, other) || error("the checks are not those of a new compiler")
+    # The compiler keeps the text of each thing, and uses it again when nothing of it changed.
+    get_files(checked) == get_files(other) || error("the files for git are not those of a new compiler")
 end
 
 """
@@ -85,7 +103,7 @@ Make random edits of one program. After each one, the names of each content that
 name without a thing can get one, and `bind` changes one thing into another. Return how many edits were made, refused, and bound an open name.
 """
 function check_random_edits(random, edit_count)
-    counts = Dict(name => 0 for name in (:made, :refused, :opened, :shown, :unclear, :valid))
+    counts = Dict(name => 0 for name in (:made, :refused, :opened, :shown, :unclear, :valid, :other_name))
     checked = make_checked_program(Giulia.EMPTY_PROGRAM.program)
     for _ in 1:edit_count
         (; program) = checked
@@ -117,6 +135,10 @@ function check_random_edits(random, edit_count)
             end
         end
         check_edited_program(after)
+        for (thing, number) in after.program.short_numbers
+            get(program.short_numbers, thing, number) == number || error("the thing $thing has another number, after $arguments $input")
+        end
+        arguments[1] == "set" && (counts[:other_name] += any(((thing, name),) -> get(program.names, thing, name) != name, after.program.names))
         # The text that an agent sees leads back to the same things.
         if rand(random) < 0.2
             counts[:shown] += 1
@@ -126,7 +148,7 @@ function check_random_edits(random, edit_count)
                 changes = try
                     edit_program(Giulia.make_edit("set", String[], text), after).changes
                 catch exception
-                    is_field_unclear(exception, [content.text]) ? (counts[:unclear] += 1; []) : rethrow()
+                    is_name_unclear(exception, [content.text]) ? (counts[:unclear] += 1; []) : rethrow()
                 end
                 isempty(changes) || error("the text does not lead back: $text")
             end

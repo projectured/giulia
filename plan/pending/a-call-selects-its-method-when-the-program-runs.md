@@ -328,7 +328,7 @@ end
   union of both. Otherwise it is `Any`. In the editor, the methods of 571 of 1,261 functions give one type, or one type and
   `nothing`.
 - **A use of a field of an object without a known type** keeps the name of the field, as the plan of
-  [the bound database](the-program-is-a-bound-database.md) says. This plan refuses such a use. [Plan D](a-field-is-found-by-its-name.md) adds it.
+  [the bound database](../done/the-program-is-a-bound-database.md) says. This plan refuses such a use. [Plan D](a-field-is-found-by-its-name.md) adds it.
 
 ## 10. The cost of an edit
 

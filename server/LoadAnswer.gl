@@ -1,0 +1,792 @@
+# The command `load`: bring the programs of a git repository into the store. That of a commit comes with those of the commits that it was made from, so the
+# store knows from which program each one was made, and a merge of two branches has its start. `compiler/Load.gl` reads the files of one program.
+
+# A folder of a git repository. `prefix` is the folder in the repository, such as `model/`, or "". `reader` is a process that gives the objects of git.
+struct GitFolder
+    path::String
+    prefix::String
+    reader::StartedProgram
+end
+
+# A commit, and the commits that it was made from.
+struct GitCommit
+    id::String
+    parents::Vector{String}
+end
+
+# The program files of a commit without the file `hash`: the name, the object of git and the SHA-256 of each one. `has_hash` is false when the commit has
+# no file `hash`, and `fault` says why the files can not be read, or is "".
+struct CommitFiles
+    names::Vector{String}
+    objects::Vector{String}
+    hashes::Vector{String}
+    has_hash::Bool
+    fault::String
+end
+
+# What a load has in memory. `number` is the last program that it wrote, or the first one of the origins of the last commit, and `files` has the SHA-256
+# of each of its files when `has_files` is true. The next commit mostly was made from it.
+mutable struct GitLoad
+    store::Store
+    git::GitFolder
+    number::Int
+    files::CommitFiles
+    has_files::Bool
+    objects::TextTable                       # the objects of git whose SHA-256 the load knows
+    object_hashes::Vector{String}            # by the numbers of `objects`
+    last_number::Int                         # the short number after which the next edit gives numbers
+end
+
+# A program that a load made from the files of a commit, or `fault`, which says why the files are no program. `start_number` is the short number after which
+# the edit gave numbers.
+struct LoadedProgram
+    bound::BoundProgram
+    fault::String
+    start_number::Int
+end
+
+# The places that other programs gave to things, by the long numbers of the things.
+struct ThingPlaces
+    numbers::Vector{String}
+    places::Vector{String}
+end
+
+# Let a branch have the program that a commit has in a folder. A branch that does not exist is made. One that exists keeps its program when this was made
+# from that of the commit, and gets the one of the commit when this was made from its own.
+function answer_load(store::Store, folder::String, branch::String, name::String)
+    git = open_git_folder(store, folder)
+    id = find_commit(store, git, name)
+    load = GitLoad(store, git, 0 - 1, make_commit_files(), false, make_text_table(), String[], find_last_short_number(store))
+    files = read_commit_files(load, id)
+    if files.fault != ""
+        refuse_request(store, files.fault)
+    end
+    if !files.has_hash
+        refuse_request(store, combine_texts(["the commit ", name, " has no program in ", folder, ": the file `", HASH_FILE, "` is missing"]))
+    end
+    commits = list_commits(store, git, id, list_known_commits(store, git.prefix))
+    skipped = String[]
+    faults = String[]
+    for commit in commits
+        fault = load_commit_in_copy!(load, commit)
+        if fault != ""
+            if commit.id == id
+                refuse_request(store, fault)
+            end
+            push!(skipped, commit.id)
+            push!(faults, fault)
+            skip_commit!(load, commit)
+        end
+    end
+    number = find_commit_program(store, git.prefix, id, compute_list_hash(files.names, files.hashes))
+    if number == 0
+        refuse_request(store, combine_texts(["the files of the commit ", name, " are no program, as the load of a later commit said"]))
+    end
+    number = give_program!(store, branch, number)
+    finish_program(git.reader)
+    writer = make_json_writer()
+    open_object!(writer)
+    write_text_field!(writer, "branch", branch)
+    write_number_field!(writer, "program", number)
+    write_number_field!(writer, "commits", length(commits))
+    write_faults!(writer, open_program(store, number))
+    if length(skipped) > 0
+        write_key!(writer, "skipped")
+        open_list!(writer)
+        for index in 1:length(skipped)
+            start_value!(writer)
+            open_object!(writer)
+            write_text_field!(writer, "commit", skipped[index])
+            write_text_field!(writer, "error", faults[index])
+            close_object!(writer)
+        end
+        close_list!(writer)
+    end
+    close_object!(writer)
+    return make_answer(true, writer)
+end
+
+function make_commit_files()
+    return CommitFiles(String[], String[], String[], false, "")
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------------- git
+
+function open_git_folder(store::Store, path::String)
+    prefix = remove_line_end(run_git(store, path, ["rev-parse", "--show-prefix"], UInt8[]))
+    return GitFolder(path, prefix, start_program(["git", "-C", path, "cat-file", "--batch"]))
+end
+
+# Run `git` in a folder, and return what it wrote. When it fails, the request ends with its message.
+function run_git(store::Store, path::String, arguments::Vector{String}, input::Vector{UInt8})
+    words = ["git", "-C", path]
+    for argument in arguments
+        push!(words, argument)
+    end
+    ended = run_program(words, input)
+    if ended.code == NOT_STARTED
+        refuse_request(store, combine_texts(["the command `git` can not run: ", remove_spaces(ended.message)]))
+    elseif ended.code != 0
+        refuse_request(store, combine_texts(["git says about ", path, ": ", remove_spaces(ended.message)]))
+    end
+    return ended.output
+end
+
+# The commit that a text such as `HEAD` or `main~2` names.
+function find_commit(store::Store, git::GitFolder, name::String)
+    if ncodeunits(name) > 0 && get_byte(name, 1) == 45
+        refuse_request(store, combine_texts([name, " is no name of a commit"]))
+    end
+    return remove_line_end(run_git(store, git.path, ["rev-parse", "--verify", "--quiet", combine_texts([name, "^{commit}"])], UInt8[]))
+end
+
+# A commit with all those that it was made from, without `known` and all that these were made from. Each one comes behind its parents.
+function list_commits(store::Store, git::GitFolder, id::String, known::Vector{String})
+    input = UInt8[]
+    append_text!(input, id)
+    for commit in known
+        append_text!(input, "\n^")
+        append_text!(input, commit)
+    end
+    push!(input, UInt8(10))
+    commits = GitCommit[]
+    for line in split_lines(run_git(store, git.path, ["rev-list", "--parents", "--topo-order", "--reverse", "--ignore-missing", "--stdin"], input))
+        words = split_words(line)
+        parents = String[]
+        for index in 2:length(words)
+            push!(parents, words[index])
+        end
+        push!(commits, GitCommit(words[1], parents))
+    end
+    return commits
+end
+
+# The parts of a text between spaces.
+function split_words(text::String)
+    words = String[]
+    first = 1
+    for place in 1:(ncodeunits(text) + 1)
+        if place > ncodeunits(text) || get_byte(text, place) == 32
+            if place > first
+                push!(words, get_text_part(text, first, place - 1))
+            end
+            first = place + 1
+        end
+    end
+    return words
+end
+
+# A text without the spaces, tabs and line ends at its start and its end.
+function remove_spaces(text::String)
+    first = 1
+    last = ncodeunits(text)
+    while first <= last && is_space_byte(get_byte(text, first))
+        first = first + 1
+    end
+    while last >= first && is_space_byte(get_byte(text, last))
+        last = last - 1
+    end
+    return get_text_part(text, first, last)
+end
+
+function is_space_byte(byte::Int)
+    return byte == 32 || byte >= 9 && byte <= 13
+end
+
+# The bytes of an object of git, which git names with `name`. `is_found` is false when git has no such object.
+struct GitObject
+    bytes::Vector{UInt8}
+    is_found::Bool
+end
+
+# Git answers each name with a line `<object> <kind> <size>`, the bytes of the object and a line end; or with the line `<name> missing`.
+function read_object(store::Store, git::GitFolder, name::String)
+    line = UInt8[]
+    append_text!(line, name)
+    push!(line, UInt8(10))
+    write_bytes(git.reader.input, line)
+    head = read_line_bytes(git.reader.output)
+    size_text = get_text_part(head, find_last_byte(head, 32) + 1, ncodeunits(head))
+    if size_text == ""
+        refuse_request(store, combine_texts(["git ended while the server read ", name]))
+    end
+    if size_text == "missing"
+        return GitObject(UInt8[], false)
+    end
+    bytes = make_bytes(read_number_text(size_text))
+    read_bytes!(git.reader.output, bytes, 1, length(bytes))
+    read_bytes!(git.reader.output, make_bytes(1), 1, 1)
+    return GitObject(bytes, true)
+end
+
+# A line of a file without its end, or "" at the end of the file.
+function read_line_bytes(file::Int)
+    line = UInt8[]
+    byte = make_bytes(1)
+    while read_bytes!(file, byte, 1, 1) == 1 && byte[1] != UInt8(10)
+        push!(line, byte[1])
+    end
+    return make_text(line)
+end
+
+# Add the program files of a folder of git to a list. An object of a folder has for each file its mode, a space, its name, a zero byte, and its number with
+# `id_size` bytes. A folder whose name starts with `.` has no program files.
+function add_git_files!(store::Store, git::GitFolder, object::String, folder::String, id_size::Int, files::CommitFiles)::Int
+    bytes = read_object(store, git, object).bytes
+    place = 1
+    while place <= length(bytes)
+        space = place
+        while bytes[space] != UInt8(32)
+            space = space + 1
+        end
+        last = space
+        while bytes[last] != UInt8(0)
+            last = last + 1
+        end
+        mode = get_bytes_text(bytes, place, space - 1)
+        name = get_bytes_text(bytes, space + 1, last - 1)
+        id = UInt8[]
+        for index in (last + 1):(last + id_size)
+            push!(id, codeunit(HEX_DIGITS, Int(bytes[index] >>> 4) + 1))
+            push!(id, codeunit(HEX_DIGITS, Int(bytes[index] & UInt8(15)) + 1))
+        end
+        place = last + id_size + 1
+        if mode == "40000"
+            if get_byte(name, 1) != 46
+                add_git_files!(store, git, make_text(id), combine_texts([folder, name, "/"]), id_size, files)
+            end
+        elseif starts_with(mode, "100") && is_program_file(combine_texts([folder, name]))
+            push!(files.names, combine_texts([folder, name]))
+            push!(files.objects, make_text(id))
+        end
+    end
+    return length(files.names)
+end
+
+function get_bytes_text(bytes::Vector{UInt8}, first::Int, last::Int)
+    part = UInt8[]
+    for index in first:last
+        push!(part, bytes[index])
+    end
+    return make_text(part)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the files
+
+# The program files of a commit with the SHA-256 of each one. They must fit to the file `hash`.
+function read_commit_files(load::GitLoad, commit::String)
+    store = load.store
+    git = load.git
+    found = make_commit_files()
+    add_git_files!(store, git, combine_texts([commit, ":", git.prefix]), "", div(ncodeunits(commit), 2), found)
+    files = make_commit_files()
+    hash = ""
+    has_hash = false
+    for index in 1:length(found.names)
+        if found.names[index] == HASH_FILE
+            hash = remove_line_end(make_text(read_object(store, git, found.objects[index]).bytes))
+            has_hash = true
+        else
+            push!(files.names, found.names[index])
+            push!(files.objects, found.objects[index])
+        end
+    end
+    if !has_hash
+        return files
+    end
+    for object in files.objects
+        push!(files.hashes, get_object_hash!(load, object))
+    end
+    if compute_list_hash(files.names, files.hashes) != hash
+        return CommitFiles(files.names, files.objects, files.hashes, true, combine_texts(["the files of the commit ", commit, " do not fit to its file `", HASH_FILE,
+                                                                                          "`; only `giulia save` writes files that a program can come from"]))
+    end
+    return CommitFiles(files.names, files.objects, files.hashes, true, "")
+end
+
+function get_object_hash!(load::GitLoad, object::String)
+    number = get_number!(load.objects, object)
+    if number > length(load.object_hashes)
+        push!(load.object_hashes, compute_sha256(read_object(load.store, load.git, object).bytes))
+    end
+    return load.object_hashes[number]
+end
+
+function read_object_text(load::GitLoad, object::String)
+    return make_text(read_object(load.store, load.git, object).bytes)
+end
+
+# The names and the SHA-256 of the files that a program has.
+function make_printed_files(saved::Vector{SavedFile})
+    files = make_commit_files()
+    for file in saved
+        push!(files.names, file.name)
+        push!(files.hashes, compute_text_sha256(file.text))
+    end
+    return files
+end
+
+# The SHA-256 of a file in a list, or "" when the list does not have it.
+function find_file_hash(files::CommitFiles, name::String)
+    place = find_text_place(files.names, name)
+    if place == 0
+        return ""
+    end
+    return files.hashes[place]
+end
+
+# ----------------------------------------------------------------------------------------------------------------------------- the commits
+
+# The same in a copy of this request. The runtime has no garbage collector yet, and a commit of 10,000 functions takes about 40 MB, so the copy gives this
+# memory back at its end. It gives back what `load` keeps for the next commit. A copy that refuses the request answers the agent itself and gives back no
+# byte, and then this request ends too.
+function load_commit_in_copy!(load::GitLoad, commit::GitCommit)
+    store = load.store
+    output = make_memory_file()
+    fault = make_memory_file()
+    process = copy_process()
+    if process == 0
+        replace_file(2, fault)
+        connect_again!(store)
+        start_reading!(store)
+        known = length(load.object_hashes)
+        reason = load_commit!(load, commit)
+        write_bytes(output, make_load_state(load, reason, known))
+        end_process(0)
+    end
+    code = wait_for_process(process)
+    words = read_at(output, 0, get_file_size(output))
+    close_file(output)
+    if code != 0
+        reason = read_memory_file(fault)
+        if reason == ""
+            reason = combine_texts(["the process of the commit ", commit.id, " ended with ", describe_process_end(code)])
+        end
+        refuse_request(store, combine_texts(["a fault in the server: ", reason]))
+    end
+    close_file(fault)
+    if length(words) == 0
+        end_process(0)
+    end
+    # The copy wrote after the start of the transaction that this request reads in.
+    run_commands!(store.database, "COMMIT; BEGIN")
+    return read_load_state!(load, make_text(words))
+end
+
+# What a copy gives back after a commit: why the files of the commit are no program, or "", and what `load` keeps for the next commit. `known` is the count
+# of the objects of git whose SHA-256 the load knew before the copy.
+function make_load_state(load::GitLoad, reason::String, known::Int)
+    bytes = UInt8[]
+    append_field!(bytes, reason)
+    append_number_field!(bytes, load.number)
+    append_number_field!(bytes, load.last_number)
+    append_flag_field!(bytes, load.has_files)
+    # The files of a program that the load printed have no objects of git.
+    files = load.files
+    append_text_fields!(bytes, files.names)
+    append_text_fields!(bytes, files.objects)
+    append_text_fields!(bytes, files.hashes)
+    append_flag_field!(bytes, files.has_hash)
+    append_field!(bytes, files.fault)
+    append_number_field!(bytes, length(load.object_hashes) - known)
+    for number in known + 1:length(load.object_hashes)
+        append_field!(bytes, get_text(load.objects, number))
+        append_field!(bytes, load.object_hashes[number])
+    end
+    return bytes
+end
+
+function append_text_fields!(bytes::Vector{UInt8}, texts::Vector{String})
+    append_number_field!(bytes, length(texts))
+    for text in texts
+        append_field!(bytes, text)
+    end
+end
+
+function read_text_fields!(reader::TextReader)
+    texts = String[]
+    count = read_number_field!(reader)
+    for index in 1:count
+        push!(texts, read_field!(reader))
+    end
+    return texts
+end
+
+function append_flag_field!(bytes::Vector{UInt8}, flag::Bool)
+    if flag
+        append_number_field!(bytes, 1)
+    else
+        append_number_field!(bytes, 0)
+    end
+end
+
+# Take what a copy gave back after a commit into `load`, and return why the files of the commit are no program, or "".
+function read_load_state!(load::GitLoad, text::String)
+    reader = TextReader(text, 1)
+    reason = read_field!(reader)
+    load.number = read_number_field!(reader)
+    load.last_number = read_number_field!(reader)
+    load.has_files = read_number_field!(reader) == 1
+    names = read_text_fields!(reader)
+    objects = read_text_fields!(reader)
+    hashes = read_text_fields!(reader)
+    has_hash = read_number_field!(reader) == 1
+    load.files = CommitFiles(names, objects, hashes, has_hash, read_field!(reader))
+    count = read_number_field!(reader)
+    for index in 1:count
+        get_number!(load.objects, read_field!(reader))
+        push!(load.object_hashes, read_field!(reader))
+    end
+    return reason
+end
+
+# Give a commit its program: one that the store has already and that was made from the programs of all parents, or a new one. Return why the files of the
+# commit are no program, or "".
+function load_commit!(load::GitLoad, commit::GitCommit)
+    store = load.store
+    prefix = load.git.prefix
+    files = read_commit_files(load, commit.id)
+    if files.fault != ""
+        return files.fault
+    end
+    if !files.has_hash
+        skip_commit!(load, commit)
+        return ""
+    end
+    hash = compute_list_hash(files.names, files.hashes)
+    origins = find_origins(store, prefix, commit)
+    number = find_saved_program(store, hash, origins)
+    if number == 0
+        loaded = load_program!(load, commit.id, files, origins)
+        if loaded.fault != ""
+            return loaded.fault
+        end
+        changes = list_changes(loaded.bound)
+        start_writing!(store)
+        # Another agent can load the same commit at the same time.
+        number = find_saved_program(store, hash, origins)
+        if number == 0
+            move_short_numbers!(loaded.bound, loaded.start_number)
+            number = store_program!(loaded.bound, origins, changes)
+            add_save!(store, hash, number)
+            load.number = number
+            load.files = files
+            load.has_files = true
+        end
+    else
+        start_writing!(store)
+    end
+    add_commit!(store, prefix, commit.id, number)
+    end_writing!(store)
+    return ""
+end
+
+# A commit without a program of its own stands for the programs of its parents.
+function skip_commit!(load::GitLoad, commit::GitCommit)
+    store = load.store
+    start_writing!(store)
+    for number in find_origins(store, load.git.prefix, commit)
+        add_commit!(store, load.git.prefix, commit.id, number)
+    end
+    end_writing!(store)
+end
+
+# The programs of the parents of a commit, without those that another one of them was made from.
+function find_origins(store::Store, prefix::String, commit::GitCommit)
+    numbers = Int[]
+    for parent in commit.parents
+        for number in find_commit_programs(store, prefix, parent)
+            if !has_number(numbers, number)
+                push!(numbers, number)
+            end
+        end
+    end
+    origins = Int[]
+    for number in numbers
+        is_older = false
+        for other in numbers
+            is_older = is_older || other != number && is_ancestor(store, number, other)
+        end
+        if !is_older
+            push!(origins, number)
+        end
+    end
+    return origins
+end
+
+# The first program with a hash that was made from all of some others, or 0.
+function find_saved_program(store::Store, hash::String, origins::Vector{Int})
+    statement = prepare_query!(store, QUERY_SAVED_PROGRAMS, "SELECT program FROM saves WHERE hash = ? ORDER BY program")
+    bind_text!(statement, 1, hash)
+    for number in take_numbers!(statement)
+        is_made = true
+        for origin in origins
+            is_made = is_made && is_ancestor(store, origin, number)
+        end
+        if is_made
+            return number
+        end
+    end
+    return 0
+end
+
+function add_commit!(store::Store, folder::String, id::String, number::Int)
+    statement = prepare_query!(store, QUERY_ADD_COMMIT, "INSERT OR IGNORE INTO commits VALUES (?, ?, ?)")
+    bind_text!(statement, 1, folder)
+    bind_text!(statement, 2, id)
+    bind_number!(statement, 3, number)
+    run_statement!(statement)
+end
+
+# The programs that a commit stands for in a folder: its own one, or those of its parents when it has none.
+function find_commit_programs(store::Store, folder::String, id::String)
+    statement = prepare_query!(store, QUERY_COMMIT_PROGRAMS, "SELECT program FROM commits WHERE folder = ? AND id = ? ORDER BY program")
+    bind_text!(statement, 1, folder)
+    bind_text!(statement, 2, id)
+    return take_numbers!(statement)
+end
+
+# The first program that a commit stands for and that has a hash, or 0.
+function find_commit_program(store::Store, folder::String, id::String, hash::String)
+    statement = prepare_query!(store, QUERY_SAVED_PROGRAMS, "SELECT program FROM saves WHERE hash = ? ORDER BY program")
+    bind_text!(statement, 1, hash)
+    saved = take_numbers!(statement)
+    for number in find_commit_programs(store, folder, id)
+        if has_number(saved, number)
+            return number
+        end
+    end
+    return 0
+end
+
+function list_known_commits(store::Store, folder::String)
+    statement = prepare_query!(store, QUERY_KNOWN_COMMITS, "SELECT DISTINCT id FROM commits WHERE folder = ?")
+    bind_text!(statement, 1, folder)
+    ids = String[]
+    while next_row!(statement)
+        push!(ids, read_text_column(statement, 1))
+    end
+    return ids
+end
+
+# ----------------------------------------------------------------------------------------------------------------------------- the program
+
+# A program of the store, or the empty program 0.
+function open_loaded_program(store::Store, number::Int)
+    if number == 0
+        return open_base_program(store, 0)
+    end
+    return open_program(store, number)
+end
+
+# The program of a commit, as an edit of the first one of `origins`. A name in a text that did not change can mean another thing now. So the files that
+# differ are read completely, and at last all files. A definition that was not read can also be the reason of a refusal.
+function load_program!(load::GitLoad, commit::String, files::CommitFiles, origins::Vector{Int})
+    store = load.store
+    number = 0
+    if length(origins) > 0
+        number = origins[1]
+    end
+    if load.number != number
+        load.number = number
+        load.has_files = false
+    end
+    if !load.has_files
+        load.files = make_printed_files(print_files!(open_loaded_program(store, number)))
+        load.has_files = true
+    end
+    places = find_other_places(load, origins)
+    seed = read_commit_seed(commit)
+    start = combine_texts(["the files of the commit ", commit, " are no program: "])
+    numbers_place = find_text_place(files.names, NUMBERS_FILE)
+    if numbers_place == 0
+        return LoadedProgram(open_loaded_program(store, number), combine_texts([start, "the file `", NUMBERS_FILE, "` is missing"]), 0)
+    end
+    numbers = read_object_text(load, files.objects[numbers_place])
+    group_files = String[]
+    names = String[]
+    for index in 1:length(files.names)
+        if index != numbers_place
+            push!(group_files, files.names[index])
+            if find_file_hash(load.files, files.names[index]) != files.hashes[index]
+                push!(names, files.names[index])
+            end
+        end
+    end
+    is_complete = false
+    while true
+        read_names = sort_shown_texts(names)
+        is_last = is_complete && length(names) == length(group_files)
+        texts = String[]
+        for name in read_names
+            push!(texts, read_object_text(load, files.objects[find_text_place(files.names, name)]))
+        end
+        start_number = load.last_number
+        if find_last_short_number(store) > start_number
+            start_number = find_last_short_number(store)
+        end
+        bound = open_loaded_program(store, number)
+        start_edit!(bound, seed, start_number)
+        load_files!(bound, read_names, texts, numbers, is_complete)
+        if bound.fault == ""
+            take_places!(bound, places.numbers, places.places)
+        end
+        finish_edit!(bound)
+        if length(bound.error_lines) > 0
+            check_edit(bound)
+        end
+        if bound.fault != ""
+            if is_last
+                return LoadedProgram(bound, combine_texts([start, bound.fault]), start_number)
+            end
+            names = copy(group_files)
+            is_complete = true
+        else
+            load.last_number = bound.last_short_number
+            printed = make_printed_files(print_files!(bound))
+            wrong_files = String[]
+            for index in 1:length(files.names)
+                if find_file_hash(printed, files.names[index]) != files.hashes[index]
+                    push!(wrong_files, files.names[index])
+                end
+            end
+            for index in 1:length(printed.names)
+                if find_text_place(files.names, printed.names[index]) == 0
+                    push!(wrong_files, printed.names[index])
+                end
+            end
+            if length(wrong_files) == 0
+                return LoadedProgram(bound, "", start_number)
+            elseif is_last
+                return LoadedProgram(bound, combine_texts([start, "another program would come from ", list_file_names(wrong_files)]), start_number)
+            end
+            is_read = true
+            for name in wrong_files
+                if name != NUMBERS_FILE && find_text_place(files.names, name) != 0 && find_text_place(names, name) == 0
+                    is_read = false
+                    push!(names, name)
+                end
+            end
+            if is_complete && is_read
+                names = copy(group_files)
+            end
+            is_complete = true
+        end
+    end
+end
+
+# The seed of the long numbers that a load of a commit gives: the first 16 hex digits of the commit. So two loads of one commit give the same numbers.
+function read_commit_seed(commit::String)
+    seed = UInt64(0)
+    for place in 1:16
+        seed = seed << 4 | UInt64(read_hex_digit(get_byte(commit, place)))
+    end
+    return seed
+end
+
+# The places that only the origins behind the first one gave to their things. `load.number` is the first one. Without them, each thing that came with a
+# merge of git would look like one that moved.
+function find_other_places(load::GitLoad, origins::Vector{Int})
+    store = load.store
+    numbers = String[]
+    places = String[]
+    if length(origins) > 1
+        own = open_loaded_program(store, load.number)
+        for origin_index in 2:length(origins)
+            origin = origins[origin_index]
+            source = open_program(store, origin)
+            bases = BoundProgram[]
+            for base in find_merge_bases(store, origin, load.number)
+                push!(bases, open_base_program(store, base))
+            end
+            for number in list_changed_numbers(own, source)
+                place = list_stored_versions(source, number)[PART_PLACE]
+                own_place = list_stored_versions(own, number)[PART_PLACE]
+                if place != "" && !is_old_place(bases, number, place) && (own_place == "" || is_old_place(bases, number, own_place))
+                    thing = get_text(source.program.names, load_name!(source.program, number))
+                    index = find_text_place(numbers, thing)
+                    if index == 0
+                        push!(numbers, thing)
+                        push!(places, place)
+                    else
+                        places[index] = place
+                    end
+                end
+            end
+        end
+    end
+    sorted = ThingPlaces(String[], String[])
+    for index in compute_text_order(numbers)
+        push!(sorted.numbers, numbers[index])
+        push!(sorted.places, places[index])
+    end
+    return sorted
+end
+
+function is_old_place(bases::Vector{BoundProgram}, number::Int, place::String)
+    for base in bases
+        if list_stored_versions(base, number)[PART_PLACE] == place
+            return true
+        end
+    end
+    return false
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the branch
+
+# Let a branch have a program, and return the number of the program that it has then.
+function give_program!(store::Store, branch::String, number::Int)
+    while true
+        known = find_branch(store, branch)
+        if known != 0 && is_ancestor(store, number, known)
+            return known
+        end
+        if known != 0 && !is_made_from(store, number, known)
+            refuse_request(store, combine_texts(["the branch ", branch, " has edits that the commit does not have; load the commit into another branch, ",
+                                                 "and bring the two together with `giulia merge`"]))
+        end
+        start_writing!(store)
+        # Another agent can change the branch, or make it, before this load ends.
+        if find_branch(store, branch) == known
+            if known == 0
+                add_branch!(store, branch, number)
+            else
+                move_branch!(store, branch, number)
+            end
+            end_writing!(store)
+            return number
+        end
+        cancel_writing!(store)
+    end
+end
+
+# Whether a program has each edit of another one. An edit that was taken back is in no file, so a program of git with the same files counts as the other one.
+function is_made_from(store::Store, number::Int, known::Int)
+    if is_ancestor(store, known, number)
+        return true
+    end
+    bound = open_program(store, known)
+    if !has_contents(bound)
+        return true
+    end
+    statement = prepare_query!(store, QUERY_SAVED_PROGRAMS, "SELECT program FROM saves WHERE hash = ? ORDER BY program")
+    bind_text!(statement, 1, compute_files_hash(make_folder_files(print_files!(bound))))
+    for saved in take_numbers!(statement)
+        if is_ancestor(store, saved, number)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a program has a thing with a text.
+function has_contents(bound::BoundProgram)
+    count = load_things!(bound)
+    for index in 1:count
+        thing = load_thing!(bound, index)
+        if is_live(thing) && thing.content != ""
+            return true
+        end
+    end
+    return false
+end

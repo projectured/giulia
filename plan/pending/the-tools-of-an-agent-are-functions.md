@@ -1,7 +1,8 @@
 # The tools of an agent are functions
 
-> **Status (2026-12-17):** approved by the owner, who decided the main points in a discussion. Step 1 is done (section 10.1).
-> The owner accepted the change of the four queries that it proposed. The other steps start after step 6 of
+> **Status (2026-12-17):** approved by the owner, who decided the main points in a discussion. Steps 1, 2 and 3 are done (sections 10.1, 10.2 and 10.3).
+> The owner accepted the change of the four queries that step 1 proposed. Steps 2 and 3 do not wait for the server in Giulia
+> ([section 10](#10-the-steps)). Steps 4 to 7 start after step 6 of
 > [the compiler that compiles itself](the-compiler-compiles-itself.md), so the server is written one time.
 
 ## 1. The goal
@@ -100,17 +101,19 @@ documents and records, and not code. Section 10.1 has the count for the steps th
   comment. With a text, it gives the definitions that contain this text, and below each one the lines that contain it.
 - **`--in` limits a query to some groups.** A group is what a file is in git. The function has the same limit as an argument.
 
+Section 10.2 has the rules that step 2 added. [The anatomy](../../documentation/design/system-anatomy.md#the-queries) has an example of each answer.
+
 ### Change the program
 
 | Command | State | Function |
 |---|---|---|
-| `giulia set <branch>` | exists; its answer also gets the results of the tests | `set_text!` |
-| `giulia set <branch> --whole` | new | none |
-| `giulia delete <branch> <thing>` | exists | `delete_definition!` |
-| `giulia rename`, `bind`, `move` | come with [the bound database](the-program-is-a-bound-database.md) | `rename!`, `bind!`, `move!` |
-| `giulia branch`, `merge`, `take`, `delete-branch` | exist, or come with [the macros](the-macros-are-a-program-of-their-own.md) | none, because they are about more than one program |
+| `giulia set <branch>` | exists; its answer also has the results of the tests | `set_text!` |
+| `giulia set <branch> --whole` | exists | `set_whole_text!` |
+| `giulia delete <branch> <thing>`, `bind` | exist; their answers also have the results of the tests | `delete_thing!`, `bind_thing!` |
+| `giulia rename`, `move` | exist | `rename_thing!`, `move_thing!` |
+| `giulia branch`, `merge`, `take`, `delete-branch` | exist, and the answer of `merge` also has the results of the tests; `take` comes with [the macros](the-macros-are-a-program-of-their-own.md) | none, because they are about more than one program |
 
-- **`set` gives the results of the tests.** It stores the program first, so nothing is lost when the agent ends the command.
+- **`set`, `delete`, `bind` and `merge` give the results of the tests.** Each one stores the program first, so nothing is lost when the agent ends the command.
   The answer counts the tests that passed, and names each other one. `giulia test` stays.
 - **`set --whole` is the fallback for the whole program.** The text is the whole program, so a definition that is not in it
   is deleted. The answer lists each deleted one. Without `--whole`, a text can not delete anything, because the system can
@@ -252,7 +255,8 @@ An answer is JSON, as today. It goes into the memory of an agent, so its size ha
  "newer": ["sum_column(Table, Int)"]}
 ```
 
-- **An answer has at most 10,000 characters.** It says how much it left out. `--all` gives everything.
+- **The entries of an answer of `uses`, `list` and `compare` have at most 10,000 characters.** The answer says how many entries it left out. `--all` gives
+  everything. `show` has no limit, because an agent that changes a cut text and sends it back loses the rest.
 - **A large value is cut in its middle:** the first and the last elements, and the number of all of them.
 - **An error in the code** gives the reason, the text of the expression, and that nothing took effect.
 
@@ -271,6 +275,11 @@ An answer is JSON, as today. It goes into the memory of an agent, so its size ha
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit. Steps 2 to 7
 come before step 7 of the plan of the compiler, because the agents that change the compiler then have these tools.
 
+**The order.** The owner agreed on 2026-12-17 that step 2 starts before the server in Giulia exists. The things of a program, with
+all their uses, are in the compiler, and the compiler is in Giulia. So the queries are functions of the language now, and only the lines
+of Julia that read a command and write its answer are written again with the new server. The same holds for step 3. Two parts of step 2 need
+the tools as a program of their own, so they come with step 4: the one table of section 7 with its help, and the calls of the queries from the code of an agent.
+
 - [x] **Step 1: the probe.** It has two parts, and no compiler.
   *The instance:* the program of section 5, with deliberate kills at random moments, also between the last steps of a
   request.
@@ -280,13 +289,15 @@ come before step 7 of the plan of the compiler, because the agents that change t
   the report names what is missing, and the owner decides.
   *Done 2026-12-17*, see section 10.1. The first condition holds. The second one did not, and the owner accepted a change of
   the queries, with which they answer 90 to 91 %.
-- [ ] **Step 2: the queries.** `uses`, `compare`, `list` and `show` with more things, in the forms of section 4, as functions of the
-  tools and as commands, with the table and the help of section 7.
-  *Done when* each command and its function give the same answer in 1,000 random programs, `find_uses` agrees with a search in
-  the trees of the whole program, and the changed lines of `compare` make one text from the other.
-- [ ] **Step 3: the edits by text.** The results of the tests in the answer of `set`, `set --whole`, and `show --numbers`.
+- [x] **Step 2: the queries.** `uses`, `compare`, `list` and `show` with more things, in the forms of section 4, as functions of the
+  compiler and as commands. The table and the help of section 7, and the same answer from a command and from the code of an agent, come with step 4.
+  *Done when* `find_uses` agrees with a search in the contents of the whole program in 1,000 random programs, and the changed lines of `compare` make one
+  text from the other.
+  *Done 2026-12-17*, see section 10.2. Both conditions hold.
+- [x] **Step 3: the edits by text.** The results of the tests in the answer of `set`, `set --whole`, and `show --numbers`.
   *Done when* `show` and then `set --whole` change nothing in 1,000 random programs, and random changes of the whole text
   give the program of this text.
+  *Done 2026-12-17*, see section 10.3. Both conditions hold.
 - [ ] **Step 4: the instances.** `start`, `evaluate`, `forget`, `stop` and `instances`.
   *Done when* the example of section 3 runs without its `update`, and each case of section 5 that ends a request leaves the
   variables as they were.
@@ -357,6 +368,81 @@ points, the queries answer 90 % of the steps for the first judge and 91 % for th
 4. **`compare` prints the changed lines of each definition,** and not both texts. `show` gives the whole text.
 
 The scripts of this count and the 300 steps are not in the repository, because the records hold private text.
+
+### 10.2 What step 2 gave
+
+The four queries are functions in [Query.gl](../../compiler/Query.gl). [Query.jl](../../src/Query.jl) reads the words of a command and writes the JSON, and only this part is written again
+with the new server.
+
+**The rules that step 2 added.** They are proposals of the assistant:
+
+- **A method has its own uses.** `uses main wrap` gives the calls of each method, and `uses main 'wrap(Int)'` only those that call this one. A call with an error counts for each method,
+  because the checker does not know which one it means.
+- **A name with more than one meaning is no error in `uses`.** The answer has an entry for each thing with this name. Under `unbound` are the definitions where the name has no thing yet.
+- **`compare` goes from the first branch to the second one.** A definition is `changed`, or `bound` when its text is equal and a name in it means another thing. The definitions that only use
+  a renamed thing are not in the answer.
+- **A text in `list` is a part of one line,** with large and small letters as they are. It can stand in a comment, also in the one of a group.
+
+**The proof.** 30,000 random programs, after random edits in which many things have the same name: 638,000 uses agree with a search in all contents that the parser of Julia reads, and 189,000
+definitions with a random text agree with a search in all texts. The lines of `compare` made 77,000 changed definitions from the old ones. The random programs found two faults that the examples did not show:
+`compare` did not say a new comment of a function when a method of this function changed too, and it gave a removed thing a name that another thing has now.
+
+**The measures.** The median time of a request in a program with 10,000 functions:
+
+| Request | What it reads | Time |
+|---|---|---|
+| `show` of one or three definitions | these definitions | 0.3 to 0.4 ms |
+| `uses` of a function with 9 callers | the definitions that use it | 0.4 ms |
+| `uses` of a constant with 9,000 users, in the server alone | the first 200 of them, and the number of the others | 6 to 12 ms |
+| `list` | the groups | 1.2 ms |
+| `list --in` with a group of 10,000 definitions | the first 200 of them | 1.6 ms |
+| `list` with a text | each text | 3.8 ms |
+| `compare` with 100 changed definitions | all contents, and the texts of these | 4.7 ms |
+
+The limit of section 11 is 10 ms. [run-measures.jl](../../test/run-measures.jl) has these requests as number 10, but not the third one. The three that read much of the program need more time when other work fills the cache of the processor:
+`list` with a text then needed up to 18 ms and `compare` up to 22 ms. The first search after the start of the compiler prints each definition, and needs about 0.15 s.
+
+### 10.3 What step 3 gave
+
+`set` and `set --whole` are functions in [Binder.gl](../../compiler/Binder.gl) and [WholeText.gl](../../compiler/WholeText.gl). [The anatomy](../../documentation/design/system-anatomy.md#the-edits-by-text) has the
+form of the text, an example, and a table of what each of the two commands does.
+
+**The rules that step 3 added.** They are proposals of the assistant:
+
+- **The text of a program has a line for each group,** such as `# group motion.gl`. Without it, the way from the text back to the program loses the groups. `set` reads these lines too, so one
+  text can give many groups new definitions.
+- **`set --whole` also takes one group.** The text is then this group, and the others stay.
+- **The order is the one of the text.** Without `--whole`, a thing that exists keeps its place.
+- **An empty text is refused,** and also a text of a whole program without the line of a group, because both can come from a shell command that failed.
+- **One text gives each thing one name.** A text that gives one thing two names, or one name to two things, is refused.
+- **The exit code of `set` is 0 when the edit is stored,** also when a test does not pass. `giulia test` has the exit code of the tests.
+- **`delete`, `bind` and `merge` also give the results of the tests,** because they can change them. This plan named only `set` first, and the owner accepted the three others on 2026-12-17.
+  `rename` and `move` change no result, so they run no test.
+
+**The proof.** The comparison `texts` makes random edits of random programs in which many things have the same name. In 1,000 rounds:
+
+- 179,762 whole texts that did not change changed nothing, with and without the numbers.
+- 54,648 random changes of a whole text gave the program of this text. The test makes the expected text from the parts of the text, and not from the program. 14,054 of these texts also went into an empty
+  program, with `--whole` and without it, and all three programs have the same text.
+- 24,959 random changes of a whole group gave the program that the whole text with this group gives.
+
+**What the random texts found.** Six faults, and all are repaired. Three of them were in the edits before this step:
+
+- A text could give a function two names. The last one held, and no error said so.
+- Nobody could name one of two groups with the same name, because `set` and `move` did not read `motion₅₀.gl`.
+- The answer of an edit with a new comment of a group said `bound` in place of `changed`.
+
+**Deliberate faults.** [WholeTextTest.jl](../../test/WholeTextTest.jl) finds 115 of 126 random faults in `WholeText.gl`. The 11 others change nothing in what the compiler does.
+
+**The measures.** The median time of a request in a program with 10,000 functions and 617 kB of text, after a change of one function:
+
+| Request | Time | Memory that the compiler keeps |
+|---|---|---|
+| `set` with this function, and its tests | 10 to 30 ms | 0.3 MB |
+| `show` of the whole program | 14 ms | 3.5 MB, and 100 MB the first time |
+| `set --whole` with the whole program, and its tests | 100 ms | 70 MB |
+
+The whole text is a fallback, and no limit was set for it. [run-measures.jl](../../test/run-measures.jl) now has 250 ms as number 11, a proposal of the assistant.
 
 ## 11. The proof and the measures
 

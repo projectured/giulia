@@ -1,5 +1,5 @@
 # What an edit costs when the program is bound. The script stops when a row is not the one of section 7 of
-# plan/pending/the-program-is-a-bound-database.md. Then it makes the two merges of that section, with the
+# plan/done/the-program-is-a-bound-database.md. Then it makes the two merges of that section, with the
 # model and with git. Run: julia --startup-file=no probe/bound-database-costs.jl
 include("bound-database-compiler.jl")
 

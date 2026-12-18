@@ -1,0 +1,261 @@
+# The files of a program in a folder of a git repository: one for each group, the file `numbers`, and the file `hash`, which says that the others fit together.
+# `compiler/SavedText.gl` makes their texts.
+
+const HASH_FILE = "hash"
+const UNFINISHED_HASH = "a `giulia save` did not end\n"         # the file `hash` while the others change
+const SAVE_LOCK = "saves"                    # a file in the store, whose lock lets one save at a time write into folders
+
+# Some files by their names, in no order.
+struct FolderFiles
+    names::Vector{String}
+    texts::Vector{String}
+end
+
+# Write the files of a branch into a folder. Only a file with another text is written, and the file of a group that the program does not have any more is
+# deleted. The answer has the number of the program, and the names of both kinds of files.
+function answer_save(store::Store, branch::String, folder::String)
+    number = get_branch_program(store, branch)
+    bound = open_program(store, number)
+    files = make_folder_files(print_files!(bound))
+    hash = compute_files_hash(files)
+    lock = check_call(open_file(SAVE_LOCK, OPEN_READ_WRITE | OPEN_CREATE), "open the lock of the saves")
+    lock_file(lock, LOCK_ALONE)
+    found = read_folder(folder, "", FolderFiles(String[], String[]))
+    check_folder(store, folder, found)
+    start_writing!(store)
+    add_save!(store, hash, number)
+    end_writing!(store)
+    push!(files.names, HASH_FILE)
+    push!(files.texts, combine_texts([hash, "\n"]))
+    written = String[]
+    for index in 1:length(files.names)
+        place = find_text_place(found.names, files.names[index])
+        if place == 0 || found.texts[place] != files.texts[index]
+            push!(written, files.names[index])
+        end
+    end
+    deleted = String[]
+    for name in found.names
+        if find_text_place(files.names, name) == 0
+            push!(deleted, name)
+        end
+    end
+    if length(written) > 0 || length(deleted) > 0
+        write_folder_file(store, folder, HASH_FILE, UNFINISHED_HASH)
+        for name in written
+            if name != HASH_FILE
+                write_folder_file(store, folder, name, files.texts[find_text_place(files.names, name)])
+            end
+        end
+        for name in deleted
+            delete_folder_file(folder, name)
+        end
+        write_folder_file(store, folder, HASH_FILE, files.texts[length(files.texts)])
+    end
+    writer = make_json_writer()
+    open_object!(writer)
+    write_number_field!(writer, "program", number)
+    write_texts_field!(writer, "written", sort_shown_texts(written))
+    write_texts_field!(writer, "deleted", sort_shown_texts(deleted))
+    close_object!(writer)
+    return make_answer(true, writer)
+end
+
+function make_folder_files(saved::Vector{SavedFile})
+    files = FolderFiles(String[], String[])
+    for file in saved
+        push!(files.names, file.name)
+        push!(files.texts, file.text)
+    end
+    return files
+end
+
+# The place of a text in a list, or 0.
+function find_text_place(texts::Vector{String}, text::String)
+    for index in 1:length(texts)
+        if texts[index] == text
+            return index
+        end
+    end
+    return 0
+end
+
+# The hash of some files, from the SHA-256 of each one by its name. It is the SHA-256 of the list that `sha256sum` gives for them, in the order of their names. So a
+# program with another text has another hash, and git stops at each merge where both sides changed the program.
+function compute_files_hash(files::FolderFiles)
+    hashes = String[]
+    for text in files.texts
+        push!(hashes, compute_text_sha256(text))
+    end
+    return compute_list_hash(files.names, hashes)
+end
+
+# The hash of some files from the SHA-256 of each one.
+function compute_list_hash(names::Vector{String}, hashes::Vector{String})
+    bytes = UInt8[]
+    for index in compute_text_order(names)
+        append_text!(bytes, hashes[index])
+        append_text!(bytes, "  ")
+        append_text!(bytes, names[index])
+        push!(bytes, UInt8(10))
+    end
+    return compute_sha256(bytes)
+end
+
+# Say that a program has the files with a hash. A program that `collect` deleted gets no row.
+function add_save!(store::Store, hash::String, number::Int)
+    statement = prepare_query!(store, QUERY_ADD_SAVE, "INSERT OR IGNORE INTO saves SELECT ?, number FROM programs WHERE number = ?")
+    bind_text!(statement, 1, hash)
+    bind_number!(statement, 2, number)
+    run_statement!(statement)
+end
+
+function is_program_file(name::String)
+    return ends_with(name, ".gl") || name == NUMBERS_FILE || name == HASH_FILE
+end
+
+# Add the files of a folder that belong to a program, with `start` before their names. A folder such as `.git` has none.
+function read_folder(folder::String, start::String, files::FolderFiles)::FolderFiles
+    for entry in list_folder(folder)
+        path = combine_texts([folder, "/", entry.name])
+        name = combine_texts([start, entry.name])
+        if entry.is_folder
+            if get_byte(entry.name, 1) != 46 && !entry.is_link
+                read_folder(path, combine_texts([name, "/"]), files)
+            end
+        elseif is_program_file(name)
+            push!(files.names, name)
+            push!(files.texts, read_file(path))
+        end
+    end
+    return files
+end
+
+# Refuse a save that would destroy the work of a person: when the folder has files that no save wrote, or that changed after the save. After a merge of git that
+# stopped, the file `hash` has the marks of the conflict, and git has both versions of each file.
+function check_folder(store::Store, folder::String, found::FolderFiles)
+    place = find_text_place(found.names, HASH_FILE)
+    others = FolderFiles(String[], String[])
+    for index in 1:length(found.names)
+        if index != place
+            push!(others.names, found.names[index])
+            push!(others.texts, found.texts[index])
+        end
+    end
+    if place == 0
+        if length(others.names) == 0
+            return
+        end
+        refuse_request(store, combine_texts(["no `giulia save` wrote the files in ", folder, ": ", list_file_names(others.names), "; use a folder without such files"]))
+    end
+    hash = remove_line_end(found.texts[place])
+    if found.texts[place] == UNFINISHED_HASH || starts_with(hash, "<<<<<<<") || hash == compute_files_hash(others)
+        return
+    end
+    changed = String[]
+    saved = find_saved_files(store, hash)
+    if length(saved.names) > 0
+        for index in 1:length(others.names)
+            saved_place = find_text_place(saved.names, others.names[index])
+            if saved_place == 0 || saved.texts[saved_place] != others.texts[index]
+                push!(changed, others.names[index])
+            end
+        end
+        for name in saved.names
+            if find_text_place(others.names, name) == 0
+                push!(changed, name)
+            end
+        end
+    end
+    parts = ["the files in ", folder, " changed after the last `giulia save`"]
+    if length(changed) > 0
+        push!(parts, ": ")
+        push!(parts, list_file_names(changed))
+    end
+    push!(parts, "; take the change back with git, or bring it into a branch with `giulia set`")
+    refuse_request(store, combine_texts(parts))
+end
+
+function remove_line_end(text::String)
+    if ends_with(text, "\r\n")
+        return get_text_part(text, 1, ncodeunits(text) - 2)
+    elseif ends_with(text, "\n")
+        return get_text_part(text, 1, ncodeunits(text) - 1)
+    end
+    return text
+end
+
+# Some names of files in their order, with at most five of them.
+function list_file_names(names::Vector{String})
+    sorted = sort_shown_texts(names)
+    parts = String[]
+    for index in 1:length(sorted)
+        if index <= 5
+            if index > 1
+                push!(parts, ", ")
+            end
+            push!(parts, sorted[index])
+        end
+    end
+    if length(sorted) > 5
+        push!(parts, " and ")
+        push!(parts, make_number_text(length(sorted) - 5))
+        push!(parts, " more")
+    end
+    return combine_texts(parts)
+end
+
+# The files of the first program with a hash, when the store has such a program.
+function find_saved_files(store::Store, hash::String)
+    statement = prepare_query!(store, QUERY_SAVED_PROGRAM, "SELECT MIN(program) FROM saves WHERE hash = ?")
+    bind_text!(statement, 1, hash)
+    number = take_number!(statement)
+    if number == 0
+        return FolderFiles(String[], String[])
+    end
+    return make_folder_files(print_files!(open_program(store, number)))
+end
+
+function write_folder_file(store::Store, folder::String, name::String, text::String)
+    path = combine_texts([folder, "/", name])
+    slash = find_last_byte(path, 47)
+    if !make_folders(get_text_part(path, 1, slash - 1)) || !write_file(path, text)
+        refuse_request(store, combine_texts(["the folder ", folder, " can not have the files: ", describe_error()]))
+    end
+end
+
+# Delete a file, and each folder that is empty then.
+function delete_folder_file(folder::String, name::String)
+    delete_file(combine_texts([folder, "/", name]))
+    part = name
+    slash = find_last_byte(part, 47)
+    while slash > 0
+        part = get_text_part(part, 1, slash - 1)
+        if !delete_folder(combine_texts([folder, "/", part]))
+            return
+        end
+        slash = find_last_byte(part, 47)
+    end
+end
+
+function ends_with(text::String, end_text::String)
+    first = ncodeunits(text) - ncodeunits(end_text)
+    if first < 0
+        return false
+    end
+    for index in 1:ncodeunits(end_text)
+        if codeunit(text, first + index) != codeunit(end_text, index)
+            return false
+        end
+    end
+    return true
+end
+
+# The place of the last byte with a value in a text, or 0.
+function find_last_byte(text::String, byte::Int)
+    index = ncodeunits(text)
+    while index > 0 && get_byte(text, index) != byte
+        index = index - 1
+    end
+    return index
+end

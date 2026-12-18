@@ -1,0 +1,398 @@
+# The text of a whole program or of a whole group: how an agent sees it, and the way back. Each group of a program starts with a line such as
+# `# group motion.gl`, and the comment of the group is below it. A definition that is not in a whole text goes away.
+
+const GROUP_LINE = "# group "
+
+# The text of the program. With `is_for_file`, the text of each group is the one of its file in git, where each thing has its number.
+function show_program(bound::BoundProgram, is_for_file::Bool)
+    printer = Printer(bound.program.names, Note[], UInt8[], 0, 0, false)
+    for file in list_group_files(bound)
+        size = length(printer.bytes)
+        if size > 0 && !(printer.bytes[size] == UInt8(10) && printer.bytes[size - 1] == UInt8(10))
+            end_line!(printer)
+        end
+        print!(printer, GROUP_LINE)
+        print!(printer, file.name)
+        end_line!(printer)
+        text = show_group(bound, file.index, is_for_file)
+        if text != "" && get_group_comment(bound, file.index) == ""
+            end_line!(printer)
+        end
+        print!(printer, text)
+    end
+    return make_text(printer.bytes)
+end
+
+# The text of a group, with the comment of the group.
+function show_group(bound::BoundProgram, group::Int, is_for_file::Bool)
+    if !is_for_file
+        return print_group(bound, group, list_definitions!(bound, group), false)
+    end
+    first_methods = find_first_methods!(bound, list_group_files(bound))
+    sort_members!(bound, group)
+    members = load_members!(bound, group)
+    things = Int[]
+    for place in 1:length(members)
+        if has_line(bound, members, place, first_methods)
+            push!(things, members[place])
+        end
+    end
+    return print_group(bound, group, things, true)
+end
+
+# ----------------------------------------------------------------------------------------------------------------- the parts of a text
+
+# The part of a text that is about one group.
+struct TextPart
+    group_name::String                       # "" for the part before the first line of a group
+    first::Int
+    last::Int
+    line_count::Int                          # how many lines are before it
+end
+
+# The parts of a text. A text without a line of a group has one part. The line of a group is in no part.
+function split_text(text::String)
+    parts = TextPart[]
+    name = ""
+    first = 1
+    line_count = 0
+    count = 0
+    place = 1
+    is_after_comment = false
+    while place <= ncodeunits(text)
+        last = find_line_end(text, place)
+        next = read_group_line(text, place, last)
+        count = count + 1
+        # In a comment, such a line is a line of the comment.
+        if next != "" && !is_after_comment
+            if name != "" || has_code_or_comment(text, first, place - 1)
+                push!(parts, TextPart(name, first, place - 1, line_count))
+            end
+            name = next
+            first = last + 2
+            line_count = count
+        end
+        is_after_comment = get_byte(text, place) == 35
+        place = last + 2
+    end
+    push!(parts, TextPart(name, first, ncodeunits(text), line_count))
+    return parts
+end
+
+# The name of the group in a line, or "".
+function read_group_line(text::String, first::Int, last::Int)
+    size = ncodeunits(GROUP_LINE)
+    if last < first + size
+        return ""
+    end
+    for place in 1:size
+        if get_byte(text, first + place - 1) != get_byte(GROUP_LINE, place)
+            return ""
+        end
+    end
+    while get_byte(text, last) == 32
+        last = last - 1
+    end
+    name = get_text_part(text, first + size, last)
+    if !is_group_name(name) && !is_exact_group_name(name)
+        return ""
+    end
+    return name
+end
+
+function has_code_or_comment(text::String, first::Int, last::Int)
+    for place in first:last
+        byte = get_byte(text, place)
+        if byte != 10 && byte != 32
+            return true
+        end
+    end
+    return false
+end
+
+# Whether each line of a text is empty or a comment.
+function has_only_comments(text::String)
+    is_inside = false
+    for place in 1:ncodeunits(text)
+        byte = get_byte(text, place)
+        if byte == 10
+            is_inside = false
+        elseif byte == 35
+            is_inside = true
+        elseif byte != 32 && !is_inside
+            return false
+        end
+    end
+    return true
+end
+
+# Read a part. A group can have no definition, and only a comment.
+function read_text_part(bound::BoundProgram, text::String, part::TextPart)
+    names = bound.program.names
+    code = get_text_part(text, part.first, part.last)
+    if part.group_name == "" || !has_only_comments(code)
+        return read_definitions(code, names)
+    end
+    # The reader takes a comment only with a definition.
+    reading = read_definitions(combine_texts([code, "\n\nconst A = 1\n"]), names)
+    if length(reading.definitions[1].notes) > 0
+        # Only the first comment is the one of the group.
+        comments = read_tokens(code, names).comments
+        add_error!(reading, comments[length(comments)].line, "no definition is below this comment; write a comment above its definition")
+    end
+    reading.definitions = Definition[]
+    return reading
+end
+
+# Read a text, and find the group of each part. The result is empty when the text has errors.
+function read_text!(bound::BoundProgram, text::String, group_name::String, is_whole::Bool)
+    edits = TextEdit[]
+    parts = split_text(text)
+    for part in parts
+        reading = read_text_part(bound, text, part)
+        for index in 1:length(reading.error_lines)
+            push!(bound.error_lines, reading.error_lines[index] + part.line_count)
+            push!(bound.error_messages, reading.error_messages[index])
+        end
+        push!(edits, TextEdit(bound, 0, false, is_whole, 0, 2 * length(reading.definitions), String[], reading, Int[]))
+    end
+    if length(bound.error_lines) > 0
+        return TextEdit[]
+    end
+    groups = Int[]
+    for index in 1:length(parts)
+        name = parts[index].group_name
+        if name == ""
+            name = group_name
+        elseif group_name != "" && name != group_name
+            refuse!(bound, combine_texts(["the request is about the group ", group_name, ", and the text has a line for the group ", name]))
+        end
+        if name != "" && bound.fault == ""
+            edit = edits[index]
+            edit.group = find_group!(bound, name)
+            edit.is_group_named = true
+            if has_number(groups, edit.group)
+                refuse!(bound, combine_texts(["the text has two parts for the group ", name]))
+            end
+            push!(groups, edit.group)
+        end
+    end
+    return edits
+end
+
+# ---------------------------------------------------------------------------------------------------------------------- a whole text
+
+# Where the line of a function goes. It is not in a whole text when it has no comment and the function has a method.
+const LINE_FOLLOWS = 0                       # directly before the first method
+const LINE_STAYS = 1                         # it stays where it is, because it did not stand before the first method
+const LINE_PLACED = 2                        # the text has it, or it has its new place
+
+# A whole text while its things are set. The lists have an entry for each thing by its place in `things`.
+mutable struct WholeEdit
+    bound::BoundProgram
+    edits::Vector{TextEdit}
+    covered::Vector{Int}                     # 1 for a group that the text is about
+    given::Vector{Int}                       # 1 for a thing that the text defines
+    lines::Vector{Int}                       # for a function: where its line goes
+end
+
+# Make the program of a text. With a name of a group, the text is this group, and the other groups stay. A thing keeps its number when the text has a
+# definition with its name, and its place when the order of the text allows it.
+function set_whole_text!(bound::BoundProgram, text::String, group_name::String)
+    edits = read_text!(bound, text, group_name, true)
+    for edit in edits
+        if !edit.is_group_named
+            refuse!(bound, "the text of a whole program starts each group with a line such as `# group main.gl`")
+        end
+    end
+    if length(edits) == 0 || bound.fault != ""
+        return
+    end
+    count = load_things!(bound)
+    whole = WholeEdit(bound, edits, make_zeros(count), make_zeros(count), make_zeros(count))
+    for index in 1:length(bound.things)
+        if load_thing!(bound, index).kind == KIND_GROUP && (group_name == "" || index == edits[1].group)
+            whole.covered[index] = 1
+        end
+    end
+    find_staying_lines!(whole)
+    for edit in edits
+        set_group_comment!(edit)
+    end
+    find_defined_things!(edits)
+    if bound.fault != ""
+        return
+    end
+    mark_given!(whole)
+    # A name in the text can not mean a thing that the text does not have.
+    remove_left_out_things!(whole)
+    check_shared_names!(whole)
+    set_definitions!(edits)
+    if bound.fault != ""
+        return
+    end
+    mark_given!(whole)
+    for index in 1:length(bound.things)
+        if load_thing!(bound, index).kind == NODE_FUNCTION && is_missing(whole, index)
+            remove_thing!(bound, index)
+        end
+    end
+    for index in 1:length(bound.things)
+        thing = load_thing!(bound, index)
+        if thing.kind == NODE_FUNCTION_NAME && is_covered(whole, index) && get_entry(whole.lines, index) != LINE_PLACED && find_byte(thing.content, 35) != 0
+            set_content!(bound, index, make_function_line(bound, index))
+        end
+    end
+    order_groups!(whole)
+    for index in 1:length(bound.things)
+        if get_entry(whole.covered, index) == 1 && !has_edit(whole, index)
+            remove_thing!(bound, index)
+        end
+    end
+end
+
+# Whether the text is about the group of a thing.
+function is_covered(whole::WholeEdit, index::Int)
+    group = load_thing!(whole.bound, index).group
+    return group != 0 && get_entry(whole.covered, group) == 1
+end
+
+function is_missing(whole::WholeEdit, index::Int)
+    return is_covered(whole, index) && get_entry(whole.given, index) == 0
+end
+
+# Whether the text has a part for a group.
+function has_edit(whole::WholeEdit, group::Int)
+    for edit in whole.edits
+        if edit.group == group
+            return true
+        end
+    end
+    return false
+end
+
+# Find the functions whose line does not go with the first method.
+function find_staying_lines!(whole::WholeEdit)
+    bound = whole.bound
+    groups = list_group_files(bound)
+    first_methods = find_first_methods!(bound, groups)
+    for group in groups
+        is_group_covered = get_entry(whole.covered, group.index) == 1
+        members = load_members!(bound, group.index)
+        for place in 1:length(members)
+            index = members[place]
+            if load_thing!(bound, index).kind == NODE_FUNCTION_NAME
+                is_before_method = place < length(members) && members[place + 1] == first_methods[index]
+                if find_byte(load_thing!(bound, index).content, 35) != 0
+                    # Another group shows the line because of its comment. A text that is about the group says itself where the line is.
+                    is_staying = !is_group_covered
+                else
+                    is_staying = first_methods[index] != 0 && !is_before_method && (!is_group_covered || has_edit(whole, group.index))
+                end
+                if is_staying
+                    whole.lines[index] = LINE_STAYS
+                end
+            end
+        end
+    end
+end
+
+function mark_given!(whole::WholeEdit)
+    bound = whole.bound
+    for edit in whole.edits
+        for place in 1:length(edit.things)
+            index = edit.things[place]
+            set_entry!(whole.given, index, 1)
+            definition = edit.reading.definitions[place]
+            if definition.tree.kind == NODE_FUNCTION_NAME
+                set_entry!(whole.lines, index, LINE_PLACED)
+            end
+        end
+    end
+end
+
+# Remove what the text does not name: structs, constants, and functions with their methods.
+function remove_left_out_things!(whole::WholeEdit)
+    bound = whole.bound
+    for index in 1:length(bound.things)
+        thing = load_thing!(bound, index)
+        if thing.kind == NODE_FUNCTION_NAME && get_entry(whole.given, index) == 0
+            remove_left_out_function!(whole, index)
+        elseif thing.kind != NODE_FUNCTION && is_missing(whole, index)
+            remove_thing!(bound, index)
+        end
+    end
+end
+
+# A function stays when it has a method in a group that the text is not about. When the last method goes away, the function goes too, but not
+# when its line is in another group and has a comment, because the text of that group shows it.
+function remove_left_out_function!(whole::WholeEdit, index::Int)
+    bound = whole.bound
+    thing = load_thing!(bound, index)
+    has_lost_method = false
+    for method in copy(load_members!(bound, index))
+        if is_covered(whole, method)
+            remove_thing!(bound, method)
+            has_lost_method = true
+        end
+    end
+    if length(load_members!(bound, index)) == 0 && (is_covered(whole, index) || has_lost_method && find_byte(thing.content, 35) == 0)
+        remove_thing!(bound, index)
+    end
+end
+
+# A definition without a number can not have the name of another thing that stays.
+function check_shared_names!(whole::WholeEdit)
+    bound = whole.bound
+    for edit in whole.edits
+        for definition in edit.reading.definitions
+            if !is_name_with_number(bound, definition.tree.name)
+                entry = get_named_things!(bound, definition.tree.name)
+                if length(entry.things) > 1
+                    refuse_shared_name!(bound, definition.tree.name, entry.things)
+                end
+            end
+        end
+    end
+end
+
+# The content of a function without a comment.
+function make_function_line(bound::BoundProgram, index::Int)
+    return print_content(bound.program.names, make_node(NODE_FUNCTION_NAME, load_thing!(bound, index).number, Node[]), Note[])
+end
+
+# Whether the line of a function goes before its first method in the text. It does not leave another group where the function has a method.
+function is_line_following(whole::WholeEdit, owner::Int)
+    if get_entry(whole.lines, owner) != LINE_FOLLOWS
+        return false
+    elseif is_covered(whole, owner)
+        return true
+    end
+    for method in load_members!(whole.bound, owner)
+        if get_entry(whole.given, method) == 0
+            return false
+        end
+    end
+    return true
+end
+
+# Give the things of each group the order of the text.
+function order_groups!(whole::WholeEdit)
+    bound = whole.bound
+    for group in list_group_files(bound)
+        for edit in whole.edits
+            if edit.group == group.index
+                order = Int[]
+                for index in edit.things
+                    owner = load_thing!(bound, index).owner
+                    if load_thing!(bound, index).kind == NODE_FUNCTION && is_line_following(whole, owner)
+                        set_entry!(whole.lines, owner, LINE_PLACED)
+                        push!(order, owner)
+                    end
+                    push!(order, index)
+                end
+                order_group!(bound, edit.group, order)
+            end
+        end
+    end
+end

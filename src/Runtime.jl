@@ -2,7 +2,7 @@
 
 const RUNTIME_FOLDER = joinpath(dirname(@__DIR__), "runtime")
 
-const C_COMPILER = `cc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra`
+const C_COMPILER = `cc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -rdynamic`
 
 """
 Compile the run process with the C compiler of the machine, and put it at a path. A file that has the same version stays.

@@ -2,7 +2,7 @@
 # that needs another one with an error is blocked by it: it has no error of its own, and it can not run.
 
 """
-The content of a thing: a text with the numbers of things in the place of their names, and its hash. `definition` is what the text
+The content of a thing: a text with the long numbers of things in the place of their names, and its hash. `definition` is what the text
 defines for the compiler. It is `nothing` for a function without its methods, and for a group.
 """
 struct Content
@@ -24,8 +24,8 @@ is_group(content::Content) = content.definition === nothing && is_group_text(con
 compute_hash(text::String) = bytes2hex(sha256(text))
 
 """
-A set of things. Each thing has a number, such as `~k3f9a2m7qd`, and up to three parts: its name, its place and its content.
-`compiler/Thing.gl` describes them. `definitions` holds the contents that the compiler reads, each in its slot.
+A set of things. Each thing has a long number, such as `~k3f9a2m7qd`, and up to four parts: its name, its place, its content and its short
+number, such as `412`. `compiler/Thing.gl` describes them. `definitions` holds the contents that the compiler reads, each in its slot.
 
 A program that comes directly from a text has only `definitions`, with the names of the text.
 """
@@ -34,9 +34,10 @@ struct Program
     names::Dict{String,String}
     places::Dict{String,String}
     contents::Dict{String,Content}
+    short_numbers::Dict{String,String}
 end
 
-Program(definitions::Dict{String,Definition}) = Program(definitions, Dict(), Dict(), Dict())
+Program(definitions::Dict{String,Definition}) = Program(definitions, Dict(), Dict(), Dict(), Dict())
 
 """
 Make a program from definitions, or from a text.
@@ -45,11 +46,12 @@ make_program(definitions::Vector{Definition}) =
     Program(Dict{String,Definition}(get_slot(definition) => definition for definition in definitions if !(definition isa FunctionName)))
 make_program(text::String) = make_program(read_definitions(text))
 
-const PART_NAME, PART_PLACE, PART_CONTENT = Compiler.PART_NAME, Compiler.PART_PLACE, Compiler.PART_CONTENT
+const PART_NAME, PART_PLACE, PART_CONTENT, PART_SHORT_NUMBER = Compiler.PART_NAME, Compiler.PART_PLACE, Compiler.PART_CONTENT, Compiler.PART_SHORT_NUMBER
+const PARTS = (PART_NAME, PART_PLACE, PART_CONTENT, PART_SHORT_NUMBER)
 
 """
-Another version of one part of a thing, which has the number `thing`. `version` is the name, the place, or the hash of the content. It is `nothing` when the
-part goes away.
+Another version of one part of a thing, which has the long number `thing`. `version` is the name, the place, the hash of the content, or the short number. It
+is `nothing` when the part goes away.
 """
 struct PartChange
     thing::String
@@ -58,20 +60,21 @@ struct PartChange
 end
 
 get_version(program::Program, thing::String, part::Int) =
-    part == PART_NAME ? get(program.names, thing, nothing) : part == PART_PLACE ? get(program.places, thing, nothing) : get_hash(get(program.contents, thing, nothing))
+    part == PART_CONTENT ? get_hash(get(program.contents, thing, nothing)) : get(get_texts(program, part), thing, nothing)
+get_texts(program::Program, part::Int) = part == PART_NAME ? program.names : part == PART_PLACE ? program.places : program.short_numbers
 get_hash(::Nothing) = nothing
 get_hash(content::Content) = content.hash
 
 "The changes from one program to another, for some things or for all."
 function find_changes(old::Program, new::Program, things = find_changed_things(old, new))
     return [PartChange(thing, part, get_version(new, thing, part))
-            for thing in things for part in (PART_NAME, PART_PLACE, PART_CONTENT) if get_version(old, thing, part) != get_version(new, thing, part)]
+            for thing in things for part in PARTS if get_version(old, thing, part) != get_version(new, thing, part)]
 end
 
 "The numbers of the things that have another part in one of two programs."
 function find_changed_things(old::Program, new::Program)
     things = Set{String}()
-    for (parts, new_parts) in ((old.names, new.names), (old.places, new.places), (old.contents, new.contents))
+    for (parts, new_parts) in ((old.names, new.names), (old.places, new.places), (old.contents, new.contents), (old.short_numbers, new.short_numbers))
         parts === new_parts && continue
         foreach(((thing, part),) -> is_same_part(get(parts, thing, nothing), part) || push!(things, thing), new_parts)
         foreach(thing -> haskey(new_parts, thing) || push!(things, thing), keys(parts))
@@ -85,9 +88,8 @@ is_same_part(part::Content, other::Content) = part === other || part.hash == oth
 "The program after some changes. `get_content` gives the content of a change."
 function apply_changes(get_content::Function, program::Program, changes::Vector{PartChange})
     has_part(part) = any(change -> change.part == part, changes)
-    names = has_part(PART_NAME) ? copy(program.names) : program.names
-    places = has_part(PART_PLACE) ? copy(program.places) : program.places
-    has_part(PART_CONTENT) || return change_parts!(Program(program.definitions, names, places, program.contents), changes)
+    names, places, short_numbers = map(part -> has_part(part) ? copy(get_texts(program, part)) : get_texts(program, part), (PART_NAME, PART_PLACE, PART_SHORT_NUMBER))
+    has_part(PART_CONTENT) || return change_parts!(Program(program.definitions, names, places, program.contents, short_numbers), changes)
     definitions, contents = copy(program.definitions), copy(program.contents)
     content_changes = filter(change -> change.part == PART_CONTENT, changes)
     # A slot can go from one thing to another one, so each old definition goes away first.
@@ -100,14 +102,14 @@ function apply_changes(get_content::Function, program::Program, changes::Vector{
         content = contents[change.thing] = get_content(change)
         content.definition === nothing || (definitions[get_slot(content.definition)] = content.definition)
     end
-    return change_parts!(Program(definitions, names, places, contents), changes)
+    return change_parts!(Program(definitions, names, places, contents, short_numbers), changes)
 end
 
-# Change the names and the places, which are copies.
+# Change the parts that are texts. They are copies.
 function change_parts!(program::Program, changes::Vector{PartChange})
     for change in changes
         change.part == PART_CONTENT && continue
-        parts = change.part == PART_NAME ? program.names : program.places
+        parts = get_texts(program, change.part)
         change.version === nothing ? delete!(parts, change.thing) : (parts[change.thing] = change.version)
     end
     return program

@@ -1,0 +1,256 @@
+# The questions of a program in the store. `compiler/NoStore.gl` has the same functions for a program without one.
+
+const KIND_ROOM = 32                         # the number of a question in the store is that of its name, times this, and its kind
+
+# A state of a question in the store: its record and its answer.
+struct StoredState
+    record::Int
+    answer::Int                              # 0 when there is no state
+end
+
+# The newest state of a question that counts in the check.
+function read_state(link::ProgramStore, number::Int)
+    if link.check != 0 && number != 0
+        statement = prepare_query!(link.store, QUERY_STATE, "SELECT check_number, line, record, answer FROM states WHERE question = ? ORDER BY check_number DESC")
+        bind_number!(statement, 1, number)
+        while next_row!(statement)
+            if is_in_line(link.check_line, read_number_column(statement, 2), read_number_column(statement, 1))
+                state = StoredState(read_number_column(statement, 3), read_number_column(statement, 4))
+                end_rows!(statement)
+                return state
+            end
+        end
+    end
+    return StoredState(0, 0)
+end
+
+# The record with a number: each question that the answer read, and its answer.
+function read_record(store::Store, record::Int)
+    if record < 0
+        record = 0 - record
+    end
+    statement = prepare_query!(store, QUERY_RECORD, "SELECT reads FROM records WHERE number = ?")
+    bind_number!(statement, 1, record)
+    if !next_row!(statement)
+        error("the store has no such record")
+    end
+    reads = read_numbers_column(statement, 1)
+    end_rows!(statement)
+    return reads
+end
+
+# The versions and the settings of the compiler are not in the store as questions, because the server knows them.
+function is_stored(kind::Int)
+    return kind != ASK_COMPILER_PARTS && kind != ASK_COMPILER_PART && kind != ASK_SETTING
+end
+
+function load_question!(program::Program, number::Int)
+    link = program.store
+    question = program.questions[number]
+    push!(link.questions, StoredQuestion(0, 0, 0, false, Int[], false, 0))
+    if link.check == 0 || !is_stored(question.kind)
+        return
+    end
+    name = find_name_number!(program, question.name)
+    state = read_state(link, name * KIND_ROOM + question.kind)
+    if name == 0 || state.answer == 0
+        return
+    end
+    stored = link.questions[number]
+    stored.number = name * KIND_ROOM + question.kind
+    stored.record = state.record
+    stored.answer = state.answer
+    question.answer = state.answer
+    question.is_in_circle = state.record < 0
+    question.state = STATE_VALID
+    if !link.is_checked && state.record != 0
+        question.state = STATE_MARKED
+    end
+end
+
+# The place in the memory of a question with a number in the store.
+function load_stored_question!(program::Program, number::Int)
+    return get_question!(program, rem(number, KIND_ROOM), load_name!(program, div(number, KIND_ROOM)))
+end
+
+# A record of the store in the form of the memory.
+function convert_reads!(program::Program, stored_reads::Vector{Int})
+    reads = Int[]
+    index = 1
+    while index < length(stored_reads)
+        push!(reads, load_stored_question!(program, stored_reads[index]))
+        push!(reads, stored_reads[index + 1])
+        index = index + 2
+    end
+    return reads
+end
+
+function load_reads!(program::Program, number::Int)
+    link = program.store
+    stored = link.questions[number]
+    if !stored.has_reads
+        stored.has_reads = true
+        if stored.record != 0
+            question = program.questions[number]
+            question.reads = convert_reads!(program, read_record(link.store, stored.record))
+            stored.reads = question.reads
+        end
+    end
+end
+
+# The table of the readers can have too many, so the record of each one says if it read the question.
+function load_readers!(program::Program, number::Int)
+    link = program.store
+    stored = link.questions[number]
+    question = program.questions[number]
+    if !stored.has_readers
+        stored.has_readers = true
+        if stored.number != 0
+            statement = prepare_query!(link.store, QUERY_READERS, "SELECT reader FROM readers WHERE question = ?")
+            bind_number!(statement, 1, stored.number)
+            known = copy(question.readers)
+            for other in take_numbers!(statement)
+                reader = load_stored_question!(program, other)
+                if !has_number(known, reader) && is_reader(program, reader, number, stored.number)
+                    push!(question.readers, reader)
+                end
+            end
+        end
+    end
+    return question.readers
+end
+
+# Whether the answer of `reader` read a question, which has the number `stored_number` in the store.
+function is_reader(program::Program, reader::Int, number::Int, stored_number::Int)
+    link = program.store
+    stored = link.questions[reader]
+    if stored.has_reads
+        return has_read(program.questions[reader].reads, number)
+    end
+    return stored.record != 0 && has_read(read_record(link.store, stored.record), stored_number)
+end
+
+const LARGEST_RECORD_COUNT = 8               # a question looks at this many of its known answers that can fit
+
+# A computation always starts with the same question. So the index finds the records that start with its answer.
+function load_records!(program::Program, number::Int)
+    link = program.store
+    question = program.questions[number]
+    if link.store.database == 0 || !is_stored(question.kind)
+        return 0
+    end
+    name = find_name_number!(program, question.name)
+    if name == 0
+        return 0
+    end
+    stored_number = name * KIND_ROOM + question.kind
+    statement = prepare_query!(link.store, QUERY_FIRST_READ, "SELECT first_read FROM records WHERE question = ? AND first_read > 0 LIMIT 1")
+    bind_number!(statement, 1, stored_number)
+    first_read = take_number!(statement)
+    if first_read == 0
+        return 0
+    end
+    first_number = load_stored_question!(program, first_read)
+    first_question = program.questions[first_number]
+    if first_question.state != STATE_VALID
+        if is_in_chain(first_question.kind)
+            return first_number
+        end
+        try_answer!(program, first_number)
+    end
+    stored = link.questions[number]
+    if stored.records_answer != first_question.answer
+        stored.records_answer = first_question.answer
+        add_stored_records!(program, question, stored_number, first_read, first_question.answer)
+    end
+    return 0
+end
+
+function add_stored_records!(program::Program, question::Question, number::Int, first_read::Int, first_answer::Int)
+    link = program.store
+    if first_answer > NEW_ANSWER
+        return
+    end
+    statement = prepare_query!(link.store, QUERY_RECORDS,
+        "SELECT number, answer, reads FROM records WHERE question = ? AND first_read = ? AND first_answer = ? ORDER BY number DESC LIMIT ?")
+    bind_number!(statement, 1, number)
+    bind_number!(statement, 2, first_read)
+    bind_number!(statement, 3, first_answer)
+    bind_number!(statement, 4, LARGEST_RECORD_COUNT)
+    numbers = Int[]
+    answers = Int[]
+    records = Vector{Int}[]
+    while next_row!(statement)
+        push!(numbers, read_number_column(statement, 1))
+        push!(answers, read_number_column(statement, 2))
+        push!(records, read_numbers_column(statement, 3))
+    end
+    # The last record in the list is the first one that the question looks at.
+    while length(numbers) > 0
+        record = pop!(records)
+        push!(question.records, Record(convert_reads!(program, record), pop!(answers), pop!(numbers)))
+    end
+end
+
+# The value of an input that nobody gave: the version of a library, or a setting.
+function find_input(program::Program, kind::Int, name::Int)
+    if kind == ASK_LIBRARY
+        return find_library_version(program.store.store, get_text(program.names, name)).version
+    elseif kind == ASK_SETTING
+        return find_setting(get_text(program.names, name))
+    end
+    return ""
+end
+
+# The variable `GIULIA_SETTINGS` of the environment has the settings of the compiler, such as `copy limit=0`. A `,` is between two.
+function find_setting(name::String)
+    settings = get_environment("GIULIA_SETTINGS")
+    start = combine_texts([name, "="])
+    first = 1
+    for index in 1:(ncodeunits(settings) + 1)
+        if peek_byte(settings, index) == 44 || index > ncodeunits(settings)
+            setting = get_text_part(settings, first, index - 1)
+            if starts_with(setting, start)
+                return get_text_part(setting, ncodeunits(start) + 1, ncodeunits(setting))
+            end
+            first = index + 1
+        end
+    end
+    return ""
+end
+
+# The marks of the functions of the compiler are in the memory of the process. The byte `n` is the mark of the function whose name is `program.part_names[n]`.
+function copy_marks(program::Program)
+    link = program.store
+    marks = make_bytes(length(program.part_names))
+    ccall((:memcpy, LIBC), Int, (Ptr{UInt8}, Int, Int), marks, link.store.marks, length(marks))
+    return marks
+end
+
+function restore_marks!(program::Program, marks::Vector{UInt8})
+    link = program.store
+    ccall((:memcpy, LIBC), Int, (Int, Ptr{UInt8}, Int), link.store.marks, marks, length(marks))
+end
+
+function clear_marks!(program::Program)
+    link = program.store
+    ccall((:memset, LIBC), Int, (Int, Int32, Int), link.store.marks, Int32(0), length(program.part_names))
+end
+
+# The hash of the versions of some functions of the compiler. The name of the question has the numbers of their names.
+function compute_compiler_parts(program::Program, name::Int)
+    link = program.store
+    text = get_text(program.names, name)
+    number = 0
+    hash = UInt64(1469598103934665603)
+    for index in 1:ncodeunits(text)
+        if get_byte(text, index) == 10
+            hash = xor(hash, UInt64(find_value(link.store.part_versions, number))) * UInt64(1099511628211)
+            hash = xor(hash, hash >>> 29)
+            number = 0
+        else
+            number = number * 10 + get_byte(text, index) - 48
+        end
+    end
+    return make_number_text(Int(hash >>> 1))
+end

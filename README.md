@@ -14,13 +14,20 @@ The compiler is written in this language, and it compiles itself:
 julia --threads=auto --project -m Giulia store &   # the server; it puts the command `giulia` into the folder `store`
 
 store/giulia branch agent-a main
-store/giulia set agent-a --from 1 < program.gl   # {"program": 2, "changes": [...], "errors": [], "blocked_count": 0}
-store/giulia test agent-a                        # {"passed": 4, "problems": [], "blocked": [], "compiled": [...], "ran": [...]}
+store/giulia set agent-a --from 1 < program.gl   # {"program": 2, "changes": [...], "errors": [], ..., "tests": {"passed": 4, "problems": [], ...}}
+store/giulia test agent-a                        # the results again, with the names of what compiled and of what ran
 store/giulia rename agent-a --from 2 wrap turn   # compiles nothing and runs no test; 2 is the program that the agent read
 store/giulia show agent-a turn                   # the definition with its result type, its callers and its errors
+store/giulia show agent-a > all                  # the whole program as one text
+store/giulia set agent-a --from 3 --whole < all  # makes the program equal to this text
+store/giulia uses agent-a turn                   # each definition that uses it, with the lines
+store/giulia list agent-a "a screen"             # each definition that contains a text, with the lines
+store/giulia compare main agent-a                # each definition that differs, with the lines that changed
 store/giulia explain agent-a test_wrap           # the first call that gives another result than before
-store/giulia merge agent-a main
+store/giulia merge agent-a main                  # brings the edits of `agent-a` into `main`, with the results of the tests
 store/giulia run main                            # a line for each state, and for each edit of `main` that it takes
+store/giulia save main program                   # writes the program as files into a folder of a git repository
+store/giulia load program theirs MERGE_HEAD      # lets the branch `theirs` have the program of a commit
 store/giulia collect                             # deletes what no branch and no program that runs needs
 ```
 

@@ -37,13 +37,13 @@ end
     @testset "an edit of a small function compiles its callers, and an edit of a large one does not" begin
         with_server() do server
             ask(arguments...; input = "") = ask_server(server, arguments...; input).text
-            ask("set", "main"; input = SMALL_AND_LARGE)
+            set_without_tests(server, "main", SMALL_AND_LARGE)
             @test length(read_tests(ask("test", "main")).compiled) == 4
-            ask("set", "main"; input = replace(SMALL_AND_LARGE, "x + 1" => "x + 2"))
+            set_without_tests(server, "main", replace(SMALL_AND_LARGE, "x + 1" => "x + 2"))
             answer = read_tests(ask("test", "main"))
             @test (answer.compiled, answer.ran) == (Set(["add_small(Int)", "test_small()"]), Set(["test_small()"]))
             @test answer.problems == """[{"test": "test_small()", "outcome": "failed", "signal": 0, "used": ["add_small(Int)", "test_small()"]}]"""
-            ask("set", "main"; input = replace(SMALL_AND_LARGE, "x * 2" => "x * 9"))
+            set_without_tests(server, "main", replace(SMALL_AND_LARGE, "x * 2" => "x * 9"))
             answer = read_tests(ask("test", "main"))
             @test (answer.compiled, answer.ran) == (Set(["add_large(Int)"]), Set(["test_large()"]))      # the small one is back
             @test contains(answer.problems, "\"test\": \"test_large()\", \"outcome\": \"failed\"")
@@ -53,18 +53,18 @@ end
     @testset "a result stays only when each C function that ran is declared to depend on its arguments" begin
         with_server() do server
             ask(arguments...; input = "") = ask_server(server, arguments...; input).text
-            @test ask("set", "main"; input = C_PROGRAM) != ""
+            @test set_without_tests(server, "main", C_PROGRAM)
             answer = read_tests(ask("test", "main"))
             @test (answer.problems, answer.ran) == ("[]", Set(["test_absolute()", "test_parent()"]))
             answer = read_tests(ask("test", "main"))
             @test (answer.compiled, answer.ran) == (Set(), Set(["test_parent()"]))
             # The declaration is a part of the program. Without it, the result of the test is not kept.
-            ask("set", "main"; input = "const LIBC_abs_is_pure = false")
+            set_without_tests(server, "main", "const LIBC_abs_is_pure = false")
             ask("test", "main")
             @test read_tests(ask("test", "main")).ran == Set(["test_absolute()", "test_parent()"])
             # It counts again when it comes back, and not when its constant is deleted or gets another name.
             is_kept() = (ask("test", "main"); read_tests(ask("test", "main")).ran == Set(["test_parent()"]))
-            ask("set", "main"; input = "const LIBC_abs_is_pure = true")
+            set_without_tests(server, "main", "const LIBC_abs_is_pure = true")
             @test is_kept()
             ask("rename", "main", "LIBC_abs_is_pure", "abs_is_pure")
             @test !is_kept()

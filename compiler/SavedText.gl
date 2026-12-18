@@ -1,0 +1,347 @@
+# The files of a program in git: one for each group, and the file `numbers`. Each definition and each field has its number, as in
+# `function wrap₄₁₂(position::Int)`. A use has one only where `show` writes it too. So the files say all about a program but the keys of the
+# places.
+
+const NUMBERS_FILE = "numbers"
+
+struct SavedFile
+    name::String
+    text::String
+end
+
+# The files of the program.
+function print_files!(bound::BoundProgram)
+    groups = list_group_files(bound)
+    first_methods = find_first_methods!(bound, groups)
+    files = SavedFile[]
+    for group in groups
+        push!(files, SavedFile(group.name, get_group_text!(bound, group.index, first_methods)))
+    end
+    push!(files, SavedFile(NUMBERS_FILE, print_numbers(bound, groups)))
+    return files
+end
+
+struct GroupFile
+    name::String
+    index::Int
+end
+
+# The first method of each function, by its place in `things`, or 0. A thing stands in the order of the files, and then in the order of their things.
+function find_first_methods!(bound::BoundProgram, groups::Vector{GroupFile})
+    first_methods = make_zeros(load_things!(bound))
+    for group in groups
+        sort_members!(bound, group.index)
+        for index in load_members!(bound, group.index)
+            thing = load_thing!(bound, index)
+            if thing.kind == NODE_FUNCTION && first_methods[thing.owner] == 0
+                first_methods[thing.owner] = index
+            end
+        end
+    end
+    return first_methods
+end
+
+# The groups in the order of the names of their files. The name of a file has the number of the group when another group has this name too.
+function list_group_files(bound::BoundProgram)
+    indices = load_groups!(bound)
+    files = GroupFile[]
+    for index in indices
+        is_shared = false
+        for other in indices
+            is_shared = is_shared || other != index && load_thing!(bound, other).name == load_thing!(bound, index).name
+        end
+        name = get_thing_name(bound, index)
+        if is_shared
+            name = get_exact_name(bound, index)
+        end
+        push!(files, GroupFile(name, index))
+        place = length(files)
+        while place > 1 && is_before(name, files[place - 1].name)
+            files[place] = files[place - 1]
+            place = place - 1
+        end
+        files[place] = GroupFile(name, index)
+    end
+    return files
+end
+
+# Put the things of a group into their order. Mostly they have it already.
+function sort_members!(bound::BoundProgram, group::Int)
+    thing = load_thing!(bound, group)
+    members = load_members!(bound, group)
+    for place in 2:length(members)
+        if is_placed_before(bound, members[place], members[place - 1])
+            thing.members = sort_things(bound, members)
+            return
+        end
+    end
+end
+
+# ------------------------------------------------------------------------------------------------------------------------ the groups
+
+function get_kept_text!(texts::Vector{SavedText}, index::Int)
+    while length(texts) < index
+        push!(texts, SavedText("", 0, Int[], 0, ""))
+    end
+    return texts[index]
+end
+
+function set_kept_text!(bound::BoundProgram, saved::SavedText, text::String)
+    bound.last_text_version = bound.last_text_version + 1
+    saved.version = bound.last_text_version
+    saved.text = text
+end
+
+# The text of the file of a group.
+function get_group_text!(bound::BoundProgram, group::Int, first_methods::Vector{Int})
+    saved = get_kept_text!(bound.saved_texts, group)
+    is_kept = saved.version != 0 && saved.content == load_thing!(bound, group).content
+    sources = Int[]
+    things = Int[]
+    members = load_members!(bound, group)
+    for place in 1:length(members)
+        if has_line(bound, members, place, first_methods)
+            text = get_thing_text!(bound, members[place])
+            push!(things, members[place])
+            push!(sources, members[place])
+            push!(sources, text.version)
+        end
+    end
+    if is_kept && has_same_numbers(saved.sources, sources)
+        return saved.text
+    end
+    saved.content = load_thing!(bound, group).content
+    saved.sources = sources
+    set_kept_text!(bound, saved, print_group(bound, group, things, true))
+    return saved.text
+end
+
+function has_same_numbers(numbers::Vector{Int}, others::Vector{Int})
+    if length(numbers) != length(others)
+        return false
+    end
+    for index in 1:length(numbers)
+        if numbers[index] != others[index]
+            return false
+        end
+    end
+    return true
+end
+
+# Whether a thing of a group has a text in its file. A function without a comment that stands directly before its first method has none, and
+# then the load puts it there.
+function has_line(bound::BoundProgram, members::Vector{Int}, place::Int, first_methods::Vector{Int})
+    index = members[place]
+    if load_thing!(bound, index).kind != NODE_FUNCTION_NAME || first_methods[index] == 0
+        return true
+    elseif place < length(members) && members[place + 1] == first_methods[index]
+        text = get_thing_text!(bound, index)
+        return find_byte(text.text, 35) != 0
+    end
+    return true
+end
+
+# The same form as that of `print_definitions`. `things` are those with a text. With `is_for_file`, each one has its number.
+function print_group(bound::BoundProgram, group::Int, things::Vector{Int}, is_for_file::Bool)
+    printer = Printer(bound.program.names, Note[], UInt8[], 0, 0, false)
+    comment = get_group_comment(bound, group)
+    if comment != ""
+        print_comment_lines!(printer, comment)
+        end_line!(printer)
+    end
+    is_after_constant = false
+    for index in things
+        text = show_thing(bound, index, is_for_file)
+        is_constant = load_thing!(bound, index).kind == NODE_CONSTANT
+        if index != things[1] && (!is_after_constant || !is_constant || peek_byte(text, 1) == 35)
+            end_line!(printer)
+        end
+        print!(printer, text)
+        end_line!(printer)
+        is_after_constant = is_constant
+    end
+    return make_text(printer.bytes)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------ the things
+
+# The text of a thing in its file, without the end of its last line.
+function get_thing_text!(bound::BoundProgram, index::Int)
+    return keep_thing_text!(bound, bound.saved_texts, index, true)
+end
+
+# The text of a definition, as `giulia show` prints it, without the end of its last line.
+function show_definition(bound::BoundProgram, index::Int)
+    kept = keep_thing_text!(bound, bound.shown_texts, index, false)
+    return kept.text
+end
+
+function show_thing(bound::BoundProgram, index::Int, is_for_file::Bool)
+    if is_for_file
+        saved = get_thing_text!(bound, index)
+        return saved.text
+    end
+    return show_definition(bound, index)
+end
+
+# The text of a thing in one of two forms. `texts` has the last one that was made.
+function keep_thing_text!(bound::BoundProgram, texts::Vector{SavedText}, index::Int, is_for_file::Bool)
+    saved = get_kept_text!(texts, index)
+    if saved.version == 0 || !is_text_right(bound, index, saved)
+        saved.content = load_thing!(bound, index).content
+        saved.answer = get_method_answer(bound, index)
+        saved.sources = Int[]
+        place = 1
+        while get_named_thing(bound, index, place) != 0
+            named = get_named_thing(bound, index, place)
+            push!(saved.sources, load_thing!(bound, named).name)
+            push!(saved.sources, load_thing!(bound, named).short_number)
+            push!(saved.sources, count_name_parts(bound, named))
+            place = place + 1
+        end
+        definition = make_shown_definition(bound, index, is_for_file)
+        set_kept_text!(bound, saved, print_content(bound.program.names, definition.tree, definition.notes))
+    end
+    return saved
+end
+
+# Whether a text was made from what the program has now.
+function is_text_right(bound::BoundProgram, index::Int, saved::SavedText)
+    if saved.content != load_thing!(bound, index).content || saved.answer != get_method_answer(bound, index)
+        return false
+    end
+    place = 1
+    while get_named_thing(bound, index, place) != 0
+        named = get_named_thing(bound, index, place)
+        last = 3 * place
+        if last > length(saved.sources) || saved.sources[last - 2] != load_thing!(bound, named).name || saved.sources[last - 1] != load_thing!(bound, named).short_number ||
+           saved.sources[last] != count_name_parts(bound, named)
+            return false
+        end
+        place = place + 1
+    end
+    return length(saved.sources) == 3 * (place - 1)
+end
+
+# 1 when the name of a thing is enough, and 2 when a use needs its number too.
+function count_name_parts(bound::BoundProgram, index::Int)
+    if is_name_enough(bound, index)
+        return 1
+    end
+    return 2
+end
+
+# The things that a text names, one for each place: the thing or the function of the method, what it uses, and the fields of a struct. 0 comes
+# behind the last one.
+function get_named_thing(bound::BoundProgram, index::Int, place::Int)
+    thing = load_thing!(bound, index)
+    if place == 1 && thing.kind == NODE_FUNCTION
+        return thing.owner
+    elseif place == 1
+        return index
+    elseif place <= length(thing.uses) + 1
+        return thing.uses[place - 1]
+    elseif thing.kind != NODE_FUNCTION_NAME
+        return get_entry(load_members!(bound, index), place - 1 - length(thing.uses))
+    end
+    return 0
+end
+
+# The number of the answer about a method, or 0 for another thing.
+function get_method_answer(bound::BoundProgram, index::Int)
+    thing = load_thing!(bound, index)
+    if thing.kind != NODE_FUNCTION
+        return 0
+    end
+    return bound.program.questions[get_question!(bound.program, ASK_FUNCTION, thing.slot)].answer
+end
+
+# ------------------------------------------------------------------------------------------------------------------ the file `numbers`
+
+# The long number of each small number, of each method, and of each group with the name of its file. The lines have the order of the small
+# numbers. A type of a method has its small number too, so a new name changes no line:
+#
+#     12 h5n2r9v3bk
+#     412 k3f9a2m7qd
+#     412(Int, 12) p8w4c6t1xz
+#     50 a7w3k9p2ds motion.gl
+function print_numbers(bound::BoundProgram, groups::Vector{GroupFile})
+    bytes = UInt8[]
+    for number in 1:length(bound.short_places)
+        index = bound.short_places[number]
+        if index != 0
+            thing = load_thing!(bound, index)
+            append_number!(bytes, number)
+            append_long_number!(bytes, bound, index)
+            if thing.kind == KIND_GROUP
+                append_byte!(bytes, 32)
+                append_text!(bytes, find_file_name(groups, index))
+            end
+            append_byte!(bytes, 10)
+            if thing.kind == NODE_FUNCTION_NAME
+                append_methods!(bytes, bound, index)
+            end
+        end
+    end
+    return make_text(bytes)
+end
+
+# A space and the long number of a thing without its `~`.
+function append_long_number!(bytes::Vector{UInt8}, bound::BoundProgram, index::Int)
+    append_byte!(bytes, 32)
+    number = get_text(bound.program.names, load_thing!(bound, index).number)
+    for place in 2:THING_NUMBER_SIZE
+        push!(bytes, codeunit(number, place))
+    end
+end
+
+function find_file_name(groups::Vector{GroupFile}, index::Int)
+    for group in groups
+        if group.index == index
+            return group.name
+        end
+    end
+    error("there is no such group")
+end
+
+function append_methods!(bytes::Vector{UInt8}, bound::BoundProgram, function_index::Int)
+    owner = load_thing!(bound, function_index)
+    methods = load_members!(bound, function_index)
+    if length(methods) == 1
+        append_method!(bytes, bound, owner, methods[1])
+        return
+    end
+    lines = String[]
+    for index in methods
+        line = UInt8[]
+        append_method!(line, bound, owner, index)
+        push!(lines, make_text(line))
+    end
+    sort_texts!(lines)
+    for line in lines
+        append_text!(bytes, line)
+    end
+end
+
+function append_method!(bytes::Vector{UInt8}, bound::BoundProgram, owner::Thing, index::Int)
+    append_number!(bytes, owner.short_number)
+    append_short_types!(bytes, bound, get_text(bound.program.names, load_thing!(bound, index).slot))
+    append_long_number!(bytes, bound, index)
+    append_byte!(bytes, 10)
+end
+
+# The types in a slot, with a small number in the place of each long one.
+function append_short_types!(bytes::Vector{UInt8}, bound::BoundProgram, slot::String)
+    index = find_byte(slot, 40)
+    while index <= ncodeunits(slot)
+        if has_thing_number(slot, index)
+            number = get_number!(bound.program.names, get_text_part(slot, index, index + THING_NUMBER_SIZE - 1))
+            thing = load_thing!(bound, get_thing!(bound, number))
+            append_number!(bytes, thing.short_number)
+            index = index + THING_NUMBER_SIZE
+        else
+            append_byte!(bytes, get_byte(slot, index))
+            index = index + 1
+        end
+    end
+end

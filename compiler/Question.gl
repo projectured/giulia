@@ -31,6 +31,7 @@ const STATE_VALID = 3
 struct Record
     reads::Vector{Int}
     answer::Int
+    number::Int                              # its number in the store, or 0
 end
 
 mutable struct Question
@@ -60,11 +61,12 @@ mutable struct Program
     computed::Vector{Int}                    # the questions that were computed since the caller emptied this list
     answered::Vector{Int}                    # the questions that got another record or another input since the caller emptied this list
     part_marks::Vector{UInt8}                # a function of the compiler writes 1 into its byte when it starts
-    part_names::Vector{Int}                  # the names of these functions
+    part_names::Vector{Int}                  # the names of these functions; empty when no function writes a mark
+    store::ProgramStore                      # where the rest of the program is, which no question asked for yet
 end
 
 function make_program()
-    return Program(make_names(), make_text_table(), Int[], Question[], Vector{Int}[], 0, Int[], Int[], Int[], Int[], Int[], Int[], UInt8[], Int[])
+    return Program(make_names(), make_text_table(), Int[], Question[], Vector{Int}[], 0, Int[], Int[], Int[], Int[], Int[], Int[], UInt8[], Int[], make_program_store())
 end
 
 # A function can wait for the result type of another one through a long chain of calls. So these questions do not call each
@@ -85,6 +87,7 @@ function get_question!(program::Program, kind::Int, name::Int)
     if program.numbers[place] == 0
         push!(program.questions, Question(kind, name, STATE_NEW, 0, Int[], Int[], Record[], false, false))
         program.numbers[place] = length(program.questions)
+        load_question!(program, length(program.questions))
     end
     return program.numbers[place]
 end
@@ -92,6 +95,14 @@ end
 # Give the answer to a question, and write down that the open question read it. When the answer needs a question of a chain that
 # has no answer yet, the text is empty and `program.needed` is not 0.
 function ask(program::Program, kind::Int, name::Int)
+    is_known = has_known_answer(program, kind, name)
+    if !is_known
+        # The functions that find the other answer do not belong to the record of the open question.
+        marks = copy_marks(program)
+        prepare_answer!(program, get_question!(program, kind, name))
+        restore_marks!(program, marks)
+        is_known = has_known_answer(program, kind, name)
+    end
     number = get_question!(program, kind, name)
     question = program.questions[number]
     if length(program.open_reads) > 0
@@ -100,22 +111,35 @@ function ask(program::Program, kind::Int, name::Int)
             push!(reads, number)
         end
     end
+    if !is_known
+        return ""
+    end
+    return get_answer_text!(program, question.answer)
+end
+
+# Whether the text of an answer is in the memory.
+function has_known_answer(program::Program, kind::Int, name::Int)
+    place = (name - 1) * KIND_COUNT + kind
+    if place > length(program.numbers) || program.numbers[place] == 0
+        return false
+    end
+    question = program.questions[program.numbers[place]]
+    return question.state == STATE_VALID && has_answer_text(program, question.answer)
+end
+
+# Bring the text of an answer into the memory, or say that the computation needs the question of a chain first.
+function prepare_answer!(program::Program, number::Int)
+    question = program.questions[number]
     if question.state != STATE_VALID
-        # The functions that find the other answer do not belong to the record of the open question.
-        marks = copy(program.part_marks)
-        if !is_in_chain(kind)
+        if !is_in_chain(question.kind)
             try_answer!(program, number)
         elseif program.needed == 0
             program.needed = number
         end
-        for index in 1:length(marks)
-            program.part_marks[index] = marks[index]
-        end
-        if question.state != STATE_VALID
-            return ""
-        end
     end
-    return get_text(program.answers, question.answer)
+    if question.state == STATE_VALID
+        get_answer_text!(program, question.answer)
+    end
 end
 
 # Find the answer to a question and to all that it needs.
@@ -144,10 +168,11 @@ end
 function try_answer!(program::Program, number::Int)::Int
     question = program.questions[number]
     if is_input(question.kind)
-        set_answer!(program, number, Int[], get_number!(program.answers, ""), false)
+        set_answer!(program, number, Int[], get_answer_number!(program, find_input(program, question.kind, question.name)), false)
         return 0
     end
     if question.state == STATE_MARKED && !question.is_in_circle
+        load_reads!(program, number)
         outcome = compare_reads!(program, question.reads)
         if outcome > 0
             return outcome
@@ -156,6 +181,10 @@ function try_answer!(program::Program, number::Int)::Int
             return 0
         end
         question.state = STATE_NEW
+    end
+    needed = load_records!(program, number)
+    if needed != 0
+        return needed
     end
     index = length(question.records)
     while index > 0
@@ -217,8 +246,8 @@ function compute_record!(program::Program, number::Int)::Record
     question = program.questions[number]
     push!(program.open_reads, Int[])
     clear_marks!(program)
-    answer = get_number!(program.answers, compute_text(program, question.kind, question.name))
-    if length(program.part_marks) > 0 && question.kind != ASK_COMPILER_PARTS
+    text = compute_text(program, question.kind, question.name)
+    if length(program.part_names) > 0 && question.kind != ASK_COMPILER_PARTS
         ask(program, ASK_COMPILER_PARTS, find_marked_parts!(program))
     end
     reads = Int[]
@@ -230,12 +259,13 @@ function compute_record!(program::Program, number::Int)::Record
             push!(reads, 0)
         end
     end
-    return Record(reads, answer)
+    return Record(reads, get_answer_number!(program, text), 0)
 end
 
 # Give a question its answer in this program. When it is another one than before, its readers must look at it.
 function set_answer!(program::Program, number::Int, reads::Vector{Int}, answer::Int, is_in_circle::Bool)
     question = program.questions[number]
+    load_reads!(program, number)
     index = 1
     while index < length(question.reads)
         if !has_read(reads, question.reads[index])
@@ -256,7 +286,7 @@ function set_answer!(program::Program, number::Int, reads::Vector{Int}, answer::
     question.state = STATE_VALID
     if question.answer != answer
         question.answer = answer
-        for reader in question.readers
+        for reader in load_readers!(program, number)
             push!(program.waiting, reader)
         end
     end
@@ -314,7 +344,7 @@ end
 function set_input!(program::Program, kind::Int, name::Int, text::String)
     number = get_question!(program, kind, name)
     question = program.questions[number]
-    answer = get_number!(program.answers, text)
+    answer = get_answer_number!(program, text)
     question.state = STATE_VALID
     if question.answer != answer
         question.answer = answer
@@ -326,7 +356,7 @@ end
 # Put a definition into a slot, or remove the one that is there with an empty text.
 function set_definition!(program::Program, slot::Int, text::String)
     source = get_question!(program, ASK_SOURCE, slot)
-    had_definition = program.questions[source].answer > 0 && get_text(program.answers, program.questions[source].answer) != ""
+    had_definition = program.questions[source].answer > 0 && get_answer_text!(program, program.questions[source].answer) != ""
     set_input!(program, ASK_SOURCE, slot, text)
     push!(program.changed_slots, slot)
     name = find_function_name(program, slot)
@@ -369,13 +399,13 @@ function get_methods(program::Program, name::Int)
     if question.answer == 0
         return Int[]
     end
-    return read_lines(program, get_text(program.answers, question.answer))
+    return read_lines(program, get_answer_text!(program, question.answer))
 end
 
-# The name that a person sees for a name of a definition. The sources of a bound program have the number of a thing in its place.
+# The name that a person sees for a name of a definition. The sources of a bound program have the long number of a thing in its place.
 function ask_shown_name(program::Program, name::Int)
     text = get_text(program.names, name)
-    if find_thing_number(text) == 0
+    if !is_thing_number(text)
         return text
     end
     return ask(program, ASK_NAME, name)
@@ -404,7 +434,7 @@ end
 # Say that a name does not mean what a use needs. `start` starts the message about a name that nothing has.
 function describe_missing_thing(program::Program, name::Int, start::String, role::String)
     text = get_text(program.names, name)
-    if find_thing_number(text) == 0
+    if !is_thing_number(text)
         return combine_texts([start, text])
     elseif !has_thing(program, name)
         return combine_texts([text, " was deleted"])
@@ -434,7 +464,7 @@ function update_program!(program::Program)
     marked = Int[]
     for input in program.changed_inputs
         mark_readers!(program, input, marked)
-        for reader in program.questions[input].readers
+        for reader in load_readers!(program, input)
             push!(program.waiting, reader)
         end
     end
@@ -469,7 +499,7 @@ function update_program!(program::Program)
 end
 
 function mark_readers!(program::Program, number::Int, marked::Vector{Int})
-    for reader in program.questions[number].readers
+    for reader in load_readers!(program, number)
         if program.questions[reader].state == STATE_VALID
             program.questions[reader].state = STATE_MARKED
             push!(marked, reader)
@@ -483,17 +513,12 @@ function answer_waiting!(program::Program)
     end
 end
 
-function clear_marks!(program::Program)
-    for index in 1:length(program.part_marks)
-        program.part_marks[index] = UInt8(0)
-    end
-end
-
 # The name of a set of functions of the compiler: the numbers of their names.
 function find_marked_parts!(program::Program)
     bytes = UInt8[]
-    for index in 1:length(program.part_marks)
-        if Int(program.part_marks[index]) != 0
+    marks = copy_marks(program)
+    for index in 1:length(marks)
+        if Int(marks[index]) != 0
             append_number!(bytes, program.part_names[index])
             append_byte!(bytes, 10)
         end
@@ -524,21 +549,6 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_name_role(program, name)
     end
     error("there is no such question")
-end
-
-function compute_compiler_parts(program::Program, name::Int)
-    bytes = UInt8[]
-    text = get_text(program.names, name)
-    number = 0
-    for index in 1:ncodeunits(text)
-        if get_byte(text, index) == 10
-            append_field!(bytes, ask(program, ASK_COMPILER_PART, number))
-            number = 0
-        else
-            number = number * 10 + get_byte(text, index) - 48
-        end
-    end
-    return make_text(bytes)
 end
 
 # The tree in a slot. The text of a program can be read, because the store takes no other text.
@@ -576,7 +586,7 @@ function find_lines(program::Program, slot::Int, nodes::Vector{Int})
         return Int[]
     end
     source = program.questions[get_question!(program, ASK_SOURCE, slot)]
-    tree = read_source(program, get_text(program.answers, source.answer))
+    tree = read_source(program, get_answer_text!(program, source.answer))
     number_nodes!(tree, 1)
     lines = Int[]
     for node in nodes

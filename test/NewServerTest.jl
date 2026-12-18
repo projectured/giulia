@@ -1,0 +1,688 @@
+load_helpers("Example", "GitUse", "NewServerUse")
+
+"The text of an answer of a server in the language."
+ask_text(send, arguments...; input = "") = last(send(arguments...; input))
+
+"Whether two servers in the language give the same text and the same numbers for the branch `main`. The numbers of the programs can differ."
+has_same_main(one, other) = all(([], ["--numbers"])) do words
+    show(send) = replace(ask_text(send, "show", "main", words...), r"^# program \d+" => "# program")
+    return show(one) == show(other)
+end
+
+"The code files in the folder of a store of the server in the language, in the order of their numbers."
+list_code_files(folder) = sort!(filter(startswith("code-"), readdir(folder)); by = name -> parse(Int, chopprefix(name, "code-")))
+
+"The path of the code file of a store of the server in the language, when no request holds an older one."
+get_code_path(folder) = joinpath(folder, only(list_code_files(folder)))
+
+"The blocks of a store of the server in the language whose bytes are not those of their row, or whose place is in another block."
+function find_block_faults(folder)
+    database = Giulia.open_database(joinpath(folder, "store.sqlite"))
+    rows = try
+        run_query!(database, "SELECT answer, place, size, hash FROM code ORDER BY place")
+    finally
+        Giulia.close_database!(database)
+    end
+    bytes = read(get_code_path(folder))
+    hash(block) = Int(Giulia.CompilerInJulia.compute_text_hash(String(block)) >>> 1)
+    faults = ["$answer has other bytes" for (answer, place, size, stored) in rows if hash(bytes[place+1:place+size]) != stored]
+    return append!(faults, ["$(rows[index][1]) has a place of another block" for index in 2:length(rows) if rows[index][2] < rows[index-1][2] + rows[index-1][3]])
+end
+
+"The number of the rows of some tables in a store of the server in the language."
+function read_row_counts(folder, tables)
+    database = Giulia.open_database(joinpath(folder, "store.sqlite"))
+    try
+        return [only(only(run_query!(database, "SELECT COUNT(*) FROM $table"))) for table in tables]
+    finally
+        Giulia.close_database!(database)
+    end
+end
+
+"The processes under a process: the number, the depth, the parent and the command line of each one."
+function list_process_tree(process_id, depth = 1)
+    found = NamedTuple{(:id, :depth, :parent, :command),Tuple{Int,Int,Int,String}}[]
+    for task in (try readdir("/proc/$process_id/task") catch; String[] end)
+        for child in parse.(Int, split(try read("/proc/$process_id/task/$task/children", String) catch; "" end))
+            command = replace(try read("/proc/$child/cmdline", String) catch; "" end, '\0' => ' ')
+            push!(found, (; id = child, depth, parent = process_id, command))
+            append!(found, list_process_tree(child, depth + 1))
+        end
+    end
+    return found
+end
+
+"Whether a process holds a lock of a file."
+function has_file_lock(path)
+    file = stat(path).inode
+    return any(eachline("/proc/locks")) do line
+        words = split(line)
+        return length(words) == 8 && parse(Int, last(split(words[6], ':'))) == file
+    end
+end
+
+"The numbers of the processes that hold the lock of SQLite for a write into the store of a folder: a lock of byte 120 of its file `store.sqlite-shm`."
+function find_store_writers(folder)
+    file = stat(joinpath(folder, "store.sqlite-shm")).inode
+    writers = Int[]
+    for line in eachline("/proc/locks")
+        words = split(line)
+        length(words) == 8 && words[2] == "POSIX" && words[4] == "WRITE" && words[7] == "120" &&
+            parse(Int, last(split(words[6], ':'))) == file && push!(writers, parse(Int, words[5]))
+    end
+    return writers
+end
+
+"Stop a process with `SIGSTOP`. Return false when it ended before it could stop."
+function stop_process(process_id)
+    ccall(:kill, Cint, (Cint, Cint), process_id, 19)
+    while true
+        status = try read("/proc/$process_id/stat", String) catch; return false end
+        # The file is empty when the process ends during the read.
+        name_end = findlast(')', status)
+        name_end === nothing && return false
+        state = split(status[name_end+2:end])[1]
+        state in ("T", "t") && return true
+        state in ("Z", "X") && return false
+    end
+end
+
+"""
+Wait for a process under the server that `is_target` takes, and send `SIGKILL` to it. A process that the loop sees can have ended its work and wait for its
+parent, so the loop stops it first. Return the process, or `nothing` when the request task ended. The loop yields only so that the task can send its input,
+so it sees a process that lives for less than a millisecond.
+"""
+function kill_first_process(is_target, server, request)
+    while !istaskdone(request)
+        for process in list_process_tree(server)
+            if is_target(process) && stop_process(process.id)
+                ccall(:kill, Cint, (Cint, Cint), process.id, 9)
+                return process
+            end
+        end
+        yield()
+    end
+    return nothing
+end
+
+"""
+Wait for a process at a depth under the server that holds the lock of a write into the store, and send `SIGKILL` to it while it holds the lock. A process
+that the loop sees with the lock can have ended its write before the signal, so the loop stops it first, and reads the locks again. Return the process, or
+`nothing` when the request task ended.
+"""
+function kill_first_writer(folder, depth, server, request)
+    while !istaskdone(request)
+        writers = find_store_writers(folder)
+        for process in list_process_tree(server)
+            if process.depth == depth && process.id in writers && stop_process(process.id)
+                if process.id in find_store_writers(folder)
+                    ccall(:kill, Cint, (Cint, Cint), process.id, 9)
+                    return process
+                end
+                ccall(:kill, Cint, (Cint, Cint), process.id, 18)                  # `SIGCONT`
+            end
+        end
+        yield()
+    end
+    return nothing
+end
+
+"The example with two functions that give `mark`, so that a part of an edit shows, and a test that runs for some milliseconds."
+make_fault_program(mark) = EXAMPLE * """
+
+    function first_mark()
+        return $mark
+    end
+
+    function second_mark()
+        return $mark
+    end
+
+    function spin(count::Int)
+        value = 1
+        index = 0
+        while index < count
+            value = value * 31 + index
+            index = index + 1
+        end
+        return value
+    end
+
+    function test_marks()
+        return first_mark() == second_mark()
+    end
+
+    function test_spin()
+        return spin(20000000) != 0
+    end
+    """
+
+"The marks of the program of the branch `main`, which are equal when the store has each edit whole."
+read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n    return (\d+)", last(send_command(folder, "show", "main")))]
+
+"Call a function with the folder of a new git repository and some servers in the language, each with a store of its own."
+function with_new_stores(action, count)
+    mktempdir() do folder
+        git(folder, "init", "-q", "-b", "main")
+        add_server(servers) = length(servers) == count ? action(folder, servers) : mktempdir(store -> with_new_server(send -> add_server([servers; send]), store))
+        add_server([])
+    end
+end
+
+@testset "the server in the language" begin
+    @testset "a wrong command gives the help" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test send("tset", "main") == (1, Giulia.USAGE)
+                # Many agents ask at the same time, and some leave before the answer.
+                answers = asyncmap(_ -> send("what"), 1:200; ntasks = 40)
+                @test all(==((1, Giulia.USAGE)), answers)
+                @test !success(pipeline(`$(get_server_program()) start $folder`; stdout = devnull, stderr = devnull))
+                @test send("what") == (1, Giulia.USAGE)
+            end
+            # A new server takes the store of one that ended.
+            with_new_server(send -> (@test send("what") == (1, Giulia.USAGE)), folder)
+        end
+    end
+
+    @testset "a result of a test holds until the code that ran changes" begin
+        tests(answer) = match(r"\"tests\": (\{.*\})\}\n$", answer)[1]
+        program = """
+            function wrap(value::Int)
+                return value + 1
+            end
+            function test_wrap()
+                return wrap(1) == 2
+            end
+            function test_wrong()
+                return wrap(1) == 3
+            end
+            function other(value::Int)
+                return value * 2
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = program)
+                @test code == 0
+                @test tests(answer) ==
+                      """{"passed": 1, "problems": [{"test": "test_wrong()", "outcome": "failed", "signal": 0, "used": ["test_wrong()", "wrap(Int)"]}], "blocked": [], "compiled_count": 3, "ran_count": 2}"""
+                # The same text again, and an edit of a function that no test calls, compile nothing and run nothing.
+                @test endswith(tests(last(send("set", "main"; input = program))), "\"compiled_count\": 0, \"ran_count\": 0}")
+                @test endswith(tests(last(send("set", "main"; input = "function other(value::Int)\n    return value * 3\nend\n"))), "\"compiled_count\": 0, \"ran_count\": 0}")
+                # An edit of `wrap` runs both tests again.
+                code, answer = send("set", "main"; input = "function wrap(value::Int)\n    return value + 2\nend\n")
+                @test startswith(tests(answer), """{"passed": 1, "problems": [{"test": "test_wrap()", "outcome": "failed", """)
+                @test endswith(tests(answer), "\"ran_count\": 2}")
+            end
+            # A new server finds the kept results.
+            with_new_server(folder) do send
+                @test send("test", "main") == (1, """{"passed": 1, "problems": [{"test": "test_wrap()", "outcome": "failed", "signal": 0, "used": ["test_wrap()", "wrap(Int)"]}], """ *
+                                                  """"blocked": [], "compiled": [], "ran": []}\n""")
+            end
+        end
+    end
+
+    @testset "a new version of a library of C runs the tests that call it again" begin
+        mktempdir() do folder
+            library = joinpath(folder, "libvalues.so")
+            function build_library(value)
+                source = joinpath(folder, "values.c")
+                write(source, "int giulia_value(void) { return $value; }\n")
+                run(`cc -shared -fPIC -o $library.new $source`)
+                mv("$library.new", library; force = true)
+            end
+            build_library(1)
+            program = """
+                const VALUES = "$library"
+                const VALUES_giulia_value_is_pure = true
+                function test_value()
+                    return ccall((:giulia_value, VALUES), Int32, ()) == Int32(1)
+                end
+                """
+            store = joinpath(folder, "store")
+            mkpath(store)
+            with_new_server(store) do send
+                code, answer = send("set", "main"; input = program)
+                @test code == 0 && contains(answer, "\"tests\": {\"passed\": 1, ")
+                @test send("test", "main") == (0, """{"passed": 1, "problems": [], "blocked": [], "compiled": [], "ran": []}\n""")
+                build_library(2)
+                code, answer = send("test", "main")
+                @test code == 1 && startswith(answer, """{"passed": 0, "problems": [{"test": "test_value()", "outcome": "failed", """)
+                @test endswith(answer, "\"ran\": [\"test_value()\"]}\n")
+                # The new version is in a check of its own, so the next request finds the kept result.
+                @test endswith(last(send("test", "main")), "\"compiled\": [], \"ran\": []}\n")
+            end
+        end
+    end
+
+    @testset "an answer of a query has a limit" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                ask(arguments...; input = "") = last(send(arguments...; input))
+                ask("set", "main"; input = "const LIMIT = 1\nstruct Box\nend\nfunction wrap(box::Box)\n return 1\nend\nfunction wrap(count::Int)\n return count\nend\n" *
+                                           join("# The comment of ÿ.\nfunction work_$index()\n return wrap(LIMIT)\nend\n" for index in 1:500) *
+                                           join("function measure_$index()\n return wrap(Box()) + guess().$(isodd(index) ? "size" : "width")\nend\n" for index in 1:100))
+                ask("branch", "agent-a", "main")
+                ask("set", "agent-a"; input = join("function work_$index()\n return LIMIT + 1\nend\n" for index in 1:500))
+                count_entries(answer) = count(r"\{\"slot\"", answer)
+                for (query, total) in ((("uses", "main", "LIMIT"), 500), (("uses", "main", "wrap(Int)"), 500), (("list", "main", "ÿ"), 500),
+                                       (("list", "main", "--in", "main.gl"), 604), (("compare", "main", "agent-a"), 500))
+                    answer = ask(query...)
+                    left_out = parse(Int, match(r", \"left_out\": (\d+)\}\n$", answer)[1])
+                    @test 0.95Giulia.ANSWER_LIMIT < length(answer) < Giulia.ANSWER_LIMIT + 100
+                    @test count_entries(answer) + left_out == total
+                    answer = ask(query..., "--all")
+                    @test count_entries(answer) == total && !contains(answer, "left_out")
+                end
+            end
+        end
+    end
+
+    @testset "a program runs, takes each new program of its branch, and refuses another state" begin
+        mktempdir() do folder
+            errors = IOBuffer()
+            run_branch(branch) = open(pipeline(ignorestatus(`$(joinpath(folder, "giulia")) run $branch 10`); stderr = errors))
+            # The lines until the next one that is no state.
+            read_message(process) = (while is_state((line = readline(process);)) end; line)
+            other = process = nothing
+            with_new_server(folder) do send
+                @test send("run", "main") == (1, "{\"error\": \"the program has no make_state()\"}\n")
+                @test send("run", "nobody") == (1, "{\"error\": \"there is no branch nobody\"}\n")
+                send("set", "main"; input = replace(EXAMPLE, "return 0" => "return false"))
+                @test send("run", "main") == (1, "{\"error\": \"advance(State) can not run, because wrap(Int) has an error\"}\n")
+                send("set", "main"; input = EXAMPLE)
+                @test all(pause -> contains(last(send("run", "main", pause)), "the pause is a number"), ("x", "-1", "3600001"))
+                send("branch", "agent-a", "main")
+                other, process = run_branch("main"), run_branch("agent-a")
+                set(changes...) = @test first(send("set", "agent-a"; input = replace(EXAMPLE, changes...))) == 0
+                @test readline(process) == """{"program": 3, "changed": ["advance(State)", "make_state()", "wrap(Int)"]}"""
+                @test [readline(process) for _ in 0:30] == ["{\"step\": $step, \"state\": {\"position\": $(2step), \"speed\": 2}}" for step in 0:30]
+                @test send("delete-branch", "agent-a") == (1, "{\"error\": \"a program runs with the branch agent-a\"}\n")
+                # `advance` holds a copy of `wrap`.
+                set("< 100" => "< 50")
+                @test read_message(process) == """{"program": 4, "changed": ["advance(State)", "wrap(Int)"]}"""
+                set("    speed::Int\n" => "    speed::Int\n    paused::Bool\n", "State(0, 2)" => "State(0, 2, false)", "), state.speed)" => "), state.speed, state.paused)")
+                @test read_message(process) == """{"program": 5, "refused": "State, or a struct in it, changed; the program runs with the old one"}"""
+                @test is_state(readline(process))
+                set("< 100" => "< 2")
+                @test read_message(process) == """{"program": 6, "changed": ["advance(State)", "wrap(Int)"]}"""
+                @test parse(Int, match(r"\"position\": (\d+)", readline(process))[1]) == 0
+                @test startswith(readline(other), "{\"program\": 3, ") && all(is_state, [readline(other) for _ in 1:40])
+                kill(process)
+                wait(process)
+                @test wait_until(() -> first(send("delete-branch", "agent-a")) == 0)
+            end
+            # The run ends with its server.
+            read(other)
+            wait(other)
+            @test other.exitcode == 100
+            @test String(take!(errors)) == "the server stopped, so the program stops too\n"
+        end
+    end
+
+    @testset "a report says why a test does not pass" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                explain(test) = last(send("explain", "main", test))
+                send("set", "main"; input = EXAMPLE)
+                @test explain("test_advance") == "{\"test\": \"test_advance()\", \"outcome\": \"passed\"}\n"
+                send("set", "main"; input = replace(EXAMPLE, "position < 100" => "position < 7"))
+                @test explain("test_advance()") == string(
+                    "{\"test\": \"test_advance()\", \"outcome\": \"failed\", \"passed_in\": 2, \"first_difference\": {\"call\": \"wrap(7)\", ",
+                    "\"place\": \"result\", \"before\": \"7\", \"now\": \"0\", \"callers\": [",
+                    "{\"call\": \"advance(State(5, 2))\", \"expression\": \"wrap(state.position + state.speed)\"}, ",
+                    "{\"call\": \"test_advance()\", \"expression\": \"advance(State(5, 2))\"}]}}\n")
+                @test explain("test_nothing()") == "{\"error\": \"the branch main has no test test_nothing()\"}\n"
+                send("set", "main"; input = "function test_new()\n return advance(make_state()).position == 3\nend\n")
+                @test explain("test_new()") == string("{\"test\": \"test_new()\", \"outcome\": \"failed\", \"passed_in\": null, \"last_calls\": [",
+                                                      "{\"call\": \"make_state()\", \"result\": \"State(0, 2)\"}, {\"call\": \"advance(State(0, 2))\", \"result\": \"State(2, 2)\"}]}\n")
+                send("set", "main"; input = replace(EXAMPLE, "return 0" => "return false"))
+                @test explain("test_advance()") == "{\"error\": \"test_advance() can not run, because wrap(Int) has an error\"}\n"
+            end
+        end
+    end
+
+    @testset "save writes only what changed, and keeps the work of a person" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                mktempdir() do files
+                    save() = replace(last(send("save", "main", files)), files => "<folder>")
+                    send("set", "main"; input = EXAMPLE)
+                    send("set", "main", "model/other.gl"; input = "const OTHER = 1")
+                    @test save() == "{\"program\": 3, \"written\": [\"hash\", \"main.gl\", \"model/other.gl\", \"numbers\"], \"deleted\": []}\n"
+                    @test save() == "{\"program\": 3, \"written\": [], \"deleted\": []}\n"
+                    @test Giulia.read_folder(files)[Giulia.HASH_FILE][1:64] ==
+                          read(setenv(`sh -c "sha256sum model/*.gl *.gl numbers | sort -k 2 | sha256sum"`, "LC_ALL" => "C", "PATH" => ENV["PATH"]; dir = files), String)[1:64]
+                    send("move", "main", "OTHER", "main.gl")
+                    send("delete", "main", "model/other.gl")
+                    @test save() == "{\"program\": 5, \"written\": [\"hash\", \"main.gl\", \"numbers\"], \"deleted\": [\"model/other.gl\"]}\n"
+                    @test !isdir(joinpath(files, "model"))
+                    path = joinpath(files, "main.gl")
+                    text = read(path, String)
+                    write(path, "# mine\n" * text)
+                    write(joinpath(files, "new.gl"), "")
+                    send("set", "main"; input = "const OTHER = 2")
+                    @test save() == string("{\"error\": \"the files in <folder> changed after the last `giulia save`: main.gl, new.gl; take the change back with git, ",
+                                           "or bring it into a branch with `giulia set`\"}\n")
+                    @test read(path, String) == "# mine\n" * text
+                    write(joinpath(files, Giulia.HASH_FILE), Giulia.UNFINISHED_HASH)
+                    @test save() == "{\"program\": 6, \"written\": [\"hash\", \"main.gl\"], \"deleted\": [\"new.gl\"]}\n"
+                    rm(joinpath(files, Giulia.HASH_FILE))
+                    @test save() == "{\"error\": \"no `giulia save` wrote the files in <folder>: main.gl, numbers; use a folder without such files\"}\n"
+                    @test startswith(last(send("save", "main", joinpath(path, "sub"))), "{\"error\": \"the folder $path/sub can not have the files: ")
+                end
+            end
+        end
+    end
+
+    @testset "load brings the programs of a git repository into another store" begin
+        with_new_stores(2) do folder, (one, other)
+            save(message = "edit") = (ask_text(one, "save", "main", folder); commit_folder(folder, message))
+            ask_text(one, "set", "main"; input = EXAMPLE), ask_text(one, "set", "main", "model/other.gl"; input = "# Others.\n\n# One.\nconst OTHER = 1")
+            first = save()
+            @test replace(ask_text(other, "load", folder, "main"), r"\"errors\": \[.*\]" => "…") == """{"branch": "main", "program": 2, "commits": 1, …, "blocked_count": 0}\n"""
+            @test has_same_main(one, other)
+            # Each later commit is one edit. A branch that does not exist is made, and a commit can have a name.
+            ask_text(one, "set", "main"; input = "const OTHER = 2"), save()
+            ask_text(one, "rename", "main", "State", "Body"), save("rename")
+            @test contains(ask_text(other, "load", folder, "main"), "\"program\": 4, \"commits\": 2")
+            @test has_same_main(one, other)
+            @test contains(ask_text(other, "load", folder, "old", first), "\"branch\": \"old\", \"program\": 2, \"commits\": 0") && contains(ask_text(other, "show", "old"), "State")
+            @test contains(ask_text(other, "load", folder, "old", "HEAD~1"), "\"program\": 3, \"commits\": 0")
+            # A commit that the program has already changes nothing.
+            @test contains(ask_text(other, "load", folder, "main", "HEAD~2"), "\"program\": 4, \"commits\": 0")
+            # Git takes an edit back. Its program has the files of an old one, and it was made from the new one.
+            git(folder, "revert", "--no-edit", "HEAD")
+            @test contains(ask_text(other, "load", folder, "main"), "\"program\": 5, \"commits\": 1") && contains(ask_text(other, "show", "main"), "State")
+        end
+        # One side gives `wrap` another name, and the other side writes a new call of it, in another file.
+        with_new_stores(2) do folder, (one, other)
+            ask_text(one, "set", "main", "a.gl"; input = "function wrap(x::Int)\n return rem(x, 100)\nend"), ask_text(one, "set", "main", "b.gl"; input = "function use()\n return wrap(5)\nend")
+            ask_text(one, "save", "main", folder), commit_folder(folder), ask_text(other, "load", folder, "main")
+            git(folder, "checkout", "-q", "-b", "other")
+            ask_text(one, "rename", "main", "wrap", "turn"), ask_text(other, "set", "main", "c.gl"; input = "function use_again()\n return wrap(7)\nend")
+            ask_text(other, "save", "main", folder), commit_folder(folder), git(folder, "checkout", "-q", "main")
+            ask_text(one, "save", "main", folder), commit_folder(folder)
+            @test contains(git(folder, "merge", "other"; is_refused = true), "conflict in $(Giulia.HASH_FILE)")
+            @test ask_text(one, "load", folder, "theirs", "MERGE_HEAD") == make_load_answer(5, 2; branch = "theirs")
+            @test ask_text(one, "load", folder, "main", "MERGE_HEAD") == string("{\"error\": \"the branch main has edits that the commit does not have; load the commit into another ",
+                                                                         "branch, and bring the two together with `giulia merge`\"}\n")
+            ask_text(one, "merge", "theirs", "main")
+            @test contains(ask_text(one, "show", "main", "use_again"), "turn(7)")
+            ask_text(one, "save", "main", folder), commit_folder(folder, "merge")
+            @test contains(ask_text(other, "load", folder, "main"), "\"commits\": 3") && has_same_main(one, other)
+            @test ask_text(one, "load", folder, "main") == make_load_answer(6, 2)
+        end
+        # The things of the second parent of a merge of git keep their places.
+        with_new_stores(2) do folder, (one, other)
+            ask_text(one, "set", "main"; input = "const A = 1\nconst E = 1"), ask_text(one, "save", "main", folder), commit_folder(folder), ask_text(other, "load", folder, "main")
+            git(folder, "checkout", "-q", "-b", "other"), ask_text(other, "set", "main", "other.gl"; input = "struct P\n x::Int\nend"), ask_text(other, "move", "main", "A", "other.gl")
+            ask_text(other, "save", "main", folder), commit_folder(folder), git(folder, "checkout", "-q", "main")
+            ask_text(one, "set", "main"; input = "const B = 1\nconst C = 1\nconst D = 1"), ask_text(one, "save", "main", folder), commit_folder(folder)
+            ask_text(one, "load", folder, "theirs", "other"), ask_text(one, "merge", "theirs", "main")
+            git(folder, "merge", "other"; is_refused = true), ask_text(one, "save", "main", folder), commit_folder(folder, "merge")
+            ask_text(other, "load", folder, "merged")
+            answer = ask_text(other, "merge", "merged", "main")
+            @test contains(answer, "\"change\": \"renumbered\"") && !contains(answer, "moved") && has_same_main(one, other)
+        end
+    end
+
+    @testset "load refuses files that are no program, and skips them in an older commit" begin
+        with_new_stores(2) do folder, (one, other)
+            function refuse(arguments...)
+                answer = other("load", arguments...)
+                return answer[1] == 0 ? "good: $(answer[2])" : replace(answer[2], folder => "<folder>", r"\b[0-9a-f]{40}\b" => "<commit>")
+            end
+            mktempdir(path -> (@test contains(refuse(path, "main"), "not a git repository")))
+            @test contains(refuse(joinpath(folder, "none"), "main"), "No such file or directory")
+            @test refuse(folder, "main") == "{\"error\": \"git says about <folder>: \"}\n" && contains(refuse(folder, "main", "-x"), "-x is no name of a commit")
+            write(joinpath(folder, "README.md"), "#"), commit_folder(folder)
+            @test refuse(folder, "main") == "{\"error\": \"the commit HEAD has no program in <folder>: the file `hash` is missing\"}\n"
+            ask_text(one, "set", "main"; input = "const A = 1"), ask_text(one, "save", "main", folder), commit_folder(folder)
+            # A person changed a file. The next save takes this back, so the commits behind it are good.
+            path = joinpath(folder, "main.gl")
+            text = read(path, String)
+            write(path, replace(text, "1" => "2"))
+            bad = commit_folder(folder)
+            @test refuse(folder, "main") == string("{\"error\": \"the files of the commit <commit> do not fit to its file `hash`; only `giulia save` writes files that a program can ",
+                                                   "come from\"}\n")
+            write(path, text), ask_text(one, "set", "main"; input = "const B = 1"), ask_text(one, "save", "main", folder), commit_folder(folder)
+            @test ask_text(other, "load", folder, "main") == string("""{"branch": "main", "program": 3, "commits": 4, "errors": [], "blocked_count": 0, "skipped": [{"commit": "$bad", """,
+                "\"error\": \"the files of the commit $bad do not fit to its file `hash`; only `giulia save` writes files that a program can come from\"}]}\n")
+            @test has_same_main(one, other)
+            # Files with the right hash that fit to no program.
+            for (name, old, new, fault) in (("main.gl", "B", "B₁", "main.gl has a definition of"), ("main.gl", "const B", "const B + ", "main.gl, line 2: "),
+                                            ("numbers", "\n", "x\n", "numbers has a wrong line: "), ("numbers", r"^\d+"m => "7", "", "numbers has a wrong line: "),
+                                            ("main.gl", " = 1", "  =  1", "another program would come from main.gl"))
+                path = joinpath(folder, name)
+                text = read(path, String)
+                write(path, old isa Pair ? replace(text, old) : replace(text, old => new)), write_hash(folder), commit_folder(folder)
+                @test contains(refuse(folder, "main"), fault)
+                git(folder, "reset", "-q", "--hard", "HEAD~1")
+            end
+            @test ask_text(other, "load", folder, "main") == make_load_answer(3, 0)
+            # The program files of a folder in the repository. The five commits are new for it, and only the last one has a program there.
+            ask_text(one, "save", "main", joinpath(folder, "one")), commit_folder(folder)
+            @test ask_text(other, "load", joinpath(folder, "one"), "one") == make_load_answer(3, 5; branch = "one")
+        end
+    end
+    @testset "collect deletes what no branch and no save needs" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                ask(arguments...; input = "") = chomp(ask_text(send, arguments...; input))
+                set_wrap(branch, limit) = (ask("set", branch; input = "function wrap(x::Int)\n return x - $limit\nend"); ask("test", branch))
+                ask("set", "main"; input = EXAMPLE), ask("test", "main")
+                first_size = filesize(get_code_path(folder))
+                foreach(limit -> set_wrap("main", limit), 1:5)
+                # The program of `main` stays, with a group, a struct, 7 functions with a method each, and 4 results. The functions that are copied into others
+                # give more blocks of code.
+                @test ask("collect") == """{"deleted": {"programs": 6, "contents": 5, "code": 15, "results": 15}, "kept": {"programs": 1, "contents": 16, "code": 8, "results": 4}}"""
+                @test ask("collect") == """{"deleted": {"programs": 0, "contents": 0, "code": 0, "results": 0}, "kept": {"programs": 1, "contents": 16, "code": 8, "results": 4}}"""
+                text = ask("show", "main")
+                # Each collect that deletes a block writes the blocks that stay into a new code file, so the file stays small.
+                foreach(limit -> (set_wrap("main", limit); ask("collect")), 6:30)
+                @test filesize(get_code_path(folder)) < 2first_size
+                @test isempty(find_block_faults(folder))
+                # A merge needs the program from which two branches started. It goes when the branches need it no more.
+                ask("branch", "agent-a", "main"), ask("branch", "agent-b", "main")
+                set_wrap("agent-a", 40), set_wrap("agent-b", 50), set_wrap("agent-b", 60)
+                ask("set", "main"; input = "function unused()\n return 1\nend")
+                @test contains(ask("collect"), """"kept": {"programs": 4, """)
+                @test contains(ask("merge", "agent-a", "main"), "wrap(Int)")
+                @test contains(ask("merge", "agent-b", "main"), """"conflicts": [{"slot": "wrap(Int)",""")
+                @test ask("delete-branch", "agent-b") == """{"deleted": "agent-b"}"""
+                @test contains(ask("collect"), """"kept": {"programs": 2, """)                             # `main`, and `agent-a` before it
+                ask("delete-branch", "agent-a")
+                @test contains(ask("collect"), """"kept": {"programs": 1, """)
+                # The program that stays has its whole text, and its tests run again with the code that stays.
+                without_number(text) = replace(text, r"^# program \d+" => "# program")
+                @test without_number(ask("show", "main")) == without_number(replace(text, "x - 5\n" => "x - 40\n")) * "\n\nfunction unused()\n    return 1\nend"
+                @test contains(ask("test", "main"), """"compiled": [], "ran": []""")
+                @test isempty(find_block_faults(folder))
+                # A branch that went away leaves no row of its things and questions.
+                tables = ("users", "places", "readers")
+                ask("collect")
+                counts = read_row_counts(folder, tables)
+                ask("branch", "temp", "main")
+                ask("set", "temp"; input = "function gone_a()\n return 1\nend\nfunction gone_b()\n return gone_a()\nend\nfunction test_gone()\n return gone_b() == 1\nend")
+                @test all(read_row_counts(folder, tables) .> counts)
+                ask("delete-branch", "temp")
+                ask("collect")
+                @test read_row_counts(folder, tables) == counts
+            end
+        end
+    end
+
+    @testset "a program that runs keeps its code file until it takes a new program" begin
+        mktempdir() do folder
+            read_message(process) = (while is_state((line = readline(process);)) end; line)
+            deletes_code(answer) = contains(answer, r"\"deleted\": \{[^}]*\"code\": [1-9]")
+            with_new_server(folder) do send
+                send("set", "main"; input = EXAMPLE)
+                send("branch", "other", "main")
+                process = open(pipeline(`$(joinpath(folder, "giulia")) run main 10`; stderr = devnull))
+                @test endswith(readline(process), """"changed": ["advance(State)", "make_state()", "wrap(Int)"]}""")
+                @test [readline(process) for _ in 0:3] == ["{\"step\": $step, \"state\": {\"position\": $(2step), \"speed\": 2}}" for step in 0:3]
+                # The code of `other` goes away, so collect writes a new code file. The run holds the old one.
+                send("set", "other"; input = replace(EXAMPLE, "< 100" => "< 50"))
+                send("delete-branch", "other")
+                @test deletes_code(last(send("collect")))
+                @test list_code_files(folder) == ["code-1", "code-2"]
+                # A new program brings the whole table of the new file. Its line names only the functions whose code changed.
+                send("set", "main"; input = replace(EXAMPLE, "< 100" => "< 60"))
+                @test endswith(read_message(process), """"changed": ["advance(State)", "wrap(Int)"]}""")
+                @test all(is_state, [readline(process) for _ in 1:5])
+                @test deletes_code(last(send("collect")))
+                @test list_code_files(folder) == ["code-2", "code-3"]
+                kill(process)
+                wait(process)
+                # The request of the run ends a short time after the run, and then it lets the file go.
+                timedwait(() -> !has_file_lock(joinpath(folder, "code-2")), 10)
+                @test !deletes_code(last(send("collect")))
+                @test list_code_files(folder) == ["code-3"]
+                @test isempty(find_block_faults(folder))
+            end
+        end
+    end
+
+    @testset "requests that run tests give good answers while other requests collect" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                send("set", "main"; input = EXAMPLE)
+                # One agent edits and collects, so each collect deletes the code of the program before. Three agents test at the same time.
+                answers = Tuple{Int,String}[]
+                @sync begin
+                    @async for limit in 1:20
+                        push!(answers, send("set", "main"; input = "function wrap(x::Int)\n return x - $limit\nend"), send("collect"))
+                    end
+                    foreach(_ -> @async(foreach(_ -> push!(answers, send("test", "main")), 1:15)), 1:3)
+                end
+                @test length(answers) == 85 && filter(answer -> startswith(last(answer), "{\"error\""), answers) == []
+                # The last collect deletes each older code file, because no request holds one now.
+                @test first(send("collect")) == 0
+                @test isempty(find_block_faults(folder))
+                @test length(list_code_files(folder)) == 1
+            end
+        end
+    end
+
+    @testset "a process of the server that gets SIGKILL stops only its own work" begin
+        mktempdir() do folder
+            server = start_new_server(folder)
+            try
+                send(arguments...; input = "") = send_command(folder, arguments...; input)
+                root = getpid(server)
+                keeper = only(list_process_tree(root)).id
+                @test first(send("set", "main"; input = make_fault_program(1))) == 0
+                mark = Ref(1)
+                start_set(value) = @async send_request(folder, ["set", "main", "--from", match(r"^# program (\d+)", last(send("show", "main")))[1]], make_fault_program(value))
+                # Edit with a new mark, and kill a process. When the process ended before the kill, or the kill hit another process, edit again.
+                function set_until(is_target, is_hit)
+                    for _ in 1:20
+                        mark[] += 1
+                        request = start_set(mark[])
+                        kill_first_process(is_target, root, request)
+                        answer = fetch(request)
+                        is_hit(answer) && return answer
+                    end
+                    return (0, "")
+                end
+                # A compile process: the edit is in the store, its answer names the function, and the next test compiles it again. The process of the tests
+                # is a copy of the server too, until it starts `run-tests`.
+                code, answer = set_until(process -> process.depth == 3, ((code, answer),) -> contains(answer, "the machine code of "))
+                @test code == 0 && contains(answer, "\"tests\": {\"error\": \"a fault in the server: the machine code of ") &&
+                      contains(answer, "the process ended with the signal 9")
+                @test read_marks(folder) == [mark[], mark[]]
+                @test first(send("test", "main")) == 0
+                # The process that runs the tests.
+                code, answer = set_until(process -> contains(process.command, "run-tests"), ((code, answer),) -> contains(answer, "the run process stopped"))
+                @test code == 0 && contains(answer, "\"tests\": {\"error\": \"a fault in the server: the run process stopped with the signal 9")
+                @test first(send("test", "main")) == 0
+                # A request, or its copy for the tests, while it writes into the store. The store has each edit whole, or nothing of it. A write is short, so
+                # each kind has some tries.
+                hits = Dict((:set, 1) => 0, (:collect, 1) => 0, (:set, 2) => 0)
+                for (kind, depth) in ((:set, 1), (:collect, 1), (:set, 2))
+                    tries = 0
+                    while hits[(kind, depth)] < 3 && tries < 40
+                        tries += 1
+                        mark[] += 1
+                        old_mark = only(unique(read_marks(folder)))
+                        request = kind == :collect ? @async(send_request(folder, ["collect"])) : start_set(mark[])
+                        killed = kill_first_writer(folder, depth, root, request)
+                        code, answer = fetch(request)
+                        marks = read_marks(folder)
+                        @test length(unique(marks)) == 1 && only(unique(marks)) in (old_mark, mark[])
+                        if killed === nothing
+                            @test code == 0
+                        elseif depth == 1
+                            hits[(kind, depth)] += 1
+                            @test (code, answer) == (1, "{\"error\": \"a fault in the server: the process of the request ended with the signal 9\"}\n")
+                        else
+                            hits[(kind, depth)] += 1
+                            @test code == 0 && contains(answer, "\"tests\": {\"error\": \"a fault in the server: the process of the tests ended with the signal 9\"}")
+                        end
+                    end
+                end
+                @test all(>(0), values(hits))
+                @test first(send("test", "main")) == 0
+                @test first(send("collect")) == 0
+                @test length(list_code_files(folder)) == 1 && isempty(find_block_faults(folder))
+                # The copy that makes the message of a run: the run gets a refusal, and takes the next program.
+                run = open(pipeline(`$(joinpath(folder, "giulia")) run main 10`; stderr = devnull))
+                @test endswith(readline(run), """"changed": ["advance(State)", "make_state()", "wrap(Int)"]}""")
+                list_requests() = filter(process -> process.depth == 1 && process.id != keeper, list_process_tree(root))
+                # The process of a request that answered can still be there for a short time.
+                timedwait(() -> length(list_requests()) == 1, 10)
+                runner = only(list_requests()).id
+                read_message(process) = (while is_state((line = readline(process);)) end; line)
+                refusal = "\"refused\": \"a fault in the server: the process of the update ended with the signal 9\"}"
+                code, answer = set_until(process -> process.parent == runner, _ -> endswith(read_message(run), refusal))
+                @test code == 0 && answer != ""
+                mark[] += 1
+                request = start_set(mark[])
+                @test endswith(read_message(run), """"changed": []}""") && first(fetch(request)) == 0
+                kill(run)
+                wait(run)
+                # The keeper. Without it, the last request that closes the store writes the log of SQLite into it.
+                ccall(:kill, Cint, (Cint, Cint), keeper, 9)
+                @test first(send("set", "main"; input = make_fault_program(0))) == 0
+                @test read_marks(folder) == [0, 0]
+                @test first(send("collect")) == 0
+                @test length(list_code_files(folder)) == 1 && isempty(find_block_faults(folder))
+            finally
+                kill(server, Base.SIGKILL)
+                wait(server)
+            end
+        end
+    end
+
+    @testset "a copy of load that gets SIGKILL stops the load, and the store keeps each program whole" begin
+        with_new_stores(1) do files, (one,)
+            mktempdir() do folder
+                server = start_new_server(folder)
+                try
+                    other(arguments...; input = "") = send_command(folder, arguments...; input)
+                    # 300 functions make the write of a commit long enough to find it. Only the copy for a commit writes into the store in this load.
+                    make_program(value) = join("function work_$index(x::Int)\n    return x + $(index == 1 ? value : index)\nend\n" for index in 1:300)
+                    fault = r"^\{\"error\": \"a fault in the server: the process of the commit [0-9a-f]{40} ended with the signal 9\"\}\n$"
+                    # A kill that came too late leaves the commits loaded, so each try has a new commit.
+                    answer = (0, "")
+                    for value in 1:20
+                        ask_text(one, "set", "main"; input = make_program(value)), ask_text(one, "save", "main", files), commit_folder(files)
+                        request = @async send_request(folder, ["load", files, "main"])
+                        kill_first_writer(folder, 2, getpid(server), request)
+                        answer = fetch(request)
+                        occursin(fault, last(answer)) && break
+                    end
+                    @test occursin(fault, last(answer))
+                    @test first(other("load", files, "main")) == 0
+                    @test has_same_main(one, other)
+                finally
+                    kill(server, Base.SIGKILL)
+                    wait(server)
+                end
+            end
+        end
+    end
+end

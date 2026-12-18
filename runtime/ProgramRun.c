@@ -6,8 +6,12 @@
 // an edit that changes the code, and calls `advance` with this state again.
 //
 // The server sends 64-bit numbers and texts:
-//   at the start: the header, the place of each value in a state, and the text of a state
-//   then for each program: the message header, a slot and an offset for each entry that changes, and the line to print
+//   at the start: the header, the place of each value in a state, the text of a state, and the name of the code file
+//   then for each program: the message header, the name of a new code file or none, a slot and an offset for each entry
+//   that changes, and the line to print
+//
+// A message with a new code file has an entry for each slot that the run can call, because each block has another
+// offset in the new file.
 
 #include "Runtime.h"
 #include <errno.h>
@@ -15,6 +19,7 @@
 #include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/socket.h>
 #include <time.h>
 
@@ -24,13 +29,17 @@ typedef struct {
     int64_t pause;                      // in milliseconds, from the start of one call to the start of the next
     int64_t time_limit;                 // in microseconds of processor time, for each call
     int64_t state_size, value_count, text_size;
+    int64_t name_size;                  // of the code file in the folder of the store
 } RunHeader;
 
 typedef struct {
     int64_t slot_count, entry_count, line_size;
+    int64_t name_size;                  // of a new code file, or 0
+    int64_t advance_caller;             // the offset of the code for the signature of `advance` in the new code file
 } MessageHeader;
 
 static int server;
+static const char *store_folder;        // with a `/` at its end
 static RunHeader header;
 static Program program;
 static int64_t *places;
@@ -38,6 +47,16 @@ static char *state_text;                // JSON, with the byte of its type in th
 
 static void read_from_server(void *bytes, size_t size) {
     if (!read_bytes(server, bytes, size)) fail("the server stopped, so the program stops too");
+}
+
+// The path of the code file whose name comes next from the server.
+static char *read_code_path(int64_t name_size) {
+    size_t folder_size = strlen(store_folder);
+    char *path = allocate(folder_size + name_size + 1, 1);
+    memcpy(path, store_folder, folder_size);
+    read_from_server(path + folder_size, name_size);
+    path[folder_size + name_size] = 0;
+    return path;
 }
 
 static void end_line(void) {
@@ -89,9 +108,14 @@ static void print_fault(int64_t step, enum Outcome outcome) {
 static bool take_message(void) {
     MessageHeader message;
     read_from_server(&message, sizeof message);
-    grow_table(&program, message.slot_count);
+    if (message.name_size > 0) {
+        char *path = read_code_path(message.name_size);
+        replace_code(&program, path, message.slot_count);
+        free(path);
+        header.advance_caller = message.advance_caller;
+    } else grow_table(&program, message.slot_count);
     read_entries(&program, server, message.entry_count);
-    // The server can now use the place of the old code again. When it stopped, the next read tells this.
+    // The server can now take the old code away. When it stopped, the next read tells this.
     send(server, "", 1, MSG_NOSIGNAL);
     char *line = allocate(message.line_size, 1);
     read_from_server(line, message.line_size);
@@ -119,14 +143,17 @@ static void wait_for_call(int64_t time, bool has_fault) {
     }
 }
 
-_Noreturn void run_program(int connection, const char *code_path) {
+_Noreturn void run_program(int connection, const char *folder) {
     server = connection;
+    store_folder = folder;
     read_from_server(&header, sizeof header);
     places = allocate(header.value_count, sizeof *places);
     read_from_server(places, header.value_count * sizeof *places);
     state_text = allocate(header.text_size, 1);
     read_from_server(state_text, header.text_size);
+    char *code_path = read_code_path(header.name_size);
     program = open_program(code_path, 0);
+    free(code_path);
     take_message();
     prepare_calls(MEMORY_LIMIT);
 

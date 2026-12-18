@@ -22,6 +22,7 @@ projectured editor and a simulation IDE that is built on it.
 | [GR-CORRECT-REUSE](#gr-correct-reuse) | A kept result equals a new one | in part |
 | [GR-LIVE-UPDATE](#gr-live-update) | A running program takes an edit | in part |
 | [GR-FAULT-REPORT](#gr-fault-report) | An agent learns where a fault is | built |
+| [GR-AGENT-TOOLS](#gr-agent-tools) | An agent needs few commands, and has the same functions in code | in part |
 | [GR-OWN-CYCLE](#gr-own-cycle) | The system is developed in itself | in part |
 | [GR-MANY-AGENTS](#gr-many-agents) | Agents do not disturb each other | built |
 | [GR-SHARED-MEMORY](#gr-shared-memory) | Processes share what is equal | in part |
@@ -66,6 +67,12 @@ No person uses a debugger. When a test fails, the system gives the agent what it
 which call gave another value than before, with its arguments. The agent does not need to change the code to
 see a value. This is built for the compiler in its own language: 2,000 random faults in the compiler each gave a report that names the changed
 function, or one that calls it.
+
+### GR-AGENT-TOOLS
+
+An agent asks the program, changes it, and controls the instances that run it, with few commands. It can use the same functions in its own code. Text is always a fallback, also
+for the whole program: print, edit, parse. A request takes effect completely, or not at all. The owner decided this on 2026-12-17. The queries and the edits by text are built as
+commands. The functions in code and the instances are planned in [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md).
 
 ### GR-OWN-CYCLE
 

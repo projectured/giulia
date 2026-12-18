@@ -1,0 +1,222 @@
+# The programs that `giulia load` reads from a git repository, and the merges of two stores through git.
+
+using Giulia: HASH_FILE, run_query!
+
+load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerUse")
+
+@testset "load" begin
+    @testset "another store gets the same program" begin
+        with_stores(2) do folder, ask, (one, other)
+            save(message = "edit") = (ask(one, "save", "main", folder); commit_folder(folder, message))
+            ask(one, "set", "main"; input = EXAMPLE), ask(one, "set", "main", "model/other.gl"; input = "# Others.\n\n# One.\nconst OTHER = 1")
+            # A function without a method, a group without a thing, a group with only a comment, and a thing that was deleted.
+            ask(one, "set", "main", "empty.gl"; input = "const A = 1"), ask(one, "delete", "main", "A")
+            ask(one, "set", "main", "note.gl"; input = "# Only a comment.\n\n# To do.\nfunction later end\nconst B = 1"), ask(one, "delete", "main", "B"), ask(one, "move", "main", "later", "main.gl")
+            ask(one, "set", "main"; input = "function gone()\n return 1\nend\nfunction use()\n return gone()\nend"), ask(one, "delete", "main", "gone")
+            first = save()
+            @test replace(ask(other, "load", folder, "main"), r"\"errors\": \[.*\]" => "…") == """{"branch": "main", "program": 2, "commits": 1, …, "blocked_count": 0}\n"""
+            @test is_same_program(one, other)
+            # Each later commit is one edit. A branch that does not exist is made, and a commit can have a name.
+            ask(one, "set", "main"; input = "const OTHER = 2"), save()
+            ask(one, "rename", "main", "State", "Body"), save("rename")
+            @test contains(ask(other, "load", folder, "main"), "\"program\": 4, \"commits\": 2")
+            @test is_same_program(one, other)
+            @test contains(ask(other, "load", folder, "old", first), "\"branch\": \"old\", \"program\": 2, \"commits\": 0") && contains(ask(other, "show", "old"), "State")
+            @test contains(ask(other, "load", folder, "old", "HEAD~1"), "\"program\": 3, \"commits\": 0")
+            # A commit that the program has already changes nothing.
+            @test contains(ask(other, "load", folder, "main", "HEAD~2"), "\"program\": 4, \"commits\": 0")
+            # Git takes an edit back. Its program has the files of an old one, and it was made from the new one.
+            git(folder, "revert", "--no-edit", "HEAD")
+            @test contains(ask(other, "load", folder, "main"), "\"program\": 5, \"commits\": 1") && contains(ask(other, "show", "main"), "State")
+            # `collect` keeps the programs that git has.
+            ask(other, "collect")
+            ask(one, "load", folder, "main"), ask(one, "set", "main"; input = "const OTHER = 3"), save()
+            @test contains(ask(other, "load", folder, "main"), "\"program\": 6, \"commits\": 1") && is_same_program(one, other)
+        end
+    end
+
+    @testset "the store that saved a program knows it" begin
+        with_stores(1) do folder, ask, (server,)
+            ask(server, "set", "main"; input = "const A = 1"), ask(server, "save", "main", folder), commit_folder(folder)
+            @test ask(server, "load", folder, "main") == make_load_answer(2, 1)
+            # A commit that changes no program file has the program of its parent.
+            write(joinpath(folder, "README.md"), "#"), commit_folder(folder)
+            @test ask(server, "load", folder, "other") == make_load_answer(2, 1; branch = "other")
+            # An edit that was taken back is no reason to refuse the next program.
+            ask(server, "set", "main"; input = "const A = 2"), ask(server, "save", "main", folder), commit_folder(folder)
+            ask(server, "set", "other"; input = "const A = 5"), ask(server, "set", "other"; input = "const A = 1")
+            @test ask(server, "load", folder, "other") == make_load_answer(3, 1; branch = "other")
+        end
+    end
+
+    @testset "only what changed gets another version" begin
+        with_stores(2) do folder, ask, (one, other)
+            count_changes() = only(only(run_query!(other.store.database, "SELECT COUNT(*) FROM changes WHERE program = (SELECT MAX(number) FROM programs)")))
+            function count_loaded_changes(arguments...; input = "")
+                ask(one, arguments...; input), ask(one, "save", "main", folder), commit_folder(folder), ask(other, "load", folder, "main")
+                is_same_program(one, other) || error("the two stores do not have the same program")
+                return count_changes()
+            end
+            # Each constant has a name, a place, a content and a number, and the group has no place.
+            @test count_loaded_changes("set", "main"; input = join(("const A$number = $number" for number in 1:30), "\n")) == 30 * 4 + 3
+            @test count_loaded_changes("set", "main"; input = "const A7 = 0") == 1
+            @test count_loaded_changes("move", "main", "A1", "main.gl", "A20") == 1
+            @test count_loaded_changes("move", "main", "A30", "main.gl", "A2") == 1
+            @test count_loaded_changes("set", "main"; input = "const B1 = 1\nconst B2 = 1") == 8
+            @test count_loaded_changes("move", "main", "A9", "other.gl") == 4
+            @test count_loaded_changes("rename", "main", "main.gl", "first.gl") == 1
+            @test count_loaded_changes("rename", "main", "other.gl", "first.gl") == 1                # both files have another name now
+            @test sort!(filter(endswith(".gl"), readdir(folder))) |> length == 2
+        end
+    end
+
+    # The texts of the other definitions are only compared, so a load is fast in a large file.
+    @testset "only what changed is read" begin
+        with_stores(1) do folder, ask, (server,)
+            text = "# The group.\n\nconst A = 1\nconst B = 2\n\n# With a comment.\nconst C = 3\nconst D = 4\n\nfunction f(x::Int)\n return 1\nend\n\nfunction f(x::Bool)\n return 2\nend\n\n" *
+                   "# To do.\nfunction g end\n\nstruct P\n x::Int\nend\nfunction last(p::P)\n return f(p.x)\nend"
+            ask(server, "set", "main", "main.gl"; input = text)
+            checked = get_checked_program(server.store, "main")
+            file = Giulia.get_files(checked)["main.gl"]
+            function count_read_parts(changes...)
+                (; bound) = Giulia.use_questions!(checked)
+                (; parts) = Compiler.split_file!(bound, "main.gl", replace(file, changes...), false)
+                return count(part -> part.thing == 0, parts), length(parts)
+            end
+            @test count_read_parts() == (0, 9)
+            @test [count_read_parts(change) for change in ("= 2" => "= 5", "return 2" => "return 5", "= 4\n" => "= 4\nconst E = 5\n", "# To do." => "# Done.", "# The group." => "# A group.")] ==
+                  [(1, 9), (1, 9), (1, 10), (1, 9), (0, 9)]
+        end
+    end
+
+    @testset "a name in a file that did not change" begin
+        with_stores(2) do folder, ask, (one, other)
+            share() = (ask(one, "save", "main", folder); commit_folder(folder); ask(other, "load", folder, "main"); is_same_program(one, other))
+            ask(one, "set", "main", "a.gl"; input = "function use()\n return f()\nend"), ask(one, "set", "main", "b.gl"; input = "function f()\n return 1\nend")
+            @test share()
+            text = read(joinpath(folder, "a.gl"), String)
+            ask(one, "rename", "main", "f", "g"), ask(one, "set", "main", "b.gl"; input = "function f()\n return 2\nend"), ask(one, "bind", "main", "g", "f")
+            @test share() && read(joinpath(folder, "a.gl"), String) == text
+            # A method keeps its text but not its types, and a new method gets the old ones.
+            ask(one, "set", "main", "a.gl"; input = "struct B\n x::Int\nend\nstruct C\n x::Int\nend"), ask(one, "set", "main", "b.gl"; input = "function h(b::B)\n return 1\nend")
+            @test share()
+            text = read(joinpath(folder, "b.gl"), String)
+            ask(one, "rename", "main", "B", "A"), ask(one, "rename", "main", "C", "B"), ask(one, "bind", "main", "A", "B")
+            ask(one, "set", "main", "c.gl"; input = "function h(a::A)\n return 2\nend")
+            @test share() && read(joinpath(folder, "b.gl"), String) == text
+            # The new program has another thing under the number of an old one.
+            file = joinpath(folder, "numbers")
+            write(file, replace(read(file, String), r"(?<=\n5 )\w+" => "a000000000")), write_hash(folder), commit_folder(folder)
+            @test contains(ask(other, "load", folder, "main"), "\"commits\": 1") && read_program_files(other) == read_program_files(folder)
+        end
+    end
+
+    @testset "both sides changed the program" begin
+        with_stores(2) do folder, ask, (one, other)
+            ask(one, "set", "main", "a.gl"; input = "function wrap(x::Int)\n return rem(x, 100)\nend"), ask(one, "set", "main", "b.gl"; input = "function use()\n return wrap(5)\nend")
+            ask(one, "save", "main", folder), commit_folder(folder), ask(other, "load", folder, "main")
+            # One side gives `wrap` another name, and the other side writes a new call of it. The texts are in two files.
+            git(folder, "checkout", "-q", "-b", "other")
+            ask(one, "rename", "main", "wrap", "turn"), ask(other, "set", "main", "c.gl"; input = "function use_again()\n return wrap(7)\nend")
+            ask(other, "save", "main", folder), commit_folder(folder), git(folder, "checkout", "-q", "main")
+            ask(one, "save", "main", folder), commit_folder(folder)
+            message = git(folder, "merge", "other"; is_refused = true)
+            @test contains(message, "conflict in $HASH_FILE") && !contains(message, ".gl")
+            @test ask(one, "load", folder, "theirs", "MERGE_HEAD") == make_load_answer(5, 2; branch = "theirs")
+            @test contains(ask_server(one, "load", folder, "main", "MERGE_HEAD").text, "the branch main has edits that the commit does not have; load the commit into another branch")
+            ask(one, "merge", "theirs", "main")
+            @test contains(ask(one, "show", "main", "use_again"), "turn(7)")
+            ask(one, "save", "main", folder), commit_folder(folder, "merge")
+            @test contains(ask(other, "load", folder, "main"), "\"commits\": 3") && is_same_program(one, other)
+            number = get_program_number(one.store, "main")
+            @test ask(one, "load", folder, "main") == make_load_answer(number, 2)
+        end
+    end
+
+    @testset "two stores give one number to two things" begin
+        with_stores(2) do folder, ask, (one, other)
+            ask(one, "set", "main"; input = "const A = 1\nconst E = 1"), ask(one, "save", "main", folder), commit_folder(folder), ask(other, "load", folder, "main")
+            git(folder, "checkout", "-q", "-b", "other"), ask(other, "set", "main", "other.gl"; input = "struct P\n x::Int\nend"), ask(other, "move", "main", "A", "other.gl")
+            ask(other, "save", "main", folder), commit_folder(folder), git(folder, "checkout", "-q", "main")
+            ask(one, "set", "main"; input = "const B = 1\nconst C = 1\nconst D = 1"), ask(one, "save", "main", folder), commit_folder(folder)
+            ask(one, "load", folder, "theirs", "other"), ask(one, "merge", "theirs", "main")
+            git(folder, "merge", "other"; is_refused = true), ask(one, "save", "main", folder), commit_folder(folder, "merge")
+            # The struct and its field have other numbers now, and nothing else of them changed. The answer does not name the group, which has another one too.
+            ask(other, "load", folder, "merged")
+            answer = ask(other, "merge", "merged", "main")
+            matches = collect(eachmatch(r"\{\"slot\": \"([^\"]*)\", \"change\": \"renumbered\", \"old_number\": (\d), \"number\": (\d)\}", answer))
+            @test [(match[1], match[2]) for match in matches] == [("P", "5"), ("P.x", "6")] && all(match -> match[3] in ("7", "8", "9"), matches) && !contains(answer, "other.gl")
+            # The struct and the constant that moved have the places that they had in the second parent of the merge.
+            @test !contains(answer, "moved") && is_same_program(one, other)
+        end
+    end
+
+    @testset "files that are no program" begin
+        with_stores(2) do folder, ask, (one, other)
+            refuse(arguments...) = (answer = ask_server(other, "load", arguments...); answer.is_good ? "good: $(answer.text)" : replace(answer.text, folder => "<folder>", r"\b[0-9a-f]{40}\b" => "<commit>"))
+            mktempdir(path -> (@test contains(refuse(path, "main"), "not a git repository")))
+            @test contains(refuse(joinpath(folder, "none"), "main"), "No such file or directory")
+            @test contains(refuse(folder, "main"), "git says about <folder>: ") && contains(refuse(folder, "main", "-x"), "-x is no name of a commit")
+            write(joinpath(folder, "README.md"), "#"), commit_folder(folder)
+            @test refuse(folder, "main") == """{"error": "the commit HEAD has no program in <folder>: the file `hash` is missing"}\n"""
+            ask(one, "set", "main"; input = "const A = 1"), ask(one, "save", "main", folder), commit_folder(folder)
+            # A person changed a file. The next save takes this back, so the commits behind it are good.
+            path = joinpath(folder, "main.gl")
+            text = read(path, String)
+            write(path, replace(text, "1" => "2"))
+            bad = commit_folder(folder)
+            @test refuse(folder, "main") == """{"error": "the files of the commit <commit> do not fit to its file `hash`; only `giulia save` writes files that a program can come from"}\n"""
+            write(path, text), ask(one, "set", "main"; input = "const B = 1"), ask(one, "save", "main", folder), commit_folder(folder)
+            @test ask(other, "load", folder, "main") == string("""{"branch": "main", "program": 3, "commits": 4, "errors": [], "blocked_count": 0, "skipped": [{"commit": "$bad", """,
+                "\"error\": \"the files of the commit $bad do not fit to its file `hash`; only `giulia save` writes files that a program can come from\"}]}\n")
+            @test is_same_program(one, other)
+            # Files with the right hash that fit to no program.
+            numbers = read(joinpath(folder, "numbers"), String)
+            for (name, old, new, fault) in (("main.gl", "B", "B₁", "main.gl has a definition of"), ("main.gl", "const B", "const B + ", "main.gl, line 2: "), ("numbers", "\n", "x\n", "numbers has a wrong line: "),
+                                            ("numbers", r"^\d+"m => "7", "", "numbers has a wrong line: "), ("main.gl", " = 1", "  =  1", "another program would come from main.gl"))
+                path = joinpath(folder, name)
+                text = read(path, String)
+                write(path, old isa Pair ? replace(text, old) : replace(text, old => new)), write_hash(folder), commit_folder(folder)
+                @test contains(refuse(folder, "main"), fault)
+                git(folder, "reset", "-q", "--hard", "HEAD~1")
+            end
+            @test ask(other, "load", folder, "main") == make_load_answer(3, 0)
+        end
+    end
+
+    # `run-comparisons.jl` has the long forms.
+    @testset "random programs" begin
+        @test compare_loads(MersenneTwister(1), 100)[:loads] > 100
+        @test compare_exchanges(MersenneTwister(1), 10)[:exchanges] > 2
+    end
+
+    @testset "a folder in a repository" begin
+        with_stores(1) do folder, ask, (server,)
+            ask(server, "branch", "other", "main"), ask(server, "set", "main"; input = "const A = 1"), ask(server, "set", "other"; input = "const B = 1")
+            ask(server, "save", "main", joinpath(folder, "one")), ask(server, "save", "other", joinpath(folder, "two words")), commit_folder(folder)
+            @test ask(server, "load", joinpath(folder, "one"), "one") == make_load_answer(2, 1; branch = "one")
+            @test ask(server, "load", joinpath(folder, "two words"), "two") == make_load_answer(3, 1; branch = "two")
+        end
+    end
+
+    @testset "programs from two repositories" begin
+        with_stores(3) do folder, ask, (one, other, third)
+            # The two programs were made from no common one.
+            ask(one, "set", "main"; input = "const A = 1"), ask(one, "save", "main", folder), commit_folder(folder), ask(third, "load", folder, "one")
+            git(folder, "checkout", "-q", "--orphan", "other"), foreach(name -> rm(joinpath(folder, name)), ("main.gl", "numbers", HASH_FILE))
+            ask(other, "set", "main"; input = "const B = 1"), ask(other, "save", "main", folder), commit_folder(folder), ask(third, "load", folder, "two")
+            ask(third, "merge", "one", "two")
+            @test issubset(["const A = 1", "const B = 1"], split(ask(third, "show", "two"), '\n'))
+        end
+    end
+
+    @testset "the command finds the folder of the agent" begin
+        with_open_server() do server, send
+            mktempdir() do folder
+                git(folder, "init", "-q", "-b", "main")
+                send("set", "main"; input = EXAMPLE), send("save", "main", folder), commit_folder(folder)
+                cd(() -> (@test send("load", ".", "other") == (0, make_load_answer(2, 1; branch = "other"))), folder)
+            end
+        end
+    end
+end

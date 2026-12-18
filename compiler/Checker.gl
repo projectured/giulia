@@ -157,8 +157,8 @@ end
 function check_function(program::Program, slot::Int, tree::Node)
     checker = FunctionChecker(program, slot, tree, Int[], Int[], Int[], Layout[], Int[], Int[], String[], 0, 0, 0, Int[], Int[])
     name = get_text(program.names, tree.name)
-    if find_thing_number(name) == 0
-        # The number of a thing belongs to nothing else. Only a program without numbers can have this error.
+    if !is_thing_number(name)
+        # The long number of a thing belongs to nothing else. Only a program without numbers can have this error.
         if has_layout(program, tree.name)
             add_check_error!(checker, tree, combine_texts([name, " is also the name of a struct"]))
         end
@@ -531,7 +531,7 @@ end
 
 function find_field_type!(checker::FunctionChecker, node::Node)
     names = checker.program.names
-    is_bound = find_thing_number(get_text(names, node.name)) != 0
+    is_bound = is_thing_number(get_text(names, node.name))
     type = find_value_type!(checker, node.children[1])
     if type == 0
         if is_bound
@@ -710,7 +710,7 @@ end
 function add_missing_function!(checker::FunctionChecker, node::Node, slot::Int)
     name = get_text(checker.program.names, node.name)
     slots = ask(checker.program, ASK_METHODS, node.name)
-    if slots == "" && find_thing_number(name) != 0 && has_thing(checker.program, node.name) && !is_constant(checker.program, node.name)
+    if slots == "" && is_thing_number(name) && has_thing(checker.program, node.name) && !is_constant(checker.program, node.name)
         add_check_error!(checker, node, combine_texts([name, " has no method"]))
     elseif slots == ""
         add_check_error!(checker, node, describe_missing_thing(checker.program, node.name, "there is no function or struct ", "function"))

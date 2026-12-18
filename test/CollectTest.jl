@@ -84,7 +84,7 @@ end
 
     @testset "a test that runs keeps its code" begin
         with_open_server() do server, send
-            send("set", "main"; input = count_calls(1) * "function test_calls()\n return count_calls(35) == 14930352\nend")
+            set_without_tests(server, "main", count_calls(1) * "function test_calls()\n return count_calls(35) == 14930352\nend")
             send("branch", "other", "main")
             testing = @async send("test", "main")
             @test wait_until(() -> !isempty(server.store.code_uses) && count_rows(server.store, "code") == 3)
@@ -112,7 +112,7 @@ end
             @test length(get_program(store, "main").definitions) == 8
             run_query!(store.database, "PRAGMA user_version = 1")
             close_store!(store)
-            @test_throws StoreException("the store has the form 1, and this version of Giulia needs the form 4; use the version that made it, or a new folder") open_store(folder)
+            @test_throws StoreException("the store has the form 1, and this version of Giulia needs the form 5; use the version that made it, or a new folder") open_store(folder)
         end
     end
 end

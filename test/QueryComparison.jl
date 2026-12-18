@@ -1,0 +1,229 @@
+# The random comparison of the queries: after random edits, each query gives what a search in the texts of the whole program gives.
+
+using Giulia: AnswerEntries, QueryParameters, compare_programs, describe_thing, find_things, find_uses, get_thing_slot, is_group, list_program, show_names, show_text
+
+load_helpers("BinderComparison", "NamedProgram")
+
+"Ask a query without a limit. Return the fields of the answer."
+ask_query(find, checked, references = String[], groups = String[]) =
+    find(AnswerEntries(typemax(Int)), checked, QueryParameters(references, groups, typemax(Int)))
+
+is_number(name::Symbol) = startswith(string(name), '~')
+
+"""
+The uses in the content of a definition, which Julia reads: pairs of a name and whether it is the one of a field. A name is the number of a thing, or a text that
+has no thing. The name of the definition, of its fields and of its variables is no use.
+"""
+function find_written_uses(text)
+    uses = Set{Tuple{String,Bool}}()
+    add(name, is_field = false) = (push!(uses, (string(name), is_field)); nothing)
+    add_type(type) = type isa Symbol ? add(type) : foreach(add_type, type.args[2:end])
+    definition = Meta.parse(text)
+    if definition.head === :struct
+        foreach(field -> add_type(field.args[2]), filter(field -> field isa Expr, definition.args[3].args))
+    elseif definition.head === :function && length(definition.args) == 2
+        call, body = definition.args
+        variables = Set{Symbol}(argument.args[1] for argument in call.args[2:end])
+        find_variables(_) = nothing
+        find_variables(code::Expr) = (code.head === :(=) && code.args[1] isa Symbol && push!(variables, code.args[1]); foreach(find_variables, code.args))
+        find_variables(body)
+        find_code_uses(_) = nothing
+        find_code_uses(name::Symbol) = name in variables || add(name)
+        function find_code_uses(code::Expr)
+            if code.head === :.
+                add(code.args[2].value, true)
+                find_code_uses(code.args[1])
+            elseif code.head === :call
+                add(code.args[1])
+                foreach(find_code_uses, code.args[2:end])
+            else
+                foreach(find_code_uses, code.args)
+            end
+        end
+        find_code_uses(body)
+        foreach(argument -> add_type(argument.args[2]), call.args[2:end])
+    end
+    return uses
+end
+
+"The lines of a text that contain a part, without the spaces around them."
+find_lines(text, part) = [strip(line) for line in split(text, '\n') if contains(line, part)]
+
+show_comment(checked, group) = (text = checked.program.contents[group].text; join(split(text, '\n')[1:end-1], '\n'))
+
+"Stop when the lines of a use are no lines of the definition, or do not have the name."
+function check_lines(checked, definition, lines, name)
+    text = split(show_text(checked, definition), '\n')
+    isempty(lines) && error("a use has no line in $definition")
+    for piece in lines
+        pieces = split(piece, '\n')
+        is_here(first) = all(index -> strip(text[first+index-1]) == strip(pieces[index]), eachindex(pieces))
+        any(is_here, 1:length(text)-length(pieces)+1) || error("$(repr(piece)) is not in $(join(text, '\n'))")
+        contains(piece, Regex("(?<![\\w])\\Q$name\\E(?![A-Za-z0-9_])")) || error("$(repr(piece)) does not have $name")
+    end
+end
+
+"Compare the uses of each thing, and of each name without a thing, with a search in all contents. Return how many uses there are."
+function compare_uses(checked)
+    (; program) = checked
+    definitions = [thing for (thing, content) in program.contents if content.definition !== nothing]
+    uses = Dict(thing => find_written_uses(program.contents[thing].text) for thing in definitions)
+    shown(thing) = only(show_names(checked, [get_thing_slot(program, thing)]))
+    exact(thing) = only(show_names(checked, [replace(get_thing_slot(program, thing), "~" => "~~")]))
+    count = 0
+    for thing in collect(keys(program.names))
+        haskey(program.contents, thing) && is_group(program.contents[thing]) && continue
+        expected = filter(user -> any(((name, _),) -> name == thing, uses[user]), definitions)
+        isempty(find_things(checked, exact(thing))) && (isempty(expected) || error("$(exact(thing)) has users and is not found"); continue)
+        found = only(ask_query(find_uses, checked, [exact(thing)]).uses).definitions
+        Set(entry.slot for entry in found) == Set(shown.(expected)) && allunique(entry.slot for entry in found) ||
+            error("the uses of $(exact(thing)) are $([entry.slot for entry in found]), and not $(shown.(expected))")
+        by_slot = Dict(shown(user) => user for user in expected)
+        foreach(entry -> check_lines(checked, by_slot[entry.slot], entry.lines, program.names[thing]), found)
+        count += length(found)
+    end
+    for method in definitions
+        program.contents[method].definition isa FunctionDefinition || continue
+        slot = get_thing_slot(program, method)
+        # A type without a thing has no exact name, so the name of a method can mean more than one.
+        found = Set(entry.slot for use in ask_query(find_uses, checked, [exact(method)]).uses if use.thing == shown(method) for entry in use.definitions)
+        calls(user) = checked.checks[get_thing_slot(program, user)] isa FunctionCheck && slot in checked.checks[get_thing_slot(program, user)].called_slots
+        callers = Set(shown(user) for user in definitions if calls(user))
+        shown_callers = describe_thing(checked, method).callers
+        Set(shown_callers) == callers && allunique(shown_callers) || error("$(exact(method)) has the callers $callers, and `show` gives $shown_callers")
+        issubset(callers, found) || error("$(exact(method)) has the callers $callers, and the uses are $found")
+        # Without an error, the checker knows each method.
+        others = [user for user in definitions if shown(user) in found && !calls(user)]
+        all(user -> !is_valid(checked.checks[get_thing_slot(program, user)]), others) || error("$(exact(method)) has too many uses: $found")
+    end
+    for (kind, names) in RANDOM_NAMES, name in names
+        is_field = kind == "field"
+        expected = Set(shown(user) for user in definitions if (name, is_field) in uses[user])
+        reference = is_field ? "A.$name" : name
+        answer = isempty(expected) && isempty(find_things(checked, reference)) ? (;) : ask_query(find_uses, checked, [reference])
+        found = haskey(answer, :unbound) ? only(answer.unbound).definitions : []
+        Set(entry.slot for entry in found) == expected || error("the open uses of $reference are $found, and not $expected")
+    end
+    return count
+end
+
+"Compare the lists of a program with the texts of its groups. Return how many definitions contain a random text."
+function compare_lists(random, checked)
+    (; program) = checked
+    groups = ask_query(list_program, checked).groups
+    Set(entry.group for entry in groups) == Set(show_names(checked, [thing for (thing, content) in program.contents if is_group(content)])) || error("the groups are $groups")
+    texts = Pair{String,String}[]
+    contents = collect(keys(program.contents))
+    things = Dict(zip(show_names(checked, [get_thing_slot(program, thing) for thing in contents]), contents))
+    length(things) == length(contents) || error("two things have the same name")
+    for entry in groups
+        group = things[entry.group]
+        comment = show_comment(checked, group)
+        push!(texts, entry.group => comment)
+        get(entry, :comment, "") == chopprefix(first(split(comment, '\n')), "# ") || error("the group $(entry.group) has the comment $comment")
+        listed = ask_query(list_program, checked, String[], [entry.group]).definitions
+        length(listed) == entry.definitions || error("the group $(entry.group) has $(length(listed)) definitions, and not $(entry.definitions)")
+        # The list has the order of the text of the group, and nothing of this text is missing.
+        rest = show_text(checked, group)
+        for definition in listed
+            thing = things[definition.slot]
+            text = show_text(checked, thing)
+            place = findfirst(text, rest)
+            place === nothing && error("$text is not in the rest of the group $(entry.group)")
+            isempty(filter(line -> !isempty(line) && !startswith(line, '#'), split(rest[1:prevind(rest, first(place))], '\n'))) || error("the list of $(entry.group) lacks something before $text")
+            rest = rest[nextind(rest, last(place)):end]
+            push!(texts, definition.slot => text)
+            check = get(checked.checks, get_thing_slot(program, thing), nothing)
+            haskey(definition, :result) && definition.result != (check.result_type === nothing ? nothing : only(show_names(checked, [check.result_type]))) && error("$definition has another type")
+            head = first(split(text, '\n'))
+            get(definition, :comment, "") == (startswith(head, '#') ? chopprefix(head, "# ") : "") || error("$definition has another comment")
+        end
+        isempty(strip(rest)) || error("the list of $(entry.group) lacks $rest")
+    end
+    isempty(texts) && return 0
+    # A part of a random line, which is mostly short, so more definitions have it.
+    line = rand(random, split(last(rand(random, texts)), '\n'))
+    isempty(line) && return 0
+    letters = collect(line)
+    start = rand(random, eachindex(letters))
+    part = String(letters[start:min(end, start + rand(random, 0:6))])
+    chosen = rand(random, Bool) ? String[] : [rand(random, groups).group]
+    found = ask_query(list_program, checked, [part], chosen).definitions
+    if !isempty(chosen)
+        names = Set([chosen; [entry.slot for entry in ask_query(list_program, checked, String[], chosen).definitions]])
+        filter!(((name, _),) -> name in names, texts)
+    end
+    expected = [(name, find_lines(text, part)) for (name, text) in texts if contains(text, part)]
+    [(entry.slot, strip.(entry.lines)) for entry in found] == expected || error("$(repr(part)) is in $found, and not in $expected")
+    return length(found)
+end
+
+"Make the second text from the first one with the lines that changed."
+function apply_lines(text, changes)
+    lines = split(text, '\n')
+    for change in reverse(changes)
+        last = change.line + length(change.old) - 1
+        lines[change.line:last] == change.old || error("line $(change.line) is not $(change.old) in $text")
+        lines = [lines[1:change.line-1]; change.new; lines[last+1:end]]
+    end
+    return join(lines, '\n')
+end
+
+"Compare two programs, and make each definition of the second one from the first one. Return how many definitions have new lines."
+function compare_versions(before, after)
+    changes = compare_programs(AnswerEntries(typemax(Int)), before, after)
+    count = 0
+    for thing in union(keys(before.program.contents), keys(after.program.contents))
+        old, new = (get(checked.program.contents, thing, nothing) for checked in (before, after))
+        # Another thing can have the name of one that went away, so a removed one has its name in the first program.
+        slot = only(show_names(new === nothing ? before : after, [get_thing_slot((new === nothing ? before : after).program, thing)]))
+        found = filter(change -> change.slot == slot && (change.change == "removed") == (new === nothing), changes)
+        length(found) < 2 || error("$slot has more than one change: $found")
+        entry = isempty(found) ? nothing : only(found)
+        function has_change(kind, text)
+            entry !== nothing && entry.change == kind || return false
+            return is_group(something(new, old)) || get(entry, :text, "") == text
+        end
+        if old === nothing || new === nothing
+            checked, kind = old === nothing ? (after, "added") : (before, "removed")
+            # The line of a function without a comment says nothing that its methods do not say.
+            content = something(old, new)
+            is_said = entry === nothing && content.definition === nothing && !is_group(content) && !startswith(content.text, '#')
+            is_said || has_change(kind, show_text(checked, thing)) || error("$slot is $kind, and the answer is $entry")
+        elseif old.hash != new.hash
+            is_group(new) || entry !== nothing || error("$slot has another content, and the answer does not say it")
+            is_group(new) && continue
+            made = apply_lines(show_text(before, thing), get(entry, :lines, []))
+            made == show_text(after, thing) || error("the lines of $slot make $made")
+            (entry.change == "bound") == !haskey(entry, :lines) || error("$slot has the change $entry")
+            count += haskey(entry, :lines)
+        elseif entry !== nothing
+            entry.change in ("renamed", "moved", "renumbered") || error("$slot has the same content, and the answer is $entry")
+        end
+    end
+    return count
+end
+
+"Make random edits of one program. After each one, compare the queries, and compare the program with one from some edits before."
+function compare_queries(random, edit_count)
+    counts = Dict(name => 0 for name in (:programs, :uses, :lines_found, :compared))
+    checked = make_checked_program(Giulia.EMPTY_PROGRAM.program)
+    programs = [checked]
+    while counts[:programs] < edit_count
+        arguments, input = choose_random_edit(random, checked)
+        edited = try
+            edit_program(Giulia.make_edit(arguments[1], arguments[2:end], input), checked, rand(random, UInt64))
+        catch exception
+            exception isa Union{EditException,ReadException} || rethrow()
+            continue
+        end
+        checked = make_checked_program(edited.program, checked)
+        counts[:programs] += 1
+        counts[:uses] += compare_uses(checked)
+        counts[:lines_found] += compare_lists(random, checked)
+        counts[:compared] += compare_versions(rand(random, programs), checked)
+        push!(programs, checked)
+        length(programs) > 10 && popfirst!(programs)
+    end
+    return counts
+end

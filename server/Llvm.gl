@@ -1,0 +1,129 @@
+# The library of LLVM, which makes machine code from a text for LLVM. The server opens the newest version of the system one time, before it makes copies of
+# itself, so all copies share the library.
+
+const LLVM = ""                              # the program itself: the system finds each function of LLVM in the library that `open_llvm` opened for the whole process
+const FIRST_LLVM_VERSION = 20                # the whole suite of the tests passed with each version from the first to the last
+const LAST_LLVM_VERSION = 23
+const OPEN_NOW = 2                           # `RTLD_NOW`
+const OPEN_FOR_ALL = 256                     # `RTLD_GLOBAL`: the program finds the functions of the library
+
+const TARGET_TRIPLE = "x86_64-unknown-linux-gnu"
+const OPTIMIZATION_LEVEL = 2
+const RELOCATION_PIC = 2
+const CODE_MODEL_SMALL = 3
+const OBJECT_FILE = 1
+
+# Open the library of LLVM that the variable `GIULIA_LLVM` names, or the newest one of the system. Return its version, such as "22.1.3".
+function open_llvm()
+    chosen = get_environment("GIULIA_LLVM")
+    if chosen != ""
+        if !open_library(chosen)
+            error(combine_texts(["GIULIA_LLVM names no library of LLVM: ", read_c_text(ccall((:dlerror, LIBC), Int, ()))]))
+        end
+        return check_llvm_version(0)
+    end
+    version = LAST_LLVM_VERSION
+    while version >= FIRST_LLVM_VERSION
+        number = make_number_text(version)
+        if open_library(combine_texts(["libLLVM-", number, ".so"])) || open_library(combine_texts(["libLLVM.so.", number, ".1"]))
+            return check_llvm_version(version)
+        end
+        version = version - 1
+    end
+    error("the system has no library of LLVM with a version from 20 to 23; install one, which Ubuntu has in the packages libllvm20 to libllvm23, or put the path of the library into the variable GIULIA_LLVM")
+end
+
+function open_library(path::String)
+    return ccall((:dlopen, LIBC), Int, (Ptr{UInt8}, Int32), path, Int32(OPEN_NOW | OPEN_FOR_ALL)) != 0
+end
+
+# The version of the library that this process opened. `expected` is the first number that its name says, or 0.
+function check_llvm_version(expected::Int)
+    major = [0]
+    minor = [0]
+    patch = [0]
+    ccall((:LLVMGetVersion, LLVM), Cvoid, (Ptr{UInt8}, Ptr{UInt8}, Ptr{UInt8}), major, minor, patch)
+    version = combine_texts([make_number_text(major[1]), ".", make_number_text(minor[1]), ".", make_number_text(patch[1])])
+    if (expected != 0 && major[1] != expected) || major[1] < FIRST_LLVM_VERSION || major[1] > LAST_LLVM_VERSION
+        error(combine_texts(["the library of LLVM has the version ", version, ", and Giulia works with a version from 20 to 23"]))
+    end
+    return version
+end
+
+# A text that LLVM made. The text is freed.
+function take_llvm_message!(address::Int)
+    text = read_c_text(address)
+    ccall((:LLVMDisposeMessage, LLVM), Cvoid, (Int,), address)
+    return text
+end
+
+# The kind of the processor of this machine: its name, and its features as LLVM writes them, such as `+avx2,-avx512f`.
+struct Processor
+    name::String
+    features::String
+end
+
+function find_processor()
+    name = take_llvm_message!(ccall((:LLVMGetHostCPUName, LLVM), Int, ()))
+    return Processor(name, take_llvm_message!(ccall((:LLVMGetHostCPUFeatures, LLVM), Int, ())))
+end
+
+# The LLVM object that makes machine code for a processor, and the size and the place of each value in memory for it.
+struct CodeMachine
+    machine::Int
+    data_layout::Int
+end
+
+function make_code_machine(processor::Processor)
+    ccall((:LLVMInitializeX86TargetInfo, LLVM), Cvoid, ())
+    ccall((:LLVMInitializeX86Target, LLVM), Cvoid, ())
+    ccall((:LLVMInitializeX86TargetMC, LLVM), Cvoid, ())
+    ccall((:LLVMInitializeX86AsmPrinter, LLVM), Cvoid, ())
+    target = [0]
+    message = [0]
+    if ccall((:LLVMGetTargetFromTriple, LLVM), Int32, (Ptr{UInt8}, Ptr{UInt8}, Ptr{UInt8}), TARGET_TRIPLE, target, message) != Int32(0)
+        error(combine_texts(["LLVM: ", take_llvm_message!(message[1])]))
+    end
+    machine = ccall((:LLVMCreateTargetMachine, LLVM), Int, (Int, Ptr{UInt8}, Ptr{UInt8}, Ptr{UInt8}, Int32, Int32, Int32), target[1], TARGET_TRIPLE, processor.name,
+                    processor.features, Int32(OPTIMIZATION_LEVEL), Int32(RELOCATION_PIC), Int32(CODE_MODEL_SMALL))
+    return CodeMachine(machine, ccall((:LLVMCreateTargetDataLayout, LLVM), Int, (Int,), machine))
+end
+
+# Compile a text for LLVM to an object file, and return the bytes of the file.
+function compile_llvm_text(text::String, code_machine::CodeMachine)
+    context = ccall((:LLVMContextCreate, LLVM), Int, ())
+    options = ccall((:LLVMCreatePassBuilderOptions, LLVM), Int, ())
+    llvm_module = parse_llvm_text(context, text, code_machine)
+    failure = ccall((:LLVMRunPasses, LLVM), Int, (Int, Ptr{UInt8}, Int, Int), llvm_module, "verify,default<O2>", code_machine.machine, options)
+    if failure != 0
+        error(combine_texts(["LLVM: ", take_llvm_message!(ccall((:LLVMGetErrorMessage, LLVM), Int, (Int,), failure))]))
+    end
+    buffer = [0]
+    message = [0]
+    if ccall((:LLVMTargetMachineEmitToMemoryBuffer, LLVM), Int32, (Int, Int, Int32, Ptr{UInt8}, Ptr{UInt8}), code_machine.machine, llvm_module, Int32(OBJECT_FILE), message,
+             buffer) != Int32(0)
+        error(combine_texts(["LLVM: ", take_llvm_message!(message[1])]))
+    end
+    start = ccall((:LLVMGetBufferStart, LLVM), Int, (Int,), buffer[1])
+    object = make_bytes(ccall((:LLVMGetBufferSize, LLVM), Int, (Int,), buffer[1]))
+    ccall((:memcpy, LIBC), Int, (Ptr{UInt8}, Int, Int), object, start, length(object))
+    ccall((:LLVMDisposeMemoryBuffer, LLVM), Cvoid, (Int,), buffer[1])
+    ccall((:LLVMDisposePassBuilderOptions, LLVM), Cvoid, (Int,), options)
+    # This also frees the module.
+    ccall((:LLVMContextDispose, LLVM), Cvoid, (Int,), context)
+    return object
+end
+
+function parse_llvm_text(context::Int, text::String, code_machine::CodeMachine)
+    # The parser takes the buffer and frees it.
+    buffer = ccall((:LLVMCreateMemoryBufferWithMemoryRangeCopy, LLVM), Int, (Ptr{UInt8}, Int, Ptr{UInt8}), text, ncodeunits(text), "text")
+    llvm_module = [0]
+    message = [0]
+    if ccall((:LLVMParseIRInContext, LLVM), Int32, (Int, Int, Ptr{UInt8}, Ptr{UInt8}), context, buffer, llvm_module, message) != Int32(0)
+        error(combine_texts(["LLVM: ", take_llvm_message!(message[1])]))
+    end
+    # Without these two, the optimizer uses another layout of memory than the code generator.
+    ccall((:LLVMSetTarget, LLVM), Cvoid, (Int, Ptr{UInt8}), llvm_module[1], TARGET_TRIPLE)
+    ccall((:LLVMSetModuleDataLayout, LLVM), Cvoid, (Int, Int), llvm_module[1], code_machine.data_layout)
+    return llvm_module[1]
+end

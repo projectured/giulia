@@ -1,0 +1,99 @@
+# The libraries of C that a program calls. The version of a library is the hash of its file. The table `libraries` keeps it with the size and the time of the
+# file, so a request reads a file again only when it changed.
+
+const LIBRARY_LAZY = 1                       # `RTLD_LAZY`
+const LINK_MAP = 2                           # `RTLD_DI_LINKMAP`
+
+# The version of a library, and what the table `libraries` must get when it does not have it: the path, and the size and the time of the file.
+struct LibraryVersion
+    version::String
+    is_known::Bool
+    path::String
+    state::Vector{Int}
+end
+
+# The path of the file that the system finds for a library, or "".
+function find_library_path(name::String)
+    library = ccall((:dlopen, LIBC), Int, (Ptr{UInt8}, Int32), name, Int32(LIBRARY_LAZY))
+    if library == 0
+        return ""
+    end
+    map = [0]
+    path = ""
+    if ccall((:dlinfo, LIBC), Int32, (Int, Int32, Ptr{UInt8}), library, Int32(LINK_MAP), map) == Int32(0)
+        # The second field of `struct link_map` is the address of the path.
+        path = read_c_text(read_words(map[1], 2)[2])
+    end
+    ccall((:dlclose, LIBC), Int32, (Int,), library)
+    return path
+end
+
+# The version of a library, which is "" when the system finds none. This function does not write, so it can run in each transaction.
+function find_library_version(store::Store, name::String)
+    path = find_library_path(name)
+    state = Int[]
+    if path != ""
+        state = read_file_state(path)
+    end
+    if length(state) == 0
+        return LibraryVersion("", true, "", Int[])
+    end
+    statement = prepare_query!(store, QUERY_LIBRARY, "SELECT size, seconds, nanoseconds, version FROM libraries WHERE path = ?")
+    bind_text!(statement, 1, path)
+    if next_row!(statement)
+        if read_number_column(statement, 1) == state[1] && read_number_column(statement, 2) == state[2] && read_number_column(statement, 3) == state[3]
+            version = read_number_column(statement, 4)
+            end_rows!(statement)
+            return LibraryVersion(read_text(store, version), true, path, state)
+        end
+        end_rows!(statement)
+    end
+    return LibraryVersion(compute_text_sha256(read_file(path)), false, path, state)
+end
+
+# A library of C can have another version than at the check of a program, such as after an agent built it again. Then the compiler gets the new version as an
+# input, and a new check of the same program gets the answers that changed.
+function update_libraries!(bound::BoundProgram)
+    program = bound.program
+    link = program.store
+    store = link.store
+    unknown = LibraryVersion[]
+    is_changed = false
+    for number in read_list(store, LIST_LIBRARIES)
+        name = load_name!(program, number)
+        question = get_question!(program, ASK_LIBRARY, name)
+        if link.questions[question].answer != 0
+            library = find_library_version(store, get_text(program.names, name))
+            if !library.is_known
+                push!(unknown, library)
+            end
+            if library.version != get_answer_text!(program, program.questions[question].answer)
+                set_input!(program, ASK_LIBRARY, name, library.version)
+                is_changed = true
+            end
+        end
+    end
+    if length(unknown) == 0 && !is_changed
+        return
+    end
+    if is_changed
+        update_program!(program)
+    end
+    start_writing!(store)
+    for library in unknown
+        statement = prepare_query!(store, QUERY_ADD_LIBRARY, "INSERT OR REPLACE INTO libraries VALUES (?, ?, ?, ?, ?)")
+        bind_text!(statement, 1, library.path)
+        bind_number!(statement, 2, library.state[1])
+        bind_number!(statement, 3, library.state[2])
+        bind_number!(statement, 4, library.state[3])
+        bind_number!(statement, 5, store_text!(store, library.version))
+        run_statement!(statement)
+    end
+    check = link.check
+    if is_changed
+        check = add_check!(store, link.check_line, link.program, link.check)
+        write_states!(program, check, read_line(store, QUERY_CHECK, CHECK_QUERY, check).lines[1], true)
+    end
+    end_writing!(store)
+    set_check_number!(link, check)
+end

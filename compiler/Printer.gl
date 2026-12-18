@@ -61,12 +61,12 @@ function print_name!(printer::Printer, name::Int)
     append_text!(printer.bytes, get_printed_name(printer.names, name))
 end
 
-# A name or a type as the text has it. A name with the number of a thing is in quotes.
+# A name or a type as the text has it. The long number of a thing is in quotes.
 function get_printed_name(names::TextTable, name::Int)::String
     text = get_text(names, name)
     if is_vector_type(names, name)
         return combine_texts(["Vector{", get_printed_name(names, get_element_type(names, name)), "}"])
-    elseif find_thing_number(text) != 0
+    elseif is_thing_number(text)
         return combine_texts(["var\"", text, "\""])
     end
     return text

@@ -1,0 +1,156 @@
+# Takes the machine code out of an object file. The result is one block of bytes that runs at each address, so it holds no address. LLVM puts constants and jump
+# tables into sections beside the code. The block holds these sections too, and the distances between them are fixed. A block that needs something outside
+# it, or an address, is refused.
+
+# A section of an object file in the 64-bit ELF format. `first` is the offset of its first byte in the file, and `place` is its offset in the block, or -1.
+mutable struct ObjectSection
+    name::String
+    type::Int
+    flags::Int
+    first::Int
+    size::Int
+    information::Int
+    alignment::Int
+    place::Int
+end
+
+const SECTION_PROGRAM = 1
+const SECTION_SYMBOLS = 2
+const SECTION_RELOCATIONS = 4
+const FLAG_WRITE = 1
+const FLAG_MEMORY = 2
+const SYMBOL_GLOBAL = 1
+const RELOCATION_PC32 = 2                    # both kinds hold a distance from their own place
+const RELOCATION_PLT32 = 4
+const BLOCK_ALIGNMENT = 64
+
+# The number with `size` bytes at an offset, with the lowest byte first. A number of 8 bytes can be negative.
+function read_number(bytes::Vector{UInt8}, offset::Int, size::Int)
+    number = 0
+    index = size
+    while index > 0
+        number = (number << 8) | Int(bytes[offset + index])
+        index = index - 1
+    end
+    return number
+end
+
+function write_number!(bytes::Vector{UInt8}, offset::Int, number::Int, size::Int)
+    for index in 1:size
+        bytes[offset + index] = UInt8((number >>> (8 * (index - 1))) & 255)
+    end
+end
+
+function read_sections(object::Vector{UInt8})
+    table = read_number(object, 40, 8)
+    count = read_number(object, 60, 2)
+    names_offset = read_number(object, table + 64 * read_number(object, 62, 2) + 24, 8)
+    sections = ObjectSection[]
+    for index in 0:count - 1
+        header = table + 64 * index
+        name_start = names_offset + read_number(object, header, 4)
+        name_end = name_start
+        while object[name_end + 1] != UInt8(0)
+            name_end = name_end + 1
+        end
+        name = UInt8[]
+        for place in name_start + 1:name_end
+            push!(name, object[place])
+        end
+        push!(sections, ObjectSection(make_text(name), read_number(object, header + 4, 4), read_number(object, header + 8, 8), read_number(object, header + 24, 8),
+                                      read_number(object, header + 32, 8), read_number(object, header + 44, 4), read_number(object, header + 48, 8), 0 - 1))
+    end
+    return sections
+end
+
+# The block of the function that an object file gives to others. This function starts at the first byte, and its helpers come after it.
+function make_code_block(object::Vector{UInt8})
+    sections = read_sections(object)
+    block = UInt8[]
+    function_section = find_function_section(object, sections)
+    add_section!(block, object, sections[function_section])
+    for index in 1:length(sections)
+        if index != function_section
+            add_section!(block, object, sections[index])
+        end
+    end
+    if length(block) == 0
+        error("the machine code: there is no code")
+    end
+    for section in sections
+        if section.type == SECTION_RELOCATIONS
+            resolve_references!(block, object, sections, section)
+        end
+    end
+    return block
+end
+
+function add_section!(block::Vector{UInt8}, object::Vector{UInt8}, section::ObjectSection)
+    if (section.flags & FLAG_MEMORY) == 0 || section.size == 0 || section.name == ".eh_frame"
+        return
+    end
+    if section.type != SECTION_PROGRAM || (section.flags & FLAG_WRITE) != 0
+        error(combine_texts(["the machine code needs the section ", section.name]))
+    end
+    if section.alignment > BLOCK_ALIGNMENT
+        error(combine_texts(["the section ", section.name, " of the machine code needs the alignment ", make_number_text(section.alignment)]))
+    end
+    if section.alignment > 1
+        while rem(length(block), section.alignment) != 0
+            push!(block, UInt8(0))
+        end
+    end
+    section.place = length(block)
+    for index in 1:section.size
+        push!(block, object[section.first + index])
+    end
+end
+
+function find_symbols(sections::Vector{ObjectSection})
+    for section in sections
+        if section.type == SECTION_SYMBOLS
+            return section
+        end
+    end
+    error("the machine code has no symbols")
+end
+
+# The section of the function that the object file gives to others. LLVM puts a function that it expects to run only a few times, such as one that always ends
+# with an error, into another section.
+function find_function_section(object::Vector{UInt8}, sections::Vector{ObjectSection})
+    symbols = find_symbols(sections)
+    symbol = symbols.first
+    while symbol < symbols.first + symbols.size
+        owner = read_number(object, symbol + 6, 2)
+        if Int(object[symbol + 5]) >>> 4 == SYMBOL_GLOBAL && owner > 0 && owner < length(sections)
+            if read_number(object, symbol + 8, 8) != 0
+                error("the machine code: the function is not at the start of its section")
+            end
+            return owner + 1
+        end
+        symbol = symbol + 24
+    end
+    error("the machine code has no function")
+end
+
+# Each entry says: write the distance from this place to a symbol.
+function resolve_references!(block::Vector{UInt8}, object::Vector{UInt8}, sections::Vector{ObjectSection}, relocations::ObjectSection)
+    user = sections[relocations.information + 1]
+    if user.place < 0
+        return
+    end
+    symbols = find_symbols(sections).first
+    entry = relocations.first
+    while entry < relocations.first + relocations.size
+        place = user.place + read_number(object, entry, 8)
+        type = read_number(object, entry + 8, 4)
+        symbol = symbols + 24 * read_number(object, entry + 12, 4)
+        owner = read_number(object, symbol + 6, 2)
+        if (type != RELOCATION_PC32 && type != RELOCATION_PLT32) || owner == 0 || owner >= length(sections) || sections[owner + 1].place < 0
+            error("the machine code holds an address or needs something outside it")
+        end
+        target = sections[owner + 1].place + read_number(object, symbol + 8, 8) + read_number(object, entry + 16, 8)
+        write_number!(block, place, target - place, 4)
+        entry = entry + 24
+    end
+end

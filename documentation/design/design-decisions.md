@@ -31,8 +31,6 @@ that it means. This too is a decision of the **owner**.
 - **Rejected:** text files with a folder for each agent. The system would have to find out from the files
   what changed.
 - **Why the numbers:** a rename compiles nothing, and a merge can not change the meaning of a call.
-- **In part:** git is planned in
-  [the-program-is-a-bound-database.md](../../plan/pending/the-program-is-a-bound-database.md).
 - **Shown by:** a model with 105,583 random edits and merges, [bound-database-edits.jl](../../probe/bound-database-edits.jl), and
   [BinderTest.jl](../../test/BinderTest.jl) and [MergeTest.jl](../../test/MergeTest.jl) with the real commands.
 
@@ -525,7 +523,7 @@ comments and the spelling of some numbers, such as `1_000`. Each entry has the n
 
 ## 40. The tree alone decides how the code looks
 
-**Built in [Printer.gl](../../compiler/Printer.gl). A proposal in the plan of [the bound database](../../plan/pending/the-program-is-a-bound-database.md),
+**Built in [Printer.gl](../../compiler/Printer.gl). A proposal in the plan of [the bound database](../../plan/done/the-program-is-a-bound-database.md),
 which the owner approved.** The printer makes each line end and each space. The same definition always has the same text.
 
 - **A line has at most 100 characters.** A statement that is longer goes on below the place where its list or its operation starts. When
@@ -571,16 +569,16 @@ of the program or its tests use, and one general code for all others. The genera
 ## 43. A content is a text with numbers in the place of names
 
 **Built in [Binder.gl](../../compiler/Binder.gl). A proposal.** The store holds the text of a definition, as the printer writes it, and each name in it that
-means a thing is the number of this thing. The compiler gets this text.
+means a thing is the long number of this thing. The compiler gets this text.
 
 - **Why:** the compiler sees no name, so a new name compiles nothing and makes no test run. Each definition has one text, so equal contents have one
   hash. A person can read the store, and stock Julia can run a content.
 - **Rejected:** a tree in the store, as the plan said first. It needs a form of its own on the disk, and it holds the same.
 - **Rejected:** a text with names, and a table with their numbers beside it. A new name then changes the text, and the compiler must
   know that this is no change.
-- **The numbers are random,** with 10 characters, so two stores do not give one number to two things. But the number of a group comes from its
+- **The long numbers are random,** with 10 characters, so two stores do not give one to two things. But the long number of a group comes from its
   name. So two branches that make a group with one name make the same group.
-- **An answer about a program has numbers too,** also in its errors, and the server writes the names when an agent reads it. Two facts still come from a
+- **An answer about a program has long numbers too,** also in its errors, and the server writes the names when an agent reads it. Two facts still come from a
   name: if the program has the thing, and if the name is that of a test. `ASK_NAME_ROLE` gives only these. So a new name makes the compiler check no
   function again, unless the function becomes a test, or is a test no longer.
 - **In part:** a declaration that a function of C depends only on its arguments is a name (decision 9). A new name of the library ends it, the tests that call the
@@ -592,9 +590,16 @@ means a thing is the number of this thing. The compiler gets this text.
 
 **Built in [ShownText.gl](../../compiler/ShownText.gl). The owner agreed to the rule** that a name without a number means the only thing that has
 this name. The answers of the server follow from it, as a proposal: they write `wrap` when one thing has this name, and
-`var"wrap~k3f9a2m7qd"` when more than one has it.
+`wrap₄₁₂` when more than one has it. **The small number is a decision of the owner.**
 
 - **Why:** an agent can send each text back that it read, and each use means the same thing as before. In a normal program, no name has a number.
+- **Rejected:** the long number in the name, as in `var"wrap~k3f9a2m7qd"`. It is hard to read, and nothing in it helps an agent.
+- **Two numbers for each thing:** the long one is random, so two stores never give it to two things, and the contents have it. The small one counts the things
+  of a store. It is a part of the thing with versions of its own, so a new small number compiles nothing.
+- **A field takes its number from the same counter,** and not from its struct. A use shows the number of a field when the object has another type
+  by now, and then a number inside a struct does not say which struct it means.
+- **The digits stand below the line,** because `wrap412` is an ordinary name. So no name of an agent can look like a name with a number. In Julia, `x₁` is an
+  ordinary name; in Giulia it is the thing 1 with the name `x`.
 - **Rejected:** a number in each name, because an agent reads and writes it in each edit.
 - **Rejected:** the thing that the old version of a definition used under this name. The probe of step 1 of the plan found texts in which a name then
   changed its meaning without a message.
@@ -858,6 +863,154 @@ branch uses.
 - **Why:** a new server does not check the whole program again, and its memory holds only what it needs now.
 - **Rejected:** only the answers that cost much time. The others are made again after each restart, and somebody must keep the list correct.
 - **Cost:** space on the disk. Nobody measured it.
+
+## 70. Git has the program as text, with the numbers
+
+**Built. That git has the text: the owner. The form of the files: a proposal,** in [the plan](../../plan/done/the-program-is-a-bound-database.md#the-files). A file for each group has the definitions, the file `numbers` has the long numbers, and
+the file `hash` has the hash of all others.
+
+- **Why:** a person reads the program on a web page of git, and another store gets the same things from it, not only things with the same names.
+- **Why the hash:** git puts two changed texts together line by line. Both sides can be right, and the result can give a call another meaning. With the hash, git stops at each such merge, and `giulia merge` makes it.
+- **Rejected:** the long numbers in the text. Nobody can read `wrap~k3f9a2m7qd`. **Rejected:** a driver for the merges of git, because each copy of the repository must install it.
+- **Cost:** in a program of 10,000 functions, the file `numbers` has 16 % of all bytes, and the digits below the line have 5 %.
+- **Shown by:** [SaveTest.jl](../../test/SaveTest.jl), and [ExchangeComparison.jl](../../test/ExchangeComparison.jl) with two servers that edit one program in two copies of a repository.
+
+## 71. A save writes only over its own files
+
+**Built. A proposal.** `giulia save` compares the files in the folder with the file `hash`. When they do not fit, it is refused and names the files that changed.
+
+- **Why:** a person can change a file by hand, and git does not have this change yet. A save would destroy it.
+- **Rejected:** a save that always writes, because nobody sees the loss. **Rejected:** a list of the saved files in the store, because the files can come from another machine.
+- **Cost:** a save reads all files of the folder. This needs 0.4 ms for 100 files, and their hash needs 4 ms for 2.27 MB.
+- **Shown by:** [SaveTest.jl](../../test/SaveTest.jl).
+
+## 72. Each commit gets a program
+
+**Built. A proposal.** `giulia load` reads a commit and all commits before it that the store does not know. Each one becomes a program that was made from the programs of its parents.
+
+- **Why:** a merge needs the last common program of both sides. Without it, each difference is a conflict.
+- **Why not all at once:** each commit is one change of the store, and the branch moves at the end. So a load that stops leaves the branch as it was, and the next one goes on from there.
+- **Rejected:** only the programs at the two ends and at their last common commit. Then a later merge can need a commit that nobody read, and git can not have it any more.
+- **Cost:** in a program of 10,000 functions, 36 ms for each commit in a history of 1,000 commits, and 0.7 kB in the store for each one.
+- **Shown by:** [LoadTest.jl](../../test/LoadTest.jl) and [ExchangeComparison.jl](../../test/ExchangeComparison.jl).
+
+## 73. A load compares what it made with all files
+
+**Built. A proposal.** The load reads the files that changed. Then it prints the new program and compares each file with the one in git.
+
+- **Why:** a plain name in a file that did not change can mean another thing after the change of another file. The comparison finds each such file, and no rule has to list the cases.
+- **Why it is enough:** the files say all about a program but the keys of the places. So two programs with equal files have the same things.
+- **The keys of the places** come from the programs that the commit was made from. After a merge of git, a thing that came from the second parent keeps the key that it had there. So
+  `giulia merge` does not see it as a thing that moved.
+- **Rejected:** a load that reads all files each time, because a program of 10,000 functions then needs about 0.5 s for each commit.
+- **Shown by:** [LoadComparison.jl](../../test/LoadComparison.jl), which loads the files of random programs into other ones.
+
+## 74. A query reads the things, and not files
+
+**Built. A proposal, and the owner accepted the four queries and their forms.** `uses`, `list`, `compare` and `show` are functions of the compiler, in its own
+language. The server only writes their answers as JSON.
+
+- **Why:** of 10,492 steps in which agents read something, 31 % asked where a thing is used or defined. The compiler knows each use of each thing. So `uses` finds no comment, no other thing
+  with the same name, and no part of a longer word, which a search in files gives too. [The plan](../../plan/pending/the-tools-of-an-agent-are-functions.md) has the counts.
+- **Why in the compiler:** the code of an agent will call the same functions. With the server in Giulia, only the lines that write JSON change.
+- **The whole lines of a use,** and not only its place: an agent sees the arguments of a call, and needs no other request for them.
+- **The limit of 10,000 characters** is for the memory of the agent. The answer says how many entries it left out, so an agent never takes a part for the whole.
+- **`show` has no limit:** an agent that changes a cut text and sends it back would lose the rest of the definition.
+- **A kept text for each definition:** a search in all texts prints only the definitions that changed after the last search.
+- **Rejected:** a table of the words of all texts. The search in the 1.7 MB of text of 10,000 definitions needs 2 ms without it.
+- **Cost:** the first search prints each definition. For 10,000 definitions this takes 0.15 s and 195 MB, which the compiler gives back when it starts again. Each later search looks at each definition, to see if its
+  text is still right, and this is most of its time.
+- **Shown by:** [QueryTest.jl](../../test/QueryTest.jl) and [QueryComparison.jl](../../test/QueryComparison.jl).
+
+## 75. A whole text makes the program equal to it
+
+**Built. That text is always a fallback, also for the whole program: the owner. The form and the rules: a proposal.** `show` prints the program with the line `# group motion.gl` before each group. `set --whole`
+makes the program equal to such a text, so a definition that is not in it is deleted.
+
+- **Why:** a large change of many definitions, or of their order, is one text and one request. An agent can make it with any tool that changes a text.
+- **Why `--whole` is a word of the request:** the system can not know that a text is complete. Without the word, no text deletes a definition.
+- **Why a line and not a word of the language:** stock Julia reads the text too, and the line is in no file of git, because each group has a file of its own there. The same line gives a plain `set` the groups of
+  new definitions.
+- **The refusals:** an empty text, and a whole program without the line of a group. A shell command that fails can make an empty text, and it must not delete a program. An agent that wants an empty group sends its line alone.
+- **`--numbers`:** without its number, a definition with another name is a new thing, and each use of the old one gets an error. With it, the same text is a new name.
+- **Rejected:** a text with the numbers as the normal form. An agent reads them in each definition, and needs them only for this one case.
+- **Cost:** a definition can not have a comment that starts with such a line.
+- **Shown by:** [WholeTextTest.jl](../../test/WholeTextTest.jl) and [WholeTextComparison.jl](../../test/WholeTextComparison.jl).
+
+## 76. An edit runs the tests
+
+**Built. For `set`, a proposal in the plan that the owner approved. For the three others, a proposal that the owner accepted.** `set`, `delete`, `bind` and `merge` store the program, run the tests that the edit
+reaches, and put their results into the answer.
+
+- **Why:** an agent wants the results after each edit. One request in place of two saves the agent a step of thought, which needs more time than the tests.
+- **Why these four:** they can change the result of a test. `rename` and `move` can not, so they stay as fast as they are.
+- **Why the program is stored first:** nothing is lost when a test has no end or the agent ends the command. The exit code is 0 as soon as the edit is stored, because the edit is what the request wanted.
+- **Rejected:** a program that is stored only when its tests pass. An agent then can not store half of a change, and another agent can not see it.
+- **Cost:** an agent that makes many edits before it wants a result waits for the tests of each one. One text with all of them has no such cost.
+- **Shown by:** [WholeTextTest.jl](../../test/WholeTextTest.jl).
+
+## 77. Each request has a process of its own, which writes the store
+
+**Built in the server in the language, for `branch`, `delete-branch`, `show` and the edits. A proposal** in [step 6 of the plan](../../plan/pending/the-compiler-compiles-itself.md#86-the-design-of-step-6). The server
+makes a copy of itself for each request. The copy opens the store, reads only what the compiler asks for, and writes its edit in one transaction, which also moves the branch.
+
+- **Why:** a request that ends in the middle wrote nothing, so the rule "completely, or not at all" needs no code. Requests work at the same time, and a server without requests has almost no memory.
+- **Why the store gives the questions one at a time:** an edit of one definition reaches about 50 questions of a program with 10,000 functions. To read the 120,000 questions of such a program needs much more time and memory.
+- **When another agent was faster:** the transaction sees that the branch has another program. The request cancels the transaction, opens the new program, merges its edit into it, and writes again.
+- **The keeper** is the one process that stays: a copy of the server that holds the store open and brings the log of SQLite into the database after each pause of 10 s.
+- **A process that gets `SIGKILL`** in its transaction leaves the store as it was before. A request, a compile process, the process of the tests, the copy that makes the message of a run, the
+  copy of `load` for a commit and the keeper each end alone, and the answer of the request says why.
+- **Rejected:** a server that holds each program in memory and is the only one that writes, as the server in Julia. It needs about 100 kB for each function, and a fault in one request can stop all others.
+- **Cost:** a request that reads the whole program, such as `show` of all of it, reads each thing from the store.
+- **Shown by:** [ServerComparison.jl](../../test/ServerComparison.jl), which compares the answers and the stores of the two servers, the probe [store-requests.c](../../probe/store-requests.c), and the
+  testsets "a process of the server that gets SIGKILL stops only its own work" and "a copy of load that gets SIGKILL stops the load, and the store keeps each program whole" of
+  [NewServerTest.jl](../../test/NewServerTest.jl). They kill each kind of process, and a process that holds the lock of SQLite for a write.
+
+## 78. A check is apart from its program
+
+**Built in the server in the language. A proposal** in the same step. A check holds what the compiler found for a program. It names its compiler, as a hash of the versions of the functions of the compiler and of
+its settings.
+
+- **Why:** the same program gets other answers when the compiler, its settings or a library of C changes. A branch that gets an old program back finds its old check.
+- **Another compiler:** a request that opens a program with a check of another compiler finds each answer again, and writes a new check with a line of its own.
+- **The check of an edit starts at the program before the edit,** so the request can ask for the answer before the edit, such as the old result type of a function.
+- **Rejected:** answers that belong to the program. A new compiler then must change old programs, or the store loses what the old compiler found.
+- **Cost:** the first request after a new compiler checks the whole program.
+- **Shown by:** [ServerComparison.jl](../../test/ServerComparison.jl), which starts the server again with other settings.
+
+## 79. A program that runs learns of a new program from a file
+
+**Built in the server in the language, for `run`. A proposal** in [step 6 of the plan](../../plan/pending/the-compiler-compiles-itself.md#86-the-design-of-step-6). The request of `run` is a copy
+of the server that stays with its client. No request knows the others, so a request that adds or moves a branch tells them through the file `news` in the folder of the store.
+
+- **The news:** after its commit, a request that added or moved a branch writes one byte into `news`. Each run waits for a change of the file with `inotify`, reads the program of its branch, and sends
+  a message when the program is new. A run that missed a change sees the newest program at the next one, because it reads the branch and not the news.
+- **The message** comes from a copy of the request, with a connection of its own. A fault in the copy gives the line `{"program": …, "refused": "a fault in the server: …"}`, and the program runs on.
+- **A branch with a program that runs:** each run holds a shared lock of a file for its branch in `runs/`, which has the hash of the name of the branch. `delete-branch` takes the lock alone without
+  a wait, and refuses when it can not. A run that starts takes its lock first, and then reads the store again, so it never runs a branch that a deletion took away.
+- **Rejected:** a list of the runs in the server process. The server would then know the requests, and a fault in it would end each run.
+- **Rejected:** a row in the store for each run. A run that ends with a fault leaves its row, and a lock of a file ends with its process.
+- **Cost:** each edit that moves a branch wakes each run, also the runs of other branches. Each of them then reads one row.
+- **Shown by:** the test "a program runs, takes each new program of its branch, and refuses another state" in [NewServerTest.jl](../../test/NewServerTest.jl).
+
+## 80. The code file has a number, and `collect` writes a new one
+
+**Built in the server in the language, for `collect`. A proposal** in [step 6 of the plan](../../plan/pending/the-compiler-compiles-itself.md#86-the-design-of-step-6). The server in Julia
+knows each process that can call a block, because it has them in its memory, so it gives a free place to new code. No request of the server in the language knows the others, so no
+request can know whether another one still calls a block.
+
+- **The number:** the table `code_file` has the number of the code file: `code-1`, `code-2`, and so on. A block keeps its place until `collect` writes a new file.
+- **A request** reads the places of its blocks and the number of their file in one state of the store. It opens the file with a shared lock (`flock`), and holds the lock until its end. So the
+  processes that it starts can open the file by its name. When `collect` took the file or a block away after this state, the request gets its code again in a newer state.
+- **`collect`** writes the blocks that stay into a new file, one after the other, and gives the store the new number and the new places in its transaction. After its transaction, it deletes
+  each older file whose lock it gets alone without a wait. It deletes a file while it has this lock, so a request that gets a shared lock of a file without a name knows that the file is gone.
+- **A program that runs** takes a new file only with a new program of its branch. The message then names the file, gives an entry for each slot that the run can call, and the place of the code
+  that calls `advance`. Until then its old file stays. The line of the message names only the functions whose block has another key.
+- **Rejected:** one file `code`, which `collect` replaces. A request whose state of the store is older than the replacement reads a block that `collect` took away.
+- **Rejected:** the blocks that stay at their old places in the new file. The file then never gets smaller, and a request must read all its places in one state anyway.
+- **Cost:** a collect that deletes a block copies each block that stays. A program that runs keeps one old file until the next program of its branch.
+- **Shown by:** the tests "collect deletes what no branch and no save needs", "a program that runs keeps its code file until it takes a new program" and "requests that run tests give
+  good answers while other requests collect" in [NewServerTest.jl](../../test/NewServerTest.jl). The tests do not reach the repeat of a request whose block went away.
 
 ## Open decisions
 

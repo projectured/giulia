@@ -32,13 +32,67 @@ it uses one processor for the checks and the machine code. It builds `giulia` wi
 compiler of the machine and puts it into the folder of the store. A command that has the hash of the same sources
 stays.
 
+### The server that is written in the language
+
+The folder `server/` has a second server, which is in work. The agents do not use it yet. It is a program of the language, and
+`julia --project --threads auto server/build.jl` builds it into the folder `build/`: the executable `giulia`, and the folder `seed/` with the
+machine code of the files in `compiler/` and `server/`. `giulia start <folder>` opens the store in a folder.
+
+- `runtime/Server.c` loads the machine code, and calls `make_state` one time and then `advance` again and again. Each call of `advance`
+  waits for one event with `epoll`.
+- Each request gets a process of its own, which is a copy of the server. A fault in a request ends only this process, and the server
+  sends its reason to the agent, also for a `SIGKILL` of the system. When an agent does not wait for its answer, the server ends the process.
+- The server itself keeps only the numbers of two files in its state. It gives the files of a request to `epoll`, which gives them back
+  with the event.
+- The process of a request opens the store, and reads a thing or a question the first time that the compiler asks for it
+  (`server/StoredThing.gl`, `server/StoredQuestion.gl`). The server in Julia has the same functions in `compiler/NoStore.gl`, which read memory.
+- An edit writes its program, the check of the program and the move of the branch in one transaction (`server/StoreWrite.gl`). When another
+  agent moved the branch first, the request merges its edit into the new program and writes again ([decision 77](design-decisions.md#77-each-request-has-a-process-of-its-own-which-writes-the-store)).
+- A check names its compiler. A request that opens a program with another compiler checks it again ([decision 78](design-decisions.md#78-a-check-is-apart-from-its-program)).
+- The keeper is a copy of the server that holds the store open. After each pause of 10 s it brings the log of SQLite into the database (`server/Keeper.gl`).
+  When the keeper ends, the requests go on, and the last process that closes the store brings the log into the database.
+- The environment variable `GIULIA_SEED` is for the tests: with it, the random keys and numbers of an edit are the same as those of the server in Julia. The seed
+  of an edit is the variable plus the count of the programs that the store made, with those that `collect` deleted.
+
+- The server opens the newest LLVM of the system with `RTLD_GLOBAL` before it makes copies, so its copies share it (`server/Llvm.gl`). A request that needs
+  machine code makes a copy of itself for each processor, and each copy compiles a share of the functions (`server/Code.gl`). The blocks go into the code
+  file behind the last one. The key of a block is the answer `ASK_CODE` of its slot, with the machine: the version of LLVM, the processor, the run process and
+  the files that make a block.
+- A copy of the request runs the tests with `giulia run-tests`, so a fault in the run ends only the copy, and the answer of the edit says why under `tests`
+  (`server/TestRun.gl`). A result of a test that passed or failed holds for the answers `ASK_CODE` of the functions that ran.
+- When a request opens a program, it compares the version of each library of C with the file of now. A new version gives the program a check of its own
+  (`server/Library.gl`).
+- `uses`, `list` and `compare` read the things of the programs from the store (`server/QueryAnswer.gl`). `merge` finds the bases with a recursive query of
+  SQLite, and merges the things that changed since them (`server/MergeAnswer.gl`).
+- The request of `run` stays with its client. It waits with `poll` for the client and for a change of the file `news`, and sends each new program of the
+  branch. A request that adds or moves a branch writes one byte into `news` after its commit. A copy of the request makes each message, so a fault in it
+  gives a refused line, and the program runs on. A run holds a shared lock of a file for its branch in `runs/`, so `delete-branch` refuses while a program
+  runs with the branch (`server/ProgramRun.gl`, [decision 79](design-decisions.md#79-a-program-that-runs-learns-of-a-new-program-from-a-file)).
+- `explain` makes the traced code of the functions that changed, and runs `giulia compare-test-runs` (`server/Explanation.gl`).
+- `save` reads the folder with `opendir` and `readdir`, and writes only the files that changed. A lock of the file `saves` in the store lets one save at
+  a time write (`server/SaveAnswer.gl`).
+- `load` runs `git rev-parse` and `git rev-list`, and reads the objects through one process of `git cat-file --batch`. Each new commit gets its program in
+  a copy of the request, in a transaction of its own (`server/LoadAnswer.gl`). The runtime has no garbage collector yet, so the copy gives the memory of
+  the commit back at its end. It gives back to the request what the next commit needs: the last program, its files, and the hashes of the objects of git.
+- `collect` deletes the programs, contents, blocks and results that the server in Julia deletes (`server/Collect.gl`). The table `code_file` has the number
+  of the code file: `code-1`, `code-2`, and so on. When a block went away, `collect` writes the blocks that stay into a new file. A request holds a shared
+  lock of the file of its blocks until its end, and `collect` deletes an older file only when nobody holds its lock. A program that runs takes a new file
+  with the next program of its branch ([decision 80](design-decisions.md#80-the-code-file-has-a-number-and-collect-writes-a-new-one)).
+
+It now answers `branch`, `delete-branch`, `show`, `test`, `set`, `rename`, `delete`, `move`, `bind`, `merge`, `uses`, `list`, `compare`, `run`,
+`explain`, `save`, `load` and `collect`, with the results of the tests.
+
 ## The commands
 
 | Command | What it does |
 | --- | --- |
 | `giulia branch <new branch> <branch>` | makes a branch from another one |
-| `giulia show <branch> [<thing>]` | prints the program or one group as a text, or one definition with its result type and its callers |
+| `giulia show <branch> [<thing>...] [--numbers]` | prints the program or one group as a text, or definitions with their result types and their callers; with `--numbers`, each definition and each field has its number |
+| `giulia uses <branch> <thing>... [--in <group>...]` | gives each definition that uses a thing, with the lines of the uses |
+| `giulia list <branch> [<text>] [--in <group>...]` | gives the groups, the definitions of some groups, or the definitions that contain a text |
+| `giulia compare <branch> <branch>` | gives what the second branch has in another way than the first one, with the lines that changed |
 | `giulia set <branch> --from <program> [<group>]` | puts the definitions of the input into a branch; new ones go to the end of the group |
+| `giulia set <branch> --from <program> [<group>] --whole` | the same, but the input is the whole program or the whole group, so a definition that is not in it is deleted |
 | `giulia rename <branch> --from <program> <thing> <name>` | gives a thing another name |
 | `giulia move <branch> --from <program> <thing> <group> [<thing>]` | puts a thing at the end of a group, or behind another thing |
 | `giulia delete <branch> --from <program> <thing>` | removes a thing; a function goes with its methods |
@@ -48,7 +102,9 @@ stays.
 | `giulia explain <branch> <test>` | says why a test does not pass |
 | `giulia run <branch> [<milliseconds>]` | runs the program until the command ends, and prints each state and each edit that it takes |
 | `giulia merge <from> <into> [<thing>...] [-]` | brings the edits of one branch into another one |
-| `giulia collect` | deletes what no branch and no process needs |
+| `giulia save <branch> <folder>` | writes the program as files into a folder of a git repository |
+| `giulia load <folder> <branch> [<commit>]` | lets a branch have the program of a commit, which is `HEAD` when the command names none |
+| `giulia collect` | deletes what no branch, no file in git and no process needs |
 
 `--from` is the number of the program in which the agent read the names and the text. Each answer has this number. When the branch has
 a newer program, the server makes the edit in the older one and merges it into the newer one ([Many agents](#many-agents)). The older program must be in the
@@ -64,30 +120,119 @@ history of the branch. When another agent changed the same part of a definition,
 An answer is JSON, but a whole program, a group and the help are text. The exit code is 0 when the request is good and each
 test passes, 1 when something is wrong in the request or in the program, and 100 when there is no answer.
 
+### The queries
+
+`uses`, `list`, `compare` and `show` change nothing. An agent asks them in place of a search in files. The text of a line is the one that `show` prints:
+
+```
+giulia uses main State.speed --in motion.gl
+{"program": 2, "uses": [{"thing": "State.speed", "definitions": [{"slot": "advance(State)", "lines": ["return State(wrap(state.position + state.speed), state.speed)"]}, …]}]}
+giulia list main
+{"program": 2, "groups": [{"group": "motion.gl", "definitions": 8, "comment": "A point that moves."}]}
+giulia list main --in motion.gl
+{"program": 2, "definitions": [{"slot": "State", "kind": "struct"}, {"slot": "make_state()", "result": "State"}, {"slot": "wrap(Int)", "result": "Int", "comment": "The point stays on the screen."}, …]}
+giulia list main screen
+{"program": 2, "definitions": [{"slot": "wrap(Int)", "lines": ["# The point stays on the screen."]}]}
+giulia compare main agent-a
+{"old_program": 2, "program": 3, "changes": [{"slot": "wrap(Int)", "change": "changed", "lines": [{"line": 3, "old": ["    if position < 100"], "new": ["    if position < 640"]}]}]}
+```
+
+- **`uses`** gives a call with all its lines. The name of a function means all its methods. `wrap(Int)` means one method, and then only the calls of this method count. A
+  call with an error counts for each method, because the checker does not know which one it means. When a name means more than one thing, the answer has an entry for each one. Under `unbound` are
+  the definitions where the same name has no thing yet.
+- **`list`** with a text searches the definitions with their comments, and the comments of the groups. The text is a part of one line.
+- **`compare`** says for each thing one of these: `added` and `removed`, with the whole text; `changed`, with the lines; `bound`, when the text is equal and a name in it means another thing;
+  `renamed`, `moved` and `renumbered`. `line` is the line in the first branch. The definitions that only use a renamed thing are not in the answer. A removed
+  thing has the name of the first branch.
+- **The limit.** The entries of an answer of `uses`, `list` and `compare` have at most 10,000 characters together. `left_out` is the number of the entries that did not fit, and `--all` gives
+  each entry. `show` has no limit, because an agent changes its text and sends it back.
+
+The queries are functions of the compiler, in [Query.gl](../../compiler/Query.gl). They read the things of the program and their uses, so no query reads a text to find a name.
+
+### The edits by text
+
+`set`, `delete`, `bind` and `merge` store the program and then run the tests that the edit reaches. So the agent needs no other request for their results:
+
+```
+giulia set main --from 2 < new-text      # a `wrap` with another limit
+{"program": 3, "changes": [{"slot": "wrap(Int)", "change": "changed", "result": {"old": "Int", "new": "Int"}}], "errors": [], "blocked_count": 0,
+ "tests": {"passed": 3, "problems": [{"test": "test_advance()", "outcome": "failed", "signal": 0, "used": ["advance(State)", "test_advance()", "wrap(Int)"]}],
+ "blocked": [], "compiled_count": 3, "ran_count": 3}}
+```
+
+The changes come in the order of their slots. Two changes with one slot, such as a method that went away and a new one, come in the order of the long numbers of their
+things, so each server gives the same answer. `compiled_count` and `ran_count` are numbers, because an agent seldom needs the names. `giulia test` gives them. `rename` and `move` run no test, because they change no
+result. A new name can make a function a test, such as `test_wrap` for `check_wrap`, and `giulia test` then runs it. The exit code is 0 when the edit is stored, also when a test does not pass. When an agent ends the command in a test, the edit stays.
+
+`show` prints a whole program as one text. Its first line is `# program 3, groups: …` with the number for `--from`, and `set` ignores this line. Then each group starts with a line of its own, and
+the comment of the group is directly below it:
+
+```julia
+# group model/motion.gl
+# A point that moves.
+
+const LIMIT = 640
+
+struct State
+    position::Int
+end
+
+# group screen.gl
+
+function draw(state::State)
+    return state.position
+end
+```
+
+An agent can change this text and send it back. What `set` does with it depends on `--whole`:
+
+| | `set` | `set --whole` |
+| --- | --- | --- |
+| a definition that is not in the text | stays | is deleted |
+| a new definition | goes to the end of the group that its line names | stands where the text has it |
+| a definition that exists | keeps its place | gets the place that the text gives it |
+| the comment of a group | changes when the text has one | is the one of the text, or none |
+| a name that gets another kind, such as a constant that becomes a function | is refused | the old thing is deleted |
+
+- **With a group,** the text is about this group only, and has no line of a group. `show main motion.gl` prints such a text. With `--whole`, the other groups do not change, and a function
+  stays when it has a method in one of them.
+- **A whole text is refused** when it is empty, or when it is a whole program without the line of a group. So a lost text deletes no program. The line of a group with nothing below it empties this group.
+- **The numbers.** `show --numbers` prints the form of the files in git. A definition in such a text that has another name is still the same thing, with the same uses.
+  Without its number, it is a new thing, and the old one is deleted.
+- **A text gives each thing one name.** `set` refuses a text that gives one thing two names, or that gives one name to two things. A number behind the name tells which one is meant.
+
+[WholeText.gl](../../compiler/WholeText.gl) splits the text into its groups, and does what only a whole text does. The rest is the work of the binder.
+
 ## Things, names and places
 
 A program is a set of things. A **thing** is a struct, a field, a function, a method of a function, a constant or a group. It has a
-**number** that never changes, such as `~k3f9a2m7qd`, and up to three parts. Each part has versions of its own:
+**long number** that never changes, such as `~k3f9a2m7qd`, and up to four parts. Each part has versions of its own:
 
 | Part | What it is |
 | --- | --- |
 | name | one text. A method has none, because its function has it. |
 | place | a group, and a key in it. A field has none. |
-| content | the text of the definition, with the numbers of things in the place of their names. A field has none. |
+| content | the text of the definition, with the long numbers of things in the place of their names. A field has none. |
+| number | a small one, such as 412, that an agent can write behind the name: `wrap₄₁₂`. A method has none, because its function has it. |
 
 ```julia
 function var"~k3f9a2m7qd"(position::Int)            # the content of the method `wrap(Int)`
     if position < var"~m4t8x2c6wz"                  # the constant `LIMIT`
 ```
 
-- **A name is read one time,** when a text comes in. The binder finds the thing that each name means, and writes its number. So a new name
+- **A name is read one time,** when a text comes in. The binder finds the thing that each name means, and writes its long number. So a new name
   changes only the thing that has it. The compiler reads contents, so it sees no name of the program.
 - **A use that no thing fits** keeps its name, and its definition has an error. It gets its number as soon as exactly one thing has this name.
 - **A deleted thing** stays an error in each use, also when another thing gets its name. `giulia bind` gives these uses the other thing.
 - **The field of a use** depends on the type of its object. So the compiler checks the function first, and then the binder writes the number of
   the field. The number stays when the object gets another type, and then the use has an error.
-- **What an agent sees** has names. A name has its number, as in `var"wrap~k3f9a2m7qd"`, only when the name alone does not lead back to the
-  same thing: more than one thing has it, a variable hides it, or the thing is deleted. An agent can always write the number.
+- **What an agent sees** has names. A name has its number, as in `wrap₄₁₂`, only when the name alone does not lead back to the same thing: more than one
+  thing has it, a variable hides it, the object of a field has another type, or the thing is deleted. An agent can always write the number. No long number
+  is in an answer.
+- **A use needs the name and the number of one thing.** `warp₄₁₂` is an error when 412 is `wrap`. In a definition, another name before the number is a new name.
+- **The numbers of a store** come from one counter, so no two things of a store have the same one, and the number of a thing stays. Two stores can give one
+  number to two things. When a merge brings these together, the one of the source gets a new number. Two branches can also make one group, such as
+  `motion.gl`, and each gives it a number of its own. A merge then takes one of them.
 - **A group** is a list of things, with a name such as `motion.gl` or `model/motion.gl`, and a comment. The name always ends in `.gl`. New things without a group go into `main.gl`. A
   new method goes to its function.
 - **A key** is a text of letters and digits, and the order of the keys is the order of the things. Between two keys there is always another
@@ -125,8 +270,10 @@ text ── Binder ──> contents with numbers ── Store ──> a new prog
 | [TestResults.jl](../../src/TestResults.jl) | keeps the results of tests in the store |
 | [ProgramRun.jl](../../src/ProgramRun.jl) | what a program that runs gets at its start and after an edit |
 | [Collect.jl](../../src/Collect.jl) | deletes what nobody needs |
+| [Save.jl](../../src/Save.jl) | writes the files of a program into a folder of git |
+| [Git.jl](../../src/Git.jl), [Load.jl](../../src/Load.jl) | reads commits and files with the command `git`; gives each commit its program |
 | [Server.jl](../../src/Server.jl) | the state of each branch in memory, and the socket |
-| [Commands.jl](../../src/Commands.jl) | the answer to each command |
+| [Commands.jl](../../src/Commands.jl), [Query.jl](../../src/Query.jl) | the answer to each command; the answers of `uses`, `list` and `compare` |
 | [Json.jl](../../src/Json.jl) | writes an answer as JSON |
 | [Main.c](../../runtime/Main.c) | the start of `giulia`, and small helpers |
 | [Client.c](../../runtime/Client.c) | sends a command and prints the answer |
@@ -182,7 +329,10 @@ Each answer has a record: the questions that it read, with their answers. `ask` 
 | [Printer.gl](../../compiler/Printer.gl) | a tree and its notes to a text. It decides each line end and each space of a content. |
 | [Thing.gl](../../compiler/Thing.gl), [Use.gl](../../compiler/Use.gl), [Place.gl](../../compiler/Place.gl) | the things of a program with their parts, and which thing uses which other one; the uses in a tree; the keys of the places |
 | [Binder.gl](../../compiler/Binder.gl), [Edit.gl](../../compiler/Edit.gl) | puts a text into a program; the edits without a text, such as another name |
-| [ShownText.gl](../../compiler/ShownText.gl) | the text that an agent sees |
+| [ShownText.gl](../../compiler/ShownText.gl) | the names that an agent sees |
+| [SavedText.gl](../../compiler/SavedText.gl), [Load.gl](../../compiler/Load.gl) | the text of each thing and of each group, for an agent and for git, which is made again only when a part of it changed; the way back from the files to the things |
+| [WholeText.gl](../../compiler/WholeText.gl) | the text of a whole program with a line for each group, and the edit that makes the program equal to such a text |
+| [Query.gl](../../compiler/Query.gl) | where a thing is used, what the groups hold, where a text stands, and which lines of a text are new |
 | [Merge.gl](../../compiler/Merge.gl) | brings the edits of one program into another one: of a branch, or of a request that names an older program |
 | [Question.gl](../../compiler/Question.gl), [Field.gl](../../compiler/Field.gl) | the questions, the records, and the way of an edit; the parts of an answer |
 | [Layout.gl](../../compiler/Layout.gl), [Checker.gl](../../compiler/Checker.gl) | the answers about structs and types |
@@ -239,6 +389,8 @@ process at a time can open it.
 | `origins` | a program, and one program that it was made from: its parent, or the second program of a merge |
 | `changes` | what a program changes against its parent: a thing, one of its parts, and the new version of it. This is a name, a place, the hash of a content, or nothing. |
 | `branches` | a name, and the program that it points to |
+| `saves` | the hash of the files that `giulia save` wrote or that `giulia load` read, and the program that they have |
+| `commits` | a commit of git, a folder in its repository, and the program that it has there |
 | `code` | a key, and the place, the size and the hash of its block in the code file |
 | `test_runs` | the key of a test, and one set of slots that ran for it |
 | `results` | one such set, a hash of the keys in these slots and of the run process, and the outcome |
@@ -284,11 +436,68 @@ A request takes effect completely, or not at all. So the merge of a request refu
 | one deleted a function or a group, the other one put something into it | it stays | refused |
 | a use got its thing by itself, because now one thing has the name | no change | no change |
 
+## A program in git
+
+A program goes into git as a few kinds of files. `giulia save` writes them, and the agent commits them with `git`.
+
+| File | What it has |
+| --- | --- |
+| `motion.gl` | the text of the group `motion.gl`, in the order of its things. Each definition and each field has its number. A use has one only when `giulia show` writes it too. |
+| `numbers` | the long number of each thing, so that another store has the same things |
+| `hash` | the hash of all other files. `sha256sum model/*.gl *.gl numbers \| sort -k 2 \| sha256sum` gives it too, with the order of the bytes. |
+
+```julia
+# motion.gl
+function wrap₄₁₂(position::Int)
+    return rem(position, LIMIT)
+end
+```
+
+```
+# numbers
+12 h5n2r9v3bk
+50 a7w3k9p2ds motion.gl
+412 k3f9a2m7qd
+412(Int) p8w4c6t1xz
+```
+
+- **The files say all about a program** but the keys of the places.
+- **The line `function wrap₄₁₂ end`** is in a file only when the function has a comment or no method, or when it does not stand directly before its first method in the
+  order of the files. Otherwise its place is there.
+- **Two groups with one name** have their numbers in the names of their files, as in `motion₅₀.gl`.
+- **Git stops at each merge where both sides changed the program,** because both changed the line in `hash`. So git never puts two texts together in a way that gives a name
+  another meaning. `giulia merge` makes this merge.
+- **A save writes only files with another text,** and deletes the files of groups that went away. After an edit of one definition these are the file of its group and `hash`.
+- **A save does not destroy the work of a person.** It is refused when the folder has files that no save wrote, or that changed after the save. When `hash` has the marks of a conflict, git
+  has both versions, so the save writes over the files.
+- **The compiler keeps the text of each thing** with the names that are in it. So a save after one edit prints one definition. In a program of 10,000 functions, it needs 27 ms.
+
+`giulia load` goes the other way. When `git merge` stops, an agent brings both programs together in the store:
+
+```
+git merge other                        # stops at the file `hash`
+store/giulia load . theirs MERGE_HEAD  # a new branch with the program of the other side
+store/giulia merge theirs main
+store/giulia save main .
+git add -A && git commit
+```
+
+- **Each commit gets a program in the store,** made from those of its parents. So `giulia merge` finds the last common program, and `giulia explain` finds the edit that broke a test.
+- **A commit can have a program that the store has already,** because it saved it. This is the one with the same hash that was made from the programs of all parents.
+- **Only the files that differ are read.** Then the compiler prints the new program, and compares its files with those of the commit. When another file differs, because a name in it
+  means another thing now, the load reads this file too. So each load ends with equal files, or it is refused.
+- **A thing that did not move keeps its place.** The files have only the order. The load keeps the keys of the longest list of things in the right order, and the others get new
+  ones.
+- **A branch loses no edit.** It gets the program of the commit only when this has all edits of the branch. Otherwise the load is refused, and the agent loads the commit into another
+  branch.
+- **A commit whose files do not fit to `hash`** has no program, because somebody changed them by hand. The answer lists it under `skipped`, and the commits behind it are still good.
+  When the command asks for this commit, it is refused.
+
 ## What `collect` deletes
 
 | What | What stays |
 | --- | --- |
-| programs | the program of each branch, and each program from which a merge of two branches can start. The changes of a program that goes are joined with those of the next one. |
+| programs | the program of each branch, each program that git has, and each program from which a merge of two of these can start. The changes of a program that goes are joined with those of the next one. |
 | contents | those of these programs |
 | machine code | the code of each function in the program of a branch, and all code that a process can call |
 | results | each result that holds for a test of a branch |
@@ -456,10 +665,11 @@ A test file starts with the names of the helper files that it uses, for example
 | `NamedProgram.jl` | a program with the names that an agent sees, and a command to a server in this process |
 | `StoreUse.jl` | a store for a test, the run process, and the check of the code file |
 | `ServerUse.jl` | a server for a test, its commands, and a program that runs |
+| `NewServerUse.jl` | the server in the language for a test: its build, and its start with a seed and with settings of the compiler |
 | `JuliaComparison.jl`, `JuliaReader.jl` | the same program in stock Julia, and the same text with the parser of Julia |
 | `LanguageRun.jl`, `MachineCode.jl` | the calls of compiled functions, in the run process and in the test process |
 | `RandomProgram.jl`, `RandomLanguageProgram.jl`, `RandomEdit.jl` | random programs, and random changes of a text and of a definition |
-| `LanguageComparison.jl`, `QuestionComparison.jl`, `BinderComparison.jl`, `MergeComparison.jl`, `SystemComparison.jl` | the random comparisons: of the language, of the kept answers of the compiler, of the names of things, of the merge, and of the whole system |
+| `LanguageComparison.jl`, `QuestionComparison.jl`, `BinderComparison.jl`, `MergeComparison.jl`, `QueryComparison.jl`, `WholeTextComparison.jl`, `SystemComparison.jl`, `ServerComparison.jl` | the random comparisons: of the language, of the kept answers of the compiler, of the names of things, of the merge, of the queries, of the edits with a whole text, of the whole system, and of the two servers |
 | `CompilerFaults.jl` | random faults in the compiler, and the report of each one |
 | `Workers.jl`, `TestFiles.jl` | not a helper of a test: the processes of the three commands, and the list of the test files |
 
@@ -483,10 +693,13 @@ Some kinds of tests are special:
   thing before means the same one, the text that an agent sees gives the same program again, and each check is equal to a new one.
 - **The merge:** random edits, merges of three branches, and edits from older programs. A second description of the rules in the test says for each part which version must
   hold and where a conflict is. Each use keeps the thing that it meant in the program of its text.
+- **The queries:** after random edits, `uses` gives what a search in the contents of the whole program gives, and `list` finds each line with a random text. The
+  lines of `compare` make each definition of one program from the one of the other program.
 - **Random faults:** a program of the store holds the whole compiler with tests of its own. Each random fault that breaks a test gets a
   report, and the report must name the changed function or one that calls it.
 - **The measures:** [run-measures.jl](../../test/run-measures.jl) measures the time of a cycle and the memory of the
-  programs that run, and compares them with the limits of the first plan.
+  programs that run, and compares them with the limits of the first plan. With `--server language` it measures the server in the language, and also
+  the memory of the server alone and of one more process of the tests and of the compiler.
 - **The documents:** [DocumentationTest.jl](../../test/DocumentationTest.jl) checks the header and the links.
 
 ### The random comparisons
@@ -512,12 +725,15 @@ what it printed. The second line has the sum of what the rounds counted, so it a
 | `programs` | 50 edits: a program that runs has the states of Julia | the run process, the layout of values |
 | `agents` | 16 agents at the same time get the answers that each one gets alone | the locks, the store |
 | `collect` | 300 commands: a server that deletes gives the answers of one that keeps all | `collect`, the store |
+| `servers` | 300 commands: the server in the language gives the answers and the programs of the server in Julia | the server in the language, the interface of the store in the compiler |
 | `reader` | 11,000 texts: the reader agrees with the parser of Julia | the reader |
 | `printer` | 60 programs and 1,260 other layouts: the printed text gives the same tree again | the printer |
 | `language` | 20 programs give the results of stock Julia | the checker, the machine code |
 | `questions` | 500 edits: each kept answer is equal to a new one | the questions of the compiler, what an answer reads |
 | `binder` | 1,500 edits: each name keeps its thing | the binder, the commands |
 | `merges` | 1,000 edits, merges and edits from older programs: each part has the version that the rules say | the merge, the binder |
+| `queries` | 100 edits: `uses`, `list` and `compare` give what a search in all texts gives | the queries, the texts that an agent sees |
+| `texts` | 60 edits: a whole text that did not change changes nothing, and a changed one gives the program of this text | the binder, the text of a program, `set --whole` |
 | `reports` | 5 faults in the compiler: the report names the changed function, or one that calls it | `explain` |
 
 The seeds start at 1000, or at `--seed <number>`. A round can take 120 s (`--limit`), and a process ends after at most 5 rounds. When a
@@ -560,13 +776,14 @@ see, such as `> 0` in place of `!= 0` for a count. A missed fault is a question 
 - A program that runs shows its state only as text, and it has no input.
 - Nobody calls `collect` but an agent, and the code file does not become smaller.
 - The compiler keeps each answer in memory, also those of old programs, until it starts again. An edit of one function adds 0.1 to 0.6 MB, and a
-  new name 3 kB. The text of a whole program with 10,000 functions adds 110 MB each time. The first check of such a program uses 470 to 1,030 MB.
+  new name 3 kB. The text of a whole program with 10,000 functions adds 100 MB the first time, and 3.5 MB each other time. `set --whole` with this text adds 70 MB. The first check of such a program uses 470 to 1,030 MB.
 - A thing that comes back without its number is another thing. The definitions that used the old one keep their error until `giulia bind`.
 - A merge with conflicts names no program. When another agent changes one of the two branches before the decision comes, the decision is about the newer programs.
 - A merge is refused when a new name in one branch gives two methods of the other branch the same types. An agent must change one of the branches first.
 - When both branches add a field with the same name to a struct, these are two fields, so the content of the struct is a conflict.
 - A declaration about a library, such as `LIBC_strlen_is_pure`, holds by the name of its constant. So a new name of the library ends it.
-- `set` can change the comment of a group, but it can not remove it.
+- `set` can change the comment of a group, but only `set --whole` can remove it.
+- The comment of a definition can not start with a line such as `# group motion.gl`, because this line starts a group in the text of a program.
 - A crash of the compiler ends the server.
 - The report of a fault names the first call that gives something else. When more than one edit gives something else, the others come
   after the first one is right. An object counts as another one when only its identity differs.

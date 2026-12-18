@@ -1,0 +1,11 @@
+# What a program has behind its questions and its things. The server in the language has a store there, and each question and each thing comes from
+# it when the compiler asks for it the first time. This file and `NoStore.gl` are for a program without a store: all that it has is in the memory.
+# `server/ProgramStore.gl` has the same struct, and the files `server/Stored….gl` have the same functions.
+
+mutable struct ProgramStore
+    is_open::Bool
+end
+
+function make_program_store()
+    return ProgramStore(false)
+end

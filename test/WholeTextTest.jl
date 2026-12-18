@@ -1,0 +1,266 @@
+# The edits by text: the form of a whole program, `set --whole`, the numbers in a text, and the tests that run after an edit.
+
+using Giulia: EditException, set_text, set_whole_text
+
+load_helpers("Example", "NamedProgram", "ServerUse", "StoreUse", "WholeTextComparison")
+
+const TWO_GROUPS = """
+    # group motion.gl
+    # How a body moves.
+
+    const LIMIT = 100
+    const STEP = 1
+
+    # Keep a position below the limit.
+    function wrap(position::Int)
+        return rem(position, LIMIT)
+    end
+
+    function advance(state::State)
+        return State(wrap(state.position + state.speed), state.speed)
+    end
+
+    # group state.gl
+
+    struct State
+        position::Int
+        speed::Int
+    end
+
+    function wrap(state::State)
+        return wrap(state.position)
+    end
+    """
+
+"The number of a thing of the program of a branch, as it stands behind its name."
+find_number(server, name) = write_low(get_checked_program(server.store, "main").program.short_numbers[only(Giulia.find_things(get_checked_program(server.store, "main"), name))])
+
+"Call a function with a server whose program has two groups, and with functions that send a command, and that give the whole program without its first line."
+function with_two_groups(action)
+    with_server() do server
+        ask(arguments...; input = "") = replace(chomp(ask_server(server, arguments...; input).text), r"^\{\"program\": \d+, " => "{", r", \"tests\": .*" => "}")
+        show(arguments...) = replace(ask_server(server, "show", "main", arguments...).text, r"\A# program .*\n\n" => "")
+        ask("set", "main"; input = TWO_GROUPS)
+        action(server, ask, show)
+    end
+end
+
+"What an edit changed: the kind and the slot of each change, without the numbers of things. An answer without changes is returned as it is."
+find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(hide_numbers(match[1]))" for match in eachmatch(r"\{\"slot\": \"([^\"]*)\", \"change\": \"(\w+)\"", answer)]) :
+                       hide_numbers(answer)
+
+@testset "the edits by text" begin
+    @testset "the form of a whole program" begin
+        with_two_groups() do server, ask, show
+            @test show() == TWO_GROUPS
+            @test contains(ask_server(server, "show", "main").text, "# program 2, groups: motion.gl, state.gl\n\n# group motion.gl\n# How a body moves.\n\nconst LIMIT")
+            # The text of one group has no line for the group.
+            @test show("state.gl") == split(TWO_GROUPS, "# group state.gl\n\n")[2]
+            # An empty group, one with only a comment, and a comment with a line that is like the one of a group.
+            ask("set", "main"; input = "# group a.gl\n# group b.gl\n# group c.gl\n# Only a note.\n# group d.gl\n\n# group e.gl\nconst E = 1")
+            @test startswith(show(), "# group a.gl\n# group b.gl\n# group c.gl\n# Only a note.\n# group d.gl\n\n# group e.gl\n\nconst E = 1\n\n# group motion.gl\n")
+            @test find_changes(ask("set", "main", "--whole"; input = show())) == []
+            # Two groups with one name have their numbers.
+            ask("rename", "main", "e.gl", "motion.gl")
+            @test length(collect(eachmatch(r"^# group motion[₀-₉]+\.gl$"m, show()))) == 2 && find_changes(ask("set", "main", "--whole"; input = show())) == []
+            number = match(r"# group motion([₀-₉]+)\.gl\n# How", show())[1]
+            @test find_changes(ask("set", "main", "motion$number.gl"; input = "const F = 1")) == ["added F"] && find_changes(ask("move", "main", "E", "motion$number.gl")) == ["moved E"]
+            @test startswith(find_changes(ask("set", "main", "motion.gl"; input = "const G = 1")), """{"error": "more than one thing has the name motion.gl: motionₙ.gl, motionₙ.gl; """)
+        end
+    end
+
+    @testset "the numbers of the things" begin
+        with_two_groups() do server, ask, show
+            text = show("--numbers")
+            @test text == ask_server(server, "show", "main", "--numbers").text |> Giulia.remove_head |> lstrip
+            @test drop_numbers(text) == TWO_GROUPS
+            limit, state, speed, wrap = (find_number(server, name) for name in ("LIMIT", "State", "State.speed", "wrap"))
+            @test contains(text, "const LIMIT$limit = 100") && contains(text, "struct State$state\n") && contains(text, "    speed$speed::Int\n")
+            @test contains(text, "function wrap$wrap(position::Int)\n    return rem(position, LIMIT)\n")               # a use needs no number
+            @test contains(show("wrap(Int)", "--numbers"), "function wrap$wrap(position::Int)") && contains(show("--numbers", "state.gl"), "struct State$state\n")
+            @test contains(show("State", "LIMIT", "--numbers"), "struct State$state\\n    position")
+            @test find_changes(ask("set", "main", "--whole"; input = text)) == []
+            # With its number, a thing with another name in the text is the same thing. Its uses in the text can have the new name only.
+            renamed = replace(text, "LIMIT$limit" => "BOUND$limit", "LIMIT)" => "BOUND)", "speed$speed" => "velocity$speed", ".speed" => ".velocity")
+            @test find_changes(ask("set", "main", "--whole"; input = renamed)) == ["renamed BOUND", "renamed State.velocity"]
+            # Without the number, it is another thing.
+            changes = find_changes(ask("set", "main", "--whole"; input = replace(show(), "BOUND" => "LIMIT")))
+            @test changes == ["added LIMIT", "changed wrap(Int)", "removed BOUND"]
+        end
+    end
+
+    @testset "the text is the whole program" begin
+        with_two_groups() do server, ask, show
+            set_whole(text, group...) = find_changes(ask("set", "main", group..., "--whole"; input = text))
+            change(changes...) = replace(show(), changes...)
+            advance = match(r"function advance.*?\nend\n\n"s, TWO_GROUPS).match
+            wrap_state = match(r"function wrap\(state.*?\nend\n"s, TWO_GROUPS).match
+            # What is not in the text goes away, and what has another place moves.
+            @test set_whole(change(advance => "")) == ["removed advance(State)"]
+            @test show() == replace(TWO_GROUPS, advance => "")
+            @test set_whole(TWO_GROUPS) == ["added advance(State)"] && show() == TWO_GROUPS
+            @test set_whole(change("const LIMIT = 100\nconst STEP = 1\n" => "const STEP = 1\nconst LIMIT = 100\n")) == ["moved LIMIT"] ||
+                  contains(show(), "const STEP = 1\nconst LIMIT = 100\n")
+            @test set_whole(TWO_GROUPS) in (["moved LIMIT"], ["moved STEP"]) && show() == TWO_GROUPS
+            @test set_whole(change(advance => "") * "\n" * advance) == ["moved advance(State)"]
+            @test endswith(show(), wrap_state * "\n" * chomp(advance)) && set_whole(TWO_GROUPS) == ["moved advance(State)"]
+            # A new body keeps the thing, with its number.
+            number = find_number(server, "wrap")
+            @test set_whole(change("rem(position, LIMIT)" => "rem(position, LIMIT) + STEP")) == ["changed wrap(Int)"] && find_number(server, "wrap") == number
+            # The comment of a group, and a group that is not in the text.
+            @test set_whole(change("# How a body moves.\n" => "# Motion.\n")) == ["changed motion.gl"]
+            @test set_whole(change("# Motion.\n" => "")) == ["changed motion.gl"]
+            @test set_whole("# group one.gl\n\n" * replace(change(), r"# group .*\n\n" => "")) == ["added one.gl"; sort!(["moved $name" for name in ("LIMIT", "STEP", "advance(State)", "wrap(Int)", "State", "wrap(State)")]); "removed motion.gl"; "removed state.gl"]
+            # A name can get another kind, because the old thing is not in the text.
+            @test set_whole(replace(change(), r"struct State\n.*?\nend"s => "const State = 1")) == ["added State", "bound advance(Stateₙ)", "bound wrap(Stateₙ)", "removed Stateₙ"] ||
+                  contains(show(), "const State = 1")
+        end
+    end
+
+    @testset "the text is a whole group" begin
+        with_two_groups() do server, ask, show
+            set_whole(text, group) = find_changes(ask("set", "main", group, "--whole"; input = text))
+            rest = split(TWO_GROUPS, "# group state.gl\n")[1]
+            @test set_whole(show("state.gl"), "state.gl") == [] && set_whole("# group state.gl\n\n" * show("state.gl"), "state.gl") == []
+            # Only the method of this group goes away. The function stays, because another group has a method of it.
+            @test set_whole("struct State\n    position::Int\n    speed::Int\nend", "state.gl") == ["removed wrap(State)"]
+            @test startswith(show(), rest)
+            # A definition of another group moves here.
+            @test set_whole(show("state.gl") * "\nconst STEP = 1\n", "state.gl") == ["moved STEP"] && !contains(show("motion.gl"), "STEP")
+            # An empty text is a mistake, and a text with only the line of the group is none.
+            @test set_whole("", "state.gl") == """{"errors": [{"line": 1, "message": "the text holds no definition"}]}"""
+            @test set_whole("# group state.gl\n", "state.gl") == ["removed STEP", "removed Stateₙ"] && endswith(show(), "end\n\n# group state.gl\n")
+            # A group that is new.
+            @test set_whole("const NEW = 1", "new.gl") == ["added NEW", "added new.gl"]
+        end
+    end
+
+    @testset "the line of a function" begin
+        with_two_groups() do server, ask, show
+            set_whole(text, group...) = find_changes(ask("set", "main", group..., "--whole"; input = text))
+            files() = drop_numbers(show("--numbers"))
+            method = "function solve(x::Int)\n    return x\nend\n"
+            # A function without a method is only a line.
+            @test set_whole("# group one.gl\n\nfunction solve end\n") |> length == 10 && show() == "# group one.gl\n\nfunction solve end\n"
+            @test set_whole("# group one.gl\n\nconst A = 1\n") == ["added A", "removed solve"] && show() == "# group one.gl\n\nconst A = 1\n"
+            # The line goes before the first method that the text gives, also when it was in another group.
+            set_whole("# group one.gl\nconst A = 1\n# group two.gl\nfunction solve end\nconst B = 1")
+            @test set_whole("const A = 1\n\n$method", "one.gl") == ["added solve(Int)", "moved solve"]
+            @test files() == "# group one.gl\n\nconst A = 1\n\n$method\n# group two.gl\n\nconst B = 1\n"
+            set_whole("# group one.gl\nfunction solve end\nconst A = 1")
+            @test set_whole("# group one.gl\n\nconst A = 1\n\n$method") == ["added solve(Int)", "moved A"] && files() == "# group one.gl\n\nconst A = 1\n\n$method"
+            # The function goes with its last method, when no text shows its line. A comment shows it.
+            for (comment, rest, changes) in (("", "\n", ["removed solve(Int)"]), ("# For each number.\n", "\n\n# For each number.\nfunction solve end\n", ["removed solve(Int)"]))
+                set_whole("# group one.gl\nconst A = 1\n# group two.gl\n$(comment)function solve end")
+                ask("set", "main", "one.gl"; input = method)
+                @test set_whole("const A = 1", "one.gl") == changes && show() == "# group one.gl\n\nconst A = 1\n\n# group two.gl$rest"
+            end
+        end
+    end
+
+    @testset "spaces and empty lines" begin
+        with_two_groups() do server, ask, show
+            set_whole(text) = find_changes(ask("set", "main", "--whole"; input = text))
+            @test set_whole("\n  \n" * replace(show(), ".gl\n" => ".gl  \n")) == []
+            @test set_whole(show() * "\n# group a.gl\n   \n\n# group b.gl\n \n") == ["added a.gl", "added b.gl"]
+            @test set_whole(show() * "\n# gr") == """{"errors": [{"line": 31, "message": "no definition is below this comment; write a comment above its definition"}]}"""
+        end
+    end
+
+    @testset "the lines of the groups without `--whole`" begin
+        with_two_groups() do server, ask, show
+            set(text, group...) = find_changes(ask("set", "main", group...; input = text))
+            # New things go into the group above them, and the others stay where they are.
+            @test set("const A = 1\n# group state.gl\nconst B = 2\nconst LIMIT = 50\n\n# group new.gl\n# New things.\n\nconst C = 3") ==
+                  ["added A", "added B", "added C", "added main.gl", "added new.gl", "changed LIMIT"]
+            @test contains(show("state.gl"), "const B = 2\n") && contains(show("motion.gl"), "const LIMIT = 50\n") && show("new.gl") == "# New things.\n\nconst C = 3\n" && show("main.gl") == "const A = 1\n"
+            # The whole text of one program makes the same program in an empty branch.
+            checked = set_text(make_checked_program(Giulia.EMPTY_PROGRAM.program), show())
+            @test write_program(make_checked_program(checked.program)) == show()
+            # The line of an error counts from the start of the text.
+            @test set("const A = 1\n\n# group state.gl\nconst B = 2\n\nx = 1\n# group new.gl\n\ny = 2\n") ==
+                  """{"errors": [{"line": 6, "message": "`x = 1`: the top level holds only `struct`, `function` and `const`"}, """ *
+                  """{"line": 9, "message": "`y = 2`: the top level holds only `struct`, `function` and `const`"}]}"""
+        end
+    end
+
+    @testset "what is refused" begin
+        with_two_groups() do server, ask, show
+            text = show()
+            refuse(input, arguments...) = (answer = find_changes(ask("set", "main", arguments...; input)); answer isa String ? match(r"\"(?:error|message)\": \"(.*)\"", answer)[1] : answer)
+            wrap = "function wrap(position::Int)\n    return position\nend\n"
+            @test refuse(wrap, "--whole") == "the text of a whole program starts each group with a line such as `# group main.gl`"
+            @test refuse("", "--whole") == "the text holds no definition"
+            @test refuse("$wrap\n# group state.gl\nconst A = 1", "--whole") == "the text of a whole program starts each group with a line such as `# group main.gl`"
+            @test refuse("# group state.gl\nconst A = 1", "motion.gl") == refuse("# group state.gl\nconst A = 1", "motion.gl", "--whole") ==
+                  "the request is about the group motion.gl, and the text has a line for the group state.gl"
+            @test refuse("# group a.gl\nconst A = 1\n# group b.gl\nconst B = 1\n# group a.gl\nconst C = 1") == "the text has two parts for the group a.gl"
+            @test contains(ask("set", "main", "--whole"; input = "# group a.gl\n# One.\n\n# Two.\n"), """{"line": 4, "message": "no definition is below this comment; write a comment above its definition"}""")
+            number, other = find_number(server, "wrap"), find_number(server, "advance")
+            @test refuse("# group a.gl\n" * replace(wrap, "wrap" => "turn$number") * replace(wrap, "wrap" => "wrap$number", "Int" => "Bool"), "--whole") == "the text gives wrapₙ the name turn too"
+            # A new thing can not have the name of one that stays.
+            @test startswith(refuse("# group a.gl\nconst wrap = 1\nfunction wrap$number(position::Int)\n    return 1\nend", "--whole"), "more than one thing has the name wrap: wrapₙ, wrapₙ; ")
+            @test startswith(refuse("const State = 1", "motion.gl", "--whole"), "more than one thing has the name State: Stateₙ, Stateₙ; ")
+            @test refuse("# group state₉₉₉.gl\nconst A = 1") == "the program has no stateₙ.gl"
+            @test ask_server(server, "set", "main", "a.gl", "b.gl", "--whole"; input = text).text == Giulia.USAGE
+            @test show() == text && get_program_number(server.store, "main") == 2
+        end
+        # A thing with its number can get a new name while another thing takes the old one, in each order.
+        checked = make_checked_program(set_text(make_checked_program(Giulia.EMPTY_PROGRAM.program), "function f()\n return 1\nend").program)
+        number = write_low(only(number for (thing, number) in checked.program.short_numbers if checked.program.names[thing] == "f"))
+        definitions = ["function g$number()\n    return 1\nend", "function f()\n    return 2\nend"]
+        for text in (join(definitions, "\n\n"), join(reverse(definitions), "\n\n"))
+            edited = make_checked_program(set_text(checked, text).program, checked)
+            @test write_program(edited) == "# group main.gl\n\n$(drop_numbers(join(definitions, "\n\n")))\n"
+            @test write_program(make_checked_program(set_whole_text(checked, "# group main.gl\n" * text).program, checked)) == "# group main.gl\n\n$(drop_numbers(text))\n"
+        end
+    end
+
+    @testset "an edit from an older program" begin
+        with_two_groups() do server, ask, show
+            ask("set", "main"; input = "const NEW = 1")
+            # The text does not have the new constant, because the agent read the program before it. So it stays.
+            answer = ask("set", "main", "--from", "2", "--whole"; input = replace(TWO_GROUPS, "const STEP = 1\n" => "", "= 100" => "= 50"))
+            @test find_changes(answer) == ["changed LIMIT", "removed STEP"] && contains(show(), "const NEW = 1")
+        end
+    end
+
+    @testset "the tests after an edit" begin
+        with_server() do server
+            set(text, arguments...) = match(r", \"tests\": (.*)\}\n", ask_server(server, "set", "main", arguments...; input = text).text)[1]
+            @test set(EXAMPLE) == """{"passed": 4, "problems": [], "blocked": [], "compiled_count": 7, "ran_count": 4}"""
+            @test set("# A note.\n" * match(r"function wrap.*?\nend"s, EXAMPLE).match) == """{"passed": 4, "problems": [], "blocked": [], "compiled_count": 0, "ran_count": 0}"""
+            failed = set(replace(EXAMPLE, "< 100" => "< 5"))
+            @test startswith(failed, """{"passed": 3, "problems": [{"test": "test_advance()", "outcome": "failed", "signal": 0, "used": [""")
+            @test endswith(failed, """]}], "blocked": [], "compiled_count": 3, "ran_count": 3}""")                                  # `wrap`, and two functions with a copy of it
+            # The exit code says only whether the edit is in the store.
+            @test ask_server(server, "set", "main"; input = replace(EXAMPLE, "< 100" => "< 4")).is_good
+            @test !contains(ask_server(server, "rename", "main", "wrap", "turn").text, "\"tests\"")
+        end
+        # The other edits that can change a result have the results too.
+        with_server() do server
+            ask(arguments...; input = "") = (answer = ask_server(server, arguments...; input).text; (match(r", \"tests\": (.*)\}\n", answer)[1], answer))
+            count_results(answer) = [parse(Int, match(Regex("\"$name\": (\\d+)"), first(answer))[1]) for name in ("passed", "compiled_count", "ran_count")]
+            ask("set", "main"; input = EXAMPLE)
+            ask_server(server, "branch", "other", "main")
+            @test count_results(ask("delete", "main", "test_wrap")) == [3, 0, 0]
+            deleted = ask("delete", "main", "wrap")
+            @test count_results(deleted) == [1, 0, 0] && contains(first(deleted), "\"blocked\": [{\"test\": \"test_advance()\", \"error_in\": \"advance(State)\"}, ")
+            number = match(r"wrap([₀-₉]+) was deleted", last(deleted))[1]
+            ask("set", "main"; input = "function keep(x::Int)\n    return 0 * x\nend")
+            bound = ask("bind", "main", "wrap$number", "keep")
+            @test count_results(bound) == [2, 4, 2] && contains(first(bound), "{\"test\": \"test_advance()\", \"outcome\": \"failed\"")
+            ask("set", "other"; input = "function make_state()\n    return State(1, 2)\nend")
+            # `test_second_step` uses the new `make_state` of one branch and the new `advance` of the other one. The other tests have their results from the branches.
+            @test count_results(ask("merge", "other", "main")) == [2, 1, 1]
+            @test count_results(ask("merge", "other", "main")) == [2, 0, 0]                                                          # nothing is left to merge
+            # The exit code says only whether the edit is in the store.
+            @test ask_server(server, "merge", "main", "other").is_good && !ask_server(server, "test", "other").is_good
+        end
+    end
+end
+
+@testset "a whole text gives the program of this text" begin
+    counts = compare_whole_texts(MersenneTwister(60), 80)
+    @test counts[:same] > 150 && counts[:changed] > 50 && counts[:from_empty] > 5 && counts[:groups] > 25 && counts[:refused] > 10
+end
