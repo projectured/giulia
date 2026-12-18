@@ -2,7 +2,7 @@
 
 > **Status (2026-12-18):** approved by the owner on 2026-12-18 after three answers (section 2). Step 1, the probe, stopped it
 > ([section 7](#7-what-step-1-gave)). The owner then made decisions 4 and 5, and this is the new form of the plan for them, with new steps 2 to 5. The owner approved
-> the new form on 2026-12-18. Step 2 stopped the plan again for a decision of the owner ([section 8](#8-what-step-2-gave)). The code builds on the start of the server of step 3 of [the system that needs no Julia](the-system-needs-no-julia.md),
+> the new form on 2026-12-18. Step 2 stopped the plan again ([section 8](#8-what-step-2-gave)), and the owner took proposal 1 (decision 6). Step 3 is in work. The code builds on the start of the server of step 3 of [the system that needs no Julia](the-system-needs-no-julia.md),
 > which landed on 2026-12-18. Step 4 needs steps 2 and 3 of [plan C](the-program-gets-its-memory-back.md): the search for free memory, and `try`.
 
 ## 1. The goal
@@ -30,7 +30,7 @@ This plan answers one question:
 
 ## 2. What is decided
 
-The owner answered three questions on 2026-12-18, and made two more decisions after step 1:
+The owner answered three questions on 2026-12-18, made two more decisions after step 1, and one after step 2:
 
 | | Decision |
 |---|---|
@@ -39,6 +39,7 @@ The owner answered three questions on 2026-12-18, and made two more decisions af
 | 3 | The owner: "We should go on the direction where garbage collection will be implemented soon." The question had three options for the change of a holder after an edit. This plan takes option 1, without the bound that the assistant proposed with it: the request that wrote the new program of a branch becomes its holder, and the old holder ends. The search for free memory of [plan C](the-program-gets-its-memory-back.md) gives the memory of a holder back. |
 | 4 | After step 1, on 2026-12-18: a holder for each branch, and not the server. The owner asked whether the server can keep the programs, because another agent makes the garbage collector of plan C. A copy of the server would then copy the programs of all branches for each request: a copy of a process with 1,320 MB, which is 8 programs of 10,000 functions, takes 40 to 59 ms (section 7). |
 | 5 | After step 1, on 2026-12-18, the owner agreed with the proposal of the assistant: a holder answers each read itself, and an edit runs in a copy of the holder, which becomes the holder when it wrote the new program (decision 3). So a refused edit needs no undo: its copy ends. The other way was an edit in the holder itself, which must undo what it changed in memory when it is refused. |
+| 6 | After step 2, on 2026-12-18: step 2 is done at 29 ms, and step 3 starts (proposal 1 of section 8). The copies of a large process for the compile and the tests get a plan of their own. |
 
 All other choices in this plan are proposals of the assistant. Section 3 names each new mechanism.
 
@@ -116,7 +117,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   2. `clone` with `CLONE_PARENT` and the pass of a connection: the time from the connection of an agent to the first byte of the answer, with a
      holder and without it.
   3. The memory of a holder after 1, 10 and 100 changes of the holder by edits.
-- [ ] **Step 2: the edit in a copy** (2026-12-18, [section 8](#8-what-step-2-gave)). It stopped the plan for a decision of the owner. Mechanism 7 in the compiler and in the store.
+- [x] **Step 2: the edit in a copy** (2026-12-18, [section 8](#8-what-step-2-gave)). It stopped the plan, and decision 6 of the owner closed it at 29 ms. Mechanism 7 in the compiler and in the store.
   *Done when* an edit of `wrap` that all others reach takes at most 25 ms as a copy of a holder that an edit made, with
   [holder-server.patch](../../probe/holder-server.patch), and the whole suite passes. **If it takes more, the plan stops for a decision of the owner,** with a profile.
 - [ ] **Step 3: the holders.** Mechanisms 1 to 5 in the server, with each read in a copy of the holder until step 4. Tests: the path of each command, the change of
@@ -150,6 +151,7 @@ often, and with a pause of 1 s in place of 10 minutes. The tests set both with v
 - A holder for a program that is not the newest of its branch. A request with `--from` and an older program reads that program from the store, as now,
   and merges into the program of its holder.
 - The report of a failed test. Step 1 found its time in the traced runs: the code of the traced program, SQLite, and copies of processes. It needs a plan of its own.
+- The copies of a large process for the compile and the tests, which have 31 % of an edit after step 2 (decision 6). They need a plan of their own.
 - A SHA-256 that is as fast as one in C. Step 1 gave the SHA-256 of the language 25 % of `save`.
 
 ## 7. What step 1 gave
@@ -275,6 +277,8 @@ tests, which each edit has, with a holder or without it. So the plan stops for a
 2. **Step 2 also makes the copies cheap.** Two new mechanisms: `start_program` starts a program with `posix_spawn`, which copies no table of pages, and the
    server keeps a small process for the compile, from which `make_blocks` makes its copies. The texts for LLVM go to it through a pipe. Together they have
    20 % of the profile, about 5 ms. The copy for the tests stays, because a fault in a test must end only its copy.
+
+**What the owner decided:** proposal 1, as decision 6.
 
 ## 9. Risks
 
