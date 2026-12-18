@@ -407,7 +407,6 @@ A pointer can point to a value, to the elements of an array, to a text in the co
 - **The stack of the run,** from the frame of the search to the start of the run, and the registers. A word counts when it points into a value, or exactly to its end. So an
   address that LLVM keeps behind the end of a value keeps it alive, and the risk of section 15 does not occur.
 - **The fixed values** of `fix_address!`.
-- **The roots that the caller gives** to a search between two runs. A holder keeps its program in such a run.
 
 **Where no search starts:** in a traced run, because the report of a fault pairs values by their places, and in the compiler that runs in the process of Julia, which
 gives its memory back as a whole.
@@ -499,8 +498,11 @@ shows. Without a setting, a search starts as section 5 says.
   - All 33 test files pass with the three settings and the new seed (68,470 checks, 145.4 s in 2 processes). The comparisons `language` 6,
     `programs` 4, `reports` 2, `servers` 6, `store` 4, `collect` 4, `proof` 4, `questions` 4, `loads` 10 and `exchange` 4 rounds show no difference.
     [Decision 92](../../documentation/design/design-decisions.md#92-fix_address-and-free_address-are-functions-that-the-compiler-knows) describes it.
-- [ ] **Part 4: what a program and the server use.** `GC.gc()`, `objectid`, a run that keeps its memory, a search between two runs with the roots that its caller gives, and the
-  pages that a copy of the process shares with its parent.
+- [ ] **Part 4: what a program and the server use.** `GC.gc()`, the pages that a copy of the process shares with its parent, and `objectid`, in this order.
+  **The owner agreed on 2026-12-18** to this part in place of the first form, which also had a run that keeps its memory and a search between two runs
+  with the roots that its caller gives. The plan of the holder changed after section 16 was written: a holder waits inside one call, so it needs none
+  of the two. It needs `GC.gc()` for a search between two reads, and pages that a copy for an edit shares with it. The two parts come back only when a
+  program needs them.
 - [ ] **Part 5: the proof and the measures.** The proof of section 12 for 1,000 random programs, and the measures that this step can reach.
 
 **Weak references and `@noinline` come later, after part 2 of step 2 of the plan of the calls.** `reference.value` has the type `Any`, and the language gets `Any` there.
