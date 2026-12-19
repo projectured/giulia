@@ -1,6 +1,6 @@
-// Starts an executable: this program with a program of the language behind the end of its file, which `giulia build` (`server/Build.gl`)
-// writes. The last 16 bytes of the file are the place of the list and the mark. The list has the header, a slot and a place for each block,
-// and the source. The code starts at a full page. A file without the mark is the command `giulia`.
+// Starts an executable: the small run process with a program of the language behind the end of its file, which `giulia build`
+// (`server/Build.gl`) writes. The last 16 bytes of the file are the place of the list and the mark. The list has the header, a slot and a
+// place for each block, and the source. The code starts at a full page. A file without the mark has no program.
 
 #include "Runtime.h"
 #include <fcntl.h>

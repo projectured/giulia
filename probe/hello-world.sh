@@ -50,7 +50,7 @@ cd "$folder/giulia"
 echo
 echo "== the clone"
 start=$(milliseconds)
-cc -std=c11 -D_GNU_SOURCE -O2 -rdynamic -o giulia runtime/*.c
+sh runtime/compile.sh giulia
 echo "compile of the command giulia:  $(( $(milliseconds) - start )) ms, $(stat -c %s giulia) bytes"
 start=$(milliseconds)
 ./giulia start "$folder/store" > "$folder/server.log" 2>&1 &
