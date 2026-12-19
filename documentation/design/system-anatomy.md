@@ -108,7 +108,11 @@ sh runtime/compile.sh giulia
   The server sends `END` on the pair after one hour without a request
   (`GIULIA_INSTANCE_PAUSE`, in seconds), and deletes the socket file `instances/<name>` when each process of the instance closed its end of the pair.
   `evaluate` asks the instance for the types of its variables, puts the long number of its thing in the place of each name in the code, compiles the
-  request with the program of the instance, and sends the code on the same connection. `update` walks the type of each variable in the program of the
+  request with the program of the instance, and sends the code on the same connection. While the code runs, it can send questions on this
+  connection: the words of a command. The copy answers a read in a copy of itself with a connection of its own to the store, so a refused command ends
+  only that copy, and it makes an edit itself, in the program that the branch had at the start of the request (`RequestEdit` in
+  `server/OpenProgram.gl`). When the code of a request with an edit ended well, the copy stores the edit with `store_edit!`, as `set` does, and says
+  `keep` or `drop` to the instance, which waits for the word with its backup (`server/Tools.gl`, `server/EditAnswer.gl`). `update` walks the type of each variable in the program of the
   instance and in the merge of the newest one with the tools, runs `GC.gc()` in the instance, and then gives it the number of this merge. `forget`, `stop` and `instances`
   go to a copy of the server.
   `delete-branch` stops each instance of the branch through its socket file (`server/Instance.gl`).
@@ -249,7 +253,7 @@ An agent can change this text and send it back. What `set` does with it depends 
 [WholeText.gl](../../compiler/WholeText.gl) splits the text into its groups, and does what only a whole text does. The rest is the work of the binder.
 
 [The tools of an agent](agent-tools.md) says how the queries, the edits and the results of the tests fit together in the work of an agent, and how
-the planned instances fit to them.
+the instances and the code that changes the program fit to them.
 
 ## Things, names and places
 
@@ -335,7 +339,7 @@ text ── Binder ──> contents with numbers ── Store ──> a new prog
 | [FunctionRun.c](../../runtime/FunctionRun.c) | `giulia run-functions`: runs functions that get a text and give a text, for the tests of the compiler |
 | [TracedRun.c](../../runtime/TracedRun.c), [Comparison.c](../../runtime/Comparison.c) | `giulia compare-test-runs`: runs a test in two programs side by side, and finds the first call that gives something else |
 | [ProgramRun.c](../../runtime/ProgramRun.c) | runs a program, and takes its edits between two steps |
-| [InstanceRun.c](../../runtime/InstanceRun.c) | `giulia run-instance`: an instance, which keeps its variables with their types and its region between requests, listens on a socket file and takes one connection at a time, and makes a copy of itself before each request, so a request takes effect completely or not at all; `update` gives it the number of a newer program |
+| [InstanceRun.c](../../runtime/InstanceRun.c) | `giulia run-instance`: an instance, which keeps its variables with their types and its region between requests, listens on a socket file and takes one connection at a time, and makes a copy of itself before each request, so a request takes effect completely or not at all; `update` gives it the number of a newer program; `giulia_send_question` and `giulia_read_answer` send a question of the code of a request, and a request with an edit waits for the word `keep` or `drop` |
 | [Print.c](../../runtime/Print.c), [Printable.h](../../runtime/Printable.h) | prints the value of a request as `repr` of Julia does, with the characters that `isprint` of Julia accepts |
 | [Server.c](../../runtime/Server.c) | loads the code of the server in the language from the store or from a seed, and runs it |
 | [Executable.c](../../runtime/Executable.c) | finds a program behind the end of its own file, and runs it with the arguments of the command line |

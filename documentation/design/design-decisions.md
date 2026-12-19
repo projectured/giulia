@@ -1117,27 +1117,32 @@ proposal.** The arguments of the function are the variables of the instance. Its
 
 ## 87. The tools are a program of their own
 
-**Planned** in [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). **Few commands and the same functions in code: the owner.
-The form: a proposal.** The functions that the commands call are a program of Giulia. The server chooses its version, as it chooses the compiler. One table
-gives each command its function, and the help comes from this table and from the comment of each function.
+**Built** in step 6 of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). **Few commands and the same functions in
+code, and the merge into the program of an instance: the owner. The form: a proposal.** The functions of the tools are a program of Giulia in the
+folder `tools/`, which a store keeps as the branch `tools`. An instance runs a stored merge of the program of its branch with this program. Each tool
+sends the words of its command to the server, which answers it with the code of the command.
 
-- **Why:** the program of an agent names no tool, so a new version of the tools changes no program. A command and code call the same function, so they give
-  the same answer.
-- **Rejected:** the tools in the program of each agent. Each program then has a copy, and a change of the tools is an edit of each program.
-- **Cost:** a request binds a name in the program of the agent and in the tools. When both have the name, the request is refused, and the agent writes the
-  number of the thing that it means.
+- **Why:** the program of an agent names no tool, so a new version of the tools changes no program. A command and code go through the same code of the
+  server, so they give the same answer. A process runs one program, and Giulia joins programs only by a merge.
+- **Rejected:** the tools in the program of each agent. Each program then has a copy, and a change of the tools is an edit of each program. Also
+  rejected: a second program in which the compiler looks for a name. That is a module system, and each part that reads a thing would read two programs.
+- **Cost:** a request binds a name in the merge. When the program of the agent and the tools both have the name, the request is refused, and the agent
+  writes the number of the thing that it means. The store keeps a merge for each program that an instance runs. One table that gives each command its
+  function, with the help from it, needs functions as values, so it comes after this plan.
 
 ## 88. An edit by code waits for the end of the code
 
-**Planned** in [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). **That a request takes effect completely, or not at all:
-the owner. The form: a proposal.** The server holds the program that the code of a request changes in memory. When the code ends well, it stores one
-program and moves the branch.
+**Built** in step 6 of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). **That a request takes effect completely, or
+not at all, and that an edit by code is merged as `set` merges it: the owner. The form: a proposal.** The copy of the holder holds the program that
+the code of a request changes in memory. When the code ends well, it stores one program and moves the branch, and then tells the instance to keep its
+new variables.
 
 - **Why:** a change in 40 places is one edit, with one check, one compile and one run of the tests. When the code stops at the 25th place, the branch is
   as it was.
 - **Rejected:** an edit for each change. A request that stops then leaves a half-done program, and each change costs a check.
-- **Cost:** when another agent changes the branch while the code runs, the request fails, and nothing takes effect. The agent sends it again. A request that
-  only reads goes on with the program that it started with.
+- **Cost:** when another agent changes the branch while the code runs, the edit is merged into the newest program, and fails only on a conflict. Then
+  nothing takes effect, also not the variables. The instance waits for the word of the copy after its answer, and when the instance or the copy dies
+  before the word, the instance ends, because nobody knows whether the edit took effect.
 
 ## 89. An executable takes the half of the addresses that a limit gives
 

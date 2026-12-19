@@ -319,10 +319,11 @@ agreed that the table leaves this plan, because it needs functions as values (10
   *Done when* the two examples with `update` run, and a struct that changed is refused in each place where a variable can
   hold it: a field, an array, and an array in a field.
   *Done 2026-12-19* on the branch `instance-update`, see 10.5. Both conditions hold.
-- [ ] **Step 6: code that reads and changes the program.** The variable `program`, with the functions of section 4. *Changed during the work:* the one
+- [x] **Step 6: code that reads and changes the program.** The variable `program`, with the functions of section 4. *Changed during the work:* the one
   table of section 7 leaves this plan (section 12). See 10.6.
   *Done when* the second example of section 3 makes one program, an error at caller 25 makes none, and two agents on one
   branch never lose an edit.
+  *Done 2026-12-19* on the branch `program-by-code`, see 10.6. The three conditions hold, and each read gives in code what its command gives.
 - [ ] **Step 7: the proof, the measures and the comparison.** Section 11, with a report in this plan.
 
 ### 10.1 What step 1 gave
@@ -886,8 +887,9 @@ is a message from the copy to the server, which keeps the copy alive until it se
      14 to 18 stop each step, and `InstanceTest` plays the copy of the holder, so it also ends the copy before its word.
    - The answer has the fields of `evaluate` and the field `edit` with the answer of `set`, or with the conflicts or the errors. Without a backup, `drop`
      keeps the variables of the request, and the answer says so.
-5. The documents: [the tools of an agent](../../documentation/design/agent-tools.md), [the anatomy](../../documentation/design/system-anatomy.md),
-   decisions 87 and 88, and section 5 of this plan.
+5. ~~The documents: [the tools of an agent](../../documentation/design/agent-tools.md), [the anatomy](../../documentation/design/system-anatomy.md),
+   decisions 87 and 88, and section 5 of this plan.~~ **Done:** decision 87 has the merge into the program of an instance and the rejected module
+   system, and decision 88 has the merge as `set` does it as its cost. The random comparison `servers` gives no difference in 24 rounds.
 
 ## 11. The proof and the measures
 
