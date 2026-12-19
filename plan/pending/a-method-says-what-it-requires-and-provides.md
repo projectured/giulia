@@ -4,7 +4,8 @@
 > and start step 1"). It is stage 1 of four stages. The other three stages have no plan. Step 1 is done ([section 15](#15-the-results-of-step-1)).
 > No rule passed 90 % of the functions with `is_` or `has_`, so the plan stopped, and the owner chose rule 2 with a summary for each method
 > (decision 6 of [section 2](#2-what-is-decided)). Step 2 is done ([section 17](#17-the-results-of-step-2)). Step 3 is done ([section 19](#19-the-results-of-step-3)), with the owner's decision
-> that a broken condition is data until something shows it ([section 18](#18-step-3-the-design-in-the-work)). Step 4 is next.
+> that a broken condition is data until something shows it ([section 18](#18-step-3-the-design-in-the-work)). Steps 1 to 3 are landed on `main` and pushed
+> on 2026-12-19 (bee758b), with the owner's approval. Step 4 is next, on the same branch.
 
 ## 1. The goal
 
