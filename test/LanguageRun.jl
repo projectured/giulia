@@ -132,7 +132,8 @@ function run_in_julia(program_module::Module, name, argument)
         exception isa DivideError && return Giulia.stopped, "a division by zero"
         exception isa InexactError && return Giulia.stopped, "the number "
         exception isa ArgumentError && return Giulia.stopped, "`pop!`"
-        exception isa MethodError && return Giulia.stopped, occursin("ambiguous", sprint(showerror, exception)) ? "the call " : "no method fits"
+        # The message reads the functions of the program, which are newer than the world of a test set.
+        exception isa MethodError && return Giulia.stopped, occursin("ambiguous", Base.invokelatest(sprint, showerror, exception)) ? "the call " : "no method fits"
         exception isa StackOverflowError && return Giulia.stack_full, ""
         rethrow()
     end

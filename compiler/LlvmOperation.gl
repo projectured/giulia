@@ -338,9 +338,39 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return write_object_id!(writer, write_value!(writer, node.children[1]), node.children[1].type)
     elseif node.name == NAME_TYPEOF
         return write_typeof!(writer, node)
+    elseif node.name == NAME_HASMETHOD
+        return write_question!(writer, node)
     end
     text = write_value!(writer, node.children[1])
     return add_value!(writer, ["load i64, ptr ", text])
+end
+
+# `hasmethod(f, Tuple{T...})`. The run process answers with the block of `has f(T)` when a value of `typeof(x)` has an open type: it gets
+# the type of each such value, and the written type or the type of the value at each other place. The types lie in `%question`, which the start
+# of the function makes.
+function write_question!(writer::LlvmWriter, node::Node)::String
+    program = writer.checker.program
+    if node.target == 0
+        return get_flag_text(find_question_answer(program, node))
+    end
+    members = node.children[2].children
+    types = String[]
+    for member in members
+        if member.kind == NODE_CALL && is_open_type(program, member.children[1].type)
+            push!(types, write_value_type_number!(writer, write_value!(writer, member.children[1])))
+        elseif member.kind == NODE_CALL
+            push!(types, get_type_number!(writer, member.children[1].type))
+        else
+            push!(types, get_type_number!(writer, member.name))
+        end
+    end
+    for index in 1:length(types)
+        place = add_value!(writer, ["getelementptr i64, ptr %question, i64 ", make_number_text(index - 1)])
+        add_line!(writer, ["store i64 ", types[index], ", ptr ", place])
+    end
+    block = combine_texts(["\$", make_number_text(node.target)])
+    return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_HAS_METHOD), "(ptr %table, i64 ", block, ", i64 ", block, ", ptr %question, i64 ",
+        make_number_text(length(types)), ")"])
 end
 
 # The type of a value is the address of its description. A value of an open type has the number of its type before it.

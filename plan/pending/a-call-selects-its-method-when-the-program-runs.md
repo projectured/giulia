@@ -3,7 +3,8 @@
 > **Status (2026-12-19):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1, the probe, is
 > done. Parts 1 to 3 of step 2 are done: abstract types, unions, `nothing`, the boxes, the selection of a method in the compiler, and the calls
 > that select their method when the program runs, with the record of a test and `===` of two values of open types. Part 4 is done: the methods of a type, the default
-> constructor as a method, and a method inside its struct. Part 5 is next: `hasmethod`, and a program that runs with open values. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
+> constructor as a method, and a method inside its struct. Part 5.1, `hasmethod`, is done. Next is 5.2: the message for two methods without a
+> winner; then an instance and the report of a fault with open values. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
 > after the server is a Giulia program. [Section 16](#16-the-order-of-the-language-plans) has the reason and the order of all language plans.
 
 ## 1. The goal
@@ -790,7 +791,7 @@ green, the documents up to date, and one commit.
 So `hasmethod(f, Tuple{T...})` is true when the methods whose types are above `T` at each place have one that wins. This is the answer of
 `ASK_SELECTION` for the slot `f(T...)`: one line.
 
-- [ ] **5.1: `hasmethod`.**
+- [x] **5.1: `hasmethod`.** Done on 2026-12-19 (decision 108).
   - **The form** is `hasmethod(f, Tuple{T1, ..., Tn})`. `f` is the name of a function, or of a struct with an inner method. Each `Ti` is a written
     type or `typeof(x)` of a variable. The reader refuses each other form with a message. A function as a value comes with step 3, and a type as a
     value with step 4. `hasmethod` is a function of the language; `Tuple` is a name only in this place, as `GC` is in `GC.gc()`.
@@ -811,20 +812,45 @@ So `hasmethod(f, Tuple{T...})` is true when the methods whose types are above `T
   - **The tests:** functions of `LanguageProgram.gl` that compare with stock Julia (written types, open types, `typeof` of open values, a struct
     with an inner method), the refusals in the tests of the reader and of the checker, and a test that a new method runs again a test whose
     `hasmethod` it changes.
+  - Facts of the work:
+    - **The block is `has f(T)`, and not `methods f(T)`.** The point above was changed in the code: the code of `methods f(T)` needs the result
+      type of each method and makes the entries `open` and `boxed`, and a question needs neither. `has f(T)` has the same form, with the place
+      of each method in place of its entry, so `has_method` and `select_method` share the table and the search for the winner. A fifth kind of
+      made slot follows from this.
+    - The types of a question that the run process answers lie in memory at the start of the function, `%question`, because an `alloca` in a
+      loop grows the stack at each pass. The checker counts the most types of such a question in the new field `question_size`.
+    - `find_call` of the code of the callers skips a `hasmethod`, which names the block in its slot but calls nothing.
+    - `hasmethod` is a fixed name after `objectid`, so the numbers of `new` and of each later name grew by one.
+    - The test of the language found that the message of a `MethodError` of stock Julia read the functions of the program in the world of the
+      test set, which is older than them. Julia 1.12 warns about this, so the test helper reads the message in the newest world.
 - [ ] **5.2: the message for two methods without a winner,** the second row of the table in section 6, in the answer to an edit.
   - **Where:** at a call that selects when the program runs. A list of exact types that the caller can have can fit two methods, and none of
     the methods that fit accepts fewer types than each other one. The run stops for such values, so the agent gets the message before a test
     runs into it.
   - **How the checker finds it:** for each pair of methods that can fit the call and of which none accepts fewer types than the other, the meet
     of the three types at each place: the call, the first method and the second one. A type has one chain of supertypes, so the meet of two
-    types is the lower one, and a union gives the meets of its members. From the exact types in these meets, the checker makes lists of
-    types in a fixed order, and asks `ASK_SELECTION` for each list. The first list with two or more lines gives the message. At most 64 lists
-    for each call, so the check has a bound: a limit.
-  - **The message** names the call, the methods and the list: "the call `width(row.item)` fits `width(A)` and `width(B)` when its values have
-    the types `(C)`, and none of them accepts fewer types". It does not block the function: the program runs.
+    types is the lower one, and a union gives the meets of its members. The meets at the places make lists of types in a fixed order, and the
+    checker asks `ASK_SELECTION` for each list. The first list with two or more lines gives the message. At most 64 lists for each call, so the
+    check has a bound: a limit.
+  - **The message** names the call, the methods and the list: "the call `width(Item)` fits `width(A)` and `width(B)` for values of the types
+    `(C)`, and none of them accepts fewer types". It does not block the function: the program runs.
   - **In the store:** the answer of `ASK_FUNCTION` gets the list of these notes beside the errors, with their nodes. The answer of an edit gets a
     field `notes` beside `errors`, with the slot, the line and the message of each note, in both servers. This is a new field, which the plan
     asks for ("a message that names both").
+  - Facts found before the code, on 2026-12-19:
+    - **The list is the meets, and not the exact types below them.** The first text of the point above made lists of the exact types below the
+      meets. The store has no question for the exact types below an abstract type, and such a question would check each caller again at each
+      new struct. The meets find each list of exact types without a winner: when such a list fits two methods `A` and `B` and none of the
+      methods that fit it accepts fewer types than `A` or `B`, the meets of the call, `A` and `B` are above the list, `A` and `B` fit them, and
+      no method that fits them accepts fewer types than `A` or `B`. So `ASK_SELECTION` of the meets has two lines or more. A note can also name
+      meets where a third method wins for each list of exact types below them. Julia does the same: `Test.detect_ambiguities` reports a pair
+      when no one method covers the meet of the two, as the 249 pairs of section 3 show.
+    - **A `hasmethod` that the run process answers** gets the note too, because `has_method` stops the run for two methods without a winner
+      as a call does.
+    - **The server in the language** finds the functions with notes in a new list of the store, `LIST_NOTES`, as it finds those with errors
+      in `LIST_ERRORS`. The list holds each question whose answer has a note.
+    - **The answers with `notes`** are the ones with `errors` of the whole program: `edit`, and `load`. The answer of `show` keeps the
+      errors of one thing only.
 - [ ] **5.3: a program that runs,** which is an instance.
   - A request can give back a value of an open type, `nothing` and a value of `DataType`, and `objectid` takes a value of an open type. The
     print reads the type in the 8 bytes before the value. The details of the print come before the code of 5.3.

@@ -87,6 +87,7 @@ place of an open type is an address also, and a number there gets a box
 | a change of the type of a number | the type as a function, such as `Int(x)` and `UInt8(x)`. A number that does not fit ends the run. |
 | a new struct | the name of the struct with a value for each field, or with the values of one of its methods; `new(...)` with a value for each field in a method of the struct |
 | a type | `value isa Label`, `typeof(value)`, and the value `nothing` with the test `value === nothing` |
+| the question for a method | `hasmethod(f, Tuple{T...})` with the name of a function or of a struct with an inner method, and with written types or `typeof(x)` of a variable ([decision 108](../../design/architecture-decisions.md#108-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)) |
 | a field | `value.field` |
 | an array | `T[]`, `[a, b]`, `values[index]`, `length`, `push!`, `pop!`, `copy` |
 | a text | `codeunit`, `ncodeunits`, `==`, and `String(copy(bytes))` |
@@ -125,6 +126,7 @@ no error of its own, and it can not run.
 | ``write a constant as `const NAME = value`, …`` | a constant with a computed value |
 | ``write a loop as `for name in first:last`, …`` | another form of loop |
 | ``write a call of C as `ccall((:name, LIBRARY), …)`, …`` | another form of `ccall` |
+| ``write `hasmethod(f, Tuple{T...})` with the name of a function …`` | another form of `hasmethod` |
 | ``write a function as `function name(argument::Type)`, …`` | a function without a name, a name with a module such as `Base.f`, or `where` |
 | ``write each argument as `name` or as `name::Type` `` | a default value, `...` or a keyword in the arguments |
 | ``… needs a value of an exact type, … gives …; test it with `isa` first`` | a use of a value of an open type without a test |
@@ -141,7 +143,7 @@ Each of them has a plan:
 
 | Not in the language | Plan |
 | --- | --- |
-| `hasmethod`, closures, type parameters | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
+| closures, type parameters, a function as a value | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
 | a field by its name on a value of an open type | [a-field-is-found-by-its-name.md](../../../plan/pending/a-field-is-found-by-its-name.md) |
 | macros | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
 | floats, dictionaries, exceptions, closures, keywords and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
@@ -163,6 +165,10 @@ Each of them has a plan:
 - A call with values of open types calls the run process each time, also when its table has the row. Part 6 of
   [the plan of the calls](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) measures whether the code of the caller must
   read the table itself.
+- `hasmethod` stops the run for two methods without a winner, where Julia gives `false`. The rule of the language finds no winner for some pairs
+  where Julia finds one, so it does not give `false`. With written types, the compiler refuses such a question.
+- `hasmethod` of a struct with the default constructor is refused. Julia gives `true` for each type that the default constructor converts.
+- A `hasmethod` with `typeof` of a value of an open type takes no union at another place.
 - `giulia explain` has no traced code of the slots behind a call with values of open types. Part 5 of the same plan adds it.
 - A request of an instance gives back no value of an open type, of `Nothing` or of `DataType`.
 - The language takes no union that a variable makes from two types, except a union with `Nothing`.

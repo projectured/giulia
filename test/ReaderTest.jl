@@ -52,6 +52,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test isempty(find_read_errors("abstract type Item end\nabstract type Shape <: Item end\nstruct Label <: Shape\n size::Int\n note\nend"))
         @test isempty(find_read_errors("function f(x, ::Int, y::Union{Nothing,Label})\n x isa Label || return 0\n y === nothing && return 1\n return 2\nend"))
         @test get_slot.(read_definitions("const A = 1\nconst B = -5\nconst C = true\nconst D = \"text\"")) == ["A", "B", "C", "D"]
+        @test isempty(find_read_errors(in_function("return hasmethod(f, Tuple{Int, Vector{Label}, typeof(a)}) || hasmethod(f, Tuple{})")))
     end
 
     @testset "the top level holds only struct and function" begin
@@ -170,7 +171,10 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                 "ccall(:strlen, Int, (Ptr{UInt8},), a)" => "", "ccall((:f, LIBC), Int, (Int,), a, a)" => "number of values",
                 "9223372036854775808" => "64 bits", "-9223372036854775809" => "64 bits", "fix_address!(a)" => "this call gives no value",
                 "GC.gc()" => "this call gives no value", "GC.enable(true)" => "", "Base.gc()" => "",
-                "objectid()" => "`objectid` needs 1 value", "objectid(a, b)" => "`objectid` needs 1 value")
+                "objectid()" => "`objectid` needs 1 value", "objectid(a, b)" => "`objectid` needs 1 value",
+                "hasmethod(f)" => "write `hasmethod(f, Tuple{T...})`", "hasmethod(f, Int)" => "write `hasmethod(f, Tuple{T...})`",
+                "hasmethod(a, Tuple{Int})" => "a function as a value", "hasmethod(f, Tuple{typeof(1)})" => "write `hasmethod(f, Tuple{T...})`",
+                "hasmethod(f, Tuple{typeof(c)})" => "write `hasmethod(f, Tuple{T...})`", "hasmethod(f, Tuple{1})" => "a type is")
             @test is_rejected(in_function("return $expression"), 2, message)
         end
         @test is_rejected(in_function("GC.gc(true, true)\nreturn 1"), 2, "`GC.gc` needs 0 or 1 values")

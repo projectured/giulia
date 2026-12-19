@@ -167,6 +167,7 @@ function describe_value(value)
     end
     check(head === :call && args[1] isa Symbol)
     args[1] === :ccall && return describe_c_call(args)
+    args[1] === :hasmethod && return describe_question(args)
     args[1] === :isa && return (check(length(args) == 3); join_parts("isa", describe_value(args[2]), describe_type(args[3])))
     values = map(describe_value, args[2:end])
     # The language has `a + b + c` as `(a + b) + c`.
@@ -174,6 +175,17 @@ function describe_value(value)
     check(args[1] in OPERATORS || Base.isidentifier(args[1]) && !(args[1] in (:Bool, :Vector, :Ptr, :Nothing, :DataType, :Any, :Union, :nothing, :Cvoid, :begin, :end)))
     check(args[1] !== :+ || length(values) == 2)                 # the language has no `+x`
     return join_parts(args[1], values...)
+end
+
+"`hasmethod(f, Tuple{T...})` with the name of a function, and with written types or `typeof(x)` of a variable."
+function describe_question(args)
+    check(length(args) == 3 && args[2] isa Symbol && Meta.isexpr(args[3], :curly) && args[3].args[1] === :Tuple)
+    members = map(args[3].args[2:end]) do member
+        Meta.isexpr(member, :call) && member.args[1] === :typeof || return describe_type(member)
+        check(length(member.args) == 2 && member.args[2] isa Symbol)
+        return join_parts("typeof", describe_variable(member.args[2]))
+    end
+    return join_parts("hasmethod", describe_variable(args[2]), join_parts("curly", "Tuple", members...))
 end
 
 function describe_c_call(args)
@@ -226,5 +238,6 @@ function describe_node(names, node)
     kind == Compiler.NODE_BREAK && return "(break)"
     kind == Compiler.NODE_CONTINUE && return "(continue)"
     kind == Compiler.NODE_C_CALL && return join_parts("ccall", name, parts...)
+    kind == Compiler.NODE_PARAMETERS && return join_parts("curly", name, parts...)
     error("a tree holds a node of kind $kind")
 end

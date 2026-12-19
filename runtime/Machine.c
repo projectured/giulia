@@ -241,15 +241,16 @@ static void note_c_address(char **table, char *value);
 
 // ---------------------------------------------------------------------------------------------------------------- the table of selections
 //
-// A call with values of open types asks `select_method` for the entry of the method that wins for the types of these values. A row of the
-// table holds the block of `methods` of the call, the types, and the slot of the entry. The block of `compiler/SelectionCode.gl` names the
-// methods that can fit. Two programs with another block have other rows, so a traced run and a program after an edit never use a row of
-// another program. The table lies outside the region, so a search does not see it. A copy of the process of the tests starts with the
-// table of this process, which ran no function.
+// A call with values of open types asks `select_method` for the entry of the method that wins for the types of these values, and `hasmethod`
+// asks `has_method`. A row of the table holds the block of `methods` of the call, the types, and the slot of the entry, or 0 when no method
+// fits: `has_method` then gives false, and a call ends the run. The block of `compiler/SelectionCode.gl` names the methods that can fit.
+// Two programs with another block have other rows, so a traced run and a program after an edit never use a row of another program. The
+// table lies outside the region, so a search does not see it. A copy of the process of the tests starts with the table of this process,
+// which ran no function.
 
 typedef struct {
     const int64_t *methods;             // NULL for an empty row
-    int64_t select, entry;              // the slots of the call and of the entry
+    int64_t select, entry;              // the slots of the call and of the entry; 0 when no method fits
     int64_t types_place, count;         // the types in `selection_types`
 } Selection;
 
@@ -353,7 +354,8 @@ static void add_to_record(char **table, int64_t select_slot, const int64_t *type
     selection_record[0] = used + 2 + count;
 }
 
-// The method that wins: it fits, and it accepts fewer types than each other method that fits. The block has the order of the methods.
+// The method that wins: it fits, and it accepts fewer types than each other method that fits. The block has the order of the methods. It
+// gives -1 when no method fits, and it ends the run when two fit and none of them wins.
 static int64_t find_winner(char **table, const int64_t *methods, const int64_t *types, int64_t count, int64_t *entry) {
     int64_t method_count = methods[0];
     int64_t row_size = (method_count + 63) / 64;
@@ -385,6 +387,7 @@ static int64_t find_winner(char **table, const int64_t *methods, const int64_t *
         if (first < 0) first = method;
         else if (second < 0) second = method;
     }
+    if (first < 0) return -1;
     stop_selection(table, methods, first, second);
 }
 
@@ -423,11 +426,14 @@ void clear_selections(void) {
     selection_room = selection_count = selection_types_count = selection_types_room = 0;
 }
 
-static char *select_method(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
+// The slot of the entry of the method that wins for the types, or 0 when no method fits. A new row goes into the table and into the record of
+// a test. `select` is the slot of `select f(T)` or of `has f(T)`, which name the call of the row. In the block of `has f(T)`, the entry of a
+// method is its place in the block.
+static int64_t find_entry(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
     const int64_t *methods = (const int64_t *)table[methods_slot];
     if (selection_room) {
         Selection *row = find_selection_row(methods, types, count);
-        if (row->methods) return table[row->entry];
+        if (row->methods) return row->entry;
     }
     int64_t entry = 0;
     find_winner(table, methods, types, count, &entry);
@@ -442,7 +448,17 @@ static char *select_method(char **table, int64_t select_slot, int64_t methods_sl
         (Selection){.methods = methods, .select = select_slot, .entry = entry, .types_place = selection_types_count, .count = count};
     selection_types_count += count;
     selection_count++;
+    return entry;
+}
+
+static char *select_method(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
+    int64_t entry = find_entry(table, select_slot, methods_slot, types, count);
+    if (!entry) stop_selection(table, (const int64_t *)table[methods_slot], -1, -1);
     return table[entry];
+}
+
+static bool has_method(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
+    return find_entry(table, select_slot, methods_slot, types, count) != 0;
 }
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
@@ -452,7 +468,8 @@ Machine make_machine(size_t size, void (*leave)(void)) {
     return (Machine){.next = region, .end = region + size, .stop = stop, .allocate = allocate_in_region, .grow = grow_array, .copy = copy_array,
                      .make_text = make_text, .compare = memcmp, .find_c_function = find_c_function, .fix_address = fix_address,
                      .free_address = free_address, .search = search_on_request, .note_c_address = note_c_address,
-                     .compute_object_number = compute_object_number, .select_method = select_method, .is_same_value = is_same_value, .region = region, .leave = leave};
+                     .compute_object_number = compute_object_number, .select_method = select_method, .is_same_value = is_same_value, .has_method = has_method,
+                     .region = region, .leave = leave};
 }
 
 // ------------------------------------------------------------------------------------------------------- the pages and the search for free memory

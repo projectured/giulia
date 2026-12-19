@@ -1091,3 +1091,80 @@ function fail_inner_method(text::String)
     end
     return describe(total)
 end
+
+# `hasmethod` asks whether one method takes each value of the types and wins. The compiler answers for written types and for `typeof` of a
+# value of an exact type, and the run process for `typeof` of a value of an open type.
+function get_corner(box::Box)
+    return box.width
+end
+
+function get_corner(round::Round)
+    return 0
+end
+
+function get_corner(shape::Shape, scale::Int)
+    return scale
+end
+
+function get_corner(box::Box, scale::Int)
+    return box.width * scale
+end
+
+function run_hasmethod(text::String)
+    flags = Bool[]
+    push!(flags, hasmethod(get_corner, Tuple{Box}))
+    push!(flags, hasmethod(get_corner, Tuple{Circle}))
+    push!(flags, hasmethod(get_corner, Tuple{Round}))
+    push!(flags, hasmethod(get_corner, Tuple{Shape}))
+    push!(flags, hasmethod(get_corner, Tuple{Label}))
+    push!(flags, hasmethod(get_corner, Tuple{Union{Box,Circle}}))
+    push!(flags, hasmethod(get_corner, Tuple{Shape, Int}))
+    push!(flags, hasmethod(get_corner, Tuple{Box, Int}))
+    push!(flags, hasmethod(get_corner, Tuple{Box, String}))
+    push!(flags, hasmethod(get_corner, Tuple{}))
+    push!(flags, hasmethod(get_kind, Tuple{Int}))
+    push!(flags, hasmethod(get_kind, Tuple{Any}))
+    push!(flags, hasmethod(Count, Tuple{String}))
+    push!(flags, hasmethod(Count, Tuple{Int}))
+    push!(flags, hasmethod(Count, Tuple{Int, String}))
+    box = Box(2, 3)
+    push!(flags, hasmethod(get_corner, Tuple{typeof(box)}))
+    push!(flags, hasmethod(get_corner, Tuple{typeof(box), typeof(text)}))
+    shapes = Shape[]
+    push!(shapes, Box(1, 2))
+    push!(shapes, Circle(3))
+    push!(shapes, Label("a"))
+    push!(shapes, Tag("t", Int[]))
+    for shape in shapes
+        push!(flags, hasmethod(get_corner, Tuple{typeof(shape)}))
+        push!(flags, hasmethod(get_corner, Tuple{typeof(shape), Int}))
+        push!(flags, hasmethod(get_corner, Tuple{typeof(shape), Bool}))
+        push!(flags, hasmethod(get_corner, Tuple{typeof(shape), Any}))
+        push!(flags, hasmethod(get_corner, Tuple{typeof(shape), typeof(text)}))
+    end
+    values = Any[]
+    push!(values, 1)
+    push!(values, "a")
+    push!(values, Circle(2))
+    push!(values, nothing)
+    push!(values, Label("b"))
+    for value in values
+        push!(flags, hasmethod(get_kind, Tuple{typeof(value)}))
+        push!(flags, hasmethod(get_area, Tuple{typeof(value)}))
+        push!(flags, hasmethod(get_corner, Tuple{typeof(value), Int}))
+        push!(flags, hasmethod(get_corner, Tuple{typeof(value), typeof(value)}))
+    end
+    return describe_flags(flags)
+end
+
+# A `hasmethod` that gives `false` leaves a row without a method in the table of selections, and a call with these types stops.
+function fail_hasmethod(text::String)
+    shapes = Shape[]
+    push!(shapes, Label("a"))
+    for shape in shapes
+        if hasmethod(get_corner, Tuple{typeof(shape)}) || text == "1"
+            return describe(get_corner(shape))
+        end
+    end
+    return "none"
+end

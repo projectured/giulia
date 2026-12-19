@@ -23,6 +23,7 @@ mutable struct FunctionChecker
     is_request::Bool                         # the function is the code of a request, and its result type is the type of its value
     value_variable::Int                      # in a request, the variable without a name that keeps the value of the last statement, or 0
     value_node::Int                          # the number of this statement
+    question_size::Int                       # the most types of a `hasmethod` that the run process answers, or 0
 end
 
 # The text for LLVM of a function, in the parts that `compute_code` puts together.
@@ -181,7 +182,7 @@ const CHECK_LIMIT = 4
 
 function make_checker(program::Program, slot::Int, tree::Node, is_request::Bool, known_types::Vector{Int})
     return FunctionChecker(program, slot, tree, Int[], Int[], Int[], known_types, Int[], Int[], Layout[], Int[], Int[], String[], 0, 0, 0, Int[], Int[],
-                           is_request, 0, 0)
+                           is_request, 0, 0, 0)
 end
 
 function check_function(program::Program, slot::Int, tree::Node)
@@ -668,7 +669,7 @@ function describe_value(checker::FunctionChecker, node::Node)
     if node.kind == NODE_NAME
         return get_text(checker.program.names, node.name)
     elseif node.kind == NODE_CALL && (node.name < FIRST_SIGN || node.name > LAST_SIGN)
-        if node.target != 0
+        if node.target != 0 && node.name != NAME_HASMETHOD
             slot = checker.called_slots[node.target]
             if has_slot_start(checker.program.names, slot, SELECT_SLOT_START)
                 slot = get_inner_slot(checker.program.names, slot)
@@ -1025,6 +1026,9 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         end
         return NAME_NOTHING
     end
+    if node.name == NAME_HASMETHOD
+        return find_question_type!(checker, node)
+    end
     first = node.children[1]
     if node.name == NAME_OBJECTID
         type = find_value_type!(checker, first)
@@ -1122,6 +1126,91 @@ function find_called_type!(checker::FunctionChecker, node::Node, slot::Int)
         return NAME_NOTHING
     end
     return find_type!(checker, type, node)
+end
+
+# `hasmethod(f, Tuple{T...})` asks whether one method of `f` takes each value of the types `T` and wins, as in Julia: the answer of
+# `ASK_SELECTION` for `f(T...)` has one line. The compiler answers when it knows each type. With `typeof(x)` of a value of an open type, the run
+# process answers from the block of `has f(T)`, which the node targets. Two methods without a winner are an error, because Julia finds a
+# winner for some of them.
+function find_question_type!(checker::FunctionChecker, node::Node)
+    program = checker.program
+    name = node.children[1].name
+    if find_default_constructor(program, name) != 0
+        add_check_error!(checker, node.children[1], combine_texts(["hasmethod of a struct with the default constructor is not in the language, ",
+            "because Julia converts each value for it; ask for a function that makes a ", get_text(program.names, name)]))
+        return NAME_BOOL
+    elseif length(list_methods(program, name)) == 0
+        add_check_error!(checker, node.children[1], describe_missing_thing(program, name, "there is no function or struct ", "function"))
+        return NAME_BOOL
+    end
+    has_error = false
+    for member in node.children[2].children
+        type = 0
+        if member.kind == NODE_CALL
+            type = find_value_type!(checker, member.children[1])
+        else
+            type = find_type!(checker, member.name, member)
+        end
+        has_error = has_error || type == 0
+    end
+    if has_error
+        return NAME_BOOL
+    end
+    types = list_question_types(node)
+    slot = get_slot!(program.names, name, types)
+    if is_run_question(program, node)
+        for member in node.children[2].children
+            if member.kind == NODE_NAME && is_union_type(program.names, member.name)
+                add_check_error!(checker, member, combine_texts(["a hasmethod with typeof of a value of an open type takes no union at another ",
+                    "place; ask for each member of ", get_text(program.names, member.name)]))
+            end
+        end
+        node.target = add_slot!(checker, make_selection_slot(program.names, HAS_SLOT_START, slot))
+        if length(types) > checker.question_size
+            checker.question_size = length(types)
+        end
+        return NAME_BOOL
+    end
+    methods = read_lines(program, ask(program, ASK_SELECTION, slot))
+    if length(methods) > 1
+        texts = String[]
+        for method in methods
+            push!(texts, get_text(program.names, get_shown_method(program.names, method)))
+        end
+        call = get_text(program.names, slot)
+        add_check_error!(checker, node, combine_texts(["the question for ", call, " fits ", join_texts(texts, " and "),
+            ", and none of them accepts fewer types; write a method for ", call, ", or make one of them narrower"]))
+    end
+    return NAME_BOOL
+end
+
+# The types of `hasmethod(f, Tuple{T...})`: a written type, or the type of the value of `typeof(x)`, which the checker gave its node.
+function list_question_types(node::Node)
+    types = Int[]
+    for member in node.children[2].children
+        if member.kind == NODE_CALL
+            push!(types, member.children[1].type)
+        else
+            push!(types, member.name)
+        end
+    end
+    return types
+end
+
+# Whether the run process answers a `hasmethod`: a value of `typeof(x)` has an open type.
+function is_run_question(program::Program, node::Node)
+    for member in node.children[2].children
+        if member.kind == NODE_CALL && is_open_type(program, member.children[1].type)
+            return true
+        end
+    end
+    return false
+end
+
+# The answer of the compiler to a `hasmethod` that the run process does not answer.
+function find_question_answer(program::Program, node::Node)
+    slot = get_slot!(program.names, node.children[1].name, list_question_types(node))
+    return length(read_lines(program, ask(program, ASK_SELECTION, slot))) == 1
 end
 
 # The method that the selection gives for the slot of a call, or 0 after an error.

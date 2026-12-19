@@ -138,11 +138,15 @@ get_error_nodes(questions::Questions, slot::String) = read_answer(questions, slo
 is_c_slot(slot::String) = startswith(slot, Compiler.C_SLOT_START)
 is_type_slot(slot::String) = startswith(slot, Compiler.TYPE_SLOT_START)
 is_selection_slot(slot::String) =
-    any(start -> startswith(slot, start), (Compiler.SELECT_SLOT_START, Compiler.METHODS_SLOT_START, Compiler.OPEN_SLOT_START, Compiler.BOXED_SLOT_START))
+    any(start -> startswith(slot, start), (Compiler.SELECT_SLOT_START, Compiler.METHODS_SLOT_START, Compiler.OPEN_SLOT_START, Compiler.BOXED_SLOT_START,
+                                          Compiler.HAS_SLOT_START))
 
-"The name of a row of the table of selections in the record of a test: `selected f(M)`, with the type at each place of the call when it ran."
+"""
+The name of a row of the table of selections in the record of a test: `selected f(M)`, with the type at each place of the call when it ran.
+`select` is the slot `select f(T)` of a call, or `has f(T)` of a `hasmethod`.
+"""
 function make_selected_name(select::String, type_slots)
-    call = chopprefix(select, Compiler.SELECT_SLOT_START)
+    call = select[findfirst(' ', select)+1:end]
     return string(Compiler.SELECTED_NAME_START, call[1:findfirst('(', call)], join((chopprefix(slot, Compiler.TYPE_SLOT_START) for slot in type_slots), ", "), ")")
 end
 

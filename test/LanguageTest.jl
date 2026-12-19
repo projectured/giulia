@@ -12,7 +12,8 @@ const LANGUAGE_ARGUMENTS = Dict(
     "fail_in_order" => string.(1:9),
     "fail_open_call" => ["0", "1", "2"],
     "fail_type_method" => ["0", "1"],
-    "fail_inner_method" => ["0", "1"])
+    "fail_inner_method" => ["0", "1"],
+    "fail_hasmethod" => ["0", "1"])
 
 @testset "the language" begin
     names = [String(m.captures[1]) for m in eachmatch(r"^function ((?:run|fail)_\w+)\(text::String\)"m, LANGUAGE_PROGRAM)]
@@ -20,6 +21,37 @@ const LANGUAGE_ARGUMENTS = Dict(
     for copy_limit in (Compiler.COPY_LIMIT, 0)
         @test find_differences(LANGUAGE_PROGRAM, calls; copy_limit) == []
     end
+end
+
+# Stock Julia gives `false` for two methods without a winner. The rule of the language finds no winner for some pairs where Julia finds one, so
+# the run stops with the message of a call.
+@testset "a hasmethod that the run process answers stops for two methods without a winner" begin
+    program = """
+        abstract type Shape end
+        struct Box <: Shape
+            size::Int
+        end
+        function combine(first::Shape, second::Box)
+            return 1
+        end
+        function combine(first::Box, second::Shape)
+            return 2
+        end
+        function run_question(text::String)
+            shapes = Shape[]
+            push!(shapes, Box(1))
+            for shape in shapes
+                if hasmethod(combine, Tuple{typeof(shape), typeof(shape)})
+                    return "yes"
+                end
+            end
+            return "no"
+        end
+        """
+    result = only(run_calls(compile_program(program), ["run_question" => ""]))
+    @test result.outcome == Giulia.stopped
+    @test result.text == "the call combine(Shape, Shape) fits combine(Box, Shape) and combine(Shape, Box) with the types of its values, " *
+                         "and none of them accepts fewer types"
 end
 
 # The limits of each type of a number, as texts in the language.

@@ -87,6 +87,8 @@ typedef struct {
     char *(*select_method)(char **table, int64_t select, int64_t methods, const int64_t *types, int64_t count);
     // `===` with two values of open types uses this one.
     bool (*is_same_value)(char **table, const char *value, const char *other);
+    // `hasmethod` with `typeof` of a value of an open type uses this one. It says whether a method wins for the types.
+    bool (*has_method)(char **table, int64_t select, int64_t methods, const int64_t *types, int64_t count);
     // Only the process uses the rest.
     char *region;
     void (*leave)(void);

@@ -287,6 +287,25 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test isempty(find_check_errors(holder * "function f(x::Any)::Holder\n return Holder(x)\nend"))
     end
 
+    @testset "hasmethod asks whether one method takes the types and wins" begin
+        shapes = "abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\nfunction g(a::Box, b::Shape)\n return 1\nend\nfunction g(a::Shape, b::Box)\n return 2\nend\n"
+        @test find_check_errors(shapes * "function f()\n return hasmethod(g, Tuple{Box, Box})\nend") ==
+              Dict("f()" => [(2, "the question for g(Box, Box) fits g(Box, Shape) and g(Shape, Box), and none of them accepts fewer types; " *
+                                 "write a method for g(Box, Box), or make one of them narrower")])
+        @test find_check_errors(shapes * "function f()\n return hasmethod(Box, Tuple{String})\nend") ==
+              Dict("f()" => [(2, "hasmethod of a struct with the default constructor is not in the language, because Julia converts each value for it; " *
+                                 "ask for a function that makes a Box")])
+        @test find_check_errors(shapes * "function f()\n return hasmethod(h, Tuple{Box})\nend") == Dict("f()" => [(2, "there is no function or struct h")])
+        @test find_check_errors(shapes * "function f(x::Shape)\n return hasmethod(g, Tuple{typeof(x), Union{Nothing,Box}})\nend") ==
+              Dict("f(Shape)" => [(2, "a hasmethod with typeof of a value of an open type takes no union at another place; ask for each member of Union{Nothing,Box}")])
+        # The compiler answers for written types and for `typeof` of a value of an exact type, and the run process for `typeof` of a value of an open type.
+        program = make_program(shapes * "function f(x::Shape)\n return hasmethod(g, Tuple{typeof(x), Box})\nend\n" *
+                                        "function e(x::Box)\n return hasmethod(g, Tuple{typeof(x), Shape})\nend")
+        @test "has g(Shape, Box)" in check_program(program)["f(Shape)"].called_slots
+        @test !any(slot -> startswith(slot, "has "), check_program(program)["e(Box)"].called_slots)
+        @test find_result_types(program)["f(Shape)"] == "Bool"
+    end
+
     @testset "a function that calls itself has a written result type" begin
         @test find_check_errors("function f(x::Int)\n if x < 2\n return 1\n end\n return x * f(x - 1)\nend") ==
               Dict("f(Int)" => [(5, "f(Int) calls itself and has no written result type")])

@@ -1644,6 +1644,40 @@ the compiler is **a proposal** of the assistant in "The design of part 4" of the
   Julia, the test "a method inside its struct is a definition of its own" of [ReaderTest.jl](../../test/ReaderTest.jl), and the tests "a method
   of a struct" of [BinderTest.jl](../../test/BinderTest.jl), [LoadTest.jl](../../test/LoadTest.jl) and [WholeTextTest.jl](../../test/WholeTextTest.jl).
 
+## 108. `hasmethod` asks the selection of the compiler, or the run process with the block `has f(T)`
+
+**Built** in part 5.1 of step 2 of the plan
+[a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md). **The owner**
+approved `hasmethod` with section 4 of the plan. The form and the way to the answer are **a proposal** of the assistant in "The design of part 5"
+of the plan.
+
+- **The form** is `hasmethod(f, Tuple{T1, ..., Tn})`. `f` is the name of a function, or of a struct with an inner method, and each `Ti` is a
+  written type or `typeof(x)` of a variable. The name `f` is a use of the function, so the binder, `rename` and `uses` see it.
+- **The meaning** is that of Julia: one method whose types are above the types at each place wins. This is the answer of `ASK_SELECTION` for the
+  slot `f(T1, ..., Tn)` with one line.
+- **When the compiler knows each type,** the answer is a constant of the code. Two methods without a winner are an error, as for a call with
+  exact types.
+- **With `typeof(x)` of a value of an open type,** the code gives the run process the type at each place and the block `has f(T)`. This block has
+  the form of `methods f(T)`, with the place of each method in place of its entry, and it needs no result type. `has_method` of the run process
+  finds the winner as `select_method` does. When no method fits, it gives `false`, and the table gets a row with the entry 0. A call that finds
+  such a row stops as on a miss. Two methods without a winner stop the run with the message of a call.
+- **The record of a test** gets each new row of `has_method` too, also a row without a method, so a new method runs a test again where it changes
+  the answer.
+- **Why:** the question and the call have one rule and one table. The block of a call needs the result types and the entries of the methods, and
+  the question needs neither, so a method with an error does not stop a question.
+- **Rejected:** the block `methods f(T)` for the question. Its code needs the result type of each method, and its entries compile code that the
+  question never calls.
+- **Rejected:** `false` for two methods without a winner, which Julia gives. The rule of the language finds no winner for some pairs where Julia
+  finds one, so `false` can be another answer than that of Julia.
+- **Cost:** a struct with the default constructor is refused, because Julia converts each value for it. A union at another place of a question
+  that the run process answers is refused, because a union has no description. The start of each function with such a question has memory for
+  its types.
+- **Shown by:** `run_hasmethod` and `fail_hasmethod` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which give the result of stock Julia,
+  the test "a hasmethod that the run process answers stops for two methods without a winner" of [LanguageTest.jl](../../test/LanguageTest.jl), the
+  test "hasmethod asks whether one method takes the types and wins" of [CheckerTest.jl](../../test/CheckerTest.jl), and the test "a new method
+  runs again only the tests whose hasmethod it changes" of [ServerTest.jl](../../test/ServerTest.jl) and of
+  [NewServerTest.jl](../../test/NewServerTest.jl).
+
 ## Open decisions
 
 | Question | Used now |

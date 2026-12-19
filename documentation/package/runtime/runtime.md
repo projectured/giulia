@@ -64,6 +64,9 @@ names the call and the methods. A new code file empties the table, because it ca
 
 `===` with two values of open types asks the process too: `is_same_value` compares the two values by the description of their type.
 
+`hasmethod` with `typeof` of a value of an open type asks `has_method`, which reads the block `has f(T)` and the same table. When no method fits, it
+gives `false`, and the row gets the entry 0, so a call with these types stops as on a miss ([decision 108](../../design/architecture-decisions.md#108-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)).
+
 ## The run of a test
 
 The run process makes a copy of itself for each test, and some copies run at the same time. A test has six
