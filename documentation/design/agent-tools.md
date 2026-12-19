@@ -1,10 +1,10 @@
 # The tools of an agent
 
-> **Kind:** design · **For:** developer · **Status:** current · **Stands on:** [requirements.md](../requirement/requirements.md), [design-decisions.md](design-decisions.md), [system-anatomy.md](system-anatomy.md)
+> **Kind:** design · **For:** user, developer · **Status:** current · **Stands on:** [accepted-requirements.md](../requirement/accepted-requirements.md), [architecture-decisions.md](architecture-decisions.md), [concepts.md](concepts.md)
 
 This document says how an agent reads, changes and tries a program of Giulia, how the tools fit together, and why they have their form. It
-names the parts that are built and the parts that are planned. [The anatomy](system-anatomy.md#the-commands) has the form of each command and of
-its answer. [The plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md) has the steps of the parts that are not built.
+names the parts that are built and the parts that are planned. [command-reference.md](../guide/command-reference.md) has the form of each command
+and of its answer. [The plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md) has the steps of the parts that are not built.
 
 ## The cycle of an agent
 
@@ -17,13 +17,13 @@ An agent repeats a few steps. Each step is one command, and no step needs a file
 | 3 | know whether the change is good | the answer of the edit, which has the results of the tests | built |
 | 4 | find why a test fails | `explain` | built |
 | 5 | try code on values that took long to make | `start`, `evaluate`, `update`, `forget`, `stop`, `instances` | built in the server in the language |
-| 6 | change many definitions with code | the functions of the tools, called from code in an instance | planned |
+| 6 | change many definitions with code | the functions of the tools, called from code in an instance | built in the server in the language |
 
 `merge` brings the work of a branch into another one, and `compare` shows what changed. `save` writes the program into git, and `load` reads it back.
 
 ## The rules
 
-The owner gave the rules of the tools on 2026-12-17, and [GR-AGENT-TOOLS](../requirement/requirements.md#gr-agent-tools) states them. For the tools,
+The owner gave the rules of the tools on 2026-12-17, and [GR-AGENT-TOOLS](../requirement/accepted-requirements.md#gr-agent-tools) states them. For the tools,
 they mean this:
 
 - **Few commands, and the same functions in code.** Each command calls a function of the compiler. When the code of an agent can call the tools, it calls the
@@ -50,7 +50,7 @@ The queries answer the questions that agents asked most often. In the records of
 Of 300 random steps that read code, the four queries answer 90 to 91 %. Most of the others ask for an old commit, which git has, or for an include or the
 size of a file, which do not exist in Giulia. Section 10.1 of the plan has the count.
 
-- **A query reads the things, and not texts** ([decision 74](design-decisions.md#74-a-query-reads-the-things-and-not-files)). Each use points to its
+- **A query reads the things, and not texts** ([decision 74](architecture-decisions.md#74-a-query-reads-the-things-and-not-files)). Each use points to its
   thing, so `uses` finds no comment, no other thing with the same name and no part of a longer word.
 - **A line in an answer is the line that `show` prints.** So an agent finds it again in the text that it changes.
 - **An answer is short.** The entries of `uses`, `list` and `compare` have at most 10,000 characters together, and the answer says how many entries it left
@@ -75,20 +75,20 @@ edit by whole definitions is not much longer, and it needs no old text. Giulia h
 | bring the edits of another branch | `merge` |
 
 - **A name is read one time,** when a text comes in. The binder writes the number of the thing that each name means
-  ([Things, names and places](system-anatomy.md#things-names-and-places)). So an agent writes a number such as `wrap₄₁₂` only when a name alone means more
+  ([program.md](../package/compiler/program.md#things-names-and-places)). So an agent writes a number such as `wrap₄₁₂` only when a name alone means more
   than one thing, and the answer then names each of them.
 - **The whole text has a line for each group,** such as `# group motion.gl`. `set` reads these lines too, so one text can put definitions into many groups.
-  [The edits by text](system-anatomy.md#the-edits-by-text) has the rules of `set` and `set --whole`, and
-  [decision 75](design-decisions.md#75-a-whole-text-makes-the-program-equal-to-it) says why.
+  [command-reference.md](../guide/command-reference.md#the-edits-by-text) has the rules of `set` and `set --whole`, and
+  [decision 75](architecture-decisions.md#75-a-whole-text-makes-the-program-equal-to-it) says why.
 - **Only `--whole` deletes.** The system can not know that a text is complete, so a text without `--whole` deletes nothing. An empty text, and a whole
   program without the lines of the groups, are refused, because a shell command that fails can make them.
 - **An agent can edit a program that is not the newest one.** `--from` names the program in which it read the text. The server makes the edit there, and
-  merges it into the newest program ([Many agents](system-anatomy.md#many-agents)).
+  merges it into the newest program ([program.md](../package/compiler/program.md#a-merge-and-an-edit-of-an-older-program)).
 
 ## The results of the tests
 
 `set`, `delete`, `bind` and `merge` can change the result of a test. Each one stores the new program, runs the tests that the edit reaches, and puts their
-results into its answer ([decision 76](design-decisions.md#76-an-edit-runs-the-tests)). So an agent needs one request for an edit and its results.
+results into its answer ([decision 76](architecture-decisions.md#76-an-edit-runs-the-tests)). So an agent needs one request for an edit and its results.
 
 - **The program is stored first.** A test without an end, or an agent that ends the command, loses no edit. The exit code is 0 when the edit is stored,
   also when a test does not pass.
@@ -99,12 +99,12 @@ results into its answer ([decision 76](design-decisions.md#76-an-edit-runs-the-t
 - **`rename` and `move` run no test,** because they change no result. A new name can make a function a test, such as `test_wrap` for `check_wrap`. Then
   `giulia test` runs it.
 - **A test that fails** gets its cause from `explain`: the first call that gives another value than in the last program where the test passed
-  ([The report of a fault](system-anatomy.md#the-report-of-a-fault)).
+  ([fault-report.md](../package/runtime/fault-report.md)).
 
 ## The instances
 
 **Built** in steps 4 and 5 of the plan, in the server in the language. An instance is a process with the program of a branch and the variables of an agent, as a REPL. An agent
-makes values one time and uses them in many requests:
+makes values one time and uses them in many requests. [instance.md](../package/runtime/instance.md) says how the process works.
 
 ```
 giulia start agent-a work                                       an instance with the name `work`
@@ -116,12 +116,12 @@ giulia evaluate work 'sum_column(table, 2)'                     the correct sum;
 giulia stop work
 ```
 
-- **A request is a function** ([decision 86](design-decisions.md#86-a-request-of-an-instance-is-a-function)). Its arguments are the variables of the
+- **A request is a function** ([decision 86](architecture-decisions.md#86-a-request-of-an-instance-is-a-function)). Its arguments are the variables of the
   instance, and its result is the value of the last expression with each new variable. The compiler checks it as each other function, before it runs.
 - **A request holds no definition.** A new function or struct goes into the branch with `set`.
-- **A copy of the instance is the backup** ([decision 37](design-decisions.md#37-the-code-of-a-request-runs-in-the-instance-and-a-copy-is-the-backup)).
+- **A copy of the instance is the backup** ([decision 37](architecture-decisions.md#37-the-code-of-a-request-runs-in-the-instance-and-a-copy-is-the-backup)).
   The code runs in the instance. When it fails, the instance ends, and the copy takes its place and answers. A probe killed each process at each point
-  of a request: 66,591 kills in 65,334 requests left no half-done state. The test of the run process, `giulia run-instance`, stops it at each of its 13
+  of a request: 66,591 kills in 65,334 requests left no half-done state. The test of the run process, `giulia run-instance`, stops it at each of its 18
   points. The backup also watches the connection of the request: when the agent leaves during the code, the backup ends the instance and takes its place.
   `giulia start --no-backup` makes an instance without the copy, for many short
   requests in a large instance, or for a C library with threads of its own. Its variables can then be changed in part after a failure, and the
@@ -132,8 +132,8 @@ giulia stop work
   changed. Before the change, the instance runs `GC.gc()`, so no value of a changed struct that no variable holds stays where a later search reads it.
   An instance refuses the update while C keeps the address of one of its values.
 - **The limits are those of each run:** one region of memory with at most 4 GB, and 10 s of processor time for a request, or 1 to 3600 s with
-  `evaluate --time`. `forget` removes a variable, but
-  it gives no memory back until [the program gets its memory back](../../plan/pending/the-program-gets-its-memory-back.md).
+  `evaluate --time`. `forget` removes a variable, and the next search for free memory frees what no other variable reaches
+  ([memory.md](../package/runtime/memory.md)).
 - **One request at a time** for each instance. A request reaches the instance through its socket file `instances/<name>` in the folder of the store, and
   the instance takes one connection at a time, so a second request waits for the first one. An instance ends one hour after its last request, when its
   branch is deleted, or when the server stops. The store keeps nothing of it.
@@ -142,14 +142,14 @@ giulia stop work
 
 | Process | What it keeps | What a request does | State |
 | --- | --- | --- | --- |
-| a program that runs, `giulia run` | the state of a program, which its own steps change | no request goes to it. It takes each new program of its branch between two steps ([decision 23](design-decisions.md#23-the-command-giulia-run-is-the-process-that-runs-the-program)). | built |
-| a holder | the things of the newest program of a branch | each request of the branch is a copy of the holder. The request that writes a new program becomes the holder. | planned in [the plan of the holder](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md) |
+| a program that runs, `giulia run` | the state of a program, which its own steps change | no request goes to it. It takes each new program of its branch between two steps ([decision 23](architecture-decisions.md#23-the-command-giulia-run-is-the-process-that-runs-the-program)). | built |
+| a holder | the things of the newest program of a branch | each request of the branch is a copy of the holder. The request that writes a new program becomes the holder ([server.md](../package/server/server.md#a-holder)). | built in the server in the language; the reads in the holder itself are step 4 of [the plan of the holder](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md) |
 | an instance | the variables of an agent | the code runs in the instance, and a copy of it waits as the backup | built in the server in the language |
 
 ## Code that changes the program
 
-**Planned** in step 6 of the plan. Code in an instance can read and change the program of its branch with the same functions as the commands. A change in
-many places is then one request:
+**Built** in step 6 of the plan, in the server in the language. Code in an instance can read and change the program of its branch with the same
+functions as the commands. A change in many places is then one request. `replace_text` is a function of the program of the agent:
 
 ```julia
 for caller in find_callers(program, "sum_column")
@@ -158,13 +158,33 @@ for caller in find_callers(program, "sum_column")
 end
 ```
 
-- **The tools are a program of their own** ([decision 87](design-decisions.md#87-the-tools-are-a-program-of-their-own)). The server chooses their version,
-  as it chooses the compiler, so the program of an agent names no tool. One table gives each command its function, and the help comes from this table.
-- **`program` is a variable of each instance.** It means the newest program of the branch. `get_program("main")` gives the program of another branch, and
-  a request can only read it.
+- **The tools are a program of their own** ([decision 87](architecture-decisions.md#87-the-tools-are-a-program-of-their-own)). **Built:** their files are in the
+  folder [tools/](../../tools/), which the build puts beside the program `giulia`. A store keeps them as the branch `tools`, which it gets from these files
+  at the first start of an instance, as it gets the branch `server`. So the program of an agent names no tool.
+- **An instance runs a merge of the program of its branch with the program of the tools.** **Built:** the store keeps this merge as a program on no
+  branch. Its parent is the program of the branch, and its origins are both. `start` and `update` find it or store it, and each answer shows the
+  program of the branch. A name that both programs have is refused only in a request that uses it, and the request then writes the number of the thing.
+- **`program` is a variable of each instance.** **Built:** the first request of `start` sets it with `get_program`, which it names by the number of its
+  thing. It is a `BranchProgram`, which holds only the name of the branch. `get_program("main")` gives the program of another branch, and a request can
+  only read it.
+- **The tools that read are the queries.** **Built:** `find_uses`, `find_callers`, `get_text`, `compare_programs`, `get_groups` and `find_definitions`.
+  Each one sends the words of its command, such as `uses main sum_column --all`, as a question on the connection of the request. The copy of the holder
+  answers it with the code of the command, as for an agent, and the tool reads the JSON of the answer into a small struct. So a command and code give the
+  same answer. The reads see the program that the branch had at the start of the request. A command that the server refuses is an error of the code,
+  with the reason of the server.
+- **The tools that change are the edits.** **Built:** `set_text!`, `set_whole_text!`, `delete_thing!`, `rename_thing!`, `move_thing!` and
+  `bind_thing!`, each with the words of its command. The copy of the holder makes each edit in its memory, so each later read of the request sees it. An
+  edit that the program refuses is an error of the code, with the reason, and then no edit of the request takes effect. A request changes only the
+  branch of its instance.
+- **One table** that gives each command its function, with the help from this table, comes after this plan. It needs functions as values, which plan B
+  adds, and the keyword arguments and a variable number of arguments of plan A.
 - **A thing is a text,** such as `"sum_column"` or `"State.speed"`, as in the commands.
-- **The edit waits for the end of the code** ([decision 88](design-decisions.md#88-an-edit-by-code-waits-for-the-end-of-the-code)). The 40 changes of the
-  example are one edit, with one check, one compile and one run of the tests. When the code stops at caller 25, the branch is as it was.
+- **The edit waits for the end of the code** ([decision 88](architecture-decisions.md#88-an-edit-by-code-waits-for-the-end-of-the-code)). **Built:** the 40
+  changes of the example are one edit, with one check, one compile and one run of the tests. When the code stops at caller 25, the branch is as it was.
+  When the code ended well, the copy stores one program as `set` does. When another agent changed the branch in this time, the edit is merged into the
+  newest program, and fails only on a conflict. Then the copy tells the instance to keep its new variables, or the backup takes the place of the
+  instance with the variables from before. The answer has the fields of `evaluate` and the field `edit` with the answer of `set`, or with the
+  conflicts.
 - **Text first, trees later.** `get_text` and `set_text!` need nothing new in the language. Functions that change a tree come with the type `Code` of
   [the macros](../../plan/pending/the-macros-are-a-program-of-their-own.md).
 
@@ -176,16 +196,22 @@ end
 | the text of a program or a group | [WholeText.gl](../../compiler/WholeText.gl), [SavedText.gl](../../compiler/SavedText.gl) | [Commands.jl](../../src/Commands.jl) | [ShowAnswer.gl](../../server/ShowAnswer.gl) |
 | the edits | [Binder.gl](../../compiler/Binder.gl), [Edit.gl](../../compiler/Edit.gl), [WholeText.gl](../../compiler/WholeText.gl) | [Commands.jl](../../src/Commands.jl), [Edit.jl](../../src/Edit.jl) | [EditAnswer.gl](../../server/EditAnswer.gl), [MergeAnswer.gl](../../server/MergeAnswer.gl) |
 | the tests after an edit | | [Server.jl](../../src/Server.jl) | [TestRun.gl](../../server/TestRun.gl) |
+| the instances, and the code that reads and changes the program | [Request.gl](../../compiler/Request.gl) | | [Instance.gl](../../server/Instance.gl), [Tools.gl](../../server/Tools.gl), the tools in [Program.gl](../../tools/Program.gl), the run process in [InstanceRun.c](../../runtime/InstanceRun.c) |
 
-The tests of the tools are [QueryTest.jl](../../test/QueryTest.jl) and [WholeTextTest.jl](../../test/WholeTextTest.jl). The random comparisons `queries` and
+The tests of the tools are [QueryTest.jl](../../test/QueryTest.jl), [WholeTextTest.jl](../../test/WholeTextTest.jl),
+[RequestTest.jl](../../test/RequestTest.jl), [InstanceTest.jl](../../test/InstanceTest.jl) and
+[InstanceCommandTest.jl](../../test/InstanceCommandTest.jl). The random comparisons `queries` and
 `texts` of [run-comparisons.jl](../../test/run-comparisons.jl) check them with random programs
-([The random comparisons](system-anatomy.md#the-random-comparisons)).
+([testing-guide.md](../guide/testing-guide.md#the-random-comparisons)).
 
 ## Limits of today
 
-- The code of an agent can not call the tools yet. Only the server in the language has instances. After `collect` wrote a new code file, an instance
+- Code in an instance can send only the commands that read or change the program of a branch. A test, a program of `giulia run` and an executable
+  have no merge with the tools, so their code can not call a tool. When the instance or the copy of the holder dies after the code of a request with an
+  edit ended and before the word of the copy, the instance ends, because nobody knows whether the edit took effect. Only the server in the language has instances. A
+  request reads the program of its instance from the store, because a holder keeps only the newest program of its branch. After `collect` wrote a new code file, an instance
   takes no new code, and the agent starts a new one.
 - The comment of a definition can not start with a line such as `# group motion.gl`, because such a line starts a group in the text of a program.
 - The text of a whole program is a fallback, and it costs more than an edit of some definitions. With 10,000 functions, `set --whole` takes 100 ms and
-  adds 70 MB to the memory of the compiler in the server in Julia. The server in the language reads the whole program from the store for each such
-  request, so `show`, `list` and `set --whole` take longer there, until a holder keeps the program.
+  adds 70 MB to the memory of the compiler in the server in Julia. In the server in the language, such a request is a copy of the holder of the
+  branch, which keeps the program in memory. The first request of a branch waits while a new holder reads the program from the store.

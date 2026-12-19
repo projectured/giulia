@@ -1,0 +1,27 @@
+digraph edit_to_result {
+  rankdir=TB;
+  graph [fontname="Helvetica", fontsize=12, bgcolor="white", nodesep=0.5, ranksep=0.32, pad=0.2];
+  node  [fontname="Helvetica", fontsize=10, margin="0.14,0.07", shape=box, style="rounded,filled", fillcolor="#e4e4e4"];
+  edge  [fontname="Helvetica", fontsize=9, color="#444444"];
+
+  text [label="the text of some definitions\ngiulia set <branch> --from <program>", shape=note, style=filled, fillcolor="#ffffff"];
+
+  node [fillcolor="#d2ecd2"];
+  read [label="compiler: the reader\na tree for each definition, or an error"];
+  bind [label="compiler: the binder\neach name becomes the number of its thing"];
+  ask  [label="compiler: the questions\nonly those that read what changed; stop at an equal answer"];
+  key  [label="compiler: the text for LLVM of each function\nwith another answer, and its key"];
+
+  node [fillcolor="#dbe9ff"];
+  write [label="server: the new program and its check go into the store,\nand the branch moves"];
+  code  [label="server: LLVM, for each key that the store does not have;\nthe blocks go into the code file"];
+  results [label="server: the tests that the edit reaches\nand that have no kept result"];
+
+  node [fillcolor="#fff3c4"];
+  run [label="run process: each test in a copy;\nthe marks say which functions ran"];
+
+  answer [label="the answer:\nchanges, errors, results of the tests", shape=note, style=filled, fillcolor="#ffffff"];
+
+  text -> read -> bind -> ask -> write -> key -> code -> results -> run -> answer;
+  ask -> answer [label="errors, result types", constraint=false, style=dashed];
+}

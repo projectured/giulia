@@ -16,6 +16,10 @@ const INSTANCE_STOP = 4
 const INSTANCE_UPDATE = 5
 const INSTANCE_TIME_MOST = 3600              # seconds that `--time` can give a request
 const INSTANCE_REFUSED = -1                  # the outcome of a request that does not fit the instance
+const INSTANCE_QUESTION = -2                 # a message of the instance that is a question of its code, and not the answer of the request
+const INSTANCE_DROP = 0                      # the words at the end of a request with an edit: the edit did not take effect, or it did
+const INSTANCE_KEEP = 1
+const INSTANCE_DROP_REASON = "the edit of the request did not take effect"
 const CODE_FILE_REFUSAL = "collect wrote a new code file after the start of the instance, so the instance can not take new code; start a new instance"
 const CONNECTION_RESET = 104                 # `ECONNRESET`: the instance ended before it read the whole request
 
@@ -55,6 +59,8 @@ function answer_start(store::Store, holder::Holder, branch::String, name::String
         refuse_request(store, "the name of the branch is too long for an instance")
     end
     number = get_branch_program(store, branch)
+    tools = find_tools_program(store)
+    program = find_instance_program!(store, number, tools)
     # The lock of the file stays until the instance has its own.
     file = read_code_file_number(store)
     if !open_code_file!(store, file)
@@ -67,7 +73,7 @@ function answer_start(store::Store, holder::Holder, branch::String, name::String
     started = start_instance_process(make_code_path(file), pair[2])
     close_file(pair[2])
     bytes = UInt8[]
-    for word in [0, 0, INSTANCE_MEMORY_LIMIT, make_flag(has_backup), INSTANCE_CONTROL, number, file]
+    for word in [0, 0, INSTANCE_MEMORY_LIMIT, make_flag(has_backup), INSTANCE_CONTROL, program, file]
         append_word!(bytes, word)
     end
     append_instance_text!(bytes, make_instance_path(name))
@@ -79,7 +85,7 @@ function answer_start(store::Store, holder::Holder, branch::String, name::String
     is_ready = read_bytes!(started.output, ready, 1, 1) == 1
     close_file(started.output)
     # The server also needs the process of an instance that did not start, because only its parent can wait for its end.
-    send_message(holder.socket, [MESSAGE_INSTANCE, started.process, number, make_flag(is_ready), 0], combine_texts([name, "\n", branch]), [pair[1]], 0)
+    send_message(holder.socket, [MESSAGE_INSTANCE, started.process, program, make_flag(is_ready), 0], combine_texts([name, "\n", branch]), [pair[1]], 0)
     close_file(pair[1])
     if !is_ready
         message = read_memory_file(started.errors)
@@ -89,6 +95,10 @@ function answer_start(store::Store, holder::Holder, branch::String, name::String
         refuse_request(store, combine_texts(["the instance ", name, " can not start: ", remove_line_end(message)]))
     end
     close_file(started.errors)
+    first = answer_evaluate(store, holder, name, make_program_request(store, tools, branch), INSTANCE_TIME_LIMIT)
+    if !first.is_good
+        refuse_request(store, combine_texts(["the instance ", name, " started, but the request that gives it the variable `program` failed: ", first.text]))
+    end
     writer = make_json_writer()
     open_object!(writer)
     write_text_field!(writer, "instance", name)
@@ -105,6 +115,9 @@ end
 function answer_evaluate(store::Store, holder::Holder, name::String, code::String, time_limit::Int)
     connection = open_instance_connection(store, name)
     state = ask_instance_state(store, connection)
+    if holder.branch == state.branch
+        holder.edit.base = find_branch(store, state.branch)
+    end
     bound = open_held_program(holder, store, state.program)
     program = bound.program
     bound_code = bind_request_code!(bound, state, code)
@@ -115,7 +128,7 @@ function answer_evaluate(store::Store, holder::Holder, name::String, code::Strin
     writer = make_json_writer()
     open_object!(writer)
     write_text_field!(writer, "instance", name)
-    write_number_field!(writer, "program", state.program)
+    write_number_field!(writer, "program", find_instance_branch_program(store, state.program))
     if length(request.error_lines) > 0
         write_key!(writer, "errors")
         open_list!(writer)
@@ -131,8 +144,7 @@ function answer_evaluate(store::Store, holder::Holder, name::String, code::Strin
         close_object!(writer)
         return make_answer(false, writer)
     end
-    reader = InstanceReader(ask_instance(connection, make_evaluation(store, program, state, request, time_limit)), 0)
-    close_file(connection)
+    reader = InstanceReader(ask_instance_with_questions(store, holder, connection, make_evaluation(store, program, state, request, time_limit)), 0)
     if length(reader.bytes) == 0
         refuse_request(store, combine_texts(["the instance ", name, " ended during the request, and its variables are gone"]))
     end
@@ -147,6 +159,19 @@ function answer_evaluate(store::Store, holder::Holder, name::String, code::Strin
     if outcome == INSTANCE_REFUSED
         refuse_request(store, combine_texts(["the request does not fit the instance: ", text]))
     end
+    is_edited = outcome == OUTCOME_PASSED && length(holder.edit.programs) > 0
+    ending = RequestEnd(true, true, Answer(true, ""))
+    if is_edited
+        ending = end_edited_request!(store, holder, connection, state.branch)
+        if !ending.is_kept
+            outcome = OUTCOME_STOPPED
+            text = INSTANCE_DROP_REASON
+            if state.has_backup
+                changed = String[]
+            end
+        end
+    end
+    close_file(connection)
     write_text_field!(writer, "outcome", get_outcome_name(outcome))
     if outcome != OUTCOME_PASSED
         write_text_field!(writer, "reason", text)
@@ -155,26 +180,70 @@ function answer_evaluate(store::Store, holder::Holder, name::String, code::Strin
         write_text_field!(writer, "type", show_names(bound, get_text(program.names, request.value_type)))
     end
     write_texts_field!(writer, "changed", changed)
-    if outcome != OUTCOME_PASSED && !state.has_backup
+    if is_edited && !ending.is_kept && !state.has_backup
+        write_text_field!(writer, "note", "the instance has no backup, so it keeps the variables that the request changed")
+    elseif outcome != OUTCOME_PASSED && !state.has_backup
         write_text_field!(writer, "note", "the instance has no backup, so the request can have changed its variables in part")
+    end
+    if !ending.is_instance_there
+        write_text_field!(writer, "error", combine_texts(["the instance ", name, " ended at the end of the request, and its variables are gone"]))
     end
     write_number_field!(writer, "milliseconds", div(microseconds, 1000))
     write_newer_field!(writer, store, holder, bound, state)
+    if is_edited
+        value = make_json_writer()
+        append_text!(value.bytes, remove_line_end(ending.edit.text))
+        write_key!(writer, "edit")
+        write_made_value!(writer, value)
+    end
     close_object!(writer)
-    return make_answer(outcome == OUTCOME_PASSED, writer)
+    return make_answer(outcome == OUTCOME_PASSED && ending.is_instance_there, writer)
+end
+
+# How a request with an edit ended: whether the edit took effect, whether the instance is still there, and the answer of the edit.
+struct RequestEnd
+    is_kept::Bool
+    is_instance_there::Bool
+    edit::Answer                             # what `set` answers for the edit, or why it did not take effect
+end
+
+# End a request whose code made an edit and ended well. The instance waits while this process stores the edit as `set` does, and then gets the word: keep
+# when the edit took effect, or drop. The tests of the new program run after the word, so the instance waits only for the store. The instance answers the
+# word; without that answer, the instance is gone.
+function end_edited_request!(store::Store, holder::Holder, connection::Int, branch::String)
+    edit = holder.edit
+    edited = edit.programs[1]
+    stored = StoredEdit(BoundProgram[], 0, PartChange[], Answer(false, edit.fault))
+    if edit.fault == ""
+        stored = store_edit!(store, holder, branch, edited, edit.base, edit.chance, edit.last_number)
+    end
+    word = INSTANCE_DROP
+    if stored.refusal.is_good
+        word = INSTANCE_KEEP
+    end
+    message = UInt8[]
+    append_word!(message, word)
+    is_there = send_instance_request(connection, message) && length(read_instance_answer(connection)) > 0
+    if !stored.refusal.is_good
+        return RequestEnd(false, is_there, stored.refusal)
+    end
+    bound = stored.programs[1]
+    changed = list_edited_things(bound, stored.changes, list_numbers(edited, edited.given_things))
+    return RequestEnd(true, is_there, answer_changes(bound, stored.number, changed, true))
 end
 
 # The definitions that the branch of an instance has in another version than the program of the instance, as `compare` gives them. An instance keeps its
 # program, so the agent learns here that a request runs older code than the branch has.
 function write_newer_field!(writer::JsonWriter, store::Store, holder::Holder, bound::BoundProgram, state::InstanceState)
     number = find_branch(store, state.branch)
-    if number == 0 || number == state.program
+    shown = find_instance_branch_program(store, state.program)
+    if number == 0 || number == shown
         return
     end
     write_key!(writer, "newer")
     open_object!(writer)
     write_number_field!(writer, "program", number)
-    write_texts_field!(writer, "changed", list_newer_functions(bound, open_held_program(holder, store, number)))
+    write_texts_field!(writer, "changed", list_newer_functions(open_program(store, shown), open_held_program(holder, store, number)))
     close_object!(writer)
 end
 
@@ -204,10 +273,11 @@ function answer_update(store::Store, holder::Holder, name::String)
     if number == 0
         refuse_request(store, combine_texts(["the branch ", state.branch, " of the instance ", name, " is gone"]))
     end
+    shown = find_instance_branch_program(store, state.program)
     writer = make_json_writer()
     open_object!(writer)
     write_text_field!(writer, "instance", name)
-    if number == state.program
+    if number == shown
         close_file(connection)
         write_number_field!(writer, "program", number)
         write_texts_field!(writer, "changed", String[])
@@ -217,15 +287,16 @@ function answer_update(store::Store, holder::Holder, name::String)
     if read_code_file_number(store) != state.code_file
         refuse_request(store, CODE_FILE_REFUSAL)
     end
-    bound = open_held_program(holder, store, state.program)
-    newest = open_held_program(holder, store, number)
+    merged = find_instance_program!(store, number, find_tools_program(store))
+    bound = open_program(store, state.program)
+    newest = open_program(store, merged)
     old_values = OldValue[]
     for index in 1:length(state.names)
         find_old_values!(old_values, String[], bound.program, newest.program, state.names[index], state.types[index], state.names[index])
     end
     if length(old_values) > 0
         close_file(connection)
-        write_number_field!(writer, "program", state.program)
+        write_number_field!(writer, "program", shown)
         write_number_field!(writer, "newest", number)
         write_key!(writer, "old_values")
         open_list!(writer)
@@ -244,7 +315,7 @@ function answer_update(store::Store, holder::Holder, name::String)
     search_instance_memory(store, bound, state, connection, name)
     bytes = UInt8[]
     append_word!(bytes, INSTANCE_UPDATE)
-    append_word!(bytes, number)
+    append_word!(bytes, merged)
     reader = InstanceReader(ask_instance(connection, bytes), 0)
     close_file(connection)
     if length(reader.bytes) == 0
@@ -257,7 +328,7 @@ function answer_update(store::Store, holder::Holder, name::String)
         refuse_request(store, reason)
     end
     write_number_field!(writer, "program", number)
-    write_number_field!(writer, "old_program", state.program)
+    write_number_field!(writer, "old_program", shown)
     write_texts_field!(writer, "changed", list_newer_functions(bound, newest))
     close_object!(writer)
     return make_answer(true, writer)
@@ -449,13 +520,7 @@ function answer_instances(store::Store)
     for name in sort_shown_texts(names)
         connection = connect_to_instance(name)
         if connection >= 0
-            bytes = UInt8[]
-            append_word!(bytes, INSTANCE_STATE)
-            answer = UInt8[]
-            if send_instance_request(connection, bytes) && wait_for_reading(connection, INSTANCE_WAIT)
-                answer = read_instance_answer(connection)
-            end
-            close_file(connection)
+            answer = ask_instance_state(connection)
             start_value!(writer)
             open_object!(writer)
             write_text_field!(writer, "name", name)
@@ -473,10 +538,43 @@ function answer_instances(store::Store)
     return make_answer(true, writer)
 end
 
+# The answer of an instance to the request `state`, or no bytes when it runs a request. The connection is closed after it.
+function ask_instance_state(connection::Int)
+    bytes = UInt8[]
+    append_word!(bytes, INSTANCE_STATE)
+    answer = UInt8[]
+    if send_instance_request(connection, bytes) && wait_for_reading(connection, INSTANCE_WAIT)
+        answer = read_instance_answer(connection)
+    end
+    close_file(connection)
+    return answer
+end
+
+# The program of each instance and the program of the branch from which it was made, which `collect` keeps. An instance that runs a request does not say its
+# program, so `collect` is refused until it is done.
+function list_instance_programs(store::Store)
+    programs = Int[]
+    for entry in list_folder(INSTANCE_FOLDER)
+        if !entry.is_folder
+            connection = connect_to_instance(entry.name)
+            if connection >= 0
+                answer = ask_instance_state(connection)
+                if length(answer) == 0
+                    refuse_request(store, combine_texts(["the instance ", entry.name, " runs a request, and `collect` must keep its program; try again later"]))
+                end
+                number = read_instance_state(answer).program
+                add_new_number!(programs, number)
+                add_new_number!(programs, find_instance_branch_program(store, number))
+            end
+        end
+    end
+    return programs
+end
+
 function write_instance_state!(writer::JsonWriter, store::Store, programs::Vector{BoundProgram}, state::InstanceState)
     bound = find_listed_program!(store, programs, state.program)
     write_text_field!(writer, "branch", state.branch)
-    write_number_field!(writer, "program", state.program)
+    write_number_field!(writer, "program", find_instance_branch_program(store, state.program))
     write_number_field!(writer, "process", state.process)
     write_number_field!(writer, "seconds", state.age)
     write_number_field!(writer, "memory", state.memory)
@@ -730,6 +828,28 @@ function ask_instance(connection::Int, message::Vector{UInt8})
         return UInt8[]
     end
     return read_instance_answer(connection)
+end
+
+# Send a request to an instance, and answer each question of its code until the answer of the request comes. Return the answer, or no bytes when the
+# instance ended.
+function ask_instance_with_questions(store::Store, holder::Holder, connection::Int, message::Vector{UInt8})
+    if !send_instance_request(connection, message)
+        return UInt8[]
+    end
+    while true
+        answer = read_instance_answer(connection)
+        if length(answer) < 8 || read_number(answer, 0, 8) != INSTANCE_QUESTION
+            return answer
+        end
+        reply = answer_question(store, holder, take_instance_text!(InstanceReader(answer, 8)))
+        bytes = UInt8[]
+        append_word!(bytes, make_flag(reply.is_good))
+        append_word!(bytes, make_flag(length(holder.edit.programs) > 0))
+        append_instance_text!(bytes, reply.text)
+        if !send_instance_request(connection, bytes)
+            return UInt8[]
+        end
+    end
 end
 
 # A request is the number of its bytes, and then the bytes.

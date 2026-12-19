@@ -1,0 +1,157 @@
+# The program `giulia`
+
+> **Kind:** design · **For:** developer · **Status:** current · **Stands on:** [system-anatomy.md](../../design/system-anatomy.md), [machine-code.md](../compiler/machine-code.md)
+
+The folder [runtime/](../../../runtime/) holds a program in C with the name `giulia`. It is the only program that a store needs: the command of an
+agent, the process of each run, and the process that loads the server in the language. This document says what each of its forms does. The file
+of a store is a copy of this program, so each store has a command of its own
+([decision 17](../../design/architecture-decisions.md#17-the-command-lies-in-the-folder-of-its-store)).
+
+## The forms of the program
+
+The first argument selects the form. [Main.c](../../../runtime/Main.c) reads it.
+
+| Command line | Who starts it | What the process does |
+| --- | --- | --- |
+| `giulia <command> …` | an agent | the client: it sends the command to the server of its store and prints the answer |
+| `giulia start <folder>` | a person, or a test | loads the server in the language from the store or from a seed, and is the server ([server.md](../server/server.md)) |
+| `giulia run-tests <code file>` | a server | runs each test of a request in a copy of itself |
+| `giulia run-functions <code file>` | the tests of the compiler | runs functions that get a text and give a text, each in a copy of itself |
+| `giulia compare-test-runs <code file>` | a server, for `explain` | runs a test in two programs side by side ([fault-report.md](fault-report.md)) |
+| `giulia run-instance <code file>` | the server in the language | an instance, which keeps variables between its requests ([instance.md](instance.md)) |
+| `giulia runtime-version` | a server | prints the hash of the sources of the program |
+
+A second program lies inside `giulia`: the small run process of an executable ([executable.md](executable.md)).
+
+Each form reads its request from its input as 64-bit numbers and texts, and writes its answers to its output in the same form. A text is the number
+of its bytes and then the bytes. The head of each C file gives the numbers of its request and of its answer.
+
+## The client
+
+The client finds the socket of the server beside its own file. It sends the arguments of the command line, and it prints the answer
+([Client.c](../../../runtime/Client.c)).
+
+- It makes a whole path from the folder of `save`, `load`, `write-seed` and `build`, because the server has another folder of work.
+- It reads its input only for `set`, or when the last argument is `-`.
+- The first byte of an answer is `0` for a good request and `1` for another one. The exit code of the client is then 0 or 1.
+- The first byte `r` says that this process must run a program. The client then is the program that runs.
+- Without an answer, the client prints `the server gave no answer` and ends with the exit code 100.
+
+[command-reference.md](../../guide/command-reference.md) lists the commands with their answers.
+
+## The run of a function
+
+Each form calls a function of a program in the same way ([Call.c](../../../runtime/Call.c)). What the function does must not depend on the
+machine ([decision 14](../../design/architecture-decisions.md#14-a-test-result-depends-only-on-the-code)):
+
+- The stack always has 8 MB, and it ends with one page without access.
+- The time limit counts the processor time of the call, and the request gives it.
+- The memory is one region with the size of the limit ([memory.md](memory.md)).
+- A function that breaks a limit stops, and the process continues after the call.
+
+The process maps the code file one time, with a range of addresses that is much larger than the file, because a server puts new code at the end
+of the file while the process lives ([Program.c](../../../runtime/Program.c)). The request gives a slot and a place in the code file for each
+function. The process writes them into the program table ([machine-code.md](../compiler/machine-code.md#the-program-table)).
+
+## The run of a test
+
+The run process makes a copy of itself for each test, and some copies run at the same time. A test has six
+outcomes:
+
+| Outcome | What happened |
+| --- | --- |
+| `passed`, `failed` | The test gave `true` or `false`. |
+| `stack_full` | The program calls too deep. Each test has a stack of 8 MB. |
+| `time_over` | The test used more processor time than the request gives. Both servers give each test 1 s. |
+| `stopped` | The program ended its run, such as with `error`, with an index outside of an array, or when a search left no free page in its 4 GB of memory. The answer has the reason. |
+| `crashed` | The test ended with a signal. The fault is in the compiler, in the machine or in a C function. |
+
+The marks lie in memory that the copy shares with the run process, so they are known after each outcome.
+
+The store keeps the outcomes `passed` and `failed`. A kept result holds in each program in which the slots that ran
+have the same keys. The other outcomes can come from the machine, so these tests run each time. A test that called a C
+function also runs each time. But the program can declare that the function depends only on its arguments, with a constant
+such as `const LIBC_strlen_is_pure = true`.
+
+
+The run process of the tests is in [TestRun.c](../../../runtime/TestRun.c). The server that starts it decides how many copies run at the same time, and
+it gives the time limit: `TEST_TIME_LIMIT` in [TestRun.gl](../../../server/TestRun.gl), and the same number in the server in Julia.
+
+## A program that runs
+
+`make_state()` gives the first state, and each step gives the state to `advance` and gets the next one. A step starts
+100 ms after the one before it, or after the pause that the agent gives; 0 is full speed. The process prints one line
+of JSON for each of these events:
+
+```
+{"program": 2, "changed": ["advance(State)", "make_state()", "wrap(Int)"]}
+{"step": 0, "state": {"position": 0, "speed": 2}}
+{"step": 1, "state": {"position": 2, "speed": 2}}
+{"program": 3, "changed": ["wrap(Int)"]}                     it took an edit; an empty list is an edit that it does not use
+{"program": 4, "refused": "State, or a struct in it, changed; the program runs with the old one"}
+{"step": 2, "fault": "stack_full"}                           it waits for an edit, and then it does step 2 again
+{"step": 2, "fault": "stopped", "reason": "…"}               the same, for a program that ended its run
+```
+
+The state holds numbers, `Bool` values and structs of them that can not change. The memory of a step is free after it.
+
+After an edit, the server compares the newest program of the branch with the one that the program that runs
+has. When they differ, it compiles what `advance` reaches and sends the entries of the table that changed, with the
+line to print. So the agent that edits does not wait for the programs. A program takes also an edit whose tests fail.
+To give it only good code, let it follow a branch of its own, and merge into this branch after the tests pass.
+
+A program refuses an edit when `advance` has an error, when it is missing or gives another type, or when a struct in
+the state changed. It takes a new name of a struct or of a field, and prints the state with the names of its start. It stops when the command ends, when the server stops, or with exit code 1 when `make_state`
+breaks a limit.
+
+The process maps a range of 64 GB of addresses for the code file, so it sees code that comes later. One program has
+0.12 MB of memory of its own, and 0.20 MB when the program has 10,000 functions.
+
+
+## The variables of the environment
+
+| Variable | Form | What it does |
+| --- | --- | --- |
+| `GIULIA_SEARCH_EACH`, `GIULIA_MOVE_ALL`, `GIULIA_CHECK_MEMORY` | each run of a function | the settings of the search for free memory for the tests ([memory.md](memory.md#the-settings-of-the-tests)) |
+| `GIULIA_TEST_POINTS` | `run-instance`, only in a build with `-DTEST_POINTS` | stops the instance at the points that it names, as a kill from outside does |
+
+The variables of the server in the language are in [server.md](../server/server.md#the-variables-of-the-environment).
+
+## The build
+
+`sh runtime/compile.sh <path of giulia>` compiles the program with the C compiler of the machine. It writes the new file beside the old one and then
+gives it the name, so a process that runs the old file is safe. The server in Julia calls the script at its start, when the store has no `giulia`
+with the hash of these sources. The server in the language is this program itself: at its start it copies its own file into the store, when the
+file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) has the steps.
+
+## The files
+
+| File | What it does |
+| --- | --- |
+| [compile.sh](../../../runtime/compile.sh) | compiles `giulia`, with the small run process of an executable inside it |
+| [Main.c](../../../runtime/Main.c) | the start of `giulia` |
+| [Runtime.h](../../../runtime/Runtime.h) | what the C files share: the program table, the layout of a value, the description of a type, the outcomes, and the functions of each file |
+| [Process.c](../../../runtime/Process.c) | the helpers of each run process: reads, writes, the memory of C, and `fail`, which prints a line and ends the process with the exit code 100 |
+| [Client.c](../../../runtime/Client.c) | sends a command and prints the answer |
+| [Program.c](../../../runtime/Program.c) | maps the code file and holds the program table |
+| [Call.c](../../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit |
+| [Machine.c](../../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, and a way to end the run; the pages, the search for free memory, and the check of the memory |
+| [TestRun.c](../../../runtime/TestRun.c) | `giulia run-tests`: runs each test in a copy of the process |
+| [FunctionRun.c](../../../runtime/FunctionRun.c) | `giulia run-functions`: runs functions that get a text and give a text, for the tests of the compiler |
+| [TracedRun.c](../../../runtime/TracedRun.c), [TracedRun.h](../../../runtime/TracedRun.h), [Comparison.c](../../../runtime/Comparison.c) | `giulia compare-test-runs`: runs a test in two programs side by side, and finds the first call that gives something else |
+| [ProgramRun.c](../../../runtime/ProgramRun.c) | runs a program, and takes its edits between two steps |
+| [InstanceRun.c](../../../runtime/InstanceRun.c) | `giulia run-instance`: an instance; `giulia_send_question` and `giulia_read_answer`, which the tools of an agent call to ask the server, and the word that keeps or drops the edit of a request |
+| [Print.c](../../../runtime/Print.c), [Printable.h](../../../runtime/Printable.h) | prints the value of a request as `repr` of Julia does, with the characters that `isprint` of Julia accepts |
+| [Server.c](../../../runtime/Server.c) | `giulia start`: loads the code of the server in the language from the store or from a seed, and runs it |
+| [Executable.c](../../../runtime/Executable.c) | finds a program behind the end of its own file, and runs it with the arguments of the command line |
+| [ExecutableMain.c](../../../runtime/ExecutableMain.c), [ExecutableBytes.S](../../../runtime/ExecutableBytes.S) | the start of the small run process, and its bytes inside `giulia` |
+
+## Limits of today
+
+- The program runs on Linux with an x86-64 processor only.
+- Two requests that test the same new program at the same time both run its tests.
+- A program that runs shows its state only as text, and it has no input.
+- A program that runs does not see that the file of a C library changed.
+- LLVM can make a loop of a recursion without end, such as `go_deep(depth) = go_deep(depth + 1) + 1`. The run then has no end, and stock Julia gives
+  `StackOverflowError`.
+- A request to an instance has at most 1 GB, its arguments and its result have at most 1 GB each, and it names at most 2^24 slots.

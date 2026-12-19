@@ -1,0 +1,212 @@
+# The tests
+
+> **Kind:** procedure · **For:** user, developer · **Status:** current · **Stands on:** [setup-guide.md](setup-guide.md), [system-anatomy.md](../design/system-anatomy.md)
+
+This guide says which command to run after a change, how the test command works, and what each kind of test proves.
+
+## Which command after which change
+
+| You changed | Run |
+| --- | --- |
+| one file of `compiler/`, `server/`, `src/` or `runtime/` | the test files of this part: `julia --project test/runtests.jl <Name>Test …` |
+| a document | `julia --project test/runtests.jl DocumentationTest` |
+| what a kept answer depends on | the random comparison of the part, with 20 to 100 rounds ([the table](#the-random-comparisons)) |
+| a test | `test/run-faults.jl` for the code that the test must guard ([The faults](#the-faults)) |
+| before a merge into `main` | `julia --project test/runtests.jl`, which runs each file |
+
+Run the smallest set of files that covers the change first.
+
+## The test command
+
+`julia --project test/runtests.jl` runs them all, and `julia --project test/runtests.jl StoreTest BinderTest` runs two of the files.
+`Pkg.test()` runs the same file. The exit code is 1 when a file did not pass, and 2 when a name is no test file. The answer has one line for each
+file that passed. For each other one, it has the tests that did not pass:
+
+```
+StoreTest            16,918 checks         3.2 s
+MergeTest            failed                5.2 s
+  a merge keeps both names: MergeTest.jl:96
+    Expression: get_name(merged, thing) == "wrap"
+     Evaluated: "warp" == "wrap"
+BinderTest           over the limit of 60 s  62.1 s
+  in the test: random edits keep the thing of each name
+  at: Edit.jl:41, BinderTest.jl:489
+2 of 3 files did not pass, 18,137 checks, 62.4 s
+```
+
+## How the test command works
+
+[TestFiles.jl](../../test/TestFiles.jl) has the list of the 37 files, and says which 13 need the setting `copy limit=0`. These tests say which
+functions an edit compiles, so they hold only when no function is copied into another. The command gives them the setting in the variable
+`GIULIA_SETTINGS`. [runtests.jl](../../test/runtests.jl) gives each file a
+process of its own. At most 8 run at the same time, and fewer on a machine with fewer free cores or less free memory. A file has limits: 60 s and
+3,000 MB. The options `--processes`, `--limit` and `--memory` change these numbers. The memory of a process is `Pss_Anon` of
+`/proc/<pid>/smaps_rollup`. A page that many processes share counts in each one only for its part, so a fork that only reads the memory of its parent
+adds little. The runner reads this file only for the processes of the test files, because one read takes about 0.4 ms. [Workers.jl](../../test/Workers.jl) starts the processes. When one reaches
+its limit, the answer says which test ran and in which lines. When the memory of the machine is
+full, the system ends a process. Such a file runs again when there is room, at most two more times. Each process has a group of its own for the processes that it starts, such as a server. This group ends
+with the file, and also when someone stops the command. A path in place of a name runs a file that is not a part of the tests, with all
+the helpers.
+
+## The helper files
+
+A test file starts with the names of the helper files that it uses, for example
+`load_helpers("Example", "StoreUse")`, and a process loads each helper one time. A helper can use other helpers, and no file uses a test file.
+
+| Helper file | What it holds |
+|---|---|
+| `Setup.jl` | what each process loads first: the packages and `load_helpers`. It sets `GIULIA_CHECK_MEMORY=1`, `GIULIA_SEARCH_EACH=100` and `GIULIA_MOVE_ALL=1` for each run process ([memory.md](../package/runtime/memory.md#the-settings-of-the-tests)). |
+| `Example.jl`, `LanguageText.jl`, `LanguageProgram.gl` | the texts of programs, and pieces of text for each place of a definition |
+| `NamedProgram.jl` | a program with the names that an agent sees, and a command to a server in this process |
+| `StoreUse.jl` | a store for a test, the run process, and the check of the code file |
+| `ServerUse.jl` | a server for a test, its commands, and a program that runs |
+| `NewServerUse.jl` | the server in the language for a test: its build, and its start with a seed and with settings of the compiler |
+| `JuliaComparison.jl`, `JuliaReader.jl`, `StockJulia.jl` | the same program in stock Julia; the same text with the parser of Julia; the functions of the language that stock Julia does not have |
+| `GitUse.jl` | a git repository for a test, and the stores that share their programs through it |
+| `LanguageRun.jl`, `MachineCode.jl` | the calls of compiled functions, in the run process and in the test process |
+| `RandomProgram.jl`, `RandomLanguageProgram.jl`, `RandomEdit.jl` | random programs, and random changes of a text and of a definition |
+| `LanguageComparison.jl`, `QuestionComparison.jl`, `BinderComparison.jl`, `MergeComparison.jl`, `LoadComparison.jl`, `QueryComparison.jl`, `WholeTextComparison.jl`, `SystemComparison.jl`, `ServerComparison.jl`, `ExchangeComparison.jl`, `ExecutableComparison.jl` | the random comparisons: of the language, of the kept answers of the compiler, of the names of things, of the merge, of the files in git, of the queries, of the edits with a whole text, of the whole system, of the two servers, of two servers that share a program through git, and of the executables |
+| `CompilerFaults.jl` | random faults in the compiler, and the report of each one |
+| `Workers.jl`, `TestFiles.jl`, `run-test-file.jl` | not a helper of a test: the processes of the three commands, the list of the test files, and the run of one test file in a process |
+| `make-printable.jl` | writes `runtime/Printable.h` with the version of Julia that the tests compare with |
+
+## What the tests prove
+
+Some kinds of tests are special:
+
+- **Comparison with Julia:** random programs and random changes must get the types and the results of stock
+  Julia.
+- **The proof of reuse:** after each random edit, the server, a server with an empty store and stock Julia must give the
+  same outcome of each test, and the same functions must run. The kept checks and keys must be equal to new ones.
+- **Programs that run:** after random edits, each state is the one that Julia computes from the state before it, while
+  another agent deletes old code and makes new code.
+- **Many agents:** 16 agents at the same time get the answers that each one gets alone.
+- **A store that deletes:** after random edits, merges and `collect`, the answers are those of a store that keeps all.
+- **The table of costs:** the real commands give each row of section 5 of the first plan.
+- **The compiler:** it runs with its own machine code in all tests. The reader agrees with the parser of Julia. Each part of the language, and random programs that use all
+  parts, give the results of stock Julia. After random edits of a program and of the compiler, each answer and each record is
+  equal to a new one. The machine code of the compiler gives the same texts as Julia, and compiles the compiler to the same bytes.
+- **The printer:** the text that it makes of a definition gives the same tree, the same comments and the same bytes again, and Julia reads
+  the same program. The test uses the sources of the compiler and random programs with random spaces, lines and comments.
+- **The binder:** random edits with each command, in programs where many things have the same name. After each edit, each use that meant a
+  thing before means the same one, the text that an agent sees gives the same program again, and each check is equal to a new one.
+- **The merge:** random edits, merges of three branches, and edits from older programs. A second description of the rules in the test says for each part which version must
+  hold and where a conflict is. Each use keeps the thing that it meant in the program of its text.
+- **The queries:** after random edits, `uses` gives what a search in the contents of the whole program gives, and `list` finds each line with a random text. The
+  lines of `compare` make each definition of one program from the one of the other program.
+- **Random faults:** a program of the store holds the whole compiler with tests of its own. Each random fault that breaks a test gets a
+  report, and the report must name the changed function or one that calls it.
+- **The measures:** [run-measures.jl](../../test/run-measures.jl) measures the time of a cycle and the memory of the
+  programs that run, and compares them with the limits of the first plan. With `--server language` it measures the server in the language, and also
+  the memory of the server alone and of one more process of the tests and of the compiler.
+- **The memory:** each run process searches for free memory after each 100 values, moves each page that can move, puts a pattern into each free page,
+  and checks its values after each call. Two functions of [LanguageTest.jl](../../test/LanguageTest.jl) make 20 MB of short-lived values in a run of 1 MB.
+  The first one ends only when the search gives their memory back. The second one keeps each 100th value, so it ends only when the moves empty the pages.
+- **The seed:** the seed in git starts a clone of this commit, and the compiler of the clone compiles itself to the same bytes. A source with an
+  error stops the start with the error ([SeedTest.jl](../../test/SeedTest.jl)).
+- **An executable:** [BuildTest.jl](../../test/BuildTest.jl) builds a program and runs the file, also in a container of `bwrap` with only the C library
+  and its loader. Two builds of one program give the same bytes, and a build after an edit of one function compiles one function. A machine where
+  `bwrap` can not make a container skips this test. It also runs a small round of the comparisons `executables` and `builds`. With the variable
+  `GIULIA_EXECUTABLES`, the comparison `executables` writes each file and each call into a folder, and
+  [executables-in-container.sh](../../probe/executables-in-container.sh) runs these calls again in a container of `podman`.
+  [executable-measures.jl](../../probe/executable-measures.jl) builds the compiler as a file and measures the build, the size and the speed.
+- **The documents:** [DocumentationTest.jl](../../test/DocumentationTest.jl) checks the header and the links.
+
+## The random comparisons
+
+A test does a random comparison with little work. [run-comparisons.jl](../../test/run-comparisons.jl) does the same one with much work, in many
+processes. `julia --project test/run-comparisons.jl proof 100` runs 100 rounds:
+
+```
+seed 1007: a difference
+┌ Error: the three systems do not agree
+…
+seed 1031: over the limit of 120 s, at: Merge.jl:41, Edit.jl:92
+proof: 100 rounds, 2 with a difference, 124.8 s
+  blocked 84200, changed 5610, compiled 19410, different 1, edits 9900, …
+```
+
+A round has a seed of its own. `proof 1 --seed 1007` runs one round again alone. Only the first round with a difference shows
+what it printed. The second line has the sum of what the rounds counted, so it also shows what the random work reached.
+
+| Kind | One round | Run it after a change of |
+|---|---|---|
+| `proof` | 100 edits: the server, an empty store and stock Julia give the same outcome of each test | what the server keeps |
+| `programs` | 50 edits: a program that runs has the states of Julia | the run process, the layout of values |
+| `agents` | 16 agents at the same time get the answers that each one gets alone | the locks, the store |
+| `collect` | 300 commands: a server that deletes gives the answers of one that keeps all | `collect`, the store |
+| `servers` | 300 commands: the server in the language gives the answers and the programs of the server in Julia | the server in the language, the interface of the store in the compiler |
+| `store` | 300 commands as `servers`: the compiler makes no answer that its search finds in the store, and a new store gives each answer of the kept one | the store of the server in the language, the records |
+| `exchange` | 60 steps: two servers edit one program in two copies of a git repository, and have the same program after each exchange | `save`, `load`, the merge |
+| `reader` | 11,000 texts: the reader agrees with the parser of Julia | the reader |
+| `printer` | 60 programs and 1,260 other layouts: the printed text gives the same tree again | the printer |
+| `language` | 20 programs give the results of stock Julia | the checker, the machine code |
+| `memory` | 20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value and with the normal start, and the result of stock Julia | the search, the moves, the run process |
+| `questions` | 500 edits: each kept answer is equal to a new one | the questions of the compiler, what an answer reads |
+| `binder` | 1,500 edits: each name keeps its thing | the binder, the commands |
+| `merges` | 1,000 edits, merges and edits from older programs: each part has the version that the rules say | the merge, the binder |
+| `loads` | 200 edits: the files for git give the same program again, whatever program was there before | `save`, `load`, the files of a program |
+| `queries` | 100 edits: `uses`, `list` and `compare` give what a search in all texts gives | the queries, the texts that an agent sees |
+| `texts` | 60 edits: a whole text that did not change changes nothing, and a changed one gives the program of this text | the binder, the text of a program, `set --whole` |
+| `reports` | 5 faults in the compiler: the report names the changed function, or one that calls it | `explain` |
+| `executables` | 20 programs with a start function: each call of a file gives the output, the error output and the exit code of the same call with the code of the tests | the build, the run process, `runtime/Executable.c` |
+| `builds` | 50 edits: a build after the delete of all code of the store gives the answer and the bytes of a build with kept code | the build, the code of the store, `collect` |
+
+The seeds start at 1000, or at `--seed <number>`. A round can take 120 s (`--limit`), a process can use 6,000 MB (`--memory`), and a process ends
+after at most 5 rounds. The exit code is 1 when a round found a difference, or did not end. When a
+process ends in a round, this round has a fault, and another process does the rounds after it.
+
+## The faults
+
+A test is only worth something when it fails for a wrong program. [run-faults.jl](../../test/run-faults.jl) puts one fault after the other into
+the code, runs the test files that you name, and shows each fault that none of them found:
+
+```
+fault 18 was missed: get_thing_name(BoundProgram, Int), compiler/Edit.gl:59
+  -     if thing.name == 0
+  +     if thing.name == 1
+156 different faults: 131 found, 25 missed, 69.9 s with 7 processes
+  BinderTest found 131: 130 failed, 1 over the limit of 2145 MB of memory
+  StoreTest found 0
+```
+
+- **`random 200 --in Binder,Edit -- BinderTest StoreTest`** takes 200 random faults in two files of `compiler/`. A fault is another word, another number or a
+  line less in a function. Its number is its seed, so the same command gives the same faults until the source changes. `random --only 18,44` with the same
+  files runs two of them again.
+- **`listed faults.txt -- TestRunTest`** takes the faults of a file, for the server and for the C program. The head of `run-faults.jl` shows its form. Each of these faults
+  gets a copy of the project, which is built.
+
+A random fault needs no build. The command compiles the changed functions once, and the process of a test gets their machine code in place of the real one. This
+process does one test file with one fault and ends, so a fault can not change the result of the next one. A server that a test starts as
+a process of its own does not have the fault.
+
+First, the command runs the test files without a fault. This also gives their limits: with a fault, a file can take five times as long and 10 s more, and two times the
+memory and 200 MB more. A fault that passes a limit, or ends its process, counts as found. Some faults change nothing that a program can
+see, such as `> 0` in place of `!= 0` for a count. A missed fault is a question to the agent, and not always a missing test.
+
+## The measures
+
+`julia --project test/run-measures.jl [<functions>] [--server julia|language]` measures the limits of the first plan with a real server and the
+real commands. The default is 10,000 functions and the server in Julia. The exit code is 1 when a limit does not hold. Other work on the machine
+makes the times longer, so a number of this command needs the load of the machine beside it.
+
+## The variables of the tests
+
+| Variable | What it does |
+| --- | --- |
+| `GIULIA_SETTINGS` | the settings of the compiler for a test file, such as `copy limit=0` |
+| `GIULIA_CHECK_MEMORY`, `GIULIA_SEARCH_EACH`, `GIULIA_MOVE_ALL` | the settings of the search for free memory, which `Setup.jl` sets |
+| `GIULIA_SEED` | gives the server in the language the random numbers of the server in Julia, for the comparisons |
+| `GIULIA_EXECUTABLES` | a folder into which the comparison `executables` writes each file and each call |
+| `GIULIA_HARMLESS_STEP` | in `ExplanationTest`: one of so many functions of the compiler gets a change without an effect. The default is 4. |
+| `GIULIA_TEST_POINTS` | the points at which a build of `giulia` for the tests stops an instance |
+
+The tests of the holders and of the instances also set variables of the server, such as `GIULIA_HOLDERS`, `GIULIA_HOLDER_PAUSE` and
+`GIULIA_INSTANCE_PAUSE` ([server.md](../package/server/server.md#the-variables-of-the-environment)).
+
+## Limits of today
+
+- The tests need Julia, because the helpers compare each result with stock Julia, and because the Julia package builds the server for them.
+  Steps 4 and 5 of [the plan](../../plan/pending/the-system-needs-no-julia.md) change this.
+- A test file can not run inside the store as a program of the language yet.
+- A machine where `bwrap` can not make a container skips the container test of `BuildTest`.
