@@ -51,6 +51,93 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors("function g()\n return f(true)\nend") == Dict("g()" => [(2, "there is no function or struct f")])
     end
 
+    @testset "a call with exact types calls the method that accepts the fewest types" begin
+        shapes = "abstract type Shape end\nabstract type Round <: Shape end\nstruct Box <: Shape\n size::Int\nend\nstruct Circle <: Round\n size::Int\nend\n"
+        program = make_program(shapes * """
+            function area(shape::Shape)
+                return 0
+            end
+            function area(shape::Round)
+                return 1
+            end
+            function area(value)
+                return 2
+            end
+            function f()
+                return area(Box(1)) + area(Circle(1)) + area(3)
+            end
+            """)
+        @test Set(filter(slot -> endswith(slot, ")"), check_program(program)["f()"].called_slots)) == Set(["area(Shape)", "area(Round)", "area(Any)"])
+        @test filter(((slot, _),) -> endswith(slot, ")"), find_result_types(program)) == Dict("area(Shape)" => "Int", "area(Round)" => "Int", "area(Any)" => "Int", "f()" => "Int")
+        @test find_check_errors(shapes * "function g(a::Box, b::Shape)\n return 1\nend\nfunction g(a::Shape, b::Box)\n return 2\nend\nfunction h()\n return g(Box(1), Box(2))\nend") ==
+              Dict("h()" => [(2, "the call g(Box, Box) fits g(Box, Shape) and g(Shape, Box), and none of them accepts fewer types; write a method for g(Box, Box), or make one of them narrower")])
+        @test find_check_errors(shapes * "function g(a::Round)\n return 1\nend\nfunction h()\n return g(Box(1))\nend") ==
+              Dict("h()" => [(2, "there is no g(Box); g exists as g(Round)")])
+        @test find_check_errors(shapes * "function g(a::Shape)\n return 1\nend\nfunction h(s::Shape)\n return g(s)\nend") ==
+              Dict("h(Shape)" => [(2, "a call of g needs a value of an exact type, s gives Shape; test it with `isa` first")])
+    end
+
+    @testset "a value of an open type needs a test with `isa`" begin
+        shapes = "abstract type Shape end\nabstract type Round <: Shape end\nstruct Box <: Shape\n size::Int\nend\nstruct Circle <: Round\n size::Int\nend\n"
+        refused = [
+            "function f(x)\n return x + 1\nend" => ("f(Any)", 2, "`+` needs a value of an exact type, x gives Any; test it with `isa` first"),
+            "function f(x::Shape)\n return x.size\nend" => ("f(Shape)", 2, "the field size needs a value of an exact type, x gives Shape; test it with `isa` first"),
+            "function f(x, y)\n return x === y\nend" =>
+                ("f(Any, Any)", 2, "`===` needs a value of an exact type on one side, it gets Any and Any; test one of them with `isa` first"),
+            "function f(x)\n return [x]\nend" => ("f(Any)", 2, "an array takes the type of its values, x gives the open type Any; write `Any[]` and `push!`"),
+            "function f()\n return Union{Box,Circle}\nend" => ("f()", 2, "a union is no value in the language; write each of its types"),
+            "function f(x)\n return objectid(x)\nend" => ("f(Any)", 2, "objectid needs a value of an exact type, x gives Any; test it with `isa` first"),
+            "function f(flag::Bool)\n x = nothing\n if flag\n  x = Box(1)\n end\n return x.size\nend" =>
+                ("f(Bool)", 6, "the field size needs a value of an exact type, x gives Union{Nothing,Box}; test it with `isa` first"),
+            "struct Wrong <: Box\n size::Int\nend" => ("Wrong", 1, "Box is a struct, so it can not be a supertype"),
+            "abstract type Loop <: Loop end" => ("Loop", 1, "Loop is above itself in its supertypes"),
+            "function f()\n items = Shape[]\n push!(items, 1)\n return 0\nend" => ("f()", 3, "this array needs Shape, the value gives Int"),
+            "function f(x::Shape)::Box\n return x\nend" => ("f(Shape)", 2, "the result of f(Shape) is Box, x gives Shape")]
+        for (text, (slot, line, message)) in refused
+            @test find_check_errors(shapes * text) == Dict(slot => [(line, message)])
+        end
+        accepted = [
+            "function f(x::Shape)\n x isa Box || return 0\n return x.size\nend",
+            "function f(x::Union{Box,Circle})\n if x isa Box\n  return x.size\n end\n return x.size\nend",
+            "function f(xs::Vector{Shape})\n s = nothing\n for x in xs\n  if s === nothing\n   s = x\n  end\n end\n return s === nothing\nend",
+            "function f(x::Shape)\n return x isa Box && x.size > 1\nend",
+            "function f(x::Shape)\n if !(x isa Box)\n  return 0\n end\n return x.size\nend",
+            "function f(x::Shape)\n while x isa Box\n  return x.size\n end\n return 0\nend",
+            "function f(x::Box)::Shape\n return x\nend"]
+        for text in accepted
+            @test find_check_errors(shapes * text) == Dict()
+        end
+    end
+
+    @testset "a new method changes only the calls where it wins" begin
+        text = """
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            struct Circle <: Shape
+                size::Int
+            end
+            function area(shape::Shape)
+                return 0
+            end
+            function f()
+                return area(Box(1))
+            end
+            function g()
+                return area(Circle(1))
+            end
+            """
+        questions = Giulia.use_program!(Giulia.Questions(), make_program(text))
+        foreach(slot -> Giulia.make_check(questions, slot), ["f()", "g()"])
+        (; program) = questions
+        empty!(program.computed)
+        Giulia.use_program!(questions, make_program(text * "function area(box::Box)\n return 1\nend\n"))
+        foreach(slot -> Giulia.make_check(questions, slot), ["f()", "g()", "area(Box)"])
+        @test Set(program.names.texts[question.name] for question in program.questions[program.computed] if question.kind == Compiler.ASK_FUNCTION) ==
+              Set(["f()", "area(Box)"])
+    end
+
     @testset "the types of arrays, texts and numbers" begin
         program = make_program("""
             const LIBC = "libc.so.6"

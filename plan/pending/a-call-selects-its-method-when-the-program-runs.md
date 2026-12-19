@@ -1,7 +1,7 @@
 # A call selects its method when the program runs
 
-> **Status (2026-12-17):** approved by the owner, who decided its main points in a discussion on the same day. Step 1, the probe, is
-> done. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
+> **Status (2026-12-19):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1, the probe, is
+> done. Parts 1 and 2 of step 2 are done: abstract types, unions, `nothing`, the boxes and the selection of a method in the compiler. Part 3 is next. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
 > after the server is a Giulia program. [Section 16](#16-the-order-of-the-language-plans) has the reason and the order of all language plans.
 
 ## 1. The goal
@@ -526,7 +526,7 @@ Step 2 gives the same to five other things. So the record of a test, the code fi
 **The parts.** Each one ends with its tests green, the documents up to date, and one commit.
 
 - [x] **Part 1:** the 8 bytes with the number of the type before each struct that can change, array and text. The language does not change. Done on 2026-12-17.
-- [ ] **Part 2:** abstract types, `<:`, `Any`, `Union`, `nothing`, the boxes, `isa`, `===`, `typeof`, `x isa Label || return 0`, and what the compiler knows behind a test. A call
+- [x] **Part 2:** abstract types, `<:`, `Any`, `Union`, `nothing`, the boxes, `isa`, `===`, `typeof`, `x isa Label || return 0`, and what the compiler knows behind a test. A call
   with exact types selects its method in the compiler. The description of each type comes from step 2 of plan C, which comes first (section 16). This part adds the types above a
   type to it.
   The design is below, in "The design of part 2".
@@ -536,7 +536,15 @@ Step 2 gives the same to five other things. So the record of a test, the code fi
     Written on 2026-12-19. The tests of the language for these rules come with the last point.
   - [x] The code: the boxes, `nothing`, `isa`, `===` and `typeof`. Written on 2026-12-19, with the same note. The random texts of the comparison of the readers
     found two gaps, which this point closes: a variable can not have the name `Vector`, `Ptr`, `Union` or `Cvoid`, and the test reader takes only a name as an argument.
-  - [ ] The selection of a method in the compiler, and the tests that compare with stock Julia.
+  - [x] The selection of a method in the compiler, and the tests that compare with stock Julia. Done on 2026-12-19. The question `ASK_SELECTION` has the
+    number 19, and its answer is the methods that fit best, one in each line. Six new functions of `LanguageProgram.gl` give the texts of stock Julia: the
+    selection, open values, `nothing`, `===` and `typeof`, arrays of open types, and boxes through 200 values and two searches. The checker tests have the
+    refusals, two methods without a winner, and a new method that makes the compiler check again only `f()`, whose call it wins, and not `g()`.
+    Decisions 99 to 101 hold the design.
+  - Facts that the work found:
+    - `Base.return_types` of Julia gives one type for each method that can fit, so for a method with an abstract argument it gives more than one. The
+      checker test of the selection compares with written types.
+    - A struct of the Julia side of the tests names its supertype, so the helpers of the tests find each name in the text of a type, also in a union.
 - [ ] **Part 3:** the calls that select when the program runs: the table, the lists, the entries, and the record of a test.
 - [ ] **Part 4:** methods of a type, and `new`.
 - [ ] **Part 5:** `hasmethod`, the message for two methods without a winner, a program that runs, and the report of a fault with open values.

@@ -1033,25 +1033,33 @@ function find_conversion_type!(checker::FunctionChecker, node::Node)
     return node.name
 end
 
-# After its first obstacle, a function asks for no other result type. So a function waits for one other function at most.
+# A call calls the method with the types of its slot when there is one, and else the method that the selection gives. So a new method
+# changes only the calls where it wins. After its first obstacle, a function asks for no other result type. So a function waits for one
+# other function at most.
 function find_called_type!(checker::FunctionChecker, node::Node, slot::Int)
     program = checker.program
     if checker.obstacle != 0
-        if has_number(read_lines(program, ask(program, ASK_METHODS, node.name)), slot)
-            add_call!(checker, node, slot)
-        else
-            add_missing_function!(checker, node, slot)
+        method = slot
+        if !has_number(read_lines(program, ask(program, ASK_METHODS, node.name)), slot)
+            method = select_method!(checker, node, slot)
+        end
+        if method != 0
+            add_call!(checker, node, method)
         end
         return 0
     end
+    method = slot
     result = ask(program, ASK_RESULT_TYPE, slot)
     if result == NO_FUNCTION
-        add_missing_function!(checker, node, slot)
-        return 0
+        method = select_method!(checker, node, slot)
+        if method == 0
+            return 0
+        end
+        result = ask(program, ASK_RESULT_TYPE, method)
     end
-    add_call!(checker, node, slot)
+    add_call!(checker, node, method)
     if result == ""
-        set_obstacle!(checker, slot, node)
+        set_obstacle!(checker, method, node)
         return 0
     end
     type = get_number!(program.names, result)
@@ -1059,6 +1067,26 @@ function find_called_type!(checker::FunctionChecker, node::Node, slot::Int)
         return NAME_NOTHING
     end
     return find_type!(checker, type, node)
+end
+
+# The method that the selection gives for the slot of a call, or 0 after an error.
+function select_method!(checker::FunctionChecker, node::Node, slot::Int)
+    program = checker.program
+    methods = read_lines(program, ask(program, ASK_SELECTION, slot))
+    if length(methods) == 1
+        return methods[1]
+    elseif length(methods) == 0
+        add_missing_function!(checker, node, slot)
+    else
+        texts = String[]
+        for method in methods
+            push!(texts, get_text(program.names, method))
+        end
+        call = get_text(program.names, slot)
+        add_check_error!(checker, node, combine_texts(["the call ", call, " fits ", join_texts(texts, " and "), ", and none of them accepts fewer types; ",
+            "write a method for ", call, ", or make one of them narrower"]))
+    end
+    return 0
 end
 
 function add_call!(checker::FunctionChecker, node::Node, slot::Int)

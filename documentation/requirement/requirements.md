@@ -157,6 +157,9 @@ to run Julia programs." The compatibility goes one way: "We don't want giulia pr
 - A program of Giulia can use these names, and it does not need to run in stock Julia. The tests give stock Julia the same names, so that the
   comparison stays.
 - Today Giulia accepts a part of Julia and rejects the rest with an error. A Julia program that Giulia accepts must give the result of stock Julia.
+  The part has abstract types, `Any`, unions and `nothing`. A call with values of exact types gets its method as in Julia
+  ([decision 100](../design/design-decisions.md#100-a-call-with-exact-types-gets-its-method-from-the-compiler)). A call with a value of an open type is an error
+  until the program selects its method while it runs.
   For example, a search does not move a value whose address C saw, because Julia never moves a value
   ([decision 96](../design/design-decisions.md#96-a-value-whose-address-c-saw-does-not-move)).
 

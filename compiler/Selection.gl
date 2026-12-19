@@ -1,0 +1,49 @@
+# The selection of a method for a call whose arguments have exact types. The compiler selects it, so the code calls this method.
+#
+# A method fits a call when each type of the call is a subtype of the type of the method at its place. Of the methods that fit, the one
+# wins that accepts the fewest types: each call that fits it also fits each other one.
+
+# The methods of a function that fit a slot of a call best, one in each line. One line names the method that wins. No line says that no
+# method fits. Two or more lines are methods that fit, where none accepts fewer types than the others.
+function compute_selection(program::Program, slot::Int)
+    names = program.names
+    types = get_slot_types(names, slot)
+    fitting = Int[]
+    for method in read_lines(program, ask(program, ASK_METHODS, find_function_name(program, slot)))
+        if fits_types(program, types, get_slot_types(names, method))
+            push!(fitting, method)
+        end
+    end
+    texts = String[]
+    for method in fitting
+        is_best = true
+        for other in fitting
+            if other != method && accepts_fewer_types(program, other, method)
+                is_best = false
+            end
+        end
+        if is_best
+            push!(texts, get_text(names, method))
+        end
+    end
+    return join_texts(texts, "\n")
+end
+
+function fits_types(program::Program, types::Vector{Int}, method_types::Vector{Int})
+    if length(types) != length(method_types)
+        return false
+    end
+    for index in 1:length(types)
+        if !is_subtype(program, types[index], method_types[index])
+            return false
+        end
+    end
+    return true
+end
+
+# Whether the method in the slot `method` accepts fewer types than the one in the slot `other`, which has the same number of arguments.
+function accepts_fewer_types(program::Program, method::Int, other::Int)
+    method_types = get_slot_types(program.names, method)
+    other_types = get_slot_types(program.names, other)
+    return fits_types(program, method_types, other_types) && !fits_types(program, other_types, method_types)
+end
