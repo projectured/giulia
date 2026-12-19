@@ -71,3 +71,65 @@ function make_program_request(store::Store, tools::Int, branch::String)
     number = get_text(bound.program.names, load_thing!(bound, found[1]).number)
     return combine_texts(["program = var\"", number, "\"(\"", branch, "\")"])
 end
+
+# ------------------------------------------------------------------------------------------------------------------------- the questions of the code
+
+# A question of the code of an instance: the words of a command, and its input.
+struct CodeQuestion
+    words::Vector{String}
+    input::String
+end
+
+# The words of a question, each with a line end, then an empty line, and the input.
+function read_question(text::String)
+    words = String[]
+    start = 1
+    place = 1
+    while place <= ncodeunits(text)
+        if get_byte(text, place) == 10
+            if place == start
+                return CodeQuestion(words, get_text_part(text, place + 1, ncodeunits(text)))
+            end
+            push!(words, get_text_part(text, start, place - 1))
+            start = place + 1
+        end
+        place = place + 1
+    end
+    return CodeQuestion(words, "")
+end
+
+# Answer a question of the code of an instance with the command that it names, as for an agent. A copy of this process with a connection of its own
+# answers it, so a command that is refused ends only the copy, and the code gets the reason. The reads see the program that the branch had at the start of
+# the request.
+function answer_question(store::Store, holder::Holder, text::String)::Answer
+    question = read_question(text)
+    command = get_parameter(question.words, 1, "")
+    if !is_read_command(command)
+        return make_error_answer(combine_texts(["code in an instance can not send the command ", command]))
+    end
+    answer = make_memory_file()
+    errors = make_memory_file()
+    process = copy_process()
+    if process == 0
+        replace_file(2, errors)
+        connect_again!(store)
+        store.connection = answer
+        start_reading!(store)
+        send_answer(answer, answer_request(store, holder, question.words, question.input))
+        end_process(0)
+    end
+    wait_for_process(process)
+    bytes = read_memory_file(answer)
+    fault = read_memory_file(errors)
+    close_file(answer)
+    close_file(errors)
+    if ncodeunits(bytes) == 0
+        return make_error_answer(combine_texts(["a fault in the server in the command ", command, ": ", remove_line_end(fault)]))
+    end
+    return Answer(get_byte(bytes, 1) == 48, get_text_part(bytes, 2, ncodeunits(bytes)))
+end
+
+# Whether a command only reads the program.
+function is_read_command(command::String)
+    return command == "uses" || command == "show" || command == "list" || command == "compare"
+end

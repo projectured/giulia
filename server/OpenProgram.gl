@@ -220,10 +220,11 @@ mutable struct Holder
     errors::Int                              # the file of the messages of the server, because a request writes its own into the file of its fault
     check::Int                               # the check of the program of the holder; a copy can change its own program
     collect_count::Int                       # the number of collects of the store when the holder read the program
+    fixed::Int                               # in a request of an instance, the program that its reads see for the branch of the holder, or 0
 end
 
 function make_holder()
-    return Holder(make_store(), "", BoundProgram[], 0, false, 0, -1, 0, 2, 0, 0)
+    return Holder(make_store(), "", BoundProgram[], 0, false, 0, -1, 0, 2, 0, 0, 0)
 end
 
 # The program with a number: the one of the holder, which the first request of a copy takes, or one from the store.
@@ -236,6 +237,15 @@ function open_held_program(holder::Holder, store::Store, number::Int)::BoundProg
         return held
     end
     return open_program(store, number)
+end
+
+# The program of a branch that a read sees. In a request of an instance, the branch of the holder has the program that it had at the start of the request,
+# with the edits of the request. Otherwise it is the newest one.
+function get_read_program(store::Store, holder::Holder, branch::String)
+    if holder.fixed != 0 && branch == holder.branch
+        return holder.fixed
+    end
+    return get_branch_program(store, branch)
 end
 
 # Whether the holder has the program `number` of the store with its newest check, and no collect changed the store after the holder read the program. A new

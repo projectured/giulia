@@ -812,8 +812,9 @@ merge with the tools, so their code can not call a tool.
 **A question.** The run process gets `giulia_send_question` and `giulia_read_answer`. The library of the `ccall` is the constant `RUN_PROCESS = ""`,
 because `dlopen("")` gives the main program; a probe showed that `dlsym` then finds an exported function. *Found during the work:* this is not new. The
 build links `giulia` with `-rdynamic`, so it exports each function, and the server already calls its own runtime with `const RUNTIME = ""`. A question is a message of a new kind on the connection of the
-request, with the words and the input of a command. The copy answers it with `answer_request`, as for the agent. The time of the questions counts in the
-time limit of the request.
+request, with the words and the input of a command. The copy answers it with `answer_request`, as for the agent. *Found during the work:* the time limit
+of a request counts the processor time of the instance, so the wait for an answer does not count in it, and the signal of the limit waits until the end of
+the exchange.
 
 **The edit of a request.** The first edit question starts an edit of the held program of the branch, in the program that the branch had at the first
 question of the request. Each edit question makes its edit and finishes it, so the next read sees it. An edit that the program refuses is an error of the
@@ -859,8 +860,14 @@ is a message from the copy to the server, which keeps the copy alive until it se
    - *Found during the work:* a request reads the merge from the store, because a holder keeps only the newest program of its branch. Step 4 did this
      only for an instance with an older program. Step 7 measures the cost.
    - *A limit:* two instances that start at the same time in a store without the branch `tools` can both try to make it, and one start then fails.
-3. The questions: the two C functions, the loop of the copy, and the tools that read: `find_uses`, `find_callers`, `get_text`, `compare_programs`,
-   `get_groups` and `find_definitions`. The tests give the same answer from a command and from code for each one.
+3. ~~The questions: the two C functions, the loop of the copy, and the tools that read: `find_uses`, `find_callers`, `get_text`, `compare_programs`,
+   `get_groups` and `find_definitions`. The tests give the same answer from a command and from code for each one.~~ **Done:** `InstanceCommandTest` has
+   130 checks. The copy of the holder answers each question in a copy of itself with a connection of its own to the store, so a command that is refused
+   ends only that copy, and the code gets the reason as an error. The tools read the JSON of the answer with a small reader of their own.
+   - *Found during the work:* the copy fixes the program of the branch at the start of the request, and not at the first question, so each read of a
+     request sees the same program. A read of another branch sees its newest program.
+   - *Found during the work:* the reads of a question take the holder, so `compare` now takes it too.
+   - Until part 4, the copy refuses each command of a question that is not `uses`, `show`, `list` or `compare`.
 4. The edit of a request and its end: the tools that change the program, `keep` and `drop`, the merge as `set` does it, and a test point at each step
    of the end. The tests are the done condition of step 6.
 5. The documents: [the tools of an agent](../../documentation/design/agent-tools.md), [the anatomy](../../documentation/design/system-anatomy.md),

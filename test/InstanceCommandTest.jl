@@ -304,6 +304,70 @@ end
         end
     end
 
+    @testset "each tool that reads gives in code what its command gives" begin
+        with_instance_server(; program = EXAMPLE_PROGRAM) do send, server, folder
+            @test first(send("branch", "other", "main")) == 0
+            @test first(send("set", "other"; input = replace(EXAMPLE_PROGRAM, "2:length(table.rows)" => "1:length(table.rows)"))) == 0
+            ask_json(send, "start", "main", "work")
+            value(code) = ask_json(send, "evaluate", "work", code)["value"]
+            shown(texts) = repr(String[string(text) for text in texts]; context = :limit => true)
+            group = ask_json(send, "list", "main")["groups"][1]["group"]
+            # Each value of an answer, as one list of texts in code and from the JSON of the command.
+            function list_uses(answer)
+                texts = String[]
+                for uses in answer["uses"], definition in uses["definitions"]
+                    push!(texts, uses["thing"], definition["slot"], definition["lines"]...)
+                end
+                return texts
+            end
+            uses_code(call) = "texts = String[]\nfor uses in $call\n    for definition in uses.definitions\n        push!(texts, uses.thing)\n" *
+                              "        push!(texts, definition.slot)\n        for line in definition.lines\n            push!(texts, line)\n        end\n    end\nend\ntexts"
+            @test value(uses_code("find_uses(program, [\"Row\", \"Table.rows\"])")) == shown(list_uses(ask_json(send, "uses", "main", "Row", "Table.rows", "--all")))
+            @test value(uses_code("find_uses(program, [\"Row\"], [\"$group\"])")) == shown(list_uses(ask_json(send, "uses", "main", "Row", "--in", group, "--all")))
+            callers = unique(definition["slot"] for uses in ask_json(send, "uses", "main", "Row", "--all")["uses"] for definition in uses["definitions"])
+            @test value("find_callers(program, \"Row\")") == shown(callers)
+            @test value("get_text(program, \"sum_column\")") == repr(ask_json(send, "show", "main", "sum_column")["text"]; context = :limit => true)
+            group_text = last(send("show", "main", group))
+            @test value("get_text(program, \"$group\")") == repr(group_text[findfirst("\n\n", group_text).stop + 1:end]; context = :limit => true)
+            changes = ask_json(send, "compare", "main", "other", "--all")["changes"]
+            @test !isempty(changes)
+            @test value("texts = String[]\nfor change in compare_programs(program, get_program(\"other\"))\n    push!(texts, change.slot)\n    push!(texts, change.change)\nend\ntexts") ==
+                  shown(vcat(([change["slot"], change["change"]] for change in changes)...))
+            groups = ask_json(send, "list", "main", "--all")["groups"]
+            @test value("texts = String[]\nfor group in get_groups(program)\n    push!(texts, group.name)\n    push!(texts, group.comment)\nend\ntexts") ==
+                  shown(vcat(([group["group"], get(group, "comment", "")] for group in groups)...))
+            @test value("counts = Int[]\nfor group in get_groups(program)\n    push!(counts, group.definitions)\nend\ncounts") == repr([group["definitions"] for group in groups])
+            definitions_code(call) = "texts = String[]\nfor definition in $call\n    push!(texts, definition.slot)\n    for line in definition.lines\n" *
+                                     "        push!(texts, line)\n    end\nend\ntexts"
+            list_definitions(answer) = vcat(String[], ([definition["slot"], definition["lines"]...] for definition in answer["definitions"])...)
+            @test value(definitions_code("find_definitions(program, \"rows\")")) == shown(list_definitions(ask_json(send, "list", "main", "rows", "--all")))
+            @test value(definitions_code("find_definitions(program, \"Row(\", [\"$group\"])")) == shown(list_definitions(ask_json(send, "list", "main", "Row(", "--in", group, "--all")))
+            # A command that the server refuses is an error of the code with the reason of the server, and code can not send a command that changes something.
+            answer = ask_json(send, "evaluate", "work", "get_text(program, \"nobody\")")
+            @test (answer["code"], answer["outcome"], answer["reason"]) == (1, "stopped", ask_json(send, "show", "main", "nobody")["error"])
+            answer = ask_json(send, "evaluate", "work", "ask_server([\"set\", \"main\"], \"const X = 1\")")
+            @test (answer["code"], answer["reason"]) == (1, "code in an instance can not send the command set")
+            @test value("length(find_uses(program, [\"Row\"]))") == "1"
+        end
+    end
+
+    @testset "the reads of a request see the program that the branch had at the start of the request" begin
+        with_instance_server() do send, server, folder
+            ask_json(send, "start", "main", "a")
+            limit = find_long_limit(send)
+            old = ask_json(send, "show", "main", "take_step")["text"]
+            long = @async ask_json(send, "evaluate", "a", "count_steps($(2 * limit))\nget_text(program, \"take_step\")")
+            sleep(0.5)
+            set_program!(send, replace(INSTANCE_COMMAND_PROGRAM, "rem(index, 7)" => "rem(index, 5)"))
+            # The program changed while the code counted, so the read came after the change.
+            @test !istaskdone(long)
+            @test fetch(long)["value"] == repr(old)
+            newest = ask_json(send, "show", "main", "take_step")["text"]
+            @test newest != old
+            @test ask_json(send, "evaluate", "a", "get_text(program, \"take_step\")")["value"] == repr(newest)
+        end
+    end
+
     @testset "forget, stop and instances" begin
         with_instance_server() do send, server, folder
             ask_json(send, "start", "main", "a"), ask_json(send, "start", "main", "b", "--no-backup")

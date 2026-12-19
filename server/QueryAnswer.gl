@@ -134,7 +134,7 @@ end
 
 # Say where some things are used. `unbound` has the definitions with the same name where it has no thing yet.
 function answer_uses(store::Store, holder::Holder, branch::String, query::QueryParameters)
-    number = get_branch_program(store, branch)
+    number = get_read_program(store, holder, branch)
     bound = open_held_program(holder, store, number)
     groups = find_query_groups(bound, query)
     entries = make_answer_entries(query)
@@ -191,7 +191,7 @@ end
 
 # Give the groups of a program, the definitions of some groups, or the definitions that contain a text.
 function answer_list(store::Store, holder::Holder, branch::String, query::QueryParameters)
-    number = get_branch_program(store, branch)
+    number = get_read_program(store, holder, branch)
     bound = open_held_program(holder, store, number)
     groups = find_query_groups(bound, query)
     entries = make_answer_entries(query)
@@ -266,11 +266,11 @@ end
 # ------------------------------------------------------------------------------------------------------------------------- comparisons
 
 # Say what the program of the second branch has that the first one does not have.
-function answer_compare(store::Store, old_branch::String, branch::String, query::QueryParameters)
-    old_number = get_branch_program(store, old_branch)
-    number = get_branch_program(store, branch)
-    old_bound = open_program(store, old_number)
-    bound = open_program(store, number)
+function answer_compare(store::Store, holder::Holder, old_branch::String, branch::String, query::QueryParameters)
+    old_number = get_read_program(store, holder, old_branch)
+    number = get_read_program(store, holder, branch)
+    old_bound = open_held_program(holder, store, old_number)
+    bound = open_held_program(holder, store, number)
     entries = make_answer_entries(query)
     writer = make_json_writer()
     open_object!(writer)

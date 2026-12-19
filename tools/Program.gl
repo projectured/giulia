@@ -11,3 +11,461 @@ end
 function get_program(branch::String)
     return BranchProgram(branch)
 end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the read tools
+
+# A definition that a query found, with its lines that have what the query looks for.
+struct FoundDefinition
+    slot::String
+    lines::Vector{String}
+end
+
+# The definitions that use a thing. A name that no thing has, but that some definitions use, is not bound.
+struct ThingUses
+    thing::String
+    is_bound::Bool
+    definitions::Vector{FoundDefinition}
+end
+
+# A group of a program, with the number of its definitions and the first line of its comment, or an empty text.
+struct ProgramGroup
+    name::String
+    definitions::Int
+    comment::String
+end
+
+# A thing that differs in two programs, and how it differs: `added`, `removed`, `changed`, `renamed`, `moved`, `numbered` or `bound`.
+struct ChangedThing
+    slot::String
+    change::String
+end
+
+# The definitions that use each thing, in all groups or in some groups.
+function find_uses(program::BranchProgram, things::Vector{String})::Vector{ThingUses}
+    return find_uses(program, things, String[])
+end
+
+function find_uses(program::BranchProgram, things::Vector{String}, groups::Vector{String})::Vector{ThingUses}
+    reader = AnswerReader(ask_server(make_query_words("uses", program, things, groups), ""), 1)
+    uses = ThingUses[]
+    take_answer_byte!(reader, 123)
+    while has_more_values!(reader)
+        key = read_answer_key!(reader)
+        if key == "uses" || key == "unbound"
+            take_answer_byte!(reader, 91)
+            while has_more_values!(reader)
+                push!(uses, read_thing_uses!(reader))
+            end
+        else
+            skip_answer_value!(reader)
+        end
+    end
+    return uses
+end
+
+# The slots of the definitions that use a thing, each one time.
+function find_callers(program::BranchProgram, thing::String)
+    callers = String[]
+    for uses in find_uses(program, [thing])
+        for definition in uses.definitions
+            if !has_answer_text(callers, definition.slot)
+                push!(callers, definition.slot)
+            end
+        end
+    end
+    return callers
+end
+
+# The text of a thing, as `show` gives it. A group is a thing too.
+function get_text(program::BranchProgram, thing::String)
+    text = ask_server(["show", program.branch, thing], "")
+    # One group comes as its text, after a line with the number of the program and an empty line.
+    if codeunit(text, 1) == UInt8(35)
+        for place in 1:(ncodeunits(text) - 1)
+            if codeunit(text, place) == UInt8(10) && codeunit(text, place + 1) == UInt8(10)
+                return get_answer_part(text, place + 2, ncodeunits(text))
+            end
+        end
+        return ""
+    end
+    reader = AnswerReader(text, 1)
+    found = ""
+    take_answer_byte!(reader, 123)
+    while has_more_values!(reader)
+        if read_answer_key!(reader) == "text"
+            found = read_answer_text!(reader)
+        else
+            skip_answer_value!(reader)
+        end
+    end
+    return found
+end
+
+# The things that differ from the program of one branch to that of another.
+function compare_programs(old::BranchProgram, program::BranchProgram)
+    reader = AnswerReader(ask_server(["compare", old.branch, program.branch, "--all"], ""), 1)
+    changes = ChangedThing[]
+    take_answer_byte!(reader, 123)
+    while has_more_values!(reader)
+        if read_answer_key!(reader) == "changes"
+            take_answer_byte!(reader, 91)
+            while has_more_values!(reader)
+                slot = ""
+                change = ""
+                take_answer_byte!(reader, 123)
+                while has_more_values!(reader)
+                    key = read_answer_key!(reader)
+                    if key == "slot"
+                        slot = read_answer_text!(reader)
+                    elseif key == "change"
+                        change = read_answer_text!(reader)
+                    else
+                        skip_answer_value!(reader)
+                    end
+                end
+                push!(changes, ChangedThing(slot, change))
+            end
+        else
+            skip_answer_value!(reader)
+        end
+    end
+    return changes
+end
+
+# The groups of a program.
+function get_groups(program::BranchProgram)
+    reader = AnswerReader(ask_server(["list", program.branch, "--all"], ""), 1)
+    groups = ProgramGroup[]
+    take_answer_byte!(reader, 123)
+    while has_more_values!(reader)
+        if read_answer_key!(reader) == "groups"
+            take_answer_byte!(reader, 91)
+            while has_more_values!(reader)
+                name = ""
+                count = 0
+                comment = ""
+                take_answer_byte!(reader, 123)
+                while has_more_values!(reader)
+                    key = read_answer_key!(reader)
+                    if key == "group"
+                        name = read_answer_text!(reader)
+                    elseif key == "definitions"
+                        count = read_answer_number!(reader)
+                    elseif key == "comment"
+                        comment = read_answer_text!(reader)
+                    else
+                        skip_answer_value!(reader)
+                    end
+                end
+                push!(groups, ProgramGroup(name, count, comment))
+            end
+        else
+            skip_answer_value!(reader)
+        end
+    end
+    return groups
+end
+
+# The definitions that have a text, in all groups or in some groups, each one with its lines that have the text.
+function find_definitions(program::BranchProgram, text::String)::Vector{FoundDefinition}
+    return find_definitions(program, text, String[])
+end
+
+function find_definitions(program::BranchProgram, text::String, groups::Vector{String})::Vector{FoundDefinition}
+    reader = AnswerReader(ask_server(make_query_words("list", program, [text], groups), ""), 1)
+    definitions = FoundDefinition[]
+    take_answer_byte!(reader, 123)
+    while has_more_values!(reader)
+        if read_answer_key!(reader) == "definitions"
+            definitions = read_found_definitions!(reader)
+        else
+            skip_answer_value!(reader)
+        end
+    end
+    return definitions
+end
+
+# The words of a query of all entries: the command, the branch, the things, and the groups after `--in`.
+function make_query_words(command::String, program::BranchProgram, things::Vector{String}, groups::Vector{String})
+    words = [command, program.branch]
+    for thing in things
+        push!(words, thing)
+    end
+    if length(groups) > 0
+        push!(words, "--in")
+        for group in groups
+            push!(words, group)
+        end
+    end
+    push!(words, "--all")
+    return words
+end
+
+function read_thing_uses!(reader::AnswerReader)
+    thing = ""
+    is_bound = true
+    definitions = FoundDefinition[]
+    take_answer_byte!(reader, 123)
+    while has_more_values!(reader)
+        key = read_answer_key!(reader)
+        if key == "thing"
+            thing = read_answer_text!(reader)
+        elseif key == "name"
+            thing = read_answer_text!(reader)
+            is_bound = false
+        elseif key == "definitions"
+            definitions = read_found_definitions!(reader)
+        else
+            skip_answer_value!(reader)
+        end
+    end
+    return ThingUses(thing, is_bound, definitions)
+end
+
+function read_found_definitions!(reader::AnswerReader)
+    definitions = FoundDefinition[]
+    take_answer_byte!(reader, 91)
+    while has_more_values!(reader)
+        slot = ""
+        lines = String[]
+        take_answer_byte!(reader, 123)
+        while has_more_values!(reader)
+            key = read_answer_key!(reader)
+            if key == "slot"
+                slot = read_answer_text!(reader)
+            elseif key == "lines"
+                lines = read_answer_texts!(reader)
+            else
+                skip_answer_value!(reader)
+            end
+        end
+        push!(definitions, FoundDefinition(slot, lines))
+    end
+    return definitions
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the questions
+
+const RUN_PROCESS = ""                       # the library of the functions of the run process: the run process itself
+
+# Send the words of a command and its input to the server, and give the text of the answer. A command that the server refuses is an error of the code,
+# with the reason of the server.
+function ask_server(words::Vector{String}, input::String)
+    question = UInt8[]
+    for word in words
+        for index in 1:ncodeunits(word)
+            if codeunit(word, index) == UInt8(10)
+                error("a word of a command has no line end")
+            end
+            push!(question, codeunit(word, index))
+        end
+        push!(question, UInt8(10))
+    end
+    push!(question, UInt8(10))
+    for index in 1:ncodeunits(input)
+        push!(question, codeunit(input, index))
+    end
+    size = ccall((:giulia_send_question, RUN_PROCESS), Int, (Ptr{UInt8}, Int), question, length(question))
+    if size < 0
+        error("no server answers a question of this code")
+    end
+    bytes = UInt8[]
+    while length(bytes) < size
+        push!(bytes, UInt8(0))
+    end
+    is_good = ccall((:giulia_read_answer, RUN_PROCESS), Int, (Ptr{UInt8}, Int), bytes, length(bytes))
+    text = String(copy(bytes))
+    if is_good != 1
+        error(read_answer_error(text))
+    end
+    return text
+end
+
+# The reason in the answer of a command that the server refused.
+function read_answer_error(text::String)
+    reader = AnswerReader(text, 1)
+    if peek_answer_byte!(reader) != 123
+        return text
+    end
+    take_answer_byte!(reader, 123)
+    while has_more_values!(reader)
+        if read_answer_key!(reader) == "error"
+            return read_answer_text!(reader)
+        end
+        skip_answer_value!(reader)
+    end
+    return text
+end
+
+function has_answer_text(texts::Vector{String}, text::String)
+    for other in texts
+        if other == text
+            return true
+        end
+    end
+    return false
+end
+
+function get_answer_part(text::String, first::Int, last::Int)
+    bytes = UInt8[]
+    for index in first:last
+        push!(bytes, codeunit(text, index))
+    end
+    return String(copy(bytes))
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the JSON of an answer
+
+# A reader of the JSON of an answer, which reads one value after the other from a place on.
+mutable struct AnswerReader
+    text::String
+    place::Int
+end
+
+# The byte at the place after the spaces and the line ends, or -1 at the end of the text.
+function peek_answer_byte!(reader::AnswerReader)
+    while reader.place <= ncodeunits(reader.text)
+        byte = Int(codeunit(reader.text, reader.place))
+        if byte != 32 && byte != 10
+            return byte
+        end
+        reader.place = reader.place + 1
+    end
+    return -1
+end
+
+function take_answer_byte!(reader::AnswerReader, byte::Int)
+    if peek_answer_byte!(reader) != byte
+        error("the answer of the server is not the JSON that the tools read")
+    end
+    reader.place = reader.place + 1
+end
+
+# The byte at the place, which can be a space. The place moves behind it.
+function take_next_byte!(reader::AnswerReader)
+    if reader.place > ncodeunits(reader.text)
+        error("the answer of the server ends in a value")
+    end
+    byte = Int(codeunit(reader.text, reader.place))
+    reader.place = reader.place + 1
+    return byte
+end
+
+# Whether a list or an object has one more value. The place moves behind the comma before the value, or behind the end of the list or the object.
+function has_more_values!(reader::AnswerReader)
+    byte = peek_answer_byte!(reader)
+    if byte == 93 || byte == 125
+        reader.place = reader.place + 1
+        return false
+    elseif byte == 44
+        reader.place = reader.place + 1
+    elseif byte == -1
+        error("the answer of the server ends in a list or an object")
+    end
+    return true
+end
+
+function read_answer_key!(reader::AnswerReader)
+    key = read_answer_text!(reader)
+    take_answer_byte!(reader, 58)
+    return key
+end
+
+function read_answer_text!(reader::AnswerReader)
+    take_answer_byte!(reader, 34)
+    bytes = UInt8[]
+    byte = take_next_byte!(reader)
+    while byte != 34
+        if byte == 92
+            escape = take_next_byte!(reader)
+            if escape == 110
+                push!(bytes, UInt8(10))
+            elseif escape == 117
+                code = 0
+                for index in 1:4
+                    code = 16 * code + read_hex_digit(take_next_byte!(reader))
+                end
+                append_character!(bytes, code)
+            else
+                push!(bytes, UInt8(escape))
+            end
+        else
+            push!(bytes, UInt8(byte))
+        end
+        byte = take_next_byte!(reader)
+    end
+    return String(copy(bytes))
+end
+
+function read_answer_texts!(reader::AnswerReader)
+    texts = String[]
+    take_answer_byte!(reader, 91)
+    while has_more_values!(reader)
+        push!(texts, read_answer_text!(reader))
+    end
+    return texts
+end
+
+function read_answer_number!(reader::AnswerReader)
+    sign = 1
+    if peek_answer_byte!(reader) == 45
+        sign = -1
+        reader.place = reader.place + 1
+    end
+    number = 0
+    while reader.place <= ncodeunits(reader.text) && codeunit(reader.text, reader.place) >= UInt8(48) && codeunit(reader.text, reader.place) <= UInt8(57)
+        number = 10 * number + Int(codeunit(reader.text, reader.place)) - 48
+        reader.place = reader.place + 1
+    end
+    return sign * number
+end
+
+# Move the place behind a value of any kind.
+function skip_answer_value!(reader::AnswerReader)::Int
+    byte = peek_answer_byte!(reader)
+    if byte == 34
+        read_answer_text!(reader)
+    elseif byte == 123 || byte == 91
+        reader.place = reader.place + 1
+        while has_more_values!(reader)
+            if byte == 123
+                read_answer_key!(reader)
+            end
+            skip_answer_value!(reader)
+        end
+    else
+        while reader.place <= ncodeunits(reader.text) && !is_answer_value_end(Int(codeunit(reader.text, reader.place)))
+            reader.place = reader.place + 1
+        end
+    end
+    return 0
+end
+
+function is_answer_value_end(byte::Int)
+    return byte == 44 || byte == 93 || byte == 125 || byte == 32 || byte == 10
+end
+
+function read_hex_digit(byte::Int)
+    if byte >= 48 && byte <= 57
+        return byte - 48
+    elseif byte >= 97 && byte <= 102
+        return byte - 87
+    elseif byte >= 65 && byte <= 70
+        return byte - 55
+    end
+    error("the answer of the server has a wrong escape")
+end
+
+# Put the bytes of a character in UTF-8. A JSON escape gives a character with a number below 65536.
+function append_character!(bytes::Vector{UInt8}, code::Int)
+    if code < 128
+        push!(bytes, UInt8(code))
+    elseif code < 2048
+        push!(bytes, UInt8(192 + div(code, 64)))
+        push!(bytes, UInt8(128 + rem(code, 64)))
+    else
+        push!(bytes, UInt8(224 + div(code, 4096)))
+        push!(bytes, UInt8(128 + rem(div(code, 64), 64)))
+        push!(bytes, UInt8(128 + rem(code, 64)))
+    end
+end

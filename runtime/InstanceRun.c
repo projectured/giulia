@@ -214,6 +214,57 @@ static bool read_message(int connection, Reader *reader) {
     return true;
 }
 
+// ------------------------------------------------------------------------------------------------------------------ the questions of the code
+
+// The code of a request asks the server through the tools of an agent, on the connection of the request. A question is a message of the instance that
+// starts with `QUESTION` in the place of an outcome, and has a text: the words of a command, each with a line end, then an empty line, and the input.
+// The answer has 1 when the command was good, or 0, and then its text.
+enum { QUESTION = -2 };
+
+static int question_connection = -1;    // the connection of the request that runs now, or -1
+static char *answer_bytes;
+static int64_t answer_size = -1;
+static bool is_good_answer;
+
+// Send a question, and keep its answer for `giulia_read_answer`. Return the number of bytes of the answer, or -1 when none came. The limit of a request
+// counts processor time, so the wait for the answer does not count. Its signal waits until the end of the exchange, so no message stays half written.
+int64_t giulia_send_question(const char *bytes, int64_t size) {
+    sigset_t limit, old;
+    sigemptyset(&limit);
+    sigaddset(&limit, SIGPROF);
+    sigprocmask(SIG_BLOCK, &limit, &old);
+    free(answer_bytes);
+    answer_bytes = NULL;
+    answer_size = -1;
+    Reader reader;
+    if (question_connection >= 0 && size >= 0) {
+        Writer question = make_answer();
+        add_number(&question, QUESTION);
+        add_text(&question, bytes, size);
+        send_answer(question_connection, &question, 0);
+        if (read_message(question_connection, &reader)) {
+            is_good_answer = take_number(&reader) == 1;
+            Text *text = take_text(&reader);
+            if (!reader.is_short) {
+                answer_size = text->count;
+                answer_bytes = allocate(1, text->count + 1);
+                memcpy(answer_bytes, text->bytes, text->count);
+            }
+            free(text);
+            free((char *)reader.bytes);
+        }
+    }
+    sigprocmask(SIG_SETMASK, &old, NULL);
+    return answer_size;
+}
+
+// Copy the answer of the last question into the bytes of the code. Return 1 when the command was good, 0 when it was not, and -1 without an answer.
+int64_t giulia_read_answer(char *bytes, int64_t size) {
+    if (answer_size < 0) return -1;
+    memcpy(bytes, answer_bytes, size < answer_size ? size : answer_size);
+    return is_good_answer ? 1 : 0;
+}
+
 // ------------------------------------------------------------------------------------------------------------------------------------ variables
 
 static bool is_same_text(const Text *text, const Text *other) {
@@ -449,7 +500,9 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
     hold_variables();
     struct timespec start;
     clock_gettime(CLOCK_MONOTONIC, &start);
+    question_connection = connection;
     enum Outcome outcome = call_function(&program, evaluation->code_offset, 0, result, arguments, evaluation->time_limit);
+    question_connection = -1;
     int64_t microseconds = measure_microseconds(&start);
     if (outcome != COMPLETE) {
         int64_t size;

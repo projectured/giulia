@@ -148,7 +148,7 @@ giulia stop work
 
 ## Code that changes the program
 
-**Planned** in step 6 of the plan. Code in an instance can read and change the program of its branch with the same functions as the commands. A change in
+Step 6 of the plan builds it. Code in an instance can read and change the program of its branch with the same functions as the commands. A change in
 many places is then one request:
 
 ```julia
@@ -167,6 +167,11 @@ end
 - **`program` is a variable of each instance.** **Built:** the first request of `start` sets it with `get_program`, which it names by the number of its
   thing. It is a `BranchProgram`, which holds only the name of the branch. `get_program("main")` gives the program of another branch, and a request can
   only read it.
+- **The tools that read are the queries.** **Built:** `find_uses`, `find_callers`, `get_text`, `compare_programs`, `get_groups` and `find_definitions`.
+  Each one sends the words of its command, such as `uses main sum_column --all`, as a question on the connection of the request. The copy of the holder
+  answers it with the code of the command, as for an agent, and the tool reads the JSON of the answer into a small struct. So a command and code give the
+  same answer. The reads see the program that the branch had at the start of the request. A command that the server refuses is an error of the code,
+  with the reason of the server.
 - **One table** that gives each command its function, with the help from this table, comes after this plan. It needs functions as values, which plan B
   adds, and the keyword arguments and a variable number of arguments of plan A.
 - **A thing is a text,** such as `"sum_column"` or `"State.speed"`, as in the commands.
@@ -190,7 +195,8 @@ The tests of the tools are [QueryTest.jl](../../test/QueryTest.jl) and [WholeTex
 
 ## Limits of today
 
-- The code of an agent can not call the tools that ask the server yet: it has only `get_program`. Only the server in the language has instances. A
+- The code of an agent can read the program, but it can not change it yet: the server refuses each command of a question that is not `uses`, `show`,
+  `list` or `compare`. Only the server in the language has instances. A
   request reads the program of its instance from the store, because a holder keeps only the newest program of its branch. After `collect` wrote a new code file, an instance
   takes no new code, and the agent starts a new one.
 - The comment of a definition can not start with a line such as `# group motion.gl`, because such a line starts a group in the text of a program.
