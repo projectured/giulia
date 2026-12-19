@@ -141,6 +141,7 @@ int run_client(int argument_count, char **arguments);
 _Noreturn void run_program(int connection, const char *folder);
 _Noreturn void start_server(const char *folder);
 void run_executable(int argument_count, char **arguments);
+const char *get_executable_run_process(int64_t *size);
 
 bool read_bytes(int file, void *bytes, size_t size);
 void read_request(void *bytes, size_t size);

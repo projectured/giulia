@@ -540,7 +540,7 @@ Step 2 gives the same to five other things. So the record of a test, the code fi
     number 19, and its answer is the methods that fit best, one in each line. Six new functions of `LanguageProgram.gl` give the texts of stock Julia: the
     selection, open values, `nothing`, `===` and `typeof`, arrays of open types, and boxes through 200 values and two searches. The checker tests have the
     refusals, two methods without a winner, and a new method that makes the compiler check again only `f()`, whose call it wins, and not `g()`.
-    Decisions 99 to 101 hold the design.
+    Decisions 100 to 102 hold the design.
   - Facts that the work found:
     - `Base.return_types` of Julia gives one type for each method that can fit, so for a method with an abstract argument it gives more than one. The
       checker test of the selection compares with written types.

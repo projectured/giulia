@@ -43,7 +43,7 @@ two libraries in the packages `libsqlite3-0` and `libllvm22`.
 The server that is written in the language does not need Julia. The agents do not use it yet. A clone starts it from the machine code in the folder `seed`:
 
 ```
-cc -std=c11 -D_GNU_SOURCE -O2 -rdynamic -o giulia runtime/*.c
+sh runtime/compile.sh giulia
 ./giulia start store &   # the first start compiles the server of the clone, and then runs it; store/giulia is its command
 ```
 
