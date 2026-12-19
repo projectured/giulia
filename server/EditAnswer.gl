@@ -56,7 +56,15 @@ end
 
 # End the request when a program can not take the edit.
 function check_edit(bound::BoundProgram)
-    link = bound.program.store
+    refusal = find_edit_refusal(bound)
+    if !refusal.is_good
+        link = bound.program.store
+        end_request(link.store, refusal)
+    end
+end
+
+# The answer that refuses an edit that a program can not take, or a good answer without a text when it can take it.
+function find_edit_refusal(bound::BoundProgram)
     if length(bound.error_lines) > 0
         writer = make_json_writer()
         open_object!(writer)
@@ -70,10 +78,11 @@ function check_edit(bound::BoundProgram)
         end
         close_list!(writer)
         close_object!(writer)
-        end_request(link.store, make_answer(false, writer))
+        return make_answer(false, writer)
     elseif bound.fault != ""
-        refuse_request(link.store, bound.fault)
+        return make_error_answer(bound.fault)
     end
+    return Answer(true, "")
 end
 
 # The number of a program in a request, or 0.
@@ -136,15 +145,38 @@ function answer_edit(store::Store, holder::Holder, branch::String, from::String,
     make_edit!(edited, command)
     finish_edit!(edited)
     check_edit(edited)
-    given = list_numbers(edited, edited.given_things)
+    stored = store_edit!(store, holder, branch, edited, number, chance, last_number)
+    if !stored.refusal.is_good
+        return stored.refusal
+    end
+    bound = stored.programs[1]
+    return answer_changes(bound, stored.number, list_edited_things(bound, stored.changes, list_numbers(edited, edited.given_things)), has_tests(command))
+end
+
+# An edit as the branch has it after a store: the program with the edit and its number, and the parts that changed. Or why the edit did not take effect.
+struct StoredEdit
+    programs::Vector{BoundProgram}           # the program with the edit, or none when the edit did not take effect
+    number::Int
+    changes::Vector{PartChange}
+    refusal::Answer                          # a good answer without a text when the edit took effect
+end
+
+# Store an edit that a request made in the program `number` as the new program of the branch. When the branch has another program now, the edit is merged
+# into it, and takes effect only as a whole. An edit that changes nothing stores nothing.
+function store_edit!(store::Store, holder::Holder, branch::String, edited::BoundProgram, number::Int, chance::UInt64, last_number::Int)
+    known = get_branch_program(store, branch)
     while true
         bound = edited
         if number != known
-            bound = merge_edit(edited, known, number, chance)
+            merged = merge_edit(edited, known, number, chance)
+            if !merged.refusal.is_good
+                return StoredEdit(BoundProgram[], known, PartChange[], merged.refusal)
+            end
+            bound = merged.programs[1]
         end
         changes = list_changes(bound)
         if length(changes) == 0
-            return answer_changes(bound, known, list_edited_things(bound, changes, given), has_tests(command))
+            return StoredEdit([bound], known, changes, Answer(true, ""))
         end
         start_writing!(store)
         if find_branch(store, branch) == known
@@ -152,7 +184,7 @@ function answer_edit(store::Store, holder::Holder, branch::String, from::String,
             new_number = write_program!(bound, branch, [known], changes)
             end_writing!(store)
             keep_written_program!(holder, branch, bound, new_number)
-            return answer_changes(bound, new_number, list_edited_things(bound, changes, given), has_tests(command))
+            return StoredEdit([bound], new_number, changes, Answer(true, ""))
         end
         # Another agent was faster.
         cancel_writing!(store)
@@ -160,7 +192,8 @@ function answer_edit(store::Store, holder::Holder, branch::String, from::String,
     end
 end
 
-# The program `target` of the branch with an edit that a request made in the older program `base`. The whole edit holds, or the request ends with the conflicts.
+# The program `target` of the branch with an edit that a request made in the older program `base`. The whole edit holds, or the answer has the conflicts or
+# the errors of the merged program.
 function merge_edit(edited::BoundProgram, target::Int, base::Int, chance::UInt64)
     link = edited.program.store
     bound = open_program(link.store, target)
@@ -185,11 +218,11 @@ function merge_edit(edited::BoundProgram, target::Int, base::Int, chance::UInt64
     if length(conflicts) == 0
         finish_edit!(bound)
     end
-    check_edit(bound)
-    if length(conflicts) > 0
-        end_request(link.store, make_conflict_answer(target, conflicts))
+    refusal = find_edit_refusal(bound)
+    if refusal.is_good && length(conflicts) > 0
+        refusal = make_conflict_answer(target, conflicts)
     end
-    return bound
+    return StoredEdit([bound], target, PartChange[], refusal)
 end
 
 # The things that an edit changed, and those that the merged program must have for them: what they use, their functions, and their groups.

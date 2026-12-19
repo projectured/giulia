@@ -1,6 +1,6 @@
 # Design decisions
 
-> **Kind:** decision · **For:** developer · **Status:** current · **Stands on:** [requirements.md](../requirement/requirements.md)
+> **Kind:** decision · **For:** developer · **Status:** current · **Stands on:** [accepted-requirements.md](../requirement/accepted-requirements.md)
 
 This document says why Giulia is built in this way, and which other way was rejected. Each decision names its
 state, who decided it, and the probe or the test that shows its claim.
@@ -13,7 +13,7 @@ approved.
 
 **Built. The syntax: the owner. The same result: a proposal, open. One way: the owner, 2026-12-18.** Giulia takes the syntax of Julia. It can
 reject a Julia program, but a Julia program that it accepts gives the result that stock Julia gives. The compatibility goes one way, as
-[GR-JULIA-PROGRAMS](../requirement/requirements.md#gr-julia-programs) says: a program of Giulia can use names that stock Julia does not have.
+[GR-JULIA-PROGRAMS](../requirement/accepted-requirements.md#gr-julia-programs) says: a program of Giulia can use names that stock Julia does not have.
 
 - **Why:** agents write Julia well, existing code can move one function at a time, and stock Julia checks the
   compiler. The comparison found two faults that the example did not show.
@@ -60,7 +60,8 @@ key. Decision 29 says what the object is.
 
 ## 5. The compiler records what it reads
 
-**Built in [compiler/](../../compiler/), and planned for the server**, in
+**Built in [compiler/](../../compiler/). The server in the language keeps the records in its store**
+([decision 69](#69-the-store-keeps-all-answers-of-the-compiler)), by
 [the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md). **A proposal, after a
 question of the owner.** The compiler is a set of questions. Each one gets its facts
 through one function, which writes down what was read. An answer fits a program when each recorded question
@@ -75,7 +76,7 @@ has the same answer there.
 
 ## 6. After an edit, mark first and then go up
 
-**Built in [compiler/](../../compiler/), and planned for the server. A proposal.** The system marks all that reads the edit. Then it computes from
+**Built in [compiler/](../../compiler/), and for a program in the store of the server in the language. A proposal.** The system marks all that reads the edit. Then it computes from
 the edit upwards and stops at equal answers. It checks a marked question before it uses the old answer.
 
 - **Why:** the time follows the edit, and not the size of the program.
@@ -85,7 +86,10 @@ the edit upwards and stops at equal answers. It checks a marked question before 
 
 ## 7. A holder exists for what it prepared
 
-**Planned**, in the same plan. **The owner**, who asked for the idea and agreed to this form. A holder is a
+**Built in the server in the language**, by the same plan. The server is the holder that loaded LLVM and SQLite, and each request and each
+compile process is a copy of it. A holder of a branch keeps a program
+([decision 94](#94-a-holder-keeps-the-newest-program-of-a-branch)). No holder waits for the tests: the design of step 6 of the plan measured
+that it saves 0.1 ms of 0.3 ms. **The owner**, who asked for the idea and agreed to this form. A holder is a
 process that loaded libraries, or made a state, and then waits. A task is a copy of a holder. One holder
 serves all versions that its preparation fits.
 
@@ -134,7 +138,8 @@ on its arguments. Only then is the result of a test that calls it kept.
 **In part**, in [the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md). **The owner.** The
 compiler is in the language that it compiles, so stock Julia can run it. Julia does this one time, when it builds the
 package. This run compiles the compiler, and all other work uses the machine code that it gave. This code
-compiles the same source to the same bytes. The server around the compiler is still in Julia.
+compiles the same source to the same bytes. A second server is a program of the language, and a clone starts it from a seed without Julia
+([decision 81](#81-a-seed-is-the-code-of-a-server-with-the-slots-of-the-store-that-wrote-it)). The server that agents use is still the one in Julia.
 
 - **Why:** the system gets its own cycle, and the way through Julia stays as a check.
 - **The server in Julia calls the machine code in its own process** (a proposal). So each test of the compiler and of the server
@@ -471,7 +476,7 @@ process to open the library, and the process keeps the address.
 **Built. A proposal.** `error`, an index outside of an array, a division by zero, a number that does not fit, `pop!` of an
 empty array, a broken condition, too much memory, and a missing C function end the run. The outcome is `stopped`, with a reason, such as
 `the index 4 is outside, the number of elements is 3`. The store does not keep this outcome. The reason of a broken condition has the names of now
-([decision 101](#101-a-broken-condition-is-data-until-something-shows-it)).
+([decision 104](#104-a-broken-condition-is-data-until-something-shows-it)).
 
 - **Why:** the reason is what an agent needs first. The same programs stop in stock Julia with an exception.
 - **Rejected:** a crash by a signal, as in the prototype. It can not be told from a fault of the compiler.
@@ -481,7 +486,8 @@ empty array, a broken condition, too much memory, and a missing C function end t
 
 ## 37. The code of a request runs in the instance, and a copy is the backup
 
-**Planned**, in [the-tools-of-an-agent-are-functions.md](../../plan/pending/the-tools-of-an-agent-are-functions.md). **The rule:
+**Built in the server in the language**, by steps 4 and 5 of [the-tools-of-an-agent-are-functions.md](../../plan/pending/the-tools-of-an-agent-are-functions.md)
+([instance.md](../package/runtime/instance.md)). **The rule:
 the owner. The way: a proposal, after an idea of the owner.** An instance is a process in which an agent runs code, as in a
 REPL. A request takes effect completely, or not at all. The process makes a copy of itself before each request. The copy
 takes its place only when the code fails.
@@ -631,7 +637,7 @@ this name. The answers of the server follow from it, as a proposal: they write `
   `wrap` than the one that the agent saw.
 - **Rejected:** a number only when a name is not clear. The server can not know what the agent read.
 - **A request takes effect completely, or not at all.** This is a rule of the **owner**. So the merge of a request refuses some edits that a merge of two branches
-  takes, for example when both moved a thing. [Many agents](system-anatomy.md#many-agents) has the table.
+  takes, for example when both moved a thing. [program.md](../package/compiler/program.md#a-merge-and-an-edit-of-an-older-program) has the table.
 - **The program must be in the history of the branch.** Otherwise the edit is refused, also when `giulia collect` deleted the program.
 - **Shown by:** [MergeTest.jl](../../test/MergeTest.jl), with random edits from older programs: no use meant another thing than in the program of its text.
 
@@ -648,7 +654,11 @@ the group. A new key between two others is longer than they are when there is no
 
 ## 47. A search gives memory back, and moves values out of nearly empty pages
 
-**Planned** in [the program gets its memory back](../../plan/pending/the-program-gets-its-memory-back.md). **The owner.** All tasks stop while the
+**Built for a run with one thread**, by step 2 of [the program gets its memory back](../../plan/pending/the-program-gets-its-memory-back.md):
+decisions [91](#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
+[92](#92-a-search-moves-the-values-of-each-nearly-empty-page) and [95](#95-gcgc-starts-a-search-and-a-search-gives-free-pages-back-to-the-system) to
+[98](#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask) say how. The stop of the tasks
+comes with the tasks. **The owner.** All tasks stop while the
 system finds the data that the program can still reach. Then it moves the live values out of pages that are nearly empty, and these pages become free. The marks
 are beside the data. A search starts only after the program used a set amount of memory, such as 256 MB, and never because of time.
 
@@ -878,12 +888,16 @@ arguments of the command line. The function gives the exit code.
 
 ## 69. The store keeps all answers of the compiler
 
-**Planned** in [the compiler compiles itself](../../plan/pending/the-compiler-compiles-itself.md#which-answers-the-store-keeps), step 6. **The owner.** Each answer goes into the store with its record. `collect` keeps those that the program of a
+**Built in the server in the language**, by step 6 of [the compiler compiles itself](../../plan/pending/the-compiler-compiles-itself.md#which-answers-the-store-keeps):
+the tables `states`, `records` and `readers` ([store.md](../package/server/store.md#the-store-of-the-server-in-the-language)). The server in Julia
+keeps the answers in its memory. **The owner.** Each answer goes into the store with its record. `collect` keeps those that the program of a
 branch uses.
 
 - **Why:** a new server does not check the whole program again, and its memory holds only what it needs now.
 - **Rejected:** only the answers that cost much time. The others are made again after each restart, and somebody must keep the list correct.
 - **Cost:** space on the disk. Nobody measured it.
+- **Shown by:** the random comparison `store`: the compiler makes no answer that its search finds in the store, and a new store gives each
+  answer of the kept one.
 
 ## 70. Git has the program as text, with the numbers
 
@@ -972,7 +986,7 @@ reaches, and put their results into the answer.
 
 ## 77. Each request has a process of its own, which writes the store
 
-**Built in the server in the language, for `branch`, `delete-branch`, `show` and the edits. A proposal** in [step 6 of the plan](../../plan/pending/the-compiler-compiles-itself.md#86-the-design-of-step-6). The server
+**Built in the server in the language, for each command. A proposal** in [step 6 of the plan](../../plan/pending/the-compiler-compiles-itself.md#86-the-design-of-step-6). The server
 makes a copy of itself for each request. The copy opens the store, reads only what the compiler asks for, and writes its edit in one transaction, which also moves the branch.
 
 - **Why:** a request that ends in the middle wrote nothing, so the rule "completely, or not at all" needs no code. Requests work at the same time, and a server without requests has almost no memory.
@@ -1108,7 +1122,8 @@ its part.
 
 ## 86. A request of an instance is a function
 
-**Planned** in [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). **That an instance is like a REPL: the owner. The form: a
+**Built in the server in the language**, by steps 4 and 5 of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md)
+([Request.gl](../../compiler/Request.gl), [instance.md](../package/runtime/instance.md)). **That an instance is like a REPL: the owner. The form: a
 proposal.** The arguments of the function are the variables of the instance. Its result is the value of the last expression, with each new variable.
 
 - **Why:** the language has no global state, and the compiler checks a request as each other function. An error in the types is found before the code runs.
@@ -1118,27 +1133,32 @@ proposal.** The arguments of the function are the variables of the instance. Its
 
 ## 87. The tools are a program of their own
 
-**Planned** in [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). **Few commands and the same functions in code: the owner.
-The form: a proposal.** The functions that the commands call are a program of Giulia. The server chooses its version, as it chooses the compiler. One table
-gives each command its function, and the help comes from this table and from the comment of each function.
+**Built** in step 6 of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). **Few commands and the same functions in
+code, and the merge into the program of an instance: the owner. The form: a proposal.** The functions of the tools are a program of Giulia in the
+folder `tools/`, which a store keeps as the branch `tools`. An instance runs a stored merge of the program of its branch with this program. Each tool
+sends the words of its command to the server, which answers it with the code of the command.
 
-- **Why:** the program of an agent names no tool, so a new version of the tools changes no program. A command and code call the same function, so they give
-  the same answer.
-- **Rejected:** the tools in the program of each agent. Each program then has a copy, and a change of the tools is an edit of each program.
-- **Cost:** a request binds a name in the program of the agent and in the tools. When both have the name, the request is refused, and the agent writes the
-  number of the thing that it means.
+- **Why:** the program of an agent names no tool, so a new version of the tools changes no program. A command and code go through the same code of the
+  server, so they give the same answer. A process runs one program, and Giulia joins programs only by a merge.
+- **Rejected:** the tools in the program of each agent. Each program then has a copy, and a change of the tools is an edit of each program. Also
+  rejected: a second program in which the compiler looks for a name. That is a module system, and each part that reads a thing would read two programs.
+- **Cost:** a request binds a name in the merge. When the program of the agent and the tools both have the name, the request is refused, and the agent
+  writes the number of the thing that it means. The store keeps a merge for each program that an instance runs. One table that gives each command its
+  function, with the help from it, needs functions as values, so it comes after this plan.
 
 ## 88. An edit by code waits for the end of the code
 
-**Planned** in [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). **That a request takes effect completely, or not at all:
-the owner. The form: a proposal.** The server holds the program that the code of a request changes in memory. When the code ends well, it stores one
-program and moves the branch.
+**Built** in step 6 of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). **That a request takes effect completely, or
+not at all, and that an edit by code is merged as `set` merges it: the owner. The form: a proposal.** The copy of the holder holds the program that
+the code of a request changes in memory. When the code ends well, it stores one program and moves the branch, and then tells the instance to keep its
+new variables.
 
 - **Why:** a change in 40 places is one edit, with one check, one compile and one run of the tests. When the code stops at the 25th place, the branch is
   as it was.
 - **Rejected:** an edit for each change. A request that stops then leaves a half-done program, and each change costs a check.
-- **Cost:** when another agent changes the branch while the code runs, the request fails, and nothing takes effect. The agent sends it again. A request that
-  only reads goes on with the program that it started with.
+- **Cost:** when another agent changes the branch while the code runs, the edit is merged into the newest program, and fails only on a conflict. Then
+  nothing takes effect, also not the variables. The instance waits for the word of the copy after its answer, and when the instance or the copy dies
+  before the word, the instance ends, because nobody knows whether the edit took effect.
 
 ## 89. An executable takes the half of the addresses that a limit gives
 
@@ -1159,8 +1179,9 @@ machine, and it reserves only addresses. When the system gives fewer addresses, 
 **Built for the search for free memory. A proposal** in [step 2 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2). The search must know
 the size of each value in a page and the place of each pointer in it.
 
-- **The description** is a list of numbers of 8 bytes: the kind (a struct that can change, an array, or a text), the size of a value or of one element, the count of the pointers, and the
-  place of each pointer. A struct that can not change lies inside another value, so it adds its places to those of the value, and it has no description of its own.
+- **The description** is a list of numbers of 8 bytes: the kind (a struct that can change or a box, an array, a text, or an abstract type), the size of a value or of one element, the count of
+  the pointers, the place of each pointer, and the abstract types above the type: their count, and then their type numbers. A struct that can not change lies inside another value, so it
+  adds its places to those of the value. Its own description is that of its box ([decision 100](#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)).
 - **The block of elements:** the 8 bytes before it hold the number of the type of the array as a negative number, and the next 8 bytes how many elements have room. So each block in a page says
   what it is.
 - **How it reaches a process:** the compiler answers the question of the code of the slot `type X` with a constant in a text for LLVM. LLVM computes each offset. The servers treat the slot as
@@ -1317,7 +1338,7 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
 
 **Built in [compiler/](../../compiler/) and [Machine.c](../../runtime/Machine.c). `GC.gc()`: the owner agreed on 2026-12-18 to it as the first point
 of part 4 of [the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2). The form of Julia: the rule
-[GR-JULIA-PROGRAMS](../requirement/requirements.md#gr-julia-programs), which the owner gave on the same day. The pages for the next search:
+[GR-JULIA-PROGRAMS](../requirement/accepted-requirements.md#gr-julia-programs), which the owner gave on the same day. The pages for the next search:
 [section 5 of the plan](../../plan/pending/the-program-gets-its-memory-back.md#5-the-search-for-free-memory), which the owner approved. The other points:
 proposals.** `GC.gc()` and `GC.gc(full)` start a search in a run with pages. After each search, the machine gives back to the system each free page that
 the run wrote, beyond as many as the run can take until the next search. These are as many bytes as are alive, and at least 256 MB, or a quarter of
@@ -1345,7 +1366,7 @@ a smaller region. Each search first clears 16 KB of the stack below its frame.
 ## 96. A value whose address C saw does not move
 
 **Built in [CFunction.gl](../../compiler/CFunction.gl), [Machine.c](../../runtime/Machine.c) and [TracedRun.c](../../runtime/TracedRun.c). The rule:
-the owner agreed on 2026-12-18, with [GR-JULIA-PROGRAMS](../requirement/requirements.md#gr-julia-programs). The bit in the header and the free of the
+the owner agreed on 2026-12-18, with [GR-JULIA-PROGRAMS](../requirement/accepted-requirements.md#gr-julia-programs). The bit in the header and the free of the
 bit: proposals in [part 4 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2), which the owner
 agreed to with the rule. The helper of the machine: a proposal.** When a `ccall` gives C the address of a text or of the elements of an array, the
 value does not move any more. It still becomes free when nothing holds it. `free_address!` ends this, so the value can move again.
@@ -1453,7 +1474,57 @@ into `giulia`, and `giulia build` copies them to the start of each executable.
   the server, and needs the C library 2.35 at most. Its run process alone says `this file has no program`. Step 2 of the plan: `give_zero` has
   49,243 bytes, against 114,779 bytes before, and the proof of the executables gives no difference.
 
-## 100. The conditions of a method are two parts of its thing
+## 100. A value of an open type is an address, and a number gets a box
+
+**Built** in part 2 of step 2 of [the plan of the calls that select their method](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md). **A proposal** of the assistant in "The design of part 2" of the plan. `Any`, an abstract type and a union are
+*open* types: their values can have more than one type. A value in a place of an open type is an address with the number of its type in the 8 bytes before it.
+
+- **A text, an array and a struct that can change** are such an address already.
+- **A number, a `Bool`, `Ptr{UInt8}`, a type and a struct that can not change** get a box: a new value in a page with the number of its type and the value. Its description is
+  that of its type.
+- **`nothing`** is a constant in the code of each function that uses it, outside the pages. `x === nothing` tests the type, so two copies give the same answer.
+- **A value of `DataType`** is the address of the description of its type. So `typeof(x)` reads the number of the type before the value, and takes the entry of its slot.
+- **Why:** one form for each value in an open place. `isa` reads 8 bytes before the address, and the search finds each box as a value of its own. Julia does the same.
+- **Rejected:** a place with room for a type number and the largest value. An abstract type has no largest value, and a new subtype would change the layout of each
+  struct with such a field.
+- **Rejected:** `nothing` as a value in a page. The constant needs no slot and no search.
+- **Cost:** 16 bytes and a call of the run process for each number in an open place. A read of an open value needs a test with `isa` before its use.
+- **Shown by:** `run_open_values`, `run_open_arrays` and `run_boxes` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which give the result of stock Julia. The tests search after
+  each 100 values, move the values and check the memory after each call, and `run_boxes` keeps 200 boxes through each search.
+
+## 101. A call with exact types gets its method from the compiler
+
+**Built** in part 2 of step 2 of the same plan. **The owner** approved the rule with step 1 of the plan; the question is **a proposal** of the assistant. A method fits a call
+when each type of the call is a subtype of the type of the method at its place. Of the methods that fit, the one wins that accepts the fewest types: each call that fits
+it also fits each other one.
+
+- **The question `ASK_SELECTION`** has the slot of a call as its name, such as `width(Label)`. Its answer is the methods that fit best: one that wins, none, or two and more
+  without a winner. The method with exactly the types of the call wins without the question.
+- **The caller** converts each argument to the type of the method, so a value gets a box where the method has an open type. The code calls the method itself.
+- **Two methods without a winner** give an error that names both, also when Julia selects one. An agent adds a method for the call or makes one of them narrower.
+- **Why:** an answer changes only when the winner changes. So a new method of `width` makes the compiler check again only the callers of the slots where it wins.
+- **Rejected:** each caller reads all methods of the function and selects itself. A new method then checks each caller again.
+- **Rejected:** an error when no method has the exact types of a call. A Julia program with abstract types then fails.
+- **Cost:** one more question for each slot of a call without its exact method. A new method computes the selection of each such slot of its function again.
+- **Shown by:** the tests "a call with exact types calls the method that accepts the fewest types" and "a new method changes only the calls where it wins" of
+  [CheckerTest.jl](../../test/CheckerTest.jl), and `run_selection` of [LanguageProgram.gl](../../test/LanguageProgram.gl).
+
+## 102. The checker knows the type of a variable behind a test
+
+**Built** in part 2 of step 2 of the same plan. **A proposal** of the assistant in "The design of part 2" of the plan.
+
+- **The type of a variable** is the type of all its values: the wider of two types, or a union with `Nothing`. Two other types are an error, as before.
+- **The type of now** comes from the last assignment and from the tests: in the branch where `x isa T` holds, `x` has the type `T`, or its own type when that is narrower. In the
+  other branch, a union loses its members of the type `T`. `x === nothing` is `x isa Nothing`, and `!`, `&&`, `||` and a guard such as `x isa Label || return 0` combine
+  the tests. After an `if`, the branches that reach its end join. A loop gives each variable that it assigns its whole type.
+- **The check runs again** while the whole type of a variable grew after a read, at most four times.
+- **Why:** a Julia program tests a value with `isa` or `=== nothing`, and then uses it without a cast. Julia finds the same types.
+- **Rejected:** the type of a variable from its first value only. `best = nothing` and then `best = label` is a common form in Julia.
+- **Cost:** the check of a function with a loop can run up to four times.
+- **Shown by:** the test "a value of an open type needs a test with `isa`" of [CheckerTest.jl](../../test/CheckerTest.jl), and `run_nothing` of
+  [LanguageProgram.gl](../../test/LanguageProgram.gl).
+
+## 103. The conditions of a method are two parts of its thing
 
 **Built in [Condition.gl](../../compiler/Condition.gl), [Merge.gl](../../compiler/Merge.gl) and [StoreWrite.gl](../../server/StoreWrite.gl)** by step 2 of
 [a method says what it requires and provides](../../plan/pending/a-method-says-what-it-requires-and-provides.md). **That a condition is data of the store,
@@ -1490,7 +1561,7 @@ end
   in [MergeTest.jl](../../test/MergeTest.jl), the conditions in [ReaderTest.jl](../../test/ReaderTest.jl) and [CheckerTest.jl](../../test/CheckerTest.jl),
   and the random comparisons, whose random texts have conditions.
 
-## 101. A broken condition is data until something shows it
+## 104. A broken condition is data until something shows it
 
 **Built in [LlvmText.gl](../../compiler/LlvmText.gl), [Machine.c](../../runtime/Machine.c), [Condition.gl](../../compiler/Condition.gl) and both
 servers** by step 3 of [a method says what it requires and provides](../../plan/pending/a-method-says-what-it-requires-and-provides.md). **That a fault

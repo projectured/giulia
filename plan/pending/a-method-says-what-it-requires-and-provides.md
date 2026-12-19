@@ -34,9 +34,9 @@ only for the checks that its level asks for?**
 | speed | A safety level says which checks a run has. A run at level 0 has the code of a program without conditions. |
 | the later stages | The parts in the store, the rule that a condition only reads, and the check that runs are the base of stages 2 to 4. |
 
-The plan serves [GR-FAULT-REPORT](../../documentation/requirement/requirements.md#gr-fault-report),
-[GR-AGENTS-WRITE](../../documentation/requirement/requirements.md#gr-agents-write) and
-[GR-EDIT-COSTS-ITS-REACH](../../documentation/requirement/requirements.md#gr-edit-costs-its-reach).
+The plan serves [GR-FAULT-REPORT](../../documentation/requirement/accepted-requirements.md#gr-fault-report),
+[GR-AGENTS-WRITE](../../documentation/requirement/accepted-requirements.md#gr-agents-write) and
+[GR-EDIT-COSTS-ITS-REACH](../../documentation/requirement/accepted-requirements.md#gr-edit-costs-its-reach).
 
 ## 2. What is decided
 
@@ -96,14 +96,14 @@ The first entry of `callers` is the side that broke a `requires`. For a `provide
 ## 4. A condition in the store
 
 A thing has up to four parts today: name, place, content and number. Each part has versions of its own
-([decision 2](../../documentation/design/design-decisions.md#2-the-program-is-in-a-database)). A method gets two more parts, `requires` and `provides`.
+([decision 2](../../documentation/design/architecture-decisions.md#2-the-program-is-in-a-database)). A method gets two more parts, `requires` and `provides`.
 
 - **A part holds all conditions of its kind,** in their order, as one text. A method without a `requires` has no such part. So a method without conditions
   is in the store as it is today.
 - **A condition is an expression that gives a `Bool`.** It reads the arguments of the method and the things of the program: functions, constants and
   fields. A `provides` also reads the result. A condition does not read a local variable of the body.
 - **The text of a condition has numbers in the place of names,** as a content has
-  ([decision 43](../../documentation/design/design-decisions.md#43-a-content-is-a-text-with-numbers-in-the-place-of-names)): the long number of each thing,
+  ([decision 43](../../documentation/design/architecture-decisions.md#43-a-content-is-a-text-with-numbers-in-the-place-of-names)): the long number of each thing,
   and the position of each argument. So a new name of a thing or of an argument gives no condition a new version.
 - **A condition has a level,** 1 or 2 ([section 6](#6-the-safety-level)). A `provides` that reads the result also has the name that it gives to the result.
 - **The table `changes` needs no new column,** because a part is a number there. The store gets a new number for its form, so an older server refuses it.
@@ -121,12 +121,12 @@ A check is the code that computes a condition when the program runs.
 
 - **The check is in the code of the method.** Each `requires` runs at the start of the method, in the order of the part. Each `provides` runs before each
   `return`, and at the end of a function that gives no value. A small function that its callers copy
-  ([decision 18](../../documentation/design/design-decisions.md#18-a-small-function-is-copied-into-its-callers)) brings its checks with it. A call that selects
+  ([decision 18](../../documentation/design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers)) brings its checks with it. A call that selects
   its method when the program runs gets the checks of the method that it selects.
 - **A broken condition is a fault** of the kind that the language has today
-  ([decision 36](../../documentation/design/design-decisions.md#36-a-program-that-ends-its-run-says-why)): the run ends, the outcome is `stopped`, and the
+  ([decision 36](../../documentation/design/architecture-decisions.md#36-a-program-that-ends-its-run-says-why)): the run ends, the outcome is `stopped`, and the
   store does not keep it. The machine in [Machine.c](../../runtime/Machine.c) gets one more kind of fault. When each fault becomes an exception
-  ([decision 50](../../documentation/design/design-decisions.md#50-a-fault-is-an-exception)), a broken condition becomes one too.
+  ([decision 50](../../documentation/design/architecture-decisions.md#50-a-fault-is-an-exception)), a broken condition becomes one too.
 - **The code holds the slot and the number of the condition, and not its text.** So a new name compiles nothing. The server writes the text of the
   condition into the reason, with the names of now, as it does for the errors of the compiler. An executable has no server. So a build writes the texts
   of the conditions that its code checks into the executable, with the names of the program of the build.
@@ -152,13 +152,13 @@ A check is the code that computes a condition when the program runs.
   Without it, the level is 2. An edit runs its tests at level 2.
 - **The compiler reads the level as a setting,** with `ASK_SETTING` of [Question.gl](../../compiler/Question.gl), and only where a method has a condition.
   The text for LLVM has only the checks that run, and this text is the key of the machine code
-  ([decision 29](../../documentation/design/design-decisions.md#29-the-text-for-llvm-is-the-key-of-the-machine-code)). So a method has one code for all levels
+  ([decision 29](../../documentation/design/architecture-decisions.md#29-the-text-for-llvm-is-the-key-of-the-machine-code)). So a method has one code for all levels
   when it has no condition, and when the same conditions run at these levels.
 - **The store keeps a test result under the keys of the code that ran**
-  ([decision 14](../../documentation/design/design-decisions.md#14-a-test-result-depends-only-on-the-code)). So the results of two levels are apart, and each
+  ([decision 14](../../documentation/design/architecture-decisions.md#14-a-test-result-depends-only-on-the-code)). So the results of two levels are apart, and each
   is kept.
 - **A build below level 2 runs the tests at its level first,** and its answer has their results. The tests then check the form of code that people run,
-  as [decision 67](../../documentation/design/design-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests) says. The build writes its file
+  as [decision 67](../../documentation/design/architecture-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests) says. The build writes its file
   also when a test does not pass, as an edit is stored then.
 
 One rule is recorded here for stage 2, and this plan builds nothing for it: the compiler uses a condition as a fact only when the condition runs at this
@@ -174,7 +174,7 @@ not. So the compiler refuses a condition that can change a value that existed be
 - **Rule 2:** a function only reads when it changes no value that existed before its call, and has no effect outside of the program. It can change a
   value that it made itself, such as an array that it fills and gives back, and a value that a function that it called made. A call of `push!` or an
   assignment to a field or to an element is a write of the value that it changes. A call of a C function without the declaration of
-  [decision 9](../../documentation/design/design-decisions.md#9-a-library-is-a-definition) is an effect outside of the program.
+  [decision 9](../../documentation/design/architecture-decisions.md#9-a-library-is-a-definition) is an effect outside of the program.
 - **The summary of a method** is the answer of the question. It says three things: which arguments the method can change, whether it has an effect
   outside of the program, and whether its result can hold a value of an argument. A call reads the summary of the method that it calls, and not its
   body. The later stages, the memory plan and the tasks can use the same summary.
@@ -306,8 +306,8 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **Random inputs that the system makes from a `requires`,** to test a method without a written test.
 - **A command that sets one condition alone.** `set` with the definition does it.
 - **The promise of a result type and the declaration of a pure C function.** They are data of the same kind
-  ([decision 22](../../documentation/design/design-decisions.md#22-the-compiler-finds-the-type-of-an-open-call-and-a-promise-is-possible),
-  [decision 9](../../documentation/design/design-decisions.md#9-a-library-is-a-definition)). Their plans decide if they become parts of this form.
+  ([decision 22](../../documentation/design/architecture-decisions.md#22-the-compiler-finds-the-type-of-an-open-call-and-a-promise-is-possible),
+  [decision 9](../../documentation/design/architecture-decisions.md#9-a-library-is-a-definition)). Their plans decide if they become parts of this form.
 
 ## 14. Risks
 
@@ -523,7 +523,7 @@ Built, proposals of the assistant:
 - **The server in the language:** the test of `explain` uses the server in Julia. So "a broken condition gives the reason of the server in Julia" in [NewServerTest.jl](../../test/NewServerTest.jl) sends one program with the three kinds of end to both servers, and compares the answers of
   `test` and `explain`.
 - **A fact:** the conditions are nodes of the tree, so they count for the limit of 20 nodes of a copy
-  ([decision 18](../../documentation/design/design-decisions.md#18-a-small-function-is-copied-into-its-callers)). So a method with conditions is
+  ([decision 18](../../documentation/design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers)). So a method with conditions is
   copied less often. Step 6 measures what this costs.
 
 **Decided by the owner, 2026-12-19: a broken condition is data until something shows it.** The machine keeps a fault as data: its kind, two
@@ -540,7 +540,7 @@ the names of now, an executable a table of names from its build (step 5).
   type has no names of fields, because the print of Julia shows none, so a new name of a field changes no code.
 - **The shared form:** the test run, the function run, the traced run and the instance send the kind, the two numbers and the text. `giulia run`, a
   server of its own and an executable write the slot and the place of a broken condition until step 5 gives them a table of names.
-- **In the documents:** [decision 101](../../documentation/design/design-decisions.md#101-a-broken-condition-is-data-until-something-shows-it).
+- **In the documents:** [decision 104](../../documentation/design/architecture-decisions.md#104-a-broken-condition-is-data-until-something-shows-it).
 
 ## 19. The results of step 3
 
@@ -563,3 +563,25 @@ the names of now, an executable a table of names from its build (step 5).
   - A recursive function of the compiler needs a declared result type, as `has_node(tree::Node, number::Int)::Bool`.
   - SeedTest is near its limit of 60 s when the machine has other work: in the same minute, it took 61.6 s on `main` and 45.2 s on this branch. So
     one run of the whole suite went over the limit on this branch.
+
+### The merge of `main` after step 3
+
+`main` got abstract types, the calls that select their method, and documents with the structure of projectured. The merge needed these changes:
+
+- `requires` and `provides` are the fixed names 66 and 67, after the new names of `main`, and each sign has a number two higher.
+- The node kinds of the conditions are 32 and 33, because `main` keeps the numbers of the node kinds apart from `KIND_GROUP = 29`.
+- The check of a `provides` gives the arguments and the name of the result the four lists of the checker for each variable, because `main` added
+  the type of now, the known types and the reads of the whole type ([decision 102](../../documentation/design/architecture-decisions.md#102-the-checker-knows-the-type-of-a-variable-behind-a-test)).
+- The name of the result reads its value in `write_name!` of `main`, with the conversion from the result type of the method.
+- The failure of an instance whose edit did not take effect is a fault with the kind 0 and a text.
+- The decisions of the branch are 103 and 104, after the decisions 100 to 102 of `main`. The rows of the branch went into the package documents.
+- The seed is made again: its code has 1,011,131 bytes.
+
+**Two files go over a limit of the test runner, and the cause is in `main`.** 35 of 37 files pass. The other two:
+
+- **ExplanationTest needs 3183 to 3196 MB, and the limit is 3000 MB.** The runner counts the memory of all the processes of a file. On `main` the file
+  needs 2964 to 2975 MB, and at the common base (877a0ba) about 1920 MB. Most of it is garbage: the setup that puts the compiler into a server has a
+  peak of 2608 MB on `main` and 2750 MB on the merge, and after `GC.gc()` the process holds 511 and 504 MB. The regions of the compiler in the server
+  come from `mmap`, and a finalizer frees them ([CompilerMemory.jl](../../src/CompilerMemory.jl)), so the GC of Julia does not know their size and
+  collects late. `--heap-size-hint` changed nothing. The new tests of the conditions do not cause it: without them, the file needs 3195 to 3204 MB.
+- **SeedTest takes 60.5 to 61.3 s, and the limit is 60 s.** Alone, it takes 58.3 and 61.6 s on `main` when the machine has other work.

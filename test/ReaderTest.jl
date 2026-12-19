@@ -48,11 +48,14 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test isempty(find_read_errors("function f(a::Vector{Vector{UInt8}})::Vector{Int}\n return g(a)\nend"))
         @test isempty(find_read_errors("function f(a::Int)\n if a < 1\n return\n end\n g(a)\nend"))
         @test isempty(find_read_errors("mutable struct A\n x::Int\n list::Vector{A}\nend"))
+        # An abstract type, a supertype, a name without a type, an argument without a name, a union and two guards.
+        @test isempty(find_read_errors("abstract type Item end\nabstract type Shape <: Item end\nstruct Label <: Shape\n size::Int\n note\nend"))
+        @test isempty(find_read_errors("function f(x, ::Int, y::Union{Nothing,Label})\n x isa Label || return 0\n y === nothing && return 1\n return 2\nend"))
         @test get_slot.(read_definitions("const A = 1\nconst B = -5\nconst C = true\nconst D = \"text\"")) == ["A", "B", "C", "D"]
     end
 
     @testset "the top level holds only struct and function" begin
-        for text in ("x = 1", "f(1)", "abstract type A end", "macro m() end", "@show 1", "import A", "module A end", "if true\nend")
+        for text in ("x = 1", "f(1)", "macro m() end", "@show 1", "import A", "module A end", "if true\nend")
             @test is_rejected(text, 1, "the top level holds only")
         end
         @test is_rejected("f(x::Int) = 1", 1, "write the function with")
@@ -75,9 +78,10 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
     end
 
     @testset "a struct has typed fields" begin
-        @test is_rejected("struct A{T}\nend", 1, "without type parameters")
-        @test is_rejected("struct A <: B\nend", 1, "without a supertype")
-        @test is_rejected("struct A\n x\nend", 2, "`name::Type`")
+        @test is_rejected("struct A{T}\nend", 1, "write a struct as")
+        @test is_rejected("struct A <: B{T}\nend", 1, "write a struct as")
+        @test is_rejected("struct A <: Int\nend", 1, "no abstract type")
+        @test is_rejected("struct A\n ::Int\nend", 2, "`name::Type`")
         @test is_rejected("struct A\n x::Int\n const y::Int\nend", 3, "`name::Type`")
         @test is_rejected("struct A\n x::Int\n A() = new(1)\nend", 3, "`name::Type`")
         @test is_rejected("struct A\n x::Dict{Int}\nend", 2, "a type is")
@@ -86,7 +90,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
     end
 
     @testset "a function has typed arguments" begin
-        for signature in ("f(x)", "f(::Int)", "f(x::Int = 1)", "f(x::Int...)", "f(; x::Int)")
+        for signature in ("f(x::Int = 1)", "f(x::Int...)", "f(; x::Int)")
             @test is_rejected("function $signature\n return 1\nend", 1, "`name::Type`")
         end
         for signature in ("(x::Int)", "Base.f()", "f(x::Int) where T")
@@ -196,7 +200,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
     end
 
     @testset "a text with an error gives each error with its line" begin
-        errors = find_read_errors("# a comment\nstruct A\n x\nend\n\nfunction f()\n return 1.5\nend\n")
+        errors = find_read_errors("# a comment\nstruct A\n x::Dict{Int}\nend\n\nfunction f()\n return 1.5\nend\n")
         @test [error.line for error in errors] == [3, 7]
         @test first(find_read_errors("function f()\n x = = 1\n return x\nend\n")).line == 2
         @test first(find_read_errors("function f()\n return 1\n")).line == 3

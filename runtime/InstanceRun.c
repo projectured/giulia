@@ -14,6 +14,11 @@
 // answer. The copy also watches the connection: when it closes during the code, nobody waits for the answer, so the copy ends the instance and
 // is the instance from then on.
 //
+// The code can ask the server questions on the connection of its request, through the tools of an agent. When the code changed the program of the
+// branch, the copy of the holder stores the edit only after the code ended well, so the end has one more step: the instance writes `w` into the pipe
+// and answers, the copy of the holder says `KEEP` or `DROP`, and only then the copy of the instance ends or takes its place. From `w` on, the edit can
+// be stored, so a death of the instance or of the copy of the holder before the word ends the instance with its copy.
+//
 // An optional control socket ends the instance: when it has a message or closes, the instance ends before its next request. The copy holds it
 // too, so its other end sees the instance until the last process of the instance ended.
 //
@@ -42,6 +47,9 @@
 //              type of each
 //   stop:      the process
 //   update:    0, or -1 when the instance refuses the update; the process; a text: why the instance refuses, or nothing
+// During the code of an evaluate, the instance can send a question: -2 in the place of the outcome, and a text. Its answer is 1 when the command was
+// good, or 0; 1 when the request has an edit now, or 0; and a text. After the answer of a request with an edit, the instance waits for a word: 1 to keep
+// the edit, or 0 to drop it. Its answer to keep is 1, and to drop it is the answer of a request that failed, or 0 without a copy.
 
 #include "Runtime.h"
 #include <errno.h>
@@ -215,6 +223,59 @@ static bool read_message(int connection, Reader *reader) {
     return true;
 }
 
+// ------------------------------------------------------------------------------------------------------------------ the questions of the code
+
+// The code of a request asks the server through the tools of an agent, on the connection of the request. A question is a message of the instance that
+// starts with `QUESTION` in the place of an outcome, and has a text: the words of a command, each with a line end, then an empty line, and the input.
+// The answer has 1 when the command was good, or 0; 1 when the request has an edit of the program now, or 0; and then its text.
+enum { QUESTION = -2 };
+
+static int question_connection = -1;    // the connection of the request that runs now, or -1
+static char *answer_bytes;
+static int64_t answer_size = -1;
+static bool is_good_answer;
+static bool has_edit;                   // the request that runs now has an edit, so its end waits for the word of the copy of the holder
+
+// Send a question, and keep its answer for `giulia_read_answer`. Return the number of bytes of the answer, or -1 when none came. The limit of a request
+// counts processor time, so the wait for the answer does not count. Its signal waits until the end of the exchange, so no message stays half written.
+int64_t giulia_send_question(const char *bytes, int64_t size) {
+    sigset_t limit, old;
+    sigemptyset(&limit);
+    sigaddset(&limit, SIGPROF);
+    sigprocmask(SIG_BLOCK, &limit, &old);
+    free(answer_bytes);
+    answer_bytes = NULL;
+    answer_size = -1;
+    Reader reader;
+    if (question_connection >= 0 && size >= 0) {
+        Writer question = make_answer();
+        add_number(&question, QUESTION);
+        add_text(&question, bytes, size);
+        send_answer(question_connection, &question, 0);
+        if (read_message(question_connection, &reader)) {
+            is_good_answer = take_number(&reader) == 1;
+            if (take_number(&reader) == 1) has_edit = true;
+            Text *text = take_text(&reader);
+            if (!reader.is_short) {
+                answer_size = text->count;
+                answer_bytes = allocate(1, text->count + 1);
+                memcpy(answer_bytes, text->bytes, text->count);
+            }
+            free(text);
+            free((char *)reader.bytes);
+        }
+    }
+    sigprocmask(SIG_SETMASK, &old, NULL);
+    return answer_size;
+}
+
+// Copy the answer of the last question into the bytes of the code. Return 1 when the command was good, 0 when it was not, and -1 without an answer.
+int64_t giulia_read_answer(char *bytes, int64_t size) {
+    if (answer_size < 0) return -1;
+    memcpy(bytes, answer_bytes, size < answer_size ? size : answer_size);
+    return is_good_answer ? 1 : 0;
+}
+
 // ------------------------------------------------------------------------------------------------------------------------------------ variables
 
 static bool is_same_text(const Text *text, const Text *other) {
@@ -380,21 +441,34 @@ static void send_failure(int connection, int64_t outcome, int64_t microseconds, 
 // The copy waits until the instance says how the request ended, or until the connection closes. Return only when the copy is the instance now:
 // true when it answered, and false when the connection closed. The copy writes the answer of a request that failed, so a death of the instance at
 // any time gives one answer.
+//
+// A request with an edit ends in two steps. The instance writes `w` before its answer, and then waits for the word of the copy of the holder, which
+// stores the edit. From `w` on, the edit can be stored, so the backup does not take the place of the instance: when the instance or the copy of the
+// holder ends before the word, the backup ends too, and the instance is gone.
 static bool wait_as_backup(int done, int connection, pid_t instance) {
     stop_at_test_point(12);
     // A connection that closed reports `POLLHUP` with no event asked for. A client that only ends its writes still waits for the answer.
     struct pollfd sources[2] = {{.fd = done, .events = POLLIN}, {.fd = connection, .events = 0}};
-    while (poll(sources, 2, -1) < 0)
-        if (errno != EINTR) fail("cannot wait for the instance");
-    if (sources[0].revents == 0) {
-        // Nobody waits for the answer, so the request takes no effect. A parent that changed is an instance that died.
-        if (getppid() == instance) kill(instance, SIGKILL);
-        close(done);
-        return false;
-    }
+    bool is_edited = false;
     char byte = 0;
-    bool is_told = read_bytes(done, &byte, 1);
+    bool is_told = false;
+    while (true) {
+        while (poll(sources, 2, -1) < 0)
+            if (errno != EINTR) fail("cannot wait for the instance");
+        if (sources[0].revents == 0) {
+            // Nobody waits for the answer, so the request takes no effect. A parent that changed is an instance that died.
+            if (getppid() == instance) kill(instance, SIGKILL);
+            close(done);
+            if (is_edited) _exit(0);
+            return false;
+        }
+        is_told = read_bytes(done, &byte, 1);
+        if (!is_told || byte != 'w' || is_edited) break;
+        is_edited = true;
+        stop_at_test_point(14);
+    }
     if (is_told && byte == 'd') _exit(0);
+    if (!is_told && is_edited) _exit(0);
     int64_t failure[6];                 // the outcome, the microseconds, the kind and the two numbers of the fault, the size of its text
     char *fault = NULL;
     bool has_failure = is_told && read_bytes(done, failure, sizeof failure) && failure[5] >= 0 && (fault = malloc(failure[5] + 1)) &&
@@ -418,6 +492,37 @@ static _Noreturn void give_failure_to_backup(int done, enum Outcome outcome, int
     }
     stop_at_test_point(11);
     _exit(0);
+}
+
+// The words of the copy of the holder at the end of a request with an edit, and the answer of the instance to `KEEP`.
+enum { DROP = 0, KEEP = 1 };
+static const char DROP_REASON[] = "the edit of the request did not take effect";
+static const Fault drop_fault = {.text = DROP_REASON, .size = sizeof DROP_REASON - 1};
+
+// End a request with an edit after its answer. The copy of the holder stored the edit and says `KEEP`: the backup ends, and the instance answers that it
+// has the new variables. Or the copy did not store it and says `DROP`: the backup is the instance from then on, or an instance without a backup answers
+// that it keeps the variables of the request. When no word comes, nobody knows whether the edit took effect, so the instance ends with its backup.
+static void end_edited_request(int connection, int done, int64_t microseconds) {
+    Reader reader;
+    if (!read_message(connection, &reader)) _exit(0);
+    int64_t word = take_number(&reader);
+    bool is_short = reader.is_short;
+    free((char *)reader.bytes);
+    if (is_short || (word != KEEP && word != DROP)) _exit(0);
+    if (word == DROP && has_backup) {
+        stop_at_test_point(16);
+        give_failure_to_backup(done, STOPPED, microseconds, &drop_fault);
+    }
+    if (has_backup) {
+        stop_at_test_point(17);
+        try_to_write(done, "d", 1);
+        close(done);
+        while (wait(NULL) < 0 && errno == EINTR) {}
+        stop_at_test_point(18);
+    }
+    Writer answer = make_answer();
+    add_number(&answer, word);
+    send_answer(connection, &answer, 0);
 }
 
 // Run the code of a request with its own copy of the arguments. Return false when the connection closed.
@@ -454,7 +559,10 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
     hold_variables();
     struct timespec start;
     clock_gettime(CLOCK_MONOTONIC, &start);
+    question_connection = connection;
+    has_edit = false;
     enum Outcome outcome = call_function(&program, evaluation->code_offset, 0, result, arguments, evaluation->time_limit);
+    question_connection = -1;
     int64_t microseconds = measure_microseconds(&start);
     if (outcome != COMPLETE) {
         const Fault *fault = get_fault();
@@ -469,8 +577,12 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
         if (evaluation->description->count > 0) print_value(evaluation->description->bytes, result, &text, &size);
         stop_at_test_point(4);
         // The copy ends before the first byte of the answer: after it, a death of the instance loses the instance, and no answer says that
-        // the request took effect when it did not.
-        if (has_backup) {
+        // the request took effect when it did not. With an edit, the copy waits for the word of the copy of the holder.
+        bool is_edited = has_edit;
+        if (has_backup && is_edited) {
+            try_to_write(done[1], "w", 1);
+            stop_at_test_point(15);
+        } else if (has_backup) {
             try_to_write(done[1], "d", 1);
             close(done[1]);
             stop_at_test_point(5);
@@ -497,6 +609,7 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
         free(text);
         send_answer(connection, &answer, 7);
         stop_at_test_point(8);
+        if (is_edited) end_edited_request(connection, done[1], microseconds);
     }
     free(arguments);
     free(result);

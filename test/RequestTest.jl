@@ -126,6 +126,9 @@ const REQUEST_CODES = ["sum_rows(table)", "total = sum_rows(table)", "total = to
         @test ask_request(program, "end") == [(1, "`end` has no start")]
         @test ask_request(program, "") == [(1, "the request holds no code")]
         @test ask_request(program, "total\n1") == [(1, "`total`: nothing uses this value; write `return` before it, or give it to a variable")]
+        # The print of such a value needs its type from the run.
+        @test ask_request(program, "typeof(total)") == [(1, "a request gives back only values of exact types, and no Nothing or DataType; this one has DataType")]
+        @test ask_request(program, "x = nothing\n1") == [(1, "a request gives back only values of exact types, and no Nothing or DataType; this one has Nothing")]
     end
 
     @testset "the layout of the blocks" begin

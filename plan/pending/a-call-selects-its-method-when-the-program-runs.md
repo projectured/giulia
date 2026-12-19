@@ -1,7 +1,7 @@
 # A call selects its method when the program runs
 
-> **Status (2026-12-17):** approved by the owner, who decided its main points in a discussion on the same day. Step 1, the probe, is
-> done. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
+> **Status (2026-12-19):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1, the probe, is
+> done. Parts 1 and 2 of step 2 are done: abstract types, unions, `nothing`, the boxes and the selection of a method in the compiler. Part 3 is next. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
 > after the server is a Giulia program. [Section 16](#16-the-order-of-the-language-plans) has the reason and the order of all language plans.
 
 ## 1. The goal
@@ -35,7 +35,7 @@ name](a-field-is-found-by-its-name.md); E. [the outside](a-program-has-tasks-fil
 | 2 | An agent asks for one code for each type with a type parameter. No rule of the compiler selects methods for this. | the owner, 2026-12-17 |
 | 3 | Each method with a type parameter also has one general code, which works for all types. So no program waits for the compiler. | the owner, 2026-12-17, after the second measure of section 3 |
 | 4 | The exact codes come from the text of the program and from its tests. An earlier run of the program changes nothing. | the owner, 2026-12-17 |
-| 5 | The compiler finds the type of a call that selects its method at run time. A promise is possible, and not necessary. | the owner, 2026-12-16 ([decision 22](../../documentation/design/design-decisions.md#22-the-compiler-finds-the-type-of-an-open-call-and-a-promise-is-possible)) |
+| 5 | The compiler finds the type of a call that selects its method at run time. A promise is possible, and not necessary. | the owner, 2026-12-16 ([decision 22](../../documentation/design/architecture-decisions.md#22-the-compiler-finds-the-type-of-an-open-call-and-a-promise-is-possible)) |
 | 6 | A call goes to a slot that is named by what the caller knows. A closure is named by its place. The use of a field reads only this field. | proposals of step 1 of the plan of the compiler (decisions 19 to 21) |
 
 All other choices in this plan are proposals of the assistant, which the owner approved with the plan. The probe of step 1 added the four points at the end
@@ -526,10 +526,81 @@ Step 2 gives the same to five other things. So the record of a test, the code fi
 **The parts.** Each one ends with its tests green, the documents up to date, and one commit.
 
 - [x] **Part 1:** the 8 bytes with the number of the type before each struct that can change, array and text. The language does not change. Done on 2026-12-17.
-- [ ] **Part 2:** abstract types, `<:`, `Any`, `Union`, `nothing`, the boxes, `isa`, `===`, `typeof`, `x isa Label || return 0`, and what the compiler knows behind a test. A call
+- [x] **Part 2:** abstract types, `<:`, `Any`, `Union`, `nothing`, the boxes, `isa`, `===`, `typeof`, `x isa Label || return 0`, and what the compiler knows behind a test. A call
   with exact types selects its method in the compiler. The description of each type comes from step 2 of plan C, which comes first (section 16). This part adds the types above a
   type to it.
+  The design is below, in "The design of part 2".
+  - [x] The reader, the printer, the uses and the merge take the new forms: `abstract type`, `<: Supertype`, `Union{...}`, a guard, a name without a type, an argument
+    without a name. Done on 2026-12-19, with the merge of the search for free memory.
+  - [x] The checker and the layout: the open types, the rule of the subtypes, the type of a variable, what the compiler knows behind a test, and the refusals.
+    Written on 2026-12-19. The tests of the language for these rules come with the last point.
+  - [x] The code: the boxes, `nothing`, `isa`, `===` and `typeof`. Written on 2026-12-19, with the same note. The random texts of the comparison of the readers
+    found two gaps, which this point closes: a variable can not have the name `Vector`, `Ptr`, `Union` or `Cvoid`, and the test reader takes only a name as an argument.
+  - [x] The selection of a method in the compiler, and the tests that compare with stock Julia. Done on 2026-12-19. The question `ASK_SELECTION` has the
+    number 19, and its answer is the methods that fit best, one in each line. Six new functions of `LanguageProgram.gl` give the texts of stock Julia: the
+    selection, open values, `nothing`, `===` and `typeof`, arrays of open types, and boxes through 200 values and two searches. The checker tests have the
+    refusals, two methods without a winner, and a new method that makes the compiler check again only `f()`, whose call it wins, and not `g()`.
+    Decisions 100 to 102 hold the design.
+  - Facts that the work found:
+    - `Base.return_types` of Julia gives one type for each method that can fit, so for a method with an abstract argument it gives more than one. The
+      checker test of the selection compares with written types.
+    - A struct of the Julia side of the tests names its supertype, so the helpers of the tests find each name in the text of a type, also in a union.
 - [ ] **Part 3:** the calls that select when the program runs: the table, the lists, the entries, and the record of a test.
 - [ ] **Part 4:** methods of a type, and `new`.
 - [ ] **Part 5:** `hasmethod`, the message for two methods without a winner, a program that runs, and the report of a fault with open values.
 - [ ] **Part 6:** random programs and the comparisons with stock Julia, the rows of section 10 from the real server, and the limits of section 13 that step 2 can reach.
+
+### The design of part 2
+
+These points are proposals of the assistant, written on 2026-12-19 before the code. They add to the points above, and they change two of them, which the
+list says.
+
+**The kinds of types.**
+
+| Kind | Types | In LLVM | A value in a place of an open type |
+|---|---|---|---|
+| open | `Any`, an abstract type, `Union{...}` | `ptr` | itself |
+| a pointer | `String`, `Vector{T}`, a struct that can change | `ptr` | itself: the 8 bytes before its data hold its type |
+| a box | the numbers, `Bool`, `Ptr{UInt8}`, `DataType`, a struct that can not change | as today | a new box: the 8 bytes with its type, and the value |
+| none | `Nothing` | no data | the address of a constant `nothing` in the block of the function |
+
+- **A value of `DataType` is the address of the description of its type,** which is the entry of the slot `type X`. So `typeof(x)` of an open value reads the number
+  of the type before its data and takes this entry. A description has no type number before it, so a `DataType` in an open place gets a box. This changes the point
+  "a description is a value of `DataType`" above only in this way.
+- **`nothing` is a constant of each function that uses it,** and not a slot. `x === nothing` tests the type of `x`, and not its address, so two copies
+  give the same answer. This replaces the slot `nothing` of the table above.
+- **Each type that a value can have gets a description:** also the numbers, a struct that can not change, and `Nothing`. A box needs it for the search. An abstract
+  type gets one too, with the kind 4, because `Item` as a value is its address.
+- **A description ends with the supertypes of its type,** their number and then their type numbers, from the next one up to `Any`. `x isa Item` reads them. The
+  C side reads only the parts before them, so it does not change.
+
+**The rule of the subtypes.** `A <: B` holds when `B` is `Any`, when `A` is `B`, when each member of the union `A` is a subtype of `B`, when `A` is a subtype of a
+member of the union `B`, or when `B` is a supertype of `A` up to `Any`. `Vector{A}` is a subtype only of `Vector{A}`, as in Julia. A number is a subtype only of `Any`,
+because the language has no `Integer` yet.
+
+**An abstract type has a layout answer** without fields, with a flag. So its errors reach the store as those of a struct: a supertype that is no abstract type, and a type
+that is its own supertype. A struct or an abstract type whose supertype has an error has this supertype as its obstacle. `has_layout` stays "is a struct".
+
+**The type of a variable** is the type of all its values, as above. The checker also knows the type of now:
+
+- an assignment gives the variable the type of its value now;
+- in the branch where `x isa T` holds, `x` has the type `T`, or its own type when that is narrower. In the other branch, a union loses the members that are subtypes
+  of `T`. `x === nothing` and `x !== nothing` are `x isa Nothing` and its opposite;
+- `!`, `&&` and `||` combine these, so `x isa Label && x.size > 1` reads a field of a `Label`;
+- after an `if`, the type of now is the type of all branches that reach the end. A guard is an `if`;
+- at the start of a loop and after it, each variable that the loop assigns has its whole type.
+
+The checker runs again when the whole type of a variable grew after a read, so that a loop sees the type of all its passes. A type only grows, so the checker runs at
+most four times.
+
+**What the checker refuses in part 2,** with a message that says what to write:
+
+- an operation, a field, an index, `length` and the other functions of the language on a value of an open type. `isa` gives the type;
+- a call with a value of an open type. Part 3 selects these methods when the program runs;
+- `===` with two values of open types. Part 3 adds it with the code of the run process, which compares two boxes by their descriptions;
+- `objectid` of a value of an open type, and a request that gives a value of an open type or of `DataType`. Part 5 adds the print of these values;
+- `[x]` with a value of an open type, and `Union{...}` as a value.
+
+**A call with exact types** asks the new question `ASK_SELECTION` for its slot, such as `width(Label)`. The answer is the slot of the method, or an error. So a new method of
+`width` changes the answer only for the slots where it wins, and the callers of the other slots do not compile again (the row "a second method" of section 10). The method
+with exactly the types of the call wins without the question. The caller gives each argument the type of the method, so a value gets a box where the method has an open type.

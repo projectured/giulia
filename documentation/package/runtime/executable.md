@@ -1,0 +1,94 @@
+# An executable
+
+> **Kind:** design · **For:** user, developer · **Status:** current · **Stands on:** [runtime.md](runtime.md), [server.md](../server/server.md)
+
+An executable is one file that runs a program without Giulia. Only the server in the language writes one
+([decision 84](../../design/architecture-decisions.md#84-only-the-server-in-the-language-writes-a-seed-or-an-executable)). The plan is
+[a-program-becomes-an-executable.md](../../../plan/pending/a-program-becomes-an-executable.md): its steps 1 to 4 are built.
+
+`giulia build main 'count_words(Vector{String})' count-words` writes the file `count-words`. A person runs it with `./count-words notes.txt` on a Linux
+system with an x86-64 processor and the C libraries that the program uses. The system needs no Giulia, no LLVM and no SQLite
+([decision 68](../../design/architecture-decisions.md#68-an-executable-is-the-run-process-with-a-program-behind-its-end)).
+
+## The file
+
+The file is the small run process with a program behind its end:
+
+| Part | What it holds |
+| --- | --- |
+| the run process | the bytes of the small run process that `giulia` carries: only the code of a run |
+| the list | eight 64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function, the form, the place and the size of the code, and the size of the source. Then a slot and a place for each block. |
+| the source | the lines `branch main`, `program 12` and `function count_words(Vector{String})`, and the line `llvm` with the version of LLVM |
+| the code | from the next full page: the blocks in the order of their slots, and then the code that calls the start function |
+| the end | the place of the list, and the 8 bytes `giulia:1` |
+
+## The build
+
+The build is in [Build.gl](../../../server/Build.gl). It checks the command in this order. When a check fails, the answer names the problem, and the build writes no file:
+
+1. The branch has exactly one function with this text.
+2. No function that it reaches has an error. The answer names each one.
+3. The function takes `Vector{String}` or nothing, and gives `Int` or `nothing`.
+
+The errors come before the form, because the result type of a function with an error is not sure.
+
+The file has the code of each x86-64 processor, and the calls go through the program table, as in a test
+([decision 67](../../design/architecture-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests)). The store keeps this code, also after `collect`, so a second build compiles
+only the functions that changed. The blocks keep the numbers of their slots, and the table has empty places for the other slots. The file holds no time and no
+path, so one program gives the same bytes. The answer gives the program, the count of the functions and of those that the build compiled, the size, and
+the C libraries:
+
+```
+{"program": 2, "file": "/home/…/count-words", "functions": 10, "compiled": 10, "size": 51105, "libraries": ["libc.so.6"]}
+```
+
+## The small run process
+
+The small run process comes from [compile.sh](../../../runtime/compile.sh), with the same object files as `giulia`
+([decision 99](../../design/architecture-decisions.md#99-an-executable-carries-only-the-code-of-a-run)):
+
+1. It compiles each C file of `runtime/` with `-ffunction-sections -fdata-sections`.
+2. It links the small run process from `ExecutableMain.c` and each other file but `Main.c`, with `-Wl,--gc-sections` and without `-rdynamic`. The linker
+   keeps only the code that `run_executable` reaches: 45,232 bytes, against 114,256 bytes for all the code.
+3. `ExecutableBytes.S` puts these bytes into `giulia` with `.incbin`, between the names `executable_run_process` and `executable_run_process_end`.
+4. It links `giulia` from `Main.c` and each other file but `ExecutableMain.c`, with `-rdynamic`, because the server calls functions of `giulia` by name.
+
+`read_run_process` of the build gets the bytes with `get_executable_run_process` of `runtime/Server.c`.
+
+## The start and the end of a run
+
+The start is in [Executable.c](../../../runtime/Executable.c). The function `main` of the small run process, in `runtime/ExecutableMain.c`, looks at the end of its own file.
+Without the mark, it writes `this file has no program` and ends with exit code 1. With the mark, it maps the code, fills the program table, and calls the start function with the arguments of the command line, without the name
+of the file. The texts of the arguments lie outside of the region of memory. The region has the size of the memory of the machine, the stack has 8 MB,
+and there is no time limit. When the system gives fewer addresses, because of `ulimit -v` or of `vm.overcommit_memory = 2`, the region gets the half of
+the largest size that the system gives. The other half is for the stack, the C libraries and the memory of C.
+
+| How the run ends | Exit code and lines |
+| --- | --- |
+| the function gives a number from 0 to 255 | this number |
+| the function gives `nothing` | 0 |
+| the function gives another number | 1, `count-words: the exit code 256 is not from 0 to 255` |
+| a fault, such as `error` or an index outside of an array | 1, `count-words: the index 5 is outside, the number of elements is 1` |
+| a broken condition | 1, ``count-words: the caller broke the `requires` 1 of the function in the slot 5``: the executable has no names of the program yet |
+| a full stack, or the end of the region | 1, `count-words: the stack is full`, or `count-words: the run used 268435456 bytes of memory` |
+| a missing C library, at the first call that needs it | 1, `count-words: libSDL2-2.0.so.0: cannot open shared object file: No such file or directory` |
+| a crash in a C library | the signal, such as `SIGSEGV`; the process has no control after it |
+| a fault of the run process itself, such as a file that it can not read | 100, with one line such as `cannot read the program of this executable` |
+
+Each end with the exit code 1 has a second line that names the program, such as `count-words: made from program 12 of main`. So the output that a person
+sends names the source. An agent can write a test that calls the start function with the same arguments, and then use `giulia explain`.
+
+## What was measured
+
+The file of `count_words` has 51,105 bytes, and the file of a function that only gives a number has 49,243 bytes: one build of each, on
+2026-12-19. The file of `count_words` loads only the C library. It runs in a container of `bwrap` that has only the file, the C library and its
+loader, and in a container of Ubuntu 22.04 that has no LLVM and no SQLite. The files of 1,000 random programs give the same 6,000 results in Ubuntu
+22.04 and in Debian 12 as on the machine that built them. The text of a fault goes to the error output with each of its bytes, also a 0 byte.
+
+## Limits of today
+
+- `strip` removes the program from an executable, because the program lies behind the end of the file that the linker wrote.
+- An executable needs the GNU C library 2.34 or newer and its loader. It does not start on a system with musl, such as Alpine.
+- The start function takes `Vector{String}` or nothing. It reads no input and no file by itself: the program does that through C functions.
+- The region of memory, the stack of 8 MB and the search for free memory are those of each run ([memory.md](memory.md)).
+- Step 5 of the plan is open: the editor as an executable. It waits for the parts of the language that the editor needs.

@@ -1,4 +1,5 @@
-# The fields of a struct, and its type in LLVM. A function that uses a struct reads its layout.
+# The fields of a struct, and its type in LLVM. A function that uses a struct reads its layout. An abstract type has a layout without fields, so
+# that the errors of its definition reach the store as those of a struct.
 #
 # A value of a struct that can not change is its fields. A value of a struct that can change is the address of its fields, and so a
 # text and an array are addresses too.
@@ -12,10 +13,11 @@ mutable struct Layout
     field_types::Vector{Int}
     fields_type::String                      # the type of LLVM for the fields
     has_data::Bool                           # whether a value has any byte
+    is_abstract::Bool                        # the layout of an abstract type
 end
 
 function make_layout(is_mutable::Bool)
-    return Layout(Int[], String[], 0, is_mutable, Int[], Int[], "", is_mutable)
+    return Layout(Int[], String[], 0, is_mutable, Int[], Int[], "", is_mutable, false)
 end
 
 function is_layout_valid(layout::Layout)
@@ -30,18 +32,22 @@ function get_layout_type(layout::Layout)
     return layout.fields_type
 end
 
-# The layout of the struct with a name, as a text, or "" when there is none.
+# The layout of the struct or the abstract type with a name, as a text, or "" when there is none.
 function compute_layout(program::Program, name::Int)
     tree = ask_tree(program, name)
-    if !is_struct(tree)
+    if !is_type_definition(tree)
         return ""
     end
     layout = make_layout(tree.kind == NODE_MUTABLE_STRUCT)
-    if holds_itself(program, tree, name)
+    layout.is_abstract = tree.kind == NODE_ABSTRACT_TYPE
+    check_supertype!(program, layout, tree, name)
+    if layout.is_abstract
+        layout.has_data = false
+    elseif holds_itself(program, tree, name)
         add_layout_error!(layout, tree, combine_texts([get_text(program.names, name), " holds itself"]))
     else
         types = String[]
-        for field in tree.children
+        for field in get_fields(tree)
             push!(layout.field_names, field.name)
             push!(layout.field_types, field.children[1].name)
             push!(types, add_field_type!(program, layout, field, field.children[1].name))
@@ -51,23 +57,41 @@ function compute_layout(program::Program, name::Int)
     return write_layout(program, layout)
 end
 
-# Find the type of LLVM for a field. A field that is an address needs only the name of its struct, and not its layout.
-function add_field_type!(program::Program, layout::Layout, field::Node, type::Int)
-    if is_plain_type(type)
-        layout.has_data = true
-        return get_plain_llvm_type(type)
+# The supertype of a type is an abstract type, and the type is not above itself. A supertype with an error is the obstacle of the type.
+function check_supertype!(program::Program, layout::Layout, tree::Node, name::Int)
+    supertype = get_supertype(tree)
+    if supertype == NAME_ANY
+        return
     end
-    is_address = is_vector_type(program.names, type)
-    struct_name = find_named_struct(program.names, type)
-    if struct_name != 0
-        tree = ask_tree(program, struct_name)
-        if !is_struct(tree)
-            add_layout_error!(layout, field, describe_missing_thing(program, struct_name, "there is no type ", "type"))
+    node = tree.children[1]
+    other = ask_tree(program, supertype)
+    if is_struct(other)
+        add_layout_error!(layout, node, combine_texts([get_text(program.names, supertype), " is a struct, so it can not be a supertype"]))
+    elseif other.kind != NODE_ABSTRACT_TYPE
+        add_layout_error!(layout, node, describe_missing_thing(program, supertype, "there is no abstract type ", "type"))
+    elseif supertype == name || has_number(find_supertypes(program, supertype), name)
+        add_layout_error!(layout, node, combine_texts([get_text(program.names, name), " is above itself in its supertypes"]))
+    elseif !is_layout_valid(ask_layout(program, supertype))
+        layout.obstacle = supertype
+    end
+end
+
+# Find the type of LLVM for a field. Each type that the type of the field names must exist. A field that is an address needs only the names of
+# its types, and not their layouts.
+function add_field_type!(program::Program, layout::Layout, field::Node, type::Int)
+    names = program.names
+    named = Int[]
+    collect_named_types!(named, names, type)
+    for name in named
+        if !is_type_definition(ask_tree(program, name))
+            add_layout_error!(layout, field, describe_missing_thing(program, name, "there is no type ", "type"))
             return ""
         end
-        is_address = is_address || tree.kind == NODE_MUTABLE_STRUCT
     end
-    if is_address
+    if is_plain_type(type) || is_open_type(program, type) || is_vector_type(names, type)
+        layout.has_data = layout.has_data || type != NAME_NOTHING_TYPE
+        return ask_llvm_type(program, type)
+    elseif ask_tree(program, type).kind == NODE_MUTABLE_STRUCT
         layout.has_data = true
         return "ptr"
     end
@@ -112,6 +136,8 @@ function get_plain_llvm_type(type::Int)
         return "i8"
     elseif type == NAME_BOOL
         return "i1"
+    elseif type == NAME_NOTHING_TYPE
+        return "{}"
     end
     return "ptr"
 end
@@ -120,7 +146,7 @@ end
 # do so through another struct, because Julia needs each of the two before the other one.
 function holds_itself(program::Program, tree::Node, name::Int)
     visited = Int[]
-    for field in tree.children
+    for field in get_fields(tree)
         struct_name = find_named_struct(program.names, field.children[1].name)
         if field.children[1].name == name
             return true
@@ -138,7 +164,7 @@ function reaches_struct(program::Program, from::Int, name::Int, visited::Vector{
     push!(visited, from)
     tree = ask_tree(program, from)
     if is_struct(tree)
-        for field in tree.children
+        for field in get_fields(tree)
             struct_name = find_named_struct(program.names, field.children[1].name)
             if struct_name == name || struct_name != 0 && reaches_struct(program, struct_name, name, visited)
                 return true
@@ -155,6 +181,7 @@ function write_layout(program::Program, layout::Layout)
     append_flag!(bytes, layout.is_mutable)
     append_field!(bytes, layout.fields_type)
     append_flag!(bytes, layout.has_data)
+    append_flag!(bytes, layout.is_abstract)
     append_number_field!(bytes, length(layout.field_names))
     for index in 1:length(layout.field_names)
         append_name_field!(bytes, program, layout.field_names[index])
@@ -202,7 +229,8 @@ end
 
 # Whether a program has a struct with a name.
 function has_layout(program::Program, name::Int)
-    return ask(program, ASK_LAYOUT, name) != ""
+    text = ask(program, ASK_LAYOUT, name)
+    return text != "" && !read_layout(program, text).is_abstract
 end
 
 # The layout of a struct that exists.
@@ -218,6 +246,7 @@ function read_layout(program::Program, text::String)
     layout.is_mutable = read_number_field!(reader) == 1
     layout.fields_type = read_field!(reader)
     layout.has_data = read_number_field!(reader) == 1
+    layout.is_abstract = read_number_field!(reader) == 1
     count = read_number_field!(reader)
     for index in 1:count
         push!(layout.field_names, read_name_field!(reader, program))
@@ -230,7 +259,7 @@ end
 function ask_llvm_type(program::Program, type::Int)
     if is_plain_type(type)
         return get_plain_llvm_type(type)
-    elseif is_vector_type(program.names, type)
+    elseif is_vector_type(program.names, type) || is_open_type(program, type)
         return "ptr"
     end
     return get_layout_type(ask_layout(program, type))
@@ -238,9 +267,9 @@ end
 
 # Whether a value of a type has any byte. A function that gives no value has the type `nothing`.
 function ask_has_data(program::Program, type::Int)
-    if type == NAME_NOTHING
+    if type == NAME_NOTHING || type == NAME_NOTHING_TYPE
         return false
-    elseif is_plain_type(type) || is_vector_type(program.names, type)
+    elseif is_plain_type(type) || is_vector_type(program.names, type) || is_open_type(program, type)
         return true
     end
     layout = ask_layout(program, type)

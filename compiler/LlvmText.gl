@@ -46,10 +46,11 @@ mutable struct LlvmWriter
     result_conditions::Vector{Node}          # each `provides` of the method, which runs at each end of the function
     result_target::Int                       # while a `provides` runs: the place of the name of the result in the variables, else 0
     result_value::String                     # and the value that the function gives
+    has_nothing::Bool                        # the constant `nothing` of the function is in the text
 end
 
 function write_function_code(checker::FunctionChecker, is_traced::Bool)
-    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], is_traced, make_request_layout(), Node[], 0, "")
+    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], is_traced, make_request_layout(), Node[], 0, "", false)
     arguments = checker.tree.children[1].children
     append_text!(writer.bytes, "{\nstart:\n")
     if is_traced
@@ -86,7 +87,7 @@ end
 # The text for LLVM of a request. It has the form of a caller, so the run process calls it as each caller: it reads its arguments from a block,
 # and it writes its value and the variables that it gives back into another block. A request has no slot, so it marks none.
 function write_request_code(checker::FunctionChecker, layout::RequestLayout)
-    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], false, layout, Node[], 0, "")
+    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], false, layout, Node[], 0, "", false)
     append_text!(writer.bytes, "{\nstart:\n")
     for index in 1:length(checker.variables)
         add_line!(writer, [get_variable(index), " = alloca ", get_llvm_type!(checker, checker.variable_types[index])])
@@ -350,7 +351,7 @@ end
 function get_llvm_type!(checker::FunctionChecker, type::Int)
     if is_plain_type(type)
         return get_plain_llvm_type(type)
-    elseif is_vector_type(checker.program.names, type)
+    elseif is_vector_type(checker.program.names, type) || is_open_type(checker.program, type)
         return "ptr"
     end
     return get_layout_type(get_layout!(checker, type))
@@ -369,13 +370,78 @@ function get_result_type(checker::FunctionChecker, type::Int)
 end
 
 function has_data(checker::FunctionChecker, type::Int)
-    if type == NAME_NOTHING
+    if type == NAME_NOTHING || type == NAME_NOTHING_TYPE
         return false
-    elseif is_plain_type(type) || is_vector_type(checker.program.names, type)
+    elseif is_plain_type(type) || is_vector_type(checker.program.names, type) || is_open_type(checker.program, type)
         return true
     end
     layout = get_layout!(checker, type)
     return layout.has_data
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- open types
+
+# The value of a type in a place of another type. A value gets a box where the place has an open type, and a value of an open type gives its
+# exact value where the checker knows its type.
+function write_converted!(writer::LlvmWriter, value::String, from::Int, to::Int)::String
+    program = writer.checker.program
+    if from == to || from == 0 || to == 0
+        return value
+    end
+    is_from_open = is_open_type(program, from)
+    is_to_open = is_open_type(program, to)
+    if is_from_open && is_to_open
+        return value
+    elseif is_to_open
+        return write_box!(writer, value, from)
+    elseif is_from_open
+        return write_unbox!(writer, value, to)
+    end
+    return value
+end
+
+# The address of a value of an exact type, with the number of its type before it.
+function write_box!(writer::LlvmWriter, value::String, type::Int)::String
+    checker = writer.checker
+    if type == NAME_NOTHING_TYPE
+        return write_nothing!(writer)
+    elseif !needs_box(checker.program, type)
+        return value
+    end
+    llvm_type = get_llvm_type!(checker, type)
+    box = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_OBJECT), "(ptr %table, i64 ", get_type_number!(writer, type), ", i64 ",
+        get_size(llvm_type), ")"])
+    if has_data(checker, type)
+        add_line!(writer, ["store ", llvm_type, " ", value, ", ptr ", box])
+    end
+    return box
+end
+
+# The value of an exact type at an address, whose type the checker knows.
+function write_unbox!(writer::LlvmWriter, value::String, type::Int)::String
+    checker = writer.checker
+    if !has_data(checker, type)
+        return "zeroinitializer"
+    elseif !needs_box(checker.program, type)
+        return value
+    end
+    return add_value!(writer, ["load ", get_llvm_type!(checker, type), ", ptr ", value])
+end
+
+# `nothing` in a place of an open type is the address of a constant of the function, with the number of the type `Nothing` before it.
+function write_nothing!(writer::LlvmWriter)::String
+    if !writer.has_nothing
+        writer.has_nothing = true
+        append_text!(writer.constants, combine_texts(["@n\$0 = private unnamed_addr constant { i64, i64 } { i64 ", get_type_number!(writer, NAME_NOTHING_TYPE),
+            ", i64 0 }, align 8\n"]))
+    end
+    return "getelementptr (i8, ptr @n\$0, i64 8)"
+end
+
+# A type as a value is the address of its description, which is the entry of its slot.
+function write_type_value!(writer::LlvmWriter, type::Int)::String
+    entry = add_value!(writer, ["getelementptr ptr, ptr %table, i64 ", get_type_number!(writer, type)])
+    return add_value!(writer, ["load ptr, ptr ", entry])
 end
 
 function add_line!(writer::LlvmWriter, texts::Vector{String})
@@ -465,31 +531,37 @@ function write_return!(writer::LlvmWriter, node::Node)
         return
     end
     value = write_value!(writer, node.children[1])
-    write_end!(writer, node.children[1].type, value)
+    if writer.checker.is_request
+        write_end!(writer, node.children[1].type, value)
+    else
+        write_end!(writer, writer.checker.result_type, write_converted!(writer, value, node.children[1].type, writer.checker.result_type))
+    end
 end
 
 # Julia computes the new value of an element before the array and the index, but the object of a field before its new value. Return the new
-# value.
+# value, in its own type.
 function write_assignment!(writer::LlvmWriter, node::Node)
+    checker = writer.checker
     target = node.children[1]
-    type = get_value_type(writer, node.children[2])
+    source = node.children[2]
     value = ""
     if target.kind == NODE_NAME
-        value = write_value!(writer, node.children[2])
-        add_line!(writer, ["store ", type, " ", value, ", ptr ", get_variable(node.target)])
+        value = write_value!(writer, source)
+        type = checker.variable_types[node.target]
+        add_line!(writer, ["store ", get_llvm_type!(checker, type), " ", write_converted!(writer, value, source.type, type), ", ptr ", get_variable(node.target)])
         set_request_flag!(writer, node.target)
     elseif target.kind == NODE_FIELD
         object = write_value!(writer, target.children[1])
         address = write_field_address!(writer, target, object)
-        value = write_value!(writer, node.children[2])
-        add_line!(writer, ["store ", type, " ", value, ", ptr ", address])
+        value = write_value!(writer, source)
+        add_line!(writer, ["store ", get_value_type(writer, target), " ", write_converted!(writer, value, source.type, target.type), ", ptr ", address])
         note_write!(writer, target.children[1].type, object, make_number_text(target.target))
     else
-        value = write_value!(writer, node.children[2])
+        value = write_value!(writer, source)
         array = write_value!(writer, target.children[1])
         index = write_value!(writer, target.children[2])
         address = write_element_address!(writer, target, array, index)
-        add_line!(writer, ["store ", type, " ", value, ", ptr ", address])
+        add_line!(writer, ["store ", get_value_type(writer, target), " ", write_converted!(writer, value, source.type, target.type), ", ptr ", address])
         note_write!(writer, target.children[1].type, array, index)
     end
     return value
@@ -614,10 +686,7 @@ function write_value!(writer::LlvmWriter, node::Node)::String
     elseif node.kind == NODE_TEXT
         return write_text!(writer, node)
     elseif node.kind == NODE_NAME
-        if writer.result_target != 0 && node.target == writer.result_target
-            return writer.result_value
-        end
-        return add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", get_variable(node.target)])
+        return write_name!(writer, node)
     elseif node.kind == NODE_FIELD
         return write_field!(writer, node)
     elseif node.kind == NODE_INDEX
@@ -641,6 +710,23 @@ function write_value!(writer::LlvmWriter, node::Node)::String
         return write_new_text!(writer, node)
     end
     return write_call!(writer, node)
+end
+
+# A variable has its whole type in memory, and the type of now as a value. `nothing` and a type are values too.
+function write_name!(writer::LlvmWriter, node::Node)::String
+    checker = writer.checker
+    if node.target == 0 && node.type == NAME_DATA_TYPE
+        return write_type_value!(writer, node.name)
+    elseif node.target == 0
+        return "zeroinitializer"
+    end
+    # The name of the result in a `provides` reads the value that the function gives, which has the result type of the method.
+    if writer.result_target != 0 && node.target == writer.result_target
+        return write_converted!(writer, writer.result_value, checker.result_type, node.type)
+    end
+    type = checker.variable_types[node.target]
+    value = add_value!(writer, ["load ", get_llvm_type!(checker, type), ", ptr ", get_variable(node.target)])
+    return write_converted!(writer, value, type, node.type)
 end
 
 # A literal text lies in the block of the function, in the form of each other text: the number of the type, the number of the bytes, and the
@@ -735,11 +821,20 @@ function write_array!(writer::LlvmWriter, node::Node)
     return array
 end
 
+# Each argument gets the type of the method, so a value gets a box where the method has an open type.
 function write_call!(writer::LlvmWriter, node::Node)
+    checker = writer.checker
+    types = Int[]
+    if node.target == 0
+        types = get_layout!(checker, node.type).field_types
+    else
+        types = get_slot_types(checker.program.names, checker.called_slots[node.target])
+    end
     arguments = String[]
-    for argument in node.children
-        value = write_value!(writer, argument)
-        push!(arguments, combine_texts([get_value_type(writer, argument), " ", value]))
+    for index in 1:length(node.children)
+        argument = node.children[index]
+        value = write_converted!(writer, write_value!(writer, argument), argument.type, types[index])
+        push!(arguments, combine_texts([get_llvm_type!(checker, types[index]), " ", value]))
     end
     if node.target == 0
         return write_struct!(writer, node, arguments)
@@ -798,8 +893,8 @@ function write_caller(checker::FunctionChecker, body::Node, index::Int)
         return write_c_caller(node, result, number, entry)
     end
     types = String[]
-    for argument in node.children
-        push!(types, get_llvm_type!(checker, argument.type))
+    for type in get_slot_types(checker.program.names, checker.called_slots[index])
+        push!(types, get_llvm_type!(checker, type))
     end
     call = UInt8[]
     append_text!(call, combine_texts([result, " %f(ptr %table"]))

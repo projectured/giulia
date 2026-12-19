@@ -1,0 +1,68 @@
+# Find a fault
+
+> **Kind:** procedure · **For:** user, developer · **Status:** current · **Stands on:** [testing-guide.md](testing-guide.md), [system-anatomy.md](../design/system-anatomy.md)
+
+This guide says where to look when something does not work. Each section starts with what you see.
+
+## A test of a program does not pass
+
+1. Run `giulia test <branch>`. The answer has the outcome of each test, and the functions that ran.
+2. Read the outcome ([runtime.md](../package/runtime/runtime.md#the-run-of-a-test)):
+
+   | Outcome | Where the fault is |
+   | --- | --- |
+   | `failed`, `stopped`, `stack_full`, `time_over` | in the program |
+   | `crashed` | in the compiler, in the machine, or in a C function |
+
+3. For a fault in the program, run `giulia explain <branch> <test>`. The report names the first call that gives another value than in the last
+   program where the test passed ([fault-report.md](../package/runtime/fault-report.md)).
+4. Run a function with other arguments in an instance: `giulia start`, and then `giulia evaluate`
+   ([instance.md](../package/runtime/instance.md)).
+
+## A command gives no answer, or a fault
+
+| You see | Cause | Do |
+| --- | --- | --- |
+| `the server gave no answer`, exit code 100 | no server has the store open, or the server ended | start the server ([setup-guide.md](setup-guide.md)) |
+| an answer that names a signal, such as `a fault in the server: the process of the request ended with the signal 9` | the process of this request ended. The server in the language goes on, and the store has the state before the request or after it. | send the request again. For the signal 9, look at the memory of the machine. |
+| `another server has this store open` | a second server for one store | use the first one |
+| `the store has the form …` | the store is of another version | [setup-guide.md](setup-guide.md#a-store-of-another-version) |
+| `the system has no library of LLVM …` | no LLVM from 20 to 23 | install one, or set `GIULIA_LLVM` |
+| `collect wrote a new code file after the start of the instance …` | an instance can not take new code after a `collect` | start a new instance |
+
+In the server in Julia, a crash of the compiler ends the server. Start it again: the store keeps each program, and the first request of a branch
+checks its program again.
+
+## A test file of the project does not pass
+
+1. Run the file alone: `julia --project test/runtests.jl <Name>Test`.
+2. Read the lines below the name of the file. They have the test, the expression and the values. For a file over its limit, they have the test
+   that ran and its lines.
+3. If the file passes alone and fails in a full run, look at the load of the machine. The limits are 60 s and 3,000 MB for each file.
+
+## A random comparison finds a difference
+
+1. Run the round alone, with its seed: `julia --project test/run-comparisons.jl <kind> 1 --seed <seed>`.
+2. Read what the round printed. Only the first round with a difference shows it.
+3. Make the round smaller in a file of your own, and run this file with all helpers: `julia --project test/runtests.jl /tmp/try.jl`.
+
+When a kept answer differs from a new one, look at the record of the answer first: an answer must read each input through a question, so that
+its record names the input ([questions.md](../package/compiler/questions.md)).
+
+## A fault of the memory of a run
+
+The tests run each run process with three settings that find such a fault early ([memory.md](../package/runtime/memory.md#the-settings-of-the-tests)):
+
+| Setting | What it shows |
+| --- | --- |
+| `GIULIA_SEARCH_EACH=100` | a value that the search does not find alive, because a search then runs after each 100 values |
+| `GIULIA_MOVE_ALL=1` | a pointer that a move did not correct, because each page that can move then moves |
+| `GIULIA_CHECK_MEMORY=1` | a read of a free page, which then holds the byte `0xdb`, and a value whose description does not fit it |
+
+The random comparison `memory` runs each call with no search, with these settings, with a search after each value, and with the normal start.
+
+## The first start of a clone stops
+
+An error in the source of the server stops the start, and the answer names the error. The line of the error is the line in the text of all files
+of the server together, in the order of [server/groups](../../server/groups). When the old seed can not compile the new source, the change needs a
+new seed ([build-guide.md](build-guide.md#a-new-seed)).

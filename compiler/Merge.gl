@@ -405,7 +405,7 @@ function choose_content!(merge::Merge, item::Int)
     elseif has_source_edit == has_target_edit
         joined = ""
         if !has_source_edit
-            joined = join_new_things(merge.bound, source, target)
+            joined = join_new_things(merge, source, target)
         end
         if joined != ""
             return joined
@@ -462,14 +462,31 @@ function is_bound_form(merge::Merge, content::String, old_content::String, is_so
     if length(uses) != length(old_uses)
         return false
     end
+    bind_to_version!(merge, old_uses, uses, is_source)
+    return print_content(names, old_definition.tree, old_definition.notes) == content
+end
+
+# Give the open names in the uses of a definition the things that another version of it has. `is_source` says whose version it is.
+function bind_to_version!(merge::Merge, uses::Vector{Use}, others::Vector{Use}, is_source::Bool)
+    names = merge.bound.program.names
     for index in 1:length(uses)
-        name = get_used_name(names, uses[index])
-        old_name = get_used_name(names, old_uses[index])
-        if is_open_name(names, old_name) && !is_open_name(names, name) && get_side_name(merge, name, is_source) == get_text(names, old_name)
-            set_used_name!(names, old_uses[index], name)
+        open_name = get_used_name(names, uses[index])
+        if is_open_name(names, open_name)
+            # A union has more than one use. They are beside each other, and their order is not that of the other version.
+            node = uses[index].node.number
+            place = index
+            while place > 1 && others[place - 1].node.number == node
+                place = place - 1
+            end
+            while place <= length(others) && others[place].node.number == node
+                name = get_used_name(names, others[place])
+                if !is_open_name(names, name) && get_side_name(merge, name, is_source) == get_text(names, open_name)
+                    set_used_name!(names, uses[index], name)
+                end
+                place = place + 1
+            end
         end
     end
-    return print_content(names, old_definition.tree, old_definition.notes) == content
 end
 
 function is_open_name(names::TextTable, name::Int)
@@ -490,22 +507,19 @@ function get_side_name(merge::Merge, number::Int, is_source::Bool)
 end
 
 # A content with the things that both sides have for its open names, or "" when one use has two things.
-function join_new_things(bound::BoundProgram, source::String, target::String)
-    names = bound.program.names
-    source_definition = read_content_text(bound, source)
-    definition = read_content_text(bound, target)
+function join_new_things(merge::Merge, source::String, target::String)
+    names = merge.bound.program.names
+    source_definition = read_content_text(merge.bound, source)
+    definition = read_content_text(merge.bound, target)
     source_uses = collect_uses(names, source_definition.tree)
     uses = collect_uses(names, definition.tree)
-    for index in 1:length(uses)
-        name = get_used_name(names, uses[index])
-        source_name = get_used_name(names, source_uses[index])
-        if is_open_name(names, name)
-            set_used_name!(names, uses[index], source_name)
-        elseif name != source_name && !is_open_name(names, source_name)
-            return ""
-        end
+    bind_to_version!(merge, uses, source_uses, true)
+    bind_to_version!(merge, source_uses, uses, false)
+    content = print_content(names, definition.tree, definition.notes)
+    if content != print_content(names, source_definition.tree, source_definition.notes)
+        return ""
     end
-    return print_content(names, definition.tree, definition.notes)
+    return content
 end
 
 # ------------------------------------------------------------------------------------------------------------- functions and groups

@@ -1,0 +1,177 @@
+# The commands
+
+> **Kind:** reference · **For:** user, developer · **Status:** current · **Stands on:** [concepts.md](../design/concepts.md), [agent-tools.md](../design/agent-tools.md)
+
+An agent works with a program through the command `giulia` of its store. This document lists each command, the form of its answer, and the rules
+of the edits by text. Both servers answer the same commands in the same way, but for the commands that the table marks.
+
+## The list
+
+
+| Command | What it does |
+| --- | --- |
+| `giulia branch <new branch> <branch>` | makes a branch from another one |
+| `giulia show <branch> [<thing>...] [--numbers]` | prints the program or one group as a text, or definitions with their result types and their callers; with `--numbers`, each definition and each field has its number |
+| `giulia uses <branch> <thing>... [--in <group>...] [--all]` | gives each definition that uses a thing, with the lines of the uses |
+| `giulia list <branch> [<text>] [--in <group>...] [--all]` | gives the groups, the definitions of some groups, or the definitions that contain a text |
+| `giulia compare <branch> <branch> [--all]` | gives what the second branch has in another way than the first one, with the lines that changed |
+| `giulia set <branch> --from <program> [<group>]` | puts the definitions of the input into a branch; new ones go to the end of the group |
+| `giulia set <branch> --from <program> [<group>] --whole` | the same, but the input is the whole program or the whole group, so a definition that is not in it is deleted |
+| `giulia rename <branch> --from <program> <thing> <name>` | gives a thing another name |
+| `giulia move <branch> --from <program> <thing> <group> [<thing>]` | puts a thing at the end of a group, or behind another thing |
+| `giulia delete <branch> --from <program> <thing>` | removes a thing; a function goes with its methods |
+| `giulia bind <branch> --from <program> <thing> <thing>` | lets each use of the first thing mean the second one |
+| `giulia delete-branch <branch>` | removes a branch, when no program runs with it and it is not the only branch, and stops its instances |
+| `giulia test <branch>` | gives the result of each test, and says what compiled and what ran |
+| `giulia explain <branch> <test>` | says why a test does not pass |
+| `giulia run <branch> [<milliseconds>]` | runs the program until the command ends, and prints each state and each edit that it takes |
+| `giulia start <branch> <name> [--no-backup]` | starts an instance: a process with the program of the branch that keeps variables between requests; only the server in the language |
+| `giulia evaluate <name> <code> [--time <seconds>]` | runs code in an instance, with `-` for the input as the code; the code stops after 10 s of processor time, or after the seconds of `--time` |
+| `giulia update <name>` | gives an instance the newest program of its branch |
+| `giulia forget <name> <variable>...` | removes variables from an instance |
+| `giulia stop <name>` | ends an instance |
+| `giulia instances` | gives the state of each instance: its branch, program, memory and variables |
+| `giulia merge <from> <into> [<thing>...] [-]` | brings the edits of one branch into another one |
+| `giulia save <branch> <folder>` | writes the program as files into a folder of a git repository |
+| `giulia load <folder> <branch> [<commit>]` | lets a branch have the program of a commit, which is `HEAD` when the command names none |
+| `giulia collect` | deletes what no branch, no file in git and no process needs |
+| `giulia write-seed <branch> <folder>` | writes the seed of a branch into a folder; only the server in the language |
+| `giulia build <branch> <function> <file>` | writes a file that runs a function with the arguments of its command line; only the server in the language |
+
+## An edit names the program that it was made from
+
+`--from` is the number of the program in which the agent read the names and the text. Each answer has this number. When the branch has
+a newer program, the server makes the edit in the older one and merges it into the newer one ([program.md](../package/compiler/program.md#a-merge-and-an-edit-of-an-older-program)). The older program must be in the
+history of the branch. When another agent changed the same part of a definition, the edit is refused and changes nothing, and the answer has both versions:
+
+```
+{"program": 14, "conflicts": [{"slot": "wrap(Int)", "part": "content", "from": "function wrap…", "into": "function wrap…"}]}
+```
+
+`from` is what the request wants, and `into` is what program 14 has. Both texts have the names of program 14, so the agent can change one of them and send it with
+`--from 14`. `null` is a definition that is deleted. When an edit gives more than one thing the same name, the answer lists them under `same_names`.
+
+## The answers
+
+An answer is JSON, but a whole program, a group and the help are text. A wrong command gives the help.
+
+| Exit code | When |
+| --- | --- |
+| 0 | the request is good. For an edit: the edit is stored, also when a test does not pass. For `test`: each test passes. |
+| 1 | something is wrong in the request or in the program |
+| 100 | there is no answer, for example because no server has the store open |
+
+A thing in a command is a name, such as `wrap`, `'wrap(Int)'` or `State.speed`. When more than one thing has the name, the answer lists them with
+their small numbers, such as `wrap₄₁₂`, and the agent sends the command again with one of them
+([program.md](../package/compiler/program.md#things-names-and-places)).
+
+## The queries
+
+`uses`, `list`, `compare` and `show` change nothing. An agent asks them in place of a search in files. The text of a line is the one that `show` prints:
+
+```
+giulia uses main State.speed --in motion.gl
+{"program": 2, "uses": [{"thing": "State.speed", "definitions": [{"slot": "advance(State)", "lines": ["return State(wrap(state.position + state.speed), state.speed)"]}, …]}]}
+giulia list main
+{"program": 2, "groups": [{"group": "motion.gl", "definitions": 8, "comment": "A point that moves."}]}
+giulia list main --in motion.gl
+{"program": 2, "definitions": [{"slot": "State", "kind": "struct"}, {"slot": "make_state()", "result": "State"}, {"slot": "wrap(Int)", "result": "Int", "comment": "The point stays on the screen."}, …]}
+giulia list main screen
+{"program": 2, "definitions": [{"slot": "wrap(Int)", "lines": ["# The point stays on the screen."]}]}
+giulia compare main agent-a
+{"old_program": 2, "program": 3, "changes": [{"slot": "wrap(Int)", "change": "changed", "lines": [{"line": 3, "old": ["    if position < 100"], "new": ["    if position < 640"]}]}]}
+```
+
+- **`uses`** gives a call with all its lines. The name of a function means all its methods. `wrap(Int)` means one method, and then only the calls of this method count. A
+  call with an error counts for each method, because the checker does not know which one it means. When a name means more than one thing, the answer has an entry for each one. Under `unbound` are
+  the definitions where the same name has no thing yet.
+- **`list`** with a text searches the definitions with their comments, and the comments of the groups. The text is a part of one line.
+- **`compare`** says for each thing one of these: `added` and `removed`, with the whole text; `changed`, with the lines; `bound`, when the text is equal and a name in it means another thing;
+  `renamed`, `moved` and `renumbered`. `line` is the line in the first branch. The definitions that only use a renamed thing are not in the answer. A removed
+  thing has the name of the first branch.
+- **The limit.** The entries of an answer of `uses`, `list` and `compare` have at most 10,000 characters together. `left_out` is the number of the entries that did not fit, and `--all` gives
+  each entry. `show` has no limit, because an agent changes its text and sends it back.
+
+The queries are functions of the compiler, in [Query.gl](../../compiler/Query.gl). They read the things of the program and their uses, so no query reads a text to find a name.
+
+## The edits by text
+
+`set`, `delete`, `bind` and `merge` store the program and then run the tests that the edit reaches. So the agent needs no other request for their results:
+
+```
+giulia set main --from 2 < new-text      # a `wrap` with another limit
+{"program": 3, "changes": [{"slot": "wrap(Int)", "change": "changed", "result": {"old": "Int", "new": "Int"}}], "errors": [], "blocked_count": 0,
+ "tests": {"passed": 3, "problems": [{"test": "test_advance()", "outcome": "failed", "signal": 0, "used": ["advance(State)", "test_advance()", "wrap(Int)"]}],
+ "blocked": [], "compiled_count": 3, "ran_count": 3}}
+```
+
+The changes come in the order of their slots. Two changes with one slot, such as a method that went away and a new one, come in the order of the long numbers of their
+things, so each server gives the same answer. `compiled_count` and `ran_count` are numbers, because an agent seldom needs the names. `giulia test` gives them. `rename` and `move` run no test, because they change no
+result. A new name can make a function a test, such as `test_wrap` for `check_wrap`, and `giulia test` then runs it. The exit code is 0 when the edit is stored, also when a test does not pass. When an agent ends the command in a test, the edit stays.
+
+`show` prints a whole program as one text. Its first line is `# program 3, groups: …` with the number for `--from`, and `set` ignores this line. Then each group starts with a line of its own, and
+the comment of the group is directly below it:
+
+```julia
+# group model/motion.gl
+# A point that moves.
+
+const LIMIT = 640
+
+struct State
+    position::Int
+end
+
+# group screen.gl
+
+function draw(state::State)
+    return state.position
+end
+```
+
+An agent can change this text and send it back. What `set` does with it depends on `--whole`:
+
+| | `set` | `set --whole` |
+| --- | --- | --- |
+| a definition that is not in the text | stays | is deleted |
+| a new definition | goes to the end of the group that its line names | stands where the text has it |
+| a definition that exists | keeps its place | gets the place that the text gives it |
+| the comment of a group | changes when the text has one | is the one of the text, or none |
+| a name that gets another kind, such as a constant that becomes a function | is refused | the old thing is deleted |
+
+- **With a group,** the text is about this group only, and has no line of a group. `show main motion.gl` prints such a text. With `--whole`, the other groups do not change, and a function
+  stays when it has a method in one of them.
+- **A whole text is refused** when it is empty, or when it is a whole program without the line of a group. So a lost text deletes no program. The line of a group with nothing below it empties this group.
+- **The numbers.** `show --numbers` prints the form of the files in git. A definition in such a text that has another name is still the same thing, with the same uses.
+  Without its number, it is a new thing, and the old one is deleted.
+- **A text gives each thing one name.** `set` refuses a text that gives one thing two names, or that gives one name to two things. A number behind the name tells which one is meant.
+
+[WholeText.gl](../../compiler/WholeText.gl) splits the text into its groups, and does what only a whole text does. The rest is the work of the binder.
+
+[agent-tools.md](../design/agent-tools.md) says how the queries, the edits, the results of the tests and the instances fit together in the work
+of an agent.
+
+## The other commands
+
+| Command | Document |
+| --- | --- |
+| `test`, and the outcomes of a test | [runtime.md](../package/runtime/runtime.md#the-run-of-a-test) |
+| `explain` | [fault-report.md](../package/runtime/fault-report.md) |
+| `run` | [runtime.md](../package/runtime/runtime.md#a-program-that-runs) |
+| `start`, `evaluate`, `update`, `forget`, `stop`, `instances` | [instance.md](../package/runtime/instance.md) |
+| `merge` | [program.md](../package/compiler/program.md#a-merge-and-an-edit-of-an-older-program) |
+| `save`, `load` | [git.md](../package/server/git.md) |
+| `collect` | [store.md](../package/server/store.md#what-collect-deletes) |
+| `write-seed` | [seed.md](../package/server/seed.md) |
+| `build` | [executable.md](../package/runtime/executable.md) |
+
+## Limits of today
+
+- `set` can change the comment of a group, but only `set --whole` can remove it.
+- The comment of a definition can not start with a line such as `# group motion.gl`, because this line starts a group in the text of a program.
+- A merge is refused when a new name in one branch gives two methods of the other branch the same types. An agent must change one of the
+  branches first.
+- When both branches add a field with the same name to a struct, these are two fields, so the content of the struct is a conflict.
+- A declaration about a library, such as `LIBC_strlen_is_pure`, holds by the name of its constant. So a new name of the library ends it.
+  [Decision 9](../design/architecture-decisions.md#9-a-library-is-a-definition) plans the declaration as data of the program, which holds by
+  the number of the library.

@@ -1,17 +1,18 @@
 # The tree of a definition. Each node has a kind, a name and its children.
 
 const NODE_NONE = 1                          # a part that is not written
-const NODE_STRUCT = 2                        # its fields
+const NODE_STRUCT = 2                        # its supertype, when it is written, and its fields
 const NODE_FUNCTION = 3                      # its arguments as a list, its written result type or none, its block
 const NODE_LIST = 4
-const NODE_TYPED_NAME = 5                    # the name of a field or of an argument; the child is its type
+const NODE_TYPED_NAME = 5                    # the name of a field or of an argument, or 0 for an argument without one; the child is its type
 const NODE_BLOCK = 6
 const NODE_ASSIGNMENT = 7                    # what gets the value: a variable, a field or an element; and the value
-const NODE_IF = 8                            # the condition, and two blocks
+const NODE_IF = 8                            # the condition, and two blocks; `name` is `||` for `condition || statement`, `&&` for
+                                             # `condition && statement`, and 0 for an `if`
 const NODE_RETURN = 9                        # the value, or no child
 const NODE_INTEGER = 10                      # `name` is the number itself
 const NODE_BOOL = 11                         # `name` is 1 for `true`
-const NODE_NAME = 12                         # a variable, a constant or a type; the name of `Vector{Int}` is its whole text
+const NODE_NAME = 12                         # a variable, a constant, a type or `nothing`; the name of `Vector{Int}` is its whole text
 const NODE_CALL = 13                         # the arguments; `name` is a function, a struct, a type or an operator
 const NODE_FIELD = 14                        # the object; `name` is the field
 const NODE_OTHER = 15                        # not in the language; `name` is the number of a message
@@ -28,8 +29,10 @@ const NODE_CONTINUE = 25
 const NODE_C_CALL = 26                       # the constant with the library, the result type, the types as a list, and the arguments
 const NODE_PARAMETERS = 27                   # a name with types in braces, such as `Vector{Int}`; only until the reader checks it
 const NODE_FUNCTION_NAME = 28                # a function without a method, as `function wrap end`
-const NODE_REQUIRES = 29                     # the condition, at the start of the body of a method
-const NODE_PROVIDES = 30                     # the condition; `name` is the name that it gives to the result, or 0
+const NODE_ABSTRACT_TYPE = 30                # its supertype, when it is written; the kind 29 is that of a group of things
+const NODE_SUPERTYPE = 31                    # `name` is the abstract type
+const NODE_REQUIRES = 32                     # the condition, at the start of the body of a method
+const NODE_PROVIDES = 33                     # the condition; `name` is the name that it gives to the result, or 0
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an
@@ -62,6 +65,52 @@ end
 
 function is_struct(node::Node)
     return node.kind == NODE_STRUCT || node.kind == NODE_MUTABLE_STRUCT
+end
+
+# Whether a definition makes a type.
+function is_type_definition(node::Node)
+    return is_struct(node) || node.kind == NODE_ABSTRACT_TYPE
+end
+
+# The fields of a struct as a block. It has the number of the struct, so its notes are those of the struct.
+function get_field_block(node::Node)
+    fields = Node[]
+    for child in node.children
+        if child.kind != NODE_SUPERTYPE
+            push!(fields, child)
+        end
+    end
+    return Node(NODE_BLOCK, 0, fields, node.first, node.last, node.line, node.number, 0, 0)
+end
+
+function get_fields(node::Node)
+    block = get_field_block(node)
+    return block.children
+end
+
+# The supertype that a definition names. Without one, it is `Any`.
+function get_supertype(node::Node)
+    if length(node.children) > 0
+        first = node.children[1]
+        if first.kind == NODE_SUPERTYPE
+            return first.name
+        end
+    end
+    return NAME_ANY
+end
+
+# Whether a node is a statement in the form `condition || statement` or `condition && statement`.
+function is_guard(node::Node)
+    return node.kind == NODE_IF && node.name != 0
+end
+
+# The statement that a guard can run.
+function get_guarded_statement(node::Node)
+    block = node.children[3]
+    if node.name == NAME_AND
+        block = node.children[2]
+    end
+    return block.children[1]
 end
 
 # Whether a `break` in a block ends the loop of this block, and not a loop in it.

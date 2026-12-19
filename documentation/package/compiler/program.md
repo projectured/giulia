@@ -1,0 +1,112 @@
+# The program: things, names and places
+
+> **Kind:** design · **For:** developer · **Status:** current · **Stands on:** [concepts.md](../../design/concepts.md), [architecture-decisions.md](../../design/architecture-decisions.md)
+
+This document says what a program is made of in the compiler: things with their parts, the names that an agent sees, and the places of the things
+in their groups. It also says how a text, an edit without a text and a merge change a program. [The commands](../../guide/command-reference.md)
+has the form of each request, and [the store](../server/store.md) says where the parts are kept.
+
+## Things, names and places
+
+A program is a set of things. A **thing** is a struct, a field, a function, a method of a function, a constant or a group. It has a
+**long number** that never changes, such as `~k3f9a2m7qd`, and up to six parts. Each part has versions of its own:
+
+| Part | What it is |
+| --- | --- |
+| name | one text. A method has none, because its function has it. |
+| place | a group, and a key in it. A field has none. |
+| content | the text of the definition, with the long numbers of things in the place of their names. A field has none. |
+| number | a small one, such as 412, that an agent can write behind the name: `wrap₄₁₂`. A method has none, because its function has it. |
+| requires | the conditions that a method needs from its caller, as the first lines of its body. An argument has its place, as `var"#2"`, in the place of its name. Only a method has it. |
+| provides | the conditions that a method gives back, after the lines of `requires`, in the same form. Only a method has it. |
+
+```julia
+function var"~k3f9a2m7qd"(position::Int)            # the content of the method `wrap(Int)`
+    if position < var"~m4t8x2c6wz"                  # the constant `LIMIT`
+```
+
+- **A name is read one time,** when a text comes in. The binder finds the thing that each name means, and writes its long number. So a new name
+  changes only the thing that has it. The compiler reads contents, so most of its answers read no name of the program.
+  [The questions](questions.md#the-kinds-of-questions) list the answers that read one, under `ASK_NAME`.
+- **A use that no thing fits** keeps its name, and its definition has an error. It gets its number as soon as exactly one thing has this name.
+- **A deleted thing** stays an error in each use, also when another thing gets its name. `giulia bind` gives these uses the other thing.
+- **A method is one definition with three parts.** The binder takes the conditions out of its tree, and `read_content` joins the three parts into one
+  text again ([decision 103](../../design/architecture-decisions.md#103-the-conditions-of-a-method-are-two-parts-of-its-thing)). So the checker and the
+  uses see one definition, and a merge takes a new body and a new condition together.
+- **The field of a use** depends on the type of its object. So the compiler checks the function first, and then the binder writes the number of
+  the field. The number stays when the object gets another type, and then the use has an error.
+- **What an agent sees** has names. A name has its number, as in `wrap₄₁₂`, only when the name alone does not lead back to the same thing: more than one
+  thing has it, a variable hides it, the object of a field has another type, or the thing is deleted. An agent can always write the number. No long number
+  is in an answer.
+- **A use needs the name and the number of one thing.** `warp₄₁₂` is an error when 412 is `wrap`. In a definition, another name before the number is a new name.
+- **The numbers of a store** come from one counter, so no two things of a store have the same one, and the number of a thing stays. Two stores can give one
+  number to two things. When a merge brings these together, the one of the source gets a new number.
+- **The long number of a group** comes from its name (`make_group_number!` in [Edit.gl](../../../compiler/Edit.gl)). So two branches that make a group
+  with one name, such as `motion.gl`, make the same group. Each branch gives it a small number of its own, and a merge then takes one of them.
+- **A group** is a list of things, with a name such as `motion.gl` or `model/motion.gl`, and a comment. The name always ends in `.gl`. New things without a group go into `main.gl`. A
+  new method goes to its function.
+- **A key** is a text of letters and digits, and the order of the keys is the order of the things. Between two keys there is always another
+  one, so a thing that moves changes no other thing.
+
+## The files that change a program
+
+Each edit of a program is a function of the compiler, so both servers call the same code.
+
+| File | What it does to a program |
+| --- | --- |
+| [Thing.gl](../../../compiler/Thing.gl) | holds the things with their parts, the things that use each thing, and what the last edit changed (`BoundProgram`) |
+| [Binder.gl](../../../compiler/Binder.gl) | puts a text into a program (`set`): it finds the thing of each name one time, and writes the contents with the long numbers |
+| [Use.gl](../../../compiler/Use.gl) | finds the names in a tree that can mean a thing |
+| [Condition.gl](../../../compiler/Condition.gl) | splits a definition into its content and its conditions, joins them again, and writes the reason of a broken condition |
+| [Edit.gl](../../../compiler/Edit.gl) | the edits without a text: `rename`, `move`, `delete` and `bind`, and the groups |
+| [Place.gl](../../../compiler/Place.gl) | makes the key of a place between two others |
+| [WholeText.gl](../../../compiler/WholeText.gl) | splits the text of a whole program into its groups, and makes the program equal to such a text (`set --whole`) |
+| [ShownText.gl](../../../compiler/ShownText.gl) | writes the names that an agent sees, with a number only where the name is not enough |
+| [SavedText.gl](../../../compiler/SavedText.gl), [Load.gl](../../../compiler/Load.gl) | the text of each thing and of each group for an agent and for git, and the way back from the files ([A program in git](../server/git.md)) |
+| [Query.gl](../../../compiler/Query.gl) | the queries `uses`, `list` and `compare`, which read the things and their uses |
+| [Merge.gl](../../../compiler/Merge.gl) | brings the edits of one program into another one |
+
+An edit can be refused in the middle of its work, and the program in the memory of the compiler is then changed in part. In the server in the
+language, the edit runs in a copy of a process, and the copy ends. In the server in Julia, the next use of the program before the edit gives the
+compiler its things back (`edit_program` in [Edit.jl](../../../src/Edit.jl)). So
+[a request takes effect completely, or not at all](../../rule/architecture-invariants.md#gar-all-or-nothing).
+
+## A merge, and an edit of an older program
+
+A merge compares each part of each thing with the last common programs. So one agent can rename a struct while another one adds a field. When both changed one
+part, the merge is refused, and the answer has both versions.
+
+Two agents can edit one branch. When one of them was faster, the server merges the edit of the other one, which names an older program. The older program is then the
+one common program:
+
+```
+program 12 ── the request ──> program 12 with the edit        (not in the store)
+    │                                  │
+    └── the edits of others ──> program 14 ── merge ──> program 15, made from 14
+```
+
+A request takes effect completely, or not at all. So the merge of a request refuses some edits that a merge of two branches takes:
+
+| What both did | `giulia merge` | an edit of an older program |
+| --- | --- | --- |
+| both changed the name or the content of a thing | refused | refused |
+| both made a thing with the same name | both stay, and the answer lists them | the same |
+| one deleted a thing, the other one wrote a new use of it | the use has an error | the same |
+| both moved a thing, or changed the comment of a group | the version of the second branch holds | refused |
+| one changed the name or the place of a thing, the other one deleted it | the thing stays deleted | refused |
+| one deleted a function or a group, the other one put something into it | it stays | refused |
+| a use got its thing by itself, because now one thing has the name | no change | no change |
+
+The source of a merge can have a thing with the small number of another thing of the target, because the two came from two stores. This is never a
+conflict: the thing of the source gets a new small number ([Merge.gl](../../../compiler/Merge.gl)).
+
+## Limits of today
+
+- A thing that comes back without its number is another thing. The definitions that used the old one keep their error until `giulia bind`.
+- A merge with conflicts names no program. When another agent changes one of the two branches before the decision comes, the decision is about
+  the newer programs.
+- A merge is refused when a new name in one branch gives two methods of the other branch the same types. An agent must change one of the
+  branches first.
+- When both branches add a field with the same name to a struct, these are two fields, so the content of the struct is a conflict.
+- `set` can change the comment of a group, but only `set --whole` can remove it.
+- The comment of a definition can not start with a line such as `# group motion.gl`, because this line starts a group in the text of a program.

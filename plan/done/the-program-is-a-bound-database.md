@@ -189,7 +189,7 @@ end
 - **Stock Julia can not run this text,** because two functions can have one name. To compare a program with stock Julia, a test takes the contents of the store, which have a
   long number in the place of each name.
 - **The answers of `giulia show` have no numbers,** except where a name needs one, in a definition or in a use. An agent pays for each character. This is built
-  ([decision 44](../../documentation/design/design-decisions.md#44-a-name-has-its-number-only-where-the-name-is-not-enough)).
+  ([decision 44](../../documentation/design/architecture-decisions.md#44-a-name-has-its-number-only-where-the-name-is-not-enough)).
 - **A made thing is never written.**
 
 How rare is a name that needs its number? In projectured, 2 of about 11,100 public names belong to more than one
@@ -470,7 +470,7 @@ prints it in 1.5 ms. One definition needs 0.004 ms in the median. The notes cost
 ### The form
 
 Of 6,546 lines of the compiler, 353 change. Nearly all of them were longer than 100 characters. The rules are
-in [decision 40](../../documentation/design/design-decisions.md#40-the-tree-alone-decides-how-the-code-looks). Two examples:
+in [decision 40](../../documentation/design/architecture-decisions.md#40-the-tree-alone-decides-how-the-code-looks). Two examples:
 
 ```julia
     return parser.is_in_brackets && !is_adjacent(parser) &&
@@ -486,7 +486,7 @@ in [decision 40](../../documentation/design/design-decisions.md#40-the-tree-alon
 ### What the work decided
 
 - **A comment is no node of the tree.** Then a new comment changes no number of a node and no key
-  ([decision 39](../../documentation/design/design-decisions.md#39-a-comment-stands-beside-the-tree)).
+  ([decision 39](../../documentation/design/architecture-decisions.md#39-a-comment-stands-beside-the-tree)).
 - **A long text with line ends in it** keeps them as line ends. With `\n` for each one, the helpers of the machine code became lines of up to 800
   characters.
 - **The lines of a comment do not change.** Their spaces can have a meaning, as in a table. So a line with a comment can be longer than 100 characters.
@@ -566,7 +566,7 @@ change a random number, a key that keeps the same order, or a check that never f
 
 The first form of step 3 was slower than before. A profile showed two causes: the server visited each function after each edit, and it read whole
 programs to compare two of them. Now the compiler lists the questions with another answer
-([decision 16](../../documentation/design/design-decisions.md#16-after-an-edit-the-server-visits-only-the-slots-with-another-answer)), and the
+([decision 16](../../documentation/design/architecture-decisions.md#16-after-an-edit-the-server-visits-only-the-slots-with-another-answer)), and the
 store reads only the parts that differ.
 
 **The memory of the compiler** grows by 0.1 to 0.6 MB for an edit of one function, and by 3 kB for a rename. It does not depend on the size of
@@ -578,7 +578,7 @@ All of these are proposals of the assistant.
 
 - **The number of a new group comes from the hash of its name.** Two branches that make `motion.gl` then make one group.
 - **A name has its number only where the name is not enough**
-  ([decision 44](../../documentation/design/design-decisions.md#44-a-name-has-its-number-only-where-the-name-is-not-enough)).
+  ([decision 44](../../documentation/design/architecture-decisions.md#44-a-name-has-its-number-only-where-the-name-is-not-enough)).
 - **The comment of a file** belongs to a group. `set` without the name of a group refuses a text that starts with such a comment.
 - **The order of a text** is the order of its new things, also when structs, functions and constants are mixed.
 - **A merge compares each part of each thing.** A name or a content that both sides changed is a conflict. For a place and for the comment of a group,

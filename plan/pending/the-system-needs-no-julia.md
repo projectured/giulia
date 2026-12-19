@@ -360,7 +360,7 @@ A person compiles it with `cc -std=c11 -D_GNU_SOURCE -O2 -rdynamic -o giulia run
 ## 12. What step 3 gave
 
 Step 3 ran on 2026-12-18. The design of section 11 holds, with one change: a line of `source` for a function of the compiler has the name as `show` writes
-it and the hash of its text for LLVM ([decision 81](../../documentation/design/design-decisions.md#81-a-seed-is-the-code-of-a-server-with-the-slots-of-the-store-that-wrote-it)).
+it and the hash of its text for LLVM ([decision 81](../../documentation/design/architecture-decisions.md#81-a-seed-is-the-code-of-a-server-with-the-slots-of-the-store-that-wrote-it)).
 The first form had the name of the slot and the answer `ASK_CODE`, and both hold the long numbers of things that each store draws in another way. With
 it, two clones of one commit gave other bytes.
 

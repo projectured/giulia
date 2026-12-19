@@ -63,7 +63,7 @@ The definitions of a program that a random text can use: those without an error 
 """
 function find_usable_definitions(program, checks)
     usable = filter(((_, definition),) -> !contains(definition.text, r"[₀-₉]"), remove_errors(program, checks).definitions)
-    is_usable(type) = (name = get_innermost_type(type); haskey(usable, name) || name in ("Int", "Bool"))
+    is_usable(type) = all(name -> haskey(usable, name) || name in ("Int", "Bool", "Vector", "Any"), find_type_names(type))
     find_needed_types(slot, definition) = definition isa FunctionDefinition ? [find_types(definition); checks[slot].result_type] : find_types(definition)
     # A struct that goes away can be the type of a field in another one.
     while true
