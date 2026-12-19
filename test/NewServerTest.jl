@@ -220,6 +220,53 @@ end
         end
     end
 
+    # Both tests call `area` through `measure` with a value of the open type `Shape`. The new method changes the selection only for a `Box`.
+    @testset "a new method runs again only the tests whose selection it changes" begin
+        program = """
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            struct Circle <: Shape
+                size::Int
+            end
+            function area(shape::Shape)
+                return 0
+            end
+            function measure(shapes::Vector{Shape})
+                total = 0
+                for shape in shapes
+                    total = total + area(shape)
+                end
+                return total
+            end
+            function test_boxes()
+                shapes = Shape[]
+                push!(shapes, Box(2))
+                return measure(shapes) == 0
+            end
+            function test_circles()
+                shapes = Shape[]
+                push!(shapes, Circle(3))
+                return measure(shapes) == 0
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                code, answer = send("set", "main"; input = "function area(box::Box)\n    return 4\nend\n")
+                @test code == 0 && endswith(answer, "\"ran_count\": 1}}\n")
+                @test contains(answer, "\"test\": \"test_boxes()\", \"outcome\": \"failed\"")
+                code, answer = send("set", "main"; input = "function area(box::Box)\n    return 0\nend\n")
+                @test code == 0 && contains(answer, "\"passed\": 2, ") && endswith(answer, "\"ran_count\": 1}}\n")
+            end
+            # A new server finds the selections of the kept results in the store.
+            with_new_server(folder) do send
+                @test send("test", "main") == (0, """{"passed": 2, "problems": [], "blocked": [], "compiled": [], "ran": []}\n""")
+            end
+        end
+    end
+
     @testset "a new version of a library of C runs the tests that call it again" begin
         mktempdir() do folder
             library = joinpath(folder, "libvalues.so")

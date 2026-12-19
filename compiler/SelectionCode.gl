@@ -1,10 +1,10 @@
 # The code of the slots behind a call with values of open types. `select f(T)` reads the type of each open value and asks the run process
-# for the entry of the method. `methods f(T)` is the block that the run process reads for this. `open f(M)` and `boxed f(M)` get each argument
+# for the entry of the method, with the types of all places of the call. `methods f(T)` is the block that the run process reads for this. `open f(M)` and `boxed f(M)` get each argument
 # as a pointer, read the values, and call the method `f(M)`.
 #
-# The block of `methods f(T)` is a list of numbers of 8 bytes: the number of the methods, the number of the open places of the call, and the
-# place in bytes of the names from the start of the block. Then for each method: the slot of its entry, and for each open place the number of
-# the types that the method accepts there, 0 for each type, and their type numbers. Then for each method a row of bits, one number for each 64
+# The block of `methods f(T)` is a list of numbers of 8 bytes: the number of the methods, the number of the places of the call, and the place
+# in bytes of the names from the start of the block. Then for each method: the slot of its entry, and for each place the number of the types
+# that the method accepts there, 0 for each type, and their type numbers. Then for each method a row of bits, one number for each 64
 # methods: the bit of another method says that this method accepts fewer types than that one. The names are those of the call and of each
 # method, with a line end between two, and a zero byte at the end. `runtime/Machine.c` reads the block.
 
@@ -36,17 +36,6 @@ function find_known_result_type(program::Program, slot::Int)
     return get_number!(program.names, text)
 end
 
-# The places of the call whose types are open.
-function find_open_places(program::Program, types::Vector{Int})
-    places = Int[]
-    for index in 1:length(types)
-        if is_open_type(program, types[index])
-            push!(places, index)
-        end
-    end
-    return places
-end
-
 function write_slot_start!(writer::LlvmWriter)
     append_text!(writer.bytes, "{\nstart:\n")
     mark = add_value!(writer, ["getelementptr i8, ptr %table, i64 -\$0"])
@@ -63,7 +52,8 @@ function write_pointer_arguments(count::Int)
     return make_text(bytes)
 end
 
-# The code of `select f(T)`. The run process gives the entry of the method that wins for the types of the open values.
+# The code of `select f(T)`. The run process gives the entry of the method that wins for the types of the values: the type in a value of an
+# open type, and the type of the call at each other place.
 function compute_select_code(program::Program, slot::Int)
     names = program.names
     result = find_known_result_type(program, slot)
@@ -72,17 +62,21 @@ function compute_select_code(program::Program, slot::Int)
     end
     call = get_inner_slot(names, slot)
     types = get_slot_types(names, call)
-    places = find_open_places(program, types)
     checker = make_slot_checker(program, slot)
     writer = make_slot_writer(checker)
     methods = add_slot!(checker, make_selection_slot(names, METHODS_SLOT_START, call))
     write_slot_start!(writer)
-    count = make_number_text(length(places))
+    count = make_number_text(length(types))
     keys = add_value!(writer, ["alloca [", count, " x i64]"])
-    for index in 1:length(places)
-        header = add_value!(writer, ["getelementptr i8, ptr %a", make_number_text(places[index]), ", i64 -8"])
-        word = add_value!(writer, ["load i64, ptr ", header])
-        type = add_value!(writer, ["and i64 ", word, ", 4294967295"])
+    for index in 1:length(types)
+        type = ""
+        if is_open_type(program, types[index])
+            header = add_value!(writer, ["getelementptr i8, ptr %a", make_number_text(index), ", i64 -8"])
+            word = add_value!(writer, ["load i64, ptr ", header])
+            type = add_value!(writer, ["and i64 ", word, ", 4294967295"])
+        else
+            type = combine_texts(["\$", make_number_text(add_slot!(checker, get_type_slot(names, types[index])))])
+        end
         key = add_value!(writer, ["getelementptr [", count, " x i64], ptr ", keys, ", i64 0, i64 ", make_number_text(index - 1)])
         add_line!(writer, ["store i64 ", type, ", ptr ", key])
     end
@@ -201,15 +195,15 @@ function compute_methods_block(program::Program, slot::Int)
         start = BOXED_SLOT_START
     end
     methods = find_possible_methods(program, call)
-    places = find_open_places(program, get_slot_types(names, call))
+    place_count = length(get_slot_types(names, call))
     checker = make_slot_checker(program, slot)
     texts = [get_text(names, call)]
-    words = [make_number_text(length(methods)), make_number_text(length(places)), ""]
+    words = [make_number_text(length(methods)), make_number_text(place_count), ""]
     for method in methods
         push!(texts, get_text(names, method))
         push!(words, combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(names, start, method)))]))
         method_types = get_slot_types(names, method)
-        for place in places
+        for place in 1:place_count
             accepted = method_types[place]
             if accepted == NAME_ANY
                 push!(words, "0")

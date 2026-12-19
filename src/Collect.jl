@@ -99,8 +99,9 @@ function collect_results!(store::Store, checked_programs::Vector{CheckedProgram}
         push!(get!(() -> [], runs, test), (number, split(slots, '\n')))
     end
     used_results = Set{Tuple{Int,String}}()
-    for checked in checked_programs, key in values(checked.keys), (number, slots) in get(runs, key, ())
-        all(slot -> haskey(checked.keys, slot), slots) && push!(used_results, (number, compute_result_key(checked, runtime_version, slots)))
+    for checked in checked_programs, key in values(checked.keys), (number, names) in get(runs, key, ())
+        keys = find_used_keys(checked, names)
+        keys === nothing || push!(used_results, (number, compute_result_key(runtime_version, keys)))
     end
     for (run, keys) in run_query!(store.database, "SELECT run, keys FROM results")
         (run, keys) in used_results || run_query!(store.database, "DELETE FROM results WHERE run = ? AND keys = ?", run, keys)

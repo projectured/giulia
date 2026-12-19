@@ -55,6 +55,55 @@ load_helpers("Example", "JuliaComparison", "NamedProgram", "RandomProgram", "Ser
         end
     end
 
+    # Both tests call `area` through `measure` with a value of the open type `Shape`. The new method changes the selection only for a `Box`.
+    @testset "a new method runs again only the tests whose selection it changes" begin
+        program = """
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            struct Circle <: Shape
+                size::Int
+            end
+            function area(shape::Shape)
+                return 0
+            end
+            function measure(shapes::Vector{Shape})
+                total = 0
+                for shape in shapes
+                    total = total + area(shape)
+                end
+                return total
+            end
+            function test_boxes()
+                shapes = Shape[]
+                push!(shapes, Box(2))
+                return measure(shapes) == 0
+            end
+            function test_circles()
+                shapes = Shape[]
+                push!(shapes, Circle(3))
+                return measure(shapes) == 0
+            end
+            """
+        mktempdir() do folder
+            with_open_server(folder) do server, send
+                @test set_without_tests(server, "main", program)
+                exit_code, answer = send("test", "main")
+                @test exit_code == 0 && read_list(answer, "ran") == Set(["test_boxes()", "test_circles()"])
+                @test set_without_tests(server, "main", "function area(box::Box)\n    return 4\nend\n")
+                exit_code, answer = send("test", "main")
+                @test exit_code == 1 && read_list(answer, "ran") == Set(["test_boxes()"])
+                @test contains(answer, "\"test\": \"test_boxes()\", \"outcome\": \"failed\"")
+            end
+            # A new server finds the selections of the kept results in the store.
+            with_server_process(folder) do send
+                exit_code, answer = send("test", "main")
+                @test exit_code == 1 && read_list(answer, "ran") == Set()
+            end
+        end
+    end
+
     @testset "the answers" begin
         with_server() do server
             function ask(arguments...; input = "")

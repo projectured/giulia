@@ -16,13 +16,15 @@ are those of `Outcome` in `runtime/Runtime.h`.
 
 """
 The result of a test. `signal` is the signal of a crash, or 0. `used_slots` holds the function in each
-slot that ran for the test, also when the test did not end. `reason` says why a test stopped.
+slot that ran for the test, also when the test did not end. `selections` names each method that a call with values of open types
+selected, as `selected f(M)`. `reason` says why a test stopped.
 """
 struct TestResult
     test::String
     outcome::TestOutcome
     signal::Int
     used_slots::Set{String}
+    selections::Set{String}
     reason::String
 end
 
@@ -47,14 +49,28 @@ function run_tests(runtime_path::String, store::Store, code::CodeUse, tests::Vec
     results = Dict{String,TestResult}()
     position = 1
     while position <= length(numbers)
-        test, outcome, signal, size, count = numbers[position:position+4]
-        used_slots = Set(slots[number] for number in numbers[position+5:position+4+count])
-        position += 5 + count
+        test, outcome, signal, size, count, selection_size = numbers[position:position+5]
+        used_slots = Set(slots[number] for number in numbers[position+6:position+5+count])
+        position += 6 + count
+        selections = read_selections(slots, numbers[position:position+selection_size-1])
+        position += selection_size
         reason = String(reinterpret(UInt8, numbers[position:position+cld(size, 8)-1])[1:size])
-        results[slots[test]] = TestResult(slots[test], TestOutcome(outcome), signal, used_slots, reason)
+        results[slots[test]] = TestResult(slots[test], TestOutcome(outcome), signal, used_slots, selections, reason)
         position += cld(size, 8)
     end
     return [results[test] for test in tests]
+end
+
+"The names of the selections of a test, from the numbers of each row: the slot of `select`, the number of the types, and the types."
+function read_selections(slots::Dict{Int,String}, numbers::Vector{Int})
+    selections = Set{String}()
+    place = 1
+    while place <= length(numbers)
+        select, count = numbers[place], numbers[place+1]
+        push!(selections, make_selected_name(slots[select], [slots[type] for type in numbers[place+2:place+1+count]]))
+        place += 2 + count
+    end
+    return selections
 end
 
 describe_end(process::Base.Process) = process.termsignal == 0 ? "the exit code $(process.exitcode)" : "the signal $(process.termsignal)"

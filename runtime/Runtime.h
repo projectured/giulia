@@ -155,3 +155,4 @@ void *reallocate(void *memory, size_t size);
 void *map_memory(size_t size, int protection, int flags);
 _Noreturn void fail(const char *message);
 void clear_selections(void);
+void record_selections(int64_t *record, int64_t size);

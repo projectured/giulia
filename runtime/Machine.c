@@ -258,6 +258,15 @@ static int64_t selection_room;          // a power of 2
 static int64_t selection_count;
 static int64_t *selection_types;
 static int64_t selection_types_count, selection_types_room;
+// The record of a test: each new row, as the slot of `select`, the number of the types, and the types. The first number is the number of
+// the numbers after it.
+static int64_t *selection_record;
+static int64_t selection_record_size;
+
+void record_selections(int64_t *record, int64_t size) {
+    selection_record = record;
+    selection_record_size = size;
+}
 
 static uint64_t hash_selection(const int64_t *methods, const int64_t *types, int64_t count) {
     uint64_t hash = (uint64_t)methods * 0x9E3779B97F4A7C15u;
@@ -328,6 +337,22 @@ _Noreturn static void stop_selection(char **table, const int64_t *methods, int64
     fail("cannot leave a run");
 }
 
+_Noreturn static void stop_full_record(char **table) {
+    set_fault(sprintf(fault_text, "the test selected more methods than its record holds"));
+    get_machine(table)->leave();
+    fail("cannot leave a run");
+}
+
+static void add_to_record(char **table, int64_t select_slot, const int64_t *types, int64_t count) {
+    int64_t used = selection_record[0];
+    if (used + 2 + count > selection_record_size - 1) stop_full_record(table);
+    int64_t *row = selection_record + 1 + used;
+    row[0] = select_slot;
+    row[1] = count;
+    memcpy(row + 2, types, count * sizeof *types);
+    selection_record[0] = used + 2 + count;
+}
+
 // The method that wins: it fits, and it accepts fewer types than each other method that fits. The block has the order of the methods.
 static int64_t find_winner(char **table, const int64_t *methods, const int64_t *types, int64_t count, int64_t *entry) {
     int64_t method_count = methods[0];
@@ -380,6 +405,7 @@ static char *select_method(char **table, int64_t select_slot, int64_t methods_sl
     }
     int64_t entry = 0;
     find_winner(table, methods, types, count, &entry);
+    if (selection_record) add_to_record(table, select_slot, types, count);
     if (2 * (selection_count + 1) > selection_room) grow_selections();
     if (selection_types_count + count > selection_types_room) {
         selection_types_room = 2 * (selection_types_count + count) + 16;

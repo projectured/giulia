@@ -2,8 +2,11 @@
 //
 // The request and the answers are 64-bit numbers:
 //   request: the header, then a slot and an offset for each entry, then the slot of each test
-//   answer, one for each test when it ends: slot, outcome, signal, size of the reason, number of marks, marked slots, and then the
-//   reason why the test stopped, as bytes that fill whole numbers
+//   answer, one for each test when it ends: slot, outcome, signal, size of the reason, number of marks, number of the numbers of the
+//   selections, marked slots, the selections, and then the reason why the test stopped, as bytes that fill whole numbers
+//
+// A selection is a row that a call with values of open types added to the table of selections: the slot of `select`, the number of the
+// places of the call, and the type at each place.
 
 #include "Runtime.h"
 #include <errno.h>
@@ -22,13 +25,15 @@ typedef struct {
 } RequestHeader;
 
 enum { REASON_LIMIT = 1024 };           // a longer reason loses its end
+enum { SELECTION_LIMIT = 1 << 20 };     // the numbers of the selections of one test; a test that needs more stops
 
 // A copy of this process that runs one test. `process` is 0 when no test runs in this place. The copy and this process share the
-// memory of the marks and of the reason.
+// memory of the marks, of the selections and of the reason. The first number of `selections` is the number of the numbers after it.
 typedef struct {
     pid_t process;
     int64_t slot;
     char *marks;
+    int64_t *selections;
     struct { int64_t size; char bytes[REASON_LIMIT]; } *reason;
 } TestCopy;
 
@@ -40,6 +45,7 @@ _Noreturn static void run_copy(const TestCopy *copy) {
     prctl(PR_SET_DUMPABLE, 0);          // a crash is an answer, so the system writes no report of it
     if (mremap(copy->marks, program.marks_size, program.marks_size, MREMAP_MAYMOVE | MREMAP_FIXED, program.marks) == MAP_FAILED)
         fail("cannot move the marks");
+    record_selections(copy->selections, SELECTION_LIMIT);
     unsigned char result = 0;
     enum Outcome outcome = call_function(&program, header.caller_offset, copy->slot, &result, NULL, header.time_limit);
     if (outcome == STOPPED) {
@@ -60,6 +66,7 @@ static void start_test(TestCopy *copy, int64_t slot) {
     if (slot < 1 || slot > program.slot_count || !program.table[slot]) fail("a test has no code");
     memset(copy->marks, 0, program.marks_size);
     memset(copy->reason, 0, sizeof *copy->reason);
+    copy->selections[0] = 0;
     copy->slot = slot;
     copy->process = fork();
     if (copy->process < 0) fail("cannot make a copy of the process");
@@ -74,9 +81,11 @@ static void write_answer(const TestCopy *copy, int status, int64_t *answer) {
     answer[2] = signal;
     answer[3] = copy->reason->size;
     answer[4] = 0;
+    answer[5] = copy->selections[0];
     for (int64_t slot = 1; slot <= program.slot_count; slot++)
-        if (copy->marks[program.marks_size - slot]) answer[5 + answer[4]++] = slot;
-    write_bytes(STDOUT_FILENO, answer, (5 + answer[4]) * sizeof *answer);
+        if (copy->marks[program.marks_size - slot]) answer[6 + answer[4]++] = slot;
+    write_bytes(STDOUT_FILENO, answer, (6 + answer[4]) * sizeof *answer);
+    write_bytes(STDOUT_FILENO, copy->selections + 1, answer[5] * sizeof *answer);
     write_bytes(STDOUT_FILENO, copy->reason->bytes, (copy->reason->size + 7) / 8 * 8);
 }
 
@@ -93,9 +102,10 @@ void run_tests(const char *code_path) {
     TestCopy *copies = allocate(header.copy_count, sizeof *copies);
     for (int64_t index = 0; index < header.copy_count; index++) {
         copies[index].marks = map_memory(program.marks_size, PROT_READ | PROT_WRITE, MAP_SHARED);
+        copies[index].selections = map_memory(SELECTION_LIMIT * sizeof(int64_t), PROT_READ | PROT_WRITE, MAP_SHARED);
         copies[index].reason = map_memory(sizeof *copies[index].reason, PROT_READ | PROT_WRITE, MAP_SHARED);
     }
-    int64_t *answer = allocate(5 + header.slot_count, sizeof *answer);
+    int64_t *answer = allocate(6 + header.slot_count, sizeof *answer);
 
     for (int64_t started = 0, ended = 0; ended < header.test_count;) {
         TestCopy *free_copy = find_copy(copies, 0);

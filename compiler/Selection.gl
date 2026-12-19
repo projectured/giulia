@@ -78,6 +78,34 @@ function make_selection_slot(names::TextTable, start::String, slot::Int)
     return get_number!(names, combine_texts([start, get_text(names, slot)]))
 end
 
+# The record of a test names each row that its calls added to the table of selections: `selected f(M)`, with the type at each place of the
+# call `select f(T)` when it ran. The key of this name is the answer of `ASK_SELECTION` for `f(M)`, so a new method changes it only where it
+# wins.
+const SELECTED_NAME_START = "selected "
+
+function make_selected_name(names::TextTable, select::Int, types::Vector{Int})
+    call = get_text(names, get_inner_slot(names, select))
+    texts = [SELECTED_NAME_START, get_text_part(call, 1, find_byte(call, 40))]
+    for index in 1:length(types)
+        if index > 1
+            push!(texts, ", ")
+        end
+        push!(texts, get_text(names, get_slot_type(names, types[index])))
+    end
+    push!(texts, ")")
+    return get_number!(names, combine_texts(texts))
+end
+
+function is_selected_name(names::TextTable, name::Int)
+    return starts_with(get_text(names, name), SELECTED_NAME_START)
+end
+
+# The call `f(M)` of a name `selected f(M)`.
+function get_selected_call(names::TextTable, name::Int)
+    text = get_text(names, name)
+    return get_number!(names, get_text_part(text, ncodeunits(SELECTED_NAME_START) + 1, ncodeunits(text)))
+end
+
 function has_open_type(program::Program, types::Vector{Int})
     for type in types
         if is_open_type(program, type)

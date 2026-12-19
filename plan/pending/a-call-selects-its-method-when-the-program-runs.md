@@ -560,7 +560,19 @@ Step 2 gives the same to five other things. So the record of a test, the code fi
       with the types of its values, and none of them accepts fewer types". The test of the language maps a `MethodError` of stock Julia to these two.
     - The language has no `T[a, b]`, so the new functions of `test/LanguageProgram.gl` fill their arrays with `push!`.
   - [ ] `===` with two values of open types, which part 2 gave to this part: the run process compares two values by their descriptions.
-  - [ ] The record of a test in both servers: the rows of a run, their names, and their keys.
+  - [x] The record of a test in both servers: the rows of a run, their names, and their keys. Done on 2026-12-19.
+    - The code of `select` gives the run process the types of all places of the call: the type in each open value, and the type of the call at each
+      other place. So a row holds the whole call, and each server makes the name `selected f(M)` from the texts of the slots alone. The block of
+      `methods` has the accepted types for each place.
+    - A copy of a test writes each new row into memory that it shares with the process of the tests, after the marks. A test that needs more than
+      1,048,576 numbers stops with "the test selected more methods than its record holds".
+    - The store keeps the names of the rows with the used slots of a run, so its tables do not change. In the memory, a result has a field
+      `selections` of its own, so the code that reads the used slots as code stays as it is.
+    - The key of `selected f(M)` is the answer of `ASK_SELECTION` for `f(M)`: in the server in Julia the hash of the name and the answer, in the server
+      in the language the number of the answer in the store. An edit in the server in Julia compares these keys of the kept results in both programs.
+    - The slots `select`, `open` and `boxed` write their marks, so they are used slots of a test. The server in Julia gives a slot without a definition
+      a check with the called slots of its code, so the slots behind `select` get keys and code. The collect of the server in the language keeps the
+      code of these slots, and the results whose runs name them.
   - [ ] Tests that compare with stock Julia, a test that a new method runs again only the tests whose selection it changes, and the documents.
   - A fact found on 2026-12-19: `ExplanationTest` is at the memory limit of the runner, 3000 MB, on `main` too. At its end its process holds 3026 MB on
     `main` (Pss_Anon, the count of the runner) and 3081 MB on this branch. The runner passes `main` because its samples miss the end. With 8 files at the
