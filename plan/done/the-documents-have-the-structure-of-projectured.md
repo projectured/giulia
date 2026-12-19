@@ -1,7 +1,8 @@
 # The documents have the structure of projectured
 
 > **Status (2026-12-19):** asked by the owner on 2026-12-19: "update the documentation to the current design. follow the documentation structure
-> of projectured. you can use diagrams if that helps." All four steps are done. The choices of section 2 are proposals of the assistant.
+> of projectured. you can use diagrams if that helps." All four steps are done, on the branch `documentation`. The merge into `main` waits for the word of the
+> owner. The choices of section 2 are proposals of the assistant.
 
 ## 1. The goal
 
