@@ -835,7 +835,7 @@ instance can not know whether the edit is stored. Then the instance and its back
 that dies after the store. The next request says that the instance ended at the end of a request, and that the branch can have its edit. The other way
 is a message from the copy to the server, which keeps the copy alive until it sent its word.
 
-**New mechanisms in this design,** for a word of the owner:
+**New mechanisms in this design.** The owner said "yes" to the five on 2026-12-19, with the end of the instance when the copy dies before its word:
 
 1. The folder `tools/` and the branch `tools` of each store, made as the branch `server`.
 2. The program of an instance as a stored merge, which `start` and `update` find or store.
