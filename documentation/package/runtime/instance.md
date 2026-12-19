@@ -56,9 +56,27 @@ Before the code runs, the instance makes a copy of itself, the *backup*, which w
 
 So each request gets one answer. A death after `d` loses the instance with no answer.
 
+A backup that takes the place of the instance has no parent in the server, because its parent ended. The system gives it another parent. It keeps
+the control socket of the instance, so it ends with the server as the instance does, also after a `kill -9` of the server.
+
 `giulia start <branch> <name> --no-backup` makes an instance without the copy. It is for many short requests in a large instance, and for a C
 library with threads of its own. After a failure, its variables can be changed in part, and the answer says so in the field `note`. A crash ends
 such an instance with all its variables.
+
+## Where a request differs from the REPL of Julia
+
+The comparison `instances` runs each request also in Julia, with the rules of the REPL, and compares the variables and the value. Three
+differences come from the rules of the language:
+
+| Case | The REPL of Julia | An instance |
+| --- | --- | --- |
+| the last statement is a call that gives no value, as `push!(a, 1)` or a call of a function without `return` | shows the value of the call | gives no value |
+| a variable gets its first value in a branch of an `if` that did not run, and then a value in a loop | makes the variable of the loop local to the loop, so the variable does not stay | keeps the variable, because the request is a function and the variable belongs to it |
+| the text of an error has bytes that start no UTF-8 character | keeps the bytes | writes U+FFFD for each such byte, because the answer is JSON |
+
+The first difference changes no program: the checker refuses each use of a value of a call that gives no value. For a vector `a` of `Int`,
+`b = push!(a, 1)` gives the error "push!(Vector{Int}, Int) gives no value". The second difference gives the agent one more variable, which
+`forget` removes.
 
 ## The memory
 
@@ -143,3 +161,5 @@ A build of `giulia` with `-DTEST_POINTS` stops the instance at the points that t
   ([decision 51](../../design/architecture-decisions.md#51-an-update-looks-at-the-real-values) is planned).
 - An instance has one thread and no background tasks
   ([decision 60](../../design/architecture-decisions.md#60-an-instance-keeps-its-background-tasks) is planned).
+- When the copy of the holder dies after its word `KEEP`, the edit is in the branch, but the answer of the request is lost. The agent gets "a
+  fault in the server: the process of the request ended with …". The number of the program in `show` tells whether the edit took effect.

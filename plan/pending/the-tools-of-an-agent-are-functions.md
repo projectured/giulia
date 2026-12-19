@@ -903,7 +903,7 @@ so `run-comparisons.jl instances 200` sends the 10,000 requests of section 11. A
    function `spin(n)` that computes for a time;
 2. starts the server in the language in a new folder, puts the program into `main`, and starts the instance `work`;
 3. loads the same program into a module of stock Julia, which runs each request as the REPL does (`REPL.softscope`). In this module, `crash()` throws;
-4. sends 100 random requests, and checks each one.
+4. sends 50 random requests, and checks each one.
 
 | Kind of request | What it is |
 | --- | --- |
@@ -952,6 +952,138 @@ repository, because the records hold private text.
 2. The script of measures 1 to 5, and their numbers in this plan.
 3. The report of measure 6.
 4. The comparison with agents, on the word of the owner.
+
+### 10.8 What step 7 gave
+
+**Part 1: the proof.** `run-comparisons.jl instances 200` ran in 6 processes, in 1,628 s. 199 of the 200 rounds have no difference. One round has a
+difference, and its cause is known: a fault of the rule of a variable of a loop, below. The owner decides the fix.
+
+| | Count |
+|---|---|
+| requests | 9,962: the round with the difference stops at its request 12 |
+| outcome `passed`, `stopped`, `crashed` | 5,126, 2,311 and 962 |
+| edits by code that took effect, each compared with `set` of the same texts in a twin branch | 1,157 |
+| edits by the agent with `set`, then `update` | 1,196 |
+| kills with `SIGKILL` | 1,969: 866 of the instance, 174 of its backup, 929 of another process of the request |
+| instances that were gone after a kill, with `main` whole | 745 |
+| variables that `forget` removed, so that an instance keeps at most 10 | 2,451 |
+
+- **The comparison can fail.** With instances that `start --no-backup` made, 2 of 2 rounds found "the variables and the program are neither those
+  from before nor those from after the request".
+- **A fault of the comparison.** A backup that takes the place of the instance has a parent outside the server, because its parent ended. The first
+  run looked for the instance in the tree of processes of the server. So it killed the instance in only 69 of 2,006 kills, and its backup never.
+  The comparison now finds both from the process of the instance. That first run had no difference in 10,000 requests. A probe showed that such an
+  instance ends with the server, also after a `kill -9` of the server.
+- **Three differences with the REPL come from the rules of the language**, and the comparison counts them.
+  [instance.md](../../documentation/package/runtime/instance.md) names them:
+  - the last statement is a call that gives no value: 281 requests;
+  - a branch that did not run sets a variable, and then a loop sets it: 5 requests. The REPL drops the variable, but a function of Julia keeps it,
+    and so does the instance, because a request is a function (decision 86);
+  - an error text with bytes that start no UTF-8 character gives U+FFFD in the answer.
+- **A kill of the copy of the holder after its word `KEEP`** takes the answer away, but the edit took effect. The agent gets a fault of the server, and
+  `show` tells whether the edit took effect. instance.md names it as a limit of today.
+- **The fault: a variable that a loop sets first in the text is a variable of this loop** ([Checker.gl:363](../../compiler/Checker.gl)). In Julia, an
+  assignment outside the loop makes the variable belong to the function, wherever it is in the text:
+
+  ```julia
+  if ncodeunits("ab") > 1
+      for i in 1:1
+          y = 5
+      end
+  else
+      y = 7
+  end
+  ```
+
+  | | The REPL of Julia | A function of Julia | A function of Giulia, with `return y` | An instance |
+  |---|---|---|---|---|
+  | `y` | 5 | 5 | refused: "a path reads y before it has a value" | no `y` |
+
+  In a program, the checker refuses such code, so no value is wrong. A request reads no `y` and gives back each variable with a flag, so it passes,
+  and the value of the loop is lost with no error.
+
+**Part 2: the measures 1 to 5.** `run-measures.jl --tools` ran two times, with a load of the machine of 7.3 and of 9.5 of 32 hardware threads from the
+jobs of other sessions. Each number is the median of 100. Three of the five limits do not hold, and the owner decides.
+
+| | Measure | First run | Second run | Limit |
+|---|---|---|---|---|
+| 1 | `show main wrap`, 10,000 functions | 5.6 ms | 12.6 ms | 10 ms, holds only in the first run |
+| 1 | `show main wrap State work_1` | 5.2 ms | 12.7 ms | the same |
+| 1 | `uses main wrap` | 12.8 ms | 12.8 ms | 10 ms, does not hold |
+| 1 | `list main`, and `list main --in main.gl` | 21.4 and 21.8 ms | 20.4 and 21.0 ms | 10 ms, does not hold |
+| 1 | `list main position` | 108.7 ms | 107.4 ms | 10 ms, does not hold |
+| 1 | `compare main other` | 12.7 ms | 10.7 ms | 10 ms, does not hold |
+| 2 | `evaluate` of a new expression in an instance with 100 MB, with its compile | not valid | 8.5 ms | 20 ms, holds |
+| 3 | the same with 1,000 MB | not valid | 65.4 ms | 100 ms, holds |
+| 4 | memory that a new instance has alone | 112 kB | 112 kB | 512 kB, holds |
+| 5 | an edit of 100 definitions by code, more than `set` with the same texts | 118.9 ms | 121.8 ms | 20 ms, does not hold |
+
+In measures 2 and 3, the field `memory` of `instances` gives 233 MB and 1,110 MB, because `push!` leaves the smaller arrays behind while a row grows.
+
+- **A fault of the client, which the first run found.** `giulia evaluate <name> - --time <seconds>` sent no code, because the client read its input only
+  when the last word is `-`. The server and the command reference take this form. So each request of measures 2 and 3 was refused with "the request
+  holds no code". The client now also reads its input when the code of `evaluate` is `-` ([Client.c](../../runtime/Client.c)), and
+  InstanceCommandTest checks this form.
+- **Measure 1: each read runs in a copy of the holder of the branch.** The holder of 10,000 functions has 356 MB, and a copy of it costs 5 to 13 ms for
+  each read. The cost changes with the load of the machine. Without holders (`GIULIA_HOLDERS=0`), the server reads the definitions from the store:
+
+  | Query | Without holders | With holders |
+  |---|---|---|
+  | `show main wrap` | 1.2 ms | 6.1 to 13.4 ms |
+  | `uses main wrap` | 1.4 ms | 5.9 to 13.3 ms |
+  | `compare main other` | 3.9 ms | 8.0 to 15.0 ms |
+  | `list main` | 90.2 ms | 18.6 to 21.5 ms |
+  | `list main position` | 194.3 ms | 105.0 to 114.0 ms |
+
+  A command that does no work (`instances` without an instance) takes 0.8 ms. `list` reads each of the 10,000 definitions, and `list <text>` also prints
+  each one to search its text, because the store keeps no text. Step 4 of the plan of the holder, "the reads in the holder itself", removes the copy of
+  each read.
+- **The holder grows with each edit.** After each edit of 100 definitions with `update`, a read and a request take more time, and a new instance does
+  not help:
+
+  | Edits of 100 definitions | The holder | A request without an edit | `show main wrap` |
+  |---|---|---|---|
+  | 6 | 344 MB | 9.6 ms | 4.0 ms |
+  | 18 | 580 MB | 20.7 ms | 7.0 ms |
+  | 36 | 892 MB | 52.1 ms | 16.4 ms |
+  | 60 | | 94.6 ms | 30.4 ms |
+
+  The instance stays at 2 MB. The holder that makes an edit gives its place to its copy, and no search for free memory runs in the holder: step 4 of the
+  plan of the holder adds it, after steps 2 and 3 of plan C. Measure 5 makes 210 edits of 100 definitions, so it measures this growth too.
+- **Measure 5 with a new holder** and a load of about 1.2: an edit by code takes 155 to 208 ms, `set` 107 to 146 ms, so 37 to 68 ms more. A request that
+  only computes the 100 texts takes about 24 ms. One call with all 100 definitions costs as much as 100 calls, so the count of the questions costs
+  little. The rest is in the end of a request with an edit. The measures do not show the function, because `perf` can not name the functions of the
+  server, which run from blocks that the runtime loads.
+- **A read from code costs a copy.** Each read question makes a copy of the copy of the holder ([Tools.gl](../../server/Tools.gl)). In the program of
+  measure 5, 100 calls of `get_text` take about 1,040 ms, so about 10 ms for each read.
+
+**Part 3: the size of the answers against what agents read (measure 6).** A script outside the repository read 791 records of sessions, from
+2026-09-24 to 2026-12-19. They have 202 reads of a file of Giulia and 135 searches. The script asked the same question of a store whose branch
+`server` holds the 71 files of `server/groups`, with 1,038,336 characters. `set server --from 1 --whole` took them without a change.
+
+- A read of a whole file becomes `show server <file>`.
+- A read of lines becomes `show` of each definition that the lines touch, so the answer has each of these definitions whole.
+- A search for a name becomes `uses` or `list`. The 110 searches with a regular expression have no query, and the table does not count them.
+- A read counts its text as the agent got it, with the line numbers when the tool of the agent gave them.
+
+12 questions failed, because the program of today has no definition with the name. The table does not count them. The numbers are characters.
+
+| Question | Steps | What the agents read: median, 90 % | What the query gives: median, 90 % | Steps with a larger answer |
+|---|---|---|---|---|
+| a whole file, `show` | 32 | 12,456 and 27,885 | 11,600 and 29,145 | 12 |
+| lines, `show` of their definitions | 156 | 3,956 and 10,146 | 5,888 and 14,969 | 150 |
+| a search, `list` | 23 | 1,375 and 3,010 | 205 and 3,162 | 7 |
+| a search, `uses` | 1 | 365 | 417 | 1 |
+| **all 212 steps** | | **1,271,365 in total** | **1,659,999 in total, 31 % more** | |
+
+- **For the same questions, the answers are not smaller.** In 150 of 156 reads of lines, the lines are a part of the definitions that they touch,
+  and `show` gives these definitions whole. This agrees with the count of step 1 (10.1), which had 1,525 against 2,809 characters for `show`.
+- **`list` gives less than a search** in 16 of 23 steps, because it gives the names of the definitions with the lines that have the text, and not
+  each line of each file.
+- **The size of one answer does not show the gain of the tools.** The count of the steps of an agent and its characters for a whole task come from the
+  comparison with agents (part 4).
+
+The scripts and the rows of this report are not in the repository, because the records hold private text.
 
 ## 11. The proof and the measures
 

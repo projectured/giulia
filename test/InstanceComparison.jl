@@ -56,15 +56,15 @@ mutable struct InstanceModel
     state::Dict{Symbol,Any}                  # the variables of the instance
     pending::Vector{String}                  # the texts that `main` has and the instance does not run yet
     applied::Vector{String}                  # the texts that the instance runs, in their order
-    no_values::Set{Symbol}                   # the functions that give no value in the language, as `push!`
+    value_kinds::Dict{Tuple{Symbol,Int},Set{Bool}}   # for a name and a number of arguments, whether its methods give a value
 end
 
-function make_instance_model(text, applied, no_values)
+function make_instance_model(text, applied, value_kinds)
     program = define_in_julia(text * MODEL_TOOLS; known = INSTANCE_TEXT_MODULE, is_interpreted = true)
     Core.eval(program, :(crash() = throw($(CrashException()))))
     foreach(applied -> Core.eval(program, Meta.parse(applied)), applied)
     names = Base.invokelatest(list_global_names, program, Symbol[])
-    model = InstanceModel(program, names, Dict{Symbol,Any}(), String[], copy(applied), no_values)
+    model = InstanceModel(program, names, Dict{Symbol,Any}(), String[], copy(applied), value_kinds)
     model.state[:program] = Core.eval(program, :(BranchProgram("main")))
     return model
 end
@@ -81,6 +81,33 @@ function take_pending_texts!(model)
         push!(model.applied, text)
     end
     empty!(model.pending)
+end
+
+"""
+The number of bytes of the character of UTF-8 at a place of a text, or 0 when no character starts there, by the rule of the JSON of the server, which
+has one form for each character and no half of a pair of UTF-16.
+"""
+function find_character_size(bytes, place)
+    byte = bytes[place]
+    byte < 0x80 && return 1
+    size = 0xc2 <= byte < 0xe0 ? 2 : 0xe0 <= byte < 0xf0 ? 3 : 0xf0 <= byte < 0xf5 ? 4 : 0
+    size == 0 && return 0
+    get_next(index) = place + index <= length(bytes) ? bytes[place+index] : 0x00
+    second = get_next(1)
+    (byte == 0xe0 && second < 0xa0 || byte == 0xed && second >= 0xa0 || byte == 0xf0 && second < 0x90 || byte == 0xf4 && second >= 0x90) && return 0
+    all(index -> 0x80 <= get_next(index) < 0xc0, 1:size-1) || return 0
+    return size
+end
+
+"A text as the answer of the server has it: JSON holds only UTF-8, so each byte that starts no character becomes U+FFFD."
+function replace_invalid_bytes(text::String)
+    bytes, result, place = codeunits(text), IOBuffer(), 1
+    while place <= length(bytes)
+        size = find_character_size(bytes, place)
+        size == 0 ? print(result, '\ufffd') : write(result, bytes[place:place+size-1])
+        place += max(size, 1)
+    end
+    return String(take!(result))
 end
 
 "The text of a value as the run process prints it."
@@ -114,16 +141,19 @@ function run_in_model(model, text, edit_answer)
         end
     catch exception
         exception isa CrashException && return (outcome = "crashed", text = "", state = before, edits = String[], is_no_value = false)
-        exception isa ErrorException && return (outcome = "stopped", text = exception.msg, state = before, edits = String[], is_no_value = false)
+        exception isa ErrorException && return (outcome = "stopped", text = replace_invalid_bytes(exception.msg), state = before, edits = String[], is_no_value = false)
         exception isa Union{BoundsError,DivideError,InexactError,ArgumentError,OverflowError} && return (outcome = "stopped", text = "", state = before, edits = String[], is_no_value = false)
         rethrow()
     end
     after = Dict{Symbol,Any}(name => Base.invokelatest(getglobal, request, name) for name in Base.invokelatest(list_global_names, request, model.names))
     # A loop and an `if` give the request no value in the language. `push!` and a function without `return` give none either, and in Julia they give the
-    # array or the value of the last statement: this is a fault of the language, which the comparison counts as `nothing_values`.
-    is_no_value = last_statement isa Expr && last_statement.head == :call && last_statement.args[1] in model.no_values
+    # array or the value of the last statement. The checker refuses each use of such a value, so only the value of a request shows it. The comparison
+    # counts it as `nothing_values`. When the name and the number of arguments do not tell whether the method gives a value, the value is not checked.
+    is_call = last_statement isa Expr && last_statement.head == :call
+    kinds = is_call ? get(model.value_kinds, (last_statement.args[1], length(last_statement.args) - 1), Set([true])) : Set([true])
+    is_no_value = kinds == Set([false])
     has_value = value !== nothing && !is_no_value && !(last_statement isa Expr && last_statement.head in (:if, :for, :while))
-    return (outcome = "passed", text = has_value ? show_value(model, value) : nothing, state = after, edits = copy(texts),
+    return (outcome = "passed", text = length(kinds) == 2 ? :unchecked : has_value ? show_value(model, value) : nothing, state = after, edits = copy(texts),
             is_no_value = is_no_value && value !== nothing)
 end
 
@@ -134,6 +164,12 @@ read_program_number(send, branch = "main") = parse(Int, match(r"^# program (\d+)
 
 "Send a signal to a process. It can have ended already."
 send_signal(process_id, signal) = ccall(:kill, Cint, (Cint, Cint), process_id, signal)
+
+"Whether a process runs: it exists, and it did not end without its parent knowing it yet."
+function is_process_alive(process_id)
+    status = try read("/proc/$process_id/stat", String) catch; return false end
+    return !(split(status[findlast(')', status)+2:end])[1] in ("Z", "X"))
+end
 
 """
 The variables of an instance, each with the text of its value, or `nothing` when the instance is gone. An instance that ends, or whose backup takes its
@@ -163,19 +199,28 @@ end
 
 """
 Send a request, and send `SIGKILL` after `delay` seconds to a process of it: the instance, its backup, or a process that the server started for the
-request. Return the answer, and the process that got the signal and its parent, or two zeros.
+request. Each of these three kinds that has a process has the same chance. Return the answer, and the process that got the signal and its parent, or
+two zeros.
+
+A backup that took the place of the instance has no parent in the server any more, because its parent ended. So the instance and its backup come
+from the process of the instance, and not from the tree of the server.
 """
 function send_with_kill(random, send, server, instance_process, delay, arguments...; input = "")
     known = Set(process.id for process in list_process_tree(getpid(server)))
     task = @async send(arguments...; input)
     sleep(delay)
-    victims = Tuple{Int,Int}[]
+    kinds = [Tuple{Int,Int}[], Tuple{Int,Int}[], Tuple{Int,Int}[]]
     if !istaskdone(task)
+        is_process_alive(instance_process) && push!(kinds[1], (instance_process, 0))
+        for process in list_process_tree(instance_process)
+            push!(kinds[2], (process.id, process.parent))
+        end
         for process in list_process_tree(getpid(server))
-            (process.id == instance_process || process.parent == instance_process || !(process.id in known)) && push!(victims, (process.id, process.parent))
+            process.id in known || process.id == instance_process || process.parent == instance_process || push!(kinds[3], (process.id, process.parent))
         end
     end
-    victim, parent = isempty(victims) ? (0, 0) : rand(random, victims)
+    filter!(!isempty, kinds)
+    victim, parent = isempty(kinds) ? (0, 0) : rand(random, rand(random, kinds))
     victim == 0 || send_signal(victim, 9)
     return fetch(task), victim, parent
 end
@@ -227,7 +272,7 @@ function compare_instances(random, count)
     tests = join("function test_$index()::Bool\n    return rem(ncodeunits(run_$index(\"héllo\")), 2) == 0\nend\n" for index in 1:3)
     julia_text = program_text * INSTANCE_EXTRAS * tests
     counts = Dict(name => 0 for name in ("requests", "passed", "stopped", "crashed", "edits", "agent_edits", "updates", "kills", "killed_instances",
-                                          "killed_backups", "killed_others", "gone", "forgotten", "nothing_values", "different"))
+                                          "killed_backups", "killed_others", "gone", "forgotten", "nothing_values", "unchecked_values", "scope_differences", "different"))
     mktempdir() do folder
         server = start_new_server(folder; seed = rand(random, 1:2^30))
         try
@@ -238,8 +283,13 @@ function compare_instances(random, count)
             name = "work1"
             started = ask_json(send, "start", "main", name)
             started["code"] == 0 || error("the instance does not start: $started")
-            no_values = Set{Symbol}([:push!; [Symbol(callee.name) for callee in generator.functions if callee.result_type == ""]])
-            model = make_instance_model(julia_text, String[], no_values)
+            # The process of the instance changes when its backup takes its place, so each read of the instance gives it again.
+            instance_process = started["process"]
+            value_kinds = Dict{Tuple{Symbol,Int},Set{Bool}}((:push!, 2) => Set([false]))
+            for callee in generator.functions
+                push!(get!(value_kinds, (Symbol(callee.name), length(callee.argument_types)), Set{Bool}()), callee.result_type != "")
+            end
+            model = make_instance_model(julia_text, String[], value_kinds)
             spin_count = 100_000
             spin_seconds = 0.05
             twin_count = 0
@@ -290,7 +340,6 @@ function compare_instances(random, count)
                 end
                 arguments = text == "update" ? ("update", name) : ("evaluate", name, "-")
                 input = text == "update" ? "" : text
-                instance_process = started["process"]
                 if kill_delay >= 0
                     raw, victim, victim_parent = send_with_kill(random, send, server, instance_process, kill_delay, arguments...; input)
                     if victim != 0
@@ -312,16 +361,31 @@ function compare_instances(random, count)
                 end
                 main_text = read_main_text(send)
                 read = read_instance_variables(send, name)
+                read === nothing || (instance_process = last(read)["process"])
                 before_values = show_state(model, model.state)
                 after_values = show_state(model, expected.state)
                 is_before = main_text == before_text && read !== nothing && first(read) == before_values
                 is_after = main_text == after_text && read !== nothing && first(read) == after_values
                 is_gone = read === nothing && victim != 0 && main_text in (before_text, after_text)
+                # A variable that a request assigns outside a loop is a variable of the request, also in its loops. In the REPL, a loop makes a variable of
+                # its own when no global of the name exists when the loop starts, as after an `if` whose branch with the first assignment did not run.
+                # So the instance can have a variable that Julia does not have. The comparison counts it, and forgets it in the instance.
+                extra = read === nothing ? String[] : [variable for variable in keys(first(read)) if !haskey(after_values, variable) && !haskey(before_values, variable)]
+                if !is_before && !is_after && !isempty(extra) && main_text == after_text && all(variable -> occursin(Regex("^ +$variable = ", "m"), text), extra) &&
+                   all(variable -> variable in extra || get(first(read), variable, nothing) == get(after_values, variable, nothing), keys(after_values))
+                    counts["scope_differences"] += 1
+                    first(send("forget", name, extra...)) == 0 || error("`forget` is refused")
+                    read = read_instance_variables(send, name)
+                    read === nothing || (instance_process = last(read)["process"])
+                    is_after = read !== nothing && first(read) == after_values
+                end
                 problems = String[]
                 is_before || is_after || is_gone || push!(problems, "the variables and the program are neither those from before nor those from after the request")
                 if victim == 0 && text != "update"
                     if outcome != expected.outcome
                         push!(problems, "the outcome is $outcome, and Julia gives $(expected.outcome)")
+                    elseif outcome == "passed" && expected.text === :unchecked
+                        counts["unchecked_values"] += 1
                     elseif outcome == "passed" && get(answer, "value", nothing) != expected.text
                         push!(problems, "the value is $(repr(get(answer, "value", nothing))), and Julia gives $(repr(expected.text))")
                     elseif outcome == "stopped" && expected.text != "" && get(answer, "reason", "") != expected.text
@@ -375,7 +439,8 @@ function compare_instances(random, count)
                     name = "work$instance_count"
                     started = ask_json(send, "start", "main", name)
                     started["code"] == 0 || error("the instance does not start again: $started")
-                    model = make_instance_model(julia_text, [model.applied; model.pending], no_values)
+                    instance_process = started["process"]
+                    model = make_instance_model(julia_text, [model.applied; model.pending], value_kinds)
                     empty!(variables)
                     continue
                 end
@@ -394,12 +459,13 @@ function compare_instances(random, count)
                     foreach(variable -> (delete!(model.state, variable); delete!(variables, string(variable))), forgotten)
                     counts["forgotten"] += length(forgotten)
                 end
-                # The spin of a kill takes about 20 ms of processor time.
+                # The spin of a kill takes about 50 ms of processor time. A kill comes at a time before the end of a request with the spin alone, so
+                # the compile of the request and the run of its code each get a part of the kills: the backup lives only during the run.
                 if kill_delay < 0 && rand(random, 1:10) == 1
                     timed = ask_json(send, "evaluate", name, "spin($spin_count)")
                     milliseconds = max(get(timed, "milliseconds", 1), 1)
-                    spin_count = clamp(round(Int, spin_count * 20 / milliseconds), 10_000, 50_000_000)
-                    spin_seconds = 0.03
+                    spin_count = clamp(round(Int, spin_count * 50 / milliseconds), 10_000, 50_000_000)
+                    spin_seconds = @elapsed send("evaluate", name, "spin($spin_count)")
                 end
             end
         finally

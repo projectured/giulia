@@ -493,6 +493,7 @@ end
             @test (answer["code"], answer["outcome"]) == (1, "time_over")
             @test 900 <= answer["milliseconds"] < 5000
             @test first(send("evaluate", "a", "1", "--time", "0")) != 0
+            @test ask_json(send, "evaluate", "a", "-", "--time", "5"; input = "take_step(6)")["value"] == "1"
             answer = ask_json(send, "update", "nobody")
             @test (answer["code"], answer["error"]) == (1, "there is no instance nobody")
         end
