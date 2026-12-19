@@ -585,3 +585,6 @@ the names of now, an executable a table of names from its build (step 5).
   come from `mmap`, and a finalizer frees them ([CompilerMemory.jl](../../src/CompilerMemory.jl)), so the GC of Julia does not know their size and
   collects late. `--heap-size-hint` changed nothing. The new tests of the conditions do not cause it: without them, the file needs 3195 to 3204 MB.
 - **SeedTest takes 60.5 to 61.3 s, and the limit is 60 s.** Alone, it takes 58.3 and 61.6 s on `main` when the machine has other work.
+- **The comparison of the readers** gives one difference in 8 rounds, on `main` and on the merge, with the seed 1007: the parser of Julia reads the
+  field line ` .. end` of a struct as a field `..` of the type `Any`, and the new reader refuses it with "a value is missing before `..`". The other
+  19 kinds give no difference.
