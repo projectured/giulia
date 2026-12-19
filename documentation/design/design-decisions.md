@@ -1418,7 +1418,7 @@ this type:
 ## 99. An executable carries only the code of a run
 
 **Built in [compile.sh](../../runtime/compile.sh), [ExecutableMain.c](../../runtime/ExecutableMain.c) and [Build.gl](../../server/Build.gl)** by step 1 of
-[an executable carries only the code of a run](../../plan/pending/an-executable-carries-only-the-code-of-a-run.md). **That `giulia` carries the small
+[an executable carries only the code of a run](../../plan/done/an-executable-carries-only-the-code-of-a-run.md). **That `giulia` carries the small
 run process: the owner, 2026-12-19. The script and the files: a proposal.** `runtime/compile.sh` links two run processes from one set of object files.
 The small one has the `main` of `ExecutableMain.c`, and the linker keeps only the code that `run_executable` reaches. `ExecutableBytes.S` puts its bytes
 into `giulia`, and `giulia build` copies them to the start of each executable.
@@ -1433,7 +1433,8 @@ into `giulia`, and `giulia build` copies them to the start of each executable.
   stops in an executable with the fault of a missing C function. The old line `cc ... runtime/*.c` does not link any more, because two files have a
   `main`.
 - **Shown by:** [BuildTest.jl](../../test/BuildTest.jl): an executable starts with the bytes that `giulia` carries, has the names of a run and no name of
-  the server, and needs the C library 2.35 at most. Its run process alone says `this file has no program`.
+  the server, and needs the C library 2.35 at most. Its run process alone says `this file has no program`. Step 2 of the plan: `give_zero` has
+  49,243 bytes, against 114,779 bytes before, and the proof of the executables gives no difference.
 
 ## Open decisions
 

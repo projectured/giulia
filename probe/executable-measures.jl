@@ -174,7 +174,7 @@ function measure_executables()
                         "50 ms", median(build_times) <= 50)
             println(rpad("   the set of this edit", 52), round(median(edit_times); digits = 1), " ms")
             println(rpad("   a build without an edit", 52), round(median(kept_times); digits = 1), " ms")
-            show_result("3. size of a file that only gives a number", "$(filesize(zero)) bytes", "200,000 bytes", filesize(zero) <= 200_000)
+            show_result("3. size of a file that only gives a number", "$(filesize(zero)) bytes", "80,000 bytes", filesize(zero) <= 80_000)
             zero_time, true_time = measure_process_time(zero, 1000), measure_process_time("/bin/true", 1000)
             show_result("4. start to end of this file, median of 1,000", "$(round(zero_time; digits = 3)) ms (/bin/true $(round(true_time; digits = 3)) ms)",
                         "1 ms", zero_time <= 1)
