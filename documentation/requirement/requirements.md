@@ -168,8 +168,10 @@ requires/provides, dependent types, proofs, etc." Each of these is optional, and
 a condition is data of the store, a field of a thing, and that a method has it.
 
 - Today a method has the parts `requires` and `provides`, and the checker gives the errors of a condition
-  ([decision 100](../design/design-decisions.md#100-the-conditions-of-a-method-are-two-parts-of-its-thing)). A condition gives no code yet.
-- The checks in a run and the safety levels are planned in
+  ([decision 100](../design/design-decisions.md#100-the-conditions-of-a-method-are-two-parts-of-its-thing)). Each run checks each condition, and a
+  broken condition ends the run with a reason that has the names of now
+  ([decision 101](../design/design-decisions.md#101-a-broken-condition-is-data-until-something-shows-it)).
+- The rule that a condition only reads, and the safety levels, are planned in
   [a method says what it requires and provides](../../plan/pending/a-method-says-what-it-requires-and-provides.md). Speed, the reach of an edit, and
   proved programs are three more stages, without a plan yet.
 

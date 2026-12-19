@@ -3,7 +3,8 @@
 > **Status (2026-12-19):** written after a discussion with the owner, who decided its main points and approved it on the same day ("yes, commit it
 > and start step 1"). It is stage 1 of four stages. The other three stages have no plan. Step 1 is done ([section 15](#15-the-results-of-step-1)).
 > No rule passed 90 % of the functions with `is_` or `has_`, so the plan stopped, and the owner chose rule 2 with a summary for each method
-> (decision 6 of [section 2](#2-what-is-decided)). Step 2 is done ([section 17](#17-the-results-of-step-2)). Step 3 is next.
+> (decision 6 of [section 2](#2-what-is-decided)). Step 2 is done ([section 17](#17-the-results-of-step-2)). Step 3 is done ([section 19](#19-the-results-of-step-3)), with the owner's decision
+> that a broken condition is data until something shows it ([section 18](#18-step-3-the-design-in-the-work)). Step 4 is next.
 
 ## 1. The goal
 
@@ -238,7 +239,7 @@ exceptions. The program is useful after step 3.
   positions of arguments, the errors of the checker, `merge`, `compare`, `list`, `uses`, `save` and `load`. No check runs yet.
   *Done when* the text that `show` gives comes back with the same versions of each part after 1,000 random edits, and each row of
   [section 9](#9-the-cost-of-an-edit) has the right parts with a new version.
-- [ ] **Step 3: the checks.** Section 5, at level 2 only: the checks in the text for LLVM, the fault in the machine, the reason with the text of the
+- [x] **Step 3: the checks.** Done 2026-12-19, with the results in [section 19](#19-the-results-of-step-3). Section 5, at level 2 only: the checks in the text for LLVM, the fault in the machine, the reason with the text of the
   condition, `explain`, traced code, and the two functions for stock Julia.
   *Done when* each rule of section 5 has a test that compares with stock Julia, and the rows of the example of [section 3](#3-an-example) for level 2
   come from the real server.
@@ -492,3 +493,73 @@ The merge needed three rules that sections 4 and 8 do not say. They are proposal
     conditions of a content.
   - The test of the exchanges in [LoadTest.jl](../../test/LoadTest.jl) makes 20 steps, not 10: the random texts take more random numbers, and with 10 steps
     about 17 % of the seeds give 2 exchanges or fewer.
+
+## 18. Step 3: the design in the work
+
+Built, proposals of the assistant:
+
+- **The checks in the code:** `write_conditions!` of [LlvmText.gl](../../compiler/LlvmText.gl) computes each `requires` after the stores of the
+  arguments, and `write_end!` computes each `provides` before the `ret`, also before the end of the call in traced code. The name of the result reads
+  the value of the `return` directly. A copy of a small function is the code of the function itself, so it brings its checks, and its `$0` is the slot
+  of the copied function.
+- **Two new kinds of fault,** `FAULT_REQUIRES = 6` and `FAULT_PROVIDES = 7`, in [LlvmHelper.gl](../../compiler/LlvmHelper.gl) and
+  [Runtime.h](../../runtime/Runtime.h). Their first number is the slot of the method plus the place of the condition in its part times 2³², and
+  the second number is 0, or for a `provides` with a name of the result, the address of a record in the stack: the description of the type of the
+  result, then the value. The machine prints the value from this record, and sets the second number to 0. A broken check goes to a block of its own
+  that calls the stop of the machine, so a check that holds costs one branch.
+- **Traced code notes the node of the condition** before its check, so `explain` gives `"expression": "requires(0 <= part && part <= whole)"`
+  and the call of the method, with the caller as the first entry of `callers`.
+- **Stock Julia:** `add_condition_checks` of [StockJulia.jl](../../test/StockJulia.jl) rewrites each method with conditions. Each `requires`
+  becomes `condition || error(reason)`, and the rest of the body runs as a function of its own, so that each `return` gives its value to the
+  checks of the `provides`. The function sees the arguments, so a `provides` reads them as they are at the `return`. `define_in_julia` and
+  `load_in_julia` use it.
+- **A fault in a condition:** the answer of `test` gives the reason of the fault, as stock Julia does, because a test run notes no nodes. `explain` has
+  the node of the end, so the reason in `"ended"` also names the condition: ``the index 2 is outside, the number of elements is 1, in the `requires`
+  `values[place] > 0` of `get_second(Vector{Int}, Int)` ``. `describe_fault_at_node` of [Condition.gl](../../compiler/Condition.gl) finds the
+  condition around the node, and both servers use it.
+- **A call that selects its method when the program runs** has no test yet, because the language has no such call before
+  [the plan of the calls that select their method](a-call-selects-its-method-when-the-program-runs.md). The check is in the code of the method, so the
+  method that a call selects brings its checks. That plan adds the test.
+- **The server in the language:** the test of `explain` uses the server in Julia. So "a broken condition gives the reason of the server in Julia" in [NewServerTest.jl](../../test/NewServerTest.jl) sends one program with the three kinds of end to both servers, and compares the answers of
+  `test` and `explain`.
+- **A fact:** the conditions are nodes of the tree, so they count for the limit of 20 nodes of a copy
+  ([decision 18](../../documentation/design/design-decisions.md#18-a-small-function-is-copied-into-its-callers)). So a method with conditions is
+  copied less often. Step 6 measures what this costs.
+
+**Decided by the owner, 2026-12-19: a broken condition is data until something shows it.** The machine keeps a fault as data: its kind, two
+numbers, and a text. Each run process sends this data in its answer, in one form. Whoever shows the reason puts in the names that it has: the server
+the names of now, an executable a table of names from its build (step 5).
+
+- **Why:** the system keeps data with long numbers, and puts in the names only when it shows something, as `explain` does today. A rename while an
+  instance runs compiles nothing, and the next broken condition of the instance then has the new name.
+- **Rejected:** a table of the texts of the conditions in each run, written by the server with the names of the start of the run. Its names go stale
+  when the program changes under a running instance, and it costs work for each version of a program, also when no condition breaks.
+- **For decision 50:** an exception holds this data, and its text is made when the program shows it, as `showerror` makes the text of a
+  `BoundsError` in Julia.
+- **The value of a `provides`:** the run prints it before it ends, because its memory goes. This text is the text of the fault. The description of the
+  type has no names of fields, because the print of Julia shows none, so a new name of a field changes no code.
+- **The shared form:** the test run, the function run, the traced run and the instance send the kind, the two numbers and the text. `giulia run`, a
+  server of its own and an executable write the slot and the place of a broken condition until step 5 gives them a table of names.
+- **In the documents:** [decision 101](../../documentation/design/design-decisions.md#101-a-broken-condition-is-data-until-something-shows-it).
+
+## 19. The results of step 3
+
+- **The tests:** 37 files pass with 69,442 checks. New tests: "a broken condition ends the run, as in stock Julia" in
+  [LanguageTest.jl](../../test/LanguageTest.jl), with 13 calls, each with and without copies of small functions; "a broken condition, with the names
+  of now" in [ExplanationTest.jl](../../test/ExplanationTest.jl); and "a broken condition gives the reason of the server in Julia" in
+  [NewServerTest.jl](../../test/NewServerTest.jl).
+- **The rules of section 5:** each has a test that compares with stock Julia: the order of two `requires`, a `provides` at each of two `return`, a
+  `provides` at the end of a function that gives no value, a `provides` that reads a changed argument, a fault in a `requires`, and a result that is a
+  text. Traced code gives the same end. Only the call that selects its method when the program runs waits for its plan
+  ([section 18](#18-step-3-the-design-in-the-work)).
+- **The rows of [section 3](#3-an-example) for level 2** come from the real server: the reason, the call, the expression and the callers of the
+  broken `requires`, and the reason with `share = 500` of the broken `provides`. A rename of `get_share` gives the new name at the next `test`, and
+  compiles nothing.
+- **The random comparisons:** 20 kinds, 8 rounds each, give no difference.
+- **The seed** is made again: its code has 946,491 bytes, against 936,443 before. A clone from it compiles the server in 2 rounds, as before.
+- **Facts found:**
+  - The description of a type had the names of its fields. A new name of a field then changed the code of each method that prints a value of the type,
+    and the print of Julia shows no name of a field. Now the description has none.
+  - A recursive function of the compiler needs a declared result type, as `has_node(tree::Node, number::Int)::Bool`.
+  - SeedTest is near its limit of 60 s when the machine has other work: in the same minute, it took 61.6 s on `main` and 45.2 s on this branch. So
+    one run of the whole suite went over the limit on this branch.

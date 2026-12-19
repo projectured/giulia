@@ -301,6 +301,7 @@ function evaluate!(instance::TestInstance, code; time_limit = 10.0, names = inst
         index = findfirst(==(name), instance.names)
         index === nothing ? (push!(instance.names, name); push!(instance.types, result_types[name])) : (instance.types[index] = result_types[name])
     end
+    read(io, Int64), read(io, Int64), read(io, Int64)          # the kind of the fault and its two numbers
     return InstanceAnswer(outcome == -1 ? :refused : Giulia.TestOutcome(outcome), process, microseconds, changed, read_instance_text(io))
 end
 

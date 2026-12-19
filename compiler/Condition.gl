@@ -169,3 +169,87 @@ function is_quoted_name_start(text::String, index::Int)
     byte = get_byte(text, index - 1)
     return !is_name_start(byte) && !is_digit(byte) && byte != 33 && byte < 128
 end
+
+# Whether a fault is a broken condition. Its first number is then the slot of the method, and the place of the condition in its part times
+# `CONDITION_PLACE_UNIT`.
+function is_condition_fault(kind::Int)
+    return kind == FAULT_REQUIRES || kind == FAULT_PROVIDES
+end
+
+# The reason of a broken condition, from the data of its fault: the kind, the place of the condition in its part, and the text of the value of a
+# broken `provides`, or "". `definition` is the text of the method, and `method` its name as the reason shows it.
+function describe_broken_condition(program::Program, definition::String, method::String, kind::Int, place::Int, value::String)
+    tree = read_source(program, definition)
+    node_kind = NODE_REQUIRES
+    if kind == FAULT_PROVIDES
+        node_kind = NODE_PROVIDES
+    end
+    count = 0
+    for statement in tree.children[3].children
+        if statement.kind == node_kind
+            count = count + 1
+            if count == place
+                condition = make_one_line(get_text_part(definition, statement.children[1].first, statement.children[1].last))
+                if kind == FAULT_REQUIRES
+                    return combine_texts(["the caller broke `", condition, "` of `", method, "`"])
+                end
+                reason = combine_texts(["`", method, "` broke its `", condition, "`"])
+                if statement.name != 0 && value != ""
+                    reason = combine_texts([reason, ", with ", get_text(program.names, statement.name), " = ", value])
+                end
+                return reason
+            end
+        end
+    end
+    error("the method has no condition at the place of a fault")
+end
+
+# The reason of a fault at a node of a method, in its shown tree. When the node is in a condition, the reason also names this condition.
+function describe_fault_at_node(tree::Node, definition::String, method::String, node::Int, reason::String)
+    for statement in tree.children[3].children
+        if !is_condition(statement)
+            return reason
+        end
+        if has_node(statement, node)
+            kind = "requires"
+            if statement.kind == NODE_PROVIDES
+                kind = "provides"
+            end
+            condition = make_one_line(get_text_part(definition, statement.children[1].first, statement.children[1].last))
+            return combine_texts([reason, ", in the `", kind, "` `", condition, "` of `", method, "`"])
+        end
+    end
+    return reason
+end
+
+# Whether a tree has the node with a number.
+function has_node(tree::Node, number::Int)::Bool
+    if tree.number == number
+        return true
+    end
+    for child in tree.children
+        if has_node(child, number)
+            return true
+        end
+    end
+    return false
+end
+
+# A text on one line: each run of spaces and ends of lines becomes one space.
+function make_one_line(text::String)
+    bytes = UInt8[]
+    is_space = false
+    for index in 1:ncodeunits(text)
+        byte = codeunit(text, index)
+        if byte == UInt8(32) || byte >= UInt8(9) && byte <= UInt8(13)
+            if !is_space
+                push!(bytes, UInt8(32))
+            end
+            is_space = true
+        else
+            push!(bytes, byte)
+            is_space = false
+        end
+    end
+    return make_text(bytes)
+end

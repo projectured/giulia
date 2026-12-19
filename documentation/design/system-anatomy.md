@@ -315,7 +315,7 @@ text ── Binder ──> contents with numbers ── Store ──> a new prog
 | [Database.jl](../../src/Database.jl) | a thin layer over the SQLite library |
 | [Store.jl](../../src/Store.jl) | contents, programs and branches |
 | [Merge.jl](../../src/Merge.jl) | finds the last common programs of two branches, and gives the merge the parts that differ |
-| [TestRun.jl](../../src/TestRun.jl) | starts the run process and reads its answers |
+| [TestRun.jl](../../src/TestRun.jl) | starts the run process, reads its answers, and writes the reason of a fault with the names of now |
 | [TestResults.jl](../../src/TestResults.jl) | keeps the results of tests in the store |
 | [ProgramRun.jl](../../src/ProgramRun.jl) | what a program that runs gets at its start and after an edit |
 | [Collect.jl](../../src/Collect.jl) | deletes what nobody needs |
@@ -331,13 +331,13 @@ text ── Binder ──> contents with numbers ── Store ──> a new prog
 | [Client.c](../../runtime/Client.c) | sends a command and prints the answer |
 | [Program.c](../../runtime/Program.c) | maps the code file and holds the program table |
 | [Call.c](../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit |
-| [Machine.c](../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, and a way to end the run; the pages, the search for free memory, and the check of the memory |
-| [TestRun.c](../../runtime/TestRun.c) | runs each test in a copy of the process |
+| [Machine.c](../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, and a way to end the run with a fault as data; the pages, the search for free memory, and the check of the memory |
+| [TestRun.c](../../runtime/TestRun.c) | runs each test in a copy of the process, and gives the fault of a stopped test as data: its kind, two numbers and a text |
 | [FunctionRun.c](../../runtime/FunctionRun.c) | `giulia run-functions`: runs functions that get a text and give a text, for the tests of the compiler |
-| [TracedRun.c](../../runtime/TracedRun.c), [Comparison.c](../../runtime/Comparison.c) | `giulia compare-test-runs`: runs a test in two programs side by side, and finds the first call that gives something else |
+| [TracedRun.c](../../runtime/TracedRun.c), [Comparison.c](../../runtime/Comparison.c) | `giulia compare-test-runs`: runs a test in two programs side by side, finds the first call that gives something else, and gives the fault of a stopped run as data |
 | [ProgramRun.c](../../runtime/ProgramRun.c) | runs a program, and takes its edits between two steps |
 | [InstanceRun.c](../../runtime/InstanceRun.c) | `giulia run-instance`: an instance, which keeps its variables with their types and its region between requests, listens on a socket file and takes one connection at a time, and makes a copy of itself before each request, so a request takes effect completely or not at all; `update` gives it the number of a newer program |
-| [Print.c](../../runtime/Print.c), [Printable.h](../../runtime/Printable.h) | prints the value of a request as `repr` of Julia does, with the characters that `isprint` of Julia accepts |
+| [Print.c](../../runtime/Print.c), [Printable.h](../../runtime/Printable.h) | prints the value of a request, and the value of a broken `provides`, as `repr` of Julia does, with the characters that `isprint` of Julia accepts |
 | [Server.c](../../runtime/Server.c) | loads the code of the server in the language from the store or from a seed, and runs it |
 | [Executable.c](../../runtime/Executable.c) | finds a program behind the end of its own file, and runs it with the arguments of the command line |
 
@@ -386,7 +386,7 @@ Each answer has a record: the questions that it read, with their answers. `ask` 
 | [Reader.gl](../../compiler/Reader.gl), [Note.gl](../../compiler/Note.gl) | the rules of one definition alone; the comments and the spelling of the numbers, which stand beside the tree |
 | [Printer.gl](../../compiler/Printer.gl) | a tree and its notes to a text. It decides each line end and each space of a content. |
 | [Thing.gl](../../compiler/Thing.gl), [Use.gl](../../compiler/Use.gl), [Place.gl](../../compiler/Place.gl) | the things of a program with their parts, and which thing uses which other one; the uses in a tree; the keys of the places |
-| [Condition.gl](../../compiler/Condition.gl) | the parts `requires` and `provides` of a method: the split of a definition into its parts, and the join of the parts |
+| [Condition.gl](../../compiler/Condition.gl) | the parts `requires` and `provides` of a method: the split of a definition into its parts, the join of the parts, and the reason of a broken condition |
 | [Binder.gl](../../compiler/Binder.gl), [Edit.gl](../../compiler/Edit.gl) | puts a text into a program; the edits without a text, such as another name |
 | [ShownText.gl](../../compiler/ShownText.gl) | the names that an agent sees |
 | [SavedText.gl](../../compiler/SavedText.gl), [Load.gl](../../compiler/Load.gl) | the text of each thing and of each group, for an agent and for git, which is made again only when a part of it changed; the way back from the files to the things |
@@ -414,7 +414,7 @@ when the package runs:           the server ──> Reader, Questions, CheckedPr
 | [CompilerCode.jl](../../src/CompilerCode.jl) | compiles the compiler, with Julia or with its own machine code. The result runs on each x86-64 processor. |
 | [Compiler.jl](../../src/Compiler.jl) | a Julia function for each function of the compiler, which calls the machine code |
 | [CompilerMemory.jl](../../src/CompilerMemory.jl) | the regions of memory of the compiler, and its structs, arrays and texts as Julia sees them |
-| [CompilerMachine.c](../../src/CompilerMachine.c) | calls the compiler, and gives a fault of it as an error |
+| [CompilerMachine.c](../../src/CompilerMachine.c) | calls the compiler, and gives a fault of it as an error; it includes Print.c, because the machine prints the value of a broken `provides` |
 | [Explanation.jl](../../src/Explanation.jl) | the command `giulia explain` |
 
 Each function of the compiler marks its slot when it starts, as each function of a program. The compiler reads these marks

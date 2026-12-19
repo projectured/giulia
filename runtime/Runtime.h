@@ -8,6 +8,8 @@
 // directly before the table. The first slot is 1, and the entry of the slot 0 holds the machine of
 // `Machine.c`.
 
+#pragma once
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -85,9 +87,20 @@ typedef struct {
     uint32_t object_count;              // the last number of `objectid` that the run gave, or 0
 } Machine;
 
-// `compiler/LlvmHelper.gl` has the same numbers for the first five.
-enum Fault { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_MEMORY, FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION,
-             FAULT_NOT_FIXED };
+// `compiler/LlvmHelper.gl` has the same numbers for the first seven.
+enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_REQUIRES, FAULT_PROVIDES, FAULT_MEMORY,
+             FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED };
+
+// The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number.
+#define CONDITION_PLACE_UNIT ((int64_t)1 << 32)
+
+// Why the last run ended, as data: the kind of the fault, two numbers, and a text. The text is that of `error`, the value of a broken `provides`,
+// or what a fault of the language says. Whoever shows the fault writes its reason from this data, with the names of the program that it has.
+typedef struct {
+    int64_t kind, first, second;
+    const char *text;
+    int64_t size;
+} Fault;
 
 // Calls a function of one signature from outside of the language.
 typedef void SignatureCode(char **table, const char *function, void *result, const void *arguments);
@@ -129,7 +142,10 @@ void keep_region(void);
 void hold_words(const char *words, int64_t size);
 size_t get_used_memory(void);
 int64_t get_fixed_count(void);
-const char *get_fault(int64_t *size);
+const Fault *get_fault(void);
+// The reason of the last fault for a process that has no names of the program: a broken condition names the slot of its method and the place
+// of the condition.
+const char *get_fault_reason(int64_t *size);
 
 void run_tests(const char *code_path);
 void run_functions(const char *code_path);

@@ -25,12 +25,18 @@ static Machine machine;                 // that of the normal runs
 static bool is_region_kept;             // an instance keeps what its requests made
 static bool has_kept_run;               // and its first run started with a free region
 static char fault_text[400];
-static const char *fault;               // why the last run ended, and the number of its bytes
-static int64_t fault_size;
+static Fault fault;                     // why the last run ended
+static char *printed_value;             // the text of the value of a broken `provides`, which `fault` points to
 
 static void set_fault(int64_t size) {
-    fault = fault_text;
-    fault_size = size;
+    fault.text = fault_text;
+    fault.size = size;
+}
+
+static void clear_fault(void) {
+    free(printed_value);
+    printed_value = NULL;
+    fault = (Fault){.text = fault_text};
 }
 
 static Machine *get_machine(char **table) { return (Machine *)table[0]; }
@@ -38,13 +44,26 @@ static Machine *get_machine(char **table) { return (Machine *)table[0]; }
 static size_t get_memory_size(const Machine *run);
 static char *allocate_in_pages(char **table, int64_t size);
 
+// The value of a broken `provides` lies at `record + 8`, and the description of its type for `print_value` is the text at `record`.
+static void print_result(const char *record) {
+    const Text *description = *(const Text **)record;
+    size_t size;
+    print_value(description->bytes, record + 8, &printed_value, &size);
+    fault.text = printed_value;
+    fault.size = (int64_t)size;
+}
+
+// The fault keeps the numbers that its reason needs: none for `error`, whose text is the reason, and the slot of the method with the place of
+// the condition for a broken condition, whose text is the value of the method or "".
 _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t second) {
     Machine *machine = get_machine(table);
-    switch ((enum Fault)kind) {
+    fault = (Fault){.kind = kind, .first = first, .second = second, .text = fault_text, .size = 0};
+    switch ((enum FaultKind)kind) {
     case FAULT_ERROR: {
         const Text *text = (const Text *)first;
-        fault = text->bytes;
-        fault_size = text->count;
+        fault.text = text->bytes;
+        fault.size = text->count;
+        fault.first = 0;
         break;
     }
     case FAULT_INDEX:
@@ -53,6 +72,11 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
     case FAULT_DIVISION: set_fault(sprintf(fault_text, "a division by zero, or the smallest number divided by -1")); break;
     case FAULT_NUMBER: set_fault(sprintf(fault_text, "the number %" PRId64 " does not fit into the type", first)); break;
     case FAULT_EMPTY_ARRAY: set_fault(sprintf(fault_text, "`pop!` of an array without elements")); break;
+    case FAULT_REQUIRES: break;
+    case FAULT_PROVIDES:
+        if (second) print_result((const char *)second);
+        fault.second = 0;
+        break;
     case FAULT_MEMORY: set_fault(sprintf(fault_text, "the run used %zu bytes of memory", get_memory_size(machine))); break;
     case FAULT_C_FUNCTION: set_fault(snprintf(fault_text, sizeof fault_text, "%s", dlerror())); break;
     case FAULT_UNKNOWN_FUNCTION: set_fault(sprintf(fault_text, "the run called a function that the test did not call before")); break;
@@ -901,7 +925,7 @@ void keep_region(void) { is_region_kept = true; }
 // the stack of the run.
 void start_run(Program *program, const char *stack_end) {
     program->table[0] = (char *)&machine;
-    set_fault(0);
+    clear_fault();
     if (is_region_kept && has_kept_run) {
         memory.stack_end = stack_end;
         return;
@@ -947,7 +971,23 @@ size_t get_used_memory(void) {
     return size;
 }
 
-const char *get_fault(int64_t *size) {
-    *size = fault_size;
-    return fault;
+const Fault *get_fault(void) { return &fault; }
+
+const char *get_fault_reason(int64_t *size) {
+    static char reason[sizeof fault_text + 100];
+    int64_t slot = fault.first % CONDITION_PLACE_UNIT, place = fault.first / CONDITION_PLACE_UNIT;
+    int count;
+    if (fault.kind == FAULT_REQUIRES)
+        count = snprintf(reason, sizeof reason, "the caller broke the `requires` %" PRId64 " of the function in the slot %" PRId64, place, slot);
+    else if (fault.kind == FAULT_PROVIDES && fault.size > 0)
+        count = snprintf(reason, sizeof reason, "the function in the slot %" PRId64 " broke its `provides` %" PRId64 ", with the value %.*s",
+                         slot, place, (int)(fault.size < 300 ? fault.size : 300), fault.text);
+    else if (fault.kind == FAULT_PROVIDES)
+        count = snprintf(reason, sizeof reason, "the function in the slot %" PRId64 " broke its `provides` %" PRId64, slot, place);
+    else {
+        *size = fault.size;
+        return fault.text;
+    }
+    *size = count < (int)sizeof reason ? count : (int)sizeof reason - 1;
+    return reason;
 }

@@ -139,8 +139,8 @@ const REQUEST_CODES = ["sum_rows(table)", "total = sum_rows(table)", "total = to
     end
 
     @testset "the description of a type" begin
-        @test ask_request(program, "point").description == "2\n10 16 Point\n2\n0 2 x\n8 2 y\n1 8 Int64\n"
-        @test ask_request(program, "table").description == "4\n11 8 Table\n2\n0 2 rows\n8 3 name\n9 8 Vector{Int64}\n4\n7 8 String\n1 8 Int64\n"
+        @test ask_request(program, "point").description == "2\n10 16 Point\n2\n0 2\n8 2\n1 8 Int64\n"
+        @test ask_request(program, "table").description == "4\n11 8 Table\n2\n0 2\n8 3\n9 8 Vector{Int64}\n4\n7 8 String\n1 8 Int64\n"
     end
 
     @testset "LLVM compiles the code of each request" begin

@@ -91,7 +91,7 @@ static void print_fault(int64_t step, enum Outcome outcome) {
     printf("{\"step\": %" PRId64 ", \"fault\": \"%s\"", step, name);
     if (outcome == STOPPED) {
         int64_t size;
-        const char *text = get_fault(&size);
+        const char *text = get_fault_reason(&size);
         fputs(", \"reason\": \"", stdout);
         for (int64_t index = 0; index < size; index++) {
             if (text[index] == '"' || text[index] == '\\') printf("\\%c", text[index]);

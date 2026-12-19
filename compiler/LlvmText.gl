@@ -43,10 +43,13 @@ mutable struct LlvmWriter
     helpers::Vector{Int}
     is_traced::Bool                          # the code is for a traced run
     request::RequestLayout                   # empty for a function
+    result_conditions::Vector{Node}          # each `provides` of the method, which runs at each end of the function
+    result_target::Int                       # while a `provides` runs: the place of the name of the result in the variables, else 0
+    result_value::String                     # and the value that the function gives
 end
 
 function write_function_code(checker::FunctionChecker, is_traced::Bool)
-    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], is_traced, make_request_layout())
+    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], is_traced, make_request_layout(), Node[], 0, "")
     arguments = checker.tree.children[1].children
     append_text!(writer.bytes, "{\nstart:\n")
     if is_traced
@@ -64,6 +67,7 @@ function write_function_code(checker::FunctionChecker, is_traced::Bool)
         push!(types, type)
         add_line!(writer, ["store ", type, " %a", make_number_text(index), ", ptr ", get_variable(index)])
     end
+    write_conditions!(writer, checker.tree.children[3])
     if write_statements!(writer, checker.tree.children[3])
         write_end!(writer, NAME_NOTHING, "")
     end
@@ -82,7 +86,7 @@ end
 # The text for LLVM of a request. It has the form of a caller, so the run process calls it as each caller: it reads its arguments from a block,
 # and it writes its value and the variables that it gives back into another block. A request has no slot, so it marks none.
 function write_request_code(checker::FunctionChecker, layout::RequestLayout)
-    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], false, layout)
+    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], false, layout, Node[], 0, "")
     append_text!(writer.bytes, "{\nstart:\n")
     for index in 1:length(checker.variables)
         add_line!(writer, [get_variable(index), " = alloca ", get_llvm_type!(checker, checker.variable_types[index])])
@@ -213,6 +217,7 @@ function write_end!(writer::LlvmWriter, type::Int, value::String)
         write_request_end!(writer, type, value)
         return
     end
+    write_result_conditions!(writer, type, value)
     has_value = has_data(writer.checker, type)
     if writer.is_traced
         if has_value
@@ -225,6 +230,80 @@ function write_end!(writer::LlvmWriter, type::Int, value::String)
     else
         add_line!(writer, ["ret void"])
     end
+end
+
+# Check each `requires` of a method, in the order of its part, and keep each `provides` for the ends of the function. The conditions stand at the
+# start of the body.
+function write_conditions!(writer::LlvmWriter, body::Node)
+    count = 0
+    place = 1
+    while place <= length(body.children) && is_condition(body.children[place])
+        statement = body.children[place]
+        if statement.kind == NODE_REQUIRES
+            count = count + 1
+            is_good = write_value!(writer, statement.children[1])
+            write_requires_check!(writer, statement, is_good, count)
+        else
+            push!(writer.result_conditions, statement)
+        end
+        place = place + 1
+    end
+end
+
+# Check each `provides` of the method before the function ends with a value of a type. The name of the result reads this value.
+function write_result_conditions!(writer::LlvmWriter, type::Int, value::String)
+    for place in 1:length(writer.result_conditions)
+        statement = writer.result_conditions[place]
+        if statement.name != 0
+            writer.result_target = length(writer.checker.tree.children[1].children) + 1
+            writer.result_value = value
+            if value == ""
+                writer.result_value = "undef"
+            end
+        end
+        is_good = write_value!(writer, statement.children[1])
+        writer.result_target = 0
+        write_result_check!(writer, statement, is_good, place, type, value)
+    end
+end
+
+# End the run when a `provides` of the method is false. When the condition names the result, the second number of the fault is the address of
+# a record in the stack: the description of the type of the result for `print_value`, and the value after it at the place 8.
+function write_result_check!(writer::LlvmWriter, statement::Node, is_good::String, place::Int, type::Int, value::String)
+    note_node!(writer, statement)
+    number = make_label_number!(writer)
+    add_line!(writer, ["br i1 ", is_good, ", label %kept", number, ", label %broken", number])
+    add_label!(writer, "broken", number)
+    second = "0"
+    if statement.name != 0 && has_data(writer.checker, type)
+        value_type = get_llvm_type!(writer.checker, type)
+        record_type = combine_texts(["{ ptr, ", value_type, " }"])
+        record = add_value!(writer, ["alloca ", record_type])
+        description = write_constant_text!(writer, describe_type(writer.checker.program, type))
+        add_line!(writer, ["store ptr ", description, ", ptr ", record])
+        value_place = add_value!(writer, ["getelementptr ", record_type, ", ptr ", record, ", i32 0, i32 1"])
+        add_line!(writer, ["store ", value_type, " ", value, ", ptr ", value_place])
+        second = add_value!(writer, ["ptrtoint ptr ", record, " to i64"])
+    end
+    write_condition_stop!(writer, FAULT_PROVIDES, place, second)
+    add_label!(writer, "kept", number)
+end
+
+# End the run when a `requires` of the method is false.
+function write_requires_check!(writer::LlvmWriter, statement::Node, is_good::String, place::Int)
+    note_node!(writer, statement)
+    number = make_label_number!(writer)
+    add_line!(writer, ["br i1 ", is_good, ", label %kept", number, ", label %broken", number])
+    add_label!(writer, "broken", number)
+    write_condition_stop!(writer, FAULT_REQUIRES, place, "0")
+    add_label!(writer, "kept", number)
+end
+
+# End the run at a broken condition. The first number of the fault is the slot of the method with the place of the condition in its part.
+function write_condition_stop!(writer::LlvmWriter, fault::Int, place::Int, second::String)
+    first = add_value!(writer, ["add i64 \$0, ", make_number_text(place * CONDITION_PLACE_UNIT)])
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(fault), ", i64 ", first, ", i64 ", second, ")"])
+    add_line!(writer, ["unreachable"])
 end
 
 # Tell which expression the function computes now, because it calls another function or can end the run. The time limit can stop the run
@@ -373,7 +452,7 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
         write_error!(writer, node)
         return false
     elseif node.kind == NODE_REQUIRES || node.kind == NODE_PROVIDES
-        # A condition gives no code.
+        # `write_conditions!` writes the conditions of the method.
     else
         keep_request_value!(writer, node, write_value!(writer, node))
     end
@@ -535,6 +614,9 @@ function write_value!(writer::LlvmWriter, node::Node)::String
     elseif node.kind == NODE_TEXT
         return write_text!(writer, node)
     elseif node.kind == NODE_NAME
+        if writer.result_target != 0 && node.target == writer.result_target
+            return writer.result_value
+        end
         return add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", get_variable(node.target)])
     elseif node.kind == NODE_FIELD
         return write_field!(writer, node)
@@ -564,7 +646,11 @@ end
 # A literal text lies in the block of the function, in the form of each other text: the number of the type, the number of the bytes, and the
 # bytes.
 function write_text!(writer::LlvmWriter, node::Node)
-    text = get_text(writer.checker.program.names, node.name)
+    return write_constant_text!(writer, get_text(writer.checker.program.names, node.name))
+end
+
+# A text of the language that is a constant of the code.
+function write_constant_text!(writer::LlvmWriter, text::String)
     writer.constant_count = writer.constant_count + 1
     name = combine_texts(["@t\$0_", make_number_text(writer.constant_count)])
     size = make_number_text(ncodeunits(text) + 1)

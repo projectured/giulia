@@ -469,8 +469,9 @@ process to open the library, and the process keeps the address.
 ## 36. A program that ends its run says why
 
 **Built. A proposal.** `error`, an index outside of an array, a division by zero, a number that does not fit, `pop!` of an
-empty array, too much memory, and a missing C function end the run. The outcome is `stopped`, with a reason, such as
-`the index 4 is outside, the number of elements is 3`. The store does not keep this outcome.
+empty array, a broken condition, too much memory, and a missing C function end the run. The outcome is `stopped`, with a reason, such as
+`the index 4 is outside, the number of elements is 3`. The store does not keep this outcome. The reason of a broken condition has the names of now
+([decision 101](#101-a-broken-condition-is-data-until-something-shows-it)).
 
 - **Why:** the reason is what an agent needs first. The same programs stop in stock Julia with an exception.
 - **Rejected:** a crash by a signal, as in the prototype. It can not be told from a fault of the compiler.
@@ -1488,6 +1489,36 @@ end
 - **Shown by:** "the parts of a method with conditions" in [BinderTest.jl](../../test/BinderTest.jl), "the conditions of a method are parts of their own"
   in [MergeTest.jl](../../test/MergeTest.jl), the conditions in [ReaderTest.jl](../../test/ReaderTest.jl) and [CheckerTest.jl](../../test/CheckerTest.jl),
   and the random comparisons, whose random texts have conditions.
+
+## 101. A broken condition is data until something shows it
+
+**Built in [LlvmText.gl](../../compiler/LlvmText.gl), [Machine.c](../../runtime/Machine.c), [Condition.gl](../../compiler/Condition.gl) and both
+servers** by step 3 of [a method says what it requires and provides](../../plan/pending/a-method-says-what-it-requires-and-provides.md). **That a fault
+is data, and that whoever shows it puts in the names: the owner, 2026-12-19. The form of the data: a proposal.** The code of a method checks each
+`requires` at its start and each `provides` before each `return`. A broken condition ends the run with the fault `FAULT_REQUIRES` or `FAULT_PROVIDES`.
+The machine keeps each fault as data: its kind, two numbers and a text. For a condition, the first number is the slot of the method and the place of
+the condition in its part, and the text is the value of the method, which the run prints before its memory goes. Each run process that a server reads
+sends this data in its answer, and the server writes the reason with the names of now.
+
+```text
+get_share(500, 100)       the code knows: FAULT_REQUIRES, slot 17, place 1
+the server writes:        the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`
+after a rename:           the caller broke `0 <= part && part <= whole` of `compute_share(Int, Int)`, and nothing compiled again
+```
+
+- **Why:** the store keeps data with long numbers and puts in the names only when it shows something, as `explain` does with its calls. So a new name
+  compiles nothing, and a running instance gives the new name at its next broken condition. When a fault becomes an exception
+  ([decision 50](#50-a-fault-is-an-exception)), the exception holds this data, and its text is made when the program shows it, as `showerror` of Julia
+  makes the text of a `BoundsError`.
+- **The value of a `provides`:** the code passes the address of a record in the stack, with the description of the type of the result that
+  `print_value` reads. The description has no name of a field, because the print of Julia shows none, so a new name of a field compiles nothing.
+- **Rejected:** a table of the texts of the conditions in each run, which the server writes with the names of the start of the run. Its names go stale
+  when the program changes under a running instance, and the server must write it for each version of a program, also when no condition breaks.
+  **Rejected:** the text of a condition in the code, because a new name of an argument then compiles the method again.
+- **Cost:** the answers of the test run, the function run, the traced run and the instance have three more numbers. `giulia run`, a server of its own
+  and an executable have no server that shows the fault, so they write the slot and the place of the condition until each gets a table of names.
+- **Shown by:** "a broken condition ends the run, as in stock Julia" in [LanguageTest.jl](../../test/LanguageTest.jl), with and without copies, and
+  "a broken condition, with the names of now" in [ExplanationTest.jl](../../test/ExplanationTest.jl).
 
 ## Open decisions
 
