@@ -94,7 +94,7 @@ list_place, mark = struct.unpack("<q8s", data[-16:])
 slots, blocks, start_slot, start_caller, form, code_place, code_size, source_size = struct.unpack("<8q", data[list_place:list_place + 64])
 source_place = list_place + 64 + 16 * blocks
 source = data[source_place:source_place + source_size].decode()
-print(f"run process   {len(command):7} bytes, the bytes of the command giulia: {data[:len(command)] == command}")
+print(f"run process   {list_place:7} bytes, a part of the command giulia of {len(command)} bytes: {data[:list_place] in command}")
 print(f"list          {64 + 16 * blocks:7} bytes, {blocks} blocks, highest slot {slots}")
 print(f"source        {source_size:7} bytes: {source.strip().replace(chr(10), ', ')}")
 print(f"padding       {code_place - source_place - source_size:7} bytes")
