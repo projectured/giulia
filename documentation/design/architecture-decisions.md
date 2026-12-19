@@ -796,7 +796,8 @@ short loop without calls looks after each 1,024 passes. The search for free memo
 - **Why:** Julia can not stop code that computes. A thread in a long loop also holds each search for memory.
 - **Rejected:** a signal that stops a thread at any instruction. An exception could then come in the middle of a change of a dictionary.
 - **Cost:** a check in each pass makes a sum of integers 10 times slower. After 1,024 passes, it costs 0.02 ns for each pass, and other loops show no difference.
-- **Shown by:** [stop-place-costs.jl](../../probe/stop-place-costs.jl), in Julia.
+- **Shown by:** [stop-place-costs.jl](../../probe/stop-place-costs.jl), in Julia. [task-system.c](../../probe/task-system.c), in C: 4 threads that compute with a check after each
+  1,024 passes stop in 1.2 µs in the median, when each thread has a processor of its own.
 
 ## 60. An instance keeps its background tasks
 
@@ -806,7 +807,8 @@ that was inside a C function gets an exception there, and the answer names it.
 - **Why:** a copy of a process has only one thread. After one request that fails, the editor would lose each watcher and each connection.
 - **Rejected:** the tasks stand still during a request, because a request that waits for one never ends. **Rejected:** no backup while tasks run.
 - **Limit:** what a task did outside of the process after the copy stays.
-- **Shown by:** [task-copy.c](../../probe/task-copy.c). 100 copies continued 64 tasks each, with no wrong result.
+- **Shown by:** [task-copy.c](../../probe/task-copy.c). 100 copies continued 64 tasks each, with no wrong result. [task-system.c](../../probe/task-system.c): in 100 backups
+  of an instance with 150 MB, each of 20 tasks in 11 states had the outcome of its state, and the tasks continued 0.35 ms after the failure in the median.
 
 ## 61. Each test is deterministic
 
@@ -817,7 +819,8 @@ this. The system gives each test a fixed order of its tasks, a clock of its own 
 - **Rejected:** only the tests change, and nobody checks them. A test can not order the tasks that the code under test starts. **Rejected:** a test with a clock or a second thread runs each time.
 - **Limit:** a fault that needs two threads at the same moment needs `giulia test --threads`, which keeps no result.
 - **The form of the declaration, a proposal:** a call of `allow_outside!` with the reason.
-- **Shown by:** [count-outside.jl](../../probe/count-outside.jl) for the need. Nobody measured the rest.
+- **Shown by:** [count-outside.jl](../../probe/count-outside.jl) for the need. [task-system.c](../../probe/task-system.c) for the order: 1,000 random programs with tasks, locks,
+  channels and timers ran 10 times each, half of the runs while other work took the processors, and no run differed from the first one.
 
 ## 62. A file that a test reads is an input of its result
 
@@ -836,6 +839,8 @@ temporary folder, and what is in it is no input.
 - **Why:** the same code serves the tasks, the backup of an instance and the clock of a test.
 - **Rejected:** the library libuv, which Julia uses. It gives each result through a call from C into Giulia, and its copy in a backup needs a special function.
 - **Limit:** Linux only, as all of Giulia today.
+- **Shown by:** [task-system.c](../../probe/task-system.c): `epoll_pwait2` with the time of the next timer, `pidfd_open` and `inotify`. A value to another task and back takes
+  0.05 to 0.07 µs, and 1.28 to 1.38 µs in Julia.
 
 ## 64. A file of Giulia ends in `.gl`
 

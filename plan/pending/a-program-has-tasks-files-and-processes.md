@@ -1,7 +1,8 @@
 # A program has tasks, files and processes
 
-> **Status (2026-12-17):** approved by the owner, who decided its main points in a discussion on the same day. No step is done. It is the last of
-> five language plans for the port of the projectured editor. The steps start after the steps of other plans that section 13 names.
+> **Status (2026-12-19):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1, the probe, is done: measures 1 to 4 hold, and
+> [section 18](#18-the-probe-of-step-1) has the numbers and one proposal for the owner. Step 2 needs the closures of plan B and the exceptions and scoped values of plan C,
+> which are not built yet. It is the last of five language plans for the port of the projectured editor.
 
 ## 1. The goal
 
@@ -332,9 +333,10 @@ The table says what must occur. Step 7 compares it with the real server. 100 tes
 
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit.
 
-- [ ] **Step 1: the probe.** A small C program without the compiler: tasks with stacks, checks, the list of waits with a timer, a pipe, a program and a watched file, the fixed order with the test clock, and a backup that continues
+- [x] **Step 1: the probe.** A small C program without the compiler: tasks with stacks, checks, the list of waits with a timer, a pipe, a program and a watched file, the fixed order with the test clock, and a backup that continues
   tasks in each state of section 10.
   *Done when* this plan has the numbers for measures 1 to 4 of section 14. **If one of them does not hold, the plan stops for a decision of the owner.**
+  **Done on 2026-12-19** with [task-system.c](../../probe/task-system.c). Measures 1 to 4 hold. [Section 18](#18-the-probe-of-step-1) has the numbers.
 - [ ] **Step 2: tasks on one thread.** The checks, `@async`, locks, channels, timers and the stop of a task.
   *Done when* each part has a test that compares with stock Julia, and a loop without calls stops.
   *Needs* the closures of plan B, and the exceptions and scoped values of plan C.
@@ -373,7 +375,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 | 7 | 1,000 tests that each call `sleep(10)` | 1 s in all |
 | 8 | the look at 100 files of 100 KB each, before the server uses kept results | 20 ms |
 
-If a limit does not hold, the report names the cause. The owner then decides how to continue.
+If a limit does not hold, the report names the cause. The owner then decides how to continue. Step 1 measured 1 to 4 and 7 in C, without the compiler:
+[section 18](#18-the-probe-of-step-1).
 
 ## 15. What changes in the system
 
@@ -405,3 +408,110 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **A C library with threads of its own** loses them in the backup. [The tools of an agent](the-tools-of-an-agent-are-functions.md) already names this limit.
 - **A stop in the middle of a change.** Code without `disable_sigint` can leave its data half changed. The stop undoes nothing. An agent has the backup, and a person who uses the editor does not.
 - **Faults of threads in the run process** come rarely and are hard to find. The second part of the proof looks for them with many more searches than a real program has.
+
+## 18. The probe of step 1
+
+**Done on 2026-12-19.** [task-system.c](../../probe/task-system.c) has the tasks of the run process in C, without the compiler. Measures 1 to 4 hold.
+The probe has four parts, and each is a word of its command line:
+
+| Part | What it does |
+|---|---|
+| `costs` | the nine costs of [task-costs.jl](../../probe/task-costs.jl), with 4 threads |
+| `stop` | 1,000 stops of 4 threads that compute: first where Linux puts the threads, then with each thread on a processor of its own |
+| `order` | random programs run as tests, 10 times each; the example of section 9; 1,000 tests that sleep 10 s; a test that starts a program; a test whose tasks wait for each other; the cost of a check |
+| `backup` | an instance with 150 MB, 8 threads and 20 tasks in each state of section 10 fails a request, and its backup continues the tasks |
+
+**What the probe has:**
+
+- **A task** has a stack of 4 MB of addresses, with a closed page behind its end. It gets the stack when it runs for the first time: the stack of the last task that ended on its
+  thread, or one from a pool.
+- **A switch of tasks** saves six registers, the stack pointer and the address where the task continues, in about 20 instructions of the machine. The shadow stack of the
+  processor does not allow such a switch, so the probe is compiled with `-fcf-protection=none`.
+- **A check** reads one word. A thread inside a C function, or in a wait of Linux, counts as stopped. When it comes back while a stop lasts, it waits and changes nothing.
+- **The list of waits** is one list of `epoll`. The time of the next timer is the limit of `epoll_pwait2`, `pidfd_open` gives the end of a program, and `inotify` gives the change of a
+  file. One thread waits in the list, and the other threads without a task sleep.
+- **A test** runs on one thread. Its tasks stand in a line, a turn ends after 10,000 checks, and the clock of the test jumps to the next timer when all tasks wait.
+- **The backup** works as in the run process of today: a `fork` before the request, and a pipe that says how the request ended. The copy then makes a new list of waits, gives an
+  exception to each task in a C function and to each task that waits for a program, and starts new threads.
+
+### The measures
+
+The processors were those of one group of cores (9 to 12, 14 and 15), and no other work ran on them. A cost is the median of 9 rounds, and the table gives the range of
+3 runs. The column "Julia" is [task-costs.jl](../../probe/task-costs.jl) on the same processors, 3 runs.
+
+| | Measure | Limit | Probe | Julia |
+|---|---|---|---|---|
+| 1 | start of a task and the wait for it, on the same thread | 0.48 µs | 0.07 to 0.11 µs | 0.43 to 0.47 µs |
+| 1 | the same for a task of `@spawn`; for a task on a given other thread | 1.5 µs | 0.48 to 0.54 µs; 0.38 to 0.40 µs | 0.71 to 0.74 µs |
+| 2 | a value to another task of the same thread and back | 1.4 µs | 0.05 to 0.07 µs | 1.28 to 1.38 µs |
+| 2 | a free lock | 12 ns | 9 to 10 ns | 11 to 12 ns |
+| 2 | a program that does nothing | 0.19 ms | 0.16 to 0.17 ms | 0.17 to 0.19 ms |
+| 3 | the stop of all threads, 4 threads that compute, each on a processor of its own; median and most of 1,000 stops, 3 runs | 1 ms | 1.2 µs; 1.7 to 302 µs | |
+| 4 | from the failure of a request to the moment when 20 tasks continue in the backup, 150 MB; median and most of 100 runs | 20 ms | 0.35 ms; 4.2 ms | |
+| 7 | 1,000 tests that each call `sleep(10)` | 1 s | 0.1 ms | |
+
+**A program that does nothing** costs about the same in all three ways: 0.16 to 0.17 ms in the probe, 0.17 to 0.19 ms in Julia, and 0.15 to 0.16 ms with only `posix_spawn` and
+`waitpid`. Linux starts the program, and this is nearly all of the time. While other work ran on the machine, the probe gave 0.17 to 0.20 ms.
+
+**Other costs, which have no limit:**
+
+| Work | Probe | Julia |
+|---|---|---|
+| start 10,000 tasks, then wait for all, for each task | 0.39 to 0.43 µs; 0.11 µs with one thread | 0.15 to 0.16 µs |
+| put a value into a channel with room and take it | 11 to 12 ns | 36 to 37 ns |
+| `sleep(0.001)` | 1.06 to 1.07 ms | 2.09 to 2.36 ms |
+| run a program and read its text | 0.73 to 0.76 ms | 0.76 to 0.80 ms |
+| the copy before a request: the stop of 8 threads, and `fork` of 150 MB; median of 100 runs | 1 µs, and 2.6 ms | |
+
+### The fixed order of a test
+
+1,000 random programs ran 10 times each, the last 5 times while 32 threads of other work took the processors of the job. Each program has 2 to 6 tasks with random steps: calls,
+loops, two locks, two channels, timers, yields, tasks that a task starts and waits for, and reads of the clock.
+
+- **No run differed** from the first run of its program, in the result, the order of the tasks, the clock and the list of the tasks that wait.
+- **454 programs ended with `done`, and 546 with `stopped`,** because all their tasks waited for each other. The answer lists each task with what it waits for, for example
+  "task 1 waits for a task; task 2 waits for a channel; task 3 waits for a lock".
+- **4,307 turns ended after 10,000 checks,** and the clock jumped 8,474 times. The clocks of the tests counted 43,893 s, in 3.1 s of real time.
+- **The example of section 9** ends with `done` after 0.2 s of its clock, in 0.001 ms of real time.
+- **A test that starts a program** fails with `{"use": "starts the program /usr/bin/true", "function": "test_program()"}`. With `allow_outside!`, it runs and the program ends with 0.
+
+### The backup
+
+100 runs, each with 20 tasks in 11 states. Each of the 2,000 tasks had the outcome of its row in section 10:
+
+| In the backup, a task that | does this | Right |
+|---|---|---|
+| computed, and was at a check | continues after its check | 300 of 300 |
+| held a lock and waited for a timer | the timer ends at the same time, at most 0.32 ms late | 100 of 100 |
+| waited for a lock, a channel or another task | waits again, and gets the lock, the value or the result | 500 of 500 |
+| waited for a timer | the timer ends at the same time; a task that only sleeps woke at most 0.10 ms late | 300 of 300 |
+| waited for data of a pipe, or for the change of a file | waits again, and gets the data or the change that came after the failure | 400 of 400 |
+| was inside a C function (`read`) | gets an exception from this call | 200 of 200 |
+| waited for the end of a program that it started | gets an exception | 200 of 200 |
+
+A wait for a lock, a channel or a task needs nothing in the backup, because its list is in the memory of the copy.
+
+### What the probe found
+
+1. **Linux can put two threads of the process on one processor.** A run with a record of the processors showed that Linux started the four threads that compute and the thread that
+   stops them on one processor, though the job had five, and moved them only slowly. A stop then waited up to 3 ms for a thread that Linux did not run, and 194 of 1,000 stops took
+   longer than 1 ms. With each thread on a processor of its own, a stop takes 1.2 µs in the median. So a stop takes as long as Linux waits before it runs the last thread. Julia
+   does not fix its threads on processors either.
+2. **A check in a test costs 1.3 ns.** In a test, the word is set during the whole run, and each check calls the run process, which counts it. A call of a small function then
+   takes 2.30 ns in a test and 1.02 ns outside of one. A check that counts down a word of the thread costs 1.17 ns in a test and 1.02 ns outside of one. Proposal 1 is about this.
+3. **A task gets its stack when it runs for the first time.** When a task got its stack when it was made, the start of 10,000 tasks took 0.41 µs for each task with one thread, because
+   each task used a stack that was not in the cache. With the stack at the first run, the tasks use the stack of the task before, and it takes 0.11 µs. Section 5 already says this.
+4. **One lock for all lines of tasks costs with more threads.** The probe has one lock for the line of each thread, the list of the timers and the waits for a lock or a channel.
+   With 4 threads on free processors, the start of 10,000 tasks takes 0.39 to 0.43 µs for each task, against 0.11 µs with one thread and 0.15 µs in Julia. While other work ran on
+   the machine, it took up to 0.81 µs, and a task on a given other thread up to 1.4 µs. Step 5 decides the lines of the threads; Julia has one line for each thread.
+5. **The copy shares the list of waits with the instance.** A list of `epoll` stays one list after `fork`, so the instance can change the list of the backup. The backup makes a new list
+   from the wait that each task notes. The thread of the list can hold events at the time of the copy. They are not lost: data stays in a pipe until a read, and the end of a program and
+   the change of a file also stay until a read.
+6. **`sleep(0.001)` takes 1.06 ms,** and 2.06 ms in Julia, because libuv counts the time of a timer in whole milliseconds.
+
+### Proposals for the owner
+
+1. **The check counts down a word of the thread,** in place of a read of one word of the process. Outside of a test the word is large, and in a test it is 10,000 at the start of each
+   turn. A stop writes 0 into the word of each thread that runs, again and again until the thread stops, because the thread can write over it once. This changes section 6 and
+   decision 59, which say that a check reads one word. In 3 runs of 1,000 stops, the stop with this check took 3.3 µs in the median and 249 µs at most; with a check that
+   reads one word, 1.2 µs and 302 µs. Both are far below the limit of 1 ms. The cause of the 2 µs more was not looked for.
