@@ -259,7 +259,7 @@ Without the first line, the test fails:
 
 - **After `allow_outside!`,** the test has the real clock, processes, the network, environment variables and writes to each folder. It runs each time, and the answer counts these tests. Its tasks still run in the fixed order.
 - **A call of `allow_outside!` in a function that a test calls** works the same way. So the store sees from the run itself if a result can be kept.
-- **A C function of the program** is the outside too, if it has no declaration that it depends only on its arguments ([decision 9](../../documentation/design/design-decisions.md#9-a-library-is-a-definition)). Today, such a
+- **A C function of the program** is the outside too, if it has no declaration that it depends only on its arguments ([decision 9](../../documentation/design/architecture-decisions.md#9-a-library-is-a-definition)). Today, such a
   test runs each time and nobody says so. With this plan, it needs `allow_outside!` or the declaration.
 
 ### Real threads

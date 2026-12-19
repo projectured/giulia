@@ -15,7 +15,7 @@ larger. `giulia` stays one file, so each place that copies or starts it stays as
 
 **`giulia` does many jobs.** It is the command of an agent, the server, the run of tests, the instances, the comparison of test runs, and the run of an
 executable. `giulia build` copies the whole file, and puts the program behind its end
-([decision 68](../../documentation/design/design-decisions.md#68-an-executable-is-the-run-process-with-a-program-behind-its-end)). So each executable
+([decision 68](../../documentation/design/architecture-decisions.md#68-an-executable-is-the-run-process-with-a-program-behind-its-end)). So each executable
 carries the code of all jobs, and it uses one:
 
 | `main` at | Run process | `give_zero` | What made it larger |

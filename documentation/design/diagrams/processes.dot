@@ -1,0 +1,41 @@
+digraph processes {
+  rankdir=LR;
+  graph [fontname="Helvetica", fontsize=12, bgcolor="white", nodesep=0.3, ranksep=0.7, pad=0.2];
+  node  [fontname="Helvetica", fontsize=10, margin="0.12,0.07", shape=box, style="rounded,filled", fillcolor="#e4e4e4"];
+  edge  [fontname="Helvetica", fontsize=9, color="#444444"];
+
+  client [label="client\ngiulia <command>", fillcolor="#fff3c4"];
+  server [label="server\nan epoll loop,\nno program in memory", fillcolor="#dbe9ff"];
+  keeper [label="keeper\nholds the store open"];
+  holder [label="holder of a branch\nthe newest program\nin memory", fillcolor="#dbe9ff"];
+  request [label="request\na copy of the holder\nor of the server", fillcolor="#dbe9ff"];
+  compile [label="compile process\none for each processor"];
+  tests [label="giulia run-tests", fillcolor="#fff3c4"];
+  test [label="one test\na copy", fillcolor="#fff3c4"];
+  instance [label="instance\ngiulia run-instance", fillcolor="#fff3c4"];
+  backup [label="backup\na copy", fillcolor="#fff3c4"];
+  run [label="a program that runs\ngiulia run", fillcolor="#fff3c4"];
+
+  node [shape=note, style=filled, fillcolor="#ffffff"];
+  store [label="store.sqlite\nand its log"];
+  code [label="the code file\ncode-N"];
+
+  client -> server [label="socket file"];
+  server -> holder [label="socket pair:\nthe connection"];
+  server -> keeper [label="fork", style=dashed];
+  holder -> request [label="clone", style=dashed];
+  server -> request [label="fork", style=dashed];
+  request -> client [label="the answer"];
+  request -> compile [label="fork", style=dashed];
+  request -> tests [label="starts"];
+  tests -> test [label="fork", style=dashed];
+  request -> instance [label="socket file\ninstances/<name>"];
+  instance -> backup [label="fork, pipe", style=dashed];
+  request -> run [label="new entries\nof the table"];
+  request -> store [label="one transaction"];
+  keeper -> store [label="the log"];
+  compile -> code [label="blocks"];
+  tests -> code [label="maps", style=dotted];
+  instance -> code [label="maps", style=dotted];
+  run -> code [label="maps", style=dotted];
+}

@@ -1,0 +1,140 @@
+# The questions of the compiler
+
+> **Kind:** design · **For:** developer · **Status:** current · **Stands on:** [concepts.md](../../design/concepts.md), [architecture-decisions.md](../../design/architecture-decisions.md)
+
+This document says how the compiler answers a question about a program, what the record of an answer holds, and what the compiler computes
+again after an edit. It is the mechanism behind the rule that [a kept result equals a new one](../../rule/architecture-invariants.md#gar-kept-equals-new).
+
+## A question, an answer and a record
+
+The compiler is a set of questions about one program ([Question.gl](../../../compiler/Question.gl)). A **question** has a kind and a name, such as
+`ASK_FUNCTION` of the slot `wrap(Int)`. Its **answer** is a text. A table gives each different text a number, so two answers are equal exactly
+when their numbers are equal ([decision 26](../../design/architecture-decisions.md#26-an-answer-is-a-text-and-equal-answers-have-one-number)).
+
+A question gets each fact through one function, `ask`, which writes down what it read. The questions that an answer read, each with its answer,
+are the **record** of the answer. A known answer holds in a program when each question of its record has the same answer there
+([decision 5](../../design/architecture-decisions.md#5-the-compiler-records-what-it-reads)). The language has no global state, so a function of the
+compiler has no other way to read a fact.
+
+Each function of the compiler writes a mark when it starts, as each function of a program does. So a record also holds the versions of the
+functions of the compiler that made the answer (`ASK_COMPILER_PARTS`), and an edit of one function of the compiler computes again only the answers
+that used it ([decision 28](../../design/architecture-decisions.md#28-a-record-holds-the-compiler-functions-that-made-the-answer-and-no-others)).
+
+## The kinds of questions
+
+The graph shows the main reads. The table says what each answer is.
+
+```
+ASK_SOURCE ──> ASK_TREE ──> ASK_LAYOUT ──┐
+                   │                     ├──> ASK_FUNCTION <──> ASK_RESULT_TYPE
+                   ├─────────────────────┘      │      │
+                   v                            │      │
+ASK_METHODS ──> ASK_SELECTION ──────────────────┘      ├──> ASK_COPY ──> ASK_CODE
+ASK_SETTING ───────────────────────────────────────────┘                    │
+ASK_LIBRARY ────────────────────────────────────────────────────────────────┘
+```
+
+| Kind | Answer |
+| --- | --- |
+| `ASK_SOURCE`, `ASK_METHODS` | the text in a slot; the slots with a name. Both are inputs. |
+| `ASK_NAME` | the name of a thing. It is an input. Three answers read it: the use of a field that has no number yet, the code of a function of C, because a declaration about it is a name, and `ASK_NAME_ROLE`. |
+| `ASK_CONSTANTS` | the constants with a name. It is an input, and only the code of a function of C reads it. |
+| `ASK_NAME_ROLE` | what a name says to each other answer: if the program has the thing, and if it is the name of a test. Most new names change nothing here. |
+| `ASK_SETTING`, `ASK_LIBRARY` | a setting of the compiler; the version of a library of C. Both are inputs. |
+| `ASK_TREE` | the definition in a slot, without comments and places |
+| `ASK_LAYOUT` | the fields of a struct and its type in LLVM, or its errors |
+| `ASK_FUNCTION` | the result type, the called slots and the parts of the code of a function, or its errors |
+| `ASK_RESULT_TYPE` | only the type that a function gives. The answer is `-` for a slot without a function, and empty when an error hides the type. |
+| `ASK_SELECTION` | the methods that fit the slot of a call best, such as `width(Label)`: one method that wins, none when no method fits, or two and more without a winner. A call asks it only when no method has its exact types, so a new method changes only the calls where it wins ([decision 101](../../design/architecture-decisions.md#101-a-call-with-exact-types-gets-its-method-from-the-compiler)). |
+| `ASK_COPY` | for a small function the answer of `ASK_FUNCTION`, and for each other function an empty text |
+| `ASK_CODE` | the slots whose numbers the code needs, and the whole text for LLVM of a function, with the copies of the small functions that it calls. For the slot of a C function, the text of the block that gives its address. For the slot of a type, the description of the type. |
+| `ASK_TRACED_CODE` | the text of a function for the report of a fault, which tells each call and each write |
+| `ASK_CALLER` | the text for LLVM of the code that calls a function of a signature from outside |
+| `ASK_REQUEST` | the answer about the code of a request of an instance: the variables that it gets and gives back, its value with the description of its type for the print, the offsets in its blocks, and its text for LLVM, or its errors |
+| `ASK_COMPILER_PART`, `ASK_COMPILER_PARTS` | the version of one function of the compiler, which is an input; the versions of a set of them |
+
+The slot of a method has the name of its function and the types of its arguments, such as `wrap(Int)`. A C function has a slot such as
+`ccall((:strlen, LIBC))`, and a type has a slot such as `type Vector{Int}` ([The machine code](machine-code.md)).
+
+## How the compiler finds an answer
+
+`try_answer!` tries four ways, in this order:
+
+1. **An input** has the value that the program gave it. An input that nobody gave comes from `find_input`: the version of a library, or a setting.
+2. **A marked question** compares its own record with the answers of now. When they fit, the old answer holds.
+3. **The records of other programs** are tried from the newest one. The first one that fits gives its answer. With a store, the compiler loads
+   the 8 newest records that start with the first read of the question and the answer of that read (`LARGEST_RECORD_COUNT` in
+   [StoredQuestion.gl](../../../server/StoredQuestion.gl)).
+4. **A computation** makes a new answer with a new record (`compute_record!`).
+
+The type of a function can depend on the next function, and so on. So the questions from `ASK_RESULT_TYPE` to `ASK_CODE` do not call each
+other. When such an answer is missing, the computation stops. A loop, `find_answer!`, computes the missing answer and then starts the computation
+again ([decision 27](../../design/architecture-decisions.md#27-a-question-that-waits-stops-and-a-loop-continues)). The loop also sees a circle: the
+missing question waits already. An answer from a circle of functions that call each other has no record, so the compiler computes it again each
+time that an edit can reach it.
+
+## After an edit
+
+`update_program!` marks first and then goes up
+([decision 6](../../design/architecture-decisions.md#6-after-an-edit-mark-first-and-then-go-up)):
+
+1. It marks each question that reads a changed input, and each question that reads a marked one.
+2. The readers of each answer that changed look at their record. An equal answer stops the way.
+3. It computes again each marked answer from a circle.
+4. Each question that still has its mark is valid again.
+5. It answers `ASK_LAYOUT`, or `ASK_FUNCTION` and `ASK_CODE`, for each slot that changed.
+
+The state of a question is `STATE_NEW`, `STATE_MARKED` or `STATE_VALID`. It is one byte in one list of the program, `states`. So the marks of
+an edit in a copy of a process write few pages of memory
+([decision 94](../../design/architecture-decisions.md#94-a-holder-keeps-the-newest-program-of-a-branch)).
+
+The compiler lists the questions that it computed, and those that got another record or another input (`computed` and `answered`). A server
+visits only the slots of these questions
+([decision 16](../../design/architecture-decisions.md#16-after-an-edit-the-server-visits-only-the-slots-with-another-answer)).
+
+## A program with a store and without one
+
+A program has a `ProgramStore` behind its questions and its things. The compiler calls a small set of functions for it, such as `load_question!`,
+`load_reads!`, `load_readers!` and `load_records!`. Two sets of files define them:
+
+| Files | Where the program is | Who uses them |
+| --- | --- | --- |
+| [EmptyStore.gl](../../../compiler/EmptyStore.gl), [NoStore.gl](../../../compiler/NoStore.gl) | all of it is in memory | the server in Julia, and the tests of the compiler |
+| [ProgramStore.gl](../../../server/ProgramStore.gl), [StoredQuestion.gl](../../../server/StoredQuestion.gl), [StoredThing.gl](../../../server/StoredThing.gl) | in the store. A question or a thing comes into memory the first time that the compiler asks for it. | the server in the language |
+
+So the list [server/groups](../../../server/groups) names the files of the server in the language, and it leaves out the two files that are only
+for a program without a store.
+
+## The check of a program in each server
+
+- **The server in Julia** keeps the checked program of each branch in memory. All branches share the questions of one compiler, which then have
+  the program of the last edit. The server gives them the things that differ, and the compiler answers again only what these can reach
+  ([The Julia package](../julia/julia-package.md)).
+- **The server in the language** keeps a check in the store, apart from its program. A check names its compiler, as a hash of the versions of
+  the functions of the compiler and of its settings. The store keeps the state of each question, each record, and the readers of each question
+  ([The store](../server/store.md), decisions [69](../../design/architecture-decisions.md#69-the-store-keeps-all-answers-of-the-compiler) and
+  [78](../../design/architecture-decisions.md#78-a-check-is-apart-from-its-program)).
+
+## The settings of the compiler
+
+A setting is an input, `ASK_SETTING`, so an answer that read it has it in its record. Both servers take the settings from the environment
+variable `GIULIA_SETTINGS`, as `name=value`, with a `,` between two settings.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `copy limit` | 20 | A function is small when its tree has at most this many nodes. A caller holds a copy of each small function that it calls ([decision 18](../../design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers)). With `copy limit=0`, no function holds a copy of another one, so a test can see which functions an edit alone compiles. |
+
+## The files
+
+| File | What it does |
+| --- | --- |
+| [Question.gl](../../../compiler/Question.gl) | the questions, the records, the states, the way of an edit, and the answers `ASK_TREE` and `ASK_NAME_ROLE` |
+| [Field.gl](../../../compiler/Field.gl) | the parts of an answer, each as its size and its bytes |
+| [Layout.gl](../../../compiler/Layout.gl) | `ASK_LAYOUT`: the fields of a struct |
+| [Selection.gl](../../../compiler/Selection.gl) | `ASK_SELECTION`: the methods that fit a call best |
+| [Checker.gl](../../../compiler/Checker.gl) | `ASK_FUNCTION` and `ASK_RESULT_TYPE`: the types and the errors of a function |
+| [CodeText.gl](../../../compiler/CodeText.gl) | `ASK_COPY`, `ASK_CODE` and `ASK_TRACED_CODE` |
+| [Request.gl](../../../compiler/Request.gl) | `ASK_REQUEST` |
+
+[QuestionTest.jl](../../../test/QuestionTest.jl) compares each kept answer and each record with a new one, after random edits of a program and of
+the compiler. The random comparison `questions` does the same with more work ([The tests](../../guide/testing-guide.md#the-random-comparisons)).

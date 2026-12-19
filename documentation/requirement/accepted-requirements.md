@@ -1,6 +1,6 @@
 # Requirements
 
-> **Kind:** what · **For:** developer · **Status:** current · **Stands on:** the goals that the owner gave on 2026-12-16
+> **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [product-vision.md](product-vision.md), the goals that the owner gave on 2026-12-16
 
 This document says what Giulia must do, as a person or an agent sees it from outside. Each requirement has
 a permanent name, who gave it, and what is true today.
@@ -54,14 +54,16 @@ A result that the system keeps is equal to the result that it would compute now.
 machine code and test results. A plan that keeps a new kind of result proves this with random edits, against
 a system with an empty store and against stock Julia. This is proved for the language of today:
 10,000 random edits gave no difference. Tests with tasks, files and clocks are planned: each test is then
-deterministic ([decision 61](../design/design-decisions.md#61-each-test-is-deterministic)).
+deterministic ([decision 61](../design/architecture-decisions.md#61-each-test-is-deterministic)).
 
 ### GR-LIVE-UPDATE
 
 A program that runs takes a new version of a function, and keeps its data. When the new version does not fit
 the data, the program continues with its old code and reports this. This is built for the language of today. Data
 that can change is planned. The agent brings the data of the program to a new struct, and the system refuses an update while
-a value of the old one exists ([decision 51](../design/design-decisions.md#51-an-update-looks-at-the-real-values)).
+a value of the old one exists ([decision 51](../design/architecture-decisions.md#51-an-update-looks-at-the-real-values)). An instance takes the
+newest program of its branch with `update`. This is refused when the type of a variable is or holds a struct that changed
+([instance.md](../package/runtime/instance.md#an-update)).
 
 ### GR-FAULT-REPORT
 
@@ -74,13 +76,15 @@ function, or one that calls it.
 
 An agent asks the program, changes it, and controls the instances that run it, with few commands. It can use the same functions in its own code. Text is always a fallback, also
 for the whole program: print, edit, parse. A request takes effect completely, or not at all. The owner decided this on 2026-12-17. The queries, the edits by text, and the
-results of the tests in the answer of an edit are built as commands. The functions in code and the instances are planned in
-[the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). [The tools of an agent](../design/agent-tools.md) says how the parts fit together.
+results of the tests in the answer of an edit are built as commands. The instances are built in the server in the language, by steps 4 and 5 of
+[the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). The functions in code are planned in its step 6. [The tools of an agent](../design/agent-tools.md) says how the parts fit together.
 
 ### GR-OWN-CYCLE
 
 The compiler and the server are programs of Giulia, so that each gain of the cycle also speeds up the work on
-the system itself.
+the system itself. Today the compiler and a second server are programs of Giulia, and a clone starts this server from a seed, without Julia.
+The agents still use the server in Julia. An agent that changes the compiler with `giulia set` is step 7 of
+[the plan of the compiler](../../plan/pending/the-compiler-compiles-itself.md).
 
 ## Many agents on one machine
 
@@ -95,9 +99,9 @@ hold another one.
 Memory is the limited resource, and the disk is cheap. Processes of different agents, versions and tasks
 share equal code and equal data. One more process needs only the memory that it writes. This is built for machine code:
 16 processes have it in memory one time, and each one has 0.2 MB alone with 10,000 functions. Data comes with the memory
-of the language. For the program of a branch, a holder and the copies for its edits share it ([decision 94](../design/design-decisions.md#94-a-holder-keeps-the-newest-program-of-a-branch)).
+of the language. For the program of a branch, a holder and the copies for its edits share it ([decision 94](../design/architecture-decisions.md#94-a-holder-keeps-the-newest-program-of-a-branch)).
 A search keeps each page that a copy still shares at its place, so a search beside a copy gives the process 944 kB of its own, and not 4,860 kB
-([decision 97](../design/design-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)).
+([decision 97](../design/architecture-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)).
 
 ### GR-MEMORY-BACK
 
@@ -117,7 +121,9 @@ of one program uses one processor.
 ### GR-LOCAL-CRASH
 
 A test or a program that crashes, or that never ends, changes nothing for the others. The agent learns what
-happened. This is built for tests and for programs that run.
+happened. This is built for tests and for programs that run. In the server in the language it is built for each request too, because each
+request has a process of its own ([decision 77](../design/architecture-decisions.md#77-each-request-has-a-process-of-its-own-which-writes-the-store)).
+In the server in Julia, a crash of the compiler ends the server.
 
 ## The language
 
@@ -130,7 +136,8 @@ definition, and the language needs no comfort for a person who types.
 
 A name in a definition means one thing, and only a request changes this. Another agent that renames, deletes or writes a thing can not give the name
 another meaning, also not through a merge. The owner decided on 2026-12-16 that each name is stored once, in the thing that has it, and that
-names are read only when a text comes in. This is built for the commands, for a text from an older program, and for a merge in the database. Git is planned.
+names are read only when a text comes in. This is built for the commands, for a text from an older program, for a merge in the database, and for a program in git, whose files keep the
+numbers of the things ([decision 70](../design/architecture-decisions.md#70-git-has-the-program-as-text-with-the-numbers)).
 
 ### GR-ONLY-DEFINITIONS
 
@@ -145,7 +152,7 @@ sends the command `collect`.
 ### GR-JULIA-SYNTAX
 
 Each program of Giulia has the syntax of Julia. Whether it also gives the same result as in stock Julia is an
-open decision; see [design-decisions.md](../design/design-decisions.md#1-a-subset-of-julia-with-the-same-result).
+open decision; see [architecture-decisions.md](../design/architecture-decisions.md#1-a-subset-of-julia-with-the-same-result).
 
 ### GR-JULIA-PROGRAMS
 
@@ -158,17 +165,17 @@ to run Julia programs." The compatibility goes one way: "We don't want giulia pr
   comparison stays.
 - Today Giulia accepts a part of Julia and rejects the rest with an error. A Julia program that Giulia accepts must give the result of stock Julia.
   The part has abstract types, `Any`, unions and `nothing`. A call with values of exact types gets its method as in Julia
-  ([decision 101](../design/design-decisions.md#101-a-call-with-exact-types-gets-its-method-from-the-compiler)). A call with a value of an open type is an error
+  ([decision 101](../design/architecture-decisions.md#101-a-call-with-exact-types-gets-its-method-from-the-compiler)). A call with a value of an open type is an error
   until the program selects its method while it runs.
   For example, a search does not move a value whose address C saw, because Julia never moves a value
-  ([decision 96](../design/design-decisions.md#96-a-value-whose-address-c-saw-does-not-move)).
+  ([decision 96](../design/architecture-decisions.md#96-a-value-whose-address-c-saw-does-not-move)).
 
 ### GR-FAST-CODE
 
 LLVM makes the machine code, and a program is as fast as the same program in Julia. The owner named this on
 2026-12-16 as a condition for the compiler in Giulia. The compiler is such a program. When it compiles its own source,
 its code needs 0.6 to 0.7 times the time of Julia; see
-[design-decisions.md](../design/design-decisions.md#18-a-small-function-is-copied-into-its-callers).
+[architecture-decisions.md](../design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers).
 
 ### GR-C-LIBRARIES
 
@@ -179,5 +186,6 @@ Giulia, and structs that C takes by value, are open.
 ### GR-EXECUTABLE
 
 An agent can make one file from a program, and a person starts it on a Linux system that has no Giulia. The owner asked for this on 2026-12-17. The system must
-have the C libraries that the program uses. `giulia build` makes such a file, by step 2 of
-[a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md). The ends of a run, the proof and the measures are open.
+have the C libraries that the program uses. `giulia build` of the server in the language makes such a file, by steps 2 to 4 of
+[a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md), with each end of a run, the proof and the measures for
+the language of today. The parts of the language that other plans add are open, in step 5.

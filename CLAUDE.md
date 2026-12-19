@@ -5,17 +5,21 @@ A programming language, a compiler and an environment for programs that agents w
 ## Before you work
 
 1. Read [documentation/README.md](documentation/README.md), the map of the documents. Then read
-   [requirements.md](documentation/requirement/requirements.md),
-   [design-decisions.md](documentation/design/design-decisions.md) and
-   [system-anatomy.md](documentation/design/system-anatomy.md).
+   [concepts.md](documentation/design/concepts.md),
+   [system-anatomy.md](documentation/design/system-anatomy.md),
+   [architecture-invariants.md](documentation/rule/architecture-invariants.md) and
+   [accepted-requirements.md](documentation/requirement/accepted-requirements.md). Read
+   [architecture-decisions.md](documentation/design/architecture-decisions.md) for why a part is built as it is, and the document of
+   the part that you change in [documentation/package/](documentation/package/README.md).
 2. Read the plan in [plan/pending/](plan/pending/) that you work on.
 
 ## Rules
 
 - **Keep the documents up to date, in the same commit as the change.** A new decision gets an entry in
-  `design-decisions.md`, with the way that was rejected and what shows the claim. A new or changed part gets
-  its description in `system-anatomy.md`. A new or changed requirement, and a new state of one, goes into
-  `requirements.md`.
+  `architecture-decisions.md`, with the way that was rejected and what shows the claim. A new or changed part gets
+  its description in the document of its part in `documentation/package/`. A new or changed requirement, and a new state of one, goes into
+  `accepted-requirements.md`. [writing-rules.md](documentation/rule/writing-rules.md#which-document-a-change-updates) has the table for each
+  other kind of change.
 - **Measure a hard decision.** Write a small probe in `probe/`, and put the result into the plan and into the
   decision. If the answer is still not clear, ask the owner.
 - **Name the source of a decision.** Write "the owner" only for what the owner said or agreed to. Each other
@@ -32,7 +36,7 @@ A programming language, a compiler and an environment for programs that agents w
 - Write prose in plain technical English: short sentences, the active voice, one word for one thing.
 - A file in the language of Giulia ends in `.gl`, and a file of Julia in `.jl`.
 - A function name starts with a verb, a predicate with `is_` or `has_`, and a function that changes something
-  ends with `!`. Do not shorten words. The full rules are the
+  ends with `!`. Do not shorten words. [naming-rules.md](documentation/rule/naming-rules.md) has the names of Giulia, and the full rules are the
   [naming rules of projectured](https://github.com/projectured/projectured-julia/blob/main/documentation/rule/naming-rules.md).
 
 ## Tests
@@ -43,7 +47,7 @@ example `julia --project test/runtests.jl /tmp/try.jl`.
 A test file holds only tests and the functions that it alone uses. What two files need goes into a helper file, and the first line of a test
 file names its helpers.
 A change also needs the random comparison of its part with much work, for example `julia --project test/run-comparisons.jl proof 100` for what the
-server keeps. The [system anatomy](documentation/design/system-anatomy.md) has the ten kinds. A change of the cycle needs
+server keeps. The [testing guide](documentation/guide/testing-guide.md#the-random-comparisons) has the kinds. A change of the cycle needs
 `julia --project test/run-measures.jl`.
 After you write tests for a part of the compiler, look which faults they miss: `julia --project test/run-faults.jl random 200 --in Binder -- BinderTest`.
 `julia test/DocumentationTest.jl` runs the check of the documents alone, and needs no package.

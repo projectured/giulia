@@ -7,7 +7,7 @@
 
 ## 1. The goal
 
-The server in the language gives each request a process of its own, which is a copy of the server ([decision 77](../../documentation/design/design-decisions.md#77-each-request-has-a-process-of-its-own-which-writes-the-store)).
+The server in the language gives each request a process of its own, which is a copy of the server ([decision 77](../../documentation/design/architecture-decisions.md#77-each-request-has-a-process-of-its-own-which-writes-the-store)).
 The copy starts with an empty program, and reads from the store what it needs. When a request needs the whole program, this read takes most of its time.
 Part 7 of step 6 of [the compiler plan](the-compiler-compiles-itself.md) measured it with 10,000 functions, with a load of the machine near 1.5:
 
@@ -146,7 +146,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - [ ] **Step 4: the reads in the holder itself.** Mechanism 6, and the search for free memory between two reads. *Needs* steps 2 and 3 of plan C. Tests: a refused
   read and a fault in a read, each followed by another read of the same holder, and 1,000 reads with the memory of the holder.
 - [ ] **Step 5: the faults, the proof and the measures.** `SIGKILL` for a holder during a read, for the copy of an edit, and for a copy that becomes a holder. Section 5
-  with a report in this plan, a new decision in `design-decisions.md`, and `system-anatomy.md`.
+  with a report in this plan, a new decision in `architecture-decisions.md`, and `system-anatomy.md`.
 
 Steps 2 and 3 can start after the approval of this form. Step 4 waits for plan C.
 

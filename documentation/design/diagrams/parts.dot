@@ -1,0 +1,32 @@
+digraph parts {
+  rankdir=LR;
+  graph [fontname="Helvetica", fontsize=12, bgcolor="white", nodesep=0.4, ranksep=0.9, pad=0.2];
+  node  [fontname="Helvetica", fontsize=10, margin="0.12,0.07", shape=box, style="rounded,filled"];
+  edge  [fontname="Helvetica", fontsize=9, color="#444444"];
+
+  agent [label="an agent", shape=ellipse, fillcolor="#ffffff"];
+  runtime [label="runtime/\nthe program giulia, in C:\nthe client, and\nthe process of each run", fillcolor="#fff3c4"];
+
+  subgraph cluster_servers {
+    label="a server: one for each store"; style="rounded,filled"; fillcolor="#f3f3f3"; color="#666666";
+    julia [label="src/\nthe Julia package:\nthe server that agents use today", fillcolor="#dbe9ff"];
+    server [label="server/\nthe server in the language:\nit needs no Julia", fillcolor="#dbe9ff"];
+  }
+
+  compiler [label="compiler/\nthe compiler, in its own language:\na text to things, to answers,\nto the text for LLVM", fillcolor="#d2ecd2"];
+
+  node [shape=note, style=filled, fillcolor="#ffffff"];
+  store [label="the store:\na SQLite database\nand the code file"];
+  outside [label="LLVM, git"];
+
+  agent -> runtime [label="giulia <command>"];
+  runtime -> julia [label="socket"];
+  runtime -> server [label="socket"];
+  julia -> compiler [label="calls its\nmachine code"];
+  server -> compiler [label="is one program\nwith it"];
+  julia -> store;
+  server -> store;
+  julia -> outside;
+  server -> outside;
+  store -> runtime [label="a run maps the code file", style=dashed, constraint=false];
+}
