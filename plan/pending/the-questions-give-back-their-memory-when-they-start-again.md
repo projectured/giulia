@@ -22,9 +22,13 @@ The setup of `with_tested_compiler` shows it. At `set Merge.gl`, region 6 of the
 there, beside region 8 of the new questions (1,033 MB). Region 6 is free only at `tests.gl`. The setup has its highest memory there: 2,550 to
 2,610 MB.
 
+The measure of step 1 found a second cause, which gives the peak of the whole test: the test checks the whole compiler a second time, and a
+collection never finds these questions free before the end ([section 6](#6-where-the-peak-of-explanationtest-is)).
+
 ## 2. The goal
 
-The memory of the old questions goes back to the system when `restart!` ends its use, not at a later collection.
+The memory of the old questions goes back to the system when `restart!` ends its use, not at a later collection. `ExplanationTest` stays under
+its limit with room for the branch `conditions`.
 
 ## 3. The design
 
@@ -42,8 +46,11 @@ The memory of the old questions goes back to the system when `restart!` ends its
 
 - [x] **Step 1.** `free_memory!` in `src/CompilerMemory.jl`, its call at the end of `restart!`, and a check in `QuestionTest`: after the new
   start, the old region uses 0 bytes, and the system gives no access to its first page. The document `julia-package.md` says it.
-- [ ] **Step 2.** The checks:
-  1. `QuestionTest`, and a test file of my own that starts the questions again before each check of the `questions` comparison. A value of
+- [x] **Step 2.** `ExplanationTest` reads the program of `main` from the server, which has it checked, and not from a new check. The measure of
+  step 1 found this second check of the whole compiler at the peak ([section 6](#6-where-the-peak-of-explanationtest-is)). This step is proposed by
+  the assistant after that measure: without it, the change does not bring the test under its limit, which is the goal of the branch.
+- [ ] **Step 3.** The checks:
+  1. `QuestionTest`, and a test file of my own that starts the questions again at each use in rounds of the `proof` comparison. A value of
      the old region that a caller still holds stops this run.
   2. The memory of `ExplanationTest`, three times, against 2,964 to 2,975 MB on `main`.
   3. All test files, and the random comparisons `questions` and `proof`.
@@ -58,4 +65,30 @@ The memory of the old questions goes back to the system when `restart!` ends its
 - A value of the old questions that a script reads after `restart!` stops the process with a segmentation fault in `read_address`.
 - **The peak of `ExplanationTest` does not fall:** 2,947 to 2,968 MB, against 2,964 to 2,975 MB on `main`. The peak is not in the setup, where the
   old questions stayed: it is in the last second of the run, at 12 s. Then the regions hold 2,613 MB: one region has 1,616 MB, and two regions side
-  by side have 995 MB. The heap of Julia has 59 MB. Section 6 finds which regions these are.
+  by side have 995 MB. The heap of Julia has 59 MB. [Section 6](#6-where-the-peak-of-explanationtest-is) finds which regions these are.
+
+### Step 2
+
+| `ExplanationTest` | Peak | Where the peak is |
+|---|---|---|
+| `main` | 2,964 to 2,975 MB | at the end: the second check of the compiler |
+| step 1 alone | 2,947 to 2,968 MB | at the end: the second check of the compiler |
+| step 2 alone | 2,358 MB | in the setup: the old and the new questions side by side |
+| steps 1 and 2 | 1,992 to 2,003 MB, three runs | at the end: the questions of the server, 1,632 MB |
+
+Each step takes off a part of its own. Step 1 takes off about 360 MB in the setup, and step 2 about 960 MB at the end.
+
+## 6. Where the peak of `ExplanationTest` is
+
+The runner counts the memory without files (`Pss_Anon`) of all processes of the job, each 0.5 s. At the peak the job has one process: the test
+worker. A log of each new region, each new start and each finalizer, with the time in ms, shows the two large regions at the peak:
+
+1. Region 193 holds the questions of the server, after the last new start of the setup. It grows to 1,645 MB.
+2. Region 196 holds new questions, which `make_checked_program` made with no program before. It grows to 973 MB. The test made it at
+   `ExplanationTest.jl:285`: `get_named_program(server.store, "main")` checks the whole compiler again to read the text of `test_example()`.
+
+The check of region 196 itself starts the two collections that come after it, because it uses 512 MB twice. The test then drops the region, but the
+regions grow less than 512 MB more before the end. So no collection runs, and its 973 MB stay at the peak. Its finalizer runs only at the end of the test.
+
+A `ReentrantLock` stops the finalizers while a task holds it, and the collection in `Region()` runs under the lock of the compiler. A finalizer
+that waits runs when the task gives back its last lock. This does not change the peak here, because no collection finds region 196 free.
