@@ -1,0 +1,441 @@
+# Writes an edited program into the store, as one change. A request calls these functions between `start_writing!` and `end_writing!`.
+
+# The number of a name of the memory, also when the store did not have it.
+function store_name!(program::Program, name::Int)
+    number = find_name_number!(program, name)
+    if number == 0
+        link = program.store
+        number = store_text!(link.store, get_text(program.names, name))
+        set_name_number!(program, name, number)
+    end
+    return number
+end
+
+function store_names!(program::Program, names::Vector{Int})
+    numbers = Int[]
+    for name in names
+        push!(numbers, store_name!(program, name))
+    end
+    return numbers
+end
+
+# Add a row to `programs` or to `checks`. It goes on with the line of its parent when the parent is the last one there.
+function add_to_line!(store::Store, line::ProgramLine, add_statement::Int, line_statement::Int, last_statement::Int)
+    run_statement!(add_statement)
+    number = get_last_row(store)
+    new_line = number
+    if length(line.lines) > 0
+        bind_number!(last_statement, 1, line.lines[1])
+        bind_number!(last_statement, 2, number)
+        if take_number!(last_statement) == line.last_numbers[1]
+            new_line = line.lines[1]
+        end
+    end
+    bind_number!(line_statement, 1, new_line)
+    bind_number!(line_statement, 2, number)
+    run_statement!(line_statement)
+    return number
+end
+
+function add_program!(store::Store, line::ProgramLine, origins::Vector{Int})
+    parent = 0
+    if length(origins) > 0
+        parent = origins[1]
+    end
+    statement = prepare_query!(store, QUERY_ADD_PROGRAM, "INSERT INTO programs (parent, line) VALUES (?, 0)")
+    bind_number!(statement, 1, parent)
+    number = add_to_line!(store, line, statement, prepare_query!(store, QUERY_SET_PROGRAM_LINE, "UPDATE programs SET line = ? WHERE number = ?"),
+                          prepare_query!(store, QUERY_LAST_PROGRAM, "SELECT MAX(number) FROM programs WHERE line = ? AND number < ?"))
+    for origin in origins
+        statement = prepare_query!(store, QUERY_ADD_ORIGIN, "INSERT INTO origins VALUES (?, ?)")
+        bind_number!(statement, 1, number)
+        bind_number!(statement, 2, origin)
+        run_statement!(statement)
+    end
+    return number
+end
+
+function add_check!(store::Store, line::ProgramLine, program::Int, parent::Int)
+    statement = prepare_query!(store, QUERY_ADD_CHECK, "INSERT INTO checks (program, parent, line, compiler) VALUES (?, ?, 0, ?)")
+    bind_number!(statement, 1, program)
+    bind_number!(statement, 2, parent)
+    bind_number!(statement, 3, store.compiler)
+    return add_to_line!(store, line, statement, prepare_query!(store, QUERY_SET_CHECK_LINE, "UPDATE checks SET line = ? WHERE number = ?"),
+                        prepare_query!(store, QUERY_LAST_CHECK, "SELECT MAX(number) FROM checks WHERE line = ? AND number < ?"))
+end
+
+# Give a program in the memory another number, with its line.
+function set_program_number!(link::ProgramStore, number::Int)
+    link.program = number
+    link.program_line = read_line(link.store, QUERY_PROGRAM, PROGRAM_QUERY, number)
+end
+
+function set_check_number!(link::ProgramStore, number::Int)
+    link.check = number
+    link.check_line = read_line(link.store, QUERY_CHECK, CHECK_QUERY, number)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ things
+
+# A part of a thing in the program before an edit and after it.
+struct PartChange
+    index::Int
+    part::Int
+end
+
+# The parts that the last edit changed.
+function list_changes(bound::BoundProgram)
+    changes = PartChange[]
+    for index in bound.changed_things
+        thing = load_thing!(bound, index)
+        stored = get_stored_thing!(bound, index)
+        if thing.name != stored.name
+            push!(changes, PartChange(index, PART_NAME))
+        end
+        if thing.group != stored.group || thing.key != stored.key
+            push!(changes, PartChange(index, PART_PLACE))
+        end
+        if thing.content != stored.content
+            push!(changes, PartChange(index, PART_CONTENT))
+        end
+        if thing.short_number != stored.short_number
+            push!(changes, PartChange(index, PART_SHORT_NUMBER))
+        end
+    end
+    return changes
+end
+
+# Each thing of a store has another short number. Another request can have given the numbers after the last one to its things, so this one takes
+# the numbers after those.
+function move_short_numbers!(bound::BoundProgram, last_number::Int)
+    link = bound.program.store
+    newest = find_last_short_number(link.store)
+    if newest > last_number
+        for index in copy(bound.changed_things)
+            thing = load_thing!(bound, index)
+            stored = get_stored_thing!(bound, index)
+            if thing.short_number > last_number && stored.short_number == 0
+                set_short_number!(bound, index, thing.short_number + newest - last_number)
+            end
+        end
+    end
+end
+
+function find_last_short_number(store::Store)
+    statement = prepare_query!(store, QUERY_LAST_SHORT_NUMBER, "SELECT MAX(version) FROM changes WHERE part = ?")
+    bind_number!(statement, 1, PART_SHORT_NUMBER)
+    return take_number!(statement)
+end
+
+function write_changes!(bound::BoundProgram, changes::Vector{PartChange}, program_number::Int, line::Int)
+    program = bound.program
+    link = program.store
+    for change in changes
+        thing = load_thing!(bound, change.index)
+        number = store_name!(program, thing.number)
+        version = 0
+        if change.part == PART_NAME && thing.name != 0
+            version = store_name!(program, thing.name)
+        elseif change.part == PART_PLACE && thing.group != 0
+            version = store_text!(link.store, get_place(bound, change.index))
+            write_place!(bound, number, thing)
+        elseif change.part == PART_CONTENT && thing.content != ""
+            version = store_text!(link.store, thing.content)
+            write_content!(bound, thing, number, version)
+        elseif change.part == PART_SHORT_NUMBER
+            version = thing.short_number
+        end
+        statement = prepare_query!(link.store, QUERY_ADD_CHANGE, "INSERT INTO changes VALUES (?, ?, ?, ?, ?)")
+        bind_number!(statement, 1, number)
+        bind_number!(statement, 2, change.part)
+        bind_number!(statement, 3, program_number)
+        bind_number!(statement, 4, line)
+        bind_number!(statement, 5, version)
+        run_statement!(statement)
+    end
+end
+
+function write_place!(bound::BoundProgram, number::Int, thing::Thing)
+    program = bound.program
+    link = program.store
+    group = load_thing!(bound, thing.group)
+    statement = prepare_query!(link.store, QUERY_ADD_PLACE, "INSERT OR IGNORE INTO places VALUES (?, ?, ?)")
+    bind_number!(statement, 1, store_name!(program, group.number))
+    bind_text!(statement, 2, thing.key)
+    bind_number!(statement, 3, number)
+    run_statement!(statement)
+end
+
+# The numbers in the store of some things.
+function store_things!(bound::BoundProgram, indices::Vector{Int})
+    numbers = Int[]
+    for index in indices
+        thing = load_thing!(bound, index)
+        push!(numbers, store_name!(bound.program, thing.number))
+    end
+    return numbers
+end
+
+# Write what a content says, and that the thing uses what it names.
+function write_content!(bound::BoundProgram, thing::Thing, number::Int, content::Int)
+    program = bound.program
+    link = program.store
+    uses = store_things!(bound, thing.uses)
+    members = Int[]
+    owner = 0
+    slot = 0
+    if thing.kind == NODE_STRUCT || thing.kind == NODE_MUTABLE_STRUCT
+        members = store_things!(bound, thing.members)
+    elseif thing.kind == NODE_FUNCTION
+        owner = store_things!(bound, [thing.owner])[1]
+        write_user!(link.store, owner, number)
+    elseif thing.kind == KIND_GROUP
+        add_to_list!(link.store, LIST_GROUPS, number)
+    end
+    if thing.slot != 0
+        slot = store_name!(program, thing.slot)
+    end
+    open_names = store_names!(program, thing.open_names)
+    for list in [uses, members, open_names]
+        for used in list
+            write_user!(link.store, used, number)
+        end
+    end
+    has_open_field = 0
+    if thing.has_open_field
+        has_open_field = 1
+        add_to_list!(link.store, LIST_OPEN_FIELDS, number)
+    end
+    statement = prepare_query!(link.store, QUERY_ADD_CONTENT, "INSERT OR IGNORE INTO contents VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    bind_number!(statement, 1, content)
+    bind_number!(statement, 2, thing.kind)
+    bind_number!(statement, 3, slot)
+    bind_number!(statement, 4, owner)
+    bind_numbers!(statement, 5, uses)
+    bind_numbers!(statement, 6, members)
+    bind_numbers!(statement, 7, open_names)
+    bind_number!(statement, 8, has_open_field)
+    run_statement!(statement)
+end
+
+function write_user!(store::Store, used::Int, user::Int)
+    statement = prepare_query!(store, QUERY_ADD_USER, "INSERT OR IGNORE INTO users VALUES (?, ?)")
+    bind_number!(statement, 1, used)
+    bind_number!(statement, 2, user)
+    run_statement!(statement)
+end
+
+# --------------------------------------------------------------------------------------------------------------------------- questions
+
+# The number of an answer in the store.
+function store_answer!(program::Program, answer::Int)
+    if answer < NEW_ANSWER
+        return answer
+    end
+    link = program.store
+    return store_text!(link.store, program.answers.texts[answer - NEW_ANSWER])
+end
+
+# Write the state of each question that got another record or another input. A check without a parent gets the state of each question.
+function write_states!(program::Program, check::Int, line::Int, has_parent::Bool)
+    link = program.store
+    link.written_states = Int[]
+    written = make_number_map()
+    for number in program.answered
+        question = program.questions[number]
+        if get_question_state(program, number) == STATE_VALID && is_stored(question.kind) && find_value(written, number) == 0
+            set_value!(written, number, 1)
+            write_state!(program, number, check, line, has_parent)
+        end
+    end
+    program.answered = Int[]
+end
+
+function write_state!(program::Program, number::Int, check::Int, line::Int, has_parent::Bool)
+    link = program.store
+    question = program.questions[number]
+    stored = link.questions[number]
+    answer = store_answer!(program, question.answer)
+    record = 0
+    stored_number = store_name!(program, question.name) * KIND_ROOM + question.kind
+    if !is_input(question.kind)
+        record = store_record!(program, number, stored_number, answer)
+    end
+    if has_parent && record == stored.record && answer == stored.answer
+        return
+    end
+    statement = prepare_query!(link.store, QUERY_ADD_STATE, "INSERT INTO states VALUES (?, ?, ?, ?, ?)")
+    bind_number!(statement, 1, stored_number)
+    bind_number!(statement, 2, check)
+    bind_number!(statement, 3, line)
+    bind_number!(statement, 4, record)
+    bind_number!(statement, 5, answer)
+    run_statement!(statement)
+    for value in [number, stored_number, record, answer]
+        push!(link.written_states, value)
+    end
+    if question.kind == ASK_FUNCTION || question.kind == ASK_LAYOUT
+        if has_fault(program, question)
+            add_to_list!(link.store, LIST_ERRORS, stored_number)
+        end
+    end
+    if question.kind == ASK_LIBRARY
+        add_to_list!(link.store, LIST_LIBRARIES, store_name!(program, question.name))
+    end
+    # A function without arguments is a test when its name starts with `test_`, and a rename does not change its slot.
+    if question.kind == ASK_FUNCTION && has_no_arguments(get_text(program.names, question.name))
+        add_to_list!(link.store, LIST_TESTS, store_name!(program, question.name))
+    end
+end
+
+# Whether the slot of a function has no types of arguments, such as `test_order()`.
+function has_no_arguments(slot::String)
+    count = ncodeunits(slot)
+    return count > 2 && get_byte(slot, count - 1) == 40 && get_byte(slot, count) == 41
+end
+
+# The number of the record of an answer. The one from a circle has a `-`, and no other program can use it.
+function store_record!(program::Program, place::Int, number::Int, answer::Int)
+    link = program.store
+    question = program.questions[place]
+    stored = link.questions[place]
+    if !question.is_in_circle
+        if stored.record > 0 && stored.answer == answer && (!stored.has_reads || is_same_list(stored.reads, question.reads))
+            return stored.record
+        end
+        for record in question.records
+            if record.number != 0 && record.answer == question.answer && is_same_list(record.reads, question.reads)
+                return record.number
+            end
+        end
+    end
+    reads = Int[]
+    index = 1
+    while index < length(question.reads)
+        read = program.questions[question.reads[index]]
+        read_number = store_name!(program, read.name) * KIND_ROOM + read.kind
+        read_answer = 0
+        if question.reads[index + 1] != 0
+            read_answer = store_answer!(program, question.reads[index + 1])
+        end
+        push!(reads, read_number)
+        push!(reads, read_answer)
+        if is_stored(read.kind)
+            write_reader!(link.store, read_number, number)
+        end
+        index = index + 2
+    end
+    first_read = 0
+    first_answer = 0
+    if !question.is_in_circle && length(reads) > 0
+        first_read = reads[1]
+        first_answer = reads[2]
+    end
+    statement = prepare_query!(link.store, QUERY_ADD_RECORD, "INSERT INTO records (question, first_read, first_answer, answer, reads) VALUES (?, ?, ?, ?, ?)")
+    bind_number!(statement, 1, number)
+    bind_number!(statement, 2, first_read)
+    bind_number!(statement, 3, first_answer)
+    bind_number!(statement, 4, answer)
+    bind_numbers!(statement, 5, reads)
+    run_statement!(statement)
+    record = get_last_row(link.store)
+    if question.is_in_circle
+        return 0 - record
+    end
+    return record
+end
+
+function write_reader!(store::Store, question::Int, reader::Int)
+    statement = prepare_query!(store, QUERY_ADD_READER, "INSERT OR IGNORE INTO readers VALUES (?, ?)")
+    bind_number!(statement, 1, question)
+    bind_number!(statement, 2, reader)
+    run_statement!(statement)
+end
+
+function is_same_list(numbers::Vector{Int}, others::Vector{Int})
+    if length(numbers) != length(others)
+        return false
+    end
+    for index in 1:length(numbers)
+        if numbers[index] != others[index]
+            return false
+        end
+    end
+    return true
+end
+
+# Whether the definition of an answer has an error, or needs one with an error.
+function has_fault(program::Program, question::Question)
+    text = get_answer_text!(program, question.answer)
+    if question.kind == ASK_LAYOUT
+        return text != "" && !is_layout_valid(read_layout(program, text))
+    end
+    return text != "" && !is_function_valid(read_function_answer(program, text))
+end
+
+# ---------------------------------------------------------------------------------------------------------------------------- programs
+
+# Write an edited program, which was made from the programs `origins`, with its check, and let a branch have it. Return its number.
+function write_program!(bound::BoundProgram, branch::String, origins::Vector{Int}, changes::Vector{PartChange})
+    number = store_program!(bound, origins, changes)
+    move_branch!(bound.program.store.store, branch, number)
+    return number
+end
+
+# After the answer of a request that wrote a program, the memory takes the written program as the one in the store: its number, its check, each changed
+# thing and each written state. A holder keeps the program for the next edit, which compares with this, as a new request compares with what it reads.
+function keep_written_parts!(bound::BoundProgram, number::Int)
+    program = bound.program
+    link = program.store
+    set_program_number!(link, number)
+    set_check_number!(link, find_check(link.store, number))
+    for index in bound.changed_things
+        thing = load_thing!(bound, index)
+        stored = get_stored_thing!(bound, index)
+        stored.number = find_name_number!(program, thing.number)
+        stored.name = thing.name
+        stored.short_number = thing.short_number
+        stored.group = thing.group
+        stored.key = thing.key
+        stored.content = thing.content
+        stored.kind = thing.kind
+        stored.owner = thing.owner
+        stored.slot = thing.slot
+    end
+    states = link.written_states
+    place = 1
+    while place <= length(states)
+        question = program.questions[states[place]]
+        stored = link.questions[states[place]]
+        stored.number = states[place + 1]
+        stored.record = states[place + 2]
+        stored.answer = states[place + 3]
+        stored.has_reads = true
+        stored.reads = question.reads
+        # The store has each record of the question now, so the question reads them again when it needs them.
+        stored.records_answer = 0
+        question.records = Record[]
+        place = place + 4
+    end
+    link.written_states = Int[]
+    take_new_text_numbers!(program)
+    # A name that the store did not have can be there now.
+    for index in 1:length(link.name_numbers)
+        if link.name_numbers[index] < 0
+            link.name_numbers[index] = 0
+        end
+    end
+end
+
+# Write an edited program, which was made from the programs `origins`, with its check. Return its number.
+function store_program!(bound::BoundProgram, origins::Vector{Int}, changes::Vector{PartChange})
+    program = bound.program
+    link = program.store
+    number = add_program!(link.store, link.program_line, origins)
+    line = read_line(link.store, QUERY_PROGRAM, PROGRAM_QUERY, number)
+    write_changes!(bound, changes, number, line.lines[1])
+    check = add_check!(link.store, link.check_line, number, link.check)
+    line = read_line(link.store, QUERY_CHECK, CHECK_QUERY, check)
+    write_states!(program, check, line.lines[1], true)
+    return number
+end

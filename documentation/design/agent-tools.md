@@ -1,0 +1,191 @@
+# The tools of an agent
+
+> **Kind:** design · **For:** developer · **Status:** current · **Stands on:** [requirements.md](../requirement/requirements.md), [design-decisions.md](design-decisions.md), [system-anatomy.md](system-anatomy.md)
+
+This document says how an agent reads, changes and tries a program of Giulia, how the tools fit together, and why they have their form. It
+names the parts that are built and the parts that are planned. [The anatomy](system-anatomy.md#the-commands) has the form of each command and of
+its answer. [The plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md) has the steps of the parts that are not built.
+
+## The cycle of an agent
+
+An agent repeats a few steps. Each step is one command, and no step needs a file or another program.
+
+| | What the agent wants | Command | State |
+| --- | --- | --- | --- |
+| 1 | find the code that it must change | `uses`, `list`, `show` | built |
+| 2 | change the code | `set`, `set --whole`, `rename`, `move`, `delete`, `bind` | built |
+| 3 | know whether the change is good | the answer of the edit, which has the results of the tests | built |
+| 4 | find why a test fails | `explain` | built |
+| 5 | try code on values that took long to make | `start`, `evaluate`, `update`, `forget`, `stop`, `instances` | built in the server in the language |
+| 6 | change many definitions with code | the functions of the tools, called from code in an instance | planned |
+
+`merge` brings the work of a branch into another one, and `compare` shows what changed. `save` writes the program into git, and `load` reads it back.
+
+## The rules
+
+The owner gave the rules of the tools on 2026-12-17, and [GR-AGENT-TOOLS](../requirement/requirements.md#gr-agent-tools) states them. For the tools,
+they mean this:
+
+- **Few commands, and the same functions in code.** Each command calls a function of the compiler. When the code of an agent can call the tools, it calls the
+  same functions, so code can do each work of a command.
+- **Text is always a fallback.** An agent can print the whole program, change the text with any tool, and send it back. The edits by name, such as
+  `rename`, are shorter, but no work needs them.
+- **A request takes effect completely, or not at all.** An edit gives one new program, or none. An error in the text, a refused edit and a conflict
+  change nothing.
+- **An instance is like a REPL.** The agent keeps values between two requests, and the system changes none of them without a request.
+
+Giulia is for programs of any kind. The tools know nothing about a project.
+
+## Read the program
+
+The queries answer the questions that agents asked most often. In the records of agent sessions, 10,492 steps read something:
+
+| What the agent wanted to know | Share | Command | Function of the compiler |
+| --- | --- | --- | --- |
+| Where is this used or defined? | 31 % | `uses` | `find_uses` |
+| What does this code say? | 34 % | `show` | `show_program`, `show_group` |
+| What changed? | 22 % | `compare` | `compare_texts`, for the lines of one definition |
+| What is there, and where is this text? | 12 % | `list` | `list_definitions!`, `find_definitions` |
+
+Of 300 random steps that read code, the four queries answer 90 to 91 %. Most of the others ask for an old commit, which git has, or for an include or the
+size of a file, which do not exist in Giulia. Section 10.1 of the plan has the count.
+
+- **A query reads the things, and not texts** ([decision 74](design-decisions.md#74-a-query-reads-the-things-and-not-files)). Each use points to its
+  thing, so `uses` finds no comment, no other thing with the same name and no part of a longer word.
+- **A line in an answer is the line that `show` prints.** So an agent finds it again in the text that it changes.
+- **An answer is short.** The entries of `uses`, `list` and `compare` have at most 10,000 characters together, and the answer says how many entries it left
+  out. `compare` gives only the changed lines of a definition. `show` has no limit, because an agent that changes a cut text and sends it back loses the
+  rest.
+- **A group limits a query.** A group is what a file is in git, so `--in motion.gl` asks what an agent asked of one file before.
+
+## Change the program
+
+An agent changes whole definitions, and not parts of them. In the records of the two sessions that built Giulia, agents sent 1,279 text replacements, and
+half of the text that they sent was the old text. Such a replacement had 353 characters in the mean, and a whole function of the compiler has 499. So an
+edit by whole definitions is not much longer, and it needs no old text. Giulia has no command that changes a part of a definition.
+
+| The agent wants to | Command |
+| --- | --- |
+| change or add some definitions | `set` with these definitions |
+| change many definitions, their order or their groups | `show`, a change of the text, and `set --whole` |
+| give a thing another name in each use | `rename`, or `show --numbers` and `set --whole` |
+| put a thing into another group | `move`, or `set` with the line of a group |
+| remove a thing | `delete`, or `set --whole` with a text without it |
+| let the uses of a deleted thing mean another thing | `bind` |
+| bring the edits of another branch | `merge` |
+
+- **A name is read one time,** when a text comes in. The binder writes the number of the thing that each name means
+  ([Things, names and places](system-anatomy.md#things-names-and-places)). So an agent writes a number such as `wrap₄₁₂` only when a name alone means more
+  than one thing, and the answer then names each of them.
+- **The whole text has a line for each group,** such as `# group motion.gl`. `set` reads these lines too, so one text can put definitions into many groups.
+  [The edits by text](system-anatomy.md#the-edits-by-text) has the rules of `set` and `set --whole`, and
+  [decision 75](design-decisions.md#75-a-whole-text-makes-the-program-equal-to-it) says why.
+- **Only `--whole` deletes.** The system can not know that a text is complete, so a text without `--whole` deletes nothing. An empty text, and a whole
+  program without the lines of the groups, are refused, because a shell command that fails can make them.
+- **An agent can edit a program that is not the newest one.** `--from` names the program in which it read the text. The server makes the edit there, and
+  merges it into the newest program ([Many agents](system-anatomy.md#many-agents)).
+
+## The results of the tests
+
+`set`, `delete`, `bind` and `merge` can change the result of a test. Each one stores the new program, runs the tests that the edit reaches, and puts their
+results into its answer ([decision 76](design-decisions.md#76-an-edit-runs-the-tests)). So an agent needs one request for an edit and its results.
+
+- **The program is stored first.** A test without an end, or an agent that ends the command, loses no edit. The exit code is 0 when the edit is stored,
+  also when a test does not pass.
+- **Only the tests that the edit reaches run.** The others keep their results. With 10,000 functions, an edit of one function with its tests takes 10 to
+  30 ms in the server in Julia.
+- **The answer counts and names.** It counts the tests that passed, and names each other one, with the functions that it used or with the error that
+  stops it. It counts what compiled and what ran, and `giulia test` gives their names.
+- **`rename` and `move` run no test,** because they change no result. A new name can make a function a test, such as `test_wrap` for `check_wrap`. Then
+  `giulia test` runs it.
+- **A test that fails** gets its cause from `explain`: the first call that gives another value than in the last program where the test passed
+  ([The report of a fault](system-anatomy.md#the-report-of-a-fault)).
+
+## The instances
+
+**Built** in steps 4 and 5 of the plan, in the server in the language. An instance is a process with the program of a branch and the variables of an agent, as a REPL. An agent
+makes values one time and uses them in many requests:
+
+```
+giulia start agent-a work                                       an instance with the name `work`
+giulia evaluate work 'table = read_table("large.csv")'          3 s; the instance keeps `table`
+giulia evaluate work 'sum_column(table, 2)'                     the wrong sum
+giulia set agent-a < new-text                                   a new body, and the results of the tests
+giulia update work                                              the instance takes the new body
+giulia evaluate work 'sum_column(table, 2)'                     the correct sum; nobody read the file again
+giulia stop work
+```
+
+- **A request is a function** ([decision 86](design-decisions.md#86-a-request-of-an-instance-is-a-function)). Its arguments are the variables of the
+  instance, and its result is the value of the last expression with each new variable. The compiler checks it as each other function, before it runs.
+- **A request holds no definition.** A new function or struct goes into the branch with `set`.
+- **A copy of the instance is the backup** ([decision 37](design-decisions.md#37-the-code-of-a-request-runs-in-the-instance-and-a-copy-is-the-backup)).
+  The code runs in the instance. When it fails, the instance ends, and the copy takes its place and answers. A probe killed each process at each point
+  of a request: 66,591 kills in 65,334 requests left no half-done state. The test of the run process, `giulia run-instance`, stops it at each of its 13
+  points. The backup also watches the connection of the request: when the agent leaves during the code, the backup ends the instance and takes its place.
+  `giulia start --no-backup` makes an instance without the copy, for many short
+  requests in a large instance, or for a C library with threads of its own. Its variables can then be changed in part after a failure, and the
+  answer says so in the field `note`. A crash ends such an instance with all its variables.
+- **An update changes no value.** `update` gives the instance the newest program of its branch. It is refused when a variable is or holds a struct that
+  changed, and the answer names the variable and the way to the struct, such as `table.rows[...]`. The agent then moves the data to the new struct with
+  requests of its own. After a `set`, each answer of `evaluate` has the field `newer`, with the newest program of the branch and the functions that it
+  changed. Before the change, the instance runs `GC.gc()`, so no value of a changed struct that no variable holds stays where a later search reads it.
+  An instance refuses the update while C keeps the address of one of its values.
+- **The limits are those of each run:** one region of memory with at most 4 GB, and 10 s of processor time for a request, or 1 to 3600 s with
+  `evaluate --time`. `forget` removes a variable, but
+  it gives no memory back until [the program gets its memory back](../../plan/pending/the-program-gets-its-memory-back.md).
+- **One request at a time** for each instance. A request reaches the instance through its socket file `instances/<name>` in the folder of the store, and
+  the instance takes one connection at a time, so a second request waits for the first one. An instance ends one hour after its last request, when its
+  branch is deleted, or when the server stops. The store keeps nothing of it.
+
+### Three kinds of processes that keep state
+
+| Process | What it keeps | What a request does | State |
+| --- | --- | --- | --- |
+| a program that runs, `giulia run` | the state of a program, which its own steps change | no request goes to it. It takes each new program of its branch between two steps ([decision 23](design-decisions.md#23-the-command-giulia-run-is-the-process-that-runs-the-program)). | built |
+| a holder | the things of the newest program of a branch | each request of the branch is a copy of the holder. The request that writes a new program becomes the holder. | planned in [the plan of the holder](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md) |
+| an instance | the variables of an agent | the code runs in the instance, and a copy of it waits as the backup | built in the server in the language |
+
+## Code that changes the program
+
+**Planned** in step 6 of the plan. Code in an instance can read and change the program of its branch with the same functions as the commands. A change in
+many places is then one request:
+
+```julia
+for caller in find_callers(program, "sum_column")
+    text = get_text(program, caller)
+    set_text!(program, replace_text(text, "sum_column(table, ", "sum_column(table, limit, "))
+end
+```
+
+- **The tools are a program of their own** ([decision 87](design-decisions.md#87-the-tools-are-a-program-of-their-own)). The server chooses their version,
+  as it chooses the compiler, so the program of an agent names no tool. One table gives each command its function, and the help comes from this table.
+- **`program` is a variable of each instance.** It means the newest program of the branch. `get_program("main")` gives the program of another branch, and
+  a request can only read it.
+- **A thing is a text,** such as `"sum_column"` or `"State.speed"`, as in the commands.
+- **The edit waits for the end of the code** ([decision 88](design-decisions.md#88-an-edit-by-code-waits-for-the-end-of-the-code)). The 40 changes of the
+  example are one edit, with one check, one compile and one run of the tests. When the code stops at caller 25, the branch is as it was.
+- **Text first, trees later.** `get_text` and `set_text!` need nothing new in the language. Functions that change a tree come with the type `Code` of
+  [the macros](../../plan/pending/the-macros-are-a-program-of-their-own.md).
+
+## Where the parts are
+
+| Part | Compiler | Server in Julia | Server in the language |
+| --- | --- | --- | --- |
+| the queries | [Query.gl](../../compiler/Query.gl) | [Query.jl](../../src/Query.jl) | [QueryAnswer.gl](../../server/QueryAnswer.gl) |
+| the text of a program or a group | [WholeText.gl](../../compiler/WholeText.gl), [SavedText.gl](../../compiler/SavedText.gl) | [Commands.jl](../../src/Commands.jl) | [ShowAnswer.gl](../../server/ShowAnswer.gl) |
+| the edits | [Binder.gl](../../compiler/Binder.gl), [Edit.gl](../../compiler/Edit.gl), [WholeText.gl](../../compiler/WholeText.gl) | [Commands.jl](../../src/Commands.jl), [Edit.jl](../../src/Edit.jl) | [EditAnswer.gl](../../server/EditAnswer.gl), [MergeAnswer.gl](../../server/MergeAnswer.gl) |
+| the tests after an edit | | [Server.jl](../../src/Server.jl) | [TestRun.gl](../../server/TestRun.gl) |
+
+The tests of the tools are [QueryTest.jl](../../test/QueryTest.jl) and [WholeTextTest.jl](../../test/WholeTextTest.jl). The random comparisons `queries` and
+`texts` of [run-comparisons.jl](../../test/run-comparisons.jl) check them with random programs
+([The random comparisons](system-anatomy.md#the-random-comparisons)).
+
+## Limits of today
+
+- The code of an agent can not call the tools yet. Only the server in the language has instances. After `collect` wrote a new code file, an instance
+  takes no new code, and the agent starts a new one.
+- The comment of a definition can not start with a line such as `# group motion.gl`, because such a line starts a group in the text of a program.
+- The text of a whole program is a fallback, and it costs more than an edit of some definitions. With 10,000 functions, `set --whole` takes 100 ms and
+  adds 70 MB to the memory of the compiler in the server in Julia. The server in the language reads the whole program from the store for each such
+  request, so `show`, `list` and `set --whole` take longer there, until a holder keeps the program.

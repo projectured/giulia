@@ -3,7 +3,7 @@
 > **Status (2026-12-16):** approved by the owner. Changed on the same day, after the owner agreed to five
 > points: holders, the report of a fault, parts from Julia, C libraries, and documents. Steps 1 to 5 are done
 > (sections 8.1 to 8.5). The first two started before the prototype was complete, on the word of the owner. Step 6 comes after
-> the plan of [the bound database](the-program-is-a-bound-database.md).
+> the plan of [the bound database](../done/the-program-is-a-bound-database.md).
 
 ## 1. The goal
 
@@ -296,6 +296,8 @@ speed of our own code counts for a whole program, for the tests of the compiler,
 
 ## 6. The server is a Giulia program
 
+The design of step 6 (section 8.6) changes two points of this section: each request has a process of its own, which also writes the store, and the server is the only holder.
+
 - **One loop.** The server is a running program of the prototype: `advance` waits for one request,
   answers it, and gives the next state. So the server takes an update of its own code between two
   requests, and no request is lost.
@@ -449,7 +451,7 @@ the owner does.
   function or in a function that calls it. A crash and a test that never ends also give a report. Done, see section 8.5.
 - [ ] **Step 6: the server.** The server of section 6, with its two holders, takes the place of the server
   in Julia.
-  [The bound database](the-program-is-a-bound-database.md) comes before this step, because this step writes the store again.
+  [The bound database](../done/the-program-is-a-bound-database.md) comes before this step, because this step writes the store again.
   *Done when* the commands of the first plan give the same answers as before, no Julia process runs,
   and a fault in one compile process or in one test stops nothing else. The store has all answers (section 3): in 10,000 random edits with
   restarts and with `collect` between them, the compiler makes no answer that the store has, and each stored answer is equal to a new one.
@@ -555,7 +557,7 @@ that agreed again later.
 **The code.** [compiler/](../../compiler/) has the new compiler: 216 functions and 16 structs in 3,442 lines. The same
 parts of the prototype have 1,153 lines, but the parser of Julia is not in this count. The package in
 `bridge/` runs the new compiler in Julia, below the store and the server of the prototype. Step 3 of
-[the bound database](the-program-is-a-bound-database.md) removed the compiler of the prototype, and `bridge/` became a part of
+[the bound database](../done/the-program-is-a-bound-database.md) removed the compiler of the prototype, and `bridge/` became a part of
 the main package.
 
 **The three conditions hold:**
@@ -815,6 +817,487 @@ Step 4 measured 3.8 ms for the example at another time and with other cores, so 
 - Two objects that hold the same count as different when one of them is another object, because a later write shows this.
 - `collect` can delete the last program where the test passed. The report then takes an older one, or it gives the calls of the test.
 - A test that did not end, or that stopped, has no kept result, so `explain` runs it one more time.
+
+### 8.6 The design of step 6
+
+Written on 2026-12-17, before the work. All choices are proposals of the assistant. Two of them change section 6, because two probes showed a better way.
+
+**What the probes showed.** [count-answers.jl](../../probe/count-answers.jl) counted what a program gives to the store, and what an edit reaches:
+
+| Program | Questions | Answers | Memory of the compiler | Questions that an edit of one definition reaches |
+|---|---|---|---|---|
+| the compiler, 663 functions | 11,872 | 18.0 MB, of which 10.1 MB are the versions of the functions of the compiler | 338 MB | median 12, 90 % 132, largest 1,243 |
+| 10,000 functions | 120,671 | 17.2 MB | 1,039 MB | median 48, 90 % 52, largest 55 |
+
+So a server that has the program in its memory needs about 100 kB for each function, and an edit needs almost nothing of it. [store-requests.c](../../probe/store-requests.c)
+measured the other way: a request gets a process of its own, which reads from the store only what it needs. The store had the size of the second program. Each number is the median of 300 requests:
+
+| | with another process that holds the store open | without it |
+|---|---|---|
+| copy of the server | 0.04 ms | 0.06 ms |
+| open the store | 0.10 ms | 2.93 ms |
+| read 50 questions, each with its record and its readers | 0.18 ms | 0.27 ms |
+| write an edit | 0.12 ms | 2.19 ms |
+| the whole request | 0.53 ms | 5.57 ms |
+
+With 500 questions, a request needs 1.2 ms, and with 5,000 it needs 6.5 ms.
+
+**The two changes of section 6:**
+
+1. **Each request has a process of its own, and this process writes the store.** Section 6 says that only the server writes it. A process for each request gives the rule "completely or not at all" for free: a
+   request that ends in the middle wrote nothing, and nothing in the server can be wrong after it. Many requests work at the same time, and an idle server needs almost no memory.
+2. **The server is the only holder.** It has loaded LLVM and SQLite, and each request and each compile process is a copy of it. A holder for tests saves 0.1 ms of 0.3 ms, so a
+   test run starts a new run process, as today.
+
+#### The processes
+
+```
+giulia start <folder> = the server: `advance` waits for a connection, makes a copy of itself, and goes on
+   ├── the keeper: holds the store open, and brings the log of SQLite into the database
+   ├── a request: answers one command, and ends
+   │      ├── compile processes: copies of the request, one for each processor
+   │      └── the run process of the tests (C), which makes a copy for each test
+   └── a request `run`: stays until its program ends, and sends it each new program of its branch
+```
+
+- **The state of the server has only numbers:** the files that it waits for. So `advance` frees its memory after each call. The server keeps the files of a request in the kernel, as the number that `epoll` gives back.
+- **A request that ends with a fault** has the reason in a file in memory. The server sends the answer `{"error": "a fault in the server: …"}`, writes it into its log, and goes on.
+- **When the client ends, the server ends its request.** The agent can stop a command that does not end.
+- **A compile process that ends with a fault** loses only its function. The others stay, and the answer names the function.
+- **Two requests that need the same code** make it one time: before the compile, a request takes a lock of the file system for the key. The lock goes away with the process.
+- **The news.** A request that gives a branch another program writes into the file `news`. The requests `run` and the keeper wait for this with `inotify`.
+
+#### The store
+
+Everything gets a number, and equal texts have the same one. So two answers are equal when their numbers are equal, also between processes.
+
+| Table | A row |
+|---|---|
+| `texts` | a number, the hash of a text, and the text: names, contents, places, and answers |
+| `slots` | the number in the program table for a slot |
+| `programs` | a program, its parent, and its line |
+| `origins`, `branches`, `saves`, `commits` | as today |
+| `changes` | a thing, one of its parts, a program, and the version of the part from this program on |
+| `contents` | for a content, the things that it uses |
+| `users`, `places` | which thing used which other one at any time; which thing had which key in a group |
+| `checks` | what the compiler knows about a program: the program, the parent of the check, and its line |
+| `states` | a question, a check, and its answer with its record from this check on |
+| `records` | a question, an answer, and what it read |
+| `readers` | a question, and one that read it at any time |
+| `lists` | the questions that a request must find without a name: the tests, the definitions that had an error, and the libraries of C |
+| `code` | the text for LLVM by its number, what made the code, and the place of the block in the code file |
+
+- **The newest row holds.** An edit writes only the rows that change. A question of a program is the newest row of it in the **line** of the program: the program, its parent, and so on. A line is a list of programs where
+  each one was made from the one before. So the line of a program is a short list of pieces, also after 10,000 edits.
+- **A check is apart from its program,** because the same program gets new answers when a library of C or the compiler itself changes. A branch that gets an old program back finds the old check.
+- **`users`, `readers` and `places` can have too much, and never too little.** They are never changed by an edit that takes something away. The reader of a row looks if it holds in its program. `collect` makes them small again.
+- **The result of a test is an answer too.** Its record has the text for LLVM of each function that ran, and the version of the run process. So the marks of an edit find the tests that must run again, and nobody visits the others.
+- **`collect` writes a new code file** with the blocks that stay, each in its old place, and deletes the old file. A process that runs keeps the old file until it ends. So no list says who uses which code, and no
+  block is written over while somebody runs it.
+
+#### The program in memory
+
+The compiler keeps its two objects, `Program` with the questions and `BoundProgram` with the things. Each question and each thing is loaded when the compiler asks for it the first time. The algorithms stay as they are. In the
+server in Julia, which the tests use until [the system needs no Julia](the-system-needs-no-julia.md) is done, nothing is loaded, because its program has no store.
+
+A change of the store takes place at the end of a request, in one transaction: it looks if the branch still has the program that the request knows, writes the rows, and moves the branch. When another agent was faster, the request
+merges its edit, as today.
+
+#### The parts
+
+Each part ends with its tests green and at least one commit. The server in Julia stays the one that agents use until part 7 is done.
+
+1. **The base — done on 2026-12-17:** the calls of the system, SHA-256, JSON, SQLite, the start in C, the loop of the server, and the command that builds the server with Julia.
+   A request and its client need about 1 ms, and the server has 516 kB of memory alone.
+2. **The things in the store — done on 2026-12-17:** programs, branches, `show`, `set`, `rename`, `delete`, `move`, `bind`.
+3. **The questions in the store — done on 2026-12-17:** the checks, and the errors in the answers. What parts 2 and 3 gave is below the list.
+4. **The machine code and the tests — done on 2026-12-17:** LLVM, the blocks, the compile processes, `test`. What part 4 gave is below its design.
+5. **`merge`, `uses`, `list`, `compare`, `run`, `explain` — done on 2026-12-17.** What part 5 gave is below what part 4 gave.
+6. **`save`, `load`, `collect` — done on 2026-12-18.** What part 6 gave is below what part 5 gave.
+7. **The proof:** the same random commands to both servers give the same answers; the 10,000 random edits of step 6; faults in each kind of process; the measures of section 9 and of the first plan; the documents.
+
+#### What parts 2 and 3 gave
+
+All choices are proposals of the assistant, made in the work.
+
+- **The compiler reads through a set of functions.** `load_thing!`, `find_known_thing!`, `load_members!`, `load_question!`, `load_reads!` and about 20 others. In the server in Julia, `compiler/NoStore.gl` has them, and they read
+  memory. In the new server, `server/StoredThing.gl` and `server/StoredQuestion.gl` have them, and they read the store the first time that the compiler asks. The algorithms of the compiler did not change.
+- **The numbers of a question.** A question in the store has the number of its name times 32, plus its kind. What a record read is a list of 32-bit numbers. A request finds a record by its question, its first read and its first
+  answer, and compares at most 8 records.
+- **Three kinds of questions are never stored:** the parts of the compiler, one part, and a setting. The answer for the parts of the compiler is a hash of the versions of its functions.
+- **A check names its compiler,** as a hash of the parts of the compiler and of `GIULIA_SETTINGS`. When a request opens a program with another compiler, it finds each answer again, and writes a new check with a line
+  of its own (decision 78).
+- **The check of an edit starts at the program before the edit.** So the request can ask for an answer before the edit, which the answer needs: the old result type and the old callers.
+- **One transaction for each edit.** It writes the program, its check and its states, and moves the branch. When another agent moved the branch first, the request cancels it, opens the new program, and merges its edit
+  (decision 77). Before the write, the request moves its short numbers behind the newest short number of the store, because another agent can have taken the same ones.
+- **The keeper** is a copy of the server. It holds the store open, waits for a change of the log of SQLite with `inotify`, and after a pause of 10 s brings the log into the database. Then the next edit makes the log
+  smaller again when it is larger than 16 MB. With 10,000 functions the log grew to 152 MB without a pause, and had 16 MB after a pause and one edit.
+- **`GIULIA_SEED` is a hook for the tests.** The random keys and numbers of an edit then come from this seed and the newest program, so the two servers give equal numbers.
+- **Two changes of the server in Julia,** which the comparison found. When more than one thing has a name, two messages name the first of these things in the order of the names. And `show` names a method by its
+  name, and not by a number.
+
+**The proof** is [ServerComparison.jl](../../test/ServerComparison.jl), with the kind `servers` of `run-comparisons.jl`. It sends 300 random commands to both servers: branches, whole texts, random edits and late
+edits. After each command, the answers, the parts of each new program, and `show` of the branch and of some random things must be equal. In 2 % of the commands the new server stops and starts again, also with
+other settings of the compiler. 80 rounds from seed 2000, with 24,000 commands, 485 starts and 654 new checks after another setting: no difference. Two faults of the test came first: its connection to
+the store waited for no lock, and the server in Julia kept the numbers that an edit drew when the edit stored no program.
+
+**The measures** with 10,000 functions, where 9,999 reach `wrap`. The first column has a load of the machine below 8, the second a load of 28 to 30 on 32 processors. Part 7 compares them with the server in Julia.
+
+| | load below 8 | load 28 to 30 |
+|---|---|---|
+| first `set` | 4.1 s | 5.7 s |
+| edit of `wrap` | 35 ms | 75 ms |
+| edit of a function without callers | 1.1 ms | 1.8 ms |
+| rename of `wrap` | 0.9 ms | 1.4 ms |
+| `show` of one function | 0.9 ms | 1.4 ms |
+| `show` of the whole program | 184 ms | 201 ms |
+| late edit after one other edit | 62 ms | 64 ms |
+| store after the first `set` | | 30 MB |
+
+#### The design of part 4
+
+Written on 2026-12-17, before the work. All choices are proposals of the assistant.
+
+- **LLVM.** The server opens the newest LLVM from version 20 to 23, or the file of `GIULIA_LLVM`, one time before it makes copies, with `RTLD_GLOBAL`. A `ccall` names the library of LLVM with the
+  constant `LLVM = ""`, which is the program itself, and the system then finds each function in the library that the server opened. So the copies share it, and no constant names a version.
+- **The block** of a function comes from its object file, as in `CodeBlock.jl`. `server/Llvm.gl` and `server/CodeBlock.gl` do the work of `Llvm.jl` and `CodeBlock.jl`.
+- **The key of a block** is the number of the answer `ASK_CODE` of its slot, with the number of the machine: a text with the version of LLVM, the processor and the version of the run process. The numbers of
+  the slots that the code calls never change in a store, so the answer gives all bytes of the block. The table `code` has the key, the place of the block in the file `code`, its size and its hash.
+- **The compile.** A request makes the text for LLVM of each function that has no block. With one function, it compiles it itself. With more, it makes a copy of itself for each processor, and each copy compiles a
+  share and writes the blocks into a file in memory. A copy that ends with a fault loses only its share, and the answer names its first function.
+- **The write of a block** is in the transaction of the request. It finds a free place in the file `code`, writes the block, and adds the row. When another request added the same key first, the block is not
+  written. So two requests can compile the same function at the same time, but the file gets it one time. A lock for each key can come later, when a measure shows the need.
+- **The run of the tests** starts `giulia run-tests`, as the server in Julia does, with the same numbers in the pipes.
+- **The results** stay in the tables `runs` and `results`, as in the server in Julia: a run is a test and the slots that ran, and a result holds for the numbers of the answers `ASK_CODE` of these slots. This
+  changes a sentence of the design above: the marks of an edit do not yet find the tests that must run. Each request looks at each test, and part 7 measures what this costs.
+- **A new version of a library of C.** Before it checks a program, a request finds the version of each library that a C function of the program names. When one is new, the request gives the compiler the
+  new input, as an edit does.
+- **The tests:** a comparison of the field `tests` and of the command `test` in [ServerComparison.jl](../../test/ServerComparison.jl). The counts of the compiled and the run functions are compared only while
+  both servers have the same settings. A test in `NewServerTest.jl` shows that a second equal edit compiles nothing and runs nothing.
+
+#### What part 4 gave
+
+The design held, with these changes and facts. They are proposals of the assistant too.
+
+- **Each compile is in a copy,** also for one function. So a fault of LLVM or of the block never ends the request.
+- **The tests run in a copy of the request,** which opens a connection of its own. A fault in the run then ends only this copy, and the answer of the edit has `"tests": {"error": "a fault in the server: …"}`,
+  as the server in Julia gives. The program is in the store before the copy starts.
+- **A new block goes behind the last one** in the code file. Only `collect` of part 6 deletes a row, and it writes a new file, so a file has no free place to take. The request writes the file to the disk before it adds
+  the rows, so a row never names a block that a loss of power took away, and the server needs no check of the blocks at its start.
+- **The list `LIST_TESTS`** has each function without arguments, which a request adds when it writes the state of its answer `ASK_FUNCTION`. A rename does not change the slot, so a function that gets
+  the name `test_…` is in the list.
+- **The libraries.** The list `LIST_LIBRARIES` has the libraries that a check read, and the table `libraries` keeps the version of a file with its size and its time. So a request reads a file only when
+  it changed. When a request opens a program and a version is new, it writes a new check of the same program.
+- **A test of a library** in `NewServerTest.jl` builds a library of C, and builds it again with another result. A test that calls it and that the program declares as pure then runs again.
+- **The comparison** got random tests: tests that pass, fail, stop, or can not run, which call a random function or read a random constant. 40 rounds of 300 commands gave no difference, with 5,130
+  tests that passed, 7,267 that failed, 1,189 that stopped and 4,236 that could not run. 1,573 tests ran, and 860 functions were compiled.
+- **The usage text** of `main` has a line about the results of the tests, and the new server has it too.
+
+#### What part 5 gave
+
+All choices are proposals of the assistant, made in the work.
+
+- **The queries** `uses`, `list` and `compare` give the answers of the server in Julia, with the same limit of 10,000 characters. `find_open_uses` takes the number of a name with `get_number!`, so `uses` finds a
+  name that the memory of the request does not have yet.
+- **A change of the server in Julia,** which the comparison found: `compare` sorts the changes by their slot and then by their thing, so two changes with one slot have one order.
+- **`merge`** does what the server in Julia does. A source that is an ancestor of the target gives no change. When the base is the program of the target, the branch moves. Else the request merges the
+  things that changed since the bases, and writes a program with two origins. A recursive query of SQLite finds the bases. In the server in Julia, `can_move` has no effect, because `find_bases` gives
+  the target as the base anyway.
+- **`run`** is the request of the run, which stays with its client. It waits with `poll` for the client and for a change of the file `news`. A request that adds or moves a branch writes one byte into
+  `news` after its commit, with the flag `has_news` of the store. A copy of the request makes each message, so a fault in it gives a refused line, and the program runs on. A file for each branch in
+  `runs/` has a lock: a run holds it shared, and `delete-branch` takes it alone without a wait, so it refuses while a program runs with the branch. These are new mechanisms of the server in the
+  language ([decision 79](../../documentation/design/design-decisions.md#79-a-program-that-runs-learns-of-a-new-program-from-a-file)).
+- **`use_code!` takes signatures,** and gives the code that calls a function of each signature from outside: `run` needs two, one for `make_state` and one for `advance`.
+- **`explain`** makes the traced code with `use_code_of_kind!`, and gives `giulia compare-test-runs` the request that the server in Julia gives. The search for a program where the test passed starts at
+  the first program that got the name of the test, as in the server in Julia. The comparison found this: a second thing can define the same test later.
+- **The comparison** got random queries after 30 % of the commands, merges as 5 % of the commands, and `explain` of a random test after 10 % of the commands. 28 cases of `ExplanationTest.jl`, among
+  them a run over its time, a full stack, a crash and C functions, gave the same answers on both servers. 40 rounds of 300 commands from seed 8000 gave no difference in 88 s, with 1,098 `explain`,
+  1,436 `uses`, 1,400 `list`, 770 `compare` and 634 `merge`, of which 307 had conflicts. No `explain` needed more than 2 s, so the limit of the search did not cut one.
+
+#### What part 6 gave
+
+All choices are proposals of the assistant, made in the work.
+
+- **`save`** writes the files of the server in Julia, in the same order: first `hash` with a line that says that a save did not end, then the files, then the deletions, then `hash`. The server in
+  Julia lets one save at a time write with a lock in memory. The server in the language has a lock of the file `saves` in the store, which a request takes alone before it reads the folder.
+- **The folders** are read with `opendir` and `readdir` of the system (`server/System.gl`). A link and an entry of unknown kind ask `stat`. A save skips a folder whose name starts with `.` and a
+  link to a folder, as the server in Julia does.
+- **A fault of a write** refuses the request with the text of the system for the fault: "the folder F can not have the files: …".
+- **The comparison** saves as 5 % of the commands into one folder for each server. Before a save, it changes a file in 10 % of the cases, writes conflict marks into `hash` in 5 %, and removes
+  `hash` in 5 %. After the save, it compares the files of both folders. 40 rounds of 300 commands from seed 9000 gave no difference in 122 s, with 589 `save`.
+- **`load`** reads git as the server in Julia does: `rev-parse` and `rev-list` run as programs, and one process of `git cat-file --batch` gives the objects. The request reads the head line of
+  each object byte by byte, and then the bytes of the object. Each commit gets its program in a transaction of its own, so a load that fails at a later commit keeps the programs of the
+  commits before it, as in the server in Julia. `store_program!` writes a program and its check without a move of a branch, and `write_program!` calls it.
+- **A fault in an older commit** does not end the request: the functions of the load return the text of the fault, and the commit stands for the programs of its parents. A fault in the
+  commit that the agent names ends the request. An error in a text of the files ends it too, as in the server in Julia.
+- **The short numbers:** the server in Julia counts them on after each edit that the compiler accepted, also when the load then reads more files again. The load counts the same way in
+  its request, and starts each edit after the larger number of the count and of the store.
+- **Two changes of the server in Julia,** which the comparison found:
+  - The places that a load takes from the second parents of a merge are in the order of the long numbers of their things. `take_places!` draws numbers by chance for each group in
+    the order of the things, so the order of a `Dict` gave other keys.
+  - The changes in the answer of an edit or of `merge` come in the order of their slots, and two changes with one slot in the order of the long numbers of their things. A load can give
+    a program a second thing with the same name, such as a test that went away and a new one with its name.
+- **The comparison** makes both save folders git repositories, which get the same commits with fixed dates and names: after half of the saves, `git commit-tree` makes a commit after the
+  last one, after another one, or with both as parents. After 4 % of the commands, a branch or a new branch loads `HEAD`, `HEAD~1`, one of the commits, or a wrong name. After a refused
+  save, the agent takes a folder without files. Two testsets of `NewServerTest.jl` have the cases of `LoadTest.jl`: two stores, a merge of git, the places of the second parent, files that
+  are no program, a skipped commit, and a folder in the repository. 40 rounds of 300 commands from seed 10000 gave no difference in 134 s, with 440 `load`: 221 good ones, 6 skipped
+  commits, and 31 commits with two parents. The whole suite of tests passes: 31 files, 68,334 checks.
+- **`collect`, points 1 to 5 of its design below,** gives the answers of the server in Julia. The count of the blocks depends on the copies of functions: the first
+  case of `CollectTest.jl` deletes 5 blocks without copies and 15 with them, in both servers. The comparison collects after 1 % of the commands. After a start with
+  other settings, the server in the language has other blocks and other results, so the comparison then removes their counts from the answer, as it does the
+  counts of compiled functions. 40 rounds of 300 commands from seed 11000 gave no difference in 72 s, with 115 `collect` that deleted 3,510 programs.
+- **The numbered code files** (point 6 of the design below, [decision 80](../../documentation/design/design-decisions.md#80-the-code-file-has-a-number-and-collect-writes-a-new-one)):
+  - The start of a run names the code file, and a message can name a new one. So `runtime/ProgramRun.c` and the server in Julia change: the server in Julia names its file
+    `code` at the start, and its messages name no new file.
+  - A message with a new file gives each slot of the run, and the place of the code that calls `advance`. The run compares the keys of the blocks, not their places, to name
+    the functions whose code changed.
+  - `explain` makes its four uses of code again when they come from two files. A new store makes `code-1` when the server starts. The store has the form 103.
+  - Two deviations from the rule of section 8, which says that the blocks keep their old places and that a process that runs keeps the old file until it ends: the blocks
+    get new places one after the other, so the file gets smaller; and a program that runs takes the new file with the next program of its branch, so the old file can go
+    before the run ends. No block is written over while a process can call it, which is the reason of the rule.
+- **`users`, `places` and `readers`** get only the rows of what stays, as section 8 says: `collect` writes them again from the contents and the places of the changes that
+  stay, and from the records that stay. The server in Julia has no such tables. A test shows that a branch that went away leaves no row in them. The whole suite of tests
+  passes: 31 files, 68,364 checks.
+  - Tests: in the first case of `CollectTest.jl`, the code file stays smaller than twice its first size after 25 more collects, and each block has its bytes. A run keeps its
+    file until it takes a new program, and the next collect deletes the file. Three agents test while one edits and collects, and no request is refused. A probe showed that
+    these tests do not reach the repeat of a request whose block went away: the time between the read of the places and the lock is too short.
+  - The comparison: 40 rounds of 300 commands from seed 12000 gave no difference in 185 s, with 118 `collect`. The rounds from seed 11000 gave no difference again, with
+    the same commands, in 135 s. The load average of the machine was 64 at the start of this run, so the time does not compare with the 72 s before the code files.
+
+#### The design of `collect`
+
+The design above fixes two rules: `collect` keeps each answer that the program of a branch uses, and it writes a new code file, which a process that runs keeps
+until it ends. All other choices are proposals of the assistant. The answer is that of the server in Julia: the programs, contents, blocks and results that
+went away and that stay.
+
+1. **The programs.** The kept programs are those of the server in Julia: the program of each branch and of each save, and each program from which a merge can
+   start (`find_needed_programs`). A kept program gets the nearest kept programs that it was made from as its origins, and the largest of them as its parent.
+   When the parent changed, its changes are computed again from the parent: one row for each part that differs. All of them are computed before a row
+   changes. Then the lines are made again in the order of the numbers: a program goes on with the line of its parent when the parent is the last one there,
+   as a new program does. The rows of a program whose line changed get the new line. The other programs, their origins and their changes go away.
+2. **The checks.** The checks of a kept program stay. A check whose parent went away gets all states of its questions and no parent, as the first check
+   of a store has. The lines of the checks are made again as those of the programs. The records that no state names go away.
+3. **The contents** that no change names go away. The texts stay, because many tables name them.
+4. **The code.** A block stays when it is the code of a function of a branch, or the code that calls the tests. So `collect` asks for the answer `ASK_CODE`
+   of each slot of the table `slots` in the program of each branch. A slot that never had code has no block, so it needs no answer.
+5. **The results** stay when they answer a test of a branch with the code that the branch has. The runs without a result go away.
+6. **The code file.** The table `code_file` of the store has the number of its code file: `code-1`, `code-2`, and so on. A request reads the places of its
+   blocks and the number of the file in one state of the store. It opens the file with a shared lock, and holds the lock until its end, so the processes
+   that it starts, also a program that runs, can open the file by its name. When `collect` deleted a block, it writes the blocks that stay into a new file,
+   one after the other, and gives the store the new number and the new places in its transaction. After its transaction, it deletes each older file whose
+   lock it gets without a wait. A request whose file or block went away gets its code again in a newer state. A program that runs takes a new file only
+   with a new program of its branch: the message then names the file and gives the whole table. Until then, its old file stays.
+
+**Rejected:** one file `code`, which `collect` replaces. A request whose state of the store is older than the replacement then reads a block that
+`collect` took away, at a place that is empty in the new file. Also rejected: places that a later block takes again, as the server in Julia does. A
+process that runs can still use the old block, and only the server in Julia knows these processes, because it has them in its memory.
+Also rejected: the blocks that stay at their old places in the new file. The file then never gets smaller, and a request must read all its places in
+one state anyway.
+
+#### The design of part 7
+
+Written on 2026-12-18, before the work. All choices are proposals of the assistant.
+
+1. **The proof of the store,** with the 10,000 random edits of step 6: the kind `store` of `run-comparisons.jl`. A round sends the random commands of
+   `ServerComparison.jl` to the server in the language alone, with a start again after 2 % of the commands and `collect` after 1 %, until the edits of all
+   rounds reach 10,000. Two checks:
+   - After each command, no new row of `records` has the same question, reads and answer as an older row that the compiler looked at. Such a row is an
+     answer that the compiler made although the store had it, because the search of the request did not find it. A question looks at the 8 newest records
+     that start with its first read and the answer of that read (`LARGEST_RECORD_COUNT`), so an equal row with 8 or more such records between the two is
+     the bound of the search and no fault.
+   - At the end of each round, each branch goes through `save` and `load` into a new store. Each answer of the new store must be the answer of the same
+     question in the kept store, with the same text. The kept answer is the newest one in the line of the check of the program.
+
+   A record that fits but that the compiler refuses gives no new row. When the new answer is equal, no check sees it, and measure 7 of section 9 finds it.
+2. **Faults in each kind of process:** a testset kills a request while it writes, a compile process, a process of the tests, the copy that makes the
+   message of a run, and the keeper, each with `SIGKILL`. The answer of the killed request says what went wrong, the other requests answer as before, and
+   the store keeps each block and each answer: the checks of 1 hold.
+3. **The measures:** `run-measures.jl` gets the option `--server language`, so the eleven limits of the first plan are measured for both servers, one
+   after the other, with the load of the machine. These limits have the measures of parts 2 and 3, the cost of a look at each test (the program with
+   1,000 tests), the queries of the whole program, and measure 9 of section 9. Measures 2, 3 and 8 of section 9 come in the same script. Measures 1, 4,
+   5, 6 and 7 need the compiler and its tests in the store, so step 8 makes them.
+4. **The documents:** the server in the language becomes the one that agents use. The README, the guides and `system-anatomy.md` say how to build and
+   start it, and the server in Julia stays only for the comparison until the plan without Julia removes it.
+
+#### What part 7 gave
+
+- **The proof of the store holds.** 36 rounds of the kind `store` from seed 13000 gave no difference in 91.9 s, with a load average of 7 to 11:
+  10,649 edits (5,809 `set`, 1,134 `rename`, 772 `delete`, 793 `move`, 1,259 `bind`, 537 `merge`, 345 `load`), 204 starts again, 91 `collect`, and
+  19,561 answers of a new store that are equal to the kept ones. 190 questions were only in a new store: a check made again after a start with other
+  settings has no parent, so it asks only some questions.
+- **The search of a question has a bound, and the first run found it.** The first run of 36 rounds gave 4 rounds with an answer that the compiler made
+  again. In the round of seed 13019, question 43564 had 13 records with the same start, and the compiler looked at the 8 newest
+  (`LARGEST_RECORD_COUNT`). The equal record was older than these 8. The check now counts only an equal row with fewer than 8 such records between the
+  two, and the 4 rounds then gave no difference. A check after `collect` can not count the records that were between the two rows, so each row gets its
+  check only after the command that made it.
+- **Each kind of process can get `SIGKILL`, and it stops only its own work.** The testset "a process of the server that gets SIGKILL stops only its own
+  work" of `NewServerTest.jl` finds the processes in `/proc`, and stops each one with `SIGSTOP` before the kill, so that the kill hits a process that is
+  still at work. A process that ended before the stop gives a new edit, at most 20 times.
+  - A compile process: the edit is stored, its answer has under `tests` "the machine code of … or of a function after it: the process ended with the
+    signal 9", and the next `test` compiles the function again.
+  - The process `run-tests`: the answer has "the run process stopped with the signal 9" under `tests`.
+  - A request that holds the lock of SQLite for a write: `/proc/locks` shows the lock of byte 120 of `store.sqlite-shm`. The test kills a `set` and a
+    `collect` at depth 1, and the copy for the tests of a `set` at depth 2, until each kind has 3 kills or 40 tries. In a run of the test, 10 kills of a
+    `set` came in its write of the program, and each left the old program whole. The two functions with the mark of the edit always have the same mark.
+  - The copy that makes the message of a run: the run gets the refused line "a fault in the server: the process of the update ended with the signal 9",
+    and takes the next program.
+  - The keeper: the requests go on. `set`, `collect` and the check of the blocks give what they gave before.
+
+  After the kills, `test main` passes, a `collect` leaves one code file, and each block has its bytes. The file passed 6 times alone and 12 times with
+  three processes at the same time.
+- **A change of the server, a proposal of the assistant:** the server sends the fault answer also when the process of a request ended with the signal 9.
+  Before, the agent got "the server gave no answer". The server itself sends this signal only when the agent left, and then nobody reads the answer; the
+  system sends it to a process with too much memory, and then the agent must know why. The server writes no line about the signal 9 to its error output.
+- **The keeper, a proposal of the assistant that is not built:** the server watches the keeper with a `pidfd`, as it watches a request, and starts a new
+  one when it ends. This needs a fourth kind of event. Without it, the last request that closes the store brings the log of SQLite into the database,
+  which costs about 3 ms for each request, and the keeper stays as an ended process that nobody waited for until the server ends.
+- **A race in a test of part 6:** "a program that runs keeps its code file until it takes a new program" failed one time with three processes of the
+  tests at the same time. After the test ends the run, the request of the run can hold `code-2` for a short time, and then `collect` keeps the file. The
+  test now waits until no process holds a lock of `code-2`, at most 10 s. The failure did not come again in 24 runs of this testset alone.
+- **The measures of the first plan and of section 9,** with `run-measures.jl 10000 --server language` and `--server julia`, one after the other. The table has
+  the second run of each server, with a load of the machine of 4.1 and 8.0 on 32 processors. The first run, with a load of 3.6 and 5.2, gave times that
+  differ by at most 10 %, and the same limits that do not hold, but measure 2 with `advance` that reaches all: 95.9 ms. A time is a median in ms.
+
+  | | Measure, 10,000 functions where it says so | Language | Julia | Limit |
+  |---|---|---|---|---|
+  | 1 | from the edit to its results, the example | 7.6 | 3.7 | 50 |
+  | 2 | the same with 10,000 functions, `advance` reaches all | **102.4** | 34.5 | 100 |
+  | 2 | the same, all others reach `wrap` | 50.7 | 14.8 | 100 |
+  | 2 | the same, no other reaches `wrap`, with 999 tests that the edit does not reach | 20.7 | 12.2 | 100 |
+  | | the first edit with its tests, all others reach `wrap` | 4.3 s | 1.54 s | |
+  | 3 | memory that one of 16 programs has alone, 10,000 functions | 200 kB | 200 kB | 1,024 kB |
+  | 4 | copies of the machine code in their memory | 1.0 | 1.0 | 1 |
+  | 5 | from a failed test to its report, the example | 12.9 | 7.9 | 100 |
+  | 5 | the same, `advance` reaches all | **205.8** | 55.5 | 100 |
+  | 6 | a rename of a function with 1,000 callers | 1.1 | 1.1 | 10 |
+  | 7 | from an edit of an older program to its results, 1 and 20 edits by others | 48.8, 52.8 | 31.4, 30.6 | 100 |
+  | 8 | `save` after an edit | **286.9** | 33.8 | 50 |
+  | 9 | `load` into an empty store | 1.83 s | 2.01 s | 5 s |
+  | | `load` of one more commit | 594.2 | 108.7 | |
+  | | `load` of 100 commits in one command | **fault** | 47.8 for each | |
+  | 10 | `show main wrap`, and with 3 things | 1.2, 1.3 | 0.3, 0.4 | 10 |
+  | 10 | `uses main wrap` | 1.3 | 0.3 | 10 |
+  | 10 | `list main`, and `--in main.gl` | **92.8, 92.8** | 1.2, 1.5 | 10 |
+  | 10 | `list main position` | **206.2** | 3.8 | 10 |
+  | 10 | `compare main other` | 4.0 | 4.5 | 10 |
+  | 11 | `set --whole` after a change of one function | 246.1 | 99.7 | 250 |
+  | | `show` of the whole program | 204.6 | 12.4 | |
+  | 12 | an edit that no test reaches: measure 2 of section 9 | 2.0 | 2.6 | 10 |
+  | 13 | memory that the server has alone between two requests, without pages of files: measure 3 of section 9 | 180 kB | 198,260 kB | 40 MB |
+  | 14 | memory that one more compile process has alone at the first look: measure 8 of section 9 | 44 kB | | 512 kB |
+  | 15 | the same for one more process of the tests | 36 kB | | 512 kB |
+
+  Measure 13 also found clean pages of files that no other process mapped: 46,456 kB in the server in the language, nearly all of LLVM, and 88,668 kB
+  in the server in Julia. The system can drop these pages, and a second server shares them, so the limit counts only the other pages. In the first
+  run the script counted them too, and gave 46,664 kB. Measures 1, 4, 5, 6 and 7 of section 9 need the compiler in the store, so step 8 makes them.
+- **The causes of the limits that do not hold, from profiles.** On the owner's word "before we change the algorithm, let's figure out why it's slower",
+  `perf` recorded the requests of a build of the server with frame pointers, in a folder apart. The machine code of the server is a map of the file
+  `seed/code`, and `seed/table` with `slots` gives the function of each offset. Each share is the part of the samples where a function is on the stack.
+  The server in Julia runs the same functions of the compiler, but it keeps their results in its memory between requests. A request of the new server
+  starts with an empty program, and builds again what it needs:
+  - `list main position` and `show main`: `list_definitions!` 50 %, with `load_members!` and `sort_members!`, which load each of the 10,000 things
+    and keep their texts; `make_shown_definition` 33 %, which prints each definition again; `read_definitions` 19 %, which parses the stored text of
+    each definition again. SQLite has 37 % of the leaf samples in these steps, the kernel about 14 %. `save` prints the whole program too.
+  - An edit when the tests reach all 10,000 functions: `find_reached_slots` 60 %. For each reached function it asks the code answer, reads its text
+    from the store, and enters the whole text into the name table of the request (`get_answer_text!` in `server/ProgramStore.gl`), where
+    `compute_text_hash` alone has 23 %. Then `read_code` parses each text to find the functions that it calls. In the server in Julia,
+    `get_answer_text!` reads an array. The use of the code keys has 22 %, most of it the compile of the changed function.
+  - An edit of `wrap` when all others reach it (in the limit, but 3.4 times the time of Julia): `mark_readers!` 70 %, which loads each question that
+    reads a changed answer, and each reader of these, with its record from the store.
+  - The first `set` of 10,000 functions: `find_change_kinds` 59 %. `is_said` in `server/EditAnswer.gl` compares each changed thing with each other
+    one, so 10,000 new functions make about 10^8 comparisons. `list_edited_things` has two more searches through lists (`has_number`, `has_text`).
+    The server in Julia uses a `Set` in these places; the language has none, and the port made them searches through lists.
+  - The `load` of 100 commits failed with "the run used 4294967296 bytes of memory". The runtime has no garbage collector yet (plan C), so a request
+    keeps the memory of each commit: at least 40 MB for each commit of 10,000 functions on the average, because 100 commits passed 4 GB. Each commit
+    has a transaction of its own. No profile was made for it.
+
+  Not shown: whether the machine code of the language is slower than that of Julia for the same function. Julia parses the 10,000 functions in 93 to
+  126 ms. The first `set` of the new server took 4.2 to 7.9 s without `perf` with a load of 31, so its share of `read_definitions` gives no exact time.
+  The owner, 2026-12-18: [the plan of executables](a-program-becomes-an-executable.md) needs the server, and when it is done, it will make the server
+  faster too.
+- **Proposals of the assistant for these causes, for the owner to decide.** Section 9 says that the owner decides how to continue when a limit does not
+  hold.
+  - The searches through lists in an edit of many things: a `NumberMap` by the number of the thing, as the server already uses in other places. This
+    changes no answer.
+  - `get_answer_text!`: keep the text of an answer by its number in the store, without its entry in the name table, when nothing searches it by text.
+  - The work that a request builds again from the store, for a whole program and for the readers of a changed answer: a holder of a program, which
+    keeps the things in memory, with requests as copies of it, as "What can go wrong" proposes. It is a new kind of process.
+  - Until plan C, a copy of the `load` request for each commit, which gives its memory back at its end.
+  - Part 7 item 4 makes the server in the language the one that agents use. With these limits, it can wait for the decision.
+- **The fixes of the two faults of the port.** The owner said yes to the first two proposals, and they are done:
+  - `server/EditAnswer.gl`: `find_said_changes` puts the number of the thing and the kind of its change into a `NumberMap` once, and `is_said` asks
+    it. `list_edited_things` uses a `NumberMap` and a `TextTable` in place of the searches through lists.
+  - `server/ProgramStore.gl`: `get_answer_text!` keeps a text from the store by its number in `read_answer_texts`, without an entry in the name table.
+    A text that the compiler computes gets its number in `get_answer_number!`, which asks the store when the text is not in the table.
+
+  The checks after the fixes: the tests of the new server (166 pass), 12 rounds of the comparison of the servers from seed 14000, and 12 rounds of the
+  proof of the store from seed 15000 (5,595 compared answers), each with no difference.
+
+  The load of the machine rose from about 3 to about 30 in each of the two measure runs after the fixes, so the later measures of a run give no
+  comparison. For example, `list main` took 86.3 ms in one run and 164.8 ms in the other. The first measures of both runs agree. A comparison in turns
+  of a build from before the fixes and a build after them, 20 requests each, gives the effect under the same load:
+
+  | Request, 10,000 functions | Before the fixes | After the fixes | Server in Julia |
+  |---|---|---|---|
+  | measure 2, an edit, `advance` reaches all | 102.4 ms | **66.7, 65.6 ms** | 34.5 ms |
+  | measure 2, an edit, all others reach `wrap` | 50.7 ms | 44.4, 44.2 ms | 14.8 ms |
+  | measure 2, an edit, no other reaches `wrap` | 20.7 ms | 17.0, 17.1 ms | 12.2 ms |
+  | the first edit with its tests, `advance` reaches all | 8.04 s | 5.49, 5.57 s | 5.84 s |
+  | the first edit with its tests, all others reach `wrap` | 4.07 s | 1.21, 1.22 s | 1.53 s |
+  | the first edit with its tests, no other reaches `wrap` | 4.49 s | 1.61, 1.69 s | 1.99 s |
+  | in turns: an edit, `advance` reaches all | 94.4, 91.9 ms | 68.4, 67.6 ms | |
+  | in turns: `set --whole` | 220.2, 215.7 ms | 219.0, 214.9 ms | |
+
+  The times "in turns" come from the build with frame pointers, with `perf`. A profile of `set --whole` after the fixes has under 1 % in the changed
+  functions. So measure 2 holds now for each program. These limits still do not hold, with the causes above: measure 5 when `advance` reaches all
+  (174.2 ms in the run with a load near 3 at its start), `save`, the three `list` requests, `set --whole` under load, and the `load` of 100 commits.
+- **A copy of `load` for each commit.** The owner said yes to the fourth proposal, and the owner said that the work lands now, because the plan of
+  executables needs the server. `load_commit_in_copy!` in `server/LoadAnswer.gl` gives each commit its program in a copy of the request, as the copies of
+  the tests and of a run message do. The copy gives back to the request, as fields of one text: why the files are no program, the last program and its
+  files, the last short number, and the hashes of the new objects of git. A copy that refuses the request, for example with the errors of a file, answers
+  the agent itself and gives back no byte, so the request ends too. The testset "a copy of load that gets SIGKILL stops the load, and the store keeps each
+  program whole" kills the copy while it holds the write lock of SQLite. Its first form looked for any process under the request without the command of
+  git, and hit each time a process of git before its `exec`, which still has the command of the server.
+
+  The measures of the server in the language after it, with a load of the machine from 1.5 at the start to 1.6 at the end, so the first clean run of all
+  measures:
+
+  | Measure, 10,000 functions | Value | Limit |
+  |---|---|---|
+  | 2, an edit: `advance` reaches all, all others reach `wrap`, no other reaches `wrap` | 65.7, 44.2, 17.0 ms | 100 ms |
+  | 5, a failed test to its report, `advance` reaches all | **174.5 ms** | 100 ms |
+  | 7, an edit of an older program, 1 and 20 edits by others | 39.4, 40.3 ms | 100 ms |
+  | 8, `save` after an edit | **245.4 ms** | 50 ms |
+  | 9, `load` into an empty store | 1.65 s | 5 s |
+  | | `load` of one more commit: 501.2 ms; 100 commits in one command: 264.0 ms for each | |
+  | 10, `list main`, `list main --in main.gl`, `list main position` | **78.9, 81.8, 171.6 ms** | 10 ms |
+  | 11, `set --whole` after a change of one function | 211.5 ms | 250 ms |
+  | | `show` of the whole program: 176.4 ms | |
+  | 12, 13 | 1.9 ms, 168 kB | 10 ms, 40 MB |
+
+  The `load` of 100 commits works now. The server in Julia takes 48 to 79 ms for each of them. The limits that do not hold have one cause: each request
+  reads the program from the store again.
+- **A difference that the store proof found, from before this work, and its fix.** Seed 17009 of the kinds `store` and `servers` gave a difference with
+  the server in Julia: the new fields of a struct got other long numbers. The code of main without the copy of `load` gave the same difference. The cause
+  was the seed of the tests, `GIULIA_SEED` plus the largest number of a program in the store:
+  1. An edit of the branch `b3` made program 42 and gave a new thing the first number of its seed, `~vqmbyk5wp8`.
+  2. `delete-branch` and `collect` deleted program 42. So the largest number went back to 41, and the next edit had the seed of program 42 again.
+  3. The server in Julia knows only the numbers of the programs in its store, and gave `~vqmbyk5wp8` to a new field. The server in the language keeps
+     each text in the table `texts` after `collect`, so `is_new_name` refused the number, and the fields got the next numbers.
+
+  With a seed from `/dev/urandom`, two edits do not get one seed. The seed of the tests is now `GIULIA_SEED` plus the counter of `AUTOINCREMENT` of
+  `programs`, in `draw_edit_seed` and in `compare_servers`. The counter has the programs that `collect` deleted, so no two edits get the same seed. After
+  the fix: seed 17009 of both kinds, 12 rounds of `servers` from seed 18000, 12 rounds of `store` from seeds 17000 and 19000, 6 rounds of `exchange`
+  from seed 20000, and the whole suite (68,402 checks) give no difference.
+
+  Not changed: the server in Julia can give a new thing the number of a thing that `collect` deleted, and the server in the language can not. With
+  numbers from `/dev/urandom`, a new number is the number of one given deleted thing with a chance of one in 26 × 36^9, about 2.6 × 10^15.
+
+#### What can go wrong
+
+- **A query that reads the whole program** loads it from the store. Today it is in memory, and `list main position` takes less than 10 ms with 10,000 functions. If the new server breaks this limit, a second holder can keep
+  the things of one program in memory. The requests would be copies of it. Part 7 measures this first.
+- **SQLite in a copy.** A process must not use a connection that another process opened. So the server itself never opens the store.
 
 ## 9. The proof and the measures
 

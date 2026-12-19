@@ -1,0 +1,99 @@
+# A thin layer over the SQLite library. A statement is a query that SQLite prepared. Its values are numbers and texts. A value that is missing is the number 0
+# or the text "".
+
+const SQLITE = "libsqlite3.so.0"
+
+const SQLITE_ROW = 100
+const SQLITE_DONE = 101
+
+function open_database(path::String)
+    handle = [0]
+    status = ccall((:sqlite3_open, SQLITE), Int32, (Ptr{UInt8}, Ptr{UInt8}), path, handle)
+    check_database(handle[1], Int(status))
+    return handle[1]
+end
+
+# End the request when SQLite gives another status than 0.
+function check_database(database::Int, status::Int)
+    if status != 0
+        error(combine_texts(["the store: ", read_c_text(ccall((:sqlite3_errmsg, SQLITE), Int, (Int,), database))]))
+    end
+end
+
+# Run one or more commands that have no values and give no rows.
+function run_commands!(database::Int, commands::String)
+    check_database(database, Int(ccall((:sqlite3_exec, SQLITE), Int32, (Int, Ptr{UInt8}, Int, Int, Int), database, commands, 0, 0, 0)))
+end
+
+function prepare_statement(database::Int, query::String)
+    statement = [0]
+    check_database(database, Int(ccall((:sqlite3_prepare_v2, SQLITE), Int32, (Int, Ptr{UInt8}, Int32, Ptr{UInt8}, Int), database, query, Int32(-1), statement, 0)))
+    return statement[1]
+end
+
+function bind_number!(statement::Int, place::Int, number::Int)
+    ccall((:sqlite3_bind_int64, SQLITE), Int32, (Int, Int32, Int), statement, Int32(place), number)
+end
+
+# SQLite copies the text (`SQLITE_TRANSIENT`), because a search for free memory can free or move it before the statement runs.
+function bind_text!(statement::Int, place::Int, text::String)
+    ccall((:sqlite3_bind_text, SQLITE), Int32, (Int, Int32, Ptr{UInt8}, Int32, Int), statement, Int32(place), text, Int32(ncodeunits(text)), -1)
+end
+
+# Go to the next row of a statement. Return false after the last one. The statement is then ready for other values.
+function next_row!(statement::Int)
+    status = Int(ccall((:sqlite3_step, SQLITE), Int32, (Int,), statement))
+    if status == SQLITE_ROW
+        return true
+    end
+    ccall((:sqlite3_reset, SQLITE), Int32, (Int,), statement)
+    if status != SQLITE_DONE
+        check_database(ccall((:sqlite3_db_handle, SQLITE), Int, (Int,), statement), status)
+    end
+    return false
+end
+
+# End a statement before its last row.
+function end_rows!(statement::Int)
+    ccall((:sqlite3_reset, SQLITE), Int32, (Int,), statement)
+end
+
+# Run a statement that gives no row.
+function run_statement!(statement::Int)
+    if next_row!(statement)
+        error("the store: a command gave a row")
+    end
+end
+
+# The columns are counted from 1.
+function read_number_column(statement::Int, column::Int)
+    return ccall((:sqlite3_column_int64, SQLITE), Int, (Int, Int32), statement, Int32(column - 1))
+end
+
+function read_text_column(statement::Int, column::Int)
+    address = ccall((:sqlite3_column_text, SQLITE), Int, (Int, Int32), statement, Int32(column - 1))
+    return read_memory(address, Int(ccall((:sqlite3_column_bytes, SQLITE), Int32, (Int, Int32), statement, Int32(column - 1))))
+end
+
+# A list of numbers below 2^31 is one value, with 4 bytes for each number. SQLite copies the bytes, as in `bind_text!`.
+function bind_numbers!(statement::Int, place::Int, numbers::Vector{Int})
+    words = Int32[]
+    for number in numbers
+        push!(words, Int32(number))
+    end
+    ccall((:sqlite3_bind_blob, SQLITE), Int32, (Int, Int32, Ptr{UInt8}, Int32, Int), statement, Int32(place), words, Int32(4 * length(words)), -1)
+end
+
+function read_numbers_column(statement::Int, column::Int)
+    count = div(Int(ccall((:sqlite3_column_bytes, SQLITE), Int32, (Int, Int32), statement, Int32(column - 1))), 4)
+    words = Int32[]
+    numbers = Int[]
+    for index in 1:count
+        push!(words, Int32(0))
+    end
+    ccall((:memcpy, LIBC), Int, (Ptr{UInt8}, Int, Int), words, ccall((:sqlite3_column_blob, SQLITE), Int, (Int, Int32), statement, Int32(column - 1)), 4 * count)
+    for word in words
+        push!(numbers, Int(word))
+    end
+    return numbers
+end

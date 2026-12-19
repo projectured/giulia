@@ -1,6 +1,7 @@
-// The executable `giulia`. It sends the command of an agent to the server. For `giulia run`, it then runs
-// the program itself. The server also starts it as the run process of tests. Both hold one program: the code
-// file in shared memory, and a program table of their own.
+// The executable `giulia`. With a program behind the end of its file, it runs this program. Else it sends the
+// command of an agent to the server. For `giulia run`, it then runs the program itself. The server also starts it
+// as the run process of tests. Both hold one program: the code file in shared memory, and a program table of
+// their own.
 //
 // The entry of the slot `n` is the address at `table + 8n`, and the mark of the slot is the byte at
 // `table - n`. A function writes 1 into its mark when it starts. The marks lie in pages of their own,
@@ -21,9 +22,20 @@ typedef struct {
     size_t marks_size;
 } Program;
 
-// A struct that can change, an array and a text is the address of its data. The 8 bytes before the data start with the number of the type,
-// which is the number of a slot.
-enum { HEADER_SIZE = 8 };
+// A struct that can change, an array and a text is the address of its data. The 8 bytes before the data start with 4 bytes with the number of
+// the type, which is the number of a slot. The highest bit of the other 4 bytes says that C saw the address of the value, and the other 31 bits hold
+// the number of `objectid`, or 0. The elements of an array lie in a block of their own: the 8 bytes before the block hold the number
+// of the type of the array as a negative number, the block starts with the number of elements that have room, and the elements follow.
+enum { HEADER_SIZE = 8, ELEMENTS_START = 16 };
+
+// The entry of the slot of a type is its description. `compiler/Description.gl` writes it.
+enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TEXT };
+typedef struct {
+    int64_t kind;
+    int64_t size;                       // of a struct, or of one element of an array
+    int64_t place_count;
+    int64_t places[];                   // the places of the pointers in a struct, or in one element
+} TypeDescription;
 
 // A text of the language. A zero byte is after the bytes.
 typedef struct {
@@ -60,13 +72,22 @@ typedef struct {
     char **(*start_call)(char **table, Call *call, int64_t slot, const char *arguments, const char *result);
     void (*end_call)(char **table, Call *call);
     void (*note_write)(char **table, char *object, int64_t index, int64_t type);
+    // `fix_address!`, `free_address!` and `GC.gc()` use these three, and a `ccall` with the address of a text or an array the fourth.
+    void (*fix_address)(char **table, char *value);
+    void (*free_address)(char **table, char *value);
+    void (*search)(char **table);
+    void (*note_c_address)(char **table, char *value);
+    // `objectid` of an array or of a struct that can change uses this one.
+    int64_t (*compute_object_number)(char **table, char *value);
     // Only the process uses the rest.
     char *region;
     void (*leave)(void);
+    uint32_t object_count;              // the last number of `objectid` that the run gave, or 0
 } Machine;
 
 // `compiler/LlvmHelper.gl` has the same numbers for the first five.
-enum Fault { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_MEMORY, FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION };
+enum Fault { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_MEMORY, FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION,
+             FAULT_NOT_FIXED };
 
 // Calls a function of one signature from outside of the language.
 typedef void SignatureCode(char **table, const char *function, void *result, const void *arguments);
@@ -78,27 +99,47 @@ enum Outcome { COMPLETE, PASSED = COMPLETE, FAILED, STACK_FULL, TIME_OVER, STOPP
 // The memory that one run can use. It is the same on each machine, so that a run does not depend on the machine.
 #define MEMORY_LIMIT ((size_t)4 << 30)
 
+// The version of the run process. The build of the tests gives it. A person who compiles the run process of a clone gives none, and then
+// the server takes the hash of this file as the version.
+#ifndef RUNTIME_VERSION
+#define RUNTIME_VERSION ""
+#endif
+
 Program open_program(const char *code_path, int64_t slot_count);
+Program open_program_part(int file, int64_t place, int64_t size, int64_t slot_count);
 Program copy_program(const Program *program);
+void replace_code(Program *program, const char *code_path, int64_t slot_count);
 void grow_table(Program *program, int64_t slot_count);
 void read_entries(Program *program, int file, int64_t entry_count);
+bool has_code(Program *program, int64_t offset);
 const char *get_code(Program *program, int64_t offset);
 
 void prepare_calls(size_t memory_size);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
 
 Machine make_machine(size_t size, void (*leave)(void));
+void set_c_address_bit(char *value);
 void prepare_memory(size_t size, void (*leave)(void));
+void prepare_pages(size_t size, void (*leave)(void));
 void move_array(char **table, Array *array, int64_t size);
+void check_memory(char **table);
 _Noreturn void stop_unknown_function(char **table);
-void start_run(Program *program);
+void start_run(Program *program, const char *stack_end);
+void keep_region(void);
+void hold_words(const char *words, int64_t size);
+size_t get_used_memory(void);
+int64_t get_fixed_count(void);
 const char *get_fault(int64_t *size);
 
 void run_tests(const char *code_path);
 void run_functions(const char *code_path);
+void run_instance(const char *code_path);
+void print_value(const char *description, const char *value, char **text, size_t *size);
 void compare_test_runs(const char *code_path);
 int run_client(int argument_count, char **arguments);
-_Noreturn void run_program(int connection, const char *code_path);
+_Noreturn void run_program(int connection, const char *folder);
+_Noreturn void start_server(const char *folder);
+void run_executable(int argument_count, char **arguments);
 
 bool read_bytes(int file, void *bytes, size_t size);
 void read_request(void *bytes, size_t size);

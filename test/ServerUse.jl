@@ -4,16 +4,15 @@ using Giulia: answer_requests!, close_server!, open_server, open_socket
 
 load_helpers("NamedProgram", "StoreUse")
 
-"Call a function with the server of a new store, and remove the store after it."
-function with_server(action; options...)
-    mktempdir() do folder
-        cp(get_runtime_path(), joinpath(folder, "giulia"))          # the server does not build it again
-        server = open_server(folder; options...)
-        try
-            action(server)
-        finally
-            close_server!(server)
-        end
+"Call a function with the server of a new store, and remove the store after it. With a folder, the store is in it and stays."
+with_server(action; options...) = mktempdir(folder -> with_server(action, folder; options...))
+function with_server(action, folder; options...)
+    cp(get_runtime_path(), joinpath(folder, "giulia"))              # the server does not build it again
+    server = open_server(folder; options...)
+    try
+        action(server)
+    finally
+        close_server!(server)
     end
 end
 
@@ -67,8 +66,8 @@ const TEST_NAMES = Dict("make_state" => "test_make_state()", "wrap" => "test_wra
 get_tests(names...) = Set(TEST_NAMES[name] for name in names)
 
 "Call a function with a server that answers commands in this process, and with a function that sends a command to it."
-function with_open_server(action; options...)
-    with_server(; options...) do server
+function with_open_server(action, folder...; options...)
+    with_server(folder...; options...) do server
         listener = open_socket(server)
         @async answer_requests!(server, listener)
         send(arguments...; input = "") = send_command(dirname(server.runtime_path), arguments...; input)

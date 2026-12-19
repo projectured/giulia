@@ -1,0 +1,520 @@
+# The calls of the system: files, processes, sockets and times. An address and the number of an open file are an `Int`. A function that fails ends the
+# request with an error that says what the system answered, unless its comment says something else.
+
+const LIBC = "libc.so.6"
+
+const ERROR_INTERRUPTED = 4
+const ERROR_NO_CHILD = 10
+const ERROR_TRY_AGAIN = 11
+const ERROR_EXISTS = 17
+
+const OPEN_READ = 0
+const OPEN_WRITE = 1
+const OPEN_READ_WRITE = 2
+const OPEN_CREATE = 64
+const OPEN_EMPTY = 512                       # the file loses what it has
+const OPEN_FOLDER = 65536
+const CLOSE_ON_EXEC = 524288                 # a program that this process starts does not get the file
+
+const FILE_MODE = 420                        # `rw-r--r--`
+const FOLDER_MODE = 493                      # `rwxr-xr-x`
+
+# ------------------------------------------------------------------------------------------------------------------------------ memory
+
+function get_text_address(text::String)
+    return ccall((:memcpy, LIBC), Int, (Ptr{UInt8}, Ptr{UInt8}, Int), text, text, 0)
+end
+
+function get_address(bytes::Vector{UInt8})
+    return ccall((:memcpy, LIBC), Int, (Ptr{UInt8}, Ptr{UInt8}, Int), bytes, bytes, 0)
+end
+
+function make_bytes(count::Int)
+    bytes = UInt8[]
+    for index in 1:count
+        push!(bytes, UInt8(0))
+    end
+    return bytes
+end
+
+# The text with some bytes of the memory.
+function read_memory(address::Int, size::Int)
+    bytes = make_bytes(size)
+    ccall((:memcpy, LIBC), Int, (Ptr{UInt8}, Int, Int), bytes, address, size)
+    return make_text(bytes)
+end
+
+# The text at an address of C, which ends with a zero byte.
+function read_c_text(address::Int)
+    if address == 0
+        return ""
+    end
+    return read_memory(address, ccall((:strlen, LIBC), Int, (Int,), address))
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ errors
+
+function get_error_number()
+    number = [0]
+    ccall((:memcpy, LIBC), Int, (Ptr{UInt8}, Int, Int), number, ccall((:__errno_location, LIBC), Int, ()), 4)
+    return number[1]
+end
+
+function describe_error()
+    return read_c_text(ccall((:strerror, LIBC), Int, (Int32,), Int32(get_error_number())))
+end
+
+# Give the result of a call of the system, or end the request when the call failed.
+function check_call(result::Int, action::String)
+    if result < 0
+        error(combine_texts(["can not ", action, ": ", describe_error()]))
+    end
+    return result
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- files
+
+# Open a file. Return its number, or a negative one when this is not possible.
+function open_file(path::String, flags::Int)
+    return Int(ccall((:open, LIBC), Int32, (Ptr{UInt8}, Int32, Int32), path, Int32(flags | CLOSE_ON_EXEC), Int32(FILE_MODE)))
+end
+
+function close_file(file::Int)
+    ccall((:close, LIBC), Int32, (Int32,), Int32(file))
+end
+
+# Read some bytes into an array, from the place `first` on. Return their number, which is smaller only at the end of the file.
+function read_bytes!(file::Int, bytes::Vector{UInt8}, first::Int, count::Int)
+    done = 0
+    while done < count
+        size = ccall((:read, LIBC), Int, (Int32, Int, Int), Int32(file), get_address(bytes) + first - 1 + done, count - done)
+        if size == 0
+            return done
+        elseif size > 0
+            done = done + size
+        elseif get_error_number() != ERROR_INTERRUPTED
+            check_call(size, "read")
+        end
+    end
+    return done
+end
+
+# Read a file from its current place to its end.
+function read_to_end(file::Int)
+    parts = String[]
+    while true
+        bytes = make_bytes(65536)
+        size = read_bytes!(file, bytes, 1, length(bytes))
+        if size < length(bytes)
+            push!(parts, read_memory(get_address(bytes), size))
+            return combine_texts(parts)
+        end
+        push!(parts, make_text(bytes))
+    end
+end
+
+# Read 64-bit numbers. The result is empty when the file ends before them.
+function read_numbers(file::Int, count::Int)
+    bytes = make_bytes(8 * count)
+    if read_bytes!(file, bytes, 1, length(bytes)) < length(bytes)
+        return Int[]
+    end
+    return convert_to_numbers(bytes)
+end
+
+# The 64-bit numbers whose bytes are in an array.
+function convert_to_numbers(bytes::Vector{UInt8})
+    numbers = make_zeros(div(length(bytes), 8))
+    ccall((:memcpy, LIBC), Int, (Ptr{UInt8}, Ptr{UInt8}, Int), numbers, bytes, 8 * length(numbers))
+    return numbers
+end
+
+# Whether the file took all bytes. A socket does not take them when the other side ended.
+function try_to_write(file::Int, address::Int, size::Int)
+    done = 0
+    while done < size
+        count = ccall((:write, LIBC), Int, (Int32, Int, Int), Int32(file), address + done, size - done)
+        if count >= 0
+            done = done + count
+        elseif get_error_number() != ERROR_INTERRUPTED
+            return false
+        end
+    end
+    return true
+end
+
+function write_text(file::Int, text::String)
+    if !try_to_write(file, get_text_address(text), ncodeunits(text))
+        check_call(-1, "write")
+    end
+end
+
+function write_bytes(file::Int, bytes::Vector{UInt8})
+    if !try_to_write(file, get_address(bytes), length(bytes))
+        check_call(-1, "write")
+    end
+end
+
+function append_bytes!(bytes::Vector{UInt8}, others::Vector{UInt8})
+    for byte in others
+        push!(bytes, byte)
+    end
+end
+
+# Add a 64-bit number with its 8 bytes, as C has it in memory.
+function append_word!(bytes::Vector{UInt8}, number::Int)
+    for place in 0:7
+        push!(bytes, UInt8((number >>> (8 * place)) & 255))
+    end
+end
+
+# The text of a file, or "" when no file can be read there.
+function read_file(path::String)
+    file = open_file(path, OPEN_READ)
+    if file < 0
+        return ""
+    end
+    text = read_to_end(file)
+    close_file(file)
+    return text
+end
+
+# Write a whole file. Return false when the system does not allow it.
+function write_file(path::String, text::String)
+    file = open_file(path, OPEN_WRITE | OPEN_CREATE | OPEN_EMPTY)
+    if file < 0
+        return false
+    end
+    is_good = try_to_write(file, get_text_address(text), ncodeunits(text))
+    close_file(file)
+    return is_good
+end
+
+# The size of an open file.
+function get_file_size(file::Int)
+    place = ccall((:lseek, LIBC), Int, (Int32, Int, Int32), Int32(file), 0, Int32(1))
+    size = ccall((:lseek, LIBC), Int, (Int32, Int, Int32), Int32(file), 0, Int32(2))
+    ccall((:lseek, LIBC), Int, (Int32, Int, Int32), Int32(file), place, Int32(0))
+    return check_call(size, "find the size of a file")
+end
+
+# Go to a place in a file, which is counted from its start.
+function set_file_place(file::Int, place::Int)
+    check_call(ccall((:lseek, LIBC), Int, (Int32, Int, Int32), Int32(file), place, Int32(0)), "go to a place in a file")
+end
+
+# Move the place of a file that some processes share, and return the one before. The system does this in one step, so no two processes get the same place.
+function take_file_place!(file::Int, size::Int)
+    return check_call(ccall((:lseek, LIBC), Int, (Int32, Int, Int32), Int32(file), size, Int32(1)), "take a place in a file") - size
+end
+
+# Write at a place of a file, which some processes can do at the same time.
+function write_at(file::Int, place::Int, bytes::Vector{UInt8})
+    done = 0
+    while done < length(bytes)
+        count = ccall((:pwrite, LIBC), Int, (Int32, Int, Int, Int), Int32(file), get_address(bytes) + done, length(bytes) - done, place + done)
+        if count >= 0
+            done = done + count
+        elseif get_error_number() != ERROR_INTERRUPTED
+            check_call(count, "write")
+        end
+    end
+end
+
+# Some bytes at a place of a file, or fewer at its end.
+function read_at(file::Int, place::Int, size::Int)
+    set_file_place(file, place)
+    bytes = make_bytes(size)
+    count = read_bytes!(file, bytes, 1, size)
+    while length(bytes) > count
+        pop!(bytes)
+    end
+    return bytes
+end
+
+# A file that has no name and that lies in memory. Copies of this process have it too.
+function make_memory_file()
+    return check_call(Int(ccall((:memfd_create, LIBC), Int32, (Ptr{UInt8}, UInt32), "giulia", UInt32(1))), "make a file in memory")
+end
+
+# The whole text of a file in memory.
+function read_memory_file(file::Int)
+    set_file_place(file, 0)
+    return read_to_end(file)
+end
+
+# Let each user read and run a file, and its owner change it: the mode 755 in octal.
+function allow_running(path::String)
+    check_call(Int(ccall((:chmod, LIBC), Int32, (Ptr{UInt8}, UInt32), path, UInt32(493))), combine_texts(["let ", path, " run"]))
+end
+
+function rename_file(path::String, new_path::String)
+    check_call(Int(ccall((:rename, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}), path, new_path)), combine_texts(["write ", new_path]))
+end
+
+# Delete a file. Nothing happens when there is none.
+function delete_file(path::String)
+    ccall((:unlink, LIBC), Int32, (Ptr{UInt8},), path)
+end
+
+function has_file(path::String)
+    return ccall((:access, LIBC), Int32, (Ptr{UInt8}, Int32), path, Int32(0)) == Int32(0)
+end
+
+# The path that a link means, or "".
+function read_link(path::String)
+    bytes = make_bytes(4096)
+    size = ccall((:readlink, LIBC), Int, (Ptr{UInt8}, Ptr{UInt8}, Int), path, bytes, length(bytes))
+    if size < 0
+        return ""
+    end
+    return read_memory(get_address(bytes), size)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- folders
+
+const ENTRY_UNKNOWN = 0                      # the kinds of an entry of a folder in `struct dirent`
+const ENTRY_FOLDER = 4
+const ENTRY_LINK = 10
+const KIND_BITS = 61440                      # the bits of `st_mode` that give the kind of a file
+const KIND_FOLDER = 16384
+
+# An entry of a folder. A link counts as what it means.
+struct FolderEntry
+    name::String
+    is_folder::Bool
+    is_link::Bool
+end
+
+# The entries of a folder without `.` and `..`, or none when there is no such folder.
+function list_folder(path::String)
+    entries = FolderEntry[]
+    folder = ccall((:opendir, LIBC), Int, (Ptr{UInt8},), path)
+    if folder == 0
+        return entries
+    end
+    # On this kind of processor, `struct dirent` has the kind at byte 18 and the name from byte 19 on.
+    entry = ccall((:readdir, LIBC), Int, (Int,), folder)
+    while entry != 0
+        name = read_c_text(entry + 19)
+        kind = get_byte(read_memory(entry + 18, 1), 1)
+        if name != "." && name != ".."
+            is_entry_folder = kind == ENTRY_FOLDER
+            if kind == ENTRY_LINK || kind == ENTRY_UNKNOWN
+                is_entry_folder = is_folder(combine_texts([path, "/", name]))
+            end
+            push!(entries, FolderEntry(name, is_entry_folder, kind == ENTRY_LINK))
+        end
+        entry = ccall((:readdir, LIBC), Int, (Int,), folder)
+    end
+    ccall((:closedir, LIBC), Int32, (Int,), folder)
+    return entries
+end
+
+function is_folder(path::String)
+    numbers = make_zeros(18)
+    # On this kind of processor, `struct stat` has the mode at byte 24.
+    if ccall((:stat, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}), path, numbers) != Int32(0)
+        return false
+    end
+    return (numbers[4] & KIND_BITS) == KIND_FOLDER
+end
+
+# Make a folder and each folder above it that is missing. Return false when the system does not allow it.
+function make_folders(path::String)
+    for index in 2:ncodeunits(path)
+        if get_byte(path, index) == 47
+            make_folder(get_text_part(path, 1, index - 1))
+        end
+    end
+    return make_folder(path)
+end
+
+function make_folder(path::String)
+    if ccall((:mkdir, LIBC), Int32, (Ptr{UInt8}, UInt32), path, UInt32(FOLDER_MODE)) == Int32(0)
+        return true
+    end
+    return get_error_number() == ERROR_EXISTS && is_folder(path)
+end
+
+# Delete a folder that is empty. Return false when it is not empty, or when the system does not allow it.
+function delete_folder(path::String)
+    return ccall((:rmdir, LIBC), Int32, (Ptr{UInt8},), path) == Int32(0)
+end
+
+# The size of a file and the time of its last change, or no number when there is no file.
+function read_file_state(path::String)
+    file = open_file(path, OPEN_READ)
+    if file < 0
+        return Int[]
+    end
+    numbers = make_zeros(32)
+    # On this kind of processor, `struct stat` has the size at byte 48, and the time at bytes 88 and 96.
+    ccall((:fstat, LIBC), Int32, (Int32, Ptr{UInt8}), Int32(file), numbers)
+    close_file(file)
+    return [numbers[7], numbers[12], numbers[13]]
+end
+
+# The number of the names of an open file. A deleted file has none.
+function count_file_names(file::Int)
+    numbers = make_zeros(18)
+    # On this kind of processor, `struct stat` has the number of the names at byte 16.
+    check_call(Int(ccall((:fstat, LIBC), Int32, (Int32, Ptr{UInt8}), Int32(file), numbers)), "read the state of a file")
+    return numbers[3]
+end
+
+const LOCK_SHARED = 1
+const LOCK_ALONE = 2
+const LOCK_NO_WAIT = 4
+const LOCK_END = 8
+
+# Take or end a lock of an open file. Return whether this process has it then.
+function lock_file(file::Int, kind::Int)
+    while true
+        if ccall((:flock, LIBC), Int32, (Int32, Int32), Int32(file), Int32(kind)) == Int32(0)
+            return true
+        elseif get_error_number() != ERROR_INTERRUPTED
+            return false
+        end
+    end
+end
+
+# --------------------------------------------------------------------------------------------------------------------------- processes
+
+# Make a copy of this process. The copy gets 0, and this process gets the number of the copy. The copy ends when this process ends.
+function copy_process()
+    parent = ccall((:getpid, LIBC), Int32, ())
+    process = check_call(Int(ccall((:fork, LIBC), Int32, ())), "make a process")
+    if process == 0
+        ccall((:prctl, LIBC), Int32, (Int32, Int, Int, Int, Int), Int32(1), 9, 0, 0, 0)
+        if ccall((:getppid, LIBC), Int32, ()) != parent
+            end_process(0)
+        end
+    end
+    return process
+end
+
+function end_process(code::Int)
+    ccall((:_exit, LIBC), Cvoid, (Int32,), Int32(code))
+end
+
+# How a process ended: its exit code, or 1000 and the number of the signal.
+function wait_for_process(process::Int)
+    status = [0]
+    while ccall((:waitpid, LIBC), Int32, (Int32, Ptr{UInt8}, Int32), Int32(process), status, Int32(0)) < Int32(0)
+        if get_error_number() != ERROR_INTERRUPTED
+            check_call(-1, "wait for a process")
+        end
+    end
+    return read_process_end(status[1])
+end
+
+const FIRST_SIGNAL_CODE = 1000
+
+function read_process_end(status::Int)
+    if (status & 127) == 0
+        return (status >>> 8) & 255
+    end
+    return FIRST_SIGNAL_CODE + (status & 127)
+end
+
+function describe_process_end(code::Int)
+    if code >= FIRST_SIGNAL_CODE
+        return combine_texts(["the signal ", make_number_text(code - FIRST_SIGNAL_CODE)])
+    end
+    return combine_texts(["the exit code ", make_number_text(code)])
+end
+
+# A program that this process started. It reads from `input` and writes to `output`. `errors` is a file in memory for its messages.
+struct StartedProgram
+    process::Int
+    input::Int
+    output::Int
+    errors::Int
+end
+
+function make_pipe()
+    files = [Int32(0), Int32(0)]
+    check_call(Int(ccall((:pipe2, LIBC), Int32, (Ptr{UInt8}, Int32), files, Int32(CLOSE_ON_EXEC))), "make a pipe")
+    return [Int(files[1]), Int(files[2])]
+end
+
+# Let the file with a number be another open file in this process.
+function replace_file(file::Int, other::Int)
+    check_call(Int(ccall((:dup2, LIBC), Int32, (Int32, Int32), Int32(other), Int32(file))), "replace a file")
+end
+
+# Start a program with its arguments. The first one is the program, with its path or as a name that the system finds.
+function start_program(arguments::Vector{String})
+    inputs = make_pipe()
+    outputs = make_pipe()
+    errors = make_memory_file()
+    addresses = Int[]
+    for argument in arguments
+        push!(addresses, get_text_address(argument))
+    end
+    push!(addresses, 0)
+    process = copy_process()
+    if process == 0
+        replace_file(0, inputs[1])
+        replace_file(1, outputs[2])
+        replace_file(2, errors)
+        # The server ignores the signal of a pipe that nobody reads, and a program must not.
+        ccall((:signal, LIBC), Int, (Int32, Int), Int32(13), 0)
+        ccall((:execvp, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}), arguments[1], addresses)
+        write_text(2, combine_texts(["can not start ", arguments[1], ": ", describe_error()]))
+        end_process(NOT_STARTED)
+    end
+    close_file(inputs[1])
+    close_file(outputs[2])
+    return StartedProgram(process, inputs[2], outputs[1], errors)
+end
+
+const NOT_STARTED = 127                      # the exit code of a program that the system can not start
+
+# What a program gave that ended: its exit code as in `wait_for_process`, what it wrote, and its messages.
+struct ProgramEnd
+    code::Int
+    output::String
+    message::String
+end
+
+# Wait for the end of a program that gets no more input.
+function finish_program(program::StartedProgram)
+    close_file(program.input)
+    output = read_to_end(program.output)
+    close_file(program.output)
+    code = wait_for_process(program.process)
+    message = read_memory_file(program.errors)
+    close_file(program.errors)
+    return ProgramEnd(code, output, message)
+end
+
+# Run a program with an input. It must read the whole input before it writes much.
+function run_program(arguments::Vector{String}, input::Vector{UInt8})
+    program = start_program(arguments)
+    # A program that ended does not take its input. Its message says why.
+    try_to_write(program.input, get_address(input), length(input))
+    return finish_program(program)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- times
+
+# Milliseconds since the start of the machine.
+function get_time()
+    numbers = [0, 0]
+    ccall((:clock_gettime, LIBC), Int32, (Int32, Ptr{UInt8}), Int32(1), numbers)
+    return numbers[1] * 1000 + div(numbers[2], 1000000)
+end
+
+# The value of a variable of the environment, or "".
+function get_environment(name::String)
+    return read_c_text(ccall((:getenv, LIBC), Int, (Ptr{UInt8},), name))
+end
+
+# A number from chance.
+function draw_seed()
+    numbers = [0]
+    check_call(ccall((:getrandom, LIBC), Int, (Ptr{UInt8}, Int, UInt32), numbers, 8, UInt32(0)), "get a number from chance")
+    return UInt64(numbers[1] & 9223372036854775807)
+end

@@ -1,0 +1,654 @@
+// An instance: a run process that keeps variables between its requests. The region of memory stays, so a value in a variable can point
+// into it. A request is a function that the compiler made, in the form of a caller: it reads its arguments from a block and writes its value
+// and the variables that it gives back into another block. `compiler/Request.gl` gives the offsets. Each variable keeps the text of its type,
+// so a client can check a request against the variables before it compiles it.
+//
+// The instance listens on a socket file and takes one connection at a time. So a second request waits until the first one ended, and a
+// request and the question that it needs before it, as the types of the variables, can use one connection with no change between them.
+//
+// A request takes effect completely, or not at all. Before the code runs, the instance makes a copy of itself, which waits on a pipe. When the
+// code ends well, the instance writes `d` into the pipe, waits until the copy ends, and then answers. When it fails, the instance writes `f`,
+// the outcome, the time and why the run ended into the pipe, and ends. When the pipe closes before that message is complete, the instance
+// died. In these two cases the copy is the instance now, with the variables from before the request: it answers that the request failed or
+// that the instance crashed, and takes the next request. So each request gets one answer, and a death after `d` loses the instance with no
+// answer. The copy also watches the connection: when it closes during the code, nobody waits for the answer, so the copy ends the instance and
+// is the instance from then on.
+//
+// An optional control socket ends the instance: when it has a message or closes, the instance ends before its next request. The copy holds it
+// too, so its other end sees the instance until the last process of the instance ended.
+//
+// The numbers are 64 bits. A text is the number of its bytes and then the bytes.
+//   the start, on the input: the count of the slots and of the entries; the memory limit; 1 when the instance makes a copy; the file of the
+//              control socket, or -1; the number of the program and of its code file; a slot and an offset for each entry; the texts of the
+//              path of the socket, of the name of the instance and of its branch. The instance writes one byte to its output when it listens.
+// A request is the number of its bytes and then the bytes:
+//   evaluate:  1; the count of the slots, which can grow; the count of the new entries, and a slot and an offset for each, such as the
+//              description of a type that the program did not make before; the offset of the code of the request; the time limit;
+//              the size of the block of the arguments; the count of the arguments, and for each its name, its type, its offset and its
+//              size; the size of the value and the description of its type, which is empty when the request gives no value; the size of
+//              the result block; the count of the variables that the request gives back, and for each its name, its type, the offset of
+//              its flag, its offset and its size
+//   forget:    2; the count of the names, and the names
+//   state:     3
+//   stop:      4
+//   update:    5; the number of the newer program of the branch
+// An answer is the number of its bytes and then the bytes:
+//   evaluate:  the outcome, or -1 when the request does not fit the instance; the process; the microseconds of the code; the count of the
+//              changed variables and their names; a text: the value, why the run ended, or why the request does not fit
+//   forget:    the process, the count of the variables that it forgot, and their names
+//   state:     the process; the bytes of the region that the instance uses; the number of the program and of its code file; the seconds
+//              since the start; 1 when the instance makes a copy; the name and the branch; the count of the variables, and the name and the
+//              type of each
+//   stop:      the process
+//   update:    0, or -1 when the instance refuses the update; the process; a text: why the instance refuses, or nothing
+
+#include "Runtime.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+enum { REQUEST_EVALUATE = 1, REQUEST_FORGET = 2, REQUEST_STATE = 3, REQUEST_STOP = 4, REQUEST_UPDATE = 5 };
+enum { REFUSED = -1 };                  // the outcome of a request that does not fit the instance
+enum { CONNECTION_WAIT = 8 };           // connections that wait for the one that the instance serves
+#define REQUEST_LIMIT ((int64_t)1 << 30)        // bytes
+#define SLOT_LIMIT ((int64_t)1 << 24)
+
+typedef struct {
+    Text *name, *type;
+    char *bytes;
+    int64_t size;
+} Variable;
+
+typedef struct {
+    Text *name, *type;
+    int64_t flag_offset, offset, size;
+} Place;
+
+typedef struct {
+    int64_t code_offset, time_limit;
+    int64_t argument_count, argument_size;
+    Place *arguments;                   // the flag offset of an argument is not used
+    int64_t value_size;
+    Text *description;
+    int64_t result_count, result_size;
+    Place *results;
+} Evaluation;
+
+// The bytes of a request, and the place of the next part. A part that is not in the bytes makes the request short.
+typedef struct {
+    const char *bytes;
+    int64_t size, place;
+    bool is_short;
+} Reader;
+
+// The bytes of an answer. The first 8 bytes get the number of the other bytes.
+typedef struct {
+    char *bytes;
+    int64_t size, room;
+} Writer;
+
+static Program program;
+static Variable *variables;
+static int64_t variable_count;
+static bool has_backup;
+static int control = -1;
+static int64_t program_number, code_file_number;
+static Text *instance_name, *branch;
+static struct timespec start_time;
+
+#ifdef TEST_POINTS
+// A build for the tests stops the instance at the points that `GIULIA_TEST_POINTS` names, in its second request, as a kill from outside does. A list
+// such as `2,13` stops the instance at one point and its copy at another.
+static int64_t request_count;
+
+static void stop_at_test_point(int point) {
+    const char *points = getenv("GIULIA_TEST_POINTS");
+    if (request_count != 2 || !points) return;
+    for (const char *place = points; *place; place++)
+        if ((place == points || place[-1] == ',') && atoi(place) == point) raise(SIGKILL);
+}
+#else
+#define stop_at_test_point(point) ((void)0)
+#endif
+
+// ---------------------------------------------------------------------------------------------------------------------------- requests and answers
+
+static int64_t take_number(Reader *reader) {
+    int64_t number = 0;
+    if (reader->size - reader->place < (int64_t)sizeof number) {
+        reader->is_short = true;
+        return 0;
+    }
+    memcpy(&number, reader->bytes + reader->place, sizeof number);
+    reader->place += sizeof number;
+    return number;
+}
+
+static Text *take_text(Reader *reader) {
+    int64_t count = take_number(reader);
+    if (count < 0 || count > reader->size - reader->place) {
+        reader->is_short = true;
+        count = 0;
+    }
+    Text *text = allocate(1, sizeof *text + count + 1);
+    text->count = count;
+    memcpy(text->bytes, reader->bytes + reader->place, count);
+    reader->place += count;
+    return text;
+}
+
+// A count of parts that each have at least `size` bytes, or 0 when the rest of the request is too short for them.
+static int64_t take_count(Reader *reader, int64_t size) {
+    int64_t count = take_number(reader);
+    if (count < 0 || count > (reader->size - reader->place) / size) {
+        reader->is_short = true;
+        return 0;
+    }
+    return count;
+}
+
+static Writer make_answer(void) {
+    Writer writer = {.bytes = allocate(1, 256), .size = 8, .room = 256};
+    return writer;
+}
+
+static void add_bytes(Writer *writer, const void *bytes, int64_t size) {
+    if (writer->size + size > writer->room) {
+        writer->room = 2 * (writer->size + size);
+        writer->bytes = reallocate(writer->bytes, writer->room);
+    }
+    memcpy(writer->bytes + writer->size, bytes, size);
+    writer->size += size;
+}
+
+static void add_number(Writer *writer, int64_t number) { add_bytes(writer, &number, sizeof number); }
+
+static void add_text(Writer *writer, const char *bytes, int64_t size) {
+    add_number(writer, size);
+    add_bytes(writer, bytes, size);
+}
+
+// Write into a connection or into the pipe of the copy. A reader that is gone is no fault of the instance: return false.
+static bool try_to_write(int file, const void *bytes, size_t size) {
+    while (size > 0) {
+        ssize_t count = write(file, bytes, size);
+        if (count < 0 && errno == EINTR) continue;
+        if (count < 0) return false;
+        bytes = (const char *)bytes + count;
+        size -= count;
+    }
+    return true;
+}
+
+// Send an answer in two parts: the number of its bytes, and then the bytes. A test point can stop the instance between them.
+static void send_answer(int connection, Writer *writer, int point) {
+    (void)point;
+    int64_t size = writer->size - 8;
+    memcpy(writer->bytes, &size, sizeof size);
+    if (try_to_write(connection, writer->bytes, 8)) {
+        stop_at_test_point(point);
+        try_to_write(connection, writer->bytes + 8, size);
+    }
+    free(writer->bytes);
+}
+
+// Read the next request of a connection. Return false when the connection ends before the request is complete.
+static bool read_message(int connection, Reader *reader) {
+    int64_t size;
+    if (!read_bytes(connection, &size, sizeof size) || size < 0 || size > REQUEST_LIMIT) return false;
+    char *bytes = allocate(1, size);
+    if (!read_bytes(connection, bytes, size)) {
+        free(bytes);
+        return false;
+    }
+    *reader = (Reader){.bytes = bytes, .size = size};
+    return true;
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------------ variables
+
+static bool is_same_text(const Text *text, const Text *other) {
+    return text->count == other->count && memcmp(text->bytes, other->bytes, text->count) == 0;
+}
+
+static Variable *find_variable(const Text *name) {
+    for (int64_t index = 0; index < variable_count; index++)
+        if (is_same_text(variables[index].name, name)) return &variables[index];
+    return NULL;
+}
+
+// Set a variable. It takes the name and the type.
+static void set_variable(Text *name, Text *type, const char *bytes, int64_t size) {
+    Variable *variable = find_variable(name);
+    if (!variable) {
+        variables = reallocate(variables, (variable_count + 1) * sizeof *variables);
+        variable = &variables[variable_count++];
+        *variable = (Variable){.name = name};
+    } else {
+        free(name);
+        free(variable->type);
+        free(variable->bytes);
+    }
+    variable->type = type;
+    variable->bytes = allocate(1, size);
+    memcpy(variable->bytes, bytes, size);
+    variable->size = size;
+}
+
+static bool forget_variable(const Text *name) {
+    Variable *variable = find_variable(name);
+    if (!variable) return false;
+    free(variable->name);
+    free(variable->type);
+    free(variable->bytes);
+    *variable = variables[--variable_count];
+    return true;
+}
+
+// Give the bytes of all variables to the search for free memory, each at an offset of a multiple of 8, as on the stack: each value that a
+// variable points to lives, and its page does not move. The bytes stay until the next call.
+static void hold_variables(void) {
+    static char *bytes;
+    static int64_t room;
+    int64_t size = 0;
+    for (int64_t index = 0; index < variable_count; index++) size += (variables[index].size + 7) / 8 * 8;
+    if (size > room) {
+        room = 2 * size;
+        bytes = reallocate(bytes, room);
+    }
+    if (size > 0) memset(bytes, 0, size);
+    for (int64_t index = 0, offset = 0; index < variable_count; offset += (variables[index].size + 7) / 8 * 8, index++)
+        memcpy(bytes + offset, variables[index].bytes, variables[index].size);
+    hold_words(bytes, size);
+}
+
+// --------------------------------------------------------------------------------------------------------------------------------------- evaluate
+
+static Place *take_places(Reader *reader, int64_t *count, bool has_flag) {
+    *count = take_count(reader, 4 * 8);
+    Place *places = allocate(*count, sizeof *places);
+    for (int64_t index = 0; index < *count; index++) {
+        places[index].name = take_text(reader);
+        places[index].type = take_text(reader);
+        places[index].flag_offset = has_flag ? take_number(reader) : 0;
+        places[index].offset = take_number(reader);
+        places[index].size = take_number(reader);
+    }
+    return places;
+}
+
+static void free_evaluation(Evaluation *evaluation) {
+    for (int64_t index = 0; index < evaluation->argument_count; index++) {
+        free(evaluation->arguments[index].name);
+        free(evaluation->arguments[index].type);
+    }
+    for (int64_t index = 0; index < evaluation->result_count; index++) {
+        free(evaluation->results[index].name);
+        free(evaluation->results[index].type);
+    }
+    free(evaluation->arguments);
+    free(evaluation->results);
+    free(evaluation->description);
+}
+
+// Read the new slots and entries of a request into the table. Return why they do not fit the code file, or NULL.
+static const char *take_entries(Reader *reader) {
+    int64_t slot_count = take_number(reader);
+    int64_t entry_count = take_count(reader, 2 * 8);
+    const char *entries = reader->bytes + reader->place;
+    reader->place += entry_count * 2 * 8;
+    if (reader->is_short) return NULL;
+    if (slot_count > SLOT_LIMIT) return "the request has too many slots";
+    if (slot_count < program.slot_count) slot_count = program.slot_count;
+    for (int64_t index = 0; index < entry_count; index++) {
+        int64_t entry[2];
+        memcpy(entry, entries + index * sizeof entry, sizeof entry);
+        if (entry[0] < 1 || entry[0] > slot_count || !has_code(&program, entry[1])) return "an entry of the request is outside the table or the code";
+    }
+    grow_table(&program, slot_count);
+    for (int64_t index = 0; index < entry_count; index++) {
+        int64_t entry[2];
+        memcpy(entry, entries + index * sizeof entry, sizeof entry);
+        program.table[entry[0]] = (char *)get_code(&program, entry[1]);
+    }
+    return NULL;
+}
+
+static bool is_place_in_block(const Place *place, int64_t block_size, bool has_flag) {
+    return place->offset >= 0 && place->size >= 0 && place->offset <= block_size - place->size &&
+           (!has_flag || (place->flag_offset >= 0 && place->flag_offset < block_size));
+}
+
+// Read a request. Return why it does not fit the instance, or NULL.
+static const char *take_evaluation(Reader *reader, Evaluation *evaluation) {
+    const char *refusal = take_entries(reader);
+    evaluation->code_offset = take_number(reader);
+    evaluation->time_limit = take_number(reader);
+    evaluation->argument_size = take_number(reader);
+    evaluation->arguments = take_places(reader, &evaluation->argument_count, false);
+    evaluation->value_size = take_number(reader);
+    evaluation->description = take_text(reader);
+    evaluation->result_size = take_number(reader);
+    evaluation->results = take_places(reader, &evaluation->result_count, true);
+    if (refusal || reader->is_short) return refusal;
+    if (!has_code(&program, evaluation->code_offset)) return "the code of the request is outside the code file";
+    if (evaluation->argument_size < 0 || evaluation->argument_size > REQUEST_LIMIT || evaluation->result_size < 0 ||
+        evaluation->result_size > REQUEST_LIMIT || evaluation->value_size < 0 || evaluation->value_size > evaluation->result_size)
+        return "a block of the request has a wrong size";
+    for (int64_t index = 0; index < evaluation->argument_count; index++) {
+        Place *argument = &evaluation->arguments[index];
+        Variable *variable = find_variable(argument->name);
+        if (!variable || !is_same_text(variable->type, argument->type) || variable->size != argument->size)
+            return "the request uses a variable that the instance does not have with this type";
+        if (!is_place_in_block(argument, evaluation->argument_size, false)) return "an argument is outside its block";
+    }
+    for (int64_t index = 0; index < evaluation->result_count; index++)
+        if (!is_place_in_block(&evaluation->results[index], evaluation->result_size, true)) return "a variable is outside the result block";
+    return NULL;
+}
+
+static int64_t measure_microseconds(const struct timespec *start) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (now.tv_sec - start->tv_sec) * 1000000 + (now.tv_nsec - start->tv_nsec) / 1000;
+}
+
+static void send_failure(int connection, int64_t outcome, int64_t microseconds, const char *text, int64_t size) {
+    Writer answer = make_answer();
+    add_number(&answer, outcome);
+    add_number(&answer, getpid());
+    add_number(&answer, microseconds);
+    add_number(&answer, 0);
+    add_text(&answer, text, size);
+    send_answer(connection, &answer, 0);
+}
+
+// The copy waits until the instance says how the request ended, or until the connection closes. Return only when the copy is the instance now:
+// true when it answered, and false when the connection closed. The copy writes the answer of a request that failed, so a death of the instance at
+// any time gives one answer.
+static bool wait_as_backup(int done, int connection, pid_t instance) {
+    stop_at_test_point(12);
+    // A connection that closed reports `POLLHUP` with no event asked for. A client that only ends its writes still waits for the answer.
+    struct pollfd sources[2] = {{.fd = done, .events = POLLIN}, {.fd = connection, .events = 0}};
+    while (poll(sources, 2, -1) < 0)
+        if (errno != EINTR) fail("cannot wait for the instance");
+    if (sources[0].revents == 0) {
+        // Nobody waits for the answer, so the request takes no effect. A parent that changed is an instance that died.
+        if (getppid() == instance) kill(instance, SIGKILL);
+        close(done);
+        return false;
+    }
+    char byte = 0;
+    bool is_told = read_bytes(done, &byte, 1);
+    if (is_told && byte == 'd') _exit(0);
+    int64_t failure[3];
+    char *fault = NULL;
+    bool has_failure = is_told && read_bytes(done, failure, sizeof failure) && failure[2] >= 0 && (fault = malloc(failure[2] + 1)) &&
+                       read_bytes(done, fault, failure[2]);
+    close(done);
+    stop_at_test_point(13);
+    if (has_failure) send_failure(connection, failure[0], failure[1], fault, failure[2]);
+    else send_failure(connection, CRASHED, 0, "", 0);
+    free(fault);
+    return true;
+}
+
+// Tell the copy that the request failed, and why, and end. The copy is the instance after this. When the copy is gone too, the instance ends
+// with no answer, because its variables can hold a part of the request.
+static _Noreturn void give_failure_to_backup(int done, enum Outcome outcome, int64_t microseconds, const char *fault, int64_t size) {
+    stop_at_test_point(9);
+    int64_t failure[3] = {outcome, microseconds, size};
+    if (try_to_write(done, "f", 1) && try_to_write(done, failure, sizeof failure)) {
+        stop_at_test_point(10);
+        try_to_write(done, fault, size);
+    }
+    stop_at_test_point(11);
+    _exit(0);
+}
+
+// Run the code of a request with its own copy of the arguments. Return false when the connection closed.
+static bool run_evaluation(int connection, Evaluation *evaluation) {
+    char *arguments = aligned_alloc(16, (evaluation->argument_size + 15) / 16 * 16 + 16);
+    char *result = aligned_alloc(16, (evaluation->result_size + 15) / 16 * 16 + 16);
+    if (!arguments || !result) fail("cannot get memory");
+    memset(result, 0, evaluation->result_size);
+    for (int64_t index = 0; index < evaluation->argument_count; index++) {
+        Place *argument = &evaluation->arguments[index];
+        memcpy(arguments + argument->offset, find_variable(argument->name)->bytes, argument->size);
+    }
+    bool is_connected = true;
+    int done[2] = {-1, -1};
+#ifdef TEST_POINTS
+    request_count++;
+#endif
+    stop_at_test_point(1);
+    if (has_backup) {
+        if (pipe(done) < 0) fail("cannot make a pipe");
+        pid_t instance = getpid();
+        pid_t backup = fork();
+        if (backup < 0) fail("cannot make a copy of the instance");
+        if (backup == 0) {
+            close(done[1]);
+            is_connected = wait_as_backup(done[0], connection, instance);
+            free(arguments);
+            free(result);
+            return is_connected;
+        }
+        close(done[0]);
+    }
+    stop_at_test_point(2);
+    hold_variables();
+    struct timespec start;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    enum Outcome outcome = call_function(&program, evaluation->code_offset, 0, result, arguments, evaluation->time_limit);
+    int64_t microseconds = measure_microseconds(&start);
+    if (outcome != COMPLETE) {
+        int64_t size;
+        const char *fault = get_fault(&size);
+        if (has_backup) give_failure_to_backup(done[1], outcome, microseconds, fault, size);
+        send_failure(connection, outcome, microseconds, fault, size);
+    } else {
+        stop_at_test_point(3);
+        // The print reads what the code made, so it comes before the first byte of the answer.
+        char *text = NULL;
+        size_t size = 0;
+        if (evaluation->description->count > 0) print_value(evaluation->description->bytes, result, &text, &size);
+        stop_at_test_point(4);
+        // The copy ends before the first byte of the answer: after it, a death of the instance loses the instance, and no answer says that
+        // the request took effect when it did not.
+        if (has_backup) {
+            try_to_write(done[1], "d", 1);
+            close(done[1]);
+            stop_at_test_point(5);
+            while (wait(NULL) < 0 && errno == EINTR) {}
+        }
+        stop_at_test_point(6);
+        Writer answer = make_answer();
+        int64_t changed = 0;
+        for (int64_t index = 0; index < evaluation->result_count; index++) changed += result[evaluation->results[index].flag_offset] & 1;
+        add_number(&answer, COMPLETE);
+        add_number(&answer, getpid());
+        add_number(&answer, microseconds);
+        add_number(&answer, changed);
+        for (int64_t index = 0; index < evaluation->result_count; index++) {
+            Place *place = &evaluation->results[index];
+            if (result[place->flag_offset] & 1) {
+                add_text(&answer, place->name->bytes, place->name->count);
+                set_variable(place->name, place->type, result + place->offset, place->size);
+                place->name = place->type = NULL;
+            }
+        }
+        add_text(&answer, text ? text : "", size);
+        free(text);
+        send_answer(connection, &answer, 7);
+        stop_at_test_point(8);
+    }
+    free(arguments);
+    free(result);
+    return is_connected;
+}
+
+// Return false when the connection closed.
+static bool evaluate(int connection, Reader *reader) {
+    Evaluation evaluation = {0};
+    const char *refusal = take_evaluation(reader, &evaluation);
+    bool is_connected = !reader->is_short;
+    if (is_connected && refusal) send_failure(connection, REFUSED, 0, refusal, strlen(refusal));
+    else if (is_connected) is_connected = run_evaluation(connection, &evaluation);
+    free_evaluation(&evaluation);
+    return is_connected;
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------ other requests
+
+static bool forget(int connection, Reader *reader) {
+    int64_t count = take_count(reader, 8);
+    Text **names = allocate(count, sizeof *names);
+    for (int64_t index = 0; index < count; index++) names[index] = take_text(reader);
+    bool is_connected = !reader->is_short;
+    if (is_connected) {
+        Writer answer = make_answer();
+        add_number(&answer, getpid());
+        int64_t forgotten = 0;
+        for (int64_t index = 0; index < count; index++)
+            if (find_variable(names[index])) forgotten++;
+        add_number(&answer, forgotten);
+        for (int64_t index = 0; index < count; index++)
+            if (forget_variable(names[index])) add_text(&answer, names[index]->bytes, names[index]->count);
+        send_answer(connection, &answer, 0);
+    }
+    for (int64_t index = 0; index < count; index++) free(names[index]);
+    free(names);
+    return is_connected;
+}
+
+// Take the number of a newer program of the branch. The copy checked the types of the variables, and the code of each later request comes from the
+// newer program. A value whose address C keeps lives without a variable, and nobody checked its type, so the instance then refuses the update.
+// Return false when the connection closed.
+static bool update(int connection, Reader *reader) {
+    int64_t number = take_number(reader);
+    if (reader->is_short) return false;
+    Writer answer = make_answer();
+    int64_t fixed = get_fixed_count();
+    char reason[160] = "";
+    if (fixed > 0)
+        snprintf(reason, sizeof reason, "the update waits until `free_address!` frees each value whose address C keeps, and C keeps %lld now", (long long)fixed);
+    else program_number = number;
+    add_number(&answer, fixed > 0 ? REFUSED : 0);
+    add_number(&answer, getpid());
+    add_text(&answer, reason, (int64_t)strlen(reason));
+    send_answer(connection, &answer, 0);
+    return true;
+}
+
+static void answer_state(int connection) {
+    Writer answer = make_answer();
+    add_number(&answer, getpid());
+    add_number(&answer, get_used_memory());
+    add_number(&answer, program_number);
+    add_number(&answer, code_file_number);
+    add_number(&answer, measure_microseconds(&start_time) / 1000000);
+    add_number(&answer, has_backup);
+    add_text(&answer, instance_name->bytes, instance_name->count);
+    add_text(&answer, branch->bytes, branch->count);
+    add_number(&answer, variable_count);
+    for (int64_t index = 0; index < variable_count; index++) {
+        add_text(&answer, variables[index].name->bytes, variables[index].name->count);
+        add_text(&answer, variables[index].type->bytes, variables[index].type->count);
+    }
+    send_answer(connection, &answer, 0);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------- connections
+
+static int listen_on(const Text *path) {
+    struct sockaddr_un address = {.sun_family = AF_UNIX};
+    if (path->count == 0 || path->count >= (int64_t)sizeof address.sun_path) fail("the path of the socket is too long");
+    memcpy(address.sun_path, path->bytes, path->count);
+    int listener = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (listener < 0) fail("cannot make a socket");
+    if (bind(listener, (struct sockaddr *)&address, sizeof address) < 0) {
+        if (errno != EADDRINUSE) fail("cannot give the socket its path");
+        errno = 0;
+        fail("an instance with this name exists");
+    }
+    if (listen(listener, CONNECTION_WAIT) < 0) fail("cannot listen on the socket");
+    return listener;
+}
+
+// Wait until a file can be read or the control socket ends the instance. Return false for the end.
+static bool wait_for(int file) {
+    struct pollfd sources[2] = {{.fd = file, .events = POLLIN}, {.fd = control, .events = POLLIN}};
+    while (poll(sources, control >= 0 ? 2 : 1, -1) < 0)
+        if (errno != EINTR) fail("cannot wait for a request");
+    return control < 0 || sources[1].revents == 0;
+}
+
+// Answer the requests of a connection until it closes. Return false when the instance must end.
+static bool serve_connection(int connection) {
+    bool is_connected = true;
+    while (is_connected) {
+        if (!wait_for(connection)) return false;
+        Reader reader;
+        if (!read_message(connection, &reader)) break;
+        int64_t kind = take_number(&reader);
+        if (kind == REQUEST_EVALUATE) is_connected = evaluate(connection, &reader);
+        else if (kind == REQUEST_FORGET) is_connected = forget(connection, &reader);
+        else if (kind == REQUEST_STATE) answer_state(connection);
+        else if (kind == REQUEST_UPDATE) is_connected = update(connection, &reader);
+        else if (kind == REQUEST_STOP) {
+            Writer answer = make_answer();
+            add_number(&answer, getpid());
+            send_answer(connection, &answer, 0);
+            return false;
+        } else is_connected = false;
+        free((char *)reader.bytes);
+    }
+    close(connection);
+    return true;
+}
+
+// Point the input and the output to nothing: the instance writes only on its connections.
+static void close_standard_files(void) {
+    int nothing = open("/dev/null", O_RDWR | O_CLOEXEC);
+    if (nothing < 0 || dup2(nothing, STDIN_FILENO) < 0 || dup2(nothing, STDOUT_FILENO) < 0) fail("cannot open /dev/null");
+    close(nothing);
+}
+
+void run_instance(const char *code_path) {
+    signal(SIGCHLD, SIG_DFL);
+    signal(SIGPIPE, SIG_IGN);           // a client or a copy that is gone is no fault of the instance
+    int64_t header[7];
+    read_request(header, sizeof header);
+    program = open_program(code_path, header[0]);
+    read_entries(&program, STDIN_FILENO, header[1]);
+    prepare_calls(header[2]);
+    has_backup = header[3] != 0;
+    control = (int)header[4];
+    program_number = header[5];
+    code_file_number = header[6];
+    Text *path = read_text();
+    instance_name = read_text();
+    branch = read_text();
+    int listener = listen_on(path);
+    free(path);
+    keep_region();
+    clock_gettime(CLOCK_MONOTONIC, &start_time);
+    write_bytes(STDOUT_FILENO, "r", 1);
+    close_standard_files();
+    while (wait_for(listener)) {
+        int connection = accept4(listener, NULL, NULL, SOCK_CLOEXEC);
+        if (connection < 0 && (errno == EINTR || errno == ECONNABORTED)) continue;
+        if (connection < 0) fail("cannot take a connection");
+        if (!serve_connection(connection)) return;
+    }
+}

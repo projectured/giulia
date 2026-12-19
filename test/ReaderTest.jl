@@ -140,9 +140,13 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                 ":a" => "", "Base.f(a)" => "", "f{Int}(a)" => "", "[a b]" => "", "[x for x in a]" => "", "a[1, 2]" => "", "a[1:2]" => "", "a[]" => "",
                 "\"\$a\"" => "", "String(a)" => "empties the array", "1:3" => "", "div(a)" => "`div` needs 2 values", "length()" => "`length` needs 1 value",
                 "ccall(:strlen, Int, (Ptr{UInt8},), a)" => "", "ccall((:f, LIBC), Int, (Int,), a, a)" => "number of values",
-                "9223372036854775808" => "64 bits", "-9223372036854775809" => "64 bits")
+                "9223372036854775808" => "64 bits", "-9223372036854775809" => "64 bits", "fix_address!(a)" => "this call gives no value",
+                "GC.gc()" => "this call gives no value", "GC.enable(true)" => "", "Base.gc()" => "",
+                "objectid()" => "`objectid` needs 1 value", "objectid(a, b)" => "`objectid` needs 1 value")
             @test is_rejected(in_function("return $expression"), 2, message)
         end
+        @test is_rejected(in_function("GC.gc(true, true)\nreturn 1"), 2, "`GC.gc` needs 0 or 1 values")
+        @test isempty(find_read_errors(in_function("GC.gc()\nGC.gc(false)\nreturn 1")))
     end
 
     @testset "each path returns, and each statement can run" begin

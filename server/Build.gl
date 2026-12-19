@@ -1,0 +1,205 @@
+# `giulia build`: an executable file from a function of the program of a branch. The file is the run process of this server, and then the machine code of the
+# function and of each function that it reaches, for each x86-64 processor. The run process starts this function when it finds the mark at its end.
+#
+# The parts of the file:
+#   the run process   the bytes of this program, without a program behind its end
+#   the list          64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function in the code,
+#                     the form, the place and the size of the code in the file, and the size of the source; then a slot and a place for each block
+#   the source        lines with the branch, the number of the program, the start function and the version of LLVM
+#   the code          from a full page on: the blocks in the order of their slots, and then the code that calls the start function
+#   the end           the place of the list in the file, and the mark
+
+const EXECUTABLE_MARK = "giulia:1"           # the last 8 bytes of an executable
+const END_SIZE = 16
+const PAGE_SIZE = 4096
+const FORM_TAKES_ARGUMENTS = 1
+const FORM_GIVES_NUMBER = 2
+const EXECUTABLE_FORMS = "an executable starts with a function that takes Vector{String} or nothing, and gives Int or nothing"
+
+# The signatures of the code that calls a start function: the result, and then the argument, as `ASK_CALLER` takes them.
+function list_executable_signatures()
+    return ["nothing", "Int", "nothing\nVector{String}", "Int\nVector{String}"]
+end
+
+# The bytes of an executable, and what the answer says about it, or the reason why there is none.
+struct Executable
+    bytes::Vector{UInt8}
+    function_count::Int
+    compiled_count::Int                      # the functions whose code this build made
+    libraries::Vector{String}
+    fault::String
+end
+
+# `giulia build`.
+function answer_build(store::Store, branch::String, function_text::String, path::String)
+    number = get_branch_program(store, branch)
+    executable = make_executable(open_program(store, number), branch, number, function_text)
+    if executable.fault != ""
+        refuse_request(store, executable.fault)
+    end
+    write_executable(path, executable.bytes)
+    writer = make_json_writer()
+    open_object!(writer)
+    write_number_field!(writer, "program", number)
+    write_text_field!(writer, "file", path)
+    write_number_field!(writer, "functions", executable.function_count)
+    write_number_field!(writer, "compiled", executable.compiled_count)
+    write_number_field!(writer, "size", length(executable.bytes))
+    write_texts_field!(writer, "libraries", executable.libraries)
+    close_object!(writer)
+    return make_answer(true, writer)
+end
+
+function refuse_executable(reason::String)
+    return Executable(UInt8[], 0, 0, String[], reason)
+end
+
+# The executable that starts with a function of a program. The same program and function give the same bytes.
+function make_executable(bound::BoundProgram, branch::String, number::Int, function_text::String)
+    program = bound.program
+    names = program.names
+    start = find_entry_slot(bound, function_text)
+    if start <= 0
+        return refuse_executable(describe_missing_entry(function_text, start))
+    end
+    shown = show_names(bound, get_text(names, start))
+    faults = list_reached_faults(bound, start)
+    if length(faults) > 0
+        return refuse_executable(describe_faults(bound, combine_texts([shown, " reaches errors"]), faults))
+    end
+    arguments = get_argument_types(shown)
+    result = get_text(names, ask_function_answer(bound, start).result_type)
+    if (arguments != "" && arguments != "Vector{String}") || (result != "Int" && result != "nothing")
+        return refuse_executable(combine_texts([shown, " gives ", result, ", but ", EXECUTABLE_FORMS]))
+    end
+    form = 0
+    signature = result
+    if arguments != ""
+        form = FORM_TAKES_ARGUMENTS
+        signature = combine_texts([result, "\n", arguments])
+    end
+    if result == "Int"
+        form = form + FORM_GIVES_NUMBER
+    end
+    reached = find_reached_slots(program, [start])
+    image = make_code_image(program, reached, [signature], get_general_target(program.store.store))
+    if image.fault != ""
+        return refuse_executable(image.fault)
+    end
+    source = combine_texts(["branch ", branch, "\nprogram ", make_number_text(number), "\nfunction ", shown, "\nllvm ", check_llvm_version(0), "\n"])
+    bytes = read_run_process()
+    list_place = length(bytes)
+    code_place = round_to_page(list_place + 8 * 8 + 16 * length(image.numbers) + ncodeunits(source))
+    for word in [image.largest, length(image.numbers), image.slot_numbers[1], image.callers[1], form, code_place, length(image.code), ncodeunits(source)]
+        append_word!(bytes, word)
+    end
+    for index in 1:length(image.numbers)
+        append_word!(bytes, image.numbers[index])
+        append_word!(bytes, image.offsets[index])
+    end
+    append_text!(bytes, source)
+    while length(bytes) < code_place
+        push!(bytes, UInt8(0))
+    end
+    append_bytes!(bytes, image.code)
+    append_word!(bytes, list_place)
+    append_text!(bytes, EXECUTABLE_MARK)
+    return Executable(bytes, length(image.numbers), length(image.compiled), list_libraries(program, reached), "")
+end
+
+function round_to_page(size::Int)
+    return PAGE_SIZE * div(size + PAGE_SIZE - 1, PAGE_SIZE)
+end
+
+# The types of the arguments in the text of a function, such as `Vector{String}` in `count_words(Vector{String})`.
+function get_argument_types(text::String)
+    return get_text_part(text, find_byte(text, 40) + 1, ncodeunits(text) - 1)
+end
+
+# The errors in the functions that a function reaches, with the errors of the function itself.
+function list_reached_faults(bound::BoundProgram, start::Int)
+    reached = Fault[]
+    for fault in list_faults(bound)
+        if fault.is_function && can_reach(bound, start, fault.slot)
+            push!(reached, fault)
+        end
+    end
+    return reached
+end
+
+# Whether a function calls another one, directly or through other functions, or is this function. The search goes from the called function to its callers.
+function can_reach(bound::BoundProgram, slot::Int, called::Int)
+    seen = make_number_map()
+    set_value!(seen, called, 1)
+    waiting = [called]
+    while length(waiting) > 0
+        next = pop!(waiting)
+        if next == slot
+            return true
+        end
+        for caller in list_callers(bound, next)
+            if find_value(seen, caller) == 0
+                set_value!(seen, caller, 1)
+                push!(waiting, caller)
+            end
+        end
+    end
+    return false
+end
+
+# The C libraries that the code of some functions can open, in the order of their names.
+function list_libraries(program::Program, slots::Vector{Int})
+    names = program.names
+    libraries = String[]
+    for slot in slots
+        if is_c_slot(names, slot)
+            library = ask_tree(program, get_number!(names, get_c_library(names, slot)))
+            if is_library_constant(library)
+                name = get_text(names, library.children[1].name)
+                if !has_text(libraries, name)
+                    push!(libraries, name)
+                end
+            end
+        end
+    end
+    sorted = String[]
+    for index in compute_text_order(libraries)
+        push!(sorted, libraries[index])
+    end
+    return sorted
+end
+
+# The bytes of the run process of this server. When it is an executable itself, the bytes end before its program.
+function read_run_process()
+    file = open_file("/proc/self/exe", OPEN_READ)
+    if file < 0
+        error(combine_texts(["can not read the run process: ", describe_error()]))
+    end
+    size = get_file_size(file)
+    if size > END_SIZE
+        end_bytes = read_at(file, size - END_SIZE, END_SIZE)
+        mark = UInt8[]
+        for index in 9:END_SIZE
+            push!(mark, end_bytes[index])
+        end
+        if make_text(mark) == EXECUTABLE_MARK
+            size = convert_to_numbers(end_bytes)[1]
+        end
+    end
+    bytes = read_at(file, 0, size)
+    close_file(file)
+    return bytes
+end
+
+# Write an executable in one step, so a process that runs the old file keeps the old file.
+function write_executable(path::String, bytes::Vector{UInt8})
+    new_path = combine_texts([path, ".new"])
+    file = open_file(new_path, OPEN_WRITE | OPEN_CREATE | OPEN_EMPTY)
+    if file < 0
+        error(combine_texts(["can not write ", path, ": ", describe_error()]))
+    end
+    write_bytes(file, bytes)
+    close_file(file)
+    allow_running(new_path)
+    rename_file(new_path, path)
+end

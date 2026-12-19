@@ -75,6 +75,7 @@ _Noreturn void fail(const char *message) {
 }
 
 int main(int argument_count, char **arguments) {
+    run_executable(argument_count, arguments);
     if (argument_count == 3 && strcmp(arguments[1], "run-tests") == 0) {
         run_tests(arguments[2]);
         return 0;
@@ -83,10 +84,15 @@ int main(int argument_count, char **arguments) {
         run_functions(arguments[2]);
         return 0;
     }
+    if (argument_count == 3 && strcmp(arguments[1], "run-instance") == 0) {
+        run_instance(arguments[2]);
+        return 0;
+    }
     if (argument_count == 3 && strcmp(arguments[1], "compare-test-runs") == 0) {
         compare_test_runs(arguments[2]);
         return 0;
     }
+    if (argument_count == 3 && strcmp(arguments[1], "start") == 0) start_server(arguments[2]);
     if (argument_count == 2 && strcmp(arguments[1], "runtime-version") == 0) return puts(RUNTIME_VERSION) == EOF;
     return run_client(argument_count - 1, arguments + 1);
 }

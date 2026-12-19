@@ -4,6 +4,12 @@
 > section 12 has their numbers. It is the third of five language plans for the port of the projectured editor. The other steps start after the steps of
 > [the calls that select their method](a-call-selects-its-method-when-the-program-runs.md) that section 11 names. Exceptions, scoped
 > values and sets come before the search: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
+>
+> **The owner, 2026-12-18:** "let's have a GC first, other agents will need it". Step 2, the search, starts now. It takes the description of each type from step 2 of
+> the plan of the calls. [Section 16](#16-the-design-of-step-2) has its design and its parts.
+>
+> **Step 2 is done on 2026-12-19,** without weak references and `@noinline`, which come after part 2 of step 2 of the plan of the calls. The proof holds for
+> 1,000 random programs. Measures 1, 9 and 10 hold, and measure 4 takes 22 % more in place of 5 %, as part 5 of section 16 says.
 
 ## 1. The goal
 
@@ -149,11 +155,14 @@ to a value that was dead at the last search counts for nothing.
 **When it starts.** A search starts when the program took 256 MB since the last one, or as much as was alive after the last one when this is more. An
 instance also does this between two requests. No function runs then, so nothing on a stack stops a move.
 
-**Processes that share memory.** When a process makes a copy of itself, both treat all pages in use as shared. The pages are free for moves again when the
-copy ends. An instance is in this state only during a request, while its backup waits.
+**Processes that share memory.** When a process makes a copy of itself, both share each page until one of them writes it, gives it back, or ends. The
+search asks the kernel which pages are still shared, and moves no value out of such a page. So a copy that lives long stops the moves only in the pages
+that both processes still have unchanged. **The owner chose this on 2026-12-18**, in place of a rule for all pages until the copy ends, after the question
+what happens when a copy lives long. Part 4 of section 16 has the details.
 
 **`objectid`** is a number that a value gets when the program asks for the first time. It is in the 4 bytes that the plan of the calls keeps free before
-each value. After 4 billion values the numbers start again. This does no harm, because an `IdDict` compares the values too. A small value without an
+each value. The highest bit of these 4 bytes marks a value whose address C saw (part 4 of section 16), so after 2 billion values the numbers start
+again. This does no harm, because an `IdDict` compares the values too. A small value without an
 address gets its number from its contents, as in Julia.
 
 **C functions.** During a call of C, its arguments are on the stack of the caller, so they stay. When C keeps an address after the call, the program
@@ -297,9 +306,11 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *The others:* [dictionary-in-order.c](../../probe/dictionary-in-order.c), and [stack-words.c](../../probe/stack-words.c) for two tests of the editor that check that a
   value is gone.
   *Done when* this plan has the numbers for measures 1 to 8 of section 12. **If measure 1, 2 or 3 does not hold, the plan stops for a decision of the owner.**
-- [ ] **Step 2: the search.** Sections 5 and 6, with `GC.gc()`, `objectid`, the fixed values, and `@noinline` for a function that is never copied into its caller.
+- [x] **Step 2: the search.** Sections 5 and 6, with `GC.gc()`, `objectid`, the fixed values, and `@noinline` for a function that is never copied into its caller.
+  **Done on 2026-12-19, without weak references and `@noinline`,** which come after part 2 of step 2 of the plan of the calls, as the owner agreed on
+  2026-12-18. [Section 16](#16-the-design-of-step-2) has its parts and the numbers of the proof.
   *Done when* the proof of section 12 holds for 1,000 random programs, and a program that makes 100 GB of short-lived values ends with the right result.
-  *Needs* step 2 of the plan of the calls.
+  *Needs* the description of each type, which this step makes itself (section 16).
 - [ ] **Step 3: exceptions.** Section 7, with the report of a fault.
   *Done when* each fault that ends a run today has a test that compares the exception with stock Julia, and a random fault that throws in one of two runs gives
   a report that names the changed function or one that calls it, 100 of 100 times.
@@ -381,3 +392,343 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **A value that C keeps, and that nobody declared as fixed.** The program then crashes, and only sometimes. A run of the tests in which each page moves at each search finds such a
   place more often.
 - **Other orders in the port.** A test of the editor that depends on the order of a `Dict` gives another result than in Julia. Each one needs a look.
+
+## 16. The design of step 2
+
+These points are proposals of the assistant. The sections above do not decide them.
+
+**What the search reads in a value.** The 8 bytes before each value hold the number of its type in the first 4 bytes, and its `objectid` in the other 4 bytes, which
+stay 0 until the program asks for it. Part 1 of step 2 of the plan of the calls put the number there for each struct that can change, each array and each text. Two more
+things get it:
+
+- **The elements of an array** lie in a block of their own. The 8 bytes before the block hold the number of the type of the array as a negative number. The next 8 bytes
+  hold how many elements have room, and the elements follow. So the search knows the size of each block in a page.
+- **The type of each slot `type X`** gets an entry in the program table: the description of the type. It is a list of numbers of 8 bytes: the kind (a struct that can
+  change, an array, or a text), the size of a value or of one element, the count of the pointers, and the place of each pointer in it. A struct that can not change lies
+  inside another value, so it adds its places to those of the value, and it needs no description of its own. The compiler writes a description as a constant in a text for LLVM, so both servers make its block in the same way as the code of a C
+  function, and no new kind of block exists. The server in the language and the compiled compiler get real numbers of types too, because they search too.
+
+A pointer can point to a value, to the elements of an array, to a text in the code file, or to the elements of an empty array. Only an address in the region counts.
+
+**The roots.**
+
+- **The stack of the run,** from the frame of the search to the start of the run, and the registers. A word counts when it points into a value, or exactly to its end. So an
+  address that LLVM keeps behind the end of a value keeps it alive, and the risk of section 15 does not occur.
+- **The fixed values** of `fix_address!`.
+
+**Where no search starts:** in a traced run, because the report of a fault pairs values by their places, and in the compiler that runs in the process of Julia, which
+gives its memory back as a whole.
+
+**Three settings for the tests:** a search after each 100 new values; each page that can move moves at each search; free memory gets a fixed pattern, so a read of it
+shows. Without a setting, a search starts as section 5 says.
+
+**The parts.** Each one ends with its tests green, the documents up to date, and one commit.
+
+- [x] **Part 1: the descriptions.** The description of each type, and the 8 bytes before each block of elements. *Done when* a check after each test of the test files walks
+  from the result through each value that it reaches, and finds a description that fits each one.
+  **Done.** [Description.gl](../../compiler/Description.gl) writes the description; LLVM computes each offset with `getelementptr` on `null`. The servers treat a type slot as
+  a slot without a definition, as a C slot (`is_made_slot`), so no new question and no new kind of block exists. The check `check_memory` in
+  [Machine.c](../../runtime/Machine.c) is stronger than the condition above: it walks the whole region, not only what the result reaches. For each value it finds a
+  description, checks that each array fits its block of elements, and that each pointer into the region points to the start of a value. `call_function` runs it after
+  each call that ends when `GIULIA_CHECK_MEMORY` is set, and [Setup.jl](../../test/Setup.jl) sets it, so each run process of the tests checks: the tests, the programs
+  that run, the server in the language and the functions of `run-functions`. The traced run does not use `call_function`, so it does not check. The first run of the
+  check found one place without descriptions: the code that `LanguageRun.jl` builds took only the C slots, and not the type slots. The C type has the name
+  `TypeDescription`, because the traced run has a type `Description` for the text of its report. The comparisons `servers` and `store` then found that `collect` of
+  the server in the language deleted a description that the server in Julia kept: it kept only the code of each function, and the slots that a test run used, and a
+  description is never called. Now it also keeps the code of each C function and type in the `called_slots` of the answer about each function, as the server in Julia
+  does with `made_callers`. The C functions had the same gap, but the random programs have none. All 31 test files pass (68,417 checks), and the comparisons
+  `language` 6, `programs` 4, `reports` 2, `servers` 16, `store` 6, `collect` 4, `proof` 4 and `questions` 8 rounds show no difference.
+  [Decision 90](../../documentation/design/design-decisions.md#90-the-slot-of-a-type-holds-the-description-of-the-type).
+- [x] **Part 2: the pages, the marks and the free pages.** *Done when* all tests pass with a search after each 100 values, and a program that makes 100 GB of short-lived values
+  ends with the right result.
+  **Done.** All 31 test files pass with the setting `GIULIA_SEARCH_EACH=100` and the check (68,410 checks, 93.9 s in 2 processes). The comparisons
+  `language` 6, `programs` 4, `reports` 2, `servers` 8, `store` 4, `collect` 4, `proof` 4 and `questions` 4 rounds show no difference with the settings. NewServerTest,
+  SelfCompileTest and ProgramRunTest made 14,740 searches in 1,050 run processes; one process made 371. A function that makes 420 million steps of 240 bytes
+  of short-lived values (8 boxes and their array) in a run of 1 GB, without the settings, gives the right sum in 6.1 s with its compile: 375 searches
+  freed 1,535,999 pages, that is 100.7 GB, with 18 live values at each search. What the work found:
+  - The machine chooses the form of the memory by its function `allocate`: the runs of `call_function` get the pages, and the traced run and the compiler
+    in the process of Julia keep one region. The compiler needs no change, because its code calls `allocate` only when the room has no space.
+  - The code makes the block of elements before the array, so a search can see a block whose elements are not written yet. So each page is cleared before
+    its use, and a block counts with all its room: the code can hold the address of the elements without the array.
+  - The setting of the tests sets `end` of the machine to `next`, so each value comes through `allocate` and the count of values is exact. A search after
+    each 100 values costs as much as the live data, so the setting searches after as many values as were alive after the last search when this is
+    more, as the bytes do outside of the tests.
+  - A word of the stack counts for the value that holds its byte and for the value that holds the byte before it, so an address of the end of a value counts.
+  - A search closes the room, so a page never gets new values after a search, and the marks of the last search find each value of an old page.
+  - A function that keeps each 100th of 200,000 boxes in a run of 1 MB ends with full memory: each page holds a kept box, so no page becomes free. This is
+    the case of part 3, which adds this test.
+  - The free pages get the pattern with the setting `GIULIA_CHECK_MEMORY`, and the check after each call walks each value that can live.
+  - The server in the language gave SQLite its texts and lists of numbers with `SQLITE_STATIC`, so SQLite read them in their place when the statement ran.
+    The list of `bind_numbers!` dies when the function returns, so a search before the statement could free it. Both binds now use `SQLITE_TRANSIENT`, and
+    SQLite copies the bytes. No other C function of the server keeps an address after its call. The comparisons `servers`, `store`, `loads` and `exchange`
+    show no difference after the change. In one of 4 runs of NewServerTest, the check that kills a process in its write found no write of one kind in
+    40 tries; the other 3 runs passed. The count of its checks changes with the tries, from 169 to 195, so the check depends on time.
+  - [Decision 91](../../documentation/design/design-decisions.md#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
+    the section "The memory of a run" of the [anatomy](../../documentation/design/system-anatomy.md#the-memory-of-a-run), and the requirement
+    [GR-MEMORY-BACK](../../documentation/requirement/requirements.md#gr-memory-back) describe it.
+- [x] **Part 3: the moves,** with `fix_address!` and `free_address!`. *Done when* all tests pass while each page that can move moves at each search.
+  **The moves: done.** All 31 test files pass with the three settings (68,443 checks, 98.5 s in 2 processes,
+  against 93.9 s without the moves). The comparisons `language` 6, `programs` 4, `reports` 2, `servers` 6, `store` 4, `collect` 4, `proof` 4, `questions` 4,
+  `loads` 10 and `exchange` 4 rounds show no difference. The function that keeps each 100th of 200,000 boxes now ends in a run of 1 MB, also without the
+  settings, and [LanguageTest.jl](../../test/LanguageTest.jl) tests it. The function of 100.7 GB still takes 6.1 s. With `GIULIA_MOVE_ALL`, NewServerTest,
+  SelfCompileTest and ProgramRunTest made 27,137 searches in 1,235 run processes; one process emptied 11,311 pages, one search had at most 18 pages that
+  did not move, and one search had at most 202,756 live values. What the work found:
+  - A word of the stack can be a number, so the search can not change it. So a page that a word points into is fixed for the search, and never moves.
+  - The frees come first, so the moves take free pages, and a dead page never moves. A page moves only when its values fit into the room of the moved
+    values and one free page.
+  - The new address goes into the 8 bytes before the old value. The correction walks the marked values of each page that did not move, and each large
+    value, and writes only where a pointer changes, so a page without a moved value stays clean.
+  - A page that the frees give back can take moved values in the same search. The correction and the next search find these values by the marks, so
+    the frees clear the marks of each page that they free.
+  - With the limit of 256 MB, a run of 1 MB is full before its first search, and no page is free for the moves. So a region smaller than 1 GB searches
+    after a quarter of it.
+  - [Decision 92](../../documentation/design/design-decisions.md#92-a-search-moves-the-values-of-each-nearly-empty-page) and the anatomy describe it.
+
+  **`fix_address!` and `free_address!`: done.** A value of any type has no form in the language before part 2 of step 2 of the plan of the calls. The
+  assistant proposed a function of the library with `x::Any` after that part. On the question which way is more correct and combines better, the
+  assistant named the other way, and **the owner agreed on 2026-12-18**: both are functions that the compiler knows, with a helper in the machine.
+  What the work found:
+  - The two names come before `ccall` in the fixed names, so the numbers of the names after them change by 2. A store keeps its slots by their text,
+    so no store changes.
+  - The checker accepts a text, an array and a struct that can change, and refuses each other value. C gets the address of the elements of an array,
+    so a search also fixes the page of the block of a fixed array.
+  - The machine keeps a list of the fixed values with a count for each. Each machine has the two functions, and only the search of the pages reads
+    the list. A run starts with an empty list, because the memory of the run ends with it. Part 4 makes a run that keeps its memory, and its list
+    must stay too.
+  - `free_address!` of a value that is not fixed ends the run with the fault "`free_address!` of a value that is not fixed". Stock Julia gives the same
+    message with `error`. Each module of a program in stock Julia gets both functions from [StockJulia.jl](../../test/StockJulia.jl).
+  - The merge of `main` brought `server/groups` and the executable. The list got `compiler/Description.gl`. An executable runs with
+    `call_function`, so it gets the pages and the search; its build holds the descriptions of the two types of its program too.
+  - The machine got another form in parts 1 and 2, so the old seed failed: "the value at 0x7a83000a0008 has the type 0, which has no description".
+    A clone of the build seed wrote the new seed with `write-seed server`, and a second write gave the same bytes.
+  - A probe without `fix_address!` gave the right sum too. A word of the stack pointed to the block of the bytes at each of the 1,600 searches, so
+    the page did not move. So the test shows that a fixed value keeps its place and lives, but not that a value without a fix moves. Part 5 looks at it.
+  - All 33 test files pass with the three settings and the new seed (68,470 checks, 145.4 s in 2 processes). The comparisons `language` 6,
+    `programs` 4, `reports` 2, `servers` 6, `store` 4, `collect` 4, `proof` 4, `questions` 4, `loads` 10 and `exchange` 4 rounds show no difference.
+    [Decision 93](../../documentation/design/design-decisions.md#93-fix_address-and-free_address-are-functions-that-the-compiler-knows) describes it.
+
+  **A fault of the moves, fixed on 2026-12-18.** A random fault in the compiler on the branch `instances` ended the run process with "the array at …
+  does not fit its elements at 0xffffffffffffffdd", only with `GIULIA_MOVE_ALL`. What the work found:
+  - An array without room has a block of 16 bytes, so the address of its elements is the end of the block. When this block ended the last used page,
+    the address was the end of the used pages, and the search did not follow it, so the block got no mark.
+  - A search that then emptied the page moved the array but not the block. The correction read the 8 bytes before the block, which hold the number
+    of the type as a negative number, as the new address. So the array got the address -35, which is -43 + 8.
+  - The check after each call, and a check at the start and at the end of each search, found it at the end of search 91. Pages that stayed without
+    access until the next search showed that no code read an old place.
+  - Now the 8 bytes before a value tell if it is in the pages, in the marks, the fixed values, the correction and the check. A test in
+    [LanguageTest.jl](../../test/LanguageTest.jl) fills three pages so that such a block ends the third, and it fails without the fix.
+- [x] **Part 4: what a program and the server use.** `GC.gc()`, the address that C saw, the pages that a copy of the process shares with its parent,
+  and `objectid`, in this order. **The owner agreed on 2026-12-18** to this part in place of the first form, which also had a run that keeps its memory
+  and a search between two runs with the roots that its caller gives. The plan of the holder changed after section 16 was written: a holder waits inside
+  one call, so it needs none of the two. It needs `GC.gc()` for a search between two reads, and pages that a copy for an edit shares with it. The two
+  parts come back only when a program needs them.
+  - [x] **`GC.gc()`.** Done on 2026-12-18. What the work found:
+    - `GC.gc()` and `GC.gc(full::Bool)` are the form of Julia. The owner asked on the same day not to move away from the syntax of Julia. Giulia has
+      no modules, so the parser reads `GC.gc(...)` as one name that the compiler knows, before `ccall` in the fixed names. `full` changes nothing,
+      because Giulia has one kind of search. The helper `@search` reads field 15 of the machine.
+    - Section 5 says that the process keeps pages for the next 256 MB and gives the others back. Part 2 gave pages back only at the start of a run,
+      which a holder does not reach. So each search now gives back each free page that the run wrote, beyond the room for the next search. This room
+      is as many bytes as are alive, and at least 256 MB, because the next search starts only then. A first form kept pages for 256 MB only. Then
+      a run with more live data gave pages back at each search and took them again, and `SeedTest` went over its limit of 60 s two times.
+    - Each search first clears 16 KB of the stack below its frame, so that an old address of a function that returned keeps no dead value alive.
+      This is for all searches, and not only for `GC.gc()`.
+    - The seed stays: the source of the compiler and of the server does not call `GC.gc()`, and the seed reads only fields 1 to 14 of the machine.
+    - A run of 256 MB that drops 160 MB of arrays gives 95 MB back. The test allows 80 to 112 MB.
+    - `SeedTest` is near its limit of 60 s on `main` too: 58.2 s in a run of all files with 2 processes.
+    [Decision 95](../../documentation/design/design-decisions.md#95-gcgc-starts-a-search-and-a-search-gives-free-pages-back-to-the-system) describes it.
+  - [x] **The address that C saw (rule B). The owner agreed on 2026-12-18.** When the address of a value goes to C through `ccall`, the value does not
+    move any more. It still becomes free when nothing holds it. Why: Julia never moves a value, so a Julia program has no `fix_address!`. Without
+    rule B, a search can move the bytes that C keeps, and the program gives another result with no error. This breaks
+    [GR-JULIA-PROGRAMS](../../documentation/requirement/requirements.md#gr-julia-programs), which the owner gave on the same day: a Julia program
+    must run in Giulia, and a program of Giulia can have more than stock Julia. So `fix_address!` and `free_address!` stay. `fix_address!` fixes a
+    value whose address C gets in another way, for example in a struct. `free_address!` ends the fix, so the page can move again.
+  - **Proposals of the assistant for rule B:** one bit in the high 4 bytes of the header marks a value that C saw, so a `ccall` writes one bit for
+    each argument with an address, and `objectid` gets the other 31 bits. For an array, the bit goes on the block of its elements. A search does not
+    move a value with the bit. `free_address!` lowers the count of the list, and clears the bit when the count is 0. `free_address!` of a value
+    without a count and without the bit ends the run, as now.
+  - *Done when* the test "C functions" also has a copy of `keep_address` without `fix_address!`, which gives the same sum while each page that can
+    move moves at each search, and all test files pass with the three settings.
+  - **Rule B is done, on 2026-12-18.** What the work found:
+    - The first copy without `fix_address!` passed without rule B too. The array and its elements lay in one page, and the program held the array,
+      so a word of the stack kept this page at its place. A Julia program must hold the array while C uses the elements, so the copy uses the array
+      at its end, and 400 KB of short-lived values come between the array and its elements. Then Giulia gave the sum 0 without rule B, and stock
+      Julia 99500. With rule B both give 99500.
+    - The bit goes on the array, and not on its block of elements, because the 8 bytes before a block hold a negative number. The search keeps the
+      page of the block of an array with the bit, as for a fixed array.
+    - A constant text lies in the block of the code, which can not change. So the code calls a helper of the machine, field 16, which writes the bit
+      only into the memory of the run: the pages, the region, or the two regions of a traced run. `free_address!` writes only a bit that is set.
+    - The bit is set in a region too, where nothing moves, so that `free_address!` gives the same outcome in a traced run.
+    - The seed stays. All 34 test files pass with the three settings (68,656 checks, 145.0 s in 2 processes), and the ten kinds of comparisons show
+      no difference. [Decision 96](../../documentation/design/design-decisions.md#96-a-value-whose-address-c-saw-does-not-move) describes it.
+  - [x] **The pages that a copy shares (way C). The owner agreed on 2026-12-18.** When a process makes a copy of itself, both processes share each page
+    until one of them writes it. A move writes into the page, and the kernel then makes a second copy of it. The machine does not learn that a copy
+    was made: the holder makes each copy with `clone3` through a `ccall`. So the search asks the kernel about each page. `/proc/self/pagemap` has 8
+    bytes for each page of 4 KB, and bit 56 says that only this process maps the page.
+    - **What the probe showed.** [shared-pages.c](../../probe/shared-pages.c), two runs in each form, on Linux 7.0:
+
+      | Moment | Page 0 | Page 1 | Page 2 |
+      | --- | --- | --- | --- |
+      | parent, before the copy | only here | only here | only here |
+      | parent and copy, after the copy | shared | shared | shared |
+      | copy, after it wrote page 0 and gave page 2 back | only here | shared | absent |
+      | parent, then | only here | shared | only here |
+      | parent, after the copy ended | only here | only here | only here |
+
+      In a huge page of 2 MB, the parent read "only here" for page 1, which the copy still mapped. A move then copies a page that is still shared.
+      This costs memory, and never gives a wrong result. One read of the bits of 256 MB of pages in use took 2.9 to 3.4 ms.
+    - **Rejected:** way A, in which each search compares the process id with that of the last search. Only the copy learns of the copy, and nothing
+      learns when it ends. Way B, a function of the language that makes the copy and tells the machine in both processes. It is a new name, a copy
+      that a program makes through a `ccall` still gets moves, and a copy that lives long, such as the next holder, stops the moves of all older pages
+      for its whole life.
+    - **Proposals of the assistant:** each search reads the bits of all pages in use. A page of 64 KB counts as shared when one of its 16 pages of
+      4 KB is shared. The search moves no value out of a shared page. A value in a shared page also fixes each page that its pointers point into,
+      because the correction of such a pointer would write into the shared page. Without the file, each page counts as only here, and the search
+      moves as now.
+    - *Done when* a test makes a copy of its process with `fork` and calls `GC.gc()` while the copy lives, and the private memory of the process
+      (`Private_Dirty` of `/proc/self/smaps_rollup`) grows by less than 1 MB, the values stay right, and all test files pass with the three settings.
+    - **Way C is done, on 2026-12-18.** What the work found:
+      - The test keeps 100,000 boxes of 2.4 MB. Before way C its own memory grew by 4,860 kB, and with way C by 944 kB in three runs. 800 kB of this is
+        the list of the work of the search, 8 bytes for each box. The test allows 2 MB, less than half of the growth without way C.
+      - The first build of way C changed nothing. The copy of a test or of a call is not dumpable, so that the system writes no report of its crash,
+        and Linux then gives the files of `/proc/self` to root. So the open of the pagemap failed, and each page counted as only here. The copy is now
+        dumpable for the open only, and a file that is open reads its pages also after the flag goes back. The holder and the server are dumpable.
+      - The file is opened at each search, because a file that the parent opened reads the pages of the parent in a copy.
+      - All 34 test files pass with the three settings (68,642 checks, 151.1 s in 2 processes), and the ten kinds of comparisons show no difference.
+        [Decision 97](../../documentation/design/design-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares) describes it.
+  - [x] **`objectid`.** Section 5 gives the form: a value gets its number at the first ask, in the 4 bytes before it, and a small value without an
+    address gets its number from its contents, as in Julia. **Proposals of the assistant:**
+    - The result is a `UInt64`, as in Julia. `objectid` is a name that the compiler knows, after `GC.gc` in the fixed names.
+    - The compiler knows the type of each value, so it writes the code for the type:
+
+      | Type | The number | Where |
+      | --- | --- | --- |
+      | text | the hash of its bytes, as in Julia, where two texts with the same bytes have the same `objectid` | a helper in LLVM; it writes nothing, so a constant text works too |
+      | array, struct that can change | the next number of the run at the first ask, in the 31 low bits of the 4 bytes | field 17 of the machine, in C |
+      | number, `Bool`, `Ptr{UInt8}` | a mix of its bits and its type, so `1` and `UInt64(1)` differ, as in Julia | a helper in LLVM |
+      | struct that can not change | the hash of its name, mixed with the number of each field, as in Julia | the code of the compiler for this type |
+
+    - A move copies the 8 bytes before a value, so the number stays. The machine keeps the counter, so each run of a traced run counts from 1, and
+      the two runs give the same numbers. After 2^31 - 1 numbers the counter starts again at 1.
+    - The hash of a text is the hash of the text table of the compiler. The mix is the last step of SplitMix64.
+    - *Done when* a function of [LanguageProgram.gl](../../test/LanguageProgram.gl) gives the same answers as stock Julia to these questions: does
+      a value keep its number while the searches move it, do two arrays with the same elements differ, do two texts with the same bytes agree, do
+      `1` and `UInt64(1)` differ, do two structs that can not change with the same fields agree; and all test files pass with the three settings.
+    - **`objectid` is done, on 2026-12-18.** What the work found:
+      - The function of the compiler for a struct that can not change calls itself for each field, so it needs a written result type.
+      - The first test moved no value with a number. The stack held the arrays that keep the two values, and an old word of the function that made
+        them held their page. A search reads the stack only from its own frame up, so the test now makes them 200 calls deep. Then the array and the
+        struct moved 1,398 times each in one run, and both kept their numbers.
+      - The function asks 17 questions, and Giulia and stock Julia give "yes" to each. The name `objectid` moves the numbers of the fixed names after
+        it by 1. The seed stays.
+      - All 34 test files pass with the three settings (68,607 checks, 123.0 s in 2 processes), and the ten kinds of comparisons show no difference.
+        [Decision 98](../../documentation/design/design-decisions.md#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask) describes it.
+- [x] **Part 5: the proof and the measures.** The proof of section 12 for 1,000 random programs, and the measures that this step can reach.
+  The points of this part are proposals of the assistant.
+  - **Points 1 to 3 of the proof:** a kind of comparison `memory`. A round makes 20 programs, as the kind `language` does, and runs each call in
+    four settings: no search, the three settings of the tests, the same with a search after each value, and the normal start. "No search" is a
+    search after each 2^62 values, so a search starts only when the memory is full, and the random programs do not fill it. A search after each
+    value is a search after as many values as were alive after the last search, as in the tests. It makes 18 times as many searches as the
+    settings of the tests, because most calls of the random programs make fewer than 100 values. The four results must be equal, and equal to
+    the result of stock Julia. A call that reaches a limit of its run in one setting is not compared, and the round counts it. 50 rounds are
+    1,000 programs.
+  - **Point 4:** the comparison `store` proves it with the settings of the tests. At the end, a new store gives each answer of the kept one, and the
+    server in the language searches and moves while it works. 10 rounds are 3,000 commands.
+  - **Point 5, and the count of the searches:** a probe. [search-report.patch](../../probe/search-report.patch) makes the run process write one line
+    after each search and one at the end of each call. [memory-proof.jl](../../probe/memory-proof.jl) runs each call of the 1,000 programs two times
+    in each setting that searches, and compares the lines of the two runs. It also counts the searches in each setting, so the proof shows that the
+    programs search. The patch is not a part of the system, because only this probe reads the lines.
+  - **The measures that this step can reach:** 1, 4, 9 and 10. Measures 2 and 3 need the editor in Giulia, and measures 5 to 8 belong to steps 3 and 4.
+    "Before this plan" is the commit 27c014c, the parent of the commit that put the number of the type before each value.
+    - Measure 1: the example of section 3 as a program of the language, in a run of 2 GB with the normal start. The patch gives the pages in use
+      after the last search.
+    - Measure 4: one program without new parts, the compiler of 27c014c with the function `compile_text` of
+      [SelfCompileTest.jl](../../test/SelfCompileTest.jl). Giulia of 27c014c and Giulia now compile it, and both runs compile the same text in a run
+      process with the normal start. The median of 7 runs.
+    - Measure 9: a tree of 100 MB of live values with few children for each value, as the documents of the editor have, in a process that a copy
+      of it shares. The memory of its own that a search adds, as `search_beside_copy` of [LanguageTest.jl](../../test/LanguageTest.jl) measures it.
+    - Measure 10: `compile_compiler` with the source of 27c014c, by the compiler of 27c014c and by the compiler now. The median of 7 runs.
+  - *Done when* the five points hold for 1,000 programs, and this plan has the numbers of the four measures. If a limit does not hold, the report names
+    its cause, and the owner decides.
+  - **What the proof and the measures showed, on 2026-12-19:**
+    - **Points 1 to 3 hold.** The comparison `memory` ran 50 rounds, the 1,000 programs of the seeds 1000 to 1049: 6,000 calls, each with the
+      same result in the four settings and in stock Julia, and no call at a limit (76.1 s in 2 processes).
+    - **Point 4 holds.** The comparison `store` ran 10 rounds, 3,000 commands, with the settings of the tests: no difference, and a new store
+      gave each of the 5,214 answers that it compared as the kept store (39.0 s in 2 processes).
+    - **Point 5 holds.** The probe ran the same 1,000 programs: two runs of each call in each setting that searches, 12,000 pairs, and each pair
+      has the same lines. The setting of the tests made 4,246 searches, and the search after each value 75,669. No search and the normal start
+      made none, because no call fills 256 MB.
+    - **Measure 1 holds.** The example of section 3 ends with 524 pages of 64 KB in use after its last search, 34.3 MB, for 800,005 live values
+      of 34.0 MB. It takes 1.3 s with 10 searches. Step 1 had 37 MB.
+    - **Measure 9 does not hold.** A copy of the process shares a tree of 142.6 MB, 4.2 million live values with two children for each node. Its
+      search gives it 6,260 kB of its own, that is 4.4 MB for 100 MB, and the limit is 3 MB. The cause: the search clears the marks of each page up
+      to `page_count`, also of the free pages, and `page_count` includes the room of 256 MB that the run takes before its next search. So the marks
+      of the copy take 1,507 pages of 4 KB. The marks of a free page are already clear, because `free_pages` clears them when it frees the page.
+      With a clear of the marks of the pages in use only, the copy gets 2,424 kB, that is 1.7 MB for 100 MB: 546 pages of 4 KB for the marks of
+      the 2,179 pages in use, and 36 for the table of the pages.
+    - **Way C counts memory that the run read but never wrote as shared.** The kernel maps its zero page there, and `/proc/self/pagemap` gives
+      "in memory, not only here" for it, as for a page that a copy shares. A small C program showed this on this machine. The search reads such
+      memory itself: `follow_values` reads each slot of the room of a block of elements, also the slots that the array did not write yet. At the
+      next search, the page of the block is shared, so each value that the block points to stays in its page. With a search after each 100 values,
+      the example of measure 1 ends with 13,702 pages in use for 34.0 MB of live values, because the block of the array of the kept values is
+      shared, and no value moves. The results stay right. The normal start searches more rarely, and measure 1 does not show it there. The ioctl
+      `PAGEMAP_SCAN` of the kernel, from Linux 6.7 on, names the zero page (`PAGE_IS_PFNZERO`); the same C program showed it.
+    - **Measure 10 holds.** `compile_compiler` with the source of 27c014c takes 2.83 and 2.89 s with the compiler of 27c014c, and 2.97 and
+      2.91 s with the compiler now, the medians of 7 in two rounds: 0.7 to 4.9 % more. The compiler runs in the process of Julia, in one region
+      without a search. [memory-before-and-after.jl](../../probe/memory-before-and-after.jl) measures it.
+    - **Measure 4 does not hold.** The run of `compile_text` with the compiler of 27c014c as the program takes 0.106 and 0.107 s with Giulia of
+      27c014c, and 0.138 and 0.139 s now, the medians in two rounds: 29 % more, and the limit is 5 %. Both runs give the same bytes. The start of
+      the run process takes less than 1 ms. `perf stat` and `perf record` of the run process alone, the median of 15 runs, give the parts:
+
+      | | 27c014c | now |
+      |---|---|---|
+      | time | 105.6 ms | 137.4 ms |
+      | instructions of the program | 905 million | 999 million |
+      | instructions of the run process in C | 50 million | 224 million |
+      | page faults | 50,221 | 63,321 |
+      | bytes of values | 207 MB | 301 MB with the count of values, 5.0 million values |
+
+      - **The search, 18 ms.** The run makes one search after 256 MB of new pages, with 162,052 live values of 16.6 MB. Two loops of the search,
+        `empty_pages` and `correct_pointers`, test each of the 8,192 bits of the marks of each page, one bit at a time: 184 million instructions.
+        A walk by words of 64 bits, which visits only the bits that are set, gives the same result and takes 6 ms less. The rest of the search
+        takes about 42 million cycles, 12 ms.
+      - **The 8 bytes before each value,** and the marks and the list of the work of the search: 13,100 more page faults, that is 51 MB more
+        memory, and about 45 million more cycles in the kernel, 13 ms.
+      - **The code of the program:** 7 % more cycles, 6 ms. The number before each value is one more write in each new value.
+      - Step 1 found 3.7 to 4.3 % with its changed text for LLVM. This program makes many small values, so the 8 bytes cost more here.
+  - **Three proposals of the assistant. The owner, 2026-12-19: "Yes, make the three changes",** the answer to a question that also asked to record the
+    rest of measure 4 as the cost of the search and of the 8 bytes before each value:
+    1. The search clears the marks of the pages in use only. Measure 9 then holds: 1.7 MB for 100 MB.
+    2. `empty_pages`, `correct_pointers` and the check walk the marks by words of 64 bits. Measure 4 then takes 25 % more in place of 29 %.
+    3. A part of a page that is the zero page of the kernel does not count as shared. The search asks the kernel with `PAGEMAP_SCAN`; a kernel
+       older than 6.7 does not know it, and then the search counts as now.
+
+    The rest of measure 4 is the cost of the search and of the 8 bytes before each value. The 8 bytes come from part 1 of step 2 of the plan of the
+    calls, so a change of them is not a part of this plan.
+  - **The three changes are done, on 2026-12-19.** [Decision 91](../../documentation/design/design-decisions.md#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value)
+    has the marks, and [decision 97](../../documentation/design/design-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)
+    the page of zeros. What the work found:
+    - `PAGEMAP_SCAN` runs only for the 2 MB of 32 pages that hold a part that `/proc/self/pagemap` gives as shared, so a process without a copy
+      makes no call of it. A build with headers older than Linux 6.7 leaves it out, and an older kernel refuses it; then the search counts as before.
+    - Two new checks in the test "a search on request" of [LanguageTest.jl](../../test/LanguageTest.jl) fail without the changes. A process makes
+      48 MB of short-lived boxes and one box that C keeps, and then a copy of itself: its search gives it 116 kB of its own, and 840 kB without the
+      first change. A function keeps each 100th of 4 million boxes: its run grows by 2 MB, and by 29 MB without the third change.
+    - All 34 test files pass with the three settings (68,612 checks, 131.1 s in 2 processes), and the comparisons `memory` 50, `language` 6,
+      `programs` 4, `reports` 2, `servers` 6, `store` 10, `collect` 4, `proof` 4, `questions` 4, `loads` 10 and `exchange` 4 rounds show no
+      difference.
+    - The probe again: point 5 holds for the 12,000 pairs, with 4,246 and 75,664 searches.
+
+      | Measure | Limit | Before the changes | With the changes |
+      |---|---|---|---|
+      | 1, normal start | 80 MB | 524 pages, 34.3 MB | 524 pages, 34.3 MB |
+      | 1, settings of the tests | | 13,702 pages, 898 MB | 523 pages, 34.3 MB |
+      | 9, for 100 MB of live values | 3 MB | 4.4 MB | 1.7 MB (2,416 kB for 142.6 MB) |
+      | 4, processor time of the run, `perf stat` of 21 runs | +5 % | 129.2 ms against 99.2 ms, +30 % | 118.8 ms against 97.7 ms, +22 % |
+      | 10, `compile_compiler`, medians of 5 in three rounds | +5 % | +1 to +5 % | 2.93 to 2.96 s against 2.87 to 2.90 s, +2 % |
+
+    - The time of measure 4 changes with the load of the machine: three rounds of 21 runs gave +17 to +27 % in time. Its parts with the changes:
+      the search about 12 ms, the page faults about 14 ms (193 against 142 million cycles in the kernel), and the code of the program 6 % more
+      cycles. **Measure 4 does not hold, and the plan records the rest as the cost of the search and of the 8 bytes before each value, as the owner
+      agreed on 2026-12-19.**
+
+**Weak references and `@noinline` come later, after part 2 of step 2 of the plan of the calls.** `reference.value` has the type `Any`, and the language gets `Any` there.
+`@noinline` serves only the tests that check that a value is gone, and these tests need weak references. **The owner agreed on 2026-12-18.**

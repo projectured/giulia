@@ -12,10 +12,19 @@
 #   reader     11,000 texts: the reader and the parser of Julia accept the same ones, and give the same tree
 #   printer    60 programs and 1,260 other layouts: the printed text gives the same tree and the same comments again
 #   language   20 programs that use the whole language give the results of stock Julia
+#   memory     20 programs as `language`: each call gives the same with no search, with two settings that search often, and with the normal start
 #   questions  500 edits of a program and of the compiler: each kept answer is equal to a new one
 #   binder     1,500 edits: each name keeps its thing
 #   merges     1,000 edits, requests from older programs and merges: each part has the version that the rules of the merge say
+#   loads      200 edits: the files for git give the same program again, whatever program was there before
+#   queries    100 edits: `uses`, `list` and `compare` give what a plain walk over the texts gives
+#   texts      60 edits: the whole text of a program changes nothing, and a changed text gives the program of this text
+#   servers    300 commands: the server in the language gives the answers of the server in Julia
+#   store      300 commands as `servers`: the compiler makes no answer that its search finds in the store, and a new store gives each answer of the kept one
+#   exchange   60 steps: two servers edit one program in two copies of a git repository, and have the same program after each exchange
 #   reports    5 faults in the compiler: the report names the changed function, or one that calls it
+#   executables 20 programs: the file that the server builds gives for each call the output and the end of the code of the tests
+#   builds     50 edits: a build with the kept code gives the answer and the bytes of a build after all code went away
 #
 # `--processes <number>` says how many processes run at the same time, `--limit <number>` how many seconds one round can take, and
 # `--memory <number>` how many MB of memory a process can use. The exit code is 1 when a round found a difference, or did not end.
@@ -31,10 +40,19 @@ const COMPARISONS = Dict(
     "reader" => ("LanguageComparison", random -> compare_random_texts(random, 1000)),
     "printer" => ("LanguageComparison", random -> compare_random_prints(random, 60)),
     "language" => ("LanguageComparison", random -> compare_language_programs(random, 20)),
+    "memory" => ("LanguageComparison", random -> compare_memory_settings(random, 20)),
     "questions" => ("QuestionComparison", random -> compare_questions(random, 500)),
     "binder" => ("BinderComparison", random -> check_random_edits(random, 1500)),
     "merges" => ("MergeComparison", random -> compare_merges(random, 1000)),
-    "reports" => ("CompilerFaults", random -> check_random_reports(random, 5)))
+    "loads" => ("LoadComparison", random -> compare_loads(random, 200)),
+    "queries" => ("QueryComparison", random -> compare_queries(random, 100)),
+    "texts" => ("WholeTextComparison", random -> compare_whole_texts(random, 60)),
+    "servers" => ("ServerComparison", random -> compare_servers(random, 300)),
+    "store" => ("ServerComparison", random -> compare_servers(random, 300; check_store = true)),
+    "exchange" => ("ExchangeComparison", random -> compare_exchanges(random, 60)),
+    "reports" => ("CompilerFaults", random -> check_random_reports(random, 5)),
+    "executables" => ("ExecutableComparison", random -> compare_executables(random, 20)),
+    "builds" => ("ExecutableComparison", random -> compare_kept_builds(random, 50)))
 
 # A process starts with this argument, the kind and the seeds of its rounds.
 const START_OF_PROCESS = "--rounds"

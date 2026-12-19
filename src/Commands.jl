@@ -1,5 +1,5 @@
 # The commands of an agent. An answer is JSON, or a text: the text of a program or of a group, or the help after a
-# wrong command. A request names a thing as `compiler/Edit.gl` says, and an answer has names and no numbers of things.
+# wrong command. A request names a thing as `compiler/Edit.gl` says, and an answer has names and no long numbers of things.
 
 struct Answer
     is_good::Bool
@@ -18,11 +18,22 @@ const USAGE = """
     usage:
       giulia branch <new branch> <branch>       make a branch from another one
       giulia delete-branch <branch>             remove a branch; its own edits are lost
-      giulia show <branch> [<thing>]            print the program, a group such as motion.gl, or one definition and
-                                                what calls it
+      giulia show <branch> [<thing>...] [--numbers]
+                                                print the program, a group such as motion.gl, or definitions and what
+                                                calls them; with --numbers, each definition and each field has its number
+      giulia uses <branch> <thing>... [--in <group>...]
+                                                give each definition that uses a thing, with the lines of the uses
+      giulia list <branch> [<text>] [--in <group>...]
+                                                give the groups, the definitions of some groups, or the definitions with
+                                                a text and the lines that contain it
+      giulia compare <branch> <branch>          give each definition that the second branch has in another way than the
+                                                first one, with the lines that changed
       giulia set <branch> --from <program> [<group>]
                                                 put the definitions of the input into a branch; new ones go to the
                                                 end of the group
+      giulia set <branch> --from <program> [<group>] --whole
+                                                let the input be the whole program, or the whole group, in the form that
+                                                show prints; a definition that is not in it is deleted
       giulia rename <branch> --from <program> <thing> <name>
       giulia delete <branch> --from <program> <thing>
       giulia move <branch> --from <program> <thing> <group> [<thing>]
@@ -34,18 +45,45 @@ const USAGE = """
                                                 result than in the last program where the test passed
       giulia run <branch> [<milliseconds>]      run the program until this command ends, and print each state and
                                                 each edit that it takes; the time is the pause between two steps
+      giulia start <branch> <name> [--no-backup]
+                                                start an instance: a process with the program of the branch that keeps
+                                                variables between requests; with --no-backup, a request that fails can
+                                                leave a part of its changes
+      giulia evaluate <name> <code> [--time <seconds>]
+                                                run code in an instance, with - for the input as the code; a request
+                                                that fails changes no variable, and the answer has the value; the code
+                                                stops after 10 s of processor time, or after the seconds of --time
+      giulia update <name>                      give an instance the newest program of its branch; it is refused when a
+                                                variable holds a struct that changed
+      giulia forget <name> <variable>...        remove variables from an instance
+      giulia stop <name>                        end an instance
+      giulia instances                          give the state of each instance: its branch, program, memory and
+                                                variables; an instance that runs a request is busy
       giulia merge <from> <into> [<thing>...] [-]
                                                 bring the edits of one branch into another one; for a definition
                                                 that both changed, the input after `-` has the one that holds, and
                                                 a thing in the command is removed
+      giulia save <branch> <folder>             write the program into a folder of a git repository: a file for each
+                                                group, and the files `numbers` and `hash`
+      giulia load <folder> <branch> [<commit>]  let a branch have the program of a commit of git, which is HEAD when the
+                                                command names none; the folder is the one that `save` wrote into
       giulia collect                            delete each old definition, code and result that no branch and no
                                                 program that runs needs
+      giulia write-seed <branch> <folder>       write the machine code of the server that the program of a branch is,
+                                                for each x86-64 processor, as the seed of a clone into a folder
+      giulia build <branch> <function> <file>   write a file that runs a function, such as `count_words(Vector{String})`,
+                                                with the arguments of its command line, on each x86-64 processor
 
     <program> is the number of the program in which you read the names and the text; each answer has this number.
     When the branch has a newer program, the edit is merged into it. When another agent changed the same part of a
     definition, nothing changes, and the answer has the texts of both under "conflicts".
+    The answers of set, delete, bind and merge also have the results of the tests.
     <thing> is a name, such as wrap, 'wrap(Int)' or State.speed. When more than one thing has the name, the answer
-    lists them with their numbers, such as wrap~k3f9a2m7qd.
+    lists them with their numbers, such as wrap₄₁₂. A definition with a number in the input of set is this thing,
+    also when the name before the number is a new one.
+    In the input of set, a line such as `# group motion.gl` says the group of the definitions below it.
+    An answer of uses, list and compare has at most 10,000 characters of entries, and says how many entries it left
+    out. With --all, it has each one.
     """
 
 """
@@ -72,9 +110,15 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
         return answer_branch_end!(server, parameters[1])
     elseif command in ("set", "rename", "delete", "move", "bind") && length(parameters) >= 3 && parameters[2] == "--from"
         edit = make_edit(command, parameters[4:end], input)
-        edit === nothing || return answer_edit!(edit, server, parameters[1], parameters[3])
-    elseif command == "show" && length(parameters) in (1, 2)
-        return answer_text!(server, parameters...)
+        edit === nothing || return answer_edit!(edit, server, parameters[1], parameters[3]; has_tests = command in ("set", "delete", "bind"))
+    elseif command == "show" && length(parameters) >= 1
+        return answer_text!(server, parameters[1], filter(!=("--numbers"), parameters[2:end]), "--numbers" in parameters[2:end])
+    elseif command in ("uses", "list", "compare") && length(parameters) >= 1
+        query = read_query_parameters(parameters[2:end])
+        count = query === nothing ? -1 : length(query.references)
+        command == "uses" && count >= 1 && return answer_query!(find_uses, server, parameters[1], query)
+        command == "list" && count in (0, 1) && return answer_query!(list_program, server, parameters[1], query)
+        command == "compare" && count == 1 && isempty(query.groups) && return answer_comparison!(server, parameters[1], only(query.references), query)
     elseif command == "test" && length(parameters) == 1
         return answer_tests!(server, parameters[1])
     elseif command == "explain" && length(parameters) == 2
@@ -86,8 +130,18 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
     elseif command == "merge" && length(parameters) >= 2
         removed = filter(!=("-"), parameters[3:end])
         return answer_merge!(server, parameters[1], parameters[2], Resolutions("-" in parameters ? input : "", removed))
+    elseif command == "save" && length(parameters) == 2
+        return answer_save!(server, parameters...)
+    elseif command == "load" && length(parameters) in (2, 3)
+        return answer_load!(server, parameters[1], parameters[2], get(parameters, 3, "HEAD"))
     elseif command == "collect" && isempty(parameters)
         return answer_collect!(server)
+    elseif command == "write-seed" && length(parameters) == 2
+        throw(RequestException("only the server in the language writes a seed"))
+    elseif command == "build" && length(parameters) == 3
+        throw(RequestException("only the server in the language builds an executable"))
+    elseif command in ("start", "evaluate", "update", "forget", "stop", "instances")
+        throw(RequestException("only the server in the language has instances"))
     end
     return Answer(false, USAGE)
 end
@@ -116,6 +170,22 @@ function answer_collect!(server::Server)
     end
 end
 
+function answer_save!(server::Server, branch::String, folder::String)
+    number, written, deleted = try
+        save_branch!(server, branch, folder)
+    catch exception
+        exception isa Union{SystemError,Base.IOError} || rethrow()
+        throw(RequestException("the folder $folder can not have the files: $(sprint(showerror, exception))"))
+    end
+    return make_answer(true, (; program = number, written, deleted))
+end
+
+function answer_load!(server::Server, folder::String, branch::String, commit::String)
+    (; state, commit_count, skipped) = load_branch!(server, folder, branch, commit)
+    answer = (; branch, program = state.number, commits = commit_count, describe_faults(state.checked)...)
+    return make_answer(true, isempty(skipped) ? answer : (; answer..., skipped))
+end
+
 "Start a program. `answer_connection!` serves it and takes it out of `server.runs`."
 function answer_run!(server::Server, branch::String, pause::Int)
     (; number, checked) = get_branch_state!(server, branch)
@@ -130,8 +200,13 @@ end
 
 "The edit of a command, as a function that gets the things of a program in the memory of the compiler; or `nothing` for a wrong command."
 function make_edit(command::String, parameters::Vector{String}, input::String)
+    if command == "set"
+        names = filter(!=("--whole"), parameters)
+        length(names) <= 1 || return nothing
+        set! = "--whole" in parameters ? Compiler.set_whole_text! : Compiler.set_text!
+        return bound -> set!(bound, remove_head(input), get(names, 1, ""))
+    end
     count = length(parameters)
-    command == "set" && count <= 1 && return bound -> Compiler.set_text!(bound, remove_head(input), get(parameters, 1, ""))
     command == "rename" && count == 2 && return bound -> Compiler.rename_thing!(bound, parameters...)
     command == "delete" && count == 1 && return bound -> Compiler.delete_thing!(bound, parameters...)
     command == "move" && count in (2, 3) && return bound -> Compiler.move_thing!(bound, parameters[1], parameters[2], get(parameters, 3, ""))
@@ -141,19 +216,40 @@ end
 
 """
 Edit a branch. `from` is the number of the program in which the agent read the names and the text. When the branch has another program now, the edit is made in
-the old one, and then merged.
+the old one, and then merged. Return the program before the edit, the state of the branch, and the edit.
 """
-function answer_edit!(edit::Function, server::Server, branch::String, from::String)
+function edit_branch!(edit::Function, server::Server, branch::String, from::String)
     known, seed = get_branch_state!(server, branch), server.draw_seed()
     number = something(tryparse(Int, from), 0)
     program = number == known.number ? known.checked.program : get_old_program(server, branch, known, number, from)
-    edited = edit_program(edit, known.checked.questions, program, seed)
+    edited = edit_program(edit, known.checked.questions, program, seed, server.store.last_number)
     while true
-        merged = number == known.number ? edited : merge_edit(program, edited, known.checked, known.number, seed)
+        merged = number == known.number ? edited : merge_edit(program, edited, known.checked, known.number, seed, server.store.last_number)
         state = put_branch_state!(server, branch, known, [known.number], merged)
-        state === nothing || return answer_changes(known.checked, state, merged)
+        state === nothing || return known.checked, state, merged
         # Another agent was faster.
         known = get_branch_state!(server, branch)
+    end
+end
+
+function answer_edit!(edit::Function, server::Server, branch::String, from::String; has_tests::Bool)
+    before, state, edited = edit_branch!(edit, server, branch, from)
+    return has_tests ? answer_tested_edit!(server, before, state, edited) : make_answer(true, describe_edit(before, state, edited))
+end
+
+"The answer of an edit that can change the results of tests. It runs each test that has no result yet."
+answer_tested_edit!(server::Server, before::CheckedProgram, state::BranchState, edited::EditedProgram) =
+    make_answer(true, (; describe_edit(before, state, edited)..., tests = describe_edit_tests!(server, state)))
+
+# The program is in the store already, so a fault in the run of the tests is no fault of the edit.
+function describe_edit_tests!(server::Server, state::BranchState)
+    try
+        (; passed, problems, blocked, compiled, ran) = describe_tests(run_state_tests!(server, state))
+        return (; passed, problems, blocked, compiled_count = length(compiled), ran_count = length(ran))
+    catch exception
+        exception isa InterruptException && rethrow()
+        report_fault!(server, "the tests after an edit gave a fault in the server", exception)
+        return (; error = describe_fault(exception))
     end
 end
 
@@ -174,29 +270,35 @@ function answer_merge!(server::Server, source::String, target::String, resolutio
             bases = find_merge_bases(server.store, source_state.number, known.number, isempty(resolutions))
             bases, [get_program(server.store, number, known.number, known.checked.program) for number in something(bases, Int[])]
         end
-        bases === nothing && return answer_changes(known.checked, known, EditedProgram(known.checked.program, [], Set()))
+        bases === nothing && return answer_tested_edit!(server, known.checked, known, EditedProgram(known.checked.program, [], Set()))
         if bases == [known.number]
             state = move_branch_state!(server, target, known, source_state)
             changes = find_changes(known.checked.program, source_state.checked.program)
             edited = EditedProgram(source_state.checked.program, changes, Set(change.thing for change in changes))
         else
-            edited = merge_programs(base_programs, source_state.checked.program, known.checked, known.number; resolutions, seed = server.draw_seed())
+            edited = merge_programs(base_programs, source_state.checked.program, known.checked, known.number; resolutions, seed = server.draw_seed(),
+                                    server.store.last_number)
             state = put_branch_state!(server, target, known, [known.number, source_state.number], edited)
         end
         # Another agent can change the branch before this merge ends. Then the merge starts again.
-        state === nothing || return answer_changes(known.checked, state, edited)
+        state === nothing || return answer_tested_edit!(server, known.checked, state, edited)
     end
 end
 
 "Say what an edit changed, and what is wrong now."
-function answer_changes(before::CheckedProgram, state::BranchState, edited::EditedProgram)
+function describe_edit(before::CheckedProgram, state::BranchState, edited::EditedProgram)
     after = state.checked
     changes = show_names(after, describe_changes(before, after, edited), before.program)
-    errors = [(; error.slot, error.line, error.message) for (slot, check) in after.checks if !isempty(check.errors) for error in describe_errors(after, slot)]
-    blocked_count = length(find_obstacles(after)) - count(check -> check isa FunctionCheck && !isempty(check.errors), values(after.checks))
-    answer = (; program = state.number, changes = sort!(changes; by = change -> change.slot), errors = sort!(errors; by = Tuple), blocked_count)
+    answer = (; program = state.number, changes = sort!(changes; by = change -> change.slot), describe_faults(after)...)
     same_names = find_same_names(before, after, edited.changes)
-    return make_answer(true, isempty(same_names) ? answer : (; answer..., same_names))
+    return isempty(same_names) ? answer : (; answer..., same_names)
+end
+
+"The errors in a program, and the number of the other functions that can not run because of them."
+function describe_faults(checked::CheckedProgram)
+    errors = [(; error.slot, error.line, error.message) for (slot, check) in checked.checks if !isempty(check.errors) for error in describe_errors(checked, slot)]
+    blocked_count = length(find_obstacles(checked)) - count(check -> check isa FunctionCheck && !isempty(check.errors), values(checked.checks))
+    return (; errors = sort!(errors; by = Tuple), blocked_count)
 end
 
 """
@@ -212,31 +314,53 @@ function find_same_names(before::CheckedProgram, after::CheckedProgram, changes:
 end
 
 """
-What an edit changed in each thing. The callers matter when the result type changed, because their types can change too. A function without its methods is
-in the list only when its methods do not say the same.
+How each thing changed: the thing, its slot before it gets its names, and the kind of the change. A thing with more than one new part has the most important
+change. A function without its methods is in the list only when its methods do not say the same.
 """
-function describe_changes(before::CheckedProgram, after::CheckedProgram, edited::EditedProgram)
+function find_change_kinds(before::CheckedProgram, after::CheckedProgram, edited::EditedProgram)
     things = unique(change.thing for change in edited.changes)
     versions(thing, part) = get_version(before.program, thing, part), get_version(after.program, thing, part)
-    slots = Dict(thing => get_thing_slot(haskey(after.program.contents, thing) || !haskey(before.program.contents, thing) ? after.program : before.program, thing) for thing in things)
-    results = Dict(thing => (; old = get_result_type(get(before.checks, slots[thing], nothing)), new = get_result_type(get(after.checks, slots[thing], nothing))) for thing in things)
-    new_result_slots = String[slots[thing] for thing in things if results[thing].old != results[thing].new]
-    old_callers, new_callers = find_callers(before.checks, new_result_slots), find_callers(after.checks, new_result_slots)
-    kinds = Dict{String,String}()
-    for thing in things
-        (old_content, new_content), (old_name, new_name) = versions(thing, PART_CONTENT), versions(thing, PART_NAME)
-        kinds[thing] = old_content === nothing && new_content !== nothing ? "added" : old_content !== nothing && new_content === nothing ? "removed" :
-                       old_content != new_content ? (thing in edited.given ? "changed" : "bound") :
-                       old_name != new_name && old_name !== nothing !== new_name ? "renamed" : old_name == new_name ? "moved" : ""
+    kinds = map(things) do thing
+        (old_content, new_content), (old_name, new_name), (old_number, new_number) = (versions(thing, part) for part in (PART_CONTENT, PART_NAME, PART_SHORT_NUMBER))
+        change = old_content === nothing && new_content !== nothing ? "added" : old_content !== nothing && new_content === nothing ? "removed" :
+                 old_content != new_content ? (thing in edited.given ? "changed" : "bound") :
+                 old_name != new_name ? (old_name !== nothing !== new_name ? "renamed" : "") :
+                 !=(versions(thing, PART_PLACE)...) ? "moved" :
+                 # Two branches can make the same group, each with a number of its own. This says nothing to an agent.
+                 old_number !== nothing !== new_number && !is_group(after.program, thing) ? "renumbered" : ""
+        slot = get_thing_slot(haskey(after.program.contents, thing) || !haskey(before.program.contents, thing) ? after.program : before.program, thing)
+        return (; thing, slot, change)
     end
-    # A field that is new or that goes away is in the content of its struct.
-    said = Set((get_thing(content.definition), kinds[thing]) for thing in things for content in (get_content(after, before, thing),)
+    # A field that is new or that goes away is in the content of its struct. A method says the change of its function too, but not the comment of the function.
+    said = Set((get_thing(content.definition), change) for (; thing, change) in kinds for content in (get_content(after, before, thing),)
                if content !== nothing && content.definition isa FunctionDefinition)
-    return map(filter(thing -> kinds[thing] != "" && !((thing, kinds[thing]) in said), things)) do thing
-        slot, change, result = slots[thing], kinds[thing], results[thing]
-        change == "renamed" && return (; slot, change, old_name = before.program.names[thing])
-        change == "moved" && return (; slot, change, group = get_group(after.program, thing))
+    has_comment(thing) = startswith(get_content(after, before, thing).text, '#')
+    is_said(thing, change) = change != "changed" && (thing, change) in said && !(change in ("added", "removed") && has_comment(thing))
+    # Two things can have the same slot, such as a method that went away and a new one. Then the long numbers give the order.
+    return sort!(filter(((; thing, change),) -> change != "" && !is_said(thing, change), kinds); by = kind -> kind.thing)
+end
+
+"What an answer says about another name, another place or another short number of a thing."
+function describe_part_change(before::CheckedProgram, after::CheckedProgram, (; thing, change))
+    change == "renamed" && return (; old_name = before.program.names[thing])
+    change == "moved" && return (; group = get_group(after.program, thing))
+    # The other agent worked in another store, where the thing got another number after a merge.
+    old_number, number = (parse(Int, checked.program.short_numbers[thing]) for checked in (before, after))
+    return (; old_number, number)
+end
+
+"What an edit changed in each thing. The callers matter when the result type changed, because their types can change too."
+function describe_changes(before::CheckedProgram, after::CheckedProgram, edited::EditedProgram)
+    kinds = find_change_kinds(before, after, edited)
+    get_result(checked, slot) = get_result_type(get(checked.checks, slot, nothing))
+    results = Dict(slot => (; old = get_result(before, slot), new = get_result(after, slot)) for (; slot) in kinds)
+    new_result_slots = String[slot for (slot, result) in results if result.old != result.new]
+    old_callers, new_callers = find_callers(before.checks, new_result_slots), find_callers(after.checks, new_result_slots)
+    return map(kinds) do kind
+        (; slot, change) = kind
+        change in ("renamed", "moved", "renumbered") && return (; slot, change, describe_part_change(before, after, kind)...)
         get(after.checks, slot, get(before.checks, slot, nothing)) isa FunctionCheck || return (; slot, change)
+        result = results[slot]
         result.old == result.new && return (; slot, change, result)
         callers = filter(caller -> haskey(after.checks, caller), union(old_callers[slot], new_callers[slot]))
         return (; slot, change, result, callers = sort_by_names!(after, collect(String, callers)))
@@ -263,48 +387,68 @@ end
 describe_conflict(conflict::MergeConflict) =
     (; conflict.slot, part = ("name", "place", "content")[conflict.part], from = conflict.source, into = conflict.target)
 
-"Show a program, a group, or one definition. The first line of a text, and the JSON of a definition, have the number of the program."
-function answer_text!(server::Server, branch::String, reference::Union{String,Nothing} = nothing)
+"Show a program, a group, or definitions. The first line of a text, and the JSON of a definition, have the number of the program."
+function answer_text!(server::Server, branch::String, references::Vector{String}, has_numbers::Bool)
     (; number, checked) = get_branch_state!(server, branch)
-    if reference === nothing
+    if isempty(references)
         groups = sort!(show_names(checked, [thing for (thing, content) in checked.program.contents if is_group(content)]))
         head = isempty(groups) ? "# program $number" : "# program $number, groups: $(join(groups, ", "))"
-        return Answer(true, string(head, "\n\n", write_program(checked)))
+        return Answer(true, string(head, "\n\n", write_program(checked, has_numbers)))
     end
-    things = find_things(checked, reference)
-    isempty(things) && throw(EditException("the program has no $reference"))
-    length(things) == 1 || throw(EditException("more than one thing has the name $reference: $(join(sort!(show_names(checked, "~" .* things)), ", "))"))
-    thing = only(things)
-    is_group(checked.program, thing) && return Answer(true, string("# program $number\n\n", show_text(checked, thing)))
-    haskey(checked.program.contents, thing) || throw(EditException("$reference has no text of its own"))
-    return answer_definition(number, checked, thing)
+    things = map(reference -> find_shown_thing(checked, reference), references)
+    if length(things) > 1
+        return make_answer(true, (; program = number, things = map(thing -> describe_thing(checked, thing, has_numbers), things)))
+    elseif is_group(checked.program, only(things))
+        return Answer(true, string("# program $number\n\n", show_text(checked, only(things), has_numbers)))
+    end
+    return make_answer(true, (; program = number, describe_thing(checked, only(things), has_numbers)...))
 end
 
-function answer_definition(number::Int, checked::CheckedProgram, thing::String)
+"The one thing with a text that a request means."
+function find_shown_thing(checked::CheckedProgram, reference::String)
+    things = find_things(checked, reference)
+    isempty(things) && throw(EditException("the program has no $reference"))
+    length(things) == 1 || throw(EditException("more than one thing has the name $reference: " * use_things(bound -> Compiler.list_things(bound, Compiler.find_things(bound, reference)), checked)))
+    haskey(checked.program.contents, only(things)) || throw(EditException("$reference has no text of its own"))
+    return only(things)
+end
+
+"A thing as `show` answers it: its text, and what the compiler knows about it."
+function describe_thing(checked::CheckedProgram, thing::String, has_numbers::Bool = false)
     (; program, checks) = checked
-    methods = [method for (method, content) in program.contents if method != thing && get_function(program, method) == thing]
+    is_group(program, thing) && return (; group = only(show_names(checked, [thing])), text = show_text(checked, thing, has_numbers))
+    methods, users = use_things(checked) do bound
+        (; kind, members, owner, users) = bound.things[get_index(bound, thing)]
+        show(indices) = [get_text(bound, bound.things[index].number) for index in indices]
+        show(kind == Compiler.NODE_FUNCTION_NAME ? members : Int[]), show(kind == Compiler.NODE_FUNCTION ? bound.things[owner].users : users)
+    end
     # A function with one method is this method.
     length(methods) == 1 && !startswith(show_text(checked, thing), '#') && (thing = only(methods); methods = String[])
-    slot, text, group = get_thing_slot(program, thing), show_text(checked, thing), get_group(program, thing)
-    if !haskey(checks, slot)
-        return make_answer(true, show_names(checked, (; program = number, slot, group, text, methods = sort_by_names!(checked, [get_thing_slot(program, method) for method in methods]))))
-    end
+    slot, text, group = get_thing_slot(program, thing), show_text(checked, thing, has_numbers), get_group(program, thing)
+    haskey(checks, slot) || return show_names(checked, (; slot, group, text, methods = sort_by_names!(checked, [get_thing_slot(program, method) for method in methods])))
     check = checks[slot]
     errors = [(; error.line, error.message) for error in describe_errors(checked, slot)]
-    check isa StructCheck && return make_answer(true, show_names(checked, (; program = number, slot, group, text, errors, check.blocked_by)))
-    callers = sort_by_names!(checked, collect(String, only(values(find_callers(checks, [slot])))))
-    return make_answer(true, show_names(checked, (; program = number, slot, group, text, result = check.result_type, callers, errors, check.blocked_by)))
+    check isa StructCheck && return show_names(checked, (; slot, group, text, errors, check.blocked_by))
+    # A struct with an error can name a function in the place of a type.
+    is_caller(user) = (user_check = get(checks, user, nothing); user_check isa FunctionCheck && slot in user_check.called_slots)
+    callers = filter(is_caller, [get_thing_slot(program, user) for user in users])
+    sort_by_names!(checked, callers)
+    return show_names(checked, (; slot, group, text, result = check.result_type, callers, errors, check.blocked_by))
 end
 
 function answer_tests!(server::Server, branch::String)
-    report = run_branch_tests!(server, branch)
+    answer = describe_tests(run_branch_tests!(server, branch))
+    return make_answer(isempty(answer.problems) && isempty(answer.blocked), answer)
+end
+
+"How many tests passed, why each other one did not, and what the run needed."
+function describe_tests(report::TestReport)
     (; checked) = report
     passed_count = count(result -> result.outcome == passed, report.results)
     show(values) = sort!(show_names(checked, values); by = value -> value isa String ? value : value.test)
     problems = show([describe_problem(checked, result) for result in report.results if result.outcome != passed])
     blocked = show([(; test, error_in) for (test, error_in) in report.obstacles])
-    return make_answer(isempty(problems) && isempty(blocked),
-                       (; passed = passed_count, problems, blocked, compiled = show(report.compiled), ran = show(report.ran)))
+    return (; passed = passed_count, problems, blocked, compiled = show(report.compiled), ran = show(report.ran))
 end
 
 function describe_problem(checked::CheckedProgram, result::TestResult)

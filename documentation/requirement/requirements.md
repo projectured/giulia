@@ -22,9 +22,11 @@ projectured editor and a simulation IDE that is built on it.
 | [GR-CORRECT-REUSE](#gr-correct-reuse) | A kept result equals a new one | in part |
 | [GR-LIVE-UPDATE](#gr-live-update) | A running program takes an edit | in part |
 | [GR-FAULT-REPORT](#gr-fault-report) | An agent learns where a fault is | built |
+| [GR-AGENT-TOOLS](#gr-agent-tools) | An agent needs few commands, and has the same functions in code | in part |
 | [GR-OWN-CYCLE](#gr-own-cycle) | The system is developed in itself | in part |
 | [GR-MANY-AGENTS](#gr-many-agents) | Agents do not disturb each other | built |
 | [GR-SHARED-MEMORY](#gr-shared-memory) | Processes share what is equal | in part |
+| [GR-MEMORY-BACK](#gr-memory-back) | A program that runs for days keeps its memory near its live data | in part |
 | [GR-ALL-PROCESSORS](#gr-all-processors) | Work uses each processor that is free | in part |
 | [GR-LOCAL-CRASH](#gr-local-crash) | A crash ends one task | in part |
 | [GR-AGENTS-WRITE](#gr-agents-write) | Agents write the code, and people read it | in part |
@@ -32,9 +34,10 @@ projectured editor and a simulation IDE that is built on it.
 | [GR-ONLY-DEFINITIONS](#gr-only-definitions) | A program is a set of definitions | built |
 | [GR-VERSIONS](#gr-versions) | A definition never changes | built |
 | [GR-JULIA-SYNTAX](#gr-julia-syntax) | The syntax is a subset of Julia | built |
+| [GR-JULIA-PROGRAMS](#gr-julia-programs) | A Julia program runs in Giulia, and a program of Giulia can have more | in part |
 | [GR-FAST-CODE](#gr-fast-code) | Machine code from LLVM, as fast as Julia | in part |
 | [GR-C-LIBRARIES](#gr-c-libraries) | A program uses C and C++ libraries | in part |
-| [GR-EXECUTABLE](#gr-executable) | A program runs without Giulia | planned |
+| [GR-EXECUTABLE](#gr-executable) | A program runs without Giulia | in part |
 
 ## The cycle
 
@@ -67,6 +70,13 @@ which call gave another value than before, with its arguments. The agent does no
 see a value. This is built for the compiler in its own language: 2,000 random faults in the compiler each gave a report that names the changed
 function, or one that calls it.
 
+### GR-AGENT-TOOLS
+
+An agent asks the program, changes it, and controls the instances that run it, with few commands. It can use the same functions in its own code. Text is always a fallback, also
+for the whole program: print, edit, parse. A request takes effect completely, or not at all. The owner decided this on 2026-12-17. The queries, the edits by text, and the
+results of the tests in the answer of an edit are built as commands. The functions in code and the instances are planned in
+[the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). [The tools of an agent](../design/agent-tools.md) says how the parts fit together.
+
 ### GR-OWN-CYCLE
 
 The compiler and the server are programs of Giulia, so that each gain of the cycle also speeds up the work on
@@ -85,7 +95,18 @@ hold another one.
 Memory is the limited resource, and the disk is cheap. Processes of different agents, versions and tasks
 share equal code and equal data. One more process needs only the memory that it writes. This is built for machine code:
 16 processes have it in memory one time, and each one has 0.2 MB alone with 10,000 functions. Data comes with the memory
-of the language.
+of the language. For the program of a branch, a holder and the copies for its edits share it ([decision 94](../design/design-decisions.md#94-a-holder-keeps-the-newest-program-of-a-branch)).
+A search keeps each page that a copy still shares at its place, so a search beside a copy gives the process 944 kB of its own, and not 4,860 kB
+([decision 97](../design/design-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)).
+
+### GR-MEMORY-BACK
+
+A program that runs for days, such as the editor, gets back the memory of the data that it can not reach any more. Its memory stays near its live
+data, and a short test pays almost nothing for this. The source is the goal of [the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md),
+which the owner approved on 2026-12-17. On 2026-12-18 the owner put its search first, because other agents need it. Today a run of a test, of a
+program that runs and of the server in the language frees each page without a live value: a function that makes 100 GB of short-lived values ends
+in a run of 1 GB. A search also moves the values of each nearly empty page, so a function that keeps each 100th value of 20 MB ends in a run of 1 MB.
+A search gives free pages back to the system during the run, and a program starts one with `GC.gc()`: a run of 256 MB that drops 160 MB gives 95 MB back.
 
 ### GR-ALL-PROCESSORS
 
@@ -126,6 +147,19 @@ sends the command `collect`.
 Each program of Giulia has the syntax of Julia. Whether it also gives the same result as in stock Julia is an
 open decision; see [design-decisions.md](../design/design-decisions.md#1-a-subset-of-julia-with-the-same-result).
 
+### GR-JULIA-PROGRAMS
+
+A program that is written for stock Julia must run in Giulia with few changes. The owner gave this on 2026-12-18: "Eventually we will need to be able
+to run Julia programs." The compatibility goes one way: "We don't want giulia programs to run on stock Julia, so it's ok to have extra stuff".
+
+- For a feature that Julia has, Giulia takes the form of Julia, such as `GC.gc()`. It adds a new name only for a feature that Julia does not have,
+  such as `fix_address!`.
+- A program of Giulia can use these names, and it does not need to run in stock Julia. The tests give stock Julia the same names, so that the
+  comparison stays.
+- Today Giulia accepts a part of Julia and rejects the rest with an error. A Julia program that Giulia accepts must give the result of stock Julia.
+  For example, a search does not move a value whose address C saw, because Julia never moves a value
+  ([decision 96](../design/design-decisions.md#96-a-value-whose-address-c-saw-does-not-move)).
+
 ### GR-FAST-CODE
 
 LLVM makes the machine code, and a program is as fast as the same program in Julia. The owner named this on
@@ -142,5 +176,5 @@ Giulia, and structs that C takes by value, are open.
 ### GR-EXECUTABLE
 
 An agent can make one file from a program, and a person starts it on a Linux system that has no Giulia. The owner asked for this on 2026-12-17. The system must
-have the C libraries that the program uses. It is planned in
-[a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md).
+have the C libraries that the program uses. `giulia build` makes such a file, by step 2 of
+[a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md). The ends of a run, the proof and the measures are open.

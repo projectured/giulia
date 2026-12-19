@@ -11,9 +11,23 @@ end
 
 "The program of a text that the server shows. Each definition is in the slot with its names, such as `wrap(Int)`."
 make_named_program(text::String) = isempty(strip(replace(text, r"^#.*"m => ""))) ? make_program(Giulia.Definition[]) : make_program(text)
-make_named_program(checked::CheckedProgram) = make_named_program(write_program(checked))
+make_named_program(checked::CheckedProgram) = make_named_program(remove_group_lines(write_program(checked)))
+
+"The definitions of a whole program as it is shown, without the line and the comment of each group."
+remove_group_lines(text) = replace(text, r"^# group \S+\.gl\n(#.*\n)*\n?"m => "")
 get_checked_program(store, branch) = make_checked_program(get_program(store, branch))
 get_named_program(store, branch) = make_named_program(get_checked_program(store, branch))
+
+"""
+The program of a checked one with the number in each name, such as `wrap₄₁₂(State₃)`. So each use says which thing it means, and no rule for names decides it.
+"""
+function make_exact_program(checked)
+    texts = [replace(content.text, r"var\"(~\w+)\"" => s"~\1") for content in values(checked.program.contents) if content.definition !== nothing]
+    return isempty(texts) ? make_program(Giulia.Definition[]) : make_program(join(show_names(checked, texts), "\n\n"))
+end
+
+"The slots of a checked program with the number in each name. Two `~` ask for it."
+make_exact_slots(checked, slots) = show_names(checked, [replace(slot, "~" => "~~") for slot in slots])
 
 "The text of some definitions as the printer writes it."
 function format_text(text)
@@ -23,7 +37,7 @@ function format_text(text)
 end
 
 get_texts(program::Giulia.Program) = Dict(slot => definition.text for (slot, definition) in program.definitions)
-get_texts(text::String) = get_texts(make_program(format_text(Giulia.remove_head(text))))
+get_texts(text::String) = get_texts(make_program(format_text(remove_group_lines(Giulia.remove_head(text)))))
 get_texts(store, branch::String) = get_texts(get_named_program(store, branch))
 
 show_slots(checked, slots) = Set(show_names(checked, collect(String, slots)))
@@ -43,8 +57,11 @@ function name_report(report)
     return (; outcomes, obstacles = Dict(names[test] => names[slot] for (test, slot) in report.obstacles), compiled = show(report.compiled), ran = show(report.ran))
 end
 
-"A text without the parts of the numbers that come from chance, so that two texts can be compared."
-hide_numbers(text) = replace(text, r"~[a-z][a-z0-9]{9}" => "~")
+"A text without the numbers of its things, so that two texts can be compared."
+hide_numbers(text) = replace(text, r"[₀-₉]+" => "ₙ")
+
+"A short number of a program as it stands behind a name."
+write_low(number::String) = map(digit -> '₀' + (digit - '0'), number)
 
 "A function that gives a server the numbers of new things, so that each run of a test gets the same ones."
 make_seed_source(seed) = (random = MersenneTwister(seed); () -> rand(random, UInt64))
@@ -60,4 +77,18 @@ add_program_number(get_number, arguments...) =
 function ask_server(server, arguments...; input = "")
     get_number(branch) = branch in Giulia.get_branches(server.store) ? get_program_number(server.store, branch) : 0
     return answer_request!(server, isempty(arguments) ? String[] : add_program_number(get_number, arguments...), input)
+end
+
+"""
+Put a text into a branch without a run of its tests, so that the answer to `test` says what this edit compiles and which tests it runs. Return whether the
+edit is not refused.
+"""
+function set_without_tests(server, branch, text; from = get_program_number(server.store, branch))
+    try
+        Giulia.edit_branch!(Giulia.make_edit("set", String[], text), server, branch, string(from))
+        return true
+    catch exception
+        exception isa Union{EditException,MergeException,ReadException} || rethrow()
+        return false
+    end
 end

@@ -11,8 +11,9 @@ approved.
 
 ## 1. A subset of Julia, with the same result
 
-**Built. The syntax: the owner. The same result: a proposal, open.** Giulia takes the syntax of Julia. It can
-reject a Julia program, but a program that it accepts gives the result that stock Julia gives.
+**Built. The syntax: the owner. The same result: a proposal, open. One way: the owner, 2026-12-18.** Giulia takes the syntax of Julia. It can
+reject a Julia program, but a Julia program that it accepts gives the result that stock Julia gives. The compatibility goes one way, as
+[GR-JULIA-PROGRAMS](../requirement/requirements.md#gr-julia-programs) says: a program of Giulia can use names that stock Julia does not have.
 
 - **Why:** agents write Julia well, existing code can move one function at a time, and stock Julia checks the
   compiler. The comparison found two faults that the example did not show.
@@ -31,8 +32,6 @@ that it means. This too is a decision of the **owner**.
 - **Rejected:** text files with a folder for each agent. The system would have to find out from the files
   what changed.
 - **Why the numbers:** a rename compiles nothing, and a merge can not change the meaning of a call.
-- **In part:** git is planned in
-  [the-program-is-a-bound-database.md](../../plan/pending/the-program-is-a-bound-database.md).
 - **Shown by:** a model with 105,583 random edits and merges, [bound-database-edits.jl](../../probe/bound-database-edits.jl), and
   [BinderTest.jl](../../test/BinderTest.jl) and [MergeTest.jl](../../test/MergeTest.jl) with the real commands.
 
@@ -94,6 +93,7 @@ serves all versions that its preparation fits.
   only itself.
 - **Rejected:** a holder for each version, as in CompilerServer.jl. The code and the tables are in files, so a
   new process of any version needs 0.1 MB of its own.
+- **The first holder of this kind** is [decision 94](#94-a-holder-keeps-the-newest-program-of-a-branch): it prepared the newest program of a branch.
 - **Shown by:** [start-process.c](../../probe/start-process.c).
 
 ## 8. The fault report runs the test again
@@ -115,9 +115,15 @@ hash of its file is part of the code of each C function (decision 35). An agent 
 on its arguments. Only then is the result of a test that calls it kept.
 
 - **Why:** a new version of a library repeats the work that used it, and nothing else.
-- **The form of the declaration, a proposal:** a constant with the names of the library and of the function, such as
+- **The form of the declaration, built, a proposal:** a constant with the names of the library and of the function, such as
   `const LIBC_strlen_is_pure = true`. It is valid Julia, and it needs no new syntax. The text of the C function's code has
   it, so a result that was kept with the declaration does not hold without it.
+- **Planned, the owner (2026-12-18):** the declaration becomes data of its own kind in the store, and a part of the program. It has branches, a merge
+  carries it, `save` writes it into git, and an older program does not have it. It holds by the number of the constant of the library, so a new name of
+  the library keeps it. The constant holds by its name, so a new name of the library ends it, and a wrong name gives no error. The form in which an agent
+  writes the declaration is open: a command of its own, or a text.
+- **Rejected by the choice of the owner:** one declaration for the whole store, as the version of a library. A wrong declaration would then change the
+  results of all branches, and a load into another store would lose it.
 - **Rejected:** no kept result for each test that calls C. Most tests of an editor would then run each time.
 - **Planned:** a test that calls a C function without a declaration fails, unless it allows the outside ([decision 61](#61-each-test-is-deterministic)).
 - **Shown by:** [LanguageServerTest.jl](../../test/LanguageServerTest.jl). It builds a library again and changes no
@@ -309,6 +315,8 @@ between two calls of `advance`.
 - **Rejected:** a process that the server starts. The agent then needs more commands, to read, to list and to stop
   the programs.
 - **Cost:** the program stops when the server stops, because nobody then protects its code.
+- **No requests:** a program that runs follows its branch alone, so `giulia run` gets no command that runs code in it. The instances of
+  [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md) are for that: processes that wait for the requests of an agent.
 - **Shown by:** [ProgramRunTest.jl](../../test/ProgramRunTest.jl).
 
 ## 24. A program refuses an edit that changes a struct in its state
@@ -429,13 +437,16 @@ can start. It joins the programs between them. An agent that needs an old versio
 ## 34. One region of memory for each run
 
 **Built in [compiler/](../../compiler/) and [Machine.c](../../runtime/Machine.c). A proposal.** Texts, arrays and structs
-that can change lie one after the other in one region. Nothing becomes free before the end of the run, and then the
-whole region is free. A run can use 4 GB, and this number is the same on each machine.
+that can change lie in one region. At the end of the run the whole region is free. A run can use 4 GB, and this number is the same
+on each machine. A run of `call_function` divides its region into pages, and a search frees them during the run
+([decision 91](#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value)). In a traced run and in the
+compiler in the process of Julia, the values lie one after the other, and nothing becomes free before the end of the run.
 
 - **Why:** the compiler and a test end soon, so they need no garbage collector. A process that takes over the next run
   uses the same pages again.
 - **Why a limit:** a run that takes more and more memory must end, and it must end in the same way on each machine.
-- **Rejected for now:** a garbage collector. The editor needs one, and decision 47 has its form.
+- **The garbage collector** that the editor needs: decisions [91](#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value)
+  and [92](#92-a-search-moves-the-values-of-each-nearly-empty-page).
 - **Cost:** the state of a program that runs can hold only numbers, `Bool` values and structs of them. One compile of the
   compiler's own source, 222 kB, uses 129 MiB.
 - **Shown by:** [LanguageTest.jl](../../test/LanguageTest.jl).
@@ -480,6 +491,9 @@ takes its place only when the code fails.
   instance is then a new process each time.
 - **Cost:** 41 to 80 ms for each request of an instance with 1,000 MB, and 0.4 to 0.9 ms with 10 MB.
 - **Limit:** a file that the code wrote stays.
+- **Without a backup:** the owner decided on 2026-12-18 that the backup is there by default, and that `giulia start --no-backup` makes an instance
+  without it. It is for many short requests in a large instance, and for a C library with threads of its own, which a copy can stop. When the code of
+  such an instance fails, the variables can be changed in part, and the answer says so. The branch still takes an edit only when the code ends well.
 - **Shown by:** [instance-kill.c](../../probe/instance-kill.c), where a process dies at each point of a request, and
   [instance-copy.c](../../probe/instance-copy.c) for the cost.
 
@@ -525,7 +539,7 @@ comments and the spelling of some numbers, such as `1_000`. Each entry has the n
 
 ## 40. The tree alone decides how the code looks
 
-**Built in [Printer.gl](../../compiler/Printer.gl). A proposal in the plan of [the bound database](../../plan/pending/the-program-is-a-bound-database.md),
+**Built in [Printer.gl](../../compiler/Printer.gl). A proposal in the plan of [the bound database](../../plan/done/the-program-is-a-bound-database.md),
 which the owner approved.** The printer makes each line end and each space. The same definition always has the same text.
 
 - **A line has at most 100 characters.** A statement that is longer goes on below the place where its list or its operation starts. When
@@ -571,16 +585,16 @@ of the program or its tests use, and one general code for all others. The genera
 ## 43. A content is a text with numbers in the place of names
 
 **Built in [Binder.gl](../../compiler/Binder.gl). A proposal.** The store holds the text of a definition, as the printer writes it, and each name in it that
-means a thing is the number of this thing. The compiler gets this text.
+means a thing is the long number of this thing. The compiler gets this text.
 
 - **Why:** the compiler sees no name, so a new name compiles nothing and makes no test run. Each definition has one text, so equal contents have one
   hash. A person can read the store, and stock Julia can run a content.
 - **Rejected:** a tree in the store, as the plan said first. It needs a form of its own on the disk, and it holds the same.
 - **Rejected:** a text with names, and a table with their numbers beside it. A new name then changes the text, and the compiler must
   know that this is no change.
-- **The numbers are random,** with 10 characters, so two stores do not give one number to two things. But the number of a group comes from its
+- **The long numbers are random,** with 10 characters, so two stores do not give one to two things. But the long number of a group comes from its
   name. So two branches that make a group with one name make the same group.
-- **An answer about a program has numbers too,** also in its errors, and the server writes the names when an agent reads it. Two facts still come from a
+- **An answer about a program has long numbers too,** also in its errors, and the server writes the names when an agent reads it. Two facts still come from a
   name: if the program has the thing, and if the name is that of a test. `ASK_NAME_ROLE` gives only these. So a new name makes the compiler check no
   function again, unless the function becomes a test, or is a test no longer.
 - **In part:** a declaration that a function of C depends only on its arguments is a name (decision 9). A new name of the library ends it, the tests that call the
@@ -592,9 +606,16 @@ means a thing is the number of this thing. The compiler gets this text.
 
 **Built in [ShownText.gl](../../compiler/ShownText.gl). The owner agreed to the rule** that a name without a number means the only thing that has
 this name. The answers of the server follow from it, as a proposal: they write `wrap` when one thing has this name, and
-`var"wrap~k3f9a2m7qd"` when more than one has it.
+`wrap₄₁₂` when more than one has it. **The small number is a decision of the owner.**
 
 - **Why:** an agent can send each text back that it read, and each use means the same thing as before. In a normal program, no name has a number.
+- **Rejected:** the long number in the name, as in `var"wrap~k3f9a2m7qd"`. It is hard to read, and nothing in it helps an agent.
+- **Two numbers for each thing:** the long one is random, so two stores never give it to two things, and the contents have it. The small one counts the things
+  of a store. It is a part of the thing with versions of its own, so a new small number compiles nothing.
+- **A field takes its number from the same counter,** and not from its struct. A use shows the number of a field when the object has another type
+  by now, and then a number inside a struct does not say which struct it means.
+- **The digits stand below the line,** because `wrap412` is an ordinary name. So no name of an agent can look like a name with a number. In Julia, `x₁` is an
+  ordinary name; in Giulia it is the thing 1 with the name `x`.
 - **Rejected:** a number in each name, because an agent reads and writes it in each edit.
 - **Rejected:** the thing that the old version of a definition used under this name. The probe of step 1 of the plan found texts in which a name then
   changed its meaning without a message.
@@ -825,30 +846,33 @@ system has, or the file that the variable `GIULIA_LLVM` names. Another version i
 
 ## 66. The command names the function that starts an executable
 
-**Planned** in [a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md). **The owner.** `giulia build main 'count_words(Vector{String})' count-words` makes a file that calls this function with the
+**Built in [Build.gl](../../server/Build.gl)** by step 2 of [a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md). **The owner.** `giulia build main 'count_words(Vector{String})' count-words` makes a file that calls this function with the
 arguments of the command line. The function gives the exit code.
 
 - **Why:** one program can give many executables, and no name of a function is special.
 - **Rejected:** a function with the fixed name `main`. **Rejected:** `make_state` and `advance`, as in `giulia run`. They exist so that a running program can take an edit, and an executable takes none.
+- **Shown by:** [BuildTest.jl](../../test/BuildTest.jl).
 
 ## 67. An executable has the same form of code as the tests
 
-**Planned** in the same plan. **The owner.** A call goes through the program table, as in a test. LLVM makes the code again for each x86-64 processor, from the same text.
+**Built in [Build.gl](../../server/Build.gl)** by step 2 of the same plan. **The owner.** A call goes through the program table, as in a test. LLVM makes the code again for each x86-64 processor, from the same text.
 
 - **Why:** the tests check the form of code that people run, and a second build compiles only what changed.
 - **Rejected:** direct calls. Each proof must then cover two forms of code.
 - **Cost:** the compiler needs 5 to 6 % fewer cycles of the processor with direct calls, and 9 to 10 % fewer when LLVM also sees the whole program and no function has a mark. The small program of
   [call-speed.c](../../probe/call-speed.c) needs 9.8 to 10.3 ms with direct calls and 12.1 to 12.3 ms with the table.
-- **Shown by:** [direct-calls.jl](../../probe/direct-calls.jl), for the cost.
+- **Shown by:** [direct-calls.jl](../../probe/direct-calls.jl), for the cost, and [BuildTest.jl](../../test/BuildTest.jl): a second build after an edit of one
+  function compiles one function.
 
 ## 68. An executable is the run process with a program behind its end
 
-**Planned** in the same plan. **A proposal,** but for the libraries: that an executable uses the C libraries of the system is a decision of the **owner**. The run process looks at the end of its own file. When a program is there, it starts it.
+**Built in [Executable.c](../../runtime/Executable.c) and [Build.gl](../../server/Build.gl)** by step 2 of the same plan. **A proposal,** but for the libraries: that an executable uses the C libraries of the system is a decision of the **owner**. The run process looks at the end of its own file. When a program is there, it starts it.
 
 - **Why:** there is no linker, no C compiler at the build, and no second runtime.
 - **Rejected:** a folder with the executable and its C libraries. It can come later without another form of the file.
 - **Cost:** `strip` removes the program. A person must install the libraries that the program uses.
-- **Shown by:** [program-in-own-file.c](../../probe/program-in-own-file.c), which needs 0.2 ms from start to end.
+- **Shown by:** [program-in-own-file.c](../../probe/program-in-own-file.c), which needs 0.2 ms from start to end, and [BuildTest.jl](../../test/BuildTest.jl):
+  the executable loads only the C library, and it runs in a container of bwrap that has only this library and its loader.
 
 ## 69. The store keeps all answers of the compiler
 
@@ -859,6 +883,553 @@ branch uses.
 - **Rejected:** only the answers that cost much time. The others are made again after each restart, and somebody must keep the list correct.
 - **Cost:** space on the disk. Nobody measured it.
 
+## 70. Git has the program as text, with the numbers
+
+**Built. That git has the text: the owner. The form of the files: a proposal,** in [the plan](../../plan/done/the-program-is-a-bound-database.md#the-files). A file for each group has the definitions, the file `numbers` has the long numbers, and
+the file `hash` has the hash of all others.
+
+- **Why:** a person reads the program on a web page of git, and another store gets the same things from it, not only things with the same names.
+- **Why the hash:** git puts two changed texts together line by line. Both sides can be right, and the result can give a call another meaning. With the hash, git stops at each such merge, and `giulia merge` makes it.
+- **Rejected:** the long numbers in the text. Nobody can read `wrap~k3f9a2m7qd`. **Rejected:** a driver for the merges of git, because each copy of the repository must install it.
+- **Cost:** in a program of 10,000 functions, the file `numbers` has 16 % of all bytes, and the digits below the line have 5 %.
+- **Shown by:** [SaveTest.jl](../../test/SaveTest.jl), and [ExchangeComparison.jl](../../test/ExchangeComparison.jl) with two servers that edit one program in two copies of a repository.
+
+## 71. A save writes only over its own files
+
+**Built. A proposal.** `giulia save` compares the files in the folder with the file `hash`. When they do not fit, it is refused and names the files that changed.
+
+- **Why:** a person can change a file by hand, and git does not have this change yet. A save would destroy it.
+- **Rejected:** a save that always writes, because nobody sees the loss. **Rejected:** a list of the saved files in the store, because the files can come from another machine.
+- **Cost:** a save reads all files of the folder. This needs 0.4 ms for 100 files, and their hash needs 4 ms for 2.27 MB.
+- **Shown by:** [SaveTest.jl](../../test/SaveTest.jl).
+
+## 72. Each commit gets a program
+
+**Built. A proposal.** `giulia load` reads a commit and all commits before it that the store does not know. Each one becomes a program that was made from the programs of its parents.
+
+- **Why:** a merge needs the last common program of both sides. Without it, each difference is a conflict.
+- **Why not all at once:** each commit is one change of the store, and the branch moves at the end. So a load that stops leaves the branch as it was, and the next one goes on from there.
+- **Rejected:** only the programs at the two ends and at their last common commit. Then a later merge can need a commit that nobody read, and git can not have it any more.
+- **Cost:** in a program of 10,000 functions, 36 ms for each commit in a history of 1,000 commits, and 0.7 kB in the store for each one.
+- **Shown by:** [LoadTest.jl](../../test/LoadTest.jl) and [ExchangeComparison.jl](../../test/ExchangeComparison.jl).
+
+## 73. A load compares what it made with all files
+
+**Built. A proposal.** The load reads the files that changed. Then it prints the new program and compares each file with the one in git.
+
+- **Why:** a plain name in a file that did not change can mean another thing after the change of another file. The comparison finds each such file, and no rule has to list the cases.
+- **Why it is enough:** the files say all about a program but the keys of the places. So two programs with equal files have the same things.
+- **The keys of the places** come from the programs that the commit was made from. After a merge of git, a thing that came from the second parent keeps the key that it had there. So
+  `giulia merge` does not see it as a thing that moved.
+- **Rejected:** a load that reads all files each time, because a program of 10,000 functions then needs about 0.5 s for each commit.
+- **Shown by:** [LoadComparison.jl](../../test/LoadComparison.jl), which loads the files of random programs into other ones.
+
+## 74. A query reads the things, and not files
+
+**Built. A proposal, and the owner accepted the four queries and their forms.** `uses`, `list`, `compare` and `show` are functions of the compiler, in its own
+language. The server only writes their answers as JSON.
+
+- **Why:** of 10,492 steps in which agents read something, 31 % asked where a thing is used or defined. The compiler knows each use of each thing. So `uses` finds no comment, no other thing
+  with the same name, and no part of a longer word, which a search in files gives too. [The plan](../../plan/pending/the-tools-of-an-agent-are-functions.md) has the counts.
+- **Why in the compiler:** the code of an agent will call the same functions. With the server in Giulia, only the lines that write JSON change.
+- **The whole lines of a use,** and not only its place: an agent sees the arguments of a call, and needs no other request for them.
+- **The limit of 10,000 characters** is for the memory of the agent. The answer says how many entries it left out, so an agent never takes a part for the whole.
+- **`show` has no limit:** an agent that changes a cut text and sends it back would lose the rest of the definition.
+- **A kept text for each definition:** a search in all texts prints only the definitions that changed after the last search.
+- **Rejected:** a table of the words of all texts. The search in the 1.7 MB of text of 10,000 definitions needs 2 ms without it.
+- **Cost:** the first search prints each definition. For 10,000 definitions this takes 0.15 s and 195 MB, which the compiler gives back when it starts again. Each later search looks at each definition, to see if its
+  text is still right, and this is most of its time.
+- **Shown by:** [QueryTest.jl](../../test/QueryTest.jl) and [QueryComparison.jl](../../test/QueryComparison.jl).
+
+## 75. A whole text makes the program equal to it
+
+**Built. That text is always a fallback, also for the whole program: the owner. The form and the rules: a proposal.** `show` prints the program with the line `# group motion.gl` before each group. `set --whole`
+makes the program equal to such a text, so a definition that is not in it is deleted.
+
+- **Why:** a large change of many definitions, or of their order, is one text and one request. An agent can make it with any tool that changes a text.
+- **Why `--whole` is a word of the request:** the system can not know that a text is complete. Without the word, no text deletes a definition.
+- **Why a line and not a word of the language:** stock Julia reads the text too, and the line is in no file of git, because each group has a file of its own there. The same line gives a plain `set` the groups of
+  new definitions.
+- **The refusals:** an empty text, and a whole program without the line of a group. A shell command that fails can make an empty text, and it must not delete a program. An agent that wants an empty group sends its line alone.
+- **`--numbers`:** without its number, a definition with another name is a new thing, and each use of the old one gets an error. With it, the same text is a new name.
+- **Rejected:** a text with the numbers as the normal form. An agent reads them in each definition, and needs them only for this one case.
+- **Cost:** a definition can not have a comment that starts with such a line.
+- **Shown by:** [WholeTextTest.jl](../../test/WholeTextTest.jl) and [WholeTextComparison.jl](../../test/WholeTextComparison.jl).
+
+## 76. An edit runs the tests
+
+**Built. For `set`, a proposal in the plan that the owner approved. For the three others, a proposal that the owner accepted.** `set`, `delete`, `bind` and `merge` store the program, run the tests that the edit
+reaches, and put their results into the answer.
+
+- **Why:** an agent wants the results after each edit. One request in place of two saves the agent a step of thought, which needs more time than the tests.
+- **Why these four:** they can change the result of a test. `rename` and `move` can not, so they stay as fast as they are.
+- **Why the program is stored first:** nothing is lost when a test has no end or the agent ends the command. The exit code is 0 as soon as the edit is stored, because the edit is what the request wanted.
+- **Rejected:** a program that is stored only when its tests pass. An agent then can not store half of a change, and another agent can not see it.
+- **Cost:** an agent that makes many edits before it wants a result waits for the tests of each one. One text with all of them has no such cost.
+- **Shown by:** [WholeTextTest.jl](../../test/WholeTextTest.jl).
+
+## 77. Each request has a process of its own, which writes the store
+
+**Built in the server in the language, for `branch`, `delete-branch`, `show` and the edits. A proposal** in [step 6 of the plan](../../plan/pending/the-compiler-compiles-itself.md#86-the-design-of-step-6). The server
+makes a copy of itself for each request. The copy opens the store, reads only what the compiler asks for, and writes its edit in one transaction, which also moves the branch.
+
+- **Why:** a request that ends in the middle wrote nothing, so the rule "completely, or not at all" needs no code. Requests work at the same time, and a server without requests has almost no memory.
+- **Why the store gives the questions one at a time:** an edit of one definition reaches about 50 questions of a program with 10,000 functions. To read the 120,000 questions of such a program needs much more time and memory.
+- **When another agent was faster:** the transaction sees that the branch has another program. The request cancels the transaction, opens the new program, merges its edit into it, and writes again.
+- **The keeper** is the one process that stays: a copy of the server that holds the store open and brings the log of SQLite into the database after each pause of 10 s.
+- **A process that gets `SIGKILL`** in its transaction leaves the store as it was before. A request, a compile process, the process of the tests, the copy that makes the message of a run, the
+  copy of `load` for a commit and the keeper each end alone, and the answer of the request says why.
+- **Rejected:** a server that holds each program in memory and is the only one that writes, as the server in Julia. It needs about 100 kB for each function, and a fault in one request can stop all others.
+  Each copy for a request would also copy the table of pages of all programs: a copy of a process with 1,320 MB, which is 8 programs of 10,000 functions, takes 40 to 59 ms ([decision 94](#94-a-holder-keeps-the-newest-program-of-a-branch)).
+- **Cost:** a request that reads the whole program, such as `show` of all of it, reads each thing from the store: 193 ms for `show main` with 10,000 functions. [Decision 94](#94-a-holder-keeps-the-newest-program-of-a-branch)
+  plans a holder for each branch, which keeps this program in memory.
+- **Shown by:** [ServerComparison.jl](../../test/ServerComparison.jl), which compares the answers and the stores of the two servers, the probe [store-requests.c](../../probe/store-requests.c), and the
+  testsets "a process of the server that gets SIGKILL stops only its own work" and "a copy of load that gets SIGKILL stops the load, and the store keeps each program whole" of
+  [NewServerTest.jl](../../test/NewServerTest.jl). They kill each kind of process, and a process that holds the lock of SQLite for a write.
+
+## 78. A check is apart from its program
+
+**Built in the server in the language. A proposal** in the same step. A check holds what the compiler found for a program. It names its compiler, as a hash of the versions of the functions of the compiler and of
+its settings.
+
+- **Why:** the same program gets other answers when the compiler, its settings or a library of C changes. A branch that gets an old program back finds its old check.
+- **Another compiler:** a request that opens a program with a check of another compiler finds each answer again, and writes a new check with a line of its own.
+- **The check of an edit starts at the program before the edit,** so the request can ask for the answer before the edit, such as the old result type of a function.
+- **Rejected:** answers that belong to the program. A new compiler then must change old programs, or the store loses what the old compiler found.
+- **Cost:** the first request after a new compiler checks the whole program.
+- **Shown by:** [ServerComparison.jl](../../test/ServerComparison.jl), which starts the server again with other settings.
+
+## 79. A program that runs learns of a new program from a file
+
+**Built in the server in the language, for `run`. A proposal** in [step 6 of the plan](../../plan/pending/the-compiler-compiles-itself.md#86-the-design-of-step-6). The request of `run` is a copy
+of the server that stays with its client. No request knows the others, so a request that adds or moves a branch tells them through the file `news` in the folder of the store.
+
+- **The news:** after its commit, a request that added or moved a branch writes one byte into `news`. Each run waits for a change of the file with `inotify`, reads the program of its branch, and sends
+  a message when the program is new. A run that missed a change sees the newest program at the next one, because it reads the branch and not the news.
+- **The message** comes from a copy of the request, with a connection of its own. A fault in the copy gives the line `{"program": …, "refused": "a fault in the server: …"}`, and the program runs on.
+- **A branch with a program that runs:** each run holds a shared lock of a file for its branch in `runs/`, which has the hash of the name of the branch. `delete-branch` takes the lock alone without
+  a wait, and refuses when it can not. A run that starts takes its lock first, and then reads the store again, so it never runs a branch that a deletion took away.
+- **Rejected:** a list of the runs in the server process. The server would then know the requests, and a fault in it would end each run.
+- **Rejected:** a row in the store for each run. A run that ends with a fault leaves its row, and a lock of a file ends with its process.
+- **Cost:** each edit that moves a branch wakes each run, also the runs of other branches. Each of them then reads one row.
+- **Shown by:** the test "a program runs, takes each new program of its branch, and refuses another state" in [NewServerTest.jl](../../test/NewServerTest.jl).
+
+## 80. The code file has a number, and `collect` writes a new one
+
+**Built in the server in the language, for `collect`. A proposal** in [step 6 of the plan](../../plan/pending/the-compiler-compiles-itself.md#86-the-design-of-step-6). The server in Julia
+knows each process that can call a block, because it has them in its memory, so it gives a free place to new code. No request of the server in the language knows the others, so no
+request can know whether another one still calls a block.
+
+- **The number:** the table `code_file` has the number of the code file: `code-1`, `code-2`, and so on. A block keeps its place until `collect` writes a new file.
+- **A request** reads the places of its blocks and the number of their file in one state of the store. It opens the file with a shared lock (`flock`), and holds the lock until its end. So the
+  processes that it starts can open the file by its name. When `collect` took the file or a block away after this state, the request gets its code again in a newer state.
+- **`collect`** writes the blocks that stay into a new file, one after the other, and gives the store the new number and the new places in its transaction. After its transaction, it deletes
+  each older file whose lock it gets alone without a wait. It deletes a file while it has this lock, so a request that gets a shared lock of a file without a name knows that the file is gone.
+- **A program that runs** takes a new file only with a new program of its branch. The message then names the file, gives an entry for each slot that the run can call, and the place of the code
+  that calls `advance`. Until then its old file stays. The line of the message names only the functions whose block has another key.
+- **Rejected:** one file `code`, which `collect` replaces. A request whose state of the store is older than the replacement reads a block that `collect` took away.
+- **Rejected:** the blocks that stay at their old places in the new file. The file then never gets smaller, and a request must read all its places in one state anyway.
+- **Cost:** a collect that deletes a block copies each block that stays. A program that runs keeps one old file until the next program of its branch.
+- **Shown by:** the tests "collect deletes what no branch and no save needs", "a program that runs keeps its code file until it takes a new program" and "requests that run tests give
+  good answers while other requests collect" in [NewServerTest.jl](../../test/NewServerTest.jl). The tests do not reach the repeat of a request whose block went away.
+
+## 81. A seed is the code of a server with the slots of the store that wrote it
+
+**Built in [Seed.gl](../../server/Seed.gl). A proposal** in [step 3 of the plan](../../plan/pending/the-system-needs-no-julia.md#11-the-design-of-step-3). A seed is three
+files: `code` with a block for each function that `make_state()` and `advance` reach, in the order of their slots; `table` with the header and the slot and
+place of each block; and `source`, a text with the hash of the program, of the compiler and machine that made the code, and of the code that makes a block, and
+then a line for each function of the compiler.
+
+- **Why:** a block holds the numbers of the slots that it calls, so a seed must keep the numbers of the store that made the blocks. The server of the seed
+  has a program table of its own, so these numbers do not meet those of another store.
+- **The functions of the compiler** are those of the groups whose names start with `compiler/`. A line has the name as `show` writes it and the hash of
+  the text for LLVM with the numbers of the slots, so two stores give one program the same lines and the same bytes.
+- **Rejected:** a line with the name of the slot and the answer `ASK_CODE`. Both have the long numbers of things, which each store draws in another way.
+- **Rejected:** the files `parts` and `block-source` beside the other two. The plan asks for three files, and the text of `source` holds both.
+- **Shown by:** "a clone starts from a seed, and its compiler compiles itself to the same bytes" in [SeedTest.jl](../../test/SeedTest.jl).
+
+## 82. A clone compiles its server until the compiler gives its own code
+
+**Built in [Seed.gl](../../server/Seed.gl) and [Server.c](../../runtime/Server.c). A proposal** in step 3 of the plan. `runtime/Server.c` takes the code from the
+folder `server` of the store, and else from the folder `seed` beside the program `giulia`. When the store has no own code, and the folder of the program
+has `server/groups`, a copy of the server gives the branch `server` the files that this list names, and writes the seed of this branch into the folder
+`server` of the store. Then the server starts again with this code. When the compiler that made the code has another hash than the new one, the new one
+compiles the branch again. When the result has the same bytes, the server is ready. Else it starts one more time, and the third result must have the bytes of
+the second one.
+
+- **Why:** the seed is older than the source, and an old compiler can make other code than a new one, also when both are correct. A compiler that is equal
+  to the one that made its code gives the same code again, so the hash of the maker saves this compile.
+- **A store with the branch `server`** reads nothing from the clone after its first start. Step 7 of the plan of the compiler gives this branch its updates.
+- **`server/groups`** names the files of the server, because two files of `compiler/` are only for the compiler in Julia. A rule about the names would guess this.
+- **A run process without a version:** a person compiles it with `cc -std=c11 -D_GNU_SOURCE -O2 -rdynamic -o giulia runtime/*.c`, which gives no
+  `RUNTIME_VERSION`. Its version is then the hash of its file.
+- **Rejected:** a start that compares the source of the clone with the program of the seed, and compiles nothing when both are equal. A start then never
+  shows that the seed can compile the source.
+- **Cost:** the first start of a clone compiles the whole server one time, or two times when the seed has another compiler. The second probe of step 3
+  needed 4.4 s on two cores for one time, and 8.6 s for two.
+- **Shown by:** [SeedTest.jl](../../test/SeedTest.jl): "the seed in git starts a clone of this commit", and a source with an error, which stops the start
+  with the error.
+
+## 83. The server and a seed have the code of each x86-64 processor
+
+**Built in [Code.gl](../../server/Code.gl). A proposal** in step 3 of the plan. The store keeps two machines: the one of this processor for the tests and the
+runs, and the one of each x86-64 processor for the code of the server and of a seed. A block has its key and its machine, as before.
+
+- **Why:** a seed in git must run on each x86-64 processor, and the server can then copy its own code into a seed. Step 2 of the plan measured the difference:
+  the compiler compiled its source in 0.113 s with the general code, and in 0.110 s with the code for this processor.
+- **Rejected:** the code of this processor for the server of a store. `write-seed` would then compile the whole server again.
+
+## 84. Only the server in the language writes a seed or an executable
+
+**Built in [Seed.gl](../../server/Seed.gl) and [Build.gl](../../server/Build.gl). A proposal** in section 14 of
+[a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md). `giulia write-seed` and `giulia build` are commands of the server
+in the language. Both select the functions that a start function reaches, and both write their blocks with the same function, `make_code_image`. The server
+in Julia refuses both commands.
+
+- **Why:** the system moves away from Julia, and a second form of the same work in Julia must then go away again. With one form, the seed and the
+  executable can not give other bytes for the same program.
+- **Rejected:** both commands in both servers. The comparison of the two servers would then need a test for each one.
+- **Shown by:** [BuildTest.jl](../../test/BuildTest.jl): the server in Julia answers `only the server in the language builds an executable`.
+
+## 85. The test runner counts the memory of a process as `Pss_Anon`
+
+**Built in [Workers.jl](../../test/Workers.jl). A proposal** in step 3 of [the system needs no Julia](../../plan/pending/the-system-needs-no-julia.md#12-what-step-3-gave).
+The runner reads `Pss_Anon` of `/proc/<pid>/smaps_rollup` for each process of a test file. A page that many processes share counts in each one only for
+its part.
+
+- **Why:** a fork shares the pages of its parent until one of them writes a page. The copy that compiles the server has 1.27 GB and forks two processes. The
+  old measure counted 3.8 GB, while the group of the job used 1.4 GB, so the runner stopped a file that was under its limit.
+- **Rejected:** `resident - shared` of `/proc/<pid>/statm`, the measure before. It counts a shared page in each process that has it.
+- **Cost:** one read of `smaps_rollup` takes about 0.4 ms, so the runner reads it only for the processes of the test files.
+- **Shown by:** a file of [WorkersTest.jl](../../test/WorkersTest.jl) that forks three copies after it fills 320 MB. It passes under its limit of
+  700 MB, and it failed with the old measure.
+
+## 86. A request of an instance is a function
+
+**Planned** in [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). **That an instance is like a REPL: the owner. The form: a
+proposal.** The arguments of the function are the variables of the instance. Its result is the value of the last expression, with each new variable.
+
+- **Why:** the language has no global state, and the compiler checks a request as each other function. An error in the types is found before the code runs.
+- **Rejected:** global variables, as in the REPL of Julia. A function that reads one depends on more than its arguments, and the compiler could not check it
+  alone.
+- **Cost:** a request holds no definition. A function that an agent needs only for some requests goes into the branch, and the agent deletes it later.
+
+## 87. The tools are a program of their own
+
+**Planned** in [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). **Few commands and the same functions in code: the owner.
+The form: a proposal.** The functions that the commands call are a program of Giulia. The server chooses its version, as it chooses the compiler. One table
+gives each command its function, and the help comes from this table and from the comment of each function.
+
+- **Why:** the program of an agent names no tool, so a new version of the tools changes no program. A command and code call the same function, so they give
+  the same answer.
+- **Rejected:** the tools in the program of each agent. Each program then has a copy, and a change of the tools is an edit of each program.
+- **Cost:** a request binds a name in the program of the agent and in the tools. When both have the name, the request is refused, and the agent writes the
+  number of the thing that it means.
+
+## 88. An edit by code waits for the end of the code
+
+**Planned** in [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). **That a request takes effect completely, or not at all:
+the owner. The form: a proposal.** The server holds the program that the code of a request changes in memory. When the code ends well, it stores one
+program and moves the branch.
+
+- **Why:** a change in 40 places is one edit, with one check, one compile and one run of the tests. When the code stops at the 25th place, the branch is
+  as it was.
+- **Rejected:** an edit for each change. A request that stops then leaves a half-done program, and each change costs a check.
+- **Cost:** when another agent changes the branch while the code runs, the request fails, and nothing takes effect. The agent sends it again. A request that
+  only reads goes on with the program that it started with.
+
+## 89. An executable takes the half of the addresses that a limit gives
+
+**Built in [Executable.c](../../runtime/Executable.c). A proposal** in section 17 of
+[a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md). The region of an executable has the size of the memory of the
+machine, and it reserves only addresses. When the system gives fewer addresses, because of `ulimit -v` or of the strict count of
+`vm.overcommit_memory = 2`, the start halves the size until a map works, and then takes the half of this size.
+
+- **Why:** a person can start the file under a limit, and the program must run there too. The other half is for the stack, the C libraries and the
+  memory of C.
+- **Rejected:** a region with a fixed size, such as the 4 GB of a test. A large program then stops on a large machine.
+- **Rejected:** a size from `RLIMIT_AS` alone. It does not see the strict count of the system.
+- **Shown by:** [BuildTest.jl](../../test/BuildTest.jl): under `ulimit -v 1000000`, a file prints its line, and a file that fills its memory ends with
+  the message of the memory.
+
+## 90. The slot of a type holds the description of the type
+
+**Built for the search for free memory. A proposal** in [step 2 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2). The search must know
+the size of each value in a page and the place of each pointer in it.
+
+- **The description** is a list of numbers of 8 bytes: the kind (a struct that can change, an array, or a text), the size of a value or of one element, the count of the pointers, and the
+  place of each pointer. A struct that can not change lies inside another value, so it adds its places to those of the value, and it has no description of its own.
+- **The block of elements:** the 8 bytes before it hold the number of the type of the array as a negative number, and the next 8 bytes how many elements have room. So each block in a page says
+  what it is.
+- **How it reaches a process:** the compiler answers the question of the code of the slot `type X` with a constant in a text for LLVM. LLVM computes each offset. The servers treat the slot as
+  a slot without a definition, as the slot of a C function. So no new kind of block and no new question exists. `collect` keeps the block of each C function and each
+  description that a function of a branch needs; the server in the language reads them from the `called_slots` of the answer about the function.
+- **Rejected:** a table of the descriptions that the server writes apart from the code. The server would need to know the layout of each type, which only the compiler knows.
+- **Cost:** a block for each type that a program makes, and 16 bytes more for each block of elements.
+- **Shown by:** the check of the memory, which each run process of the tests does after each call that ends, when `GIULIA_CHECK_MEMORY` is set. It walks the whole region and checks each value
+  and each pointer against the descriptions. The comparisons `servers` and `store` of [run-comparisons.jl](../../test/run-comparisons.jl) show that both servers keep the same blocks.
+
+## 91. A run keeps its values in pages, and a search frees each page without a live value
+
+**Built for the runs of `call_function`. The pages, the roots on the stack, the clear of a page and the limit of 256 MB: proposals** in
+[section 5 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#5-the-search-for-free-memory), which the owner approved. The owner put the
+search first on 2026-12-18. **The other points: proposals** in [section 16](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2).
+A run of a test, of a program that runs or of the server in the language keeps its values in pages of 64 KB. A search marks each value that the run
+can reach, and frees each page without a marked value.
+
+- **Why pages:** a page without a live value goes back as a whole, so the search needs no list of free places, and the code keeps its short way to
+  memory: a pointer that moves through the room of a page.
+- **Why the words of the stack:** the code has no map of the places of its pointers on the stack. So each word that can be an address counts. This is
+  never wrong, but it can keep a dead value alive. A word that points exactly to the end of a value counts, because LLVM can keep such an address.
+- **Why the marks of the last search:** a page that got no values after the last search has dead values between live ones. A word finds its value by
+  the marks, so a word that points into a dead value counts for nothing.
+- **Why a search clears only the marks of the pages in use:** `free_pages` clears the marks of a page when it frees it, so the marks of a free page are
+  clear. The pages up to the last one in use include the room that the run takes until the next search, and a copy of the process shares the marks
+  with it. A clear of the marks of all these pages gave a copy that shares 142.6 MB of live values 6,260 kB of its own in part 5 of the plan, and a
+  clear of the pages in use 2,424 kB. The owner agreed on 2026-12-19.
+- **Why a walk over the marks of a page reads 64 bits at a time:** a page has 8,192 marks, and most of them are clear. The moves, the corrections and
+  the check visit only the marks that are set. A test of each bit took 6 ms of 139 ms in a run of the compiler with one search. The owner agreed on
+  2026-12-19.
+- **Why a page is cleared before its use:** the code makes the block of elements before the array. A search between the two sees the block, whose
+  elements the code did not write yet. So these places must be 0.
+- **Why a block counts with all its room:** the code can hold the address of the elements in a register, without the array. The search then does not
+  know the count. A place behind the last element holds 0, or a value that each search kept, so it is always a value.
+- **Why `allocate` of the machine chooses the form:** a traced run pairs the values of its two runs by their places, and the compiler in the process
+  of Julia gives its region back as a whole. So these runs keep one region, and the compiler writes the same code for all runs.
+- **Why the setting of the tests counts the live values too:** a search after each 100 values costs as much as the live data. The server in the language
+  has much live data, so the tests would take a time that grows with its square. With the rule of the bytes, all searches together cost about as much
+  as the new values.
+- **Rejected:** a new value in a free place between the live values of a page. A word of the stack could then not find its value by the marks.
+  [Decision 92](#92-a-search-moves-the-values-of-each-nearly-empty-page) moves the live values out of a nearly empty page in place of this.
+- **Rejected:** a search in a traced run or in the compiler in the process of Julia, for the reasons above.
+- **Cost:** a run that takes less than 256 MB has no search. A page that a run uses again costs a clear: 8 ms for 256 MB, as step 1 of the plan measured.
+  With a search after each 100 values and the check after each call, the 31 test files took 93.9 s in 2 processes. Before the pages, with the check
+  only, they took 91.9 s.
+- **Shown by:** the test "the limits of a run" of [LanguageTest.jl](../../test/LanguageTest.jl), in which a function makes 20 MB of short-lived values
+  in a run of 1 MB; all test files and eight kinds of the random comparisons with the two settings of [Setup.jl](../../test/Setup.jl), whose check walks
+  each value that can live after each call. A function that makes 100.7 GB of short-lived values in a run of 1 GB, without the settings, gives the right
+  result in 6.1 s with its compile, after 375 searches.
+
+## 92. A search moves the values of each nearly empty page
+
+**Built for the runs of `call_function`. The rule of half a page, the fixed pages and the limit of a quarter of a small region: proposals** in
+[section 16 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2). A program that keeps each 100th
+value keeps one value in each page, so the frees of [decision 91](#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value)
+give no page back. After the frees, a search moves the values of each page with less than half of its bytes alive into free pages. The 8 bytes before
+an old value hold its new address. Then the search corrects each pointer of each marked value, and frees the emptied pages.
+
+- **Why a page that a word of the stack points into does not move:** the search does not know if a word of the stack is a pointer or a number. So it
+  can not change the word. Such a page stays where it is, and no word of the stack needs a correction.
+- **Why the frees come first:** a free page then takes the moved values, and a dead page never moves.
+- **Why less than half of a page:** a page that is more than half alive gives back less than half a page for a copy of more than half a page.
+- **Why a write only where a pointer changes:** a page with no moved value then stays clean, so a copy of the process shares it.
+- **Why a quarter of a region smaller than 1 GB:** with the limit of 256 MB, a small region is full before its first search, so no page is free for
+  the moves.
+- **Rejected:** a move of each live value at each search, as a copy of the whole memory. It writes each live page at each search.
+- **Rejected:** a list of the pages that point to a moved value. The search walks the marked values in any case.
+- **Cost:** with each page moved at each search, the 31 test files took 98.5 s in 2 processes, against 93.9 s without the moves. A program with few
+  moves pays a walk of the marked values.
+- **Shown by:** the test "the limits of a run" of [LanguageTest.jl](../../test/LanguageTest.jl), in which a function keeps each 100th value of 20 MB in
+  a run of 1 MB, and gives the right result also without the settings; all test files and ten kinds of the random comparisons with the three settings
+  of [Setup.jl](../../test/Setup.jl). With `GIULIA_MOVE_ALL`, which moves each page that can move, the tests made 27,137 searches in 1,235 processes.
+  One process emptied 11,311 pages, and at most 18 pages of one search did not move because a word of the stack pointed into them.
+
+## 93. `fix_address!` and `free_address!` are functions that the compiler knows
+
+**Built in [compiler/](../../compiler/) and [Machine.c](../../runtime/Machine.c). The owner decided on 2026-12-18** that both are functions that the compiler
+knows, with a helper in the machine, and not functions of the library. **The list with a count, the fault, and the block of an array: proposals** in
+[section 16 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2). When C keeps the address of a value
+after its call, the program calls `fix_address!(x)` before, and `free_address!(x)` later. The machine keeps a list of the fixed values with a count for
+each. A search marks each fixed value, and its page does not move.
+
+- **Why the machine:** the code reaches the memory only through the machine, as `allocate`, `grow` and `make_text` do. Each machine has the same two
+  functions, and only the search of the pages reads the list. In a region nothing moves or becomes free during a run.
+- **Why the compiler knows them:** the compiler knows the exact type at the call, so the checker refuses a value without an address, such as a number.
+  Julia refuses such a value in `pointer_from_objref` too.
+- **Why a count:** two parts of a program can fix the same value, and each one frees it when its C function does not need it any more.
+- **Why the page of the block of an array:** C gets the address of the elements of an array, which lie in a block of their own.
+- **Why `free_address!` of a value that is not fixed ends the run:** it shows a fault in the code that talks to C. Stock Julia gives the same message
+  with `error`.
+- **Rejected:** a function of the library with `x::Any`, which calls the run process with `ccall`. It needs `Any`, which part 2 of step 2 of the plan
+  of the calls adds. It is a second path to the memory, which the compiler in the process of Julia does not have. And it gives a number a box, which the
+  program fixes, while C never sees this box.
+- **Cost:** two names of the language, so the numbers of the names after them change. A store keeps its slots by their text, so no store changes. Two
+  fields of the machine. Stock Julia gets the two functions in each module of a program, from [StockJulia.jl](../../test/StockJulia.jl).
+- **Shown by:** the test "C functions" of [LanguageTest.jl](../../test/LanguageTest.jl), in which a C library keeps the address of bytes while the
+  program makes 2 MB of short-lived values, and each search moves each page that can move; a free of a value that is not fixed; the messages of the
+  checker and of the reader. In this test the array and its elements lie in one page, and a word of the stack that holds the array keeps the page at
+  its place. [Decision 96](#96-a-value-whose-address-c-saw-does-not-move) shows the move with the elements in another page.
+- **A `ccall` fixes too:** [decision 96](#96-a-value-whose-address-c-saw-does-not-move) keeps a value at its place after C saw its address, so a Julia
+  program needs no `fix_address!`. Both functions stay for an address that C gets in another way, and to end a fix.
+
+## 94. A holder keeps the newest program of a branch
+
+**Built in** [Holder.gl](../../server/Holder.gl), with each read in a copy of the holder. [The plan of the holder](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md)
+moves the reads into the holder itself. **The owner**, who decided that each request of a branch starts from the program of a holder, that the
+request that wrote a new program becomes the holder, that each branch has a holder of its own and the server none, and that a holder answers each read
+itself while each edit runs in a copy of it. The other parts are proposals in the plan. A holder is a copy of the server that keeps the newest program of its
+branch in memory, as [decision 7](#7-a-holder-exists-for-what-it-prepared) says for what a holder prepared. The server reads the command and the branch of a
+request with `MSG_PEEK`, and gives the connection to the holder of the branch with `SCM_RIGHTS`. A holder makes the copy for an edit with
+`clone(CLONE_PARENT | CLONE_PIDFD)`, so the server watches each copy as each request now.
+
+- **Why:** a request that reads the whole program reads each thing from the store ([decision 77](#77-each-request-has-a-process-of-its-own-which-writes-the-store)). Step 1 of the
+  plan measured the requests with 10,000 functions as copies of a holder: `show main` took 18.7 ms in place of 192.9 ms, and `list main` 8.6 ms in place of 90.3 ms.
+- **Why each read in the holder itself:** a copy of a process with 170 MB takes 1.6 ms. With the pages that the read writes, the copy had about 70 % of the 16.5 ms
+  of `list main position`. And what a read keeps in memory, such as the printed text of each definition, stays for the next read.
+- **Why each edit in a copy:** a request takes effect completely or not at all. A refused edit ends its copy, and the holder does not change. An edit in the
+  holder itself would have to undo what it changed in memory, and an edit with errors is common.
+- **Why the readers and the marks of the answers in memory:** as a copy of a holder that an edit made, an edit of a function that all others reach took 35.2 ms,
+  and 45.3 ms without a holder. A third of it was the marks: the copy wrote them into 56 MB of pages of the holder, which the system had to copy first. As a copy
+  of a holder that a load made, the edit also read the readers of each answer from SQLite, and took 64.3 ms in place of 54.5 ms. With the state of each
+  question in one list of bytes of the program, the edit in a copy of a holder that an edit made took 29.1 ms, and 47.4 ms without a holder, at a load of 7.2.
+- **Why the copy of an edit takes the written program as the one in the store:** the memory of a program keeps what the store had before the edit, because
+  the answer of the edit reads it. The next edit in the holder compares with it. Without the change, a `delete` after a `move` changed nothing, and a program
+  that ran refused a change of a struct that an edit took back.
+- **Why a count of collects:** `collect` changes the lines and the records of the programs that stay, so a holder must not answer from its program after a
+  collect. A request found `the store has no text 0`. The store counts each collect in the list `LIST_COLLECTS`, and a copy takes the program of its holder
+  only with the same count.
+- **Why the numbers of new texts:** a new request gives an answer the number of its text in the store, and reads the records that start with this answer.
+  A holder kept the number above `NEW_ANSWER` from the time when it computed the answer, so it made an answer again that a record had. A copy reads the
+  texts that the store got since the holder read its program.
+- **Why a holder keeps no connection to the store:** a copy of a process in a transaction of SQLite has the counts of its locks in memory, but not the
+  locks of the system, so a new connection in the copy can read without a lock. And each connection that a copy left open stayed in each next holder.
+- **Why `run` in a copy of the server:** a run lasts long, and a copy of a holder would keep the memory of the program of the holder for that time.
+- **Why a refused read throws:** today a refused request ends its own process. A holder must go on after a refused read, so it catches the exception of
+  [plan C](../../plan/pending/the-program-gets-its-memory-back.md).
+- **The ends:** a holder ends after 10 minutes without a request, and the holder that waited longest ends when a new one would be one more than N. The
+  variables `GIULIA_HOLDERS` (N, 8 if not set, 0 for no holders) and `GIULIA_HOLDER_PAUSE` (600 s if not set) change them.
+- **Memory:** a holder of 10,000 functions has 165 MB, and a copy for an edit shares it. Without a search for free memory, a holder had 221 MB after 100 edits.
+  The search of plan C gives back what the requests leave.
+- **Rejected:** the server as the holder. Each copy for a request would copy the table of pages of all programs: 1.6 ms for 170 MB, and 40 to 59 ms for 1,320 MB,
+  which is 8 programs of 10,000 functions. And the runtime starts the memory of the server again at each event (`start_run` in `runtime/Machine.c`), so a
+  holder waits inside one call. **Rejected:** each read in a copy of the holder, an edit in the holder itself, a holder for each program, and a holder that reads
+  the changes of each edit from the store.
+- **What a holder does not change:** the report of a failed test spends its time in the traced runs, and `save` spends 25 % of its time in the SHA-256 of the language.
+- **Shown by:** [HolderTest.jl](../../test/HolderTest.jl): each command gives the answer that it gives without holders, an edit makes the next holder, two
+  edits at the same time both hold, a request reads the program that a `load` gave, and the two ends. The kinds `servers` and `store` of
+  [run-comparisons.jl](../../test/run-comparisons.jl) find no difference with N = 2 and a pause of 1 s. The probes
+  [holder-server.patch](../../probe/holder-server.patch), [holder-times.jl](../../probe/holder-times.jl), [holder-pass.c](../../probe/holder-pass.c) and
+  [holder-profile.jl](../../probe/holder-profile.jl) gave the numbers above.
+
+## 95. `GC.gc()` starts a search, and a search gives free pages back to the system
+
+**Built in [compiler/](../../compiler/) and [Machine.c](../../runtime/Machine.c). `GC.gc()`: the owner agreed on 2026-12-18 to it as the first point
+of part 4 of [the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2). The form of Julia: the rule
+[GR-JULIA-PROGRAMS](../requirement/requirements.md#gr-julia-programs), which the owner gave on the same day. The pages for the next search:
+[section 5 of the plan](../../plan/pending/the-program-gets-its-memory-back.md#5-the-search-for-free-memory), which the owner approved. The other points:
+proposals.** `GC.gc()` and `GC.gc(full)` start a search in a run with pages. After each search, the machine gives back to the system each free page that
+the run wrote, beyond as many as the run can take until the next search. These are as many bytes as are alive, and at least 256 MB, or a quarter of
+a smaller region. Each search first clears 16 KB of the stack below its frame.
+
+- **Why `GC.gc()`:** a holder waits inside one call, so its run does not end. It needs a search between two reads, when it holds the least data.
+- **Why the give-back during the run:** the end of a run gives pages back, and a holder does not reach it. Without the give-back, a program that held
+  160 MB one time keeps 160 MB.
+- **Why the form of Julia:** a Julia program calls `GC.gc()`, and it must run in Giulia. Giulia has no modules, so the parser reads `GC.gc(...)` as one
+  name that the compiler knows. Each other name of the module, such as `GC.enable`, stays rejected. `full` changes nothing, because Giulia has one kind
+  of search. A use of the value of the call is rejected, as for `push!`, while Julia gives `nothing`.
+- **Why the pages for the bytes until the next search:** a run with more live data than 256 MB takes as many bytes as are alive before its next
+  search. With pages for only 256 MB, it gave pages back at each search and took them again from the system. `SeedTest`, whose clone starts a server,
+  then went over its limit of 60 s two times in a run of all files. With this rule it took 53.2 s, and 58.2 s on `main`.
+- **Why the clear of the stack:** the frames of a search lie where a function that returned had its frames. A word that the search does not write keeps
+  its old value, and an old address there keeps a dead value alive.
+- **Why `GC.gc()` does nothing in a region:** in a traced run and in the compiler in the process of Julia, nothing becomes free during a run.
+- **Cost:** one name of the language and one field of the machine. The numbers of the names after `GC.gc` change by 1, and a store keeps its slots
+  by their text, so no store changes. A clear of 16 KB before each search. A page that a run takes again after a give-back costs a fault of the
+  system in place of a clear.
+- **Shown by:** the test "a search on request" of [LanguageTest.jl](../../test/LanguageTest.jl). A function that uses its values after three searches
+  gives the result of stock Julia, and a run of 256 MB that drops 160 MB of arrays gives 95 MB back, as `/proc/self/statm` shows.
+  `run_large_arrays` of [LanguageProgram.gl](../../test/LanguageProgram.gl) calls `GC.gc(false)`, so the printer and the comparisons read it too.
+
+## 96. A value whose address C saw does not move
+
+**Built in [CFunction.gl](../../compiler/CFunction.gl), [Machine.c](../../runtime/Machine.c) and [TracedRun.c](../../runtime/TracedRun.c). The rule:
+the owner agreed on 2026-12-18, with [GR-JULIA-PROGRAMS](../requirement/requirements.md#gr-julia-programs). The bit in the header and the free of the
+bit: proposals in [part 4 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2), which the owner
+agreed to with the rule. The helper of the machine: a proposal.** When a `ccall` gives C the address of a text or of the elements of an array, the
+value does not move any more. It still becomes free when nothing holds it. `free_address!` ends this, so the value can move again.
+
+- **Why:** Julia never moves a value, so a Julia program has no `fix_address!`. Without this rule, a search moves the elements that C keeps, and the
+  program gives another result with no error.
+- **Why a bit in the header, and not the list of `fix_address!`:** a program can give C the same buffer at each call. The list needs a search for
+  each call, and the bit one write. The highest bit of the 4 bytes after the number of the type is free. The plan gives `objectid` the other 31 bits.
+- **Why the bit is on the array, and not on its block:** the 8 bytes before a block hold a negative number, so all their high bits are set. A Julia
+  program must hold the array while C uses its elements. So the search finds the bit on the array, and keeps the page of its block too, as for a
+  fixed array.
+- **Why a helper of the machine, and not a write in the code:** a constant text lies in the block of the code, which can not change. The machine writes
+  the bit only into the memory of the run: the pages, the region, or the two regions of a traced run. A constant never moves. `free_address!` writes
+  only a bit that is set, so it never writes into a constant.
+- **Why the bit in a region too, where nothing moves:** `free_address!` of a value that C saw must give the same outcome in a traced run as in a run
+  with pages.
+- **Cost:** one field of the machine, and a call of it for each text or array at each `ccall`. A page with a value that C saw does not move while the
+  value lives, so more pages can stay part empty.
+- **Shown by:** the test "C functions" of [LanguageTest.jl](../../test/LanguageTest.jl). `keep_address_as_in_julia` gives C the address of 1,000 bytes
+  without `fix_address!`, and the elements lie in another page than the array. Each search moves each page that can move. Without this rule, Giulia
+  gave the sum 0 and stock Julia 99500. Now both give 99500. `free_after_c` gives C a constant text and an array, frees the array, and its second free
+  ends the run.
+
+## 97. A search moves no value out of a page that a copy of the process shares
+
+**Built in [Machine.c](../../runtime/Machine.c). That the search asks the kernel about each page: the owner chose this on 2026-12-18, after the
+[probe](../../probe/shared-pages.c), in place of a rule for all pages until the copy ends. That the page of zeros of the kernel does not count: the
+owner agreed on 2026-12-19, after part 5 of the plan found it. The other points: proposals in
+[part 4 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2).** When a process makes a copy of
+itself, both share each page until one of them writes it, gives it back, or ends. Before it marks, the search reads `/proc/self/pagemap`, which has
+8 bytes for each page of 4 KB: bit 63 says that the page is in memory, and bit 56 that only this process maps it. A page of 64 KB is shared when one of
+its 16 pages is, and that page is not the page of zeros of the kernel. The search moves no value out of a shared page, and no value that a value in a
+shared page points to.
+
+- **Why:** a move writes into the old page, and the kernel then makes a second copy of it. A holder makes a copy of itself for each request.
+- **Why the kernel, and not the moment of the copy:** the machine does not learn that a copy was made, because the holder makes it with `clone3`
+  through a `ccall`. A rule for all pages until the copy ends would stop the moves of all older pages for the whole life of a copy, such as the next
+  holder. With the kernel, the rule ends for each page when it stops being shared, also in the parent.
+- **Why the pages that a shared page points to:** the correction of a pointer to a moved value would write into the shared page.
+- **Why not the page of zeros:** the kernel maps one page of zeros into each process where it read memory that it never wrote, and
+  `/proc/self/pagemap` gives it as shared. The search reads such memory itself, because it follows each place of the room of a block of elements, also
+  the places behind the last element. So the page of a block of a growing array counted as shared at the next search, and no value that the block
+  points to moved. A write there gives the process a new page in each case. The ioctl `PAGEMAP_SCAN` names the page of zeros (`PAGE_IS_PFNZERO`), and
+  the search asks it only for the 2 MB that hold a page that `/proc/self/pagemap` gives as shared. A kernel before Linux 6.7 does not know the ioctl,
+  and a build with older headers does not use it; then the page of zeros counts as shared, as before.
+- **Why the flag for the open:** the copy of a test or of a call is not dumpable, so that the system writes no report of its crash, and then only root
+  can open its pagemap. So the copy is dumpable only for the open. Without the file, each page counts as only here, and the search moves as before.
+- **Rejected:** that each search compares the process id with that of the last one, because only the copy learns of the copy, and nothing learns of
+  its end. A function of the language that makes the copy, because it is a new name, and a copy made through a `ccall` still gets moves.
+- **Cost:** one read of 8 bytes for each 4 KB page in use at each search: 2.9 to 3.4 ms for 256 MB in the probe. In a huge page of 2 MB, the parent
+  can read "only here" for a page that the copy still maps. A move then copies a page that is still shared, which costs memory and never gives a wrong
+  result.
+- **Shown by:** the test "a search on request" of [LanguageTest.jl](../../test/LanguageTest.jl). A function keeps 100,000 boxes, makes a copy of its
+  process with `fork`, and calls `GC.gc()` while the copy waits. Each search of the tests moves each page that can move. Its own memory
+  (`Private_Dirty` of `/proc/self/smaps_rollup`) grew by 4,860 kB before this rule, and by 944 kB with it, of which 800 kB is the list of the work of the
+  search. In the same test, a function keeps each 100th of 4 million boxes in an array: its run grew by 29 MB while the page of zeros counted as
+  shared, and by 2 MB without it.
+
+## 98. `objectid` gives a value its number as Julia does: from its contents, or from the run at the first ask
+
+**Built in [LlvmOperation.gl](../../compiler/LlvmOperation.gl), [LlvmHelper.gl](../../compiler/LlvmHelper.gl) and [Machine.c](../../runtime/Machine.c).
+That a value gets its number at the first ask, in the 4 bytes before it: section 5 of the
+[plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#5-the-search-for-free-memory), which the owner approved. The other points:
+proposals in part 4 of the same plan.** `objectid(x)` gives a `UInt64`, as in Julia. The compiler knows the type of `x`, so it writes the code for
+this type:
+
+| Type | The number |
+| --- | --- |
+| text | the hash of its bytes, as the text table of the compiler computes it, so two texts with the same bytes have the same number |
+| array, struct that can change | the next number of the run at the first ask, in the 31 low bits of the 4 bytes after the number of the type |
+| number, `Bool`, `Ptr{UInt8}` | a mix of its bits and its type with the last step of SplitMix64, so `1` and `UInt64(1)` differ |
+| struct that can not change | the hash of its name, mixed with the number of each field, so two such structs with the same fields have the same number |
+
+- **Why:** Julia promises the same. A value that can change has a number of its own, and each other value gets its number from its contents. Julia
+  takes the number of a value that can change from its address, but in Giulia a search can move the value.
+- **Why at the first ask:** most values never get a number, and a value keeps its number when it moves, because a move copies the 8 bytes before it.
+- **Why a counter in the machine:** each run of a traced run has a machine of its own, so both runs give the same numbers to the same values. After
+  2^31 - 1 numbers the counter starts again at 1. This does no harm, because an `IdDict` compares the values too.
+- **Why the hash of a text in LLVM:** the helper only reads, so a constant text in the block of the code, which can not change, gets a number too.
+- **Where it differs from stock Julia:** the numbers themselves, which
+  [section 4 of the plan](../../plan/pending/the-program-gets-its-memory-back.md#4-what-the-language-gets) allows.
+- **Shown by:** the function `run_object_ids` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which stock Julia runs too. It asks 17
+  questions, such as whether two arrays with the same elements differ, and both give "yes" to each. With the settings of the tests, its array and
+  its struct moved 1,398 times each in one run. The function keeps them from deep in the stack, because an old word of the stack keeps the page of a
+  value at its place.
+
 ## Open decisions
 
 | Question | Used now |
@@ -866,3 +1437,5 @@ branch uses.
 | Who writes the result type of a function? | The compiler finds it. An agent can write it. |
 | Must an accepted program give the result of stock Julia? | Yes |
 | Which name has the project in public? | `giulia`, which is close to the name of another tool for agents |
+| How does an agent write that a C function is pure: with a command of its own, or with a text? | The constant `const LIBC_strlen_is_pure = true` ([decision 9](#9-a-library-is-a-definition)) |
+| How does an agent say which program it read when it decides a merge conflict? | The decision is about the newest programs of the two branches |

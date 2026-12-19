@@ -1,0 +1,42 @@
+# The places of some texts in the order of the texts. Equal texts stay in their order.
+function compute_text_order(texts::Vector{String})
+    order = Int[]
+    for index in 1:length(texts)
+        push!(order, index)
+    end
+    size = 1
+    while size < length(order)
+        merged = Int[]
+        start = 1
+        while start <= length(order)
+            left = start
+            right = start + size
+            while left < start + size && left <= length(order) || right < start + 2 * size && right <= length(order)
+                is_right = left >= start + size || left > length(order)
+                if !is_right && right < start + 2 * size && right <= length(order)
+                    is_right = is_before(texts[order[right]], texts[order[left]])
+                end
+                if is_right
+                    push!(merged, order[right])
+                    right = right + 1
+                else
+                    push!(merged, order[left])
+                    left = left + 1
+                end
+            end
+            start = start + 2 * size
+        end
+        order = merged
+        size = 2 * size
+    end
+    return order
+end
+
+# The same texts in their order.
+function sort_shown_texts(texts::Vector{String})
+    sorted = String[]
+    for index in compute_text_order(texts)
+        push!(sorted, texts[index])
+    end
+    return sorted
+end

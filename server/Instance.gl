@@ -1,0 +1,823 @@
+# The instances of the agents. An instance is a run process that keeps the variables of an agent between its requests: `runtime/InstanceRun.c`, which describes
+# the numbers that it reads and writes. A copy of the holder of a branch starts it beside the server, so the server is its parent and keeps a row of it in the
+# table of the holders. Each request reaches it through its socket file, `instances/<name>`, and the instance takes one connection at a time. So the question
+# of the types of the variables and the request after it see the same variables.
+
+const INSTANCE_FOLDER = "instances"
+const INSTANCE_NAME_LIMIT = 64               # bytes, because a name is a part of the path of a file
+const INSTANCE_MEMORY_LIMIT = 4294967296     # `MEMORY_LIMIT` of `runtime/Runtime.h`
+const INSTANCE_TIME_LIMIT = 10000000         # microseconds of processor time for a request
+const INSTANCE_WAIT = 200                    # milliseconds that `instances` waits for the state of an instance; one that runs a request does not answer
+const INSTANCE_CONTROL = 3                   # the file of the end of the pair in the instance
+const INSTANCE_EVALUATE = 1                  # the kinds of the requests of an instance
+const INSTANCE_FORGET = 2
+const INSTANCE_STATE = 3
+const INSTANCE_STOP = 4
+const INSTANCE_UPDATE = 5
+const INSTANCE_TIME_MOST = 3600              # seconds that `--time` can give a request
+const INSTANCE_REFUSED = -1                  # the outcome of a request that does not fit the instance
+const CODE_FILE_REFUSAL = "collect wrote a new code file after the start of the instance, so the instance can not take new code; start a new instance"
+const CONNECTION_RESET = 104                 # `ECONNRESET`: the instance ended before it read the whole request
+
+# The state of an instance as it answers. The types are the texts of the compiler, with the long numbers of things.
+struct InstanceState
+    process::Int
+    memory::Int
+    program::Int
+    code_file::Int
+    age::Int                                 # seconds
+    has_backup::Bool
+    name::String
+    branch::String
+    names::Vector{String}
+    types::Vector{String}
+end
+
+# The bytes of an answer of an instance, and the place of the next part, counted from 0.
+mutable struct InstanceReader
+    bytes::Vector{UInt8}
+    place::Int
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the commands
+
+# Start an instance with the program of a branch. The copy of the holder gives the server its process and the end of a pair of sockets, so the server ends it
+# after the pause and at its own end.
+function answer_start(store::Store, holder::Holder, branch::String, name::String, has_backup::Bool)
+    reason = check_instance_name(name)
+    if reason != ""
+        refuse_request(store, reason)
+    end
+    if holder.socket < 0
+        refuse_request(store, "only a holder of the server can start an instance, and GIULIA_HOLDERS is 0, or the holder of the branch takes no request now")
+    end
+    if ncodeunits(name) + 1 + ncodeunits(branch) > BRANCH_LIMIT
+        refuse_request(store, "the name of the branch is too long for an instance")
+    end
+    number = get_branch_program(store, branch)
+    # The lock of the file stays until the instance has its own.
+    file = read_code_file_number(store)
+    if !open_code_file!(store, file)
+        refuse_request(store, "collect wrote a new code file at this time; start the instance again")
+    end
+    if !make_folder(INSTANCE_FOLDER)
+        check_call(-1, "make the folder of the instances")
+    end
+    pair = make_socket_pair()
+    started = start_instance_process(make_code_path(file), pair[2])
+    close_file(pair[2])
+    bytes = UInt8[]
+    for word in [0, 0, INSTANCE_MEMORY_LIMIT, make_flag(has_backup), INSTANCE_CONTROL, number, file]
+        append_word!(bytes, word)
+    end
+    append_instance_text!(bytes, make_instance_path(name))
+    append_instance_text!(bytes, name)
+    append_instance_text!(bytes, branch)
+    try_to_write(started.input, get_address(bytes), length(bytes))
+    close_file(started.input)
+    ready = make_bytes(1)
+    is_ready = read_bytes!(started.output, ready, 1, 1) == 1
+    close_file(started.output)
+    # The server also needs the process of an instance that did not start, because only its parent can wait for its end.
+    send_message(holder.socket, [MESSAGE_INSTANCE, started.process, number, make_flag(is_ready), 0], combine_texts([name, "\n", branch]), [pair[1]], 0)
+    close_file(pair[1])
+    if !is_ready
+        message = read_memory_file(started.errors)
+        if message == ""
+            message = "the process ended"
+        end
+        refuse_request(store, combine_texts(["the instance ", name, " can not start: ", remove_line_end(message)]))
+    end
+    close_file(started.errors)
+    writer = make_json_writer()
+    open_object!(writer)
+    write_text_field!(writer, "instance", name)
+    write_text_field!(writer, "branch", branch)
+    write_number_field!(writer, "program", number)
+    write_number_field!(writer, "process", started.process)
+    write_key!(writer, "backup")
+    append_text!(writer.bytes, show_flag(has_backup))
+    close_object!(writer)
+    return make_answer(true, writer)
+end
+
+# Run code in an instance. The copy compiles it as a function of the variables of the instance, with the program of the instance.
+function answer_evaluate(store::Store, holder::Holder, name::String, code::String, time_limit::Int)
+    connection = open_instance_connection(store, name)
+    state = ask_instance_state(store, connection)
+    bound = open_held_program(holder, store, state.program)
+    program = bound.program
+    bound_code = bind_request_code!(bound, state, code)
+    if bound.fault != ""
+        refuse_request(store, show_names(bound, bound.fault))
+    end
+    request = read_request_answer(program, find_question_text!(program, ASK_REQUEST, get_number!(program.names, make_request_text(state.names, state.types, bound_code))))
+    writer = make_json_writer()
+    open_object!(writer)
+    write_text_field!(writer, "instance", name)
+    write_number_field!(writer, "program", state.program)
+    if length(request.error_lines) > 0
+        write_key!(writer, "errors")
+        open_list!(writer)
+        for index in 1:length(request.error_lines)
+            start_value!(writer)
+            open_object!(writer)
+            write_number_field!(writer, "line", request.error_lines[index])
+            write_text_field!(writer, "message", show_names(bound, request.error_messages[index]))
+            close_object!(writer)
+        end
+        close_list!(writer)
+        write_newer_field!(writer, store, holder, bound, state)
+        close_object!(writer)
+        return make_answer(false, writer)
+    end
+    reader = InstanceReader(ask_instance(connection, make_evaluation(store, program, state, request, time_limit)), 0)
+    close_file(connection)
+    if length(reader.bytes) == 0
+        refuse_request(store, combine_texts(["the instance ", name, " ended during the request, and its variables are gone"]))
+    end
+    outcome = take_instance_number!(reader)
+    take_instance_number!(reader)
+    microseconds = take_instance_number!(reader)
+    changed = String[]
+    for index in 1:take_instance_number!(reader)
+        push!(changed, take_instance_text!(reader))
+    end
+    text = take_instance_text!(reader)
+    if outcome == INSTANCE_REFUSED
+        refuse_request(store, combine_texts(["the request does not fit the instance: ", text]))
+    end
+    write_text_field!(writer, "outcome", get_outcome_name(outcome))
+    if outcome != OUTCOME_PASSED
+        write_text_field!(writer, "reason", text)
+    elseif request.value_type != 0
+        write_text_field!(writer, "value", show_names(bound, text))
+        write_text_field!(writer, "type", show_names(bound, get_text(program.names, request.value_type)))
+    end
+    write_texts_field!(writer, "changed", changed)
+    if outcome != OUTCOME_PASSED && !state.has_backup
+        write_text_field!(writer, "note", "the instance has no backup, so the request can have changed its variables in part")
+    end
+    write_number_field!(writer, "milliseconds", div(microseconds, 1000))
+    write_newer_field!(writer, store, holder, bound, state)
+    close_object!(writer)
+    return make_answer(outcome == OUTCOME_PASSED, writer)
+end
+
+# The definitions that the branch of an instance has in another version than the program of the instance, as `compare` gives them. An instance keeps its
+# program, so the agent learns here that a request runs older code than the branch has.
+function write_newer_field!(writer::JsonWriter, store::Store, holder::Holder, bound::BoundProgram, state::InstanceState)
+    number = find_branch(store, state.branch)
+    if number == 0 || number == state.program
+        return
+    end
+    write_key!(writer, "newer")
+    open_object!(writer)
+    write_number_field!(writer, "program", number)
+    write_texts_field!(writer, "changed", list_newer_functions(bound, open_held_program(holder, store, number)))
+    close_object!(writer)
+end
+
+# The definitions that a newer program has in another version than the program of an instance, as `compare` names them.
+function list_newer_functions(bound::BoundProgram, newer::BoundProgram)
+    changed = list_compared_things(bound, newer)
+    slots = String[]
+    for kind in find_change_kinds(newer, changed)
+        if kind.change == "removed"
+            push!(slots, show_names(bound, kind.slot))
+        else
+            push!(slots, show_changed_names(newer, changed, kind.slot))
+        end
+    end
+    return sort_shown_texts(slots)
+end
+
+# ---------------------------------------------------------------------------------------------------------------------------------- the update
+
+# Give an instance the newest program of its branch. A variable that holds a struct that changed refuses the update, and the answer names the way to
+# each such struct. A search in the instance comes first: it leaves marks only on the values that the variables reach, so no later search reads a value
+# of a changed struct that no variable holds.
+function answer_update(store::Store, holder::Holder, name::String)
+    connection = open_instance_connection(store, name)
+    state = ask_instance_state(store, connection)
+    number = find_branch(store, state.branch)
+    if number == 0
+        refuse_request(store, combine_texts(["the branch ", state.branch, " of the instance ", name, " is gone"]))
+    end
+    writer = make_json_writer()
+    open_object!(writer)
+    write_text_field!(writer, "instance", name)
+    if number == state.program
+        close_file(connection)
+        write_number_field!(writer, "program", number)
+        write_texts_field!(writer, "changed", String[])
+        close_object!(writer)
+        return make_answer(true, writer)
+    end
+    if read_code_file_number(store) != state.code_file
+        refuse_request(store, CODE_FILE_REFUSAL)
+    end
+    bound = open_held_program(holder, store, state.program)
+    newest = open_held_program(holder, store, number)
+    old_values = OldValue[]
+    for index in 1:length(state.names)
+        find_old_values!(old_values, String[], bound.program, newest.program, state.names[index], state.types[index], state.names[index])
+    end
+    if length(old_values) > 0
+        close_file(connection)
+        write_number_field!(writer, "program", state.program)
+        write_number_field!(writer, "newest", number)
+        write_key!(writer, "old_values")
+        open_list!(writer)
+        for value in old_values
+            start_value!(writer)
+            open_object!(writer)
+            write_text_field!(writer, "variable", value.variable)
+            write_text_field!(writer, "way", show_names(bound, value.way))
+            write_text_field!(writer, "struct", show_names(bound, value.type))
+            close_object!(writer)
+        end
+        close_list!(writer)
+        close_object!(writer)
+        return make_answer(false, writer)
+    end
+    search_instance_memory(store, bound, state, connection, name)
+    bytes = UInt8[]
+    append_word!(bytes, INSTANCE_UPDATE)
+    append_word!(bytes, number)
+    reader = InstanceReader(ask_instance(connection, bytes), 0)
+    close_file(connection)
+    if length(reader.bytes) == 0
+        refuse_request(store, combine_texts(["the instance ", name, " ended during the request, and its variables are gone"]))
+    end
+    outcome = take_instance_number!(reader)
+    take_instance_number!(reader)
+    reason = take_instance_text!(reader)
+    if outcome == INSTANCE_REFUSED
+        refuse_request(store, reason)
+    end
+    write_number_field!(writer, "program", number)
+    write_number_field!(writer, "old_program", state.program)
+    write_texts_field!(writer, "changed", list_newer_functions(bound, newest))
+    close_object!(writer)
+    return make_answer(true, writer)
+end
+
+# Run `GC.gc()` in an instance with its own program, on the connection of the update.
+function search_instance_memory(store::Store, bound::BoundProgram, state::InstanceState, connection::Int, name::String)
+    program = bound.program
+    code = bind_request_code!(bound, state, "GC.gc()")
+    request = read_request_answer(program, find_question_text!(program, ASK_REQUEST, get_number!(program.names, make_request_text(state.names, state.types, code))))
+    if length(request.error_lines) > 0
+        error(combine_texts(["the search before the update does not compile: ", request.error_messages[1]]))
+    end
+    reader = InstanceReader(ask_instance(connection, make_evaluation(store, program, state, request, INSTANCE_TIME_LIMIT)), 0)
+    if length(reader.bytes) == 0
+        refuse_request(store, combine_texts(["the instance ", name, " ended during the request, and its variables are gone"]))
+    end
+    outcome = take_instance_number!(reader)
+    take_instance_number!(reader)
+    take_instance_number!(reader)
+    for index in 1:take_instance_number!(reader)
+        take_instance_text!(reader)
+    end
+    if outcome != OUTCOME_PASSED
+        refuse_request(store, combine_texts(["the search before the update stopped: ", take_instance_text!(reader)]))
+    end
+end
+
+# A struct that changed in a newer program, and the way from a variable of an instance to it.
+struct OldValue
+    variable::String
+    way::String
+    type::String                             # the struct, as the program of the instance names it
+end
+
+# Walk a type of a variable in the program of an instance and in a newer program, and add each struct that changed, with the way from the variable to
+# it. `walked` has each type that the walk went into, so a struct that holds itself ends the walk.
+function find_old_values!(found::Vector{OldValue}, walked::Vector{String}, old::Program, new::Program, variable::String, type::String, way::String)
+    if has_text(walked, type)
+        return
+    end
+    push!(walked, type)
+    old_type = get_number!(old.names, type)
+    if is_vector_type(old.names, old_type)
+        element = get_text(old.names, get_element_type(old.names, old_type))
+        find_old_values!(found, walked, old, new, variable, element, combine_texts([way, "[...]"]))
+        return
+    end
+    if is_plain_type(old_type) || old_type == NAME_STRING || !has_layout(old, old_type)
+        return
+    end
+    layout = ask_layout(old, old_type)
+    new_type = get_number!(new.names, type)
+    if !has_layout(new, new_type) || !has_same_fields(old, layout, new, ask_layout(new, new_type))
+        push!(found, OldValue(variable, way, type))
+        return
+    end
+    for index in 1:length(layout.field_types)
+        field_way = combine_texts([way, ".", get_text(old.names, layout.field_names[index])])
+        find_old_values!(found, walked, old, new, variable, get_text(old.names, layout.field_types[index]), field_way)
+    end
+end
+
+# Whether a struct has the same fields in two programs: the same flag `mutable`, and the same names and types in the same order.
+function has_same_fields(old::Program, layout::Layout, new::Program, newer::Layout)
+    if !is_layout_valid(newer) || layout.is_mutable != newer.is_mutable || length(layout.field_types) != length(newer.field_types)
+        return false
+    end
+    for index in 1:length(layout.field_types)
+        if get_text(old.names, layout.field_names[index]) != get_text(new.names, newer.field_names[index])
+            return false
+        end
+        if get_text(old.names, layout.field_types[index]) != get_text(new.names, newer.field_types[index])
+            return false
+        end
+    end
+    return true
+end
+
+# The microseconds of `--time <seconds>`, or -1 when the text is no whole number from 1 to `INSTANCE_TIME_MOST`.
+function read_time_limit(text::String)
+    if ncodeunits(text) == 0 || ncodeunits(text) > 4
+        return 0 - 1
+    end
+    for index in 1:ncodeunits(text)
+        if get_byte(text, index) < 48 || get_byte(text, index) > 57
+            return 0 - 1
+        end
+    end
+    seconds = read_number_text(text)
+    if seconds < 1 || seconds > INSTANCE_TIME_MOST
+        return 0 - 1
+    end
+    return seconds * 1000000
+end
+
+function answer_forget(store::Store, name::String, variables::Vector{String})
+    connection = open_instance_connection(store, name)
+    bytes = UInt8[]
+    append_word!(bytes, INSTANCE_FORGET)
+    append_word!(bytes, length(variables))
+    for variable in variables
+        append_instance_text!(bytes, variable)
+    end
+    reader = InstanceReader(ask_instance(connection, bytes), 0)
+    close_file(connection)
+    if length(reader.bytes) == 0
+        refuse_request(store, combine_texts(["the instance ", name, " ended during the request"]))
+    end
+    take_instance_number!(reader)
+    forgotten = String[]
+    for index in 1:take_instance_number!(reader)
+        push!(forgotten, take_instance_text!(reader))
+    end
+    writer = make_json_writer()
+    open_object!(writer)
+    write_text_field!(writer, "instance", name)
+    write_texts_field!(writer, "forgotten", forgotten)
+    close_object!(writer)
+    return make_answer(true, writer)
+end
+
+# End an instance after the request that it runs now. The server deletes its socket file when its last process ended.
+function answer_stop(store::Store, name::String)
+    connection = open_instance_connection(store, name)
+    bytes = UInt8[]
+    append_word!(bytes, INSTANCE_STOP)
+    reader = InstanceReader(ask_instance(connection, bytes), 0)
+    close_file(connection)
+    if length(reader.bytes) == 0
+        refuse_request(store, combine_texts(["the instance ", name, " ended during the request"]))
+    end
+    writer = make_json_writer()
+    open_object!(writer)
+    write_text_field!(writer, "stopped", name)
+    write_number_field!(writer, "process", take_instance_number!(reader))
+    close_object!(writer)
+    return make_answer(true, writer)
+end
+
+# Stop each instance of a branch, and return their names. An instance that runs a request gives its state after the end of the request, so this waits for
+# the requests that run. Each instance gets its request before the first answer is read, so the waits overlap.
+function stop_branch_instances(branch::String)
+    names = String[]
+    connections = Int[]
+    for entry in list_folder(INSTANCE_FOLDER)
+        if !entry.is_folder
+            connection = connect_to_instance(entry.name)
+            if connection >= 0
+                bytes = UInt8[]
+                append_word!(bytes, INSTANCE_STATE)
+                if send_instance_request(connection, bytes)
+                    push!(names, entry.name)
+                    push!(connections, connection)
+                else
+                    close_file(connection)
+                end
+            end
+        end
+    end
+    stopped = String[]
+    for index in 1:length(connections)
+        answer = read_instance_answer(connections[index])
+        if length(answer) > 0 && read_instance_state(answer).branch == branch
+            bytes = UInt8[]
+            append_word!(bytes, INSTANCE_STOP)
+            if length(ask_instance(connections[index], bytes)) > 0
+                push!(stopped, names[index])
+            end
+        end
+        close_file(connections[index])
+    end
+    return sort_shown_texts(stopped)
+end
+
+# The state of each instance. An instance that runs a request is busy and says nothing.
+function answer_instances(store::Store)
+    names = String[]
+    for entry in list_folder(INSTANCE_FOLDER)
+        if !entry.is_folder
+            push!(names, entry.name)
+        end
+    end
+    programs = BoundProgram[]
+    writer = make_json_writer()
+    open_object!(writer)
+    write_key!(writer, "instances")
+    open_list!(writer)
+    for name in sort_shown_texts(names)
+        connection = connect_to_instance(name)
+        if connection >= 0
+            bytes = UInt8[]
+            append_word!(bytes, INSTANCE_STATE)
+            answer = UInt8[]
+            if send_instance_request(connection, bytes) && wait_for_reading(connection, INSTANCE_WAIT)
+                answer = read_instance_answer(connection)
+            end
+            close_file(connection)
+            start_value!(writer)
+            open_object!(writer)
+            write_text_field!(writer, "name", name)
+            if length(answer) == 0
+                write_key!(writer, "busy")
+                append_text!(writer.bytes, "true")
+            else
+                write_instance_state!(writer, store, programs, read_instance_state(answer))
+            end
+            close_object!(writer)
+        end
+    end
+    close_list!(writer)
+    close_object!(writer)
+    return make_answer(true, writer)
+end
+
+function write_instance_state!(writer::JsonWriter, store::Store, programs::Vector{BoundProgram}, state::InstanceState)
+    bound = find_listed_program!(store, programs, state.program)
+    write_text_field!(writer, "branch", state.branch)
+    write_number_field!(writer, "program", state.program)
+    write_number_field!(writer, "process", state.process)
+    write_number_field!(writer, "seconds", state.age)
+    write_number_field!(writer, "memory", state.memory)
+    write_key!(writer, "backup")
+    append_text!(writer.bytes, show_flag(state.has_backup))
+    write_key!(writer, "variables")
+    open_list!(writer)
+    for index in 1:length(state.names)
+        start_value!(writer)
+        open_object!(writer)
+        write_text_field!(writer, "name", state.names[index])
+        write_text_field!(writer, "type", show_names(bound, state.types[index]))
+        close_object!(writer)
+    end
+    close_list!(writer)
+end
+
+# A program that the list of the instances opened, which it opens one time for each number.
+function find_listed_program!(store::Store, programs::Vector{BoundProgram}, number::Int)
+    for bound in programs
+        if bound.program.store.program == number
+            return bound
+        end
+    end
+    bound = open_program(store, number)
+    push!(programs, bound)
+    return bound
+end
+
+# --------------------------------------------------------------------------------------------------------------------------------- the code
+
+# The code of a request with the long number of its thing in the place of each name that means a thing, as the binder does for the text of a definition. The
+# code keeps its lines, so each error of the compiler has the line of the agent. When a name means more than one thing, `bound.fault` says it.
+function bind_request_code!(bound::BoundProgram, state::InstanceState, code::String)
+    names = bound.program.names
+    variables = Int[]
+    types = Int[]
+    for index in 1:length(state.names)
+        push!(variables, get_number!(names, state.names[index]))
+        push!(types, get_number!(names, state.types[index]))
+    end
+    request = read_request(code, names, variables, types)
+    if length(request.reading.error_lines) > 0
+        # The compiler gives the same errors.
+        return code
+    end
+    written = Int[]
+    numbers = Int[]
+    for use in collect_uses(names, request.tree)
+        if use.role != USE_OWNER && use.role != USE_MEMBER && use.role != USE_FIELD
+            name = get_used_name(names, use)
+            index = find_used_thing!(bound, name)
+            if bound.fault != ""
+                return code
+            end
+            if index != 0 && find_number_place(written, name) == 0
+                push!(written, name)
+                push!(numbers, load_thing!(bound, index).number)
+            end
+        end
+    end
+    bytes = UInt8[]
+    place = 1
+    for token in read_tokens(code, names).tokens
+        if token.kind == TOKEN_NAME && find_number_place(written, token.name) != 0
+            append_text!(bytes, get_text_part(code, place, token.first - 1))
+            append_text!(bytes, "var\"")
+            append_text!(bytes, get_text(names, numbers[find_number_place(written, token.name)]))
+            append_text!(bytes, "\"")
+            place = token.last + 1
+        end
+    end
+    append_text!(bytes, get_text_part(code, place, ncodeunits(code)))
+    return make_text(bytes)
+end
+
+# The request `evaluate` for the instance: the table entries of each slot that the code reaches, and the code. The code of the request is a block in the code
+# file whose key is the number of its text for LLVM, so the same code with the same types of variables compiles one time.
+function make_evaluation(store::Store, program::Program, state::InstanceState, request::RequestAnswer, time_limit::Int)
+    code = read_code(program, request.code)
+    used = Int[]
+    for index in 2:length(code.slots)
+        push!(used, code.slots[index])
+    end
+    reached = find_reached_slots(program, used)
+    use = use_code!(program, reached, String[])
+    if use.fault != ""
+        error(use.fault)
+    end
+    numbers = [0]
+    for slot in used
+        push!(numbers, find_slot_number(use, reached, slot))
+    end
+    place = use_request_code!(program, fill_slot_numbers(code.text, numbers))
+    if use.file != state.code_file || read_code_file_number(store) != state.code_file
+        refuse_request(store, CODE_FILE_REFUSAL)
+    end
+    largest = 0
+    for number in use.numbers
+        if number > largest
+            largest = number
+        end
+    end
+    layout = request.layout
+    bytes = UInt8[]
+    for word in [INSTANCE_EVALUATE, largest, length(reached)]
+        append_word!(bytes, word)
+    end
+    for index in 1:length(reached)
+        append_word!(bytes, use.numbers[index])
+        append_word!(bytes, use.places[index])
+    end
+    for word in [place, time_limit, layout.argument_size, length(request.arguments)]
+        append_word!(bytes, word)
+    end
+    for index in 1:length(request.arguments)
+        append_instance_text!(bytes, state.names[request.arguments[index]])
+        append_instance_text!(bytes, state.types[request.arguments[index]])
+        append_word!(bytes, layout.argument_offsets[index])
+        append_word!(bytes, layout.argument_sizes[index])
+    end
+    append_word!(bytes, layout.value_size)
+    append_instance_text!(bytes, request.description)
+    append_word!(bytes, layout.result_size)
+    append_word!(bytes, length(request.result_names))
+    for index in 1:length(request.result_names)
+        append_instance_text!(bytes, get_text(program.names, request.result_names[index]))
+        append_instance_text!(bytes, get_text(program.names, request.result_types[index]))
+        append_word!(bytes, layout.flag_offsets[index])
+        append_word!(bytes, layout.result_offsets[index])
+        append_word!(bytes, layout.result_sizes[index])
+    end
+    return bytes
+end
+
+# ----------------------------------------------------------------------------------------------------------------------------- the process
+
+# Why a text can not be the name of an instance, or "".
+function check_instance_name(name::String)
+    if ncodeunits(name) == 0 || ncodeunits(name) > INSTANCE_NAME_LIMIT
+        return "the name of an instance has 1 to 64 letters, digits, - and _"
+    end
+    for index in 1:ncodeunits(name)
+        byte = get_byte(name, index)
+        if !is_digit(byte) && !(byte >= 65 && byte <= 90) && !(byte >= 97 && byte <= 122) && byte != 45 && byte != 95
+            return "the name of an instance has 1 to 64 letters, digits, - and _"
+        end
+    end
+    return ""
+end
+
+function make_instance_path(name::String)
+    return combine_texts([INSTANCE_FOLDER, "/", name])
+end
+
+# Start the run process of an instance beside the server, with a pipe for its input and one for its output, a file in memory for its messages, and the end
+# of a pair as its control socket.
+function start_instance_process(code_path::String, control::Int)
+    inputs = make_pipe()
+    outputs = make_pipe()
+    errors = make_memory_file()
+    program = read_link("/proc/self/exe")
+    arguments = [program, "run-instance", code_path]
+    addresses = Int[]
+    for argument in arguments
+        push!(addresses, get_text_address(argument))
+    end
+    push!(addresses, 0)
+    process = copy_beside_parent()
+    if process == 0
+        replace_file(0, inputs[1])
+        replace_file(1, outputs[2])
+        replace_file(2, errors)
+        if control == INSTANCE_CONTROL
+            # A file that already has the number keeps the mark that closes it at the start of the program.
+            ccall((:fcntl, LIBC), Int32, (Int32, Int32, Int32), Int32(control), Int32(2), Int32(0))
+        else
+            replace_file(INSTANCE_CONTROL, control)
+        end
+        ccall((:signal, LIBC), Int, (Int32, Int), Int32(13), 0)
+        ccall((:execv, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}), program, addresses)
+        write_text(2, combine_texts(["can not start ", program, ": ", describe_error()]))
+        end_process(NOT_STARTED)
+    end
+    close_file(inputs[1])
+    close_file(outputs[2])
+    return StartedProgram(process, inputs[2], outputs[1], errors)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the requests
+
+# Open a connection to an instance. Return -1 when no instance has the name.
+function connect_to_instance(name::String)
+    connection = check_call(Int(ccall((:socket, LIBC), Int32, (Int32, Int32, Int32), Int32(SOCKET_FAMILY), Int32(CLOSE_ON_EXEC | 1), Int32(0))), "make a socket")
+    address = UInt8[]
+    append_byte!(address, SOCKET_FAMILY)
+    append_byte!(address, 0)
+    append_text!(address, make_instance_path(name))
+    append_byte!(address, 0)
+    if ccall((:connect, LIBC), Int32, (Int32, Ptr{UInt8}, UInt32), Int32(connection), address, UInt32(length(address))) != Int32(0)
+        close_file(connection)
+        return 0 - 1
+    end
+    return connection
+end
+
+function open_instance_connection(store::Store, name::String)
+    reason = check_instance_name(name)
+    if reason != ""
+        refuse_request(store, reason)
+    end
+    connection = connect_to_instance(name)
+    if connection < 0
+        refuse_request(store, combine_texts(["there is no instance ", name]))
+    end
+    return connection
+end
+
+function ask_instance_state(store::Store, connection::Int)
+    bytes = UInt8[]
+    append_word!(bytes, INSTANCE_STATE)
+    answer = ask_instance(connection, bytes)
+    if length(answer) == 0
+        refuse_request(store, "the instance ended during the request")
+    end
+    return read_instance_state(answer)
+end
+
+function read_instance_state(answer::Vector{UInt8})
+    reader = InstanceReader(answer, 0)
+    process = take_instance_number!(reader)
+    memory = take_instance_number!(reader)
+    program = take_instance_number!(reader)
+    code_file = take_instance_number!(reader)
+    age = take_instance_number!(reader)
+    has_backup = take_instance_number!(reader) == 1
+    name = take_instance_text!(reader)
+    branch = take_instance_text!(reader)
+    names = String[]
+    types = String[]
+    for index in 1:take_instance_number!(reader)
+        push!(names, take_instance_text!(reader))
+        push!(types, take_instance_text!(reader))
+    end
+    return InstanceState(process, memory, program, code_file, age, has_backup, name, branch, names, types)
+end
+
+# Send a request to an instance and read its answer. Return no bytes when the instance ended before its whole answer.
+function ask_instance(connection::Int, message::Vector{UInt8})
+    if !send_instance_request(connection, message)
+        return UInt8[]
+    end
+    return read_instance_answer(connection)
+end
+
+# A request is the number of its bytes, and then the bytes.
+function send_instance_request(connection::Int, message::Vector{UInt8})
+    bytes = UInt8[]
+    append_word!(bytes, length(message))
+    append_bytes!(bytes, message)
+    return try_to_write(connection, get_address(bytes), length(bytes))
+end
+
+function read_instance_answer(connection::Int)
+    size = make_bytes(8)
+    if !read_instance_bytes!(connection, size)
+        return UInt8[]
+    end
+    count = read_number(size, 0, 8)
+    if count <= 0 || count > INSTANCE_MEMORY_LIMIT
+        return UInt8[]
+    end
+    answer = make_bytes(count)
+    if !read_instance_bytes!(connection, answer)
+        return UInt8[]
+    end
+    return answer
+end
+
+# Fill an array with the bytes of a connection. Return false when the instance ended before.
+function read_instance_bytes!(connection::Int, bytes::Vector{UInt8})
+    done = 0
+    while done < length(bytes)
+        size = ccall((:read, LIBC), Int, (Int32, Int, Int), Int32(connection), get_address(bytes) + done, length(bytes) - done)
+        if size > 0
+            done = done + size
+        elseif size == 0 || get_error_number() == CONNECTION_RESET
+            return false
+        elseif get_error_number() != ERROR_INTERRUPTED
+            check_call(size, "read the answer of an instance")
+        end
+    end
+    return true
+end
+
+# Whether a file has bytes to read within some milliseconds.
+function wait_for_reading(file::Int, milliseconds::Int)
+    sources = make_bytes(8)
+    write_number!(sources, 0, file, 4)
+    write_number!(sources, 4, WAIT_FOR_READ, 4)
+    count = ccall((:poll, LIBC), Int32, (Ptr{UInt8}, UInt64, Int32), sources, UInt64(1), Int32(milliseconds))
+    while count < Int32(0) && get_error_number() == ERROR_INTERRUPTED
+        count = ccall((:poll, LIBC), Int32, (Ptr{UInt8}, UInt64, Int32), sources, UInt64(1), Int32(milliseconds))
+    end
+    return count > Int32(0)
+end
+
+function append_instance_text!(bytes::Vector{UInt8}, text::String)
+    append_word!(bytes, ncodeunits(text))
+    append_text!(bytes, text)
+end
+
+function take_instance_number!(reader::InstanceReader)
+    if reader.place + 8 > length(reader.bytes)
+        error("the answer of an instance is not complete")
+    end
+    number = read_number(reader.bytes, reader.place, 8)
+    reader.place = reader.place + 8
+    return number
+end
+
+function take_instance_text!(reader::InstanceReader)
+    size = take_instance_number!(reader)
+    if size < 0 || reader.place + size > length(reader.bytes)
+        error("the answer of an instance is not complete")
+    end
+    text = read_memory(get_address(reader.bytes) + reader.place, size)
+    reader.place = reader.place + size
+    return text
+end
+
+function make_flag(is_set::Bool)
+    if is_set
+        return 1
+    end
+    return 0
+end
+
+function show_flag(is_set::Bool)
+    if is_set
+        return "true"
+    end
+    return "false"
+end

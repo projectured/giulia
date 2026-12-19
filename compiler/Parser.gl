@@ -565,6 +565,8 @@ function parse_suffixes!(parser::Parser, start::Token, value::Node)::Node
             arguments = parse_arguments!(parser)
             if node.kind == NODE_NAME
                 node = finish_node(parser, start, NODE_CALL, node.name, arguments)
+            elseif is_gc_name(parser.names, node)
+                node = finish_node(parser, start, NODE_CALL, NAME_GC, arguments)
             else
                 node = finish_other(parser, start, NOT_IN_LANGUAGE)
             end
@@ -682,7 +684,7 @@ function parse_c_name!(parser::Parser, children::Vector{Node})
     end
     take_token!(parser)
     name = get_token(parser)
-    if name.kind != TOKEN_NAME || !is_adjacent(parser) || find_thing_number(get_text(parser.names, name.name)) != 0
+    if name.kind != TOKEN_NAME || !is_adjacent(parser) || is_thing_number(get_text(parser.names, name.name))
         return 0
     end
     take_token!(parser)
@@ -732,6 +734,14 @@ function parse_type_list!(parser::Parser)::Node
     end
     take_token!(parser)
     return finish_node(parser, start, NODE_LIST, 0, types)
+end
+
+# Whether a field is `GC.gc`, whose call is a function of the language.
+function is_gc_name(names::TextTable, node::Node)
+    if node.kind != NODE_FIELD || node.children[1].kind != NODE_NAME
+        return false
+    end
+    return get_text(names, node.name) == "gc" && get_text(names, node.children[1].name) == "GC"
 end
 
 function parse_field!(parser::Parser, start::Token, object::Node)::Node

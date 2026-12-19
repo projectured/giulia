@@ -1,0 +1,466 @@
+# The commands of the instances in the server in the language: `start`, `evaluate`, `forget`, `stop` and `instances`.
+
+load_helpers("NewServerUse")
+
+const INSTANCE_COMMAND_PROGRAM = """
+    mutable struct Table
+        rows::Vector{Int}
+    end
+
+    function make_table(count::Int)
+        rows = Int[]
+        for index in 1:count
+            push!(rows, index)
+        end
+        return Table(rows)
+    end
+
+    function take_step(index::Int)
+        return rem(index, 7)
+    end
+
+    function count_steps(limit::Int)
+        total = 0
+        for index in 1:limit
+            total = total + take_step(index)
+        end
+        return total
+    end
+
+    function count_forever()
+        total = 0
+        while total >= 0
+            total = rem(total + 1, 1000)
+        end
+        return total
+    end
+
+    const LIBC = "libc.so.6"
+
+    function go_deep(depth::Int)::Int
+        if depth == 0
+            return 1
+        end
+        return 0 - go_deep(depth - 1)
+    end
+
+    function crash()
+        return ccall((:raise, LIBC), Int32, (Int32,), Int32(6))
+    end
+    """
+
+# The example of section 3 of the plan: a table that takes long to read, and a sum with a fault.
+const EXAMPLE_PROGRAM = """
+    const LIBC = "libc.so.6"
+
+    struct Row
+        values::Vector{Int}
+    end
+
+    mutable struct Table
+        rows::Vector{Row}
+    end
+
+    # The rows of a file of whole numbers, with a comma between two numbers and a line for each row.
+    function read_table(path::String)
+        file = ccall((:open, LIBC), Int32, (Ptr{UInt8}, Int32), path, Int32(0))
+        if file < Int32(0)
+            error("can not open the file")
+        end
+        bytes = UInt8[]
+        while length(bytes) < 4096
+            push!(bytes, UInt8(0))
+        end
+        rows = Row[]
+        values = Int[]
+        number = 0
+        size = ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), file, bytes, length(bytes))
+        while size > 0
+            for index in 1:size
+                byte = bytes[index]
+                if byte == UInt8(10) || byte == UInt8(44)
+                    if number > 0
+                        push!(values, number)
+                    end
+                    number = 0
+                    if byte == UInt8(10)
+                        push!(rows, Row(values))
+                        values = Int[]
+                    end
+                else
+                    number = 10 * number + Int(byte) - 48
+                end
+            end
+            size = ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), file, bytes, length(bytes))
+        end
+        ccall((:close, LIBC), Int32, (Int32,), file)
+        return Table(rows)
+    end
+
+    function remove_empty_rows!(table::Table)
+        rows = Row[]
+        for row in table.rows
+            if length(row.values) > 0
+                push!(rows, row)
+            end
+        end
+        table.rows = rows
+    end
+
+    function sum_column(table::Table, column::Int)
+        total = 0
+        for index in 2:length(table.rows)
+            total = total + table.rows[index].values[column]
+        end
+        return total
+    end
+
+    # The numbers of a table without its structs: the count of the values of each row, and then the values.
+    function get_cells(table::Table)
+        cells = Int[]
+        for row in table.rows
+            push!(cells, length(row.values))
+            for value in row.values
+                push!(cells, value)
+            end
+        end
+        return cells
+    end
+
+    function make_table(cells::Vector{Int})
+        rows = Row[]
+        index = 1
+        while index <= length(cells)
+            values = Int[]
+            for place in 1:cells[index]
+                push!(values, cells[index + place])
+            end
+            push!(rows, Row(values))
+            index = index + cells[index] + 1
+        end
+        return Table(rows)
+    end
+    """
+
+# A struct in each place where a variable can hold it: in the variable, in a field, in an array and in an array in a field, and a struct that holds
+# itself.
+const PLACES_PROGRAM = """
+    struct Point
+        x::Int
+    end
+
+    mutable struct Box
+        point::Point
+    end
+
+    mutable struct Shelf
+        points::Vector{Point}
+    end
+
+    mutable struct Node
+        next::Vector{Node}
+    end
+
+    function make_shelf(count::Int)
+        shelf = Shelf(Point[])
+        for index in 1:count
+            push!(shelf.points, Point(index))
+        end
+        return shelf
+    end
+    """
+
+"""
+Call a function with a function that sends a command to a new server with `program` in `main`, the process of the server and the folder of its store.
+`settings` are variables of the environment of the server.
+"""
+function with_instance_server(action; program = INSTANCE_COMMAND_PROGRAM, settings...)
+    mktempdir() do folder
+        server = withenv(() -> start_new_server(folder; seed = 1), (string(name) => value for (name, value) in settings)...)
+        try
+            send(arguments...; input = "") = send_command(folder, arguments...; input)
+            @test first(send("set", "main"; input = program)) == 0
+            action(send, server, folder)
+        finally
+            kill(server, Base.SIGKILL)
+            wait(server)
+        end
+    end
+end
+
+"""
+Read a value of JSON from a text, from the place `place` on: an object, a list, a text, a whole number, `true`, `false` or `null`. Return the value and the
+place after it.
+"""
+function read_json_value(text, place = 1)
+    place = something(findnext(!isspace, text, place), place)
+    character = text[place]
+    if character == '{' || character == '['
+        is_object = character == '{'
+        values = is_object ? Dict{String,Any}() : Any[]
+        place = something(findnext(!isspace, text, place + 1), place + 1)
+        while text[place] != (is_object ? '}' : ']')
+            if is_object
+                key, place = read_json_value(text, place)
+                place = findnext(==(':'), text, place) + 1
+                values[key], place = read_json_value(text, place)
+            else
+                value, place = read_json_value(text, place)
+                push!(values, value)
+            end
+            place = something(findnext(!isspace, text, place), place)
+            text[place] == ',' && (place = something(findnext(!isspace, text, place + 1), place + 1))
+        end
+        return values, place + 1
+    elseif character == '"'
+        bytes = IOBuffer()
+        place += 1
+        while text[place] != '"'
+            if text[place] == '\\'
+                escape = text[place + 1]
+                if escape == 'u'
+                    print(bytes, Char(parse(Int, text[place+2:place+5]; base = 16)))
+                    place += 6
+                else
+                    print(bytes, get(Dict('n' => '\n', 't' => '\t'), escape, escape))
+                    place += 2
+                end
+            else
+                print(bytes, text[place])
+                place = nextind(text, place)
+            end
+        end
+        return String(take!(bytes)), place + 1
+    end
+    last = something(findnext(in(",]} \n"), text, place), ncodeunits(text) + 1)
+    word = text[place:prevind(text, last)]
+    return (word == "true" ? true : word == "false" ? false : word == "null" ? nothing : parse(Int, word)), last
+end
+
+"The answer of a command as JSON, with its exit code as `code`."
+function read_json_answer((code, text))
+    answer = first(read_json_value(text))
+    answer isa AbstractDict || error("the answer is no object: $text")
+    answer["code"] = code
+    return answer
+end
+
+"Send a command and read its answer as JSON."
+ask_json(send, arguments...; input = "") = read_json_answer(send(arguments...; input))
+
+"The processes under the server with a command line that starts an instance."
+list_instance_processes(server) = [process.id for process in list_process_tree(getpid(server)) if contains(process.command, "run-instance")]
+
+"A code for `count_steps` that runs about two seconds, from the time of a shorter call."
+function find_long_limit(send)
+    limit = 1_000_000
+    duration = ask_json(send, "evaluate", "a", "count_steps($limit)")["milliseconds"]
+    return max(limit, round(Int, limit * 2000 / max(duration, 1)))
+end
+
+@testset "the commands of the instances" begin
+    @testset "the variables stay between requests, and a request that fails changes none" begin
+        with_instance_server() do send, server, folder
+            answer = ask_json(send, "start", "main", "a")
+            @test (answer["code"], answer["instance"], answer["branch"], answer["program"], answer["backup"]) == (0, "a", "main", 2, true)
+            answer = ask_json(send, "evaluate", "a", "table = make_table(3)")
+            @test (answer["code"], answer["outcome"], answer["value"], answer["type"], answer["changed"]) ==
+                  (0, "passed", "Table([1, 2, 3])", "Table", ["table"])
+            @test ask_json(send, "evaluate", "a", "push!(table.rows, 4)\nlength(table.rows)")["value"] == "4"
+            answer = ask_json(send, "evaluate", "a", "push!(table.rows, 5)\nx = 1\nerror(\"no\")")
+            @test (answer["code"], answer["outcome"], answer["reason"], answer["changed"]) == (1, "stopped", "no", [])
+            answer = ask_json(send, "evaluate", "a", "x + 1")
+            @test (answer["code"], answer["errors"]) == (1, [Dict("line" => 1, "message" => "there is no variable or constant x")])
+            @test ask_json(send, "evaluate", "a", "-"; input = "table.rows")["value"] == "[1, 2, 3, 4]"
+            @test first(send("set", "main"; input = replace(INSTANCE_COMMAND_PROGRAM, "rem(index, 7)" => "rem(index, 5)"))) == 0
+            answer = ask_json(send, "evaluate", "a", "take_step(6)")
+            @test (answer["value"], answer["program"], answer["newer"]["program"]) == ("6", 2, 3)
+            @test "take_step(Int)" in answer["newer"]["changed"]
+            answer = ask_json(send, "evaluate", "nobody", "1")
+            @test (answer["code"], answer["error"]) == (1, "there is no instance nobody")
+        end
+    end
+
+    @testset "forget, stop and instances" begin
+        with_instance_server() do send, server, folder
+            ask_json(send, "start", "main", "a"), ask_json(send, "start", "main", "b", "--no-backup")
+            answer = ask_json(send, "start", "main", "a")
+            @test (answer["code"], answer["error"]) == (1, "the instance a can not start: an instance with this name exists")
+            ask_json(send, "evaluate", "a", "table = make_table(2)\ncount = 3")
+            list = ask_json(send, "instances")["instances"]
+            @test [entry["name"] for entry in list] == ["a", "b"]
+            @test (list[1]["branch"], list[1]["program"], list[1]["variables"]) ==
+                  ("main", 2, [Dict("name" => "table", "type" => "Table"), Dict("name" => "count", "type" => "Int")])
+            @test list[1]["memory"] > 0 && list[1]["seconds"] >= 0 && list[1]["process"] in list_instance_processes(server)
+            @test ask_json(send, "forget", "a", "count", "other")["forgotten"] == ["count"]
+            @test length(ask_json(send, "instances")["instances"][1]["variables"]) == 1
+            process = list[1]["process"]
+            @test ask_json(send, "stop", "a") == Dict("stopped" => "a", "process" => process, "code" => 0)
+            @test wait_until(() -> !isdir("/proc/$process") && !ispath(joinpath(folder, "instances", "a")))
+            @test [entry["name"] for entry in ask_json(send, "instances")["instances"]] == ["b"]
+            @test first(send("start", "main", "a")) == 0
+        end
+    end
+
+    @testset "update gives an instance the newest program of its branch, and evaluate takes --time" begin
+        with_instance_server() do send, server, folder
+            ask_json(send, "start", "main", "a")
+            ask_json(send, "evaluate", "a", "table = make_table(2)")
+            answer = ask_json(send, "update", "a")
+            @test (answer["code"], answer["program"], answer["changed"]) == (0, 2, [])
+            @test first(send("set", "main"; input = replace(INSTANCE_COMMAND_PROGRAM, "rem(index, 7)" => "rem(index, 5)"))) == 0
+            @test ask_json(send, "evaluate", "a", "take_step(6)")["value"] == "6"
+            answer = ask_json(send, "update", "a")
+            @test (answer["code"], answer["program"], answer["old_program"], answer["changed"]) == (0, 3, 2, ["take_step(Int)"])
+            answer = ask_json(send, "evaluate", "a", "take_step(6)")
+            @test (answer["value"], haskey(answer, "newer")) == ("1", false)
+            @test ask_json(send, "evaluate", "a", "table.rows")["value"] == "[1, 2]"
+            @test only(ask_json(send, "instances")["instances"])["program"] == 3
+            answer = ask_json(send, "evaluate", "a", "count_forever()", "--time", "1")
+            @test (answer["code"], answer["outcome"]) == (1, "time_over")
+            @test 900 <= answer["milliseconds"] < 5000
+            @test first(send("evaluate", "a", "1", "--time", "0")) != 0
+            answer = ask_json(send, "update", "nobody")
+            @test (answer["code"], answer["error"]) == (1, "there is no instance nobody")
+        end
+    end
+
+    @testset "a second request waits for the first, and an instance of another branch does not" begin
+        with_instance_server() do send, server, folder
+            send("branch", "other", "main")
+            ask_json(send, "start", "main", "a"), ask_json(send, "start", "other", "b")
+            limit = find_long_limit(send)
+            long = @async ask_json(send, "evaluate", "a", "count_steps($limit)")
+            sleep(0.5)
+            @test ask_json(send, "instances")["instances"][1]["busy"] == true
+            @test ask_json(send, "evaluate", "b", "1 + 1")["value"] == "2"
+            @test !istaskdone(long)
+            second = @async ask_json(send, "evaluate", "a", "2 + 2")
+            @test fetch(long)["outcome"] == "passed"
+            @test fetch(second)["value"] == "4"
+            answer = ask_json(send, "delete-branch", "other")
+            @test (answer["code"], answer["deleted"], answer["stopped"]) == (0, "other", ["b"])
+            @test wait_until(() -> [entry["name"] for entry in ask_json(send, "instances")["instances"]] == ["a"])
+        end
+    end
+
+    @testset "an agent that leaves during the code leaves the variables as they were" begin
+        with_instance_server() do send, server, folder
+            ask_json(send, "start", "main", "a")
+            first_process = only(list_instance_processes(server))
+            ask_json(send, "evaluate", "a", "table = make_table(2)")
+            limit = find_long_limit(send)
+            client = run(pipeline(`$(joinpath(folder, "giulia")) evaluate a $("push!(table.rows, 3)\ncount_steps($limit)")`; stdout = devnull); wait = false)
+            sleep(0.5)
+            kill(client, Base.SIGKILL)
+            @test wait_until(() -> !isdir("/proc/$first_process"))
+            @test ask_json(send, "evaluate", "a", "table.rows")["value"] == "[1, 2]"
+        end
+    end
+
+    @testset "each way to end a request leaves the variables as they were, or without a backup says that it can not" begin
+        with_instance_server() do send, server, folder
+            ask_json(send, "start", "main", "a"), ask_json(send, "start", "main", "b", "--no-backup")
+            for name in ("a", "b")
+                has_backup = name == "a"
+                ask_json(send, "evaluate", name, "table = make_table(2)")
+                answer = ask_json(send, "evaluate", name, "push!(table.rows, 9)\ngo_deep(100000000)")
+                @test (answer["code"], answer["outcome"], answer["changed"], haskey(answer, "note")) == (1, "stack_full", [], !has_backup)
+                @test ask_json(send, "evaluate", name, "table.rows")["value"] == (has_backup ? "[1, 2]" : "[1, 2, 9]")
+                answer = ask_json(send, "evaluate", name, "push!(table.rows, 9)\ncrash()")
+                if has_backup
+                    @test (answer["code"], answer["outcome"]) == (1, "crashed")
+                    @test ask_json(send, "evaluate", name, "table.rows")["value"] == "[1, 2]"
+                else
+                    @test (answer["code"], answer["error"]) == (1, "the instance b ended during the request, and its variables are gone")
+                end
+            end
+            @test wait_until(() -> [entry["name"] for entry in ask_json(send, "instances")["instances"]] == ["a"])
+            @test only(ask_json(send, "instances")["instances"])["backup"] == true
+        end
+    end
+
+    @testset "the examples of the plan: the instance reads the file one time, and update gives it the new code" begin
+        with_instance_server(; program = EXAMPLE_PROGRAM) do send, server, folder
+            path = joinpath(folder, "rows.csv")
+            write(path, "1,10\n2,20\n\n3,30\n")
+            @test first(send("uses", "main", "sum_column")) == 0
+            ask_json(send, "start", "main", "work")
+            answer = ask_json(send, "evaluate", "work", "table = read_table(\"$path\")")
+            @test (answer["code"], answer["changed"]) == (0, ["table"])
+            rm(path)
+            @test ask_json(send, "evaluate", "work", "remove_empty_rows!(table)\nlength(table.rows)")["value"] == "3"
+            @test ask_json(send, "evaluate", "work", "sum_column(table, 2)")["value"] == "50"
+            @test first(send("set", "main"; input = replace(EXAMPLE_PROGRAM, "2:length(table.rows)" => "1:length(table.rows)"))) == 0
+            # Without `update`, the instance keeps the program of its start, and the answer names the newer one.
+            answer = ask_json(send, "evaluate", "work", "sum_column(table, 2)")
+            @test (answer["value"], answer["newer"]["changed"]) == ("50", ["sum_column(Table, Int)"])
+            answer = ask_json(send, "update", "work")
+            @test (answer["code"], answer["program"], answer["old_program"], answer["changed"]) == (0, 3, 2, ["sum_column(Table, Int)"])
+            @test ask_json(send, "evaluate", "work", "sum_column(table, 2)")["value"] == "60"
+            # The example of section 6: a struct changed, so the agent keeps the numbers, forgets the table, and makes it again.
+            weighted = replace(EXAMPLE_PROGRAM, "2:length(table.rows)" => "1:length(table.rows)", "values::Vector{Int}\n" => "values::Vector{Int}\n    weight::Int\n",
+                               "Row(values)" => "Row(values, 1)")
+            @test first(send("set", "main"; input = weighted)) == 0
+            answer = ask_json(send, "update", "work")
+            @test (answer["code"], answer["program"], answer["newest"], answer["old_values"]) ==
+                  (1, 3, 4, [Dict("variable" => "table", "way" => "table.rows[...]", "struct" => "Row")])
+            @test ask_json(send, "evaluate", "work", "saved = get_cells(table)")["value"] == "[2, 1, 10, 2, 2, 20, 2, 3, 30]"
+            @test ask_json(send, "forget", "work", "table")["forgotten"] == ["table"]
+            answer = ask_json(send, "update", "work")
+            @test (answer["code"], answer["program"], answer["old_program"]) == (0, 4, 3)
+            @test ask_json(send, "evaluate", "work", "table = make_table(saved)\nsum_column(table, 2)")["value"] == "60"
+            @test ask_json(send, "evaluate", "work", "table.rows[3]")["value"] == "Row([3, 30], 1)"
+            @test ask_json(send, "stop", "work")["stopped"] == "work"
+        end
+    end
+
+    @testset "update is refused for a struct that changed, in each place where a variable can hold it" begin
+        with_instance_server(; program = PLACES_PROGRAM) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            code = "point = Point(1)\nbox = Box(Point(2))\npoints = Point[]\npush!(points, Point(3))\nshelf = make_shelf(2)\nnode = Node(Node[])\n" *
+                   "push!(node.next, node)\ncount = 4"
+            @test ask_json(send, "evaluate", "a", code)["code"] == 0
+            @test first(send("set", "main"; input = replace(PLACES_PROGRAM, "    x::Int\n" => "    x::Int\n    y::Int\n", "Point(index)" => "Point(index, 0)"))) == 0
+            answer = ask_json(send, "update", "a")
+            @test (answer["code"], answer["program"], answer["newest"]) == (1, 2, 3)
+            @test sort([(value["variable"], value["way"], value["struct"]) for value in answer["old_values"]]) ==
+                  [("box", "box.point", "Point"), ("point", "point", "Point"), ("points", "points[...]", "Point"), ("shelf", "shelf.points[...]", "Point")]
+            @test ask_json(send, "evaluate", "a", "point.x + box.point.x + points[1].x + length(shelf.points)")["value"] == "8"
+            @test sort(ask_json(send, "forget", "a", "point", "box", "points", "shelf")["forgotten"]) == ["box", "point", "points", "shelf"]
+            answer = ask_json(send, "update", "a")
+            @test (answer["code"], answer["program"]) == (0, 3)
+            @test ask_json(send, "evaluate", "a", "length(node.next) + count + Point(1, 2).y")["value"] == "7"
+        end
+    end
+
+    @testset "a value of a changed struct that no variable holds stays where no search reads it" begin
+        with_instance_server(; program = PLACES_PROGRAM) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            # Values follow the old box on its page, so a walk with the size of the new box reads a wrong value.
+            ask_json(send, "evaluate", "a", "old = Box(Point(1))\nshelf = make_shelf(3)\n1")
+            ask_json(send, "forget", "a", "old")
+            @test first(send("set", "main"; input = replace(PLACES_PROGRAM, "    point::Point\n" => "    point::Point\n    size::Int\n"))) == 0
+            @test ask_json(send, "update", "a")["code"] == 0
+            code = "boxes = Box[]\nfor index in 1:2000\n    push!(boxes, Box(Point(index), index))\nend\nlength(boxes) + length(shelf.points)"
+            answer = ask_json(send, "evaluate", "a", code)
+            @test (answer["code"], answer["value"]) == (0, "2003")
+        end
+    end
+
+    @testset "an instance ends after its pause and with the server" begin
+        with_instance_server(; GIULIA_INSTANCE_PAUSE = "1") do send, server, folder
+            ask_json(send, "start", "main", "a")
+            process = only(list_instance_processes(server))
+            @test wait_until(() -> !isdir("/proc/$process") && !ispath(joinpath(folder, "instances", "a")))
+            @test ask_json(send, "instances")["instances"] == []
+        end
+        processes = Int[]
+        with_instance_server() do send, server, folder
+            ask_json(send, "start", "main", "a"), ask_json(send, "start", "main", "b")
+            append!(processes, list_instance_processes(server))
+        end
+        @test length(processes) == 2
+        @test wait_until(() -> !any(process -> isdir("/proc/$process"), processes))
+    end
+end

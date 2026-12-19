@@ -1,0 +1,51 @@
+# Finds a number by another one. Both are greater than 0.
+
+mutable struct NumberMap
+    keys::Vector{Int}                        # the key at the place of its hash, or 0; the length is a power of 2
+    values::Vector{Int}
+    count::Int
+end
+
+function make_number_map()
+    return NumberMap(make_zeros(64), make_zeros(64), 0)
+end
+
+# The place of a key, or the free one where it belongs.
+function find_key_place(map::NumberMap, key::Int)
+    size = length(map.keys)
+    place = (xor(key, key >>> 17) * 40503 & (size - 1)) + 1
+    while map.keys[place] != 0 && map.keys[place] != key
+        place = place + 1
+        if place > size
+            place = 1
+        end
+    end
+    return place
+end
+
+# The value of a key, or 0.
+function find_value(map::NumberMap, key::Int)
+    return map.values[find_key_place(map, key)]
+end
+
+function set_value!(map::NumberMap, key::Int, value::Int)
+    place = find_key_place(map, key)
+    if map.keys[place] == 0
+        map.keys[place] = key
+        map.count = map.count + 1
+    end
+    map.values[place] = value
+    if 2 * map.count > length(map.keys)
+        keys = map.keys
+        values = map.values
+        map.keys = make_zeros(4 * length(keys))
+        map.values = make_zeros(4 * length(keys))
+        for index in 1:length(keys)
+            if keys[index] != 0
+                other = find_key_place(map, keys[index])
+                map.keys[other] = keys[index]
+                map.values[other] = values[index]
+            end
+        end
+    end
+end

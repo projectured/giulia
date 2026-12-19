@@ -30,7 +30,7 @@ in the same way, the test, and the functions that the test calls.
 """
 function find_traced_slots(program::TracedProgram, changed_slots::Vector{String}, test::String)
     (; checks) = program.checked
-    get_called_slots(slot) = is_c_slot(slot) ? String[] : checks[slot].called_slots
+    get_called_slots(slot) = is_made_slot(slot) ? String[] : checks[slot].called_slots
     callers = Dict{String,Vector{String}}()
     foreach(slot -> foreach(called_slot -> push!(get!(() -> String[], callers, called_slot), slot), get_called_slots(slot)), program.slots)
     found, waiting = Set(changed_slots), copy(changed_slots)
@@ -208,7 +208,7 @@ function write_program!(io::IO, store::Store, traced::TracedProgram, type_names:
     write(io, length(traced.slots))
     foreach(slot -> write(io, get_number!(slot), get(normal_offsets, slot, -1), get(traced_offsets, slot, -1), Int(slot in changed_slots)), traced.slots)
 
-    slots = filter(!is_c_slot, traced_slots)
+    slots = filter(!is_made_slot, traced_slots)
     foreach(slot -> (add_type!(types, program, checks[slot].result_type); foreach(argument -> add_type!(types, program, argument.type), program.definitions[slot].arguments)), slots)
     write(io, length(types))
     for type in types

@@ -1,1 +1,3 @@
 *.gl linguist-language=Julia
+seed/code binary
+seed/table binary

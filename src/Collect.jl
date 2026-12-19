@@ -24,13 +24,13 @@ end
 
 """
 Delete the programs between those that a branch needs. A branch needs its own program, and each program that a merge
-can start from. The changes of a deleted program go into the next program that stays.
+can start from. A program that git has stays like the one of a branch, because a later commit can start from it. The changes of a deleted program go into the next program that stays.
 """
 function collect_programs!(store::Store)
     parents = Dict{Int,Union{Int,Nothing}}(number => parent for (number, parent) in run_query!(store.database, "SELECT number, parent FROM programs"))
     origins = Dict(number => Int[] for number in keys(parents))
     foreach(((program, origin),) -> push!(origins[program], origin), run_query!(store.database, "SELECT program, origin FROM origins"))
-    heads = [number for (number,) in run_query!(store.database, "SELECT DISTINCT program FROM branches")]
+    heads = [number for (number,) in run_query!(store.database, "SELECT program FROM branches UNION SELECT program FROM saves")]
     kept = find_needed_programs(origins, heads)
     new_origins = find_kept_origins(origins, kept)
     # The programs whose parent goes away. Their new changes are computed before any program is deleted.

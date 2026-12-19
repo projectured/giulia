@@ -142,7 +142,7 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             action(store, edit)
         end
     end
-    show(store, branch) = write_program(get_checked_program(store, branch))
+    show(store, branch) = remove_group_lines(write_program(get_checked_program(store, branch)))
     find_errors(store, branch) = (checked = get_checked_program(store, branch); sort!([hide_numbers(error.message) for slot in keys(checked.checks) for error in Giulia.describe_errors(checked, slot)]))
     describe(action) = try (action(); []) catch exception; exception isa MergeException || rethrow(); map(Giulia.describe_conflict, exception.conflicts) end
 
@@ -175,8 +175,9 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             edit("b", "rename", "wrap", "spin"), edit("b", "move", "State", "b.gl"), edit("b", "rename", "State.speed", "pace")
             @test describe(() -> merge_branch!(store, "b", "a")) == [(slot = "turn", part = "name", from = "spin", into = "turn")]
             # A text with the name and the number decides.
-            number = only(thing for (thing, name) in get_program(store, "a").names if name == "turn")
-            merge_branch!(store, "b", "a"; resolutions = Resolutions("function var\"spin$number\" end", []))
+            (; names, short_numbers) = get_program(store, "a")
+            number = write_low(short_numbers[only(thing for (thing, name) in names if name == "turn")])
+            merge_branch!(store, "b", "a"; resolutions = Resolutions("function spin$number end", []))
             @test contains(show(store, "a"), "function spin(state::State)\n    return state.pace")
             @test sort!([name for name in values(get_program(store, "a").names) if endswith(name, ".gl")]) == ["a.gl", "b.gl", "main.gl"]
             place = Giulia.get_group(get_program(store, "a"), only(thing for (thing, name) in get_program(store, "a").names if name == "State"))
@@ -221,7 +222,7 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             edit("a", "delete", "wrap")
             edit("b", "set"; input = "function use()\n    return wrap(1)\nend")
             merge_branch!(store, "b", "a")
-            @test find_errors(store, "a") == fill("wrap~ was deleted", 3)
+            @test find_errors(store, "a") == fill("wrapₙ was deleted", 3)
             # The other way gives the same.
             merge_branch!(store, "a", "b")
             @test show(store, "a") == show(store, "b")
@@ -268,13 +269,13 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             end
             merge_branch!(store, "b", "a")
             text = show(store, "a")
-            @test length(unique(match.match for match in eachmatch(r"help~\w+", text))) == 2 && isempty(find_errors(store, "a"))
-            name = match(r"function use_b\(\)\n    return var\"(help~\w+)\"", text)[1]
-            @test contains(text, "function var\"$name\"()\n    return 2\n")
+            @test length(unique(match.match for match in eachmatch(r"help[₀-₉]+", text))) == 2 && isempty(find_errors(store, "a"))
+            name = match(r"function use_b\(\)\n    return (help[₀-₉]+)", text)[1]
+            @test contains(text, "function $name()\n    return 2\n")
             # `bind` and `delete` take one of them away.
-            other = match(r"function use_a\(\)\n    return var\"(help~\w+)\"", text)[1]
+            other = match(r"function use_a\(\)\n    return (help[₀-₉]+)", text)[1]
             edit("a", "bind", name, other), edit("a", "delete", name)
-            @test contains(show(store, "a"), "function use_b()\n    return help()\nend") && !contains(show(store, "a"), "~")
+            @test contains(show(store, "a"), "function use_b()\n    return help()\nend") && !contains(show(store, "a"), r"[₀-₉]")
             # Both groups with one name are one group.
             edit("a", "set", "new.gl"; input = "const C = 1"), edit("b", "set", "new.gl"; input = "const D = 1")
             merge_branch!(store, "b", "a")
@@ -293,6 +294,31 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             middle = join(last.(sort!(numbers)), "|")
             @test match(r"A.*\|B", join([match[1] for match in eachmatch(r"const (\w)", show(store, "a"))], "|")).match == "A|$middle|B"
             @test show(store, "a") == show(store, "b")
+        end
+    end
+
+    @testset "a function that comes back with a new method brings its group back" begin
+        for _ in 1:8                                                                      # the numbers of the things are random, and so is their order
+            with_program("const A = 1") do store, edit
+                edit("main", "set", "other.gl"; input = "function f(x::Int)\n return x\nend"), foreach(branch -> merge_branch!(store, "main", branch), ("a", "b"))
+                edit("a", "delete", "f"), edit("a", "delete", "other.gl")
+                edit("b", "set"; input = "function f(x::Bool)\n return 1\nend"), edit("b", "move", "f(Bool)", "main.gl")
+                merge_branch!(store, "b", "a")
+                files = Giulia.get_files(get_checked_program(store, "a"))
+                @test contains(files["main.gl"], "(x::Bool)") && contains(get(files, "other.gl", ""), r"^function f[₀-₉]+ end$"m)
+            end
+        end
+    end
+
+    @testset "a number that is a function in one branch and a struct in the other one" begin
+        with_program("function f(x::Int)\n    return x\nend\nfunction use()\n    return f(1)\nend") do store, edit
+            number = write_low(only(number for (thing, number) in get_program(store, "main").short_numbers if get_program(store, "main").names[thing] == "f"))
+            edit("a", "delete", "f"), edit("a", "set"; input = "struct f$number\n    x::Int\nend")
+            checked = get_checked_program(store, "a")
+            for branch in ("b", "a", "b", "a")
+                checked = make_checked_program(get_program(store, branch), checked)
+                @test is_same(checked, get_checked_program(store, branch)) && remove_group_lines(write_program(checked)) == show(store, branch)
+            end
         end
     end
 
@@ -323,7 +349,7 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             # Both have another thing for the same name, so an agent must choose.
             edit("a", "set"; input = make_function("help", 1)), edit("b", "set"; input = make_function("help", 2))
             conflict = only(describe(() -> merge_branch!(store, "b", "a")))
-            @test conflict.slot == "use()" && contains(conflict.from, "help~") && contains(conflict.into, "help~") && conflict.from != conflict.into
+            @test conflict.slot == "use()" && contains(conflict.from, r"help[₀-₉]") && contains(conflict.into, r"help[₀-₉]") && conflict.from != conflict.into
             merge_branch!(store, "b", "a"; resolutions = Resolutions(conflict.from, []))
             @test contains(show(store, "a"), conflict.from) && isempty(find_errors(store, "a"))
         end
@@ -381,7 +407,7 @@ end
 @testset "an edit of an older program" begin
     """
     Two agents read the same program. The first one makes some edits, and then the request of the second one comes. Return its answer without the number of the
-    program, and the new text of the program or of one group.
+    program and without the tests, and the new text of the program or of one group.
     """
     function ask_late(text, edits, request...; input = "", first_edits = [], group = "")
         with_server(; draw_seed = make_seed_source(1)) do server
@@ -396,7 +422,7 @@ end
             answer.is_good == (new_number != number) || contains(answer.text, "\"changes\": []") || error("a refused request changed the program")
             answer.is_good || contains(answer.text, "\"program\": $number, ") || contains(answer.text, "\"error\"") || error("the answer has no number")
             checked = get_checked_program(server.store, "main")
-            return replace(chomp(answer.text), r"\"program\": \d+, " => ""), (isempty(group) ? write_program(checked) : show_group(checked, group))
+            return replace(chomp(answer.text), r"\"program\": \d+, " => "", r", \"tests\": .*" => "}"), (isempty(group) ? write_program(checked) : show_group(checked, group))
         end
     end
     edit(arguments...; input = "") = (arguments, input)
@@ -420,7 +446,7 @@ end
         answer, _ = ask_late(text, others, "move", "advance", "motion.gl")
         @test contains(answer, """{"slot": "move(Body)", "change": "moved", "group": "motion.gl"}""")
         answer, shown = ask_late(text * "function turn(x::Int)\n    return x\nend", [edit("rename", "main", "turn", "wrap")], "bind", "wrap", "turn")
-        @test contains(shown, r"State\(var\"wrap~\w+\"\(state.position")
+        @test contains(shown, r"State\(wrap[₀-₉]+\(state.position")
     end
 
     @testset "what the request and the other agent changed" begin
@@ -440,7 +466,7 @@ end
         @test refuse([edit("delete", "main", "wrap(Int)")], "set"; input = make_wrap(50)) == conflict("wrap(Int)", "content", make_wrap(50), nothing)
         @test refuse([edit("delete", "main", "State")], "move", "State", "b.gl") == conflict("State", "content", state, nothing)
         @test refuse([edit("delete", "main", "State")], "rename", "State", "Body") == conflict("Body", "content", replace(state, "State" => "Body"), nothing)
-        @test refuse([set(replace(state, "    speed::Int\n" => ""))], "rename", "State.speed", "velocity") == conflict("speed~", "name", "velocity", nothing)
+        @test refuse([set(replace(state, "    speed::Int\n" => ""))], "rename", "State.speed", "velocity") == conflict("speedₙ", "name", "velocity", nothing)
         @test refuse([set(make_wrap(60))], "delete", "wrap") == conflict("wrap(Int)", "content", nothing, make_wrap(60))
         another_method = "function wrap(position::Bool)\n    return 1\nend"
         @test refuse([set(another_method)], "delete", "wrap") == conflict("wrap(Bool)", "content", nothing, another_method)
@@ -472,11 +498,11 @@ end
         answer, _ = ask_late(text, [set("function other()\n    return wrap(1)\nend")], "delete", "advance")
         @test contains(answer, "\"errors\": []")
         answer, _ = ask_late(text, [set("function other()\n    return wrap(1)\nend")], "delete", "wrap")
-        @test contains(hide_numbers(answer), """{"slot": "other()", "line": 2, "message": "wrap~ was deleted"}""")
+        @test contains(hide_numbers(answer), """{"slot": "other()", "line": 2, "message": "wrapₙ was deleted"}""")
         # Two things with one name both stay.
         answer, shown = ask_late(text, [set("function help()\n    return 1\nend")], "set"; input = "function help()\n    return 2\nend\nfunction use()\n    return help()\nend")
-        names = match(r"\"same_names\": \[\[\"(help~\w+)\", \"(help~\w+)\"\]\]", answer)
-        @test names !== nothing && match(r"function use\(\)\n    return var\"(help~\w+)\"", shown)[1] in names.captures
+        names = match(r"\"same_names\": \[\[\"(help[₀-₉]+)\", \"(help[₀-₉]+)\"\]\]", answer)
+        @test names !== nothing && match(r"function use\(\)\n    return (help[₀-₉]+)", shown)[1] in names.captures
         # A new user of the first function keeps it.
         functions = "function f()\n    return 1\nend\nfunction g()\n    return 2\nend\nfunction use()\n    return f()\nend"
         _, shown = ask_late(functions, [set("function other()\n    return f()\nend")], "bind", "f", "g")
@@ -505,7 +531,7 @@ end
             # The answer to a merge lists the things with one name too.
             ask("branch", "other", "main")
             foreach(branch -> ask("set", branch; input = make_function("help", 1)), ("main", "other"))
-            @test contains(ask("merge", "other", "main"), r"\"same_names\": \[\[\"help~\w+\", \"help~\w+\"\]\]")
+            @test contains(ask("merge", "other", "main"), r"\"same_names\": \[\[\"help[₀-₉]+\", \"help[₀-₉]+\"\]\]")
         end
     end
 end

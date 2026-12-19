@@ -41,7 +41,9 @@ function start_run!(store::Store, branch::String, number::Int, checked::CheckedP
     start = IOBuffer()
     write(start, 'r')                          # the answer to the command
     @lock store.lock write(start, get_slot_number!(store, first_slot), code.callers[2], get_slot_number!(store, advance_slot), code.callers[1])
-    write(start, pause, round(Int, time_limit * 1_000_000), compute_layout(structs, state_type).size, length(places), text.size, places, take!(text))
+    name = basename(store.code_path)
+    write(start, pause, round(Int, time_limit * 1_000_000), compute_layout(structs, state_type).size, length(places), text.size, ncodeunits(name), places,
+          take!(text), name)
     write_message(start, store, code.offsets, (; program = number, changed = list_changed(checked, code.offsets)))
     return ProgramRun(branch, state_type, compute_key(advance_signature), take!(start), [code], Channel{Nothing}(1), Base.Event(true), number)
 end
@@ -113,7 +115,8 @@ end
 function write_message(io::IO, store::Store, entries::Dict{String,Int}, line::NamedTuple)
     slot_numbers = @lock store.lock [get_slot_number!(store, slot) for slot in keys(entries)]
     text = sprint(write_json, line)
-    write(io, maximum(slot_numbers; init = 0), length(entries), ncodeunits(text))
+    # The code file stays the same, so a message names no new one, and no code that calls `advance` in it.
+    write(io, maximum(slot_numbers; init = 0), length(entries), ncodeunits(text), 0, 0)
     foreach((number, offset) -> write(io, number, offset), slot_numbers, values(entries))
     write(io, text)
 end

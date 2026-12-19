@@ -1,7 +1,7 @@
 # The random comparison of the merge: three branches of one program get random edits, requests from older programs, and merges. After each step, a second
 # description of the rules says which versions each part can have. It compares texts and does not know how the compiler merges.
 
-using Giulia: PART_CONTENT, PART_NAME, PART_PLACE, get_version, merge_edit, merge_programs
+using Giulia: PART_CONTENT, PART_NAME, PART_PLACE, PART_SHORT_NUMBER, get_version, merge_edit, merge_programs
 
 load_helpers("NamedProgram", "BinderComparison")
 
@@ -24,7 +24,7 @@ function is_version(program, version, old)
 end
 
 "The types of the arguments of a method in a text. A struct and a constant have none."
-get_head(text) = [match[1] for match in eachmatch(r"::([^,)]*)", startswith(text, "function") ? readline(IOBuffer(text)) : "")]
+get_head(text) = (line = match(r"^function .*"m, text); line === nothing ? [] : [match[1] for match in eachmatch(r"::([^,)]*)", line.match)])
 
 "Whether something in a program needs a function or a group."
 has_members(program, thing) = any(content -> is_method(content) && content.definition.name == thing, values(program.contents)) ||
@@ -83,6 +83,8 @@ function check_request(old, edited, target, merged)
         is_version(merged, new, version) && continue
         # A deleted thing has no place, and it has a name only while something uses it.
         part != PART_CONTENT && version === nothing && continue
+        # The target has the thing already, or another thing has the short number there, so the new thing got another one.
+        part == PART_SHORT_NUMBER && (haskey(target.short_numbers, thing) || version in values(target.short_numbers)) && continue
         # An open name that got its thing is no edit.
         part == PART_CONTENT && is_version(edited.program, version, get_part(old, thing, part)) && continue
         # Another agent wrote an equal method, or the group without a comment is there already.
@@ -91,6 +93,14 @@ function check_request(old, edited, target, merged)
         version isa Giulia.Content && version.text == "# $thing" && haskey(target.contents, thing) && continue
         error("a part of a request does not hold: $thing, part $part: $(describe_versions(["request" => version, "merged" => new]))")
     end
+end
+
+"What an agent decides about some conflicts: one of the two texts of each one holds. A method with other types is another one. Return also the texts."
+function choose_resolutions(random, conflicts)
+    chosen = [conflict => rand(random, (conflict.source, conflict.target)) for conflict in conflicts]
+    texts = unique(String[text for (_, text) in chosen if text !== nothing])
+    removed = String[conflict.slot for (conflict, text) in chosen if text === nothing || text === conflict.source && conflict.target !== nothing && get_head(text) != get_head(conflict.target)]
+    return Resolutions(join(texts, "\n"), removed), texts
 end
 
 "The numbers of the programs that a program was made from, each with the numbers it was made from."
@@ -152,7 +162,8 @@ function compare_merges(random, step_count)
             merged, conflicts = try
                 try_merge(() -> merge_edit(old, edited, target, number, rand(random, UInt64)))
             catch exception
-                exception isa EditException && contains(exception.message, "is not empty now") || rethrow()
+                # A new name can give two methods of the branch the same types. Then the request is refused too.
+                exception isa EditException && contains(exception.message, r"is not empty now|has another method") || rethrow()
                 nothing, [exception]
             end
             if merged === nothing
@@ -200,21 +211,21 @@ function compare_merges(random, step_count)
                     end
                     continue
                 end
-                # An agent sends one of the two texts of each conflict back. A method with other types is another one.
-                chosen = [conflict => rand(random, (conflict.source, conflict.target)) for conflict in conflicts]
-                texts = String[text for (_, text) in chosen if text !== nothing]
-                removed = String[conflict.slot for (conflict, text) in chosen if text === nothing || text === conflict.source && conflict.target !== nothing && get_head(text) != get_head(conflict.target)]
+                resolutions, texts = choose_resolutions(random, conflicts)
                 merged = try
-                    merge(; resolutions = Resolutions(join(texts, "\n"), removed))
+                    merge(; resolutions)
                 catch exception
-                    exception isa MergeException && error("the decision $removed\n$(join(texts, "\n"))\nleaves conflicts of $(conflicts):\n$(exception.conflicts)")
-                    exception isa EditException && contains(exception.message, r"more than one thing|and the command removes it|has another method") || is_field_unclear(exception, texts) || rethrow()
+                    exception isa MergeException && error("the decision $(resolutions.removed)\n$(resolutions.text)\nleaves conflicts of $(conflicts):\n$(exception.conflicts)")
+                    # One slot can have two conflicts, when the source has another method under the number of the one of the target.
+                    has_two_texts = exception isa ReadException && contains(only(exception.errors).message, "two times")
+                    exception isa EditException && contains(exception.message, r"more than one thing|and the command removes it|has another method") ||
+                        is_name_unclear(exception, texts) || has_two_texts || rethrow()
                     counts[:unclear] += 1
                     continue
                 end
                 counts[:decisions] += 1
                 after = make_checked_program(merged.program, target)
-                hide_form(text) = replace(text, r"var\"(\w+)~\w+\"" => s"\1", r"\s" => "")
+                hide_form(text) = replace(text, r"[₀-₉]+|\s" => "")
                 shown = Set(hide_form(Giulia.show_text(after, thing)) for thing in keys(merged.program.contents))
                 all(text -> hide_form(text) in shown, texts) || error("the program does not have the texts of the decision: $texts")
             end

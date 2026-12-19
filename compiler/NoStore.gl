@@ -1,0 +1,155 @@
+# The functions that bring a part of a program into the memory, for a program that has no store.
+
+# ---------------------------------------------------------------------------------------------------------------------------- questions
+
+# Give a new question what the store knows about it: its state, its answer, and whether its answer is from a circle.
+function load_question!(program::Program, number::Int)
+end
+
+# Bring the record of the answer of a question into `reads`.
+function load_reads!(program::Program, number::Int)
+end
+
+# The questions whose answer read a question.
+function load_readers!(program::Program, number::Int)
+    return program.questions[number].readers
+end
+
+# Bring the records that can fit into `records`. Return 0, or the question of a chain that must have an answer before this.
+function load_records!(program::Program, number::Int)
+    return 0
+end
+
+# The value of an input that nobody gave.
+function find_input(program::Program, kind::Int, name::Int)
+    return ""
+end
+
+function get_answer_number!(program::Program, text::String)
+    return get_number!(program.answers, text)
+end
+
+function get_answer_text!(program::Program, answer::Int)
+    return program.answers.texts[answer]
+end
+
+# Whether the text of an answer is in the memory.
+function has_answer_text(program::Program, answer::Int)
+    return true
+end
+
+# The marks of the functions of the compiler that started since the last `clear_marks!`.
+function copy_marks(program::Program)
+    return copy(program.part_marks)
+end
+
+function restore_marks!(program::Program, marks::Vector{UInt8})
+    for index in 1:length(marks)
+        program.part_marks[index] = marks[index]
+    end
+end
+
+function clear_marks!(program::Program)
+    for index in 1:length(program.part_marks)
+        program.part_marks[index] = UInt8(0)
+    end
+end
+
+# The versions of some functions of the compiler. The name of the question has their numbers.
+function compute_compiler_parts(program::Program, name::Int)
+    bytes = UInt8[]
+    text = get_text(program.names, name)
+    number = 0
+    for index in 1:ncodeunits(text)
+        if get_byte(text, index) == 10
+            append_field!(bytes, ask(program, ASK_COMPILER_PART, number))
+            number = 0
+        else
+            number = number * 10 + get_byte(text, index) - 48
+        end
+    end
+    return make_text(bytes)
+end
+
+# Whether no thing had a number at any time.
+function is_new_name(program::Program, text::String)
+    return find_number(program.names, text) == 0
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- things
+
+# The thing at a place, with all its parts but the members of a function or of a group, and its users.
+function load_thing!(bound::BoundProgram, index::Int)
+    return bound.things[index]
+end
+
+# The place of the thing with a long number, or 0 when no program had it.
+function find_known_thing!(bound::BoundProgram, number::Int)
+    return get_entry(bound.thing_places, number)
+end
+
+function load_members!(bound::BoundProgram, index::Int)
+    return bound.things[index].members
+end
+
+function load_users!(bound::BoundProgram, index::Int)
+    return bound.things[index].users
+end
+
+function add_member!(bound::BoundProgram, owner::Int, index::Int)
+    push!(bound.things[owner].members, index)
+end
+
+function remove_member!(bound::BoundProgram, owner::Int, index::Int)
+    remove_number!(bound.things[owner].members, index)
+end
+
+function add_user!(bound::BoundProgram, used::Int, index::Int)
+    push!(bound.things[used].users, index)
+end
+
+function remove_user!(bound::BoundProgram, used::Int, index::Int)
+    remove_number!(bound.things[used].users, index)
+end
+
+# Bring the things with a name, and those that want it, into the new entry of this name.
+function load_named_things!(bound::BoundProgram, name::Int)
+end
+
+# The thing with a short number, or 0.
+function find_short_thing!(bound::BoundProgram, number::Int)
+    return get_entry(bound.short_places, number)
+end
+
+# The things with a use of a field that has no number.
+function load_open_field_users!(bound::BoundProgram)
+    return bound.open_field_users
+end
+
+# The groups of the program.
+function load_groups!(bound::BoundProgram)
+    groups = Int[]
+    for index in 1:length(bound.things)
+        if bound.things[index].kind == KIND_GROUP
+            push!(groups, index)
+        end
+    end
+    return groups
+end
+
+# Bring each thing of the program into the memory. Return the number of the things there. Some of them can be from before.
+function load_things!(bound::BoundProgram)
+    return length(bound.things)
+end
+
+# The key of the last thing in a group, or "".
+function find_last_key(bound::BoundProgram, group::Int)
+    last = ""
+    for index in bound.things[group].members
+        thing = bound.things[index]
+        if is_before(last, thing.key)
+            last = thing.key
+        end
+    end
+    return last
+end
