@@ -1,7 +1,8 @@
 # An executable carries only the code of a run
 
-> **Status (2026-12-19):** written on the owner's request, after the instances made each executable 26 kB larger
-> ([section 22 of the executables](a-program-becomes-an-executable.md#22-the-limit-of-measure-3)). Approved by the owner for implementation on
+> **Status (2026-12-19):** complete, and each limit of section 5 holds ([section 8](#8-what-step-1-gave), [section 9](#9-what-step-2-gave)).
+> `give_zero` has 49,243 bytes, against 114,779 bytes before. Written on the owner's request, after the instances made each executable 26 kB larger
+> ([section 22 of the executables](../pending/a-program-becomes-an-executable.md#22-the-limit-of-measure-3)). Approved by the owner for implementation on
 > 2026-12-19. The owner decided that the small run process is inside `giulia` (section 3.1). Each other decision in section 3 is proposed by the
 > assistant and approved with the plan.
 
@@ -105,7 +106,7 @@ script, `ExecutableMain.c` and `ExecutableBytes.S` too.
 
 The number of steps is fixed. Each step ends with its tests green, the documents current, and a commit.
 
-- [ ] **Step 1: the small run process inside `giulia`.** Sections 3.1 to 3.5 in `runtime/`, `server/Build.gl` and `src/Runtime.jl`, and the script in the
+- [x] **Step 1: the small run process inside `giulia`** (2026-12-19, section 8). Sections 3.1 to 3.5 in `runtime/`, `server/Build.gl` and `src/Runtime.jl`, and the script in the
   seven places of section 2. The tests:
   - `BuildTest.jl`: the run process of a built file is equal to the bytes that `giulia` carries; the file has no symbol `start_server` and no symbol
     `run_instance`; the file and the container test run as now.
@@ -115,8 +116,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     README gives the new command.
 
   *Done when* the whole suite passes, and a built file holds no code of the server.
-- [ ] **Step 2: the proof and the measures.** Parts 1 to 4 of
-  [section 19 of the executables](a-program-becomes-an-executable.md#19-the-design-of-step-4), at the scale of step 4: 1,000 programs with 6,000 calls,
+- [x] **Step 2: the proof and the measures** (2026-12-19, section 9). Parts 1 to 4 of
+  [section 19 of the executables](../pending/a-program-becomes-an-executable.md#19-the-design-of-step-4), at the scale of step 4: 1,000 programs with 6,000 calls,
   120 rounds of kept builds, the calls in `ubuntu:22.04` and `debian:12`, and the compiler as a file. Then the six measures with
   [executable-measures.jl](../../probe/executable-measures.jl), with the limit of section 3.6.
 
@@ -144,3 +145,61 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - **`.incbin` needs an assembler of GNU or of clang.** Both have it. The C compiler of the system calls one of them.
 - **`-ffunction-sections` changes the place of each function in `giulia`.** Measures 1, 2 and 5 show a change of speed.
 - **Another session changes `Main.c`.** The move of the helpers to `Process.c` then needs a merge. The move is a part of step 1, so it lands with it.
+
+## 8. What step 1 gave
+
+Sections 3.1 to 3.5 are built as written. The whole suite passes with 4 processes: 37 files, 69,324 checks, 77.0 s.
+
+| | Found |
+|---|---|
+| the small run process | 45,232 bytes |
+| `giulia` | 159,424 bytes: 64 bytes less than the old 114,256 bytes and the small run process together |
+| `sh runtime/compile.sh giulia` | 0.31 s, in a shell with 8 processors; step 2 measures it in a job |
+
+**What the implementation decided:**
+
+- **`read_text`** moved to `Process.c` with the eight helpers of section 3.3, because it is one of them.
+- **`compute_runtime_version`** hashes only the files of `runtime/`. The options of the run process are in the script, which is one of these files.
+  `C_COMPILER` stays, because the compiler in Julia compiles its machine code with it.
+- **The compile of the tests** with `-DTEST_POINTS` in `InstanceTest.jl` gives the option to the script.
+- **The test of the C library 2.35** reads the symbols of a built file, not of `giulia`, because only the small run process starts an executable.
+- **The constant `END_SIZE`** of `Build.gl` had no use after the change, so it is deleted.
+- **The other plans keep the old `cc` line** in their records of what they did: section 16 of the executables, and the seed plan. The README, the anatomy
+  and decision 82 give the script.
+- **Decision 99** records this plan. Decision 68 says that the small run process starts an executable.
+
+**The tests:** `BuildTest.jl` has the new testset "an executable starts with the small run process that giulia carries, which has no code of the server".
+A built file starts with bytes that `giulia` holds, has the names `run_executable` and `call_function` but not `start_server`, `run_instance` and
+`run_tests`, and needs the C library 2.35 at most. Its run process alone ends with exit code 1 and `this file has no program`. `SeedTest.jl` compiles a
+clone with the script.
+
+## 9. What step 2 gave
+
+The proof gives no difference, and each limit of section 5 holds. All runs were jobs of `bounded-run` with 8 cores, on `main` at efb64c4 with step 1.
+
+| Part of the proof | Result |
+|---|---|
+| 1. the same result | 50 rounds, 1,000 programs, 6,000 calls: no difference, 0 stops at the memory. 61.3 s with 6 processes |
+| 2. kept code | 120 rounds: 1,062 builds wrote a file and 4,938 refused, all equal to a build after the delete of all code. 64.2 s |
+| 3. without Giulia | the 6,000 calls in `ubuntu:22.04` (GNU C library 2.35) and in `debian:12` (2.36): no difference. No file of LLVM or SQLite, and no `giulia` |
+| 4. a large program | the compiler as a file of 366,945 bytes gives the 5,180,937 bytes of the code of the tests |
+
+| | Limit of section 5 | Found | Limit | |
+|---|---|---|---|---|
+| 1 | the proof | no difference | no difference | holds |
+| 2 | size of `give_zero` | 49,243 bytes | 80,000 bytes | holds |
+| 3 | measure 1: first build of the compiler | `set` 677 to 720 ms and `build` 399 to 413 ms, 504 functions compiled | 2 s | holds |
+| 3 | measure 2: build after an edit of one function | 27.5 to 28.0 ms, 1 function compiled; a build without an edit 14.1 ms | 50 ms | holds |
+| 3 | measure 4: from start to end of `give_zero` | 0.191 to 0.194 ms, the median of 1,000 runs; `/bin/true` 0.164 to 0.167 ms | 1 ms | holds |
+| 3 | measure 5: the compiler as a file, against the code of the tests | 188 ms against 187 ms, and 181 ms against 182 ms: 0.4 % slower and 0.7 % faster | 5 % slower | holds |
+| 3 | measure 6: the oldest C library | `GLIBC_2.34` | 2.35 | holds |
+| 4 | `sh runtime/compile.sh giulia` | 333 to 348 ms, 5 runs | 2 s | holds |
+| 5 | the size of `giulia` | 159,424 bytes: 64 bytes less than 114,256 and 45,232 together | 8,192 bytes more | holds |
+
+The measures ran two times. The server started in a new store in 0.56 s.
+
+**Measure 5 in time.** On aa0dbf4 both sides needed 170 ms. Here they needed 181 to 188 ms, also the code of the tests, which runs in `giulia`. Both sides
+moved together, so the ratio holds. The machine had a load average of 3.8 to 6.5 from other sessions. This plan did not look further for the cause.
+
+**The limit of measure 3** is 80,000 bytes again, in [executable-measures.jl](../../probe/executable-measures.jl) and in section 9 of
+[the executables](../pending/a-program-becomes-an-executable.md).

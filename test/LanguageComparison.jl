@@ -172,3 +172,44 @@ function compare_language_programs(random, count)
     end
     return (; calls, different)
 end
+
+"""
+The settings of the run process for the proof of the search. With the first one, a search starts only when the memory is full. The second one has
+the settings of the tests: a search after each 100 values, each move, and the check. The third one searches after each value, or after as many as
+were alive after the last search. The fourth one is the normal start.
+"""
+const MEMORY_SETTINGS = (
+    ("no search", ("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_MOVE_ALL" => nothing, "GIULIA_CHECK_MEMORY" => nothing)),
+    ("the tests", ("GIULIA_SEARCH_EACH" => "100", "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1")),
+    ("each value", ("GIULIA_SEARCH_EACH" => "1", "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1")),
+    ("normal start", ("GIULIA_SEARCH_EACH" => nothing, "GIULIA_MOVE_ALL" => nothing, "GIULIA_CHECK_MEMORY" => nothing)))
+
+"""
+Run `count` random programs of the whole language in each setting of `MEMORY_SETTINGS`. Each call must give the same in each setting, and the
+result of stock Julia. A call that reaches a limit of its run in one setting is not compared.
+"""
+function compare_memory_settings(random, count)
+    calls = different = limited = 0
+    for _ in 1:count
+        text, runs = make_language_program(random)
+        program_calls = [run => argument for run in runs for argument in ("", "héllo")]
+        program = compile_program(TEXT_FUNCTIONS * text)
+        results = [withenv(() -> run_calls(program, program_calls; time_limit = 0.02), settings...) for (_, settings) in MEMORY_SETTINGS]
+        program_module = define_in_julia(text; known = TEXT_MODULE, is_interpreted = true)
+        for (index, call) in enumerate(program_calls)
+            calls += 1
+            results_of_call = [results_of_setting[index] for results_of_setting in results]
+            if any(has_reached_limit, results_of_call)
+                limited += 1
+                continue
+            end
+            expected = run_in_julia(program_module, call...)
+            is_equal = all(result -> (result.outcome, result.text) == (results_of_call[1].outcome, results_of_call[1].text), results_of_call)
+            is_equal && is_same(expected, results_of_call[1]) && continue
+            different += 1
+            given = join(("$name: $(result.outcome) $(repr(result.text))" for ((name, _), result) in zip(MEMORY_SETTINGS, results_of_call)), ", ")
+            println("The call $call gives $given, and stock Julia $expected, in the program:\n$text\n")
+        end
+    end
+    return (; calls, different, limited)
+end

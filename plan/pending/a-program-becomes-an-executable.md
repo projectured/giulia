@@ -5,7 +5,8 @@
 > [Section 16](#16-a-hello-world-from-a-clone-to-its-run) measures a hello world from a new clone to its run, as the base of a later work on
 > the speed and the size. Step 3 is done ([section 18](#18-what-step-3-gave)). Step 4 is done ([section 20](#20-what-step-4-gave)): the four parts of the proof hold, and the
 > six measures. Measure 2 holds since [the store keeps the version of each library](../done/the-store-keeps-the-version-of-each-library.md). Measure 3
-> holds with the limit of 200,000 bytes that the owner set on 2026-12-19 ([section 22](#22-the-limit-of-measure-3)).
+> holds: `give_zero` has 49,243 bytes since [an executable carries only the code of a run](../done/an-executable-carries-only-the-code-of-a-run.md),
+> under the limit of 60,000 bytes ([section 22](#22-the-limit-of-measure-3)).
 > [Section 21](#21-a-study-of-the-size-of-an-executable) studies the size. Step 5 waits for plans B to E.
 
 ## 1. The goal
@@ -200,7 +201,7 @@ After step 4, agents can make small tools. The editor needs step 5.
 |---|---|---|---|
 | 1 | first build of the compiler, 8 cores | LLVM alone needs 2.0 to 2.2 s on one core, for the 392 functions of step 1 | 2 s |
 | 2 | build of the compiler after an edit of one function | one function needs about 1 ms in LLVM | 50 ms |
-| 3 | size of an executable that only gives a number | the run process has 65 kB | 200,000 bytes, set by the owner on 2026-12-19 (80 kB before) |
+| 3 | size of an executable that only gives a number | the run process has 65 kB | 60,000 bytes, from the owner's decision of 2026-12-19 after [the small run process](../done/an-executable-carries-only-the-code-of-a-run.md) ([section 22](#22-the-limit-of-measure-3)); 80,000 bytes before, and 200,000 bytes between the instances and the small run process |
 | 4 | from start to end of this executable | 0.2 ms in the probe | 1 ms |
 | 5 | the compiler as an executable, against the code of the tests | 3 % slower in the run process | 5 % slower |
 | 6 | the oldest C library on which an executable runs | version 2.34 | 2.35, the one of Ubuntu 22.04 |
@@ -769,3 +770,21 @@ decided in three steps:
 
 The server started in a new store in 2.71 s at aa0dbf4 and in 7.29 s at da09ced, against 0.5 s in section 20. This plan did not look for the cause.
 `executable-measures.jl` checks the limit of 200,000 bytes.
+
+**Since 2026-12-19, the small run process.** The plan [an executable carries only the code of a run](../done/an-executable-carries-only-the-code-of-a-run.md)
+makes `giulia` carry a run process with only the code of a run. `give_zero` has 49,243 bytes, and the limit of measure 3 is 80,000 bytes again.
+
+**The limit of 60,000 bytes.** The owner set it on 2026-12-19, after the land of the small run process (ed11d8b). The file grows in steps of 4,096
+bytes, because its code starts on a new page. Of the 45,280 bytes of the small run process, the link keeps about 20 kB of code and data. The rest is
+the headers, the tables of the symbols and the alignment of the pages.
+
+| Source file | Kept code and data |
+|---|---|
+| `Machine.c`, the memory | 13,919 bytes |
+| `Executable.c` | 2,502 bytes |
+| `Call.c` | 2,404 bytes |
+| all others | 1,264 bytes |
+
+`Machine.c` is the part that can grow, with steps 3 to 6 of the plan of the memory. The server and the instances do not change the size of an
+executable. A file of 15 pages has 61,531 bytes, so the run process can grow by 11,929 bytes before measure 3 fails: more than 80 % of the code of
+the memory today. The owner chose this limit from 50,000, 55,000 and 60,000 bytes, which give 3,737, 7,833 and 11,929 bytes of room.

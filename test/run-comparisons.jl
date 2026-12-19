@@ -12,6 +12,7 @@
 #   reader     11,000 texts: the reader and the parser of Julia accept the same ones, and give the same tree
 #   printer    60 programs and 1,260 other layouts: the printed text gives the same tree and the same comments again
 #   language   20 programs that use the whole language give the results of stock Julia
+#   memory     20 programs as `language`: each call gives the same with no search, with two settings that search often, and with the normal start
 #   questions  500 edits of a program and of the compiler: each kept answer is equal to a new one
 #   binder     1,500 edits: each name keeps its thing
 #   merges     1,000 edits, requests from older programs and merges: each part has the version that the rules of the merge say
@@ -39,6 +40,7 @@ const COMPARISONS = Dict(
     "reader" => ("LanguageComparison", random -> compare_random_texts(random, 1000)),
     "printer" => ("LanguageComparison", random -> compare_random_prints(random, 60)),
     "language" => ("LanguageComparison", random -> compare_language_programs(random, 20)),
+    "memory" => ("LanguageComparison", random -> compare_memory_settings(random, 20)),
     "questions" => ("QuestionComparison", random -> compare_questions(random, 500)),
     "binder" => ("BinderComparison", random -> check_random_edits(random, 1500)),
     "merges" => ("MergeComparison", random -> compare_merges(random, 1000)),

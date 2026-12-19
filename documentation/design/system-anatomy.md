@@ -26,7 +26,7 @@ agent ── giulia run ──> a program that runs  <── each change of its 
 | run process | `giulia run-tests`, which the server starts for each request that must run a test. It maps the code file and fills a program table. |
 | copy | One for each test, made with `fork`. |
 | program that runs | `giulia run <branch>`. The process of the command runs the program itself. The server sends it each change of the branch. |
-| executable | a file that `giulia build` writes: the run process with one program behind its end. It runs without a server, a store, LLVM and SQLite. |
+| executable | a file that `giulia build` writes: the small run process with one program behind its end. It runs without a server, a store, LLVM and SQLite. |
 
 The server starts with `julia --threads=auto --project=<giulia> -m Giulia <folder of the store>`. Without `--threads=auto`,
 it uses one processor for the checks and the machine code. It builds `giulia` with the C
@@ -43,7 +43,7 @@ A clone starts it without Julia, from the seed in the folder `seed/` of the repo
 ([decision 82](design-decisions.md#82-a-clone-compiles-its-server-until-the-compiler-gives-its-own-code)):
 
 ```
-cc -std=c11 -D_GNU_SOURCE -O2 -rdynamic -o giulia runtime/*.c
+sh runtime/compile.sh giulia
 ./giulia start store &
 ```
 
@@ -319,7 +319,10 @@ text ── Binder ──> contents with numbers ── Store ──> a new prog
 | [Server.jl](../../src/Server.jl) | the state of each branch in memory, and the socket |
 | [Commands.jl](../../src/Commands.jl), [Query.jl](../../src/Query.jl) | the answer to each command; the answers of `uses`, `list` and `compare` |
 | [Json.jl](../../src/Json.jl) | writes an answer as JSON |
-| [Main.c](../../runtime/Main.c) | the start of `giulia`, and small helpers |
+| [compile.sh](../../runtime/compile.sh) | compiles `giulia`, with the small run process of an executable inside it |
+| [Main.c](../../runtime/Main.c) | the start of `giulia` |
+| [Process.c](../../runtime/Process.c) | the helpers of each run process: reads, writes, the memory of C, and `fail` |
+| [ExecutableMain.c](../../runtime/ExecutableMain.c), [ExecutableBytes.S](../../runtime/ExecutableBytes.S) | the start of the small run process, and its bytes inside `giulia` |
 | [Client.c](../../runtime/Client.c) | sends a command and prints the answer |
 | [Program.c](../../runtime/Program.c) | maps the code file and holds the program table |
 | [Call.c](../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit |
@@ -647,7 +650,8 @@ old address there would keep a dead value alive.
    when it points into a value, with the 8 bytes before the value, or exactly to its end. In a page that got values after the last search, the values
    lie one after the other, so the search walks from the start of the page to the word. In another page, only a value with a mark of the last search
    counts, because a value without one was dead then.
-2. It marks these values, each fixed value, and each value that a pointer of a marked value names. The description of the type says where the pointers are.
+2. It clears the marks of the pages in use, because a page is free only with clear marks. Then it marks these values, each fixed value, and each
+   value that a pointer of a marked value names. The description of the type says where the pointers are.
    The 8 bytes before a value tell if it is in the pages, and not its address: an array without room has a block of 16 bytes, so the address of its
    elements is the end of the block, and it can be the end of the used pages. A block of
    elements counts with all its room, because the code can hold the address of the elements without the array. A place behind the last element holds 0,
@@ -657,7 +661,8 @@ old address there would keep a dead value alive.
    old value then hold its new address. A page that a word of the stack points into does not move, so a word of the stack never needs a correction.
    The page of a fixed value or of a value with the bit of C does not move, and for an array also the page of its block of elements, because C keeps
    the address of the elements. A page that the process still shares with a copy of itself, or with the process that it is a copy of, does not move,
-   and neither does a page that such a page points into. The search reads which pages are shared from `/proc/self/pagemap`
+   and neither does a page that such a page points into. The search reads which pages are shared from `/proc/self/pagemap`. The page of zeros of the
+   kernel, which it maps where the run read memory that it never wrote, does not count
    ([decision 97](design-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)).
    A page moves only when its values fit into free memory, and a large value never moves.
 5. It corrects each pointer of each marked value, and the elements of each array, to the new address. It writes only where a pointer changes. Then it
@@ -670,7 +675,7 @@ before:  page 1 | a . . . . . b |   page 2 | . . c . . . . |   page 3 (a word of
 after:   page 1 free             page 2 free                  page 3 | d . . . |                          | a b c |
 ```
 
-The marks are one bit for each 8 bytes of the region, beside it. The list of the pages, the marks and the lists of the search are mapped without memory
+The marks are one bit for each 8 bytes of the region, beside it. A walk over the marks of a page reads 64 bits at a time. The list of the pages, the marks and the lists of the search are mapped without memory
 behind them, so a run uses only what it writes ([decision 91](design-decisions.md#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
 [decision 92](design-decisions.md#92-a-search-moves-the-values-of-each-nearly-empty-page)).
 
@@ -822,11 +827,11 @@ folder `build/` has no `server/groups`, so a store of a test has no branch `serv
 system with an x86-64 processor and the C libraries that the program uses. The system needs no Giulia, no LLVM and no SQLite
 ([decision 68](design-decisions.md#68-an-executable-is-the-run-process-with-a-program-behind-its-end)).
 
-The file is the run process with a program behind its end:
+The file is the small run process with a program behind its end:
 
 | Part | What it holds |
 | --- | --- |
-| the run process | the bytes of the program `giulia` of the server, without a program behind its end |
+| the run process | the bytes of the small run process that `giulia` carries: only the code of a run |
 | the list | eight 64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function, the form, the place and the size of the code, and the size of the source. Then a slot and a place for each block. |
 | the source | the lines `branch main`, `program 12` and `function count_words(Vector{String})`, and the line `llvm` with the version of LLVM |
 | the code | from the next full page: the blocks in the order of their slots, and then the code that calls the start function |
@@ -850,8 +855,19 @@ the C libraries:
 {"program": 2, "file": "/home/…/count-words", "functions": 10, "compiled": 10, "size": 87841, "libraries": ["libc.so.6"]}
 ```
 
-**The start** is in `runtime/Executable.c`. The function `main` of `giulia` first looks at the end of its own file. Without the mark, it is the command
-`giulia`. With the mark, it maps the code, fills the program table, and calls the start function with the arguments of the command line, without the name
+**The small run process** comes from `runtime/compile.sh`, with the same object files as `giulia`
+([decision 99](design-decisions.md#99-an-executable-carries-only-the-code-of-a-run)):
+
+1. It compiles each C file of `runtime/` with `-ffunction-sections -fdata-sections`.
+2. It links the small run process from `ExecutableMain.c` and each other file but `Main.c`, with `-Wl,--gc-sections` and without `-rdynamic`. The linker
+   keeps only the code that `run_executable` reaches: 45,232 bytes, against 114,256 bytes for all the code.
+3. `ExecutableBytes.S` puts these bytes into `giulia` with `.incbin`, between the names `executable_run_process` and `executable_run_process_end`.
+4. It links `giulia` from `Main.c` and each other file but `ExecutableMain.c`, with `-rdynamic`, because the server calls functions of `giulia` by name.
+
+`read_run_process` of the build gets the bytes with `get_executable_run_process` of `runtime/Server.c`.
+
+**The start** is in `runtime/Executable.c`. The function `main` of the small run process, in `runtime/ExecutableMain.c`, looks at the end of its own file.
+Without the mark, it writes `this file has no program` and ends with exit code 1. With the mark, it maps the code, fills the program table, and calls the start function with the arguments of the command line, without the name
 of the file. The texts of the arguments lie outside of the region of memory. The region has the size of the memory of the machine, the stack has 8 MB,
 and there is no time limit. When the system gives fewer addresses, because of `ulimit -v` or of `vm.overcommit_memory = 2`, the region gets the half of
 the largest size that the system gives. The other half is for the stack, the C libraries and the memory of C.
@@ -985,6 +1001,7 @@ what it printed. The second line has the sum of what the rounds counted, so it a
 | `reader` | 11,000 texts: the reader agrees with the parser of Julia | the reader |
 | `printer` | 60 programs and 1,260 other layouts: the printed text gives the same tree again | the printer |
 | `language` | 20 programs give the results of stock Julia | the checker, the machine code |
+| `memory` | 20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value and with the normal start, and the result of stock Julia | the search, the moves, the run process |
 | `questions` | 500 edits: each kept answer is equal to a new one | the questions of the compiler, what an answer reads |
 | `binder` | 1,500 edits: each name keeps its thing | the binder, the commands |
 | `merges` | 1,000 edits, merges and edits from older programs: each part has the version that the rules say | the merge, the binder |

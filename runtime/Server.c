@@ -36,6 +36,15 @@ char *get_marks(void) {
 // The version of the run process, which is this program too. The results of tests hold only for it.
 const char *get_runtime_version(void) { return RUNTIME_VERSION; }
 
+// The small run process inside this program (`ExecutableBytes.S`).
+extern const char executable_run_process[], executable_run_process_end[];
+
+// The bytes of the small run process, which `giulia build` copies to the start of each executable, and their size.
+const char *get_executable_run_process(int64_t *size) {
+    *size = executable_run_process_end - executable_run_process;
+    return executable_run_process;
+}
+
 static void describe_fault(enum Outcome outcome) {
     int64_t size;
     const char *text = get_fault(&size);
