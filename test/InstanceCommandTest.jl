@@ -114,6 +114,60 @@ const EXAMPLE_PROGRAM = """
         end
         return total
     end
+
+    # The numbers of a table without its structs: the count of the values of each row, and then the values.
+    function get_cells(table::Table)
+        cells = Int[]
+        for row in table.rows
+            push!(cells, length(row.values))
+            for value in row.values
+                push!(cells, value)
+            end
+        end
+        return cells
+    end
+
+    function make_table(cells::Vector{Int})
+        rows = Row[]
+        index = 1
+        while index <= length(cells)
+            values = Int[]
+            for place in 1:cells[index]
+                push!(values, cells[index + place])
+            end
+            push!(rows, Row(values))
+            index = index + cells[index] + 1
+        end
+        return Table(rows)
+    end
+    """
+
+# A struct in each place where a variable can hold it: in the variable, in a field, in an array and in an array in a field, and a struct that holds
+# itself.
+const PLACES_PROGRAM = """
+    struct Point
+        x::Int
+    end
+
+    mutable struct Box
+        point::Point
+    end
+
+    mutable struct Shelf
+        points::Vector{Point}
+    end
+
+    mutable struct Node
+        next::Vector{Node}
+    end
+
+    function make_shelf(count::Int)
+        shelf = Shelf(Point[])
+        for index in 1:count
+            push!(shelf.points, Point(index))
+        end
+        return shelf
+    end
     """
 
 """
@@ -326,7 +380,7 @@ end
         end
     end
 
-    @testset "the example of the plan runs without update: the instance reads the file one time" begin
+    @testset "the examples of the plan: the instance reads the file one time, and update gives it the new code" begin
         with_instance_server(; program = EXAMPLE_PROGRAM) do send, server, folder
             path = joinpath(folder, "rows.csv")
             write(path, "1,10\n2,20\n\n3,30\n")
@@ -341,7 +395,56 @@ end
             # Without `update`, the instance keeps the program of its start, and the answer names the newer one.
             answer = ask_json(send, "evaluate", "work", "sum_column(table, 2)")
             @test (answer["value"], answer["newer"]["changed"]) == ("50", ["sum_column(Table, Int)"])
+            answer = ask_json(send, "update", "work")
+            @test (answer["code"], answer["program"], answer["old_program"], answer["changed"]) == (0, 3, 2, ["sum_column(Table, Int)"])
+            @test ask_json(send, "evaluate", "work", "sum_column(table, 2)")["value"] == "60"
+            # The example of section 6: a struct changed, so the agent keeps the numbers, forgets the table, and makes it again.
+            weighted = replace(EXAMPLE_PROGRAM, "2:length(table.rows)" => "1:length(table.rows)", "values::Vector{Int}\n" => "values::Vector{Int}\n    weight::Int\n",
+                               "Row(values)" => "Row(values, 1)")
+            @test first(send("set", "main"; input = weighted)) == 0
+            answer = ask_json(send, "update", "work")
+            @test (answer["code"], answer["program"], answer["newest"], answer["old_values"]) ==
+                  (1, 3, 4, [Dict("variable" => "table", "way" => "table.rows[...]", "struct" => "Row")])
+            @test ask_json(send, "evaluate", "work", "saved = get_cells(table)")["value"] == "[2, 1, 10, 2, 2, 20, 2, 3, 30]"
+            @test ask_json(send, "forget", "work", "table")["forgotten"] == ["table"]
+            answer = ask_json(send, "update", "work")
+            @test (answer["code"], answer["program"], answer["old_program"]) == (0, 4, 3)
+            @test ask_json(send, "evaluate", "work", "table = make_table(saved)\nsum_column(table, 2)")["value"] == "60"
+            @test ask_json(send, "evaluate", "work", "table.rows[3]")["value"] == "Row([3, 30], 1)"
             @test ask_json(send, "stop", "work")["stopped"] == "work"
+        end
+    end
+
+    @testset "update is refused for a struct that changed, in each place where a variable can hold it" begin
+        with_instance_server(; program = PLACES_PROGRAM) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            code = "point = Point(1)\nbox = Box(Point(2))\npoints = Point[]\npush!(points, Point(3))\nshelf = make_shelf(2)\nnode = Node(Node[])\n" *
+                   "push!(node.next, node)\ncount = 4"
+            @test ask_json(send, "evaluate", "a", code)["code"] == 0
+            @test first(send("set", "main"; input = replace(PLACES_PROGRAM, "    x::Int\n" => "    x::Int\n    y::Int\n", "Point(index)" => "Point(index, 0)"))) == 0
+            answer = ask_json(send, "update", "a")
+            @test (answer["code"], answer["program"], answer["newest"]) == (1, 2, 3)
+            @test sort([(value["variable"], value["way"], value["struct"]) for value in answer["old_values"]]) ==
+                  [("box", "box.point", "Point"), ("point", "point", "Point"), ("points", "points[...]", "Point"), ("shelf", "shelf.points[...]", "Point")]
+            @test ask_json(send, "evaluate", "a", "point.x + box.point.x + points[1].x + length(shelf.points)")["value"] == "8"
+            @test sort(ask_json(send, "forget", "a", "point", "box", "points", "shelf")["forgotten"]) == ["box", "point", "points", "shelf"]
+            answer = ask_json(send, "update", "a")
+            @test (answer["code"], answer["program"]) == (0, 3)
+            @test ask_json(send, "evaluate", "a", "length(node.next) + count + Point(1, 2).y")["value"] == "7"
+        end
+    end
+
+    @testset "a value of a changed struct that no variable holds stays where no search reads it" begin
+        with_instance_server(; program = PLACES_PROGRAM) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            # Values follow the old box on its page, so a walk with the size of the new box reads a wrong value.
+            ask_json(send, "evaluate", "a", "old = Box(Point(1))\nshelf = make_shelf(3)\n1")
+            ask_json(send, "forget", "a", "old")
+            @test first(send("set", "main"; input = replace(PLACES_PROGRAM, "    point::Point\n" => "    point::Point\n    size::Int\n"))) == 0
+            @test ask_json(send, "update", "a")["code"] == 0
+            code = "boxes = Box[]\nfor index in 1:2000\n    push!(boxes, Box(Point(index), index))\nend\nlength(boxes) + length(shelf.points)"
+            answer = ask_json(send, "evaluate", "a", code)
+            @test (answer["code"], answer["value"]) == (0, "2003")
         end
     end
 

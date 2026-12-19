@@ -16,7 +16,7 @@ An agent repeats a few steps. Each step is one command, and no step needs a file
 | 2 | change the code | `set`, `set --whole`, `rename`, `move`, `delete`, `bind` | built |
 | 3 | know whether the change is good | the answer of the edit, which has the results of the tests | built |
 | 4 | find why a test fails | `explain` | built |
-| 5 | try code on values that took long to make | `start`, `evaluate`, `update`, `forget`, `stop`, `instances` | built in the server in the language, except `update` |
+| 5 | try code on values that took long to make | `start`, `evaluate`, `update`, `forget`, `stop`, `instances` | built in the server in the language |
 | 6 | change many definitions with code | the functions of the tools, called from code in an instance | planned |
 
 `merge` brings the work of a branch into another one, and `compare` shows what changed. `save` writes the program into git, and `load` reads it back.
@@ -103,7 +103,7 @@ results into its answer ([decision 76](design-decisions.md#76-an-edit-runs-the-t
 
 ## The instances
 
-**Built** in step 4 of the plan, in the server in the language. `update` is planned in step 5. An instance is a process with the program of a branch and the variables of an agent, as a REPL. An agent
+**Built** in steps 4 and 5 of the plan, in the server in the language. An instance is a process with the program of a branch and the variables of an agent, as a REPL. An agent
 makes values one time and uses them in many requests:
 
 ```
@@ -127,9 +127,12 @@ giulia stop work
   requests in a large instance, or for a C library with threads of its own. Its variables can then be changed in part after a failure, and the
   answer says so in the field `note`. A crash ends such an instance with all its variables.
 - **An update changes no value.** `update` gives the instance the newest program of its branch. It is refused when a variable is or holds a struct that
-  changed, and the answer names the variable and the way to the struct. The agent then moves the data to the new struct with requests of its own. After
-  a `set`, each answer of `evaluate` has the field `newer`, with the newest program of the branch and the functions that it changed.
-- **The limits are those of each run:** one region of memory with at most 4 GB, and 10 s of processor time for a request. `forget` removes a variable, but
+  changed, and the answer names the variable and the way to the struct, such as `table.rows[...]`. The agent then moves the data to the new struct with
+  requests of its own. After a `set`, each answer of `evaluate` has the field `newer`, with the newest program of the branch and the functions that it
+  changed. Before the change, the instance runs `GC.gc()`, so no value of a changed struct that no variable holds stays where a later search reads it.
+  An instance refuses the update while C keeps the address of one of its values.
+- **The limits are those of each run:** one region of memory with at most 4 GB, and 10 s of processor time for a request, or 1 to 3600 s with
+  `evaluate --time`. `forget` removes a variable, but
   it gives no memory back until [the program gets its memory back](../../plan/pending/the-program-gets-its-memory-back.md).
 - **One request at a time** for each instance. A request reaches the instance through its socket file `instances/<name>` in the folder of the store, and
   the instance takes one connection at a time, so a second request waits for the first one. An instance ends one hour after its last request, when its
@@ -180,7 +183,8 @@ The tests of the tools are [QueryTest.jl](../../test/QueryTest.jl) and [WholeTex
 
 ## Limits of today
 
-- The code of an agent can not call the tools yet. Only the server in the language has instances, and `update` is not built.
+- The code of an agent can not call the tools yet. Only the server in the language has instances. After `collect` wrote a new code file, an instance
+  takes no new code, and the agent starts a new one.
 - The comment of a definition can not start with a line such as `# group motion.gl`, because such a line starts a group in the text of a program.
 - The text of a whole program is a fallback, and it costs more than an edit of some definitions. With 10,000 functions, `set --whole` takes 100 ms and
   adds 70 MB to the memory of the compiler in the server in Julia. The server in the language reads the whole program from the store for each such

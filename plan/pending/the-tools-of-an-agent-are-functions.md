@@ -311,9 +311,10 @@ The owner agreed on 2026-12-18 that they move from step 4 to step 6, because the
   variables as they were.
   *Done 2026-12-18* on the branch `instances`, see 10.4. Both conditions hold. After the merge of `main` with the fix of the empty block of an array
   (90466e2), the 37 test files pass with 69,286 checks.
-- [ ] **Step 5: the update of an instance.**
+- [x] **Step 5: the update of an instance.**
   *Done when* the two examples with `update` run, and a struct that changed is refused in each place where a variable can
   hold it: a field, an array, and an array in a field.
+  *Done 2026-12-19* on the branch `instance-update`, see 10.5. Both conditions hold.
 - [ ] **Step 6: code that reads and changes the program.** The variable `program`, with the functions of section 4, and the one table of section 7
   that gives each command its function and makes the help.
   *Done when* the second example of section 3 makes one program, an error at caller 25 makes none, and two agents on one
@@ -752,9 +753,17 @@ values, as section 6 says.
    `InstanceCommandTest`.~~ **Done:** `answer_update` and `find_old_values!` in [Instance.gl](../../server/Instance.gl). `--time` takes 1 to 3600
    seconds. `InstanceCommandTest` has 69 checks. *Found during the work:* a loop of about two seconds that the test measures first can end in less
    than one second, so the test of `--time` uses a loop that never ends.
-3. The done condition: the example of section 3 and the example of section 6 run with `update`, and a struct that changed is refused in each place
+3. ~~The done condition: the example of section 3 and the example of section 6 run with `update`, and a struct that changed is refused in each place
    where a variable can hold it: in the variable, in a field, in an array, and in an array in a field. Also: a value of a changed struct that no
-   variable holds does not break a search after the update.
+   variable holds does not break a search after the update.~~ **Done:** `InstanceCommandTest` has 91 checks.
+   - The example of section 3 gives the wrong sum, then the correct one after `update`, from the table that the instance read one time. The example
+     of section 6 adds the field `weight` to `Row`: `update` names `table.rows[...]`, and `get_cells`, `forget`, `update` and `make_table` give a
+     table of the new struct with the same sum.
+   - A changed `Point` in `point`, `box.point`, `points[...]` and `shelf.points[...]` gives four refusals, and a struct that holds itself in another
+     variable ends the walk. After a `forget` of the four, the update passes.
+   - *Found during the work:* without the search before the change, the example of section 6 fails, and so does the test of a value of a changed struct
+     that no variable holds. That test first passed without the search: the old value was the last one on its page, so a walk with the wrong size
+     went past the end of the page and read nothing. The test now puts other values after the old one.
 
 ## 11. The proof and the measures
 
