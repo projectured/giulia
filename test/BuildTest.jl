@@ -202,13 +202,33 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
-    # The run process is the start of each executable, so no symbol of it can need a C library newer than the one of Ubuntu 22.04.
-    @testset "the run process needs the C library 2.35 at most" begin
-        if Sys.which("objdump") === nothing
-            @test_skip "objdump is not on this machine"
-        else
-            symbols = read(`objdump -T $(get_server_program())`, String)
-            @test maximum(VersionNumber(found[1]) for found in eachmatch(r"GLIBC_(\d+\.\d+(?:\.\d+)?)", symbols)) <= v"2.35"
+    @testset "an executable starts with the small run process that giulia carries, which has no code of the server" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = COUNT_WORDS)) == 0
+                path = joinpath(folder, "count-words")
+                @test first(send("build", "main", "count_words(Vector{String})", path)) == 0
+                bytes = read(path)
+                list_place = reinterpret(Int64, bytes[end - 15:end - 8])[1]
+                run_process = bytes[1:list_place]
+                @test occursin(String(copy(run_process)), String(read(get_server_program())))
+                # The names of the functions are in the file, but only those of a run.
+                names = String(copy(run_process))
+                @test occursin("run_executable", names) && occursin("call_function", names)
+                @test !occursin("start_server", names) && !occursin("run_instance", names) && !occursin("run_tests", names)
+                # The small run process alone is a file without a program.
+                alone = joinpath(folder, "alone")
+                write(alone, run_process)
+                chmod(alone, 0o755)
+                @test run_file(`$alone`) == (1, "", "$alone: this file has no program\n")
+                # No symbol of an executable can need a C library newer than the one of Ubuntu 22.04.
+                if Sys.which("objdump") === nothing
+                    @test_skip "objdump is not on this machine"
+                else
+                    symbols = read(`objdump -T $path`, String)
+                    @test maximum(VersionNumber(found[1]) for found in eachmatch(r"GLIBC_(\d+\.\d+(?:\.\d+)?)", symbols)) <= v"2.35"
+                end
+            end
         end
     end
 

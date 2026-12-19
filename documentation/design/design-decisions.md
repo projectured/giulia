@@ -866,9 +866,10 @@ arguments of the command line. The function gives the exit code.
 
 ## 68. An executable is the run process with a program behind its end
 
-**Built in [Executable.c](../../runtime/Executable.c) and [Build.gl](../../server/Build.gl)** by step 2 of the same plan. **A proposal,** but for the libraries: that an executable uses the C libraries of the system is a decision of the **owner**. The run process looks at the end of its own file. When a program is there, it starts it.
+**Built in [Executable.c](../../runtime/Executable.c) and [Build.gl](../../server/Build.gl)** by step 2 of the same plan. **A proposal,** but for the libraries: that an executable uses the C libraries of the system is a decision of the **owner**. The small run process that `giulia` carries
+([decision 99](#99-an-executable-carries-only-the-code-of-a-run)) looks at the end of its own file. When a program is there, it starts it.
 
-- **Why:** there is no linker, no C compiler at the build, and no second runtime.
+- **Why:** a build needs no linker and no C compiler, and the run process comes from the same C files as `giulia`.
 - **Rejected:** a folder with the executable and its C libraries. It can come later without another form of the file.
 - **Cost:** `strip` removes the program. A person must install the libraries that the program uses.
 - **Shown by:** [program-in-own-file.c](../../probe/program-in-own-file.c), which needs 0.2 ms from start to end, and [BuildTest.jl](../../test/BuildTest.jl):
@@ -1061,8 +1062,8 @@ the second one.
   to the one that made its code gives the same code again, so the hash of the maker saves this compile.
 - **A store with the branch `server`** reads nothing from the clone after its first start. Step 7 of the plan of the compiler gives this branch its updates.
 - **`server/groups`** names the files of the server, because two files of `compiler/` are only for the compiler in Julia. A rule about the names would guess this.
-- **A run process without a version:** a person compiles it with `cc -std=c11 -D_GNU_SOURCE -O2 -rdynamic -o giulia runtime/*.c`, which gives no
-  `RUNTIME_VERSION`. Its version is then the hash of its file.
+- **A run process without a version:** a person compiles it with `sh runtime/compile.sh giulia`, which gives no `RUNTIME_VERSION`. Its version is then
+  the hash of its file.
 - **Rejected:** a start that compares the source of the clone with the program of the seed, and compiles nothing when both are equal. A start then never
   shows that the seed can compile the source.
 - **Cost:** the first start of a clone compiles the whole server one time, or two times when the seed has another compiler. The second probe of step 3
@@ -1429,6 +1430,27 @@ this type:
   questions, such as whether two arrays with the same elements differ, and both give "yes" to each. With the settings of the tests, its array and
   its struct moved 1,398 times each in one run. The function keeps them from deep in the stack, because an old word of the stack keeps the page of a
   value at its place.
+
+## 99. An executable carries only the code of a run
+
+**Built in [compile.sh](../../runtime/compile.sh), [ExecutableMain.c](../../runtime/ExecutableMain.c) and [Build.gl](../../server/Build.gl)** by step 1 of
+[an executable carries only the code of a run](../../plan/done/an-executable-carries-only-the-code-of-a-run.md). **That `giulia` carries the small
+run process: the owner, 2026-12-19. The script and the files: a proposal.** `runtime/compile.sh` links two run processes from one set of object files.
+The small one has the `main` of `ExecutableMain.c`, and the linker keeps only the code that `run_executable` reaches. `ExecutableBytes.S` puts its bytes
+into `giulia`, and `giulia build` copies them to the start of each executable.
+
+- **Why:** a new feature of the server does not make each executable larger. The instances made each executable 26 kB larger, and an executable never
+  starts an instance.
+- **Why inside `giulia`:** nothing beside `giulia` can go missing, and the places that copy or start `giulia` stay as they are.
+- **Rejected:** a second file beside `giulia`, which each place that copies `giulia` must copy too. **Rejected:** a `Makefile`, because a person then
+  needs `make` too. **Rejected:** a compile of the small run process at the build, because then a build needs a C compiler
+  ([decision 68](#68-an-executable-is-the-run-process-with-a-program-behind-its-end)).
+- **Cost:** `giulia` carries 45,232 more bytes. The small run process exports no names, so a program that calls a function of the run process by name
+  stops in an executable with the fault of a missing C function. The old line `cc ... runtime/*.c` does not link any more, because two files have a
+  `main`.
+- **Shown by:** [BuildTest.jl](../../test/BuildTest.jl): an executable starts with the bytes that `giulia` carries, has the names of a run and no name of
+  the server, and needs the C library 2.35 at most. Its run process alone says `this file has no program`. Step 2 of the plan: `give_zero` has
+  49,243 bytes, against 114,779 bytes before, and the proof of the executables gives no difference.
 
 ## Open decisions
 

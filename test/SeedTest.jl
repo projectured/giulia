@@ -17,8 +17,7 @@ function make_clone(folder, seed)
     foreach(name -> cp(joinpath(ROOT_FOLDER, name), joinpath(folder, name)), ("compiler", "server", "runtime"))
     mkpath(joinpath(folder, "seed"))
     foreach(name -> cp(joinpath(seed, name), joinpath(folder, "seed", name)), SEED_FILES)
-    sources = filter(endswith(".c"), readdir(joinpath(folder, "runtime"); join = true))
-    run(`cc -std=c11 -D_GNU_SOURCE -O2 -rdynamic -o $(joinpath(folder, "giulia")) $sources`)
+    run(Cmd(`sh runtime/compile.sh giulia`; dir = folder))
     return joinpath(folder, "giulia")
 end
 

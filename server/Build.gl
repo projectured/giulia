@@ -1,8 +1,9 @@
-# `giulia build`: an executable file from a function of the program of a branch. The file is the run process of this server, and then the machine code of the
-# function and of each function that it reaches, for each x86-64 processor. The run process starts this function when it finds the mark at its end.
+# `giulia build`: an executable file from a function of the program of a branch. The file is the small run process that `giulia` carries, and then the
+# machine code of the function and of each function that it reaches, for each x86-64 processor. The run process starts this function when it finds the
+# mark at its end.
 #
 # The parts of the file:
-#   the run process   the bytes of this program, without a program behind its end
+#   the run process   the bytes of the small run process, which hold only the code of a run
 #   the list          64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function in the code,
 #                     the form, the place and the size of the code in the file, and the size of the source; then a slot and a place for each block
 #   the source        lines with the branch, the number of the program, the start function and the version of LLVM
@@ -10,7 +11,6 @@
 #   the end           the place of the list in the file, and the mark
 
 const EXECUTABLE_MARK = "giulia:1"           # the last 8 bytes of an executable
-const END_SIZE = 16
 const PAGE_SIZE = 4096
 const FORM_TAKES_ARGUMENTS = 1
 const FORM_GIVES_NUMBER = 2
@@ -169,25 +169,12 @@ function list_libraries(program::Program, slots::Vector{Int})
     return sorted
 end
 
-# The bytes of the run process of this server. When it is an executable itself, the bytes end before its program.
+# The bytes of the small run process, which `giulia` carries for the executables.
 function read_run_process()
-    file = open_file("/proc/self/exe", OPEN_READ)
-    if file < 0
-        error(combine_texts(["can not read the run process: ", describe_error()]))
-    end
-    size = get_file_size(file)
-    if size > END_SIZE
-        end_bytes = read_at(file, size - END_SIZE, END_SIZE)
-        mark = UInt8[]
-        for index in 9:END_SIZE
-            push!(mark, end_bytes[index])
-        end
-        if make_text(mark) == EXECUTABLE_MARK
-            size = convert_to_numbers(end_bytes)[1]
-        end
-    end
-    bytes = read_at(file, 0, size)
-    close_file(file)
+    size = [0]
+    address = ccall((:get_executable_run_process, RUNTIME), Int, (Ptr{UInt8},), size)
+    bytes = make_bytes(size[1])
+    ccall((:memcpy, LIBC), Int, (Ptr{UInt8}, Int, Int), bytes, address, size[1])
     return bytes
 end
 
