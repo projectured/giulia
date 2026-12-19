@@ -1,7 +1,8 @@
 # A call selects its method when the program runs
 
 > **Status (2026-12-19):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1, the probe, is
-> done. Parts 1 and 2 of step 2 are done: abstract types, unions, `nothing`, the boxes and the selection of a method in the compiler. Part 3 is next. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
+> done. Parts 1 to 3 of step 2 are done: abstract types, unions, `nothing`, the boxes, the selection of a method in the compiler, and the calls
+> that select their method when the program runs, with the record of a test and `===` of two values of open types. Part 4 is next. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
 > after the server is a Giulia program. [Section 16](#16-the-order-of-the-language-plans) has the reason and the order of all language plans.
 
 ## 1. The goal
@@ -545,7 +546,7 @@ Step 2 gives the same to five other things. So the record of a test, the code fi
     - `Base.return_types` of Julia gives one type for each method that can fit, so for a method with an abstract argument it gives more than one. The
       checker test of the selection compares with written types.
     - A struct of the Julia side of the tests names its supertype, so the helpers of the tests find each name in the text of a type, also in a union.
-- [ ] **Part 3:** the calls that select when the program runs: the table, the lists, the entries, and the record of a test.
+- [x] **Part 3:** the calls that select when the program runs: the table, the lists, the entries, and the record of a test. Done on 2026-12-19.
   The design is below, in "The design of part 3".
   - [x] The compiler: the methods that can fit a call with open values, the result type of such a call, and the code of the four slots. Done on 2026-12-19.
     - `compiler/SelectionCode.gl` makes the code of the four slots. The block of `methods` is a constant: the number of the methods, the number of the open
@@ -581,7 +582,10 @@ Step 2 gives the same to five other things. So the record of a test, the code fi
     - The slots `select`, `open` and `boxed` write their marks, so they are used slots of a test. The server in Julia gives a slot without a definition
       a check with the called slots of its code, so the slots behind `select` get keys and code. The collect of the server in the language keeps the
       code of these slots, and the results whose runs name them.
-  - [ ] Tests that compare with stock Julia, a test that a new method runs again only the tests whose selection it changes, and the documents.
+  - [x] Tests that compare with stock Julia, a test that a new method runs again only the tests whose selection it changes, and the documents. Done on
+    2026-12-19: decisions 103 to 105, and the documents of the parts in the structure that `main` has now.
+    - The key of a row by the address of its block also covers an edit of a program that runs: its new block has a new address. Part 5 keeps the
+      other half of that point: the program that runs takes the new entries.
   - A fact found on 2026-12-19: `ExplanationTest` is at the memory limit of the runner, 3000 MB, on `main` too. At its end its process holds 3026 MB on
     `main` (Pss_Anon, the count of the runner) and 3081 MB on this branch. The runner passes `main` because its samples miss the end. With 8 files at the
     same time, the branch goes over the limit in each run. The number of test copies does not change it: 12 copies in place of 32 give the same memory.

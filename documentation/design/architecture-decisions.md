@@ -1523,6 +1523,73 @@ it also fits each other one.
 - **Shown by:** the test "a value of an open type needs a test with `isa`" of [CheckerTest.jl](../../test/CheckerTest.jl), and `run_nothing` of
   [LanguageProgram.gl](../../test/LanguageProgram.gl).
 
+## 103. A call with values of open types selects its method when the program runs
+
+**Built** in part 3 of step 2 of [the plan of the calls that select their method](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md). **The owner** approved the rule with step 1 of the plan.
+The four slots, the table and the order in the block are **a proposal** of the assistant in "The design of part 3" of the plan. `width(item)` with
+`item::Item` calls the slot `select width(Item)`. Three more slots without a definition stand behind it: the block `methods width(Item)`, and the
+entries `open width(M)` and `boxed width(M)` of each method `width(M)` that can fit.
+
+- **The checker** finds the methods that can fit: at each place, a type can be below both the type of the call and the type of the method. No such
+  method is an error, as for a call with exact types. The result type of the call is the join of the result types of these methods, and two exact
+  types give `Any`.
+- **The code of `select`** gives the run process the type at each place of the call: the type in each open value, and the type of the call at each
+  other place. The run process gives the entry of the method that wins, and the code calls it with each argument as one pointer.
+- **The run process** keeps a table of selections outside the pages of the values. The key of a row is the address of the block and the types, and
+  its value is the slot of the entry. On a miss, `select_method` reads the block: a method fits when it accepts the type at each place, the type
+  itself or a type above it. The compiler writes into the block which method accepts fewer types than which other one, so the rule is that of
+  `ASK_SELECTION`, and the run process compares no two methods.
+- **No method, or two without a winner,** stop the run with "no method fits the call f(Shape) with the types of its values" or "the call
+  f(Shape, Shape) fits f(Shape, Box) and f(Box, Shape) with the types of its values, and none of them accepts fewer types". Julia gives a
+  `MethodError` in both cases.
+- **Why:** a new method changes only the block of `methods`, and no caller, while the result type of the call stays. An edit puts a new block at a
+  new address, so a row of an old block is not used again. A new code file can put a block at an old address, so the table is empty after it.
+- **Rejected:** the list of the methods in the code of each caller. A new method then compiles each caller again.
+- **Rejected:** a run process that compares the types of two methods itself. The rule of a winner then has two forms, in C and in the compiler.
+- **Cost:** a call of the run process and a search in its table at each call with values of open types, and a box for each number among the
+  arguments.
+- **Shown by:** `run_open_calls` and `fail_open_call` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which give the result of stock Julia,
+  also for the two faults, and the test "a call with a value of an open type selects its method when the program runs" of
+  [CheckerTest.jl](../../test/CheckerTest.jl).
+
+## 104. The record of a test names each method that a call with values of open types selected
+
+**Built** in part 3 of step 2 of the same plan. **A proposal** of the assistant in "The design of part 3" of the plan.
+
+- **A copy of a test** writes each new row of its table of selections into memory that it shares with the process of the tests, as it does with
+  its marks. The answer of the run gives the rows after the marked slots.
+- **A server names a row** `selected width(Label)`: the name of the function and the types of the call when it ran. The store keeps these names
+  with the used slots of the run, and a result in the memory has them in a field of its own.
+- **The key of such a name** is the answer of `ASK_SELECTION` for `width(Label)`. A result holds when each used slot and each such name has its key.
+- **Why:** a new method then runs again only the tests whose selection it changes. The marks alone do not see a new method, because the code of
+  each slot that ran stays the same.
+- **Rejected:** the key of the block of `methods` for each test that called through it. A new method then runs again each test that calls the
+  function with a value of the open type.
+- **Cost:** a server computes `ASK_SELECTION` for each such name of a kept result that it reads. A test can record 1,048,576 numbers, and a test
+  that needs more stops.
+- **Shown by:** the test "a new method runs again only the tests whose selection it changes" of [ServerTest.jl](../../test/ServerTest.jl) and of
+  [NewServerTest.jl](../../test/NewServerTest.jl). Of two tests that call `area` through one function, only the one with a `Box` runs again after
+  `area(box::Box)`, and a new server finds both results in the store.
+
+## 105. `===` with two values of open types compares them by the descriptions of their types
+
+**Built** in part 3 of step 2 of the same plan, which gives this compare to the run process. The form of the description is **a proposal** of the
+assistant.
+
+- **The description** of a type has two more parts after its supertypes: how `===` compares two values of the type, by their addresses or by their
+  contents, and the place and the size of each part of a value that is no pointer. A struct that can not change adds the parts of its fields.
+- **The run process** compares two values as Julia does: they have one type, and a text has the same bytes, a number, `Nothing` and a struct that
+  can not change have the same parts and the same values at their pointers, and each other value has the same address.
+- **Why:** a box comes from memory that can hold old bytes, and a store of a struct in LLVM does not write its padding. A compare of the whole box
+  can then find two equal values different.
+- **Rejected:** a compare of the whole box after a fill with zeros. Each box then costs a fill, and LLVM does not promise the bytes of the padding
+  after a store.
+- **Rejected:** a function of the compiler for each type that compares two of its values. Each type then needs one more slot, and its description
+  the slot of the function.
+- **Cost:** a call of the run process for each `===` of two values of open types. A description has two numbers more, and two for each part.
+- **Shown by:** `run_open_identity` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which compares each two of 21 values with `===` and
+  gives the result of stock Julia. It found that a field of type `Any` must count as a pointer, not as a part.
+
 ## Open decisions
 
 | Question | Used now |

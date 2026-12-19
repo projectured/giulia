@@ -43,7 +43,11 @@ A function whose name starts with `test_` and that has no argument is a test. A 
 | `Cvoid` | only as the result type of a `ccall` |
 
 `Any`, an abstract type and a union are *open* types: their values can have more than one type. Each other type is *exact*. An operation, a
-field and a call need a value of an exact type. So a program tests a value of an open type before it uses it. The checker knows the type of a
+field need a value of an exact type. So a program tests a value of an open type before it uses it. A call with a value of an open type selects
+its method when the program runs
+([decision 103](../../design/architecture-decisions.md#103-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)), and
+`===` compares two values of open types as Julia does
+([decision 105](../../design/architecture-decisions.md#105--with-two-values-of-open-types-compares-them-by-the-descriptions-of-their-types)). The checker knows the type of a
 variable behind a test: `isa`, `=== nothing`, `!`, `&&`, `||`, and a guard such as `x isa Label || return 0`
 ([decision 102](../../design/architecture-decisions.md#102-the-checker-knows-the-type-of-a-variable-behind-a-test)).
 
@@ -129,7 +133,7 @@ Each of them has a plan:
 
 | Not in the language | Plan |
 | --- | --- |
-| a call that selects its method in the run, methods of a type, `hasmethod`, closures, type parameters | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
+| methods of a type, `hasmethod`, closures, type parameters | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
 | a field by its name on a value of an open type | [a-field-is-found-by-its-name.md](../../../plan/pending/a-field-is-found-by-its-name.md) |
 | macros | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
 | floats, dictionaries, exceptions, closures, keywords and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
@@ -140,7 +144,10 @@ Each of them has a plan:
 
 ## Limits of today
 
-- A call, `===` with two values, and `objectid` need values of exact types. The planned part 3 of
-  [the plan of the calls](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) selects the method of a call with a value of an open type when the program runs.
+- `objectid` needs a value of an exact type.
+- A call with values of open types calls the run process each time, also when its table has the row. Part 6 of
+  [the plan of the calls](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) measures whether the code of the caller must
+  read the table itself.
+- `giulia explain` has no traced code of the slots behind a call with values of open types. Part 5 of the same plan adds it.
 - A request of an instance gives back no value of an open type, of `Nothing` or of `DataType`.
 - The language takes no union that a variable makes from two types, except a union with `Nothing`.
