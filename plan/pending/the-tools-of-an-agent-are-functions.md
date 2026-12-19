@@ -891,6 +891,67 @@ is a message from the copy to the server, which keeps the copy alive until it se
    decisions 87 and 88, and section 5 of this plan.~~ **Done:** decision 87 has the merge into the program of an instance and the rejected module
    system, and decision 88 has the merge as `set` does it as its cost. The random comparison `servers` gives no difference in 24 rounds.
 
+### 10.7 The design of step 7
+
+Step 7 adds no mechanism to the system. It adds a random comparison, a script of measures, and a report. Each choice below is a proposal of the
+assistant.
+
+**The proof is the random comparison `instances`** of `run-comparisons.jl`, in the new helper file `InstanceComparison.jl`. One round has 100 requests,
+so `run-comparisons.jl instances 100` sends the 10,000 requests of section 11. A round:
+
+1. makes a random program with the generator of the comparison `language`, with the text functions, a function `crash()` that raises `SIGABRT`, and a
+   function `spin(n)` that computes for a time;
+2. starts the server in the language in a new folder, puts the program into `main`, and starts the instance `work`;
+3. loads the same program into a module of stock Julia, which runs each request as the REPL does (`REPL.softscope`). In this module, `crash()` throws;
+4. sends 100 random requests, and checks each one.
+
+| Kind of request | What it is |
+| --- | --- |
+| statements | statements of the generator over the variables of the instance: new variables, changes in place, calls, a value at the end. Some end with an error of the generator, such as an index out of the array or `error(...)`. |
+| crash | statements, and then `crash()` |
+| edit by code | `set_text!` of one to three functions with a new body from the generator, then statements. Some statements fail, so nothing takes effect. |
+| edit by the agent | `set` of new bodies, and then `update` |
+| kill | statements, `spin` and more statements. At a random time in the request, `SIGKILL` goes to the instance, to its backup, or to the copy of the holder that answers. |
+
+An edit changes only the bodies of functions, with the same arguments and result type, so the module of Julia takes it as a new method.
+
+**The three checks after each request**, as section 11 names them:
+
+1. *Before or after.* The comparison reads each variable of the instance with `evaluate`, and the program of `main` with `show`. Both are those from
+   before the request, or both are those from after it. The module of Julia has both states: a deep copy of its variables before the request, and the
+   variables after it. An instance is gone only after a kill, and then `main` is whole. The round then starts a new instance, and the module forgets its
+   variables.
+2. *The values of Julia.* The outcome and the value of the request are those of the module: `passed` with the same text as
+   `repr(value; context = :limit => true)`, or `failed` or `crashed` when Julia throws.
+3. *An edit by code is `set`.* Before a request with an edit, the comparison points the branch `twin` at the program of `main`. When the edit took
+   effect, it sends the same texts with `set twin`. `show main` and `show twin` give the same text, and the field `edit` of the answer has the test results
+   of the answer of `set`.
+
+**The measures go into the new script `test/run-tool-measures.jl`**, with the server in the language. Each one is the median of 100, after 5 that are
+not counted. A time is the wall time of the command `giulia`, from its start to its end, as an agent waits for it.
+
+| | Measure | How |
+| --- | --- | --- |
+| 1 | a query in a program with 10,000 functions | `uses`, `list`, `show` and `compare`, each in the program of `run-measures.jl` |
+| 2 | `evaluate` of a new expression in an instance with 100 MB | a variable holds an array of 100 MB. Each request has a new text, so it compiles. |
+| 3 | the same with 1,000 MB | |
+| 4 | memory that a new instance has alone | `Private_Dirty` and `Private_Clean` of `smaps_rollup` after `start` |
+| 5 | an edit of 100 definitions by code, against `set` with the same texts | one request with 100 `set_text!` calls, against one `set` with the same 100 definitions; each one changes a new limit, so each compiles |
+
+**Measure 6 is a report** in this plan, as in step 1: the size of the answers against what agents read. The records of the sessions that built Giulia
+have steps in which an agent read a file of `compiler/` or `server/`. For each one, the script asks the same question of a store with the branch
+`server`: a read of lines becomes `show` of the definitions in these lines, and a search for a name becomes `uses` or `list`. The script is not in the
+repository, because the records hold private text.
+
+**The comparison with agents** uses a model, so it starts only on the word of the owner, after the other parts.
+
+**The parts.** Each one ends with its tests green, the documents up to date, and one commit.
+
+1. The comparison `instances`, and 10,000 requests without a difference. A difference stops the plan until its cause is known.
+2. The script of measures 1 to 5, and their numbers in this plan.
+3. The report of measure 6.
+4. The comparison with agents, on the word of the owner.
+
 ## 11. The proof and the measures
 
 **The proof.** 10,000 random requests to instances: new variables, changes in place, edits of the branch, errors, crashes,
