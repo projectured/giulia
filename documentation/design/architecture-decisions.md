@@ -780,12 +780,17 @@ Julia with many random arguments.
 
 ## 58. A float has the bits that it has in Julia
 
-**Planned** in the same plan. **A proposal.** The compiler never changes the order of two operations with floats, and never joins them. The tests compare bits.
+**Planned** in the same plan. **A proposal.** The compiler never changes the order of two operations with floats, and never joins them. The tests compare bits. **The owner, 2026-12-20:** two `NaN`s
+are equal in a comparison with Julia, and a `NaN` with other bits shows in a count of its own.
 
 - **Why:** an accepted program gives the result of stock Julia, and a result that is nearly equal hides other faults.
 - **Cost:** a function of the library must add a list in the same order as Julia.
-- **Open, for a decision of the owner:** the probe of step 1 found two limits. LLVM can swap the operands of an addition, so Julia itself gives other bits to a `NaN` that an addition of two `NaN`s
-  makes, in another form of the same code. And `sum` of floats has an order that depends on the width of a row of the processor, 8 floats with AVX-512 and 4 with AVX2.
+- **Rejected:** the same bits for each `NaN`. LLVM can swap the operands of an addition, so Julia itself gives `a + b` of two `NaN`s the bits of `a`, but `items[1] + b` the bits of `b`.
+  [library-against-julia.jl](../../probe/library-against-julia.jl) found 661 such sums in 10,000.
+- **The owner, 2026-12-20:** `sum` of floats has one order on each processor: the order of Julia with rows of 8 floats, as on a processor with AVX-512. So a kept result equals a new one on
+  each machine. On a processor with AVX2, Julia has rows of 4 floats, and the result differs from Julia in the last bits.
+- **Rejected:** the width of a row of the processor that runs the program. It gives the bits of Julia on each machine, but a result that Giulia keeps on one machine could differ from a new result
+  on another one.
 
 ## 59. A thread stops at a check
 

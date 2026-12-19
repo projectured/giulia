@@ -1,8 +1,8 @@
 # The language gets the values of Julia, and a library of its own
 
 > **Status (2026-12-19):** approved by the owner, who decided where the library comes from in a discussion on 2026-12-17. Step 1, the probe, is done: ten functions in our own code give
-> the results of Julia for 220,000 random arguments, in at most 1.22 times its time. **The plan stops here for two decisions of the owner:** the bits of a `NaN` that an addition makes, and the
-> width of a row in the order of `sum`. [Section 3](#what-the-probe-of-step-1-showed) has both. It is the first of five language plans for the port of the projectured editor. Symbols, tuples and keyword
+> the results of Julia for 220,000 random arguments, in at most 1.22 times its time. The probe found two limits, and the owner decided both on 2026-12-20: two `NaN`s are equal in the comparisons, and `sum`
+> of floats has one order on each processor. [Section 3](#what-the-probe-of-step-1-showed) has both. It is the first of five language plans for the port of the projectured editor. Symbols, tuples and keyword
 > arguments come after steps 2 to 4 of plan B and step 3 of plan C, because the cells of the editor need them in this order: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 
 ## 1. The goal
@@ -37,6 +37,8 @@ threads.
 | 6 | A tuple is like a struct without a name. | the same |
 | 7 | Keyword arguments: one small code for each set of keywords that callers give. It fills in the default values. | the same |
 | 8 | Print works as in Julia, but a name has no module. | the same |
+| 9 | Two `NaN`s are equal in a comparison with Julia, and a `NaN` with other bits shows in a count of its own. Each other float has the bits of Julia. | the owner, 2026-12-20, "yes" to the proposal of step 1 |
+| 10 | `sum` of floats has one order on each processor: the order of Julia with rows of 8 floats, as on a processor with AVX-512. So a kept result equals a new one on each machine. On a processor with AVX2, the result differs from Julia in the last bits. | the owner, 2026-12-20, "I agree" to the proposal of step 1 |
 
 All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
 
@@ -99,12 +101,14 @@ items[1] + b           # 7ff8000000000002: the bits of b, when items[1] is a
 ```
 
 So no compiler can promise the bits of a `NaN` that an operation makes. The probe counts two `NaN`s as equal, and shows the other bits in a count of their own. A second sample of 20,000 random
-lists had 5,783 sums with other bits, and each of them has two or more `NaN`s among its elements, or an `Inf` and a `-Inf`. **This needs a decision of the owner**, because decision 4 says that a float has the bits of Julia.
+lists had 5,783 sums with other bits, and each of them has two or more `NaN`s among its elements, or an `Inf` and a `-Inf`. **The owner, 2026-12-20,** agreed to this proposal: two `NaN`s are equal in a comparison with Julia (decision 9).
+Each other float must still have the bits of Julia (decision 4).
 
 **The order of `sum`.** Julia adds a list of fewer than 16 floats in its order. It cuts a longer list in halves, down to parts of at most 1,024 floats, and it adds each part in a loop with `@simd`. On this
 processor, LLVM makes this loop into four rows of 8 floats, then one row of 4 floats, then one float after the other. A row ends as two halves that are added, until one float is left. The own code
-copies this order, with the 8 as a constant. Without a `NaN`, it gives the bits of Julia for each length from 1 to 5,000 and for 300 lengths up to 200,000. On a processor with AVX2, a row has 4 floats, so Julia gives other bits there. **This needs a decision of the
-owner:** the library takes the width of a row from the processor that runs the program, or it has one width for each processor.
+copies this order, with the 8 as a constant. Without a `NaN`, it gives the bits of Julia for each length from 1 to 5,000 and for 300 lengths up to 200,000. On a processor with AVX2, a row has 4 floats, so Julia gives other bits there. **The owner, 2026-12-20,**
+chose one width on each processor (decision 10): rows of 8. The other way was the width of the processor that runs the program. It gives the bits of Julia on each machine, but a result that
+Giulia keeps on one machine could then differ from a new result on another machine.
 
 **The times.** Each time is the least of the rounds in 0.5 s, in ns for one call. Julia and the own code ran in turns.
 
@@ -197,7 +201,8 @@ a tuple of floats in the registers.
 ## 5. The values
 
 **Floats.** Each operation is the one of the processor, in the order of the program. The compiler never changes the order, and it never joins two operations to one that rounds
-in another way. So the result has the bits of Julia. The tests compare bits, and not the printed number.
+in another way. So the result has the bits of Julia. The tests compare bits, and not the printed number. Two `NaN`s are equal, because LLVM
+gives no rule for the bits of a `NaN` that an operation makes (decision 9).
 
 **Characters and texts.** A character has the 32 bits of Julia. An index into a text counts bytes, as in Julia, so `text[3]` can be an error in the middle of a character.
 
@@ -273,7 +278,8 @@ function Base.sum(items::Vector{T}) where {T}
 end
 ```
 
-**This code is wrong for floats.** Julia adds a long list of floats in parts, so the last digits differ. The test against Julia finds this, and the function must add in the same order. This is why
+**This code is wrong for floats.** Julia adds a long list of floats in parts, so the last digits differ. The test against Julia finds this, and the function must add in the same order. The
+order has rows of 8 floats on each processor (decision 10). This is why
 each function has such a test.
 
 **The copies from Julia.** The licences were read in `THIRDPARTY.md` and in the files of Julia 1.14:
@@ -304,8 +310,8 @@ The compiler itself uses the old language until the end of this plan. Its own ta
 
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit.
 
-- [x] **Step 1: the probe.** Done on 2026-12-19. [Section 3](#what-the-probe-of-step-1-showed) has the results. The plan stops here for two decisions of the owner: the bits of a `NaN` that an
-  addition makes, and the width of a row in the order of `sum`. Ten functions of the library in our own code, as ordinary Julia functions with other names: `sum`, `sort!`, `map`, `filter`, `split`, `join`, `replace`, `findfirst`, `push!` and `string` for whole numbers.
+- [x] **Step 1: the probe.** Done on 2026-12-19. [Section 3](#what-the-probe-of-step-1-showed) has the results. The plan stopped here for two decisions of the owner. The owner decided both on
+  2026-12-20: two `NaN`s are equal (decision 9), and `sum` of floats has rows of 8 on each processor (decision 10). Ten functions of the library in our own code, as ordinary Julia functions with other names: `sum`, `sort!`, `map`, `filter`, `split`, `join`, `replace`, `findfirst`, `push!` and `string` for whole numbers.
   Each one runs beside that of Julia.
   *Done when* this plan has their lines and their times, and 10,000 random arguments for each function give equal results. **If a function can not be equal, or needs more than 1.5 times the time of Julia, the plan stops for a
   decision of the owner.**
