@@ -698,21 +698,32 @@ first the fields of the things, then the questions, and the text last.
 - **A method of a type is a method of the struct.** `function Row(item::Label)` is a method thing whose owner is the struct thing `Row`, as a field
   is. So the name `Row` stays in one thing, and the struct thing has its fields and its methods as members. The error "Row is also the name of a
   struct" goes away.
-- **An inner method** has one new field: it lies inside its struct. Only such a method can call `new`. The printer writes it inside the
-  struct, after the fields, as Julia does.
-- **The default constructor** has no thing. The compiler makes it from the fields: one method with the types of the fields. A struct with an
-  inner method has no default constructor, as in Julia.
+- **A method that calls `new` is an inner method.** In Julia, only a method inside its struct can call `new`, and each such method makes the value
+  with `new` or calls another one that does. So the content says which method is inner, and the store needs no new field. A first design gave
+  the method thing a new field. It was changed before the code, because the content already holds the fact.
+- **The default constructor** has no thing. A struct without an inner method has it: one method with the types of the fields, as in Julia.
 
 **In the compiler.**
 
-- **`ASK_METHODS` of `Row`** lists the methods of the struct and the default constructor. So a call `Row(x)` selects its method as each other
-  call does: the compiler for exact types, and the run process for values of open types.
-- **`new(...)`** in an inner method makes the value from the fields, as the default constructor does today.
-- **The refusals** of section 17 stay: `new` outside of an inner method, a method outside of its struct with exactly the types of the fields, and
-  an argument of exact type that Julia would convert for the default constructor, such as an `Int32` for a field `Int`.
+- **The slot `new Row(String, Int)`** is the default constructor. It is a made slot, as `select f(T)` is. Its tree is
+  `function Row(text::String, count::Int) return new(text, count) end`, which the compiler makes from the fields. So the checker, the code, the
+  selection and the record of a test treat it as each other method.
+- **The methods of `Row`** are those of `ASK_METHODS` and the default constructor. A call `Row(x)` selects its method from them, as each other
+  call does: the compiler for exact types, and the run process for values of open types. When the compiler selects the default constructor,
+  the code makes the value in place, as today.
+- **`new(...)`** is a function of the language. In a method of a struct, it makes the value from the fields, with the checks of the default
+  constructor today.
+- **The refusals** of section 17 stay: `new` outside of a method of a struct, a method with exactly the types of the fields that does not call
+  `new`, and an argument of exact type that Julia would convert for the default constructor, such as an `Int32` for a field `Int`.
 
-**In the text.** `struct Row ... function Row(text::String) return new(text, 1) end end` and `Row(text::String) = new(text, 1)` inside a struct,
-and `function Row(item::Label)` outside of it. The merge, the save and the load take the methods of a struct as they take its fields.
+**In the text.** Julia writes an inner method inside its struct. The parser reads a method inside a struct, and the reader makes a definition
+of it. The printer writes each method that calls `new` inside its struct, after the fields. A method inside a struct that does not call `new`
+goes after the struct, where Julia gives it the same meaning.
+
+**Two sub-parts:**
+
+- [ ] **4.1:** a method of a type outside of its struct, the default constructor as a method, `new` in the checker and the code, and the
+  method of a struct in the store. Julia already reads this text, so the parser and the printer do not change.
+- [ ] **4.2:** the text: a method inside a struct in the parser, the reader, the comments and the printer.
 
 **A limit that stays:** a value of an open type that Julia would convert for the default constructor stops the run, because no method fits.
-
