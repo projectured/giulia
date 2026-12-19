@@ -644,6 +644,60 @@ shows. Without a setting, a search starts as section 5 says.
     - Measure 10: `compile_compiler` with the source of 27c014c, by the compiler of 27c014c and by the compiler now. The median of 7 runs.
   - *Done when* the five points hold for 1,000 programs, and this plan has the numbers of the four measures. If a limit does not hold, the report names
     its cause, and the owner decides.
+  - **What the proof and the measures showed, on 2026-12-19:**
+    - **Points 1 to 3 hold.** The comparison `memory` ran 50 rounds, the 1,000 programs of the seeds 1000 to 1049: 6,000 calls, each with the
+      same result in the four settings and in stock Julia, and no call at a limit (76.1 s in 2 processes).
+    - **Point 4 holds.** The comparison `store` ran 10 rounds, 3,000 commands, with the settings of the tests: no difference, and a new store
+      gave each of the 5,214 answers that it compared as the kept store (39.0 s in 2 processes).
+    - **Point 5 holds.** The probe ran the same 1,000 programs: two runs of each call in each setting that searches, 12,000 pairs, and each pair
+      has the same lines. The setting of the tests made 4,246 searches, and the search after each value 75,669. No search and the normal start
+      made none, because no call fills 256 MB.
+    - **Measure 1 holds.** The example of section 3 ends with 524 pages of 64 KB in use after its last search, 34.3 MB, for 800,005 live values
+      of 34.0 MB. It takes 1.3 s with 10 searches. Step 1 had 37 MB.
+    - **Measure 9 does not hold.** A copy of the process shares a tree of 142.6 MB, 4.2 million live values with two children for each node. Its
+      search gives it 6,260 kB of its own, that is 4.4 MB for 100 MB, and the limit is 3 MB. The cause: the search clears the marks of each page up
+      to `page_count`, also of the free pages, and `page_count` includes the room of 256 MB that the run takes before its next search. So the marks
+      of the copy take 1,507 pages of 4 KB. The marks of a free page are already clear, because `free_pages` clears them when it frees the page.
+      With a clear of the marks of the pages in use only, the copy gets 2,424 kB, that is 1.7 MB for 100 MB: 546 pages of 4 KB for the marks of
+      the 2,179 pages in use, and 36 for the table of the pages.
+    - **Way C counts memory that the run read but never wrote as shared.** The kernel maps its zero page there, and `/proc/self/pagemap` gives
+      "in memory, not only here" for it, as for a page that a copy shares. A small C program showed this on this machine. The search reads such
+      memory itself: `follow_values` reads each slot of the room of a block of elements, also the slots that the array did not write yet. At the
+      next search, the page of the block is shared, so each value that the block points to stays in its page. With a search after each 100 values,
+      the example of measure 1 ends with 13,702 pages in use for 34.0 MB of live values, because the block of the array of the kept values is
+      shared, and no value moves. The results stay right. The normal start searches more rarely, and measure 1 does not show it there. The ioctl
+      `PAGEMAP_SCAN` of the kernel, from Linux 6.7 on, names the zero page (`PAGE_IS_PFNZERO`); the same C program showed it.
+    - **Measure 10 holds.** `compile_compiler` with the source of 27c014c takes 2.83 and 2.89 s with the compiler of 27c014c, and 2.97 and
+      2.91 s with the compiler now, the medians of 7 in two rounds: 0.7 to 4.9 % more. The compiler runs in the process of Julia, in one region
+      without a search. [memory-before-and-after.jl](../../probe/memory-before-and-after.jl) measures it.
+    - **Measure 4 does not hold.** The run of `compile_text` with the compiler of 27c014c as the program takes 0.106 and 0.107 s with Giulia of
+      27c014c, and 0.138 and 0.139 s now, the medians in two rounds: 29 % more, and the limit is 5 %. Both runs give the same bytes. The start of
+      the run process takes less than 1 ms. `perf stat` and `perf record` of the run process alone, the median of 15 runs, give the parts:
+
+      | | 27c014c | now |
+      |---|---|---|
+      | time | 105.6 ms | 137.4 ms |
+      | instructions of the program | 905 million | 999 million |
+      | instructions of the run process in C | 50 million | 224 million |
+      | page faults | 50,221 | 63,321 |
+      | bytes of values | 207 MB | 301 MB with the count of values, 5.0 million values |
+
+      - **The search, 18 ms.** The run makes one search after 256 MB of new pages, with 162,052 live values of 16.6 MB. Two loops of the search,
+        `empty_pages` and `correct_pointers`, test each of the 8,192 bits of the marks of each page, one bit at a time: 184 million instructions.
+        A walk by words of 64 bits, which visits only the bits that are set, gives the same result and takes 6 ms less. The rest of the search
+        takes about 42 million cycles, 12 ms.
+      - **The 8 bytes before each value,** and the marks and the list of the work of the search: 13,100 more page faults, that is 51 MB more
+        memory, and about 45 million more cycles in the kernel, 13 ms.
+      - **The code of the program:** 7 % more cycles, 6 ms. The number before each value is one more write in each new value.
+      - Step 1 found 3.7 to 4.3 % with its changed text for LLVM. This program makes many small values, so the 8 bytes cost more here.
+  - **Three proposals of the assistant, which wait for the owner:**
+    1. The search clears the marks of the pages in use only. Measure 9 then holds: 1.7 MB for 100 MB.
+    2. `empty_pages`, `correct_pointers` and the check walk the marks by words of 64 bits. Measure 4 then takes 25 % more in place of 29 %.
+    3. A part of a page that is the zero page of the kernel does not count as shared. The search asks the kernel with `PAGEMAP_SCAN`; a kernel
+       older than 6.7 does not know it, and then the search counts as now.
+
+    The rest of measure 4, about 25 %, is the cost of the search and of the 8 bytes before each value. The 8 bytes come from part 1 of step 2 of
+    the plan of the calls, so a change of them is not a part of this plan.
 
 **Weak references and `@noinline` come later, after part 2 of step 2 of the plan of the calls.** `reference.value` has the type `Any`, and the language gets `Any` there.
 `@noinline` serves only the tests that check that a value is gone, and these tests need weak references. **The owner agreed on 2026-12-18.**
