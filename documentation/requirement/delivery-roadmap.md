@@ -85,6 +85,11 @@ One plan is written, and the owner did not approve it for implementation yet:
 The five plans of the language serve one goal: the port of the projectured editor to Giulia. Each plan names the steps of the other plans that
 its steps need. The plan of the compiler and the plan of the system without Julia serve the second goal: the system is developed in itself.
 
+[The roadmap of the system that is developed from within](../../plan/pending/the-system-and-its-programs-are-developed-from-within.md), which
+the owner approved on 2026-12-19, puts these plans into six stages. At its end, agents develop the compiler, the server and a live program
+through the server, and the live program keeps its state. It names three plans that are not written yet: the plain parts of the run process as
+a program of Giulia, the conversion of the values of an old struct in an update, and the copy of a live program as a tool of an agent.
+
 ## What no plan covers yet
 
 - Another system than Linux, and another processor than x86-64.
