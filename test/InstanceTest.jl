@@ -328,6 +328,13 @@ function get_state(instance::TestInstance)
     return (; process, memory, program, code_file, age, has_backup = backup == 1, name, branch, variables)
 end
 
+"Give an instance the number of a newer program. Return the outcome, 0 or -1, the process and the reason of a refusal, or `nothing` when it is gone."
+function update!(instance::TestInstance, program::Integer)
+    io = request!(instance, collect(reinterpret(UInt8, Int64[5, program])))
+    io === nothing && return nothing
+    return (read(io, Int64), read(io, Int64), read_instance_text(io))
+end
+
 "Stop an instance, and wait for the end of the process that the tests started. Return the process that answered, or `nothing`."
 function stop_instance(instance::TestInstance)
     io = request!(instance, collect(reinterpret(UInt8, Int64[4])))
@@ -450,6 +457,21 @@ end
         @test state.memory > 0 && state.age >= 0
         @test forget!(instance, "count", "other") == ["count"]
         @test get_state(instance).variables == ["table" => "Table"]
+        @test stop_instance(instance) == instance.process_number
+    end
+
+    @testset "an update takes the number of a newer program, and waits while C keeps the address of a value" begin
+        instance = start_instance(compiled)
+        evaluate!(instance, "table = make_table(2)")
+        @test update!(instance, 5) == (0, instance.process_number, "")
+        @test (get_state(instance).program, evaluate!(instance, "table.rows").text) == (5, "[1, 2]")
+        evaluate!(instance, "fix_address!(table.rows)\n0")
+        @test update!(instance, 6) ==
+              (-1, instance.process_number, "the update waits until `free_address!` frees each value whose address C keeps, and C keeps 1 now")
+        @test get_state(instance).program == 5
+        evaluate!(instance, "free_address!(table.rows)\n0")
+        @test first(update!(instance, 6)) == 0
+        @test get_state(instance).program == 6
         @test stop_instance(instance) == instance.process_number
     end
 

@@ -63,7 +63,7 @@ cc -std=c11 -D_GNU_SOURCE -O2 -rdynamic -o giulia runtime/*.c
 - A holder is a copy of the server, with the name `holder`, that keeps the newest program of a branch in memory (`server/Holder.gl`,
   [decision 94](design-decisions.md#94-a-holder-keeps-the-newest-program-of-a-branch)). The server reads the command and the branch of a request with `MSG_PEEK`, and gives the
   connection to the holder of the branch through a socket pair with `SCM_RIGHTS`. The reads `show`, `test`, `uses`, `list`, `compare`, `explain` and `save`,
-  the edits, `merge` for its target, `start`, and `evaluate` for the branch of its instance go to a holder. Each other command, and `run`, goes to a copy of the server. A holder makes a copy for each
+  the edits, `merge` for its target, `start`, and `evaluate` and `update` for the branch of its instance go to a holder. Each other command, and `run`, goes to a copy of the server. A holder makes a copy for each
   request with `clone(CLONE_PARENT)`, so the server is the parent of the copy and watches it as each request. A plan moves the reads into the holder itself.
 - The copy of an edit that wrote the new program of its branch makes a copy of itself as the next holder, and the server ends the old one with the message
   `END`. First the copy takes the written program as the one in the store (`keep_written_parts!` in `server/StoreWrite.gl`), because the answer of the edit
@@ -104,7 +104,9 @@ cc -std=c11 -D_GNU_SOURCE -O2 -rdynamic -o giulia runtime/*.c
   `ROW_INSTANCE` in the table of the holders, which does not count in their number. It sends `END` on the pair after one hour without a request
   (`GIULIA_INSTANCE_PAUSE`, in seconds), and deletes the socket file `instances/<name>` when each process of the instance closed its end of the pair.
   `evaluate` asks the instance for the types of its variables, puts the long number of its thing in the place of each name in the code, compiles the
-  request with the program of the instance, and sends the code on the same connection. `forget`, `stop` and `instances` go to a copy of the server.
+  request with the program of the instance, and sends the code on the same connection. `update` walks the type of each variable in the program of the
+  instance and in the newest one, runs `GC.gc()` in the instance, and then gives it the number of the newest program. `forget`, `stop` and `instances`
+  go to a copy of the server.
   `delete-branch` stops each instance of the branch through its socket file (`server/Instance.gl`).
 - `save` reads the folder with `opendir` and `readdir`, and writes only the files that changed. A lock of the file `saves` in the store lets one save at
   a time write (`server/SaveAnswer.gl`).
@@ -326,7 +328,7 @@ text ── Binder ──> contents with numbers ── Store ──> a new prog
 | [FunctionRun.c](../../runtime/FunctionRun.c) | `giulia run-functions`: runs functions that get a text and give a text, for the tests of the compiler |
 | [TracedRun.c](../../runtime/TracedRun.c), [Comparison.c](../../runtime/Comparison.c) | `giulia compare-test-runs`: runs a test in two programs side by side, and finds the first call that gives something else |
 | [ProgramRun.c](../../runtime/ProgramRun.c) | runs a program, and takes its edits between two steps |
-| [InstanceRun.c](../../runtime/InstanceRun.c) | `giulia run-instance`: an instance, which keeps its variables with their types and its region between requests, listens on a socket file and takes one connection at a time, and makes a copy of itself before each request, so a request takes effect completely or not at all |
+| [InstanceRun.c](../../runtime/InstanceRun.c) | `giulia run-instance`: an instance, which keeps its variables with their types and its region between requests, listens on a socket file and takes one connection at a time, and makes a copy of itself before each request, so a request takes effect completely or not at all; `update` gives it the number of a newer program |
 | [Print.c](../../runtime/Print.c), [Printable.h](../../runtime/Printable.h) | prints the value of a request as `repr` of Julia does, with the characters that `isprint` of Julia accepts |
 | [Server.c](../../runtime/Server.c) | loads the code of the server in the language from the store or from a seed, and runs it |
 | [Executable.c](../../runtime/Executable.c) | finds a program behind the end of its own file, and runs it with the arguments of the command line |

@@ -13,7 +13,10 @@ const INSTANCE_EVALUATE = 1                  # the kinds of the requests of an i
 const INSTANCE_FORGET = 2
 const INSTANCE_STATE = 3
 const INSTANCE_STOP = 4
+const INSTANCE_UPDATE = 5
+const INSTANCE_TIME_MOST = 3600              # seconds that `--time` can give a request
 const INSTANCE_REFUSED = -1                  # the outcome of a request that does not fit the instance
+const CODE_FILE_REFUSAL = "collect wrote a new code file after the start of the instance, so the instance can not take new code; start a new instance"
 const CONNECTION_RESET = 104                 # `ECONNRESET`: the instance ended before it read the whole request
 
 # The state of an instance as it answers. The types are the texts of the compiler, with the long numbers of things.
@@ -99,7 +102,7 @@ function answer_start(store::Store, holder::Holder, branch::String, name::String
 end
 
 # Run code in an instance. The copy compiles it as a function of the variables of the instance, with the program of the instance.
-function answer_evaluate(store::Store, holder::Holder, name::String, code::String)
+function answer_evaluate(store::Store, holder::Holder, name::String, code::String, time_limit::Int)
     connection = open_instance_connection(store, name)
     state = ask_instance_state(store, connection)
     bound = open_held_program(holder, store, state.program)
@@ -128,7 +131,7 @@ function answer_evaluate(store::Store, holder::Holder, name::String, code::Strin
         close_object!(writer)
         return make_answer(false, writer)
     end
-    reader = InstanceReader(ask_instance(connection, make_evaluation(store, program, state, request)), 0)
+    reader = InstanceReader(ask_instance(connection, make_evaluation(store, program, state, request, time_limit)), 0)
     close_file(connection)
     if length(reader.bytes) == 0
         refuse_request(store, combine_texts(["the instance ", name, " ended during the request, and its variables are gone"]))
@@ -168,7 +171,15 @@ function write_newer_field!(writer::JsonWriter, store::Store, holder::Holder, bo
     if number == 0 || number == state.program
         return
     end
-    newer = open_held_program(holder, store, number)
+    write_key!(writer, "newer")
+    open_object!(writer)
+    write_number_field!(writer, "program", number)
+    write_texts_field!(writer, "changed", list_newer_functions(bound, open_held_program(holder, store, number)))
+    close_object!(writer)
+end
+
+# The definitions that a newer program has in another version than the program of an instance, as `compare` names them.
+function list_newer_functions(bound::BoundProgram, newer::BoundProgram)
     changed = list_compared_things(bound, newer)
     slots = String[]
     for kind in find_change_kinds(newer, changed)
@@ -178,11 +189,169 @@ function write_newer_field!(writer::JsonWriter, store::Store, holder::Holder, bo
             push!(slots, show_changed_names(newer, changed, kind.slot))
         end
     end
-    write_key!(writer, "newer")
+    return sort_shown_texts(slots)
+end
+
+# ---------------------------------------------------------------------------------------------------------------------------------- the update
+
+# Give an instance the newest program of its branch. A variable that holds a struct that changed refuses the update, and the answer names the way to
+# each such struct. A search in the instance comes first: it leaves marks only on the values that the variables reach, so no later search reads a value
+# of a changed struct that no variable holds.
+function answer_update(store::Store, holder::Holder, name::String)
+    connection = open_instance_connection(store, name)
+    state = ask_instance_state(store, connection)
+    number = find_branch(store, state.branch)
+    if number == 0
+        refuse_request(store, combine_texts(["the branch ", state.branch, " of the instance ", name, " is gone"]))
+    end
+    writer = make_json_writer()
     open_object!(writer)
+    write_text_field!(writer, "instance", name)
+    if number == state.program
+        close_file(connection)
+        write_number_field!(writer, "program", number)
+        write_texts_field!(writer, "changed", String[])
+        close_object!(writer)
+        return make_answer(true, writer)
+    end
+    if read_code_file_number(store) != state.code_file
+        refuse_request(store, CODE_FILE_REFUSAL)
+    end
+    bound = open_held_program(holder, store, state.program)
+    newest = open_held_program(holder, store, number)
+    old_values = OldValue[]
+    for index in 1:length(state.names)
+        find_old_values!(old_values, String[], bound.program, newest.program, state.names[index], state.types[index], state.names[index])
+    end
+    if length(old_values) > 0
+        close_file(connection)
+        write_number_field!(writer, "program", state.program)
+        write_number_field!(writer, "newest", number)
+        write_key!(writer, "old_values")
+        open_list!(writer)
+        for value in old_values
+            start_value!(writer)
+            open_object!(writer)
+            write_text_field!(writer, "variable", value.variable)
+            write_text_field!(writer, "way", show_names(bound, value.way))
+            write_text_field!(writer, "struct", show_names(bound, value.type))
+            close_object!(writer)
+        end
+        close_list!(writer)
+        close_object!(writer)
+        return make_answer(false, writer)
+    end
+    search_instance_memory(store, bound, state, connection, name)
+    bytes = UInt8[]
+    append_word!(bytes, INSTANCE_UPDATE)
+    append_word!(bytes, number)
+    reader = InstanceReader(ask_instance(connection, bytes), 0)
+    close_file(connection)
+    if length(reader.bytes) == 0
+        refuse_request(store, combine_texts(["the instance ", name, " ended during the request, and its variables are gone"]))
+    end
+    outcome = take_instance_number!(reader)
+    take_instance_number!(reader)
+    reason = take_instance_text!(reader)
+    if outcome == INSTANCE_REFUSED
+        refuse_request(store, reason)
+    end
     write_number_field!(writer, "program", number)
-    write_texts_field!(writer, "changed", sort_shown_texts(slots))
+    write_number_field!(writer, "old_program", state.program)
+    write_texts_field!(writer, "changed", list_newer_functions(bound, newest))
     close_object!(writer)
+    return make_answer(true, writer)
+end
+
+# Run `GC.gc()` in an instance with its own program, on the connection of the update.
+function search_instance_memory(store::Store, bound::BoundProgram, state::InstanceState, connection::Int, name::String)
+    program = bound.program
+    code = bind_request_code!(bound, state, "GC.gc()")
+    request = read_request_answer(program, find_question_text!(program, ASK_REQUEST, get_number!(program.names, make_request_text(state.names, state.types, code))))
+    if length(request.error_lines) > 0
+        error(combine_texts(["the search before the update does not compile: ", request.error_messages[1]]))
+    end
+    reader = InstanceReader(ask_instance(connection, make_evaluation(store, program, state, request, INSTANCE_TIME_LIMIT)), 0)
+    if length(reader.bytes) == 0
+        refuse_request(store, combine_texts(["the instance ", name, " ended during the request, and its variables are gone"]))
+    end
+    outcome = take_instance_number!(reader)
+    take_instance_number!(reader)
+    take_instance_number!(reader)
+    for index in 1:take_instance_number!(reader)
+        take_instance_text!(reader)
+    end
+    if outcome != OUTCOME_PASSED
+        refuse_request(store, combine_texts(["the search before the update stopped: ", take_instance_text!(reader)]))
+    end
+end
+
+# A struct that changed in a newer program, and the way from a variable of an instance to it.
+struct OldValue
+    variable::String
+    way::String
+    type::String                             # the struct, as the program of the instance names it
+end
+
+# Walk a type of a variable in the program of an instance and in a newer program, and add each struct that changed, with the way from the variable to
+# it. `walked` has each type that the walk went into, so a struct that holds itself ends the walk.
+function find_old_values!(found::Vector{OldValue}, walked::Vector{String}, old::Program, new::Program, variable::String, type::String, way::String)
+    if has_text(walked, type)
+        return
+    end
+    push!(walked, type)
+    old_type = get_number!(old.names, type)
+    if is_vector_type(old.names, old_type)
+        element = get_text(old.names, get_element_type(old.names, old_type))
+        find_old_values!(found, walked, old, new, variable, element, combine_texts([way, "[...]"]))
+        return
+    end
+    if is_plain_type(old_type) || old_type == NAME_STRING || !has_layout(old, old_type)
+        return
+    end
+    layout = ask_layout(old, old_type)
+    new_type = get_number!(new.names, type)
+    if !has_layout(new, new_type) || !has_same_fields(old, layout, new, ask_layout(new, new_type))
+        push!(found, OldValue(variable, way, type))
+        return
+    end
+    for index in 1:length(layout.field_types)
+        field_way = combine_texts([way, ".", get_text(old.names, layout.field_names[index])])
+        find_old_values!(found, walked, old, new, variable, get_text(old.names, layout.field_types[index]), field_way)
+    end
+end
+
+# Whether a struct has the same fields in two programs: the same flag `mutable`, and the same names and types in the same order.
+function has_same_fields(old::Program, layout::Layout, new::Program, newer::Layout)
+    if !is_layout_valid(newer) || layout.is_mutable != newer.is_mutable || length(layout.field_types) != length(newer.field_types)
+        return false
+    end
+    for index in 1:length(layout.field_types)
+        if get_text(old.names, layout.field_names[index]) != get_text(new.names, newer.field_names[index])
+            return false
+        end
+        if get_text(old.names, layout.field_types[index]) != get_text(new.names, newer.field_types[index])
+            return false
+        end
+    end
+    return true
+end
+
+# The microseconds of `--time <seconds>`, or -1 when the text is no whole number from 1 to `INSTANCE_TIME_MOST`.
+function read_time_limit(text::String)
+    if ncodeunits(text) == 0 || ncodeunits(text) > 4
+        return 0 - 1
+    end
+    for index in 1:ncodeunits(text)
+        if get_byte(text, index) < 48 || get_byte(text, index) > 57
+            return 0 - 1
+        end
+    end
+    seconds = read_number_text(text)
+    if seconds < 1 || seconds > INSTANCE_TIME_MOST
+        return 0 - 1
+    end
+    return seconds * 1000000
 end
 
 function answer_forget(store::Store, name::String, variables::Vector{String})
@@ -386,7 +555,7 @@ end
 
 # The request `evaluate` for the instance: the table entries of each slot that the code reaches, and the code. The code of the request is a block in the code
 # file whose key is the number of its text for LLVM, so the same code with the same types of variables compiles one time.
-function make_evaluation(store::Store, program::Program, state::InstanceState, request::RequestAnswer)
+function make_evaluation(store::Store, program::Program, state::InstanceState, request::RequestAnswer, time_limit::Int)
     code = read_code(program, request.code)
     used = Int[]
     for index in 2:length(code.slots)
@@ -403,7 +572,7 @@ function make_evaluation(store::Store, program::Program, state::InstanceState, r
     end
     place = use_request_code!(program, fill_slot_numbers(code.text, numbers))
     if use.file != state.code_file || read_code_file_number(store) != state.code_file
-        refuse_request(store, "collect wrote a new code file after the start of the instance, so the instance can not take new code; start a new instance")
+        refuse_request(store, CODE_FILE_REFUSAL)
     end
     largest = 0
     for number in use.numbers
@@ -420,7 +589,7 @@ function make_evaluation(store::Store, program::Program, state::InstanceState, r
         append_word!(bytes, use.numbers[index])
         append_word!(bytes, use.places[index])
     end
-    for word in [place, INSTANCE_TIME_LIMIT, layout.argument_size, length(request.arguments)]
+    for word in [place, time_limit, layout.argument_size, length(request.arguments)]
         append_word!(bytes, word)
     end
     for index in 1:length(request.arguments)
