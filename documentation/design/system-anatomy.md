@@ -644,7 +644,8 @@ old address there would keep a dead value alive.
    when it points into a value, with the 8 bytes before the value, or exactly to its end. In a page that got values after the last search, the values
    lie one after the other, so the search walks from the start of the page to the word. In another page, only a value with a mark of the last search
    counts, because a value without one was dead then.
-2. It marks these values, each fixed value, and each value that a pointer of a marked value names. The description of the type says where the pointers are.
+2. It clears the marks of the pages in use, because a page is free only with clear marks. Then it marks these values, each fixed value, and each
+   value that a pointer of a marked value names. The description of the type says where the pointers are.
    The 8 bytes before a value tell if it is in the pages, and not its address: an array without room has a block of 16 bytes, so the address of its
    elements is the end of the block, and it can be the end of the used pages. A block of
    elements counts with all its room, because the code can hold the address of the elements without the array. A place behind the last element holds 0,
@@ -654,7 +655,8 @@ old address there would keep a dead value alive.
    old value then hold its new address. A page that a word of the stack points into does not move, so a word of the stack never needs a correction.
    The page of a fixed value or of a value with the bit of C does not move, and for an array also the page of its block of elements, because C keeps
    the address of the elements. A page that the process still shares with a copy of itself, or with the process that it is a copy of, does not move,
-   and neither does a page that such a page points into. The search reads which pages are shared from `/proc/self/pagemap`
+   and neither does a page that such a page points into. The search reads which pages are shared from `/proc/self/pagemap`. The page of zeros of the
+   kernel, which it maps where the run read memory that it never wrote, does not count
    ([decision 97](design-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)).
    A page moves only when its values fit into free memory, and a large value never moves.
 5. It corrects each pointer of each marked value, and the elements of each array, to the new address. It writes only where a pointer changes. Then it
@@ -667,7 +669,7 @@ before:  page 1 | a . . . . . b |   page 2 | . . c . . . . |   page 3 (a word of
 after:   page 1 free             page 2 free                  page 3 | d . . . |                          | a b c |
 ```
 
-The marks are one bit for each 8 bytes of the region, beside it. The list of the pages, the marks and the lists of the search are mapped without memory
+The marks are one bit for each 8 bytes of the region, beside it. A walk over the marks of a page reads 64 bits at a time. The list of the pages, the marks and the lists of the search are mapped without memory
 behind them, so a run uses only what it writes ([decision 91](design-decisions.md#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
 [decision 92](design-decisions.md#92-a-search-moves-the-values-of-each-nearly-empty-page)).
 
@@ -982,6 +984,7 @@ what it printed. The second line has the sum of what the rounds counted, so it a
 | `reader` | 11,000 texts: the reader agrees with the parser of Julia | the reader |
 | `printer` | 60 programs and 1,260 other layouts: the printed text gives the same tree again | the printer |
 | `language` | 20 programs give the results of stock Julia | the checker, the machine code |
+| `memory` | 20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value and with the normal start, and the result of stock Julia | the search, the moves, the run process |
 | `questions` | 500 edits: each kept answer is equal to a new one | the questions of the compiler, what an answer reads |
 | `binder` | 1,500 edits: each name keeps its thing | the binder, the commands |
 | `merges` | 1,000 edits, merges and edits from older programs: each part has the version that the rules say | the merge, the binder |
