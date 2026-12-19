@@ -58,6 +58,7 @@ void replace_code(Program *program, const char *code_path, int64_t slot_count) {
     munmap((void *)old.code, CODE_SPACE);
     munmap(old.marks, compute_table_size(&old));
     close(old.code_file);
+    clear_selections();
 }
 
 // The same code with an empty table of its own.

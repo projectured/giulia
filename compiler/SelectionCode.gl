@@ -1,0 +1,255 @@
+# The code of the slots behind a call with values of open types. `select f(T)` reads the type of each open value and asks the run process
+# for the entry of the method. `methods f(T)` is the block that the run process reads for this. `open f(M)` and `boxed f(M)` get each argument
+# as a pointer, read the values, and call the method `f(M)`.
+#
+# The block of `methods f(T)` is a list of numbers of 8 bytes: the number of the methods, the number of the open places of the call, and the
+# place in bytes of the names from the start of the block. Then for each method: the slot of its entry, and for each open place the number of
+# the types that the method accepts there, 0 for each type, and their type numbers. Then for each method a row of bits, one number for each 64
+# methods: the bit of another method says that this method accepts fewer types than that one. The names are those of the call and of each
+# method, with a line end between two, and a zero byte at the end. `runtime/Machine.c` reads the block.
+
+function compute_selection_code(program::Program, slot::Int)
+    names = program.names
+    if has_slot_start(names, slot, METHODS_SLOT_START)
+        return compute_methods_block(program, slot)
+    elseif has_slot_start(names, slot, SELECT_SLOT_START)
+        return compute_select_code(program, slot)
+    end
+    return compute_entry_code(program, slot)
+end
+
+# A checker without a tree. Its `called_slots` give the numbers of the slots in the text.
+function make_slot_checker(program::Program, slot::Int)
+    return make_checker(program, slot, make_node(NODE_NONE, 0, Node[]), false, Int[])
+end
+
+function make_slot_writer(checker::FunctionChecker)
+    return LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], false, make_request_layout(), false)
+end
+
+# The result type of a call or of a method, or 0 while it is not known.
+function find_known_result_type(program::Program, slot::Int)
+    text = ask(program, ASK_RESULT_TYPE, slot)
+    if program.needed != 0 || text == "" || text == NO_FUNCTION
+        return 0
+    end
+    return get_number!(program.names, text)
+end
+
+# The places of the call whose types are open.
+function find_open_places(program::Program, types::Vector{Int})
+    places = Int[]
+    for index in 1:length(types)
+        if is_open_type(program, types[index])
+            push!(places, index)
+        end
+    end
+    return places
+end
+
+function write_slot_start!(writer::LlvmWriter)
+    append_text!(writer.bytes, "{\nstart:\n")
+    mark = add_value!(writer, ["getelementptr i8, ptr %table, i64 -\$0"])
+    add_line!(writer, ["store i8 1, ptr ", mark])
+end
+
+function write_pointer_arguments(count::Int)
+    bytes = UInt8[]
+    append_text!(bytes, "(ptr %table")
+    for index in 1:count
+        append_text!(bytes, combine_texts([", ptr %a", make_number_text(index)]))
+    end
+    append_text!(bytes, ")")
+    return make_text(bytes)
+end
+
+# The code of `select f(T)`. The run process gives the entry of the method that wins for the types of the open values.
+function compute_select_code(program::Program, slot::Int)
+    names = program.names
+    result = find_known_result_type(program, slot)
+    if result == 0
+        return ""
+    end
+    call = get_inner_slot(names, slot)
+    types = get_slot_types(names, call)
+    places = find_open_places(program, types)
+    checker = make_slot_checker(program, slot)
+    writer = make_slot_writer(checker)
+    methods = add_slot!(checker, make_selection_slot(names, METHODS_SLOT_START, call))
+    write_slot_start!(writer)
+    count = make_number_text(length(places))
+    keys = add_value!(writer, ["alloca [", count, " x i64]"])
+    for index in 1:length(places)
+        header = add_value!(writer, ["getelementptr i8, ptr %a", make_number_text(places[index]), ", i64 -8"])
+        word = add_value!(writer, ["load i64, ptr ", header])
+        type = add_value!(writer, ["and i64 ", word, ", 4294967295"])
+        key = add_value!(writer, ["getelementptr [", count, " x i64], ptr ", keys, ", i64 0, i64 ", make_number_text(index - 1)])
+        add_line!(writer, ["store i64 ", type, ", ptr ", key])
+    end
+    entry = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_SELECT_METHOD), "(ptr %table, i64 \$0, i64 \$", make_number_text(methods), ", ptr ",
+        keys, ", i64 ", count, ")"])
+    llvm_result = get_result_type(checker, result)
+    arguments = write_pointer_arguments(length(types))
+    if llvm_result == "void"
+        add_line!(writer, ["call void ", entry, arguments])
+        add_line!(writer, ["ret void"])
+    else
+        value = add_value!(writer, ["call ", llvm_result, " ", entry, arguments])
+        add_line!(writer, ["ret ", llvm_result, " ", value])
+    end
+    pointers = String[]
+    for type in types
+        push!(pointers, "ptr")
+    end
+    return write_slot_module(program, slot, checker, writer, llvm_result, pointers, [""])
+end
+
+# The code of `open f(M)` and of `boxed f(M)`. Each argument comes as a pointer: a value of an open type or of a pointer type is itself, and
+# each other value is in a box. The second form gives the result in a box when it is no address.
+function compute_entry_code(program::Program, slot::Int)
+    names = program.names
+    method = get_inner_slot(names, slot)
+    result = find_known_result_type(program, method)
+    if result == 0
+        return ""
+    end
+    is_boxed = has_slot_start(names, slot, BOXED_SLOT_START)
+    types = get_slot_types(names, method)
+    checker = make_slot_checker(program, slot)
+    writer = make_slot_writer(checker)
+    target = make_number_text(add_slot!(checker, method))
+    write_slot_start!(writer)
+    llvm_types = String[]
+    arguments = UInt8[]
+    pointers = String[]
+    append_text!(arguments, "(ptr %table")
+    for index in 1:length(types)
+        llvm_type = get_llvm_type!(checker, types[index])
+        value = write_unbox!(writer, combine_texts(["%a", make_number_text(index)]), types[index])
+        push!(llvm_types, llvm_type)
+        push!(pointers, "ptr")
+        append_text!(arguments, combine_texts([", ", llvm_type, " ", value]))
+    end
+    append_text!(arguments, ")")
+    call = combine_texts([" @f\$", target, make_text(arguments)])
+    method_result = get_result_type(checker, result)
+    entry_result = method_result
+    if is_boxed
+        entry_result = "ptr"
+    end
+    if method_result == "void"
+        add_line!(writer, ["call void", call])
+        if is_boxed
+            add_line!(writer, ["ret ptr ", write_nothing!(writer)])
+        else
+            add_line!(writer, ["ret void"])
+        end
+    else
+        value = add_value!(writer, ["call ", method_result, call])
+        if is_boxed
+            value = write_box!(writer, value, result)
+        end
+        add_line!(writer, ["ret ", entry_result, " ", value])
+    end
+    number = combine_texts(["\$", target])
+    entry = combine_texts(["  %e = getelementptr ptr, ptr %table, i64 ", number, "\n  %f = load ptr, ptr %e\n"])
+    method_call = UInt8[]
+    append_text!(method_call, combine_texts([method_result, " %f(ptr %table"]))
+    append_arguments!(method_call, llvm_types)
+    append_text!(method_call, ")")
+    callers = [write_caller_function(method_result, number, llvm_types, entry, make_text(method_call))]
+    return write_slot_module(program, slot, checker, writer, entry_result, pointers, callers)
+end
+
+# The text of the code of a slot, with a copy of each small function that it calls, a caller of each other one, and the helpers. `callers`
+# holds the callers of the first called slots; each other one is a type.
+function write_slot_module(program::Program, slot::Int, checker::FunctionChecker, writer::LlvmWriter, result::String, types::Vector{String},
+                           callers::Vector{String})
+    append_text!(writer.bytes, "}\n")
+    code = make_function_code()
+    code.constants = make_text(writer.constants)
+    code.signature = write_signature(result, "\$0", "%table", types)
+    code.body = make_text(writer.bytes)
+    code.helpers = writer.helpers
+    for index in 1:length(checker.called_slots)
+        if index <= length(callers)
+            push!(code.callers, callers[index])
+        else
+            push!(code.callers, "")
+        end
+    end
+    answer = FunctionAnswer(NAME_ANY, Int[], String[], 0, checker.called_slots, code, Int[], Int[])
+    module_writer = ModuleWriter(program, [slot], [""], Int[], UInt8[], UInt8[])
+    add_function!(module_writer, answer, 1, "define ", " #0 ")
+    text = finish_module!(module_writer)
+    if text == ""
+        return ""
+    end
+    return write_code(program, module_writer.slots, text)
+end
+
+# The block of `methods f(T)`, which the run process reads when the table of selections has no row for the types of the open values.
+function compute_methods_block(program::Program, slot::Int)
+    names = program.names
+    call = get_inner_slot(names, slot)
+    result = find_known_result_type(program, make_selection_slot(names, SELECT_SLOT_START, call))
+    if result == 0
+        return ""
+    end
+    start = OPEN_SLOT_START
+    if is_open_type(program, result)
+        start = BOXED_SLOT_START
+    end
+    methods = find_possible_methods(program, call)
+    places = find_open_places(program, get_slot_types(names, call))
+    checker = make_slot_checker(program, slot)
+    texts = [get_text(names, call)]
+    words = [make_number_text(length(methods)), make_number_text(length(places)), ""]
+    for method in methods
+        push!(texts, get_text(names, method))
+        push!(words, combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(names, start, method)))]))
+        method_types = get_slot_types(names, method)
+        for place in places
+            accepted = method_types[place]
+            if accepted == NAME_ANY
+                push!(words, "0")
+            else
+                members = get_member_types(names, accepted)
+                push!(words, make_number_text(length(members)))
+                for member in members
+                    push!(words, combine_texts(["\$", make_number_text(add_slot!(checker, get_type_slot(names, member)))]))
+                end
+            end
+        end
+    end
+    row_size = div(length(methods) + 63, 64)
+    for method in methods
+        for word in 1:row_size
+            bits = 0
+            for bit in 1:64
+                other = 64 * (word - 1) + bit
+                if other <= length(methods) && methods[other] != method && accepts_fewer_types(program, method, methods[other])
+                    bits = bits | (1 << (bit - 1))
+                end
+            end
+            push!(words, make_number_text(bits))
+        end
+    end
+    words[3] = make_number_text(8 * length(words))
+    values = String[]
+    for word in words
+        push!(values, combine_texts(["i64 ", word]))
+    end
+    text = join_texts(texts, "\n")
+    size = make_number_text(ncodeunits(text) + 1)
+    bytes = UInt8[]
+    append_text!(bytes, combine_texts(["; the methods that can fit ", get_text(names, call), "\n@f\$0 = constant { ", write_list_type(values), ", [", size,
+        " x i8] } { ", write_list(values), ", [", size, " x i8] c\""]))
+    append_constant_bytes!(bytes, text)
+    append_text!(bytes, "\\00\" }, align 8\n")
+    slots = [slot]
+    for called in checker.called_slots
+        push!(slots, called)
+    end
+    return write_code(program, slots, make_text(bytes))
+end

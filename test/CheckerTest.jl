@@ -73,8 +73,17 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
               Dict("h()" => [(2, "the call g(Box, Box) fits g(Box, Shape) and g(Shape, Box), and none of them accepts fewer types; write a method for g(Box, Box), or make one of them narrower")])
         @test find_check_errors(shapes * "function g(a::Round)\n return 1\nend\nfunction h()\n return g(Box(1))\nend") ==
               Dict("h()" => [(2, "there is no g(Box); g exists as g(Round)")])
-        @test find_check_errors(shapes * "function g(a::Shape)\n return 1\nend\nfunction h(s::Shape)\n return g(s)\nend") ==
-              Dict("h(Shape)" => [(2, "a call of g needs a value of an exact type, s gives Shape; test it with `isa` first")])
+    end
+
+    @testset "a call with a value of an open type selects its method when the program runs" begin
+        shapes = "abstract type Shape end\nabstract type Round <: Shape end\nstruct Box <: Shape\n size::Int\nend\nstruct Circle <: Round\n size::Int\nend\n"
+        program = make_program(shapes * "function g(a::Shape)\n return 1\nend\nfunction g(a::Round)\n return 2\nend\nfunction h(s::Shape)\n return g(s)\nend")
+        @test "select g(Shape)" in check_program(program)["h(Shape)"].called_slots
+        @test find_result_types(program)["h(Shape)"] == "Int"
+        @test find_check_errors(shapes * "function g(a::Box)\n return 1\nend\nfunction h(s::Round)\n return g(s)\nend") ==
+              Dict("h(Round)" => [(2, "there is no g(Round); g exists as g(Box)")])
+        @test find_check_errors(shapes * "function g(a::Box)\n return 1\nend\nfunction g(a::Circle)\n return \"one\"\nend\nfunction h(s::Shape)\n return g(s) + 1\nend") ==
+              Dict("h(Shape)" => [(2, "`+` needs a value of an exact type, g(Shape) gives Any; test it with `isa` first")])
     end
 
     @testset "a value of an open type needs a test with `isa`" begin

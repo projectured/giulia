@@ -137,9 +137,14 @@ get_error_nodes(questions::Questions, slot::String) = read_answer(questions, slo
 
 is_c_slot(slot::String) = startswith(slot, Compiler.C_SLOT_START)
 is_type_slot(slot::String) = startswith(slot, Compiler.TYPE_SLOT_START)
+is_selection_slot(slot::String) =
+    any(start -> startswith(slot, start), (Compiler.SELECT_SLOT_START, Compiler.METHODS_SLOT_START, Compiler.OPEN_SLOT_START, Compiler.BOXED_SLOT_START))
 
-"Whether a slot has no definition, and the compiler makes its code from the slot itself: a C function, or the description of a type."
-is_made_slot(slot::String) = is_c_slot(slot) || is_type_slot(slot)
+"""
+Whether a slot has no definition, and the compiler makes its code from the slot itself: a C function, the description of a type, or a slot
+behind a call with values of open types.
+"""
+is_made_slot(slot::String) = is_c_slot(slot) || is_type_slot(slot) || is_selection_slot(slot)
 
 "The slots without a definition that the functions in some slots need."
 get_made_slots(checks::Dict{String,Check}, slots) =

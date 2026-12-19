@@ -56,6 +56,9 @@ end
 const NO_FUNCTION = "-"
 
 function compute_result_type(program::Program, slot::Int)
+    if has_slot_start(program.names, slot, SELECT_SLOT_START)
+        return compute_select_result_type(program, slot)
+    end
     tree = ask_tree(program, slot)
     if tree.kind != NODE_FUNCTION
         return NO_FUNCTION
@@ -663,7 +666,11 @@ function describe_value(checker::FunctionChecker, node::Node)
         return get_text(checker.program.names, node.name)
     elseif node.kind == NODE_CALL && (node.name < FIRST_SIGN || node.name > LAST_SIGN)
         if node.target != 0
-            return get_text(checker.program.names, checker.called_slots[node.target])
+            slot = checker.called_slots[node.target]
+            if has_slot_start(checker.program.names, slot, SELECT_SLOT_START)
+                slot = get_inner_slot(checker.program.names, slot)
+            end
+            return get_text(checker.program.names, slot)
         end
         return get_text(checker.program.names, node.name)
     end
@@ -950,18 +957,60 @@ function find_call_type!(checker::FunctionChecker, node::Node)
     has_error = false
     for argument in node.children
         type = find_value_type!(checker, argument)
-        if type != 0 && is_open_type(checker.program, type)
-            # The compiler selects the method of a call, so it needs the exact type of each argument.
-            add_open_value_error!(checker, argument, type, combine_texts(["a call of ", get_text(checker.program.names, node.name)]))
-            type = 0
-        end
         push!(types, type)
         has_error = has_error || type == 0
     end
     if has_error
         return 0
     end
-    return find_called_type!(checker, node, get_slot!(checker.program.names, node.name, types))
+    slot = get_slot!(checker.program.names, node.name, types)
+    if has_open_type(checker.program, types)
+        return find_select_type!(checker, node, slot)
+    end
+    return find_called_type!(checker, node, slot)
+end
+
+# A call with a value of an open type calls the slot `select f(T)`, which selects the method when the program runs. Its type is the join of
+# the result types of the methods that can fit.
+function find_select_type!(checker::FunctionChecker, node::Node, call::Int)
+    program = checker.program
+    select = make_selection_slot(program.names, SELECT_SLOT_START, call)
+    if checker.obstacle != 0
+        if length(find_possible_methods(program, call)) == 0
+            add_missing_function!(checker, node, call)
+        else
+            add_call!(checker, node, select)
+        end
+        return 0
+    end
+    result = ask(program, ASK_RESULT_TYPE, select)
+    if result == NO_FUNCTION
+        add_missing_function!(checker, node, call)
+        return 0
+    end
+    add_call!(checker, node, select)
+    if result == ""
+        set_obstacle!(checker, find_select_obstacle(program, call, select), node)
+        return 0
+    end
+    type = get_number!(program.names, result)
+    if type == NAME_NOTHING
+        return NAME_NOTHING
+    end
+    return find_type!(checker, type, node)
+end
+
+# The method that hides the result type of a call with open values, or the slot of the call while a method waits for an answer.
+function find_select_obstacle(program::Program, call::Int, select::Int)
+    if program.needed != 0
+        return select
+    end
+    for method in find_possible_methods(program, call)
+        if ask(program, ASK_RESULT_TYPE, method) == ""
+            return method
+        end
+    end
+    return select
 end
 
 # The type that a function of the language gives. The reader already counted its arguments.

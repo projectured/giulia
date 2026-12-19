@@ -739,7 +739,7 @@ function write_call!(writer::LlvmWriter, node::Node)
     if node.target == 0
         types = get_layout!(checker, node.type).field_types
     else
-        types = get_slot_types(checker.program.names, checker.called_slots[node.target])
+        types = get_called_types(checker, checker.called_slots[node.target])
     end
     arguments = String[]
     for index in 1:length(node.children)
@@ -804,7 +804,7 @@ function write_caller(checker::FunctionChecker, body::Node, index::Int)
         return write_c_caller(node, result, number, entry)
     end
     types = String[]
-    for type in get_slot_types(checker.program.names, checker.called_slots[index])
+    for type in get_called_types(checker, checker.called_slots[index])
         push!(types, get_llvm_type!(checker, type))
     end
     call = UInt8[]
@@ -812,6 +812,18 @@ function write_caller(checker::FunctionChecker, body::Node, index::Int)
     append_arguments!(call, types)
     append_text!(call, ")")
     return write_caller_function(result, number, types, entry, make_text(call))
+end
+
+# The types of the arguments of a called slot. The slot `select f(T)` gets each argument as one pointer.
+function get_called_types(checker::FunctionChecker, slot::Int)
+    names = checker.program.names
+    types = get_slot_types(names, slot)
+    if has_slot_start(names, slot, SELECT_SLOT_START)
+        for index in 1:length(types)
+            types[index] = NAME_ANY
+        end
+    end
+    return types
 end
 
 # A function that only calls another one.

@@ -47,3 +47,117 @@ function accepts_fewer_types(program::Program, method::Int, other::Int)
     other_types = get_slot_types(program.names, other)
     return fits_types(program, method_types, other_types) && !fits_types(program, other_types, method_types)
 end
+
+# ------------------------------------------------------------------------------------------------------------- a call with open values
+
+# A call with a value of an open type calls the slot `select f(T)`, where `T` are the types that the caller knows. Three more slots stand behind
+# it: the block `methods f(T)` with the methods that can fit, and the two entries `open f(M)` and `boxed f(M)` of each such method. None of the
+# four has a definition.
+const SELECT_SLOT_START = "select "
+const METHODS_SLOT_START = "methods "
+const OPEN_SLOT_START = "open "
+const BOXED_SLOT_START = "boxed "
+
+function is_selection_slot(names::TextTable, slot::Int)
+    text = get_text(names, slot)
+    return starts_with(text, SELECT_SLOT_START) || starts_with(text, METHODS_SLOT_START) || starts_with(text, OPEN_SLOT_START) ||
+        starts_with(text, BOXED_SLOT_START)
+end
+
+function has_slot_start(names::TextTable, slot::Int, start::String)
+    return starts_with(get_text(names, slot), start)
+end
+
+# The slot of a call or of a method behind one of the four, such as `width(Item)` behind `select width(Item)`.
+function get_inner_slot(names::TextTable, slot::Int)
+    text = get_text(names, slot)
+    return get_number!(names, get_text_part(text, find_byte(text, 32) + 1, ncodeunits(text)))
+end
+
+function make_selection_slot(names::TextTable, start::String, slot::Int)
+    return get_number!(names, combine_texts([start, get_text(names, slot)]))
+end
+
+function has_open_type(program::Program, types::Vector{Int})
+    for type in types
+        if is_open_type(program, type)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a value can have a type that is below both types. A type has one chain of supertypes, so two types meet only when one is below the other.
+function can_meet(program::Program, type::Int, other::Int)::Bool
+    names = program.names
+    if is_subtype(program, type, other) || is_subtype(program, other, type)
+        return true
+    elseif is_union_type(names, type)
+        for member in get_member_types(names, type)
+            if can_meet(program, member, other)
+                return true
+            end
+        end
+    elseif is_union_type(names, other)
+        for member in get_member_types(names, other)
+            if can_meet(program, type, member)
+                return true
+            end
+        end
+    end
+    return false
+end
+
+# The methods of a function that can fit a call with values of open types, in the order of `ASK_METHODS`.
+function find_possible_methods(program::Program, call::Int)
+    names = program.names
+    types = get_slot_types(names, call)
+    possible = Int[]
+    for method in read_lines(program, ask(program, ASK_METHODS, find_function_name(program, call)))
+        method_types = get_slot_types(names, method)
+        can_fit = length(method_types) == length(types)
+        for index in 1:length(types)
+            can_fit = can_fit && can_meet(program, types[index], method_types[index])
+        end
+        if can_fit
+            push!(possible, method)
+        end
+    end
+    return possible
+end
+
+# The result type of `select f(T)`: the join of the result types of the methods that can fit. Two exact types give `Any`. When no method gives a
+# value, the call gives none, and a method without a value gives `nothing` beside the others.
+function compute_select_result_type(program::Program, slot::Int)
+    names = program.names
+    methods = find_possible_methods(program, get_inner_slot(names, slot))
+    if length(methods) == 0
+        return NO_FUNCTION
+    end
+    joined = 0
+    has_value = false
+    for method in methods
+        text = ask(program, ASK_RESULT_TYPE, method)
+        if program.needed != 0 || text == ""
+            return ""
+        end
+        type = get_number!(names, text)
+        if type == NAME_NOTHING
+            type = NAME_NOTHING_TYPE
+        else
+            has_value = true
+        end
+        if joined == 0
+            joined = type
+        else
+            joined = join_types(program, joined, type)
+            if joined == 0
+                joined = NAME_ANY
+            end
+        end
+    end
+    if !has_value
+        return get_text(names, NAME_NOTHING)
+    end
+    return get_text(names, joined)
+end

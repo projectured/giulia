@@ -80,6 +80,8 @@ typedef struct {
     void (*note_c_address)(char **table, char *value);
     // `objectid` of an array or of a struct that can change uses this one.
     int64_t (*compute_object_number)(char **table, char *value);
+    // A call with values of open types uses this one. It gives the entry of the method that wins for the types of the values.
+    char *(*select_method)(char **table, int64_t select, int64_t methods, const int64_t *types, int64_t count);
     // Only the process uses the rest.
     char *region;
     void (*leave)(void);
@@ -152,3 +154,4 @@ void *allocate(size_t count, size_t size);
 void *reallocate(void *memory, size_t size);
 void *map_memory(size_t size, int protection, int flags);
 _Noreturn void fail(const char *message);
+void clear_selections(void);

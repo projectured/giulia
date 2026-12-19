@@ -239,6 +239,160 @@ static int64_t compute_object_number(char **table, char *value) {
 static void search_on_request(char **table);
 static void note_c_address(char **table, char *value);
 
+// ---------------------------------------------------------------------------------------------------------------- the table of selections
+//
+// A call with values of open types asks `select_method` for the entry of the method that wins for the types of these values. A row of the
+// table holds the block of `methods` of the call, the types, and the slot of the entry. The block of `compiler/SelectionCode.gl` names the
+// methods that can fit. Two programs with another block have other rows, so a traced run and a program after an edit never use a row of
+// another program. The table lies outside the region, so a search does not see it. A copy of the process of the tests starts with the
+// table of this process, which ran no function.
+
+typedef struct {
+    const int64_t *methods;             // NULL for an empty row
+    int64_t select, entry;              // the slots of the call and of the entry
+    int64_t types_place, count;         // the types in `selection_types`
+} Selection;
+
+static Selection *selections;
+static int64_t selection_room;          // a power of 2
+static int64_t selection_count;
+static int64_t *selection_types;
+static int64_t selection_types_count, selection_types_room;
+
+static uint64_t hash_selection(const int64_t *methods, const int64_t *types, int64_t count) {
+    uint64_t hash = (uint64_t)methods * 0x9E3779B97F4A7C15u;
+    for (int64_t index = 0; index < count; index++) hash = (hash ^ (uint64_t)types[index]) * 0x9E3779B97F4A7C15u;
+    return hash ^ (hash >> 29);
+}
+
+static Selection *find_selection_row(const int64_t *methods, const int64_t *types, int64_t count) {
+    uint64_t index = hash_selection(methods, types, count) & (selection_room - 1);
+    while (selections[index].methods) {
+        Selection *row = &selections[index];
+        if (row->methods == methods && row->count == count && memcmp(selection_types + row->types_place, types, count * sizeof *types) == 0) return row;
+        index = (index + 1) & (selection_room - 1);
+    }
+    return &selections[index];
+}
+
+static void grow_selections(void) {
+    Selection *old = selections;
+    int64_t old_room = selection_room;
+    selection_room = old_room ? 2 * old_room : 64;
+    selections = reallocate(NULL, selection_room * sizeof *selections);
+    memset(selections, 0, selection_room * sizeof *selections);
+    for (int64_t index = 0; index < old_room; index++) {
+        if (!old[index].methods) continue;
+        *find_selection_row(old[index].methods, selection_types + old[index].types_place, old[index].count) = old[index];
+    }
+    free(old);
+}
+
+// Whether a value of the type `type` is of a type that a method accepts: the type itself or one above it. The supertypes follow the places
+// in the description of the type.
+static bool is_accepted(char **table, int64_t type, const int64_t *accepted, int64_t count) {
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    const int64_t *supertypes = description->places + description->place_count;
+    for (int64_t index = 0; index < count; index++) {
+        if (accepted[index] == type) return true;
+        for (int64_t place = 1; place <= supertypes[0]; place++) {
+            if (supertypes[place] == accepted[index]) return true;
+        }
+    }
+    return false;
+}
+
+// The line `number` of the names of a block of `methods`, which starts with the call.
+static const char *find_selection_name(const int64_t *methods, int64_t number, int *size) {
+    const char *name = (const char *)methods + methods[2];
+    for (int64_t line = 0; line < number; line++) name = strchr(name, '\n') + 1;
+    const char *end = strchr(name, '\n');
+    *size = end ? (int)(end - name) : (int)strlen(name);
+    return name;
+}
+
+// Ends the run when no method fits the types, or when two fit and none of them accepts fewer types than the other.
+_Noreturn static void stop_selection(char **table, const int64_t *methods, int64_t first, int64_t second) {
+    int call_size, first_size, second_size;
+    const char *call = find_selection_name(methods, 0, &call_size);
+    if (first < 0) {
+        set_fault(snprintf(fault_text, sizeof fault_text, "no method fits the call %.*s with the types of its values", call_size, call));
+    } else {
+        const char *first_name = find_selection_name(methods, first + 1, &first_size);
+        const char *second_name = find_selection_name(methods, second + 1, &second_size);
+        set_fault(snprintf(fault_text, sizeof fault_text, "the call %.*s fits %.*s and %.*s with the types of its values, and none of them accepts fewer types",
+                           call_size, call, first_size, first_name, second_size, second_name));
+    }
+    if (fault_size >= (int64_t)sizeof fault_text) fault_size = sizeof fault_text - 1;
+    get_machine(table)->leave();
+    fail("cannot leave a run");
+}
+
+// The method that wins: it fits, and it accepts fewer types than each other method that fits. The block has the order of the methods.
+static int64_t find_winner(char **table, const int64_t *methods, const int64_t *types, int64_t count, int64_t *entry) {
+    int64_t method_count = methods[0];
+    int64_t row_size = (method_count + 63) / 64;
+    bool fits[method_count > 0 ? method_count : 1];
+    int64_t entries[method_count > 0 ? method_count : 1];
+    const int64_t *word = methods + 3;
+    for (int64_t method = 0; method < method_count; method++) {
+        entries[method] = *word++;
+        fits[method] = true;
+        for (int64_t place = 0; place < count; place++) {
+            int64_t accepted_count = *word++;
+            if (accepted_count > 0 && !is_accepted(table, types[place], word, accepted_count)) fits[method] = false;
+            word += accepted_count;
+        }
+    }
+    const int64_t *rows = word;
+    int64_t first = -1, second = -1;
+    for (int64_t method = 0; method < method_count; method++) {
+        if (!fits[method]) continue;
+        bool wins = true;
+        for (int64_t other = 0; other < method_count; other++) {
+            if (other == method || !fits[other]) continue;
+            if (!((uint64_t)rows[method * row_size + other / 64] >> (other % 64) & 1)) wins = false;
+        }
+        if (wins) {
+            *entry = entries[method];
+            return method;
+        }
+        if (first < 0) first = method;
+        else if (second < 0) second = method;
+    }
+    stop_selection(table, methods, first, second);
+}
+
+// A new code file can put another block at the address of an old one, so its program starts with an empty table of selections.
+void clear_selections(void) {
+    free(selections);
+    free(selection_types);
+    selections = NULL;
+    selection_types = NULL;
+    selection_room = selection_count = selection_types_count = selection_types_room = 0;
+}
+
+static char *select_method(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
+    const int64_t *methods = (const int64_t *)table[methods_slot];
+    if (selection_room) {
+        Selection *row = find_selection_row(methods, types, count);
+        if (row->methods) return table[row->entry];
+    }
+    int64_t entry = 0;
+    find_winner(table, methods, types, count, &entry);
+    if (2 * (selection_count + 1) > selection_room) grow_selections();
+    if (selection_types_count + count > selection_types_room) {
+        selection_types_room = 2 * (selection_types_count + count) + 16;
+        selection_types = reallocate(selection_types, selection_types_room * sizeof *selection_types);
+    }
+    memcpy(selection_types + selection_types_count, types, count * sizeof *types);
+    *find_selection_row(methods, types, count) =
+        (Selection){.methods = methods, .select = select_slot, .entry = entry, .types_place = selection_types_count, .count = count};
+    selection_types_count += count;
+    selection_count++;
+    return table[entry];
+}
+
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
 Machine make_machine(size_t size, void (*leave)(void)) {
     char *region = map_memory(size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
@@ -246,7 +400,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
     return (Machine){.next = region, .end = region + size, .stop = stop, .allocate = allocate_in_region, .grow = grow_array, .copy = copy_array,
                      .make_text = make_text, .compare = memcmp, .find_c_function = find_c_function, .fix_address = fix_address,
                      .free_address = free_address, .search = search_on_request, .note_c_address = note_c_address,
-                     .compute_object_number = compute_object_number, .region = region, .leave = leave};
+                     .compute_object_number = compute_object_number, .select_method = select_method, .region = region, .leave = leave};
 }
 
 // ------------------------------------------------------------------------------------------------------- the pages and the search for free memory

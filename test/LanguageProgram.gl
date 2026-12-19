@@ -850,6 +850,68 @@ function run_boxes(text::String)
     return join_texts(texts, ", ")
 end
 
+function pick_shape(first::Shape, second::Box)
+    return "a shape and a box"
+end
+
+function pick_shape(first::Box, second::Shape)
+    return "a box and a shape"
+end
+
+function run_open_calls(text::String)
+    shapes = Shape[]
+    push!(shapes, Box(2, 3))
+    push!(shapes, Circle(2))
+    push!(shapes, Label("x"))
+    push!(shapes, Tag("t", [1]))
+    texts = String[]
+    for shape in shapes
+        push!(texts, describe(get_area(shape)))
+        push!(texts, get_kind(shape))
+        push!(texts, describe(combine_shapes(Box(1, 1), shape)))
+    end
+    values = Any[]
+    push!(values, 5)
+    push!(values, "text")
+    push!(values, nothing)
+    push!(values, Box(1, 1))
+    push!(values, Circle(1))
+    push!(values, Label("y"))
+    for value in values
+        push!(texts, get_kind(value))
+    end
+    holder = Holder(Label("in"), Circle(3))
+    push!(texts, get_kind(holder.first))
+    push!(texts, describe(get_area(holder.second)))
+    slot = Slot(Label("z"), 1)
+    push!(texts, get_kind(slot.label))
+    slot.label = nothing
+    push!(texts, get_kind(slot.label))
+    push!(texts, pick_shape(Box(1, 1), shapes[2]))
+    push!(texts, pick_shape(shapes[2], Box(1, 1)))
+    return join_texts(texts, ", ")
+end
+
+function fail_open_call(text::String)
+    values = Any[]
+    push!(values, Box(1, 2))
+    push!(values, Circle(1))
+    if text == "1"
+        push!(values, 5)
+    end
+    total = 0
+    for value in values
+        total = total + get_area(value)
+    end
+    shapes = Shape[]
+    push!(shapes, Box(1, 1))
+    push!(shapes, Box(2, 2))
+    if text == "2"
+        return pick_shape(shapes[1], shapes[2])
+    end
+    return describe(total)
+end
+
 # ------------------------------------------------------------------------------------------------------------------- C functions
 
 function get_c_length(text::String)

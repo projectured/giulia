@@ -547,10 +547,24 @@ Step 2 gives the same to five other things. So the record of a test, the code fi
     - A struct of the Julia side of the tests names its supertype, so the helpers of the tests find each name in the text of a type, also in a union.
 - [ ] **Part 3:** the calls that select when the program runs: the table, the lists, the entries, and the record of a test.
   The design is below, in "The design of part 3".
-  - [ ] The compiler: the methods that can fit a call with open values, the result type of such a call, and the code of the four slots.
-  - [ ] The run process: the table of selections, `select_method`, and the faults. A run of a function and an executable use them.
+  - [x] The compiler: the methods that can fit a call with open values, the result type of such a call, and the code of the four slots. Done on 2026-12-19.
+    - `compiler/SelectionCode.gl` makes the code of the four slots. The block of `methods` is a constant: the number of the methods, the number of the open
+      places, the place of the names; then for each method its entry and, for each open place, the number of the accepted types (0 is `Any`) and their type
+      numbers; then one row of bits for each method, which says which other methods it accepts fewer types than; then the names, the call first.
+    - A message about the result of such a call names the call, `g(Shape) gives Any`, and not its slot.
+  - [x] The run process: the table of selections, `select_method`, and the faults. A run of a function and an executable use them. Done on 2026-12-19.
+    - The code is in `runtime/Machine.c`, because the machine of the compiler in Julia includes this file too.
+    - The key of a row is the address of the block of `methods` and the types. An edit puts a new block at a new address, so a row of an old block is not used
+      again. A new code file can put a block at an old address, so `replace_code` empties the table.
+    - The messages are "no method fits the call f(Shape) with the types of its values" and "the call f(Shape, Shape) fits f(Shape, Box) and f(Box, Shape)
+      with the types of its values, and none of them accepts fewer types". The test of the language maps a `MethodError` of stock Julia to these two.
+    - The language has no `T[a, b]`, so the new functions of `test/LanguageProgram.gl` fill their arrays with `push!`.
+  - [ ] `===` with two values of open types, which part 2 gave to this part: the run process compares two values by their descriptions.
   - [ ] The record of a test in both servers: the rows of a run, their names, and their keys.
   - [ ] Tests that compare with stock Julia, a test that a new method runs again only the tests whose selection it changes, and the documents.
+  - A fact found on 2026-12-19: `ExplanationTest` is at the memory limit of the runner, 3000 MB, on `main` too. At its end its process holds 3026 MB on
+    `main` (Pss_Anon, the count of the runner) and 3081 MB on this branch. The runner passes `main` because its samples miss the end. With 8 files at the
+    same time, the branch goes over the limit in each run. The number of test copies does not change it: 12 copies in place of 32 give the same memory.
 - [ ] **Part 4:** methods of a type, and `new`.
 - [ ] **Part 5:** `hasmethod`, the message for two methods without a winner, a program that runs, and the report of a fault with open values.
 - [ ] **Part 6:** random programs and the comparisons with stock Julia, the rows of section 10 from the real server, and the limits of section 13 that step 2 can reach.

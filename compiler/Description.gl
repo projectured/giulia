@@ -17,9 +17,10 @@ function is_type_slot(names::TextTable, slot::Int)
     return starts_with(get_text(names, slot), TYPE_SLOT_START)
 end
 
-# Whether a slot has no definition, and the compiler makes its code from the slot itself: a C function, or the description of a type.
+# Whether a slot has no definition, and the compiler makes its code from the slot itself: a C function, the description of a type, or a
+# slot behind a call with open values.
 function is_made_slot(names::TextTable, slot::Int)
-    return is_c_slot(names, slot) || is_type_slot(names, slot)
+    return is_c_slot(names, slot) || is_type_slot(names, slot) || is_selection_slot(names, slot)
 end
 
 # The type of a slot such as `type State`.
