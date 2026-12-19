@@ -1,8 +1,9 @@
 # A program has tasks, files and processes
 
-> **Status (2026-12-19):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1, the probe, is done: measures 1 to 4 hold, and
-> [section 18](#18-the-probe-of-step-1) has the numbers and one proposal for the owner. Step 2 needs the closures of plan B and the exceptions and scoped values of plan C,
-> which are not built yet. It is the last of five language plans for the port of the projectured editor.
+> **Status (2026-12-20):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1, the probe, is done: measures 1 to 4 hold, and
+> [section 18](#18-the-probe-of-step-1) has the numbers. The owner accepted its proposal on 2026-12-20: a check counts down a word of the thread. Part 1 of step 2, the checks,
+> needs nothing of the other plans and is in work. The other parts of step 2 need the closures of plan B and the exceptions and scoped values of plan C, which are not built
+> yet. It is the last of five language plans for the port of the projectured editor.
 
 ## 1. The goal
 
@@ -159,8 +160,10 @@ for i in 1:length(samples)
 end
 ```
 
-- **A check reads one word of memory.** When it is not 0, the thread saves its registers on the stack of its task and calls the run process.
-- **Four things set the word:** a search for free memory, the copy for a backup, the check before an update, and a stop of a task.
+- **A check counts down a word of the thread.** When the word goes below 0, the thread saves its registers on the stack of its task and calls the run process. Outside of a test
+  the word is large, and in a test it is 10,000 at the start of each turn, so the run process counts the turns and not each check. A stop writes 0 into the word of each thread that
+  runs, again and again until the thread stops, because the thread can write over it once (the owner, 2026-12-20, after the probe of step 1).
+- **Four things write 0 into the word:** a search for free memory, the copy for a backup, the check before an update, and a stop of a task.
 - **The compiler places the checks from the text of the function,** and not LLVM. So the code for the report of a fault has the same checks as the normal code.
 - **A thread that calls C** first writes the end of its stack to a known place. From then on, it counts as stopped. The search sees all values that the call got, because they are on the stack of the caller.
 - **A stop of one task** does not stop the others. If the task waits, its wait ends with the exception. If it is inside a C function, the exception comes after the function.
@@ -339,7 +342,10 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   **Done on 2026-12-19** with [task-system.c](../../probe/task-system.c). Measures 1 to 4 hold. [Section 18](#18-the-probe-of-step-1) has the numbers.
 - [ ] **Step 2: tasks on one thread.** The checks, `@async`, locks, channels, timers and the stop of a task.
   *Done when* each part has a test that compares with stock Julia, and a loop without calls stops.
-  *Needs* the closures of plan B, and the exceptions and scoped values of plan C.
+  *Needs* the closures of plan B, and the exceptions and scoped values of plan C, except for part 1.
+  - [ ] **Part 1: the checks.** The compiler places them, and the run process gets the word and the function that a check calls. [Section 19](#19-the-checks-part-1-of-step-2)
+    has the design.
+  - [ ] **Part 2:** `@async`, locks, channels, timers and the stop of a task.
 - [ ] **Step 3: the deterministic tests.** Section 9, but for processes and sockets: the order, the clock, the random numbers, files as inputs, the temporary folder and `allow_outside!`.
   *Done when* the first part of the proof holds for tasks on one thread, and the rows of section 12 come from the real server.
   Reads and writes of files come in this step.
@@ -511,7 +517,67 @@ A wait for a lock, a channel or a task needs nothing in the backup, because its 
 
 ### Proposals for the owner
 
-1. **The check counts down a word of the thread,** in place of a read of one word of the process. Outside of a test the word is large, and in a test it is 10,000 at the start of each
+1. **The check counts down a word of the thread,** in place of a read of one word of the process. **Accepted by the owner on 2026-12-20.** Outside of a test the word is large, and in a test it is 10,000 at the start of each
    turn. A stop writes 0 into the word of each thread that runs, again and again until the thread stops, because the thread can write over it once. This changes section 6 and
    decision 59, which say that a check reads one word. In 3 runs of 1,000 stops, the stop with this check took 3.3 µs in the median and 249 µs at most; with a check that
    reads one word, 1.2 µs and 302 µs. Both are far below the limit of 1 ms. The cause of the 2 µs more was not looked for.
+
+## 19. The checks: part 1 of step 2
+
+The compiler places the checks of section 6, and the run process gets the word and the function that a check calls. No stop uses them yet: the stops come with the tasks,
+the backup and the update. In this part, a check can only start a search, with a setting of the tests. The points below are proposals of the assistant, except where they
+name the owner.
+
+### The word and the call
+
+The machine of the process gets two more entries: 18 is `checks_left`, the word, and 19 is `arrive_at_check(table)`, the function that a check calls when the word goes below 0.
+The code reaches both through the entry of the slot 0, as it reaches the room. A run has one thread, so the machine is that of the thread. When step 5 gives each thread a room
+of its own, the thread gets its word in the same way. The old entries keep their places, so the code of the seed in git runs with the new run process.
+
+**Rejected:** the word in a slot of its own. All threads share the table, so the word would be one of the process.
+
+### The places
+
+```julia
+function add_numbers(count::Int)     # a check at the start
+    total = 0
+    for number in 1:count            # a check after each 1,024 passes of the loops of the function
+        total = total + number
+    end
+    return total
+end
+```
+
+- **At the start of each function,** after its mark. A copy of a small function keeps its check, and so does the code for a traced run. So the number of the checks depends only
+  on the program and its inputs, and not on the copy limit or on the kind of the run. A request of an instance has a check at its start too.
+- **In each loop.** A function counts the passes of all its loops in one variable, and it counts down the word after each 1,024 passes. LLVM keeps the variable in a register.
+  A loop with calls counts its passes too, so the compiler does not need to know which loop has a call.
+- **When the code takes memory.** The code calls `allocate` of the machine when the room is full, so the run process gets control there already, and the place needs no check
+  of its own.
+
+**Rejected:** a count for each loop. It needs a variable for each loop and gives no other result. **Rejected:** a check in each pass of a loop without calls. Decision 59 says that
+it makes a sum of integers 10 times slower.
+
+### The check in LLVM
+
+`@count_down(table)` reads the word with an atomic load, writes it less 1 with an atomic store, both `monotonic`, and calls `arrive_at_check` when the result is below 0. The
+atomic forms keep LLVM from holding the word in a register through a loop, so a 0 from another thread or from a signal handler reaches the next check. `@count_pass(table, passes)`
+adds 1 to the count of the passes, and calls `@count_down` when the count is a multiple of 1,024.
+
+### The run process
+
+`arrive_at_check` gives the word its large value again, 2^62, which a run does not count down in a hundred years. With the setting `GIULIA_SEARCH_EACH_CHECKS=n`, it starts a search
+at each n-th check, as `GIULIA_SEARCH_EACH` does at each n-th value. The tests set it to 100. So each test also shows that a search at a check finds each value that lives: a value
+that the code holds in a register at a check must be on the stack or in a register that the search reads. A traced run has no search, so there `arrive_at_check` only gives the
+word its large value again.
+
+### What part 1 does not do
+
+The turns of 10,000 checks in a test, the stop of a task, a thread in a C function, `finally` and Ctrl-C come with the tasks and the exceptions. The time limit of a run still
+stops the thread with a signal at any instruction.
+
+### Done when
+
+1. A test of the text shows the check at the start of a function, of a copy and of the code for a traced run, and the count of the passes in each kind of loop.
+2. All tests pass with a search at each 100th check, and the random programs of the language give the result of stock Julia with a search at each check.
+3. This section has the time of a small call and of three loops, before and after the change.
