@@ -575,6 +575,281 @@ function fail_deep_calls(text::String)
     return describe(go_deep_without_end(1))
 end
 
+# -------------------------------------------------------------------------------------------------------------------- open types
+
+abstract type Shape end
+
+abstract type Round <: Shape end
+
+struct Box <: Shape
+    width::Int
+    height::Int
+end
+
+struct Circle <: Round
+    radius::Int
+end
+
+struct Tag <: Shape
+    text::String
+    numbers::Vector{Int}
+end
+
+mutable struct Label <: Shape
+    text::String
+end
+
+struct Holder
+    first::Any
+    second::Shape
+end
+
+mutable struct Slot
+    label::Union{Nothing,Label}
+    value
+end
+
+function describe_flags(flags::Vector{Bool})
+    texts = String[]
+    for flag in flags
+        push!(texts, describe(flag))
+    end
+    return join_texts(texts, " ")
+end
+
+function get_area(box::Box)
+    return box.width * box.height
+end
+
+function get_area(circle::Circle)
+    return 3 * circle.radius * circle.radius
+end
+
+function get_area(shape::Shape)
+    return 0
+end
+
+function get_kind(shape::Shape)
+    return "a shape"
+end
+
+function get_kind(shape::Round)
+    return "a round shape"
+end
+
+function get_kind(label::Label)
+    return combine_texts(["the label ", label.text])
+end
+
+function get_kind(value)
+    return "a value"
+end
+
+function combine_shapes(first::Shape, second::Box)
+    return 1
+end
+
+function combine_shapes(first::Box, second::Shape)
+    return 2
+end
+
+function combine_shapes(first::Box, second::Box)
+    return 3
+end
+
+function measure(shape::Union{Box,Circle})
+    if shape isa Box
+        return get_area(shape)
+    end
+    return get_area(shape) + 1000
+end
+
+function describe_open(value)
+    if value isa Int
+        return combine_texts(["Int ", describe(value)])
+    elseif value isa String
+        return combine_texts(["String ", value])
+    elseif value isa Bool
+        return combine_texts(["Bool ", describe(value)])
+    elseif value === nothing
+        return "nothing"
+    elseif value isa Box
+        return combine_texts(["Box ", describe(get_area(value))])
+    elseif value isa Label
+        return get_kind(value)
+    elseif value isa Shape
+        return "another shape"
+    end
+    return "another value"
+end
+
+function is_five(value)
+    return value === 5
+end
+
+function find_label(labels::Vector{Label}, text::String)::Union{Nothing,Label}
+    for label in labels
+        if label.text == text
+            return label
+        end
+    end
+    return nothing
+end
+
+function describe_found(found::Union{Nothing,Label})
+    if found === nothing
+        return "none"
+    end
+    return found.text
+end
+
+function run_selection(text::String)
+    kinds = [get_kind(Box(1, 2)), get_kind(Circle(3)), get_kind(Label("x")), get_kind(Tag("t", [1])), get_kind(5), get_kind("text"), get_kind(nothing)]
+    areas = [get_area(Box(2, 5)), get_area(Circle(2)), get_area(Label("y")), get_area(Tag("u", Int[]))]
+    pairs = [combine_shapes(Box(1, 1), Box(2, 2)), combine_shapes(Circle(1), Box(2, 2)), combine_shapes(Box(1, 1), Label("z")), measure(Box(3, 4)), measure(Circle(1))]
+    return join_texts([join_texts(kinds, ", "), describe(areas), describe(pairs)], " / ")
+end
+
+function run_open_values(text::String)
+    texts = [describe_open(5), describe_open("five"), describe_open(true), describe_open(nothing), describe_open(Box(2, 3)), describe_open(Label("on")),
+             describe_open(Circle(1)), describe_open(UInt8(7)), describe_open([1, 2])]
+    return join_texts(texts, "; ")
+end
+
+function run_nothing(text::String)
+    labels = [Label("a"), Label("b")]
+    texts = String[]
+    found = find_label(labels, "b")
+    if found === nothing
+        push!(texts, "none")
+    else
+        push!(texts, found.text)
+        push!(texts, describe_found(found))
+    end
+    absent = find_label(labels, "c")
+    if absent !== nothing
+        push!(texts, absent.text)
+    end
+    push!(texts, describe_found(nothing))
+    first = find_label(labels, "a")
+    if first isa Label
+        first.text = "changed"
+    end
+    push!(texts, labels[1].text)
+    best = nothing
+    for label in labels
+        if best === nothing && label.text == "b"
+            best = label
+        end
+    end
+    best isa Label || return "no best"
+    push!(texts, best.text)
+    push!(texts, describe(absent === nothing))
+    return join_texts(texts, ", ")
+end
+
+function run_identity(text::String)
+    first = Label("same")
+    second = Label("same")
+    kept = first
+    shape = Box(1, 2)
+    flags = [first === kept, first === second, first !== second, Box(1, 2) === Box(1, 2), Box(1, 2) === Box(1, 3), shape === Box(1, 2)]
+    types = [typeof(shape) === Box, typeof(first) === Box, typeof(first) === Label, typeof(5) === Int, typeof(UInt8(5)) === Int, typeof("a") === String]
+    fives = [is_five(5), is_five(6), is_five(UInt8(5)), is_five("5"), is_five(nothing), is_five(Box(5, 5))]
+    return join_texts([describe_flags(flags), describe_flags(types), describe_flags(fives)], " / ")
+end
+
+function run_open_arrays(text::String)
+    shapes = Shape[]
+    push!(shapes, Box(2, 3))
+    push!(shapes, Circle(2))
+    push!(shapes, Label("l"))
+    push!(shapes, Tag("t", [5]))
+    total = 0
+    count = 0
+    kinds = String[]
+    for shape in shapes
+        if shape isa Box
+            total = total + get_area(shape)
+        elseif shape isa Circle
+            total = total + get_area(shape)
+        end
+        if shape isa Union{Box,Circle}
+            count = count + 100
+        end
+        if shape isa Round || shape isa Label
+            count = count + 1
+        end
+        if !(shape isa Label)
+            count = count + 10
+        end
+        kind = typeof(shape)
+        if kind === Box
+            push!(kinds, "Box")
+        elseif kind === Label
+            push!(kinds, "Label")
+        else
+            push!(kinds, "other")
+        end
+    end
+    values = Any[]
+    push!(values, 1)
+    push!(values, "two")
+    push!(values, nothing)
+    push!(values, shapes[1])
+    for value in values
+        if value isa Int
+            push!(kinds, describe(value))
+        elseif value isa String
+            push!(kinds, value)
+        elseif value === nothing
+            push!(kinds, "nothing")
+        else
+            push!(kinds, "a shape")
+        end
+    end
+    return join_texts([describe(total), describe(count), join_texts(kinds, " ")], " / ")
+end
+
+function run_boxes(text::String)
+    holders = Holder[]
+    for index in 1:200
+        push!(holders, Holder(index, Tag(make_number_text(index), [index, index + 1])))
+    end
+    GC.gc()
+    total = 0
+    texts = String[]
+    for holder in holders
+        first = holder.first
+        if first isa Int
+            total = total + first
+        end
+        second = holder.second
+        if second isa Tag
+            total = total + second.numbers[2]
+            if length(texts) < 3
+                push!(texts, second.text)
+            end
+        end
+    end
+    slot = Slot(nothing, 1)
+    slot.label = Label("in a slot")
+    slot.value = "a text"
+    GC.gc()
+    label = slot.label
+    if label !== nothing
+        push!(texts, label.text)
+    end
+    value = slot.value
+    if value isa String
+        push!(texts, value)
+    end
+    slot.label = nothing
+    push!(texts, describe(slot.label === nothing))
+    push!(texts, describe(total))
+    return join_texts(texts, ", ")
+end
+
 # ------------------------------------------------------------------------------------------------------------------- C functions
 
 function get_c_length(text::String)

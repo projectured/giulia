@@ -28,11 +28,12 @@ typedef struct {
 // of the type of the array as a negative number, the block starts with the number of elements that have room, and the elements follow.
 enum { HEADER_SIZE = 8, ELEMENTS_START = 16 };
 
-// The entry of the slot of a type is its description. `compiler/Description.gl` writes it.
-enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TEXT };
+// The entry of the slot of a type is its description. `compiler/Description.gl` writes it. The supertypes of the type follow the places, and
+// only the code of `isa` reads them. No value has the type of a description of the kind `DESCRIPTION_ABSTRACT`.
+enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TEXT, DESCRIPTION_ABSTRACT };
 typedef struct {
     int64_t kind;
-    int64_t size;                       // of a struct, or of one element of an array
+    int64_t size;                       // of a struct or a box, or of one element of an array
     int64_t place_count;
     int64_t places[];                   // the places of the pointers in a struct, or in one element
 } TypeDescription;

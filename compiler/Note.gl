@@ -56,7 +56,7 @@ end
 
 # The notes of a definition, a field or a statement. `limit` is the place of the next one, or of the end of the block.
 function read_statement_notes!(reader::NoteReader, node::Node, limit::Int)
-    if is_struct(node) || node.kind == NODE_FUNCTION || node.kind == NODE_IF || node.kind == NODE_FOR || node.kind == NODE_WHILE
+    if is_struct(node) || node.kind == NODE_FUNCTION || node.kind == NODE_IF && !is_guard(node) || node.kind == NODE_FOR || node.kind == NODE_WHILE
         # A comment behind the `end` belongs to the last block.
         read_construct_notes!(reader, node, find_line_stop(reader, node.last, limit))
     else
@@ -79,8 +79,9 @@ end
 # The comments of a construct with an `end`, up to the place `stop`.
 function read_construct_notes!(reader::NoteReader, node::Node, stop::Int)
     if is_struct(node)
-        read_head_notes!(reader, node, node.first, get_start(node, stop))
-        read_block_notes!(reader, node, stop)
+        block = get_field_block(node)
+        read_head_notes!(reader, node, node.first, get_start(block, stop))
+        read_block_notes!(reader, block, stop)
     elseif node.kind == NODE_IF
         read_if_notes!(reader, node, stop)
     elseif node.kind == NODE_FUNCTION
@@ -96,12 +97,17 @@ function read_construct_notes!(reader::NoteReader, node::Node, stop::Int)
     end
 end
 
+# Whether the first statement of an `else` can be an `elseif`.
+function is_else_if(node::Node)
+    return node.kind == NODE_IF && !is_guard(node)
+end
+
 function read_if_notes!(reader::NoteReader, node::Node, stop::Int)
     then_block = node.children[2]
     else_block = node.children[3]
     # Without an `else`, the second block starts at the `end`. An `elseif` starts it too, and after an `else` it starts later.
     then_stop = then_block.last
-    if length(else_block.children) > 0 && else_block.children[1].kind == NODE_IF && else_block.children[1].first == else_block.first
+    if length(else_block.children) > 0 && is_else_if(else_block.children[1]) && else_block.children[1].first == else_block.first
         then_stop = else_block.first
     elseif length(else_block.children) == 0 && get_text_part(reader.text, else_block.first, else_block.first + 2) == "end"
         then_stop = stop

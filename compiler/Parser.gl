@@ -4,8 +4,10 @@
 
 const NOT_IN_LANGUAGE = "this is not in the language"
 const IF_GIVES_NO_VALUE = "an `if` is a statement and gives no value"
-const OPERATORS_ARE = "the operators are `+`, `-`, `*`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `&&`, `||`, `!`, `&`, `|`, `<<` and `>>>`"
-const TOP_LEVEL_HOLDS = "the top level holds only `struct`, `function` and `const`"
+const OPERATORS_ARE = "the operators are `+`, `-`, `*`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `&&`, `||`, `!`, `&`, `|`, `<<` and `>>>`"
+const TOP_LEVEL_HOLDS = "the top level holds only `struct`, `abstract type`, `function` and `const`"
+const STRUCT_FORM = "write a struct as `struct Name` or `struct Name <: Supertype`, with one field in each line"
+const ABSTRACT_TYPE_FORM = "write an abstract type as `abstract type Name end` or `abstract type Name <: Supertype end`"
 const CONSTANT_FORM = "write a constant as `const NAME = value`, where the value is an integer, `true`, `false` or a text"
 const LOOP_FORM = "write a loop as `for name in first:last`, as `for name in values`, or with `while`"
 const C_CALL_FORM = "write a call of C as `ccall((:name, LIBRARY), Result, (Type,), value)`, where LIBRARY is a constant"
@@ -253,7 +255,29 @@ function parse_statement!(parser::Parser)::Node
         skip_block!(parser)
         return finish_other(parser, start, NOT_IN_LANGUAGE)
     end
-    return parse_expression!(parser, true)
+    return make_guard(parse_expression!(parser, true))
+end
+
+# A statement such as `x isa Label || return 0` is a guard. An operation that has a value on its right side stays.
+function make_guard(node::Node)::Node
+    if node.kind != NODE_CALL || node.name != NAME_OR && node.name != NAME_AND || length(node.children) != 2
+        return node
+    end
+    statement = make_guard(node.children[2])
+    is_value = statement.kind != NODE_RETURN && statement.kind != NODE_BREAK && statement.kind != NODE_CONTINUE &&
+               statement.kind != NODE_ASSIGNMENT && statement.kind != NODE_C_CALL && statement.kind != NODE_IF &&
+               (statement.kind != NODE_CALL || statement.name >= FIRST_SIGN && statement.name <= LAST_SIGN)
+    if is_value
+        return node
+    end
+    then_block = Node(NODE_BLOCK, 0, Node[], statement.first, statement.last, statement.line, 0, 0, 0)
+    else_block = Node(NODE_BLOCK, 0, Node[], statement.first, statement.last, statement.line, 0, 0, 0)
+    if node.name == NAME_OR
+        push!(else_block.children, statement)
+    else
+        push!(then_block.children, statement)
+    end
+    return Node(NODE_IF, node.name, [node.children[1], then_block, else_block], node.first, node.last, node.line, 0, 0, 0)
 end
 
 # A `break` or a `continue`. Julia takes no `else` behind it in the same line.
@@ -470,8 +494,11 @@ function parse_prefix!(parser::Parser)::Node
         return fail!(parser, combine_texts(["a value is missing before `", get_text(parser.names, start.name), "`"]))
     end
     value = parse_prefix!(parser)
-    if start.name == NAME_DECLARE || start.name == NAME_AMPERSAND || start.name == NAME_SUBTYPE || start.name == NAME_SUPERTYPE
+    if start.name == NAME_AMPERSAND || start.name == NAME_SUBTYPE || start.name == NAME_SUPERTYPE
         return finish_other(parser, start, NOT_IN_LANGUAGE)
+    elseif start.name == NAME_DECLARE
+        # `::Label` is an argument without a name.
+        return finish_node(parser, start, NODE_TYPED_NAME, 0, [value])
     end
     return finish_node(parser, start, NODE_CALL, start.name, [value])
 end
@@ -811,11 +838,11 @@ function parse_keyword_value!(parser::Parser)::Node
         end
         return node
     elseif start.name == NAME_RETURN
-        parse_return!(parser)
-        return finish_other(parser, start, NOT_IN_LANGUAGE)
-    elseif start.name == NAME_BREAK || start.name == NAME_CONTINUE
-        take_token!(parser)
-        return finish_other(parser, start, NOT_IN_LANGUAGE)
+        return parse_return!(parser)
+    elseif start.name == NAME_BREAK
+        return parse_jump!(parser, NODE_BREAK)
+    elseif start.name == NAME_CONTINUE
+        return parse_jump!(parser, NODE_CONTINUE)
     elseif parser.is_in_brackets && (start.name == NAME_END || start.name == NAME_BEGIN)
         take_token!(parser)
         return finish_other(parser, start, "write the index itself, such as `length(values)` for `end`")
@@ -1011,6 +1038,8 @@ function parse_definition!(parser::Parser)::Node
         return parse_struct!(parser, start, NODE_MUTABLE_STRUCT)
     elseif is_keyword(start, NAME_CONST)
         return parse_constant!(parser)
+    elseif start.kind == TOKEN_NAME && start.name == NAME_ABSTRACT && is_block_start(parser)
+        return parse_abstract_type!(parser)
     elseif is_block_start(parser)
         skip_block!(parser)
         return finish_other(parser, start, TOP_LEVEL_HOLDS)
@@ -1083,17 +1112,60 @@ function parse_struct!(parser::Parser, start::Token, kind::Int)::Node
     place = parser.place
     skip_new_lines!(parser)
     name = take_token!(parser)
-    next = get_token(parser)
-    if name.kind != TOKEN_NAME || is_sign(next, NAME_LEFT_BRACE) || is_sign(next, NAME_SUBTYPE)
+    children = Node[]
+    if name.kind != TOKEN_NAME || is_sign(get_token(parser), NAME_LEFT_BRACE) || !parse_supertype!(parser, children)
         if !parser.has_fault
             parser.place = place - 1
             skip_block!(parser)
         end
-        return finish_other(parser, start, "a struct has a name, without type parameters and without a supertype")
+        return finish_other(parser, start, STRUCT_FORM)
     end
     block = parse_body!(parser)
     take_end!(parser, keyword)
-    return finish_node(parser, start, kind, name.name, block.children)
+    for field in block.children
+        push!(children, field)
+    end
+    return finish_node(parser, start, kind, name.name, children)
+end
+
+# Read `<: Supertype`, when it is there. Return whether the supertype is a name.
+function parse_supertype!(parser::Parser, children::Vector{Node})
+    if !is_sign(get_token(parser), NAME_SUBTYPE)
+        return true
+    end
+    take_token!(parser)
+    skip_new_lines!(parser)
+    type = parse_type!(parser)
+    if type.kind != NODE_NAME
+        return false
+    end
+    type.kind = NODE_SUPERTYPE
+    push!(children, type)
+    return true
+end
+
+# `abstract type Name end`.
+function parse_abstract_type!(parser::Parser)::Node
+    start = take_token!(parser)
+    place = parser.place
+    take_token!(parser)
+    skip_new_lines!(parser)
+    name = take_token!(parser)
+    children = Node[]
+    if name.kind == TOKEN_NAME && parse_supertype!(parser, children)
+        while parser.tokens[parser.place].kind == TOKEN_NEW_LINE || is_sign(parser.tokens[parser.place], NAME_SEMICOLON)
+            parser.place = parser.place + 1
+        end
+        if is_keyword(get_token(parser), NAME_END)
+            take_token!(parser)
+            return finish_node(parser, start, NODE_ABSTRACT_TYPE, name.name, children)
+        end
+    end
+    if !parser.has_fault
+        parser.place = place - 1
+        skip_block!(parser)
+    end
+    return finish_other(parser, start, ABSTRACT_TYPE_FORM)
 end
 
 function parse_constant!(parser::Parser)::Node
