@@ -868,6 +868,27 @@ So `hasmethod(f, Tuple{T...})` is true when the methods whose types are above `T
   - After `update`, a call that selects uses the methods of the new program. A new block of `methods` has a new address, so it gets new rows,
     and a row of a block that stays names the slot of its entry, which the program table of the new program gives. A test of an instance shows
     it: a new method that wins changes the answer of the next request.
+  - **The details of the print.** **The owner** chose on 2026-12-19 that the description of each type in the run process holds what the
+    print needs (option A). The other option was a list of all the types of the program in the description of each request, from a new
+    question. The points below are proposals of the assistant.
+    - **The part for Julia** comes after the parts of `===` in the description that `Description.gl` writes: the kind of the value for the
+      print, with three new kinds (`nothing`, a type, an open type); the number with which `objectid` starts for the type; the place and the
+      size of the name that Julia prints; for an array the type number of its elements; for a struct the count of its fields, and for each
+      field its offset, the type number of its type, and the place and the size of its name. The bytes of the names follow. A place counts
+      from the start of the description. The description names the slots of the types of its fields and of its elements, so the code of a
+      request that reaches a type reaches each type that the print can meet.
+    - **A union** gets a description of the kind of an abstract type, with its name, so that a field and an array of a union type have the
+      type number of a description.
+    - **The print** reads only these descriptions, through the program table. It reads the type number of a value in a place of an open type
+      in the 8 bytes before the value. The text of the description of a request goes away: the answer of a request names the slot of the type
+      of its value, and the request sends its number to the instance. The names in a stored program are the long numbers of the things, and
+      the server shows the names, as before.
+    - **`nothing`** prints `nothing`, and a type prints its name, as `repr` of Julia.
+    - **`objectid` of a value of an open type** calls the new function `compute_open_object_id` of the run process. It reads the description of
+      the type of the value and gives the number that the code of the exact type gives: the hash of a text, the number of an array or of a
+      struct that can change, and for each other value the mix of its parts with the number of its type. A field of an open type in a struct
+      that can not change uses it too.
+    - **`update`** goes into each struct of the program of the instance that is below the type of a variable, or of a field, of an open type.
 - [ ] **5.4: the report of a fault with open values.**
   - The traced code of `select`, `open` and `boxed`, and the comparison and the description of a value of an open type: two values are the same
     when they have one type and the same value of this type. The server gives the comparison the type of each slot `type X` of the program,
