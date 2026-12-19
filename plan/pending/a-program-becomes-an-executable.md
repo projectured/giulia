@@ -1,12 +1,12 @@
 # A program becomes an executable
 
-> **Status (2026-12-18):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1 is
+> **Status (2026-12-19):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1 is
 > done ([section 13](#13-what-step-1-gave)). Step 2 is done ([section 15](#15-what-step-2-gave)).
 > [Section 16](#16-a-hello-world-from-a-clone-to-its-run) measures a hello world from a new clone to its run, as the base of a later work on
-> the speed and the size. Step 3 is done ([section 18](#18-what-step-3-gave)). Step 4 ran ([section 20](#20-what-step-4-gave)): the four parts of the proof hold, and five of
-> the six measures. Measure 2 holds since [the store keeps the version of each library](../done/the-store-keeps-the-version-of-each-library.md). Measure 3
-> does not hold, because the search for free memory made the run process larger. [Section 21](#21-a-study-of-the-size-of-an-executable)
-> studies the size. The owner keeps it as study evidence and changes nothing now, so measure 3 still waits for the owner.
+> the speed and the size. Step 3 is done ([section 18](#18-what-step-3-gave)). Step 4 is done ([section 20](#20-what-step-4-gave)): the four parts of the proof hold, and the
+> six measures. Measure 2 holds since [the store keeps the version of each library](../done/the-store-keeps-the-version-of-each-library.md). Measure 3
+> holds with the limit of 200,000 bytes that the owner set on 2026-12-19 ([section 22](#22-the-limit-of-measure-3)).
+> [Section 21](#21-a-study-of-the-size-of-an-executable) studies the size. Step 5 waits for plans B to E.
 
 ## 1. The goal
 
@@ -178,7 +178,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Needs* step 3 of [the system that needs no Julia](the-system-needs-no-julia.md).
 - [x] **Step 3: the ends of a run** (2026-12-18, design: section 17, result: section 18). The table of section 6, the limits, the missing library, and the rule for `collect`.
   *Done when* each row of the table has a test, and `collect` deletes the general code of a function that no branch has, and no other.
-- [ ] **Step 4: the proof and the measures** for the language of that day (design: section 19, result: section 20; measure 3 waits for the owner; study of the size: section 21). Section 9, with a report in this plan.
+- [x] **Step 4: the proof and the measures** for the language of that day (2026-12-19, design: section 19, result: sections 20 and 22; study of the size: section 21). Section 9, with a report in this plan.
 - [ ] **Step 5: the parts of plans B to E.** Section 7, and then the proof again.
   *Done when* the proof holds for random programs with open calls, closures, exceptions, tasks and files.
   *Needs* these plans.
@@ -200,7 +200,7 @@ After step 4, agents can make small tools. The editor needs step 5.
 |---|---|---|---|
 | 1 | first build of the compiler, 8 cores | LLVM alone needs 2.0 to 2.2 s on one core, for the 392 functions of step 1 | 2 s |
 | 2 | build of the compiler after an edit of one function | one function needs about 1 ms in LLVM | 50 ms |
-| 3 | size of an executable that only gives a number | the run process has 65 kB | 80 kB |
+| 3 | size of an executable that only gives a number | the run process has 65 kB | 200,000 bytes, set by the owner on 2026-12-19 (80 kB before) |
 | 4 | from start to end of this executable | 0.2 ms in the probe | 1 ms |
 | 5 | the compiler as an executable, against the code of the tests | 3 % slower in the run process | 5 % slower |
 | 6 | the oldest C library on which an executable runs | version 2.34 | 2.35, the one of Ubuntu 22.04 |
@@ -628,7 +628,7 @@ of the tests:
 |---|---|---|---|---|
 | 1 | first build of the compiler | `set` 553 ms and `build` 434 ms, 463 functions compiled | 2 s | holds |
 | 2 | build after an edit of one function | 72.1 ms, 1 function compiled; a build without an edit 57.6 ms | 50 ms | **did not hold**; 25.3 ms since the fix below |
-| 3 | size of a file that only gives a number | 86,107 bytes | 80 kB | **does not hold** |
+| 3 | size of a file that only gives a number | 86,107 bytes | 80 kB | **did not hold**; holds with the limit of section 22 |
 | 4 | from start to end of this file | 0.195 ms, the median of 1,000 runs; `/bin/true` 0.166 ms | 1 ms | holds |
 | 5 | the compiler as a file, against the code of the tests | 173 ms against 176 ms, the median of 30 runs: 1.4 % faster | 5 % slower | holds |
 | 6 | the oldest C library | `GLIBC_2.34` | 2.35 | holds |
@@ -672,7 +672,7 @@ file starts at a full page, so `give_zero` has 86,016 bytes before its code.
 ## 21. A study of the size of an executable
 
 On 2026-12-18 the owner asked for the compile time, the size and the run time of the file of measure 3, and for ways to make them better. The owner
-decided to keep the result as study evidence and to change nothing now. So measure 3 still does not hold.
+decided to keep the result as study evidence and to change nothing now. Section 22 gives the limit that the owner set after the study.
 
 **How it was measured.** A server of `main` at 97587f7 built `give_zero` and the compiler (`compile_file(Vector{String})`). A script put the program
 of each file behind other forms of the run process, with new places in its list. A second script cut a run process after the last part that the loader
@@ -738,6 +738,34 @@ tables for a stack of the C functions, also from a core file. They are in a part
 - The build cuts its copy of the run process. The `giulia` binary keeps its symbols. The `giulia` binary of the same build probably gives a debugger
   the symbols of a file, because the loaded bytes are the same. This is not tested.
 - `-z noseparate-code` and no padding help in each form.
-- With the three, `give_zero` has 65,778 bytes, under the limit of 80 kB.
+- With the three, `give_zero` has 65,778 bytes, under the limit of 80 kB of that day.
 - A second run process with only the files of a run gives 32,859 bytes. It changes decision 68, which makes a file from the run process of the
   server. This is the time to decide about a form for a release.
+
+## 22. The limit of measure 3
+
+On 2026-12-19 the owner set the limit of measure 3 to 200,000 bytes, and asked for a plan for a run process only for executables. The owner
+decided in three steps:
+
+1. The owner chose 90 kB first. A measure on `main` at da09ced gave 90,203 bytes. The memory work after the study made the run process larger: the
+   empty block (90466e2) and part 4 of the memory plan (da09ced). The run process grew from 83,240 to 87,712 bytes, and the code of a file starts at
+   the next page, so the file grew by one page.
+2. The owner then chose 100,000 bytes from three limits: 90,000 bytes, 92,160 bytes (90 KiB) and 100,000 bytes.
+3. Before the land, the instances of the plan of the tools of an agent landed on `main` (aa0dbf4). They add `InstanceRun.c` and `Print.c` to
+   `runtime/`, and an executable does not start instances. The run process grew to 114,256 bytes, and the file to 114,779 bytes. The owner then set
+   200,000 bytes.
+
+**The measures on `main` at aa0dbf4,** from [executable-measures.jl](../../probe/executable-measures.jl) in a job with 8 cores:
+
+| | Measure | Found | Limit | |
+|---|---|---|---|---|
+| part 4 | the compiler as a file gives the same bytes as the code of the tests | equal: 5,180,937 bytes from a file of 432,481 bytes | equal | holds |
+| 1 | first build of the compiler | `set` 634 ms and `build` 405 ms, 504 functions compiled | 2 s | holds |
+| 2 | build after an edit of one function | 27.3 ms, 1 function compiled; a build without an edit 12.8 ms | 50 ms | holds |
+| 3 | size of a file that only gives a number | 114,779 bytes | 200,000 bytes | holds |
+| 4 | from start to end of this file | 0.192 ms, the median of 1,000 runs; `/bin/true` 0.160 ms | 1 ms | holds |
+| 5 | the compiler as a file, against the code of the tests | 170 ms against 170 ms, the median of 30 runs: 0.3 % faster | 5 % slower | holds |
+| 6 | the oldest C library | `GLIBC_2.34` | 2.35 | holds |
+
+The server started in a new store in 2.71 s at aa0dbf4 and in 7.29 s at da09ced, against 0.5 s in section 20. This plan did not look for the cause.
+`executable-measures.jl` checks the limit of 200,000 bytes.

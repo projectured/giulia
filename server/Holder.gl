@@ -11,6 +11,7 @@ const MESSAGE_READY = 3                      # from a holder: its program, or 0 
 const MESSAGE_STARTED = 4                    # from a holder: the three numbers of a request, and the process of its copy
 const MESSAGE_TAKEOVER = 5                   # from a copy: the program of the next holder and its process, with the branch, and with the end of its pair for the server
 const MESSAGE_STALE = 6                      # from a copy: the branch has another program than the holder whose process this is
+const MESSAGE_INSTANCE = 7                   # from a copy: the process of an instance that it started, its program, and 1 when it listens, with its name, a line end and its branch, and with the end of its pair for the server
 
 const MESSAGE_WORDS = 5
 const MESSAGE_SIZE = 296                     # the five numbers, and a branch of at most 256 bytes
@@ -283,6 +284,8 @@ const ROW_SIZE = 264                         # 8 numbers, and the bytes of the b
 const ROW_FREE = 0
 const ROW_HOLDING = 1                        # it gets the requests of its branch
 const ROW_ENDING = 2                         # it got `END`; it ends after the requests that it has
+const ROW_INSTANCE = 3                       # an instance, whose text is its name, a line end and its branch; it ends after the pause of the instances
+const ROW_INSTANCE_ENDING = 4                # an instance that got `END`
 
 # A row of the table of the holders. A row stays until the process of its holder ended, and each process with the other end of the pair closed it. So no
 # other file gets the number of its socket while an event has the number.
@@ -353,6 +356,9 @@ end
 
 function remove_holder_row!(state::ServerState, index::Int, row::HolderRow)
     close_file(row.socket)
+    if is_instance_row(row)
+        delete_file(make_instance_path(get_instance_name(row)))
+    end
     row.state = ROW_FREE
     write_holder_row!(state, index, row)
 end
@@ -448,17 +454,21 @@ function end_holder_row!(state::ServerState, index::Int, row::HolderRow)
     if !send_message(row.socket, [MESSAGE_END, 0, 0, 0, 0], "", Int[], SEND_NO_WAIT) && row.process != 0
         ccall((:pidfd_send_signal, LIBC), Int32, (Int32, Int32, Int, UInt32), Int32(row.process), Int32(9), 0, UInt32(0))
     end
-    row.state = ROW_ENDING
+    if is_instance_row(row)
+        row.state = ROW_INSTANCE_ENDING
+    else
+        row.state = ROW_ENDING
+    end
     write_holder_row!(state, index, row)
 end
 
-# The milliseconds until the first holder must end because it got no request for the pause, or -1 when none gets requests.
+# The milliseconds until the first holder or instance must end because it got no request for its pause, or -1 when none gets requests.
 function find_pause_end(state::ServerState)
     wait = -1
     now = get_time()
     for row in list_holder_rows(state)
-        if row.state == ROW_HOLDING
-            rest = row.last_use + state.pause - now
+        if row.state == ROW_HOLDING || row.state == ROW_INSTANCE
+            rest = row.last_use + get_row_pause(state, row) - now
             if rest < 0
                 rest = 0
             end
@@ -477,7 +487,7 @@ function end_paused_holders!(state::ServerState)
     rows = list_holder_rows(state)
     now = get_time()
     for index in 1:length(rows)
-        if rows[index].state == ROW_HOLDING && rows[index].last_use + state.pause <= now
+        if (rows[index].state == ROW_HOLDING || rows[index].state == ROW_INSTANCE) && rows[index].last_use + get_row_pause(state, rows[index]) <= now
             end_holder_row!(state, index, rows[index])
         end
     end
@@ -526,6 +536,8 @@ function take_holder_message!(state::ServerState, socket::Int, message::HolderMe
         end
     elseif kind == MESSAGE_STALE && index != 0 && rows[index].state == ROW_HOLDING && rows[index].process_number == message.words[2]
         end_holder_row!(state, index, rows[index])
+    elseif kind == MESSAGE_INSTANCE && length(message.files) == 1
+        add_instance!(state, message)
     else
         for file in message.files
             close_file(file)
@@ -562,7 +574,10 @@ function finish_holder(state::ServerState, socket::Int, process::Int)
     if index != 0
         row = rows[index]
         row.process = 0
-        row.state = ROW_ENDING
+        # An instance whose backup took its place keeps the end of the pair.
+        if !is_instance_row(row)
+            row.state = ROW_ENDING
+        end
         if row.is_socket_open
             write_holder_row!(state, index, row)
         else
@@ -597,4 +612,76 @@ function finish_waiting_request(state::ServerState, connection::Int, fault::Int,
     close_file(waiting)
     close_file(fault)
     start_request(state, connection)
+end
+
+# ---------------------------------------------------------------------------------------------------------------------------- the instances in the server
+
+function is_instance_row(row::HolderRow)
+    return row.state == ROW_INSTANCE || row.state == ROW_INSTANCE_ENDING
+end
+
+function get_row_pause(state::ServerState, row::HolderRow)
+    if is_instance_row(row)
+        return state.instance_pause
+    end
+    return state.pause
+end
+
+# The name of an instance, which is the text of its row before the line end, and its branch, which is the text after it.
+function get_instance_name(row::HolderRow)
+    return get_text_part(row.branch, 1, find_line_end(row.branch) - 1)
+end
+
+function get_instance_branch(row::HolderRow)
+    return get_text_part(row.branch, find_line_end(row.branch) + 1, ncodeunits(row.branch))
+end
+
+function find_line_end(text::String)
+    for index in 1:ncodeunits(text)
+        if get_byte(text, index) == 10
+            return index
+        end
+    end
+    return ncodeunits(text) + 1
+end
+
+# A copy of a holder started an instance: watch its process and its pair. An instance that does not listen gets a row that ends, so the server waits for the
+# end of its process, and deletes no socket file of another instance with the same name.
+function add_instance!(state::ServerState, message::HolderMessage)
+    socket = message.files[1]
+    process_file = open_process_file(message.words[2])
+    add_event!(state.events, socket, EVENT_READ, join_files(EVENT_HOLDER, 0, 0, process_file, socket))
+    add_event!(state.events, process_file, EVENT_READ, join_files(EVENT_HOLDER_END, 0, 0, process_file, socket))
+    row_state = ROW_ENDING
+    if message.words[4] == 1
+        row_state = ROW_INSTANCE
+    end
+    add_holder_row!(state, HolderRow(row_state, socket, process_file, message.words[2], message.words[3], get_time(), true, message.text))
+end
+
+# A request that names an instance is a use of it, so its pause starts again. Return the branch of the instance when its request goes to the holder of the
+# branch, which is the case of `evaluate` and `update`, or "".
+function use_instance_row!(state::ServerState, command::String, name::String)
+    if command != "evaluate" && command != "update" && command != "forget" && command != "stop"
+        return ""
+    end
+    rows = list_holder_rows(state)
+    for index in 1:length(rows)
+        if is_instance_row(rows[index]) && get_instance_name(rows[index]) == name
+            rows[index].last_use = get_time()
+            write_holder_row!(state, index, rows[index])
+            if command == "evaluate" || command == "update"
+                return get_instance_branch(rows[index])
+            end
+            return ""
+        end
+    end
+    return ""
+end
+
+# The instances of an earlier server ended with it, so their socket files are old.
+function delete_instance_files()
+    for entry in list_folder(INSTANCE_FOLDER)
+        delete_file(make_instance_path(entry.name))
+    end
 end

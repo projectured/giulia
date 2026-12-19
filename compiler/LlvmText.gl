@@ -12,6 +12,25 @@
 # with the number of the expression that it computes now. It tells the start and the end of the call, and each write into an array or into a
 # struct that can change. The machine gives it the program table for its own calls. `runtime/TracedRun.c` uses this code.
 
+# Where the code of a request finds its arguments and puts its results, in bytes from the start of each block. The value of the request is at the
+# start of the result block. A byte for each variable that the request gives back says whether a path assigned it, and the variables come after
+# these bytes.
+mutable struct RequestLayout
+    argument_offsets::Vector{Int}            # for each argument of the request
+    argument_sizes::Vector{Int}
+    argument_size::Int
+    value_size::Int
+    results::Vector{Int}                     # the variables that the request gives back
+    flag_offsets::Vector{Int}
+    result_offsets::Vector{Int}
+    result_sizes::Vector{Int}
+    result_size::Int
+end
+
+function make_request_layout()
+    return RequestLayout(Int[], Int[], 0, 0, Int[], Int[], Int[], Int[], 0)
+end
+
 mutable struct LlvmWriter
     checker::FunctionChecker
     constants::Vector{UInt8}                 # the literal texts
@@ -23,10 +42,11 @@ mutable struct LlvmWriter
     loop_steps::Vector{String}               # and where a `continue` goes
     helpers::Vector{Int}
     is_traced::Bool                          # the code is for a traced run
+    request::RequestLayout                   # empty for a function
 end
 
 function write_function_code(checker::FunctionChecker, is_traced::Bool)
-    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], is_traced)
+    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], is_traced, make_request_layout())
     arguments = checker.tree.children[1].children
     append_text!(writer.bytes, "{\nstart:\n")
     if is_traced
@@ -57,6 +77,96 @@ function write_function_code(checker::FunctionChecker, is_traced::Bool)
         push!(code.callers, write_caller(checker, checker.tree.children[3], index))
     end
     return code
+end
+
+# The text for LLVM of a request. It has the form of a caller, so the run process calls it as each caller: it reads its arguments from a block,
+# and it writes its value and the variables that it gives back into another block. A request has no slot, so it marks none.
+function write_request_code(checker::FunctionChecker, layout::RequestLayout)
+    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], false, layout)
+    append_text!(writer.bytes, "{\nstart:\n")
+    for index in 1:length(checker.variables)
+        add_line!(writer, [get_variable(index), " = alloca ", get_llvm_type!(checker, checker.variable_types[index])])
+    end
+    for index in 1:length(layout.results)
+        add_line!(writer, [get_flag(index), " = alloca i1"])
+        add_line!(writer, ["store i1 false, ptr ", get_flag(index)])
+    end
+    for index in 1:length(layout.argument_offsets)
+        type = checker.variable_types[index]
+        if has_data(checker, type)
+            address = add_value!(writer, ["getelementptr i8, ptr %arguments, i64 ", make_number_text(layout.argument_offsets[index])])
+            value = add_value!(writer, ["load ", get_llvm_type!(checker, type), ", ptr ", address])
+            add_line!(writer, ["store ", get_llvm_type!(checker, type), " ", value, ", ptr ", get_variable(index)])
+        end
+    end
+    if write_statements!(writer, checker.tree.children[3])
+        if checker.value_variable == 0
+            write_end!(writer, NAME_NOTHING, "")
+        else
+            type = checker.variable_types[checker.value_variable]
+            write_end!(writer, type, add_value!(writer, ["load ", get_llvm_type!(checker, type), ", ptr ", get_variable(checker.value_variable)]))
+        end
+    end
+    append_text!(writer.bytes, "}\n")
+    code = make_function_code()
+    code.constants = make_text(writer.constants)
+    code.signature = "void @f\$0(ptr %table, ptr %function, ptr %result, ptr %arguments)"
+    code.body = make_text(writer.bytes)
+    code.helpers = writer.helpers
+    for index in 1:length(checker.called_slots)
+        push!(code.callers, write_caller(checker, checker.tree.children[3], index))
+    end
+    return code
+end
+
+# The variable that says whether a path assigned a variable that a request gives back.
+function get_flag(index::Int)
+    return combine_texts(["%flag", make_number_text(index)])
+end
+
+# Write the value of a request and the variables that it gives back into its result block, and end it.
+function write_request_end!(writer::LlvmWriter, type::Int, value::String)
+    checker = writer.checker
+    layout = writer.request
+    if has_data(checker, type)
+        add_line!(writer, ["store ", get_llvm_type!(checker, type), " ", value, ", ptr %result"])
+    end
+    for index in 1:length(layout.results)
+        flag = add_value!(writer, ["load i1, ptr ", get_flag(index)])
+        byte = add_value!(writer, ["zext i1 ", flag, " to i8"])
+        address = add_value!(writer, ["getelementptr i8, ptr %result, i64 ", make_number_text(layout.flag_offsets[index])])
+        add_line!(writer, ["store i8 ", byte, ", ptr ", address])
+        variable = layout.results[index]
+        variable_type = checker.variable_types[variable]
+        if has_data(checker, variable_type)
+            llvm_type = get_llvm_type!(checker, variable_type)
+            variable_value = add_value!(writer, ["load ", llvm_type, ", ptr ", get_variable(variable)])
+            address = add_value!(writer, ["getelementptr i8, ptr %result, i64 ", make_number_text(layout.result_offsets[index])])
+            add_line!(writer, ["store ", llvm_type, " ", variable_value, ", ptr ", address])
+        end
+    end
+    add_line!(writer, ["ret void"])
+end
+
+# A request keeps the value of its last statement until its end.
+function keep_request_value!(writer::LlvmWriter, node::Node, value::String)
+    checker = writer.checker
+    if checker.value_variable != 0 && node.number == checker.value_node
+        type = checker.variable_types[checker.value_variable]
+        if has_data(checker, type)
+            add_line!(writer, ["store ", get_llvm_type!(checker, type), " ", value, ", ptr ", get_variable(checker.value_variable)])
+        end
+    end
+end
+
+# An assignment sets the flag of a variable that a request gives back.
+function set_request_flag!(writer::LlvmWriter, variable::Int)
+    results = writer.request.results
+    for index in 1:length(results)
+        if results[index] == variable
+            add_line!(writer, ["store i1 true, ptr ", get_flag(index)])
+        end
+    end
 end
 
 # The name of the program table in the arguments of a function. The body always uses `%table`.
@@ -99,6 +209,10 @@ end
 
 # End the function with a value of a type, or without a value.
 function write_end!(writer::LlvmWriter, type::Int, value::String)
+    if writer.checker.is_request
+        write_request_end!(writer, type, value)
+        return
+    end
     has_value = has_data(writer.checker, type)
     if writer.is_traced
         if has_value
@@ -239,7 +353,7 @@ end
 
 function write_statement!(writer::LlvmWriter, node::Node)::Bool
     if node.kind == NODE_ASSIGNMENT
-        write_assignment!(writer, node)
+        keep_request_value!(writer, node, write_assignment!(writer, node))
     elseif node.kind == NODE_IF
         return write_if!(writer, node)
     elseif node.kind == NODE_WHILE
@@ -259,7 +373,7 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
         write_error!(writer, node)
         return false
     else
-        write_value!(writer, node)
+        keep_request_value!(writer, node, write_value!(writer, node))
     end
     return true
 end
@@ -273,13 +387,16 @@ function write_return!(writer::LlvmWriter, node::Node)
     write_end!(writer, node.children[1].type, value)
 end
 
-# Julia computes the new value of an element before the array and the index, but the object of a field before its new value.
+# Julia computes the new value of an element before the array and the index, but the object of a field before its new value. Return the new
+# value.
 function write_assignment!(writer::LlvmWriter, node::Node)
     target = node.children[1]
     type = get_value_type(writer, node.children[2])
+    value = ""
     if target.kind == NODE_NAME
         value = write_value!(writer, node.children[2])
         add_line!(writer, ["store ", type, " ", value, ", ptr ", get_variable(node.target)])
+        set_request_flag!(writer, node.target)
     elseif target.kind == NODE_FIELD
         object = write_value!(writer, target.children[1])
         address = write_field_address!(writer, target, object)
@@ -294,6 +411,7 @@ function write_assignment!(writer::LlvmWriter, node::Node)
         add_line!(writer, ["store ", type, " ", value, ", ptr ", address])
         note_write!(writer, target.children[1].type, array, index)
     end
+    return value
 end
 
 function write_if!(writer::LlvmWriter, node::Node)::Bool

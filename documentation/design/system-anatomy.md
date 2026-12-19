@@ -63,7 +63,7 @@ cc -std=c11 -D_GNU_SOURCE -O2 -rdynamic -o giulia runtime/*.c
 - A holder is a copy of the server, with the name `holder`, that keeps the newest program of a branch in memory (`server/Holder.gl`,
   [decision 94](design-decisions.md#94-a-holder-keeps-the-newest-program-of-a-branch)). The server reads the command and the branch of a request with `MSG_PEEK`, and gives the
   connection to the holder of the branch through a socket pair with `SCM_RIGHTS`. The reads `show`, `test`, `uses`, `list`, `compare`, `explain` and `save`,
-  the edits, and `merge` for its target go to a holder. Each other command, and `run`, goes to a copy of the server. A holder makes a copy for each
+  the edits, `merge` for its target, `start`, and `evaluate` and `update` for the branch of its instance go to a holder. Each other command, and `run`, goes to a copy of the server. A holder makes a copy for each
   request with `clone(CLONE_PARENT)`, so the server is the parent of the copy and watches it as each request. A plan moves the reads into the holder itself.
 - The copy of an edit that wrote the new program of its branch makes a copy of itself as the next holder, and the server ends the old one with the message
   `END`. First the copy takes the written program as the one in the store (`keep_written_parts!` in `server/StoreWrite.gl`), because the answer of the edit
@@ -99,6 +99,15 @@ cc -std=c11 -D_GNU_SOURCE -O2 -rdynamic -o giulia runtime/*.c
   gives a refused line, and the program runs on. A run holds a shared lock of a file for its branch in `runs/`, so `delete-branch` refuses while a program
   runs with the branch (`server/ProgramRun.gl`, [decision 79](design-decisions.md#79-a-program-that-runs-learns-of-a-new-program-from-a-file)).
 - `explain` makes the traced code of the functions that changed, and runs `giulia compare-test-runs` (`server/Explanation.gl`).
+- `start` makes an instance in a copy of the holder of its branch. The copy starts `giulia run-instance` with `CLONE_PARENT`, so the server is its parent,
+  and gives the server its process and the end of a pair of sockets with the message `MESSAGE_INSTANCE`. The server keeps a row with the state
+  `ROW_INSTANCE` in the table of the holders, which does not count in their number. It sends `END` on the pair after one hour without a request
+  (`GIULIA_INSTANCE_PAUSE`, in seconds), and deletes the socket file `instances/<name>` when each process of the instance closed its end of the pair.
+  `evaluate` asks the instance for the types of its variables, puts the long number of its thing in the place of each name in the code, compiles the
+  request with the program of the instance, and sends the code on the same connection. `update` walks the type of each variable in the program of the
+  instance and in the newest one, runs `GC.gc()` in the instance, and then gives it the number of the newest program. `forget`, `stop` and `instances`
+  go to a copy of the server.
+  `delete-branch` stops each instance of the branch through its socket file (`server/Instance.gl`).
 - `save` reads the folder with `opendir` and `readdir`, and writes only the files that changed. A lock of the file `saves` in the store lets one save at
   a time write (`server/SaveAnswer.gl`).
 - `load` runs `git rev-parse` and `git rev-list`, and reads the objects through one process of `git cat-file --batch`. Each new commit gets its program in
@@ -127,7 +136,7 @@ It now answers `branch`, `delete-branch`, `show`, `test`, `set`, `rename`, `dele
 | `giulia move <branch> --from <program> <thing> <group> [<thing>]` | puts a thing at the end of a group, or behind another thing |
 | `giulia delete <branch> --from <program> <thing>` | removes a thing; a function goes with its methods |
 | `giulia bind <branch> --from <program> <thing> <thing>` | lets each use of the first thing mean the second one |
-| `giulia delete-branch <branch>` | removes a branch, when no program runs with it |
+| `giulia delete-branch <branch>` | removes a branch, when no program runs with it, and stops its instances |
 | `giulia test <branch>` | gives the result of each test, and says what compiled and what ran |
 | `giulia explain <branch> <test>` | says why a test does not pass |
 | `giulia run <branch> [<milliseconds>]` | runs the program until the command ends, and prints each state and each edit that it takes |
@@ -319,6 +328,8 @@ text ── Binder ──> contents with numbers ── Store ──> a new prog
 | [FunctionRun.c](../../runtime/FunctionRun.c) | `giulia run-functions`: runs functions that get a text and give a text, for the tests of the compiler |
 | [TracedRun.c](../../runtime/TracedRun.c), [Comparison.c](../../runtime/Comparison.c) | `giulia compare-test-runs`: runs a test in two programs side by side, and finds the first call that gives something else |
 | [ProgramRun.c](../../runtime/ProgramRun.c) | runs a program, and takes its edits between two steps |
+| [InstanceRun.c](../../runtime/InstanceRun.c) | `giulia run-instance`: an instance, which keeps its variables with their types and its region between requests, listens on a socket file and takes one connection at a time, and makes a copy of itself before each request, so a request takes effect completely or not at all; `update` gives it the number of a newer program |
+| [Print.c](../../runtime/Print.c), [Printable.h](../../runtime/Printable.h) | prints the value of a request as `repr` of Julia does, with the characters that `isprint` of Julia accepts |
 | [Server.c](../../runtime/Server.c) | loads the code of the server in the language from the store or from a seed, and runs it |
 | [Executable.c](../../runtime/Executable.c) | finds a program behind the end of its own file, and runs it with the arguments of the command line |
 
@@ -352,6 +363,7 @@ ASK_LIBRARY ──────────────────────�
 | `ASK_CODE` | the whole text for LLVM of a function, with the copies of the small functions that it calls |
 | `ASK_TRACED_CODE` | the text of a function for the report of a fault, which tells each call and each write |
 | `ASK_CALLER` | the text for LLVM of the code that calls a function of a signature from outside |
+| `ASK_REQUEST` | the answer about the code of a request of an instance: the variables that it gets and gives back, its value with the description of its type for the print, the offsets in its blocks, and its text for LLVM, or its errors |
 | `ASK_COMPILER_PART`, `ASK_COMPILER_PARTS` | the version of one function of the compiler, which is an input; the versions of a set of them |
 
 Each answer has a record: the questions that it read, with their answers. `ask` writes it. After an edit,
@@ -377,6 +389,7 @@ Each answer has a record: the questions that it read, with their answers. `ask` 
 | [LlvmText.gl](../../compiler/LlvmText.gl), [LlvmOperation.gl](../../compiler/LlvmOperation.gl), [CFunction.gl](../../compiler/CFunction.gl) | the code of statements and calls; of operators and functions of the language; of C functions |
 | [Description.gl](../../compiler/Description.gl) | the description of a type: its kind, its size, and the place of each pointer in it |
 | [LlvmHelper.gl](../../compiler/LlvmHelper.gl), [CodeText.gl](../../compiler/CodeText.gl) | the code that each function can use, such as the check of an index; the whole text of a function, with its copies |
+| [Request.gl](../../compiler/Request.gl) | a request of an instance as a function: its reader, its check, its blocks in memory, and the description of a type for the print |
 
 The Julia package runs the compiler as machine code:
 
