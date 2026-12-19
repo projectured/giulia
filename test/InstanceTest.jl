@@ -346,8 +346,7 @@ end
 "Compile the run process with its test points into a folder, and return its path."
 function build_test_point_runtime(folder)
     path = joinpath(folder, "giulia")
-    sources = filter(endswith(".c"), readdir(Giulia.RUNTIME_FOLDER; join = true))
-    run(`$(Giulia.C_COMPILER) -DTEST_POINTS -o $path $sources`)
+    run(`sh $(joinpath(Giulia.RUNTIME_FOLDER, "compile.sh")) $path -DTEST_POINTS`)
     return path
 end
 
