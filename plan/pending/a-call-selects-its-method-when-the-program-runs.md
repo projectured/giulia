@@ -546,6 +546,11 @@ Step 2 gives the same to five other things. So the record of a test, the code fi
       checker test of the selection compares with written types.
     - A struct of the Julia side of the tests names its supertype, so the helpers of the tests find each name in the text of a type, also in a union.
 - [ ] **Part 3:** the calls that select when the program runs: the table, the lists, the entries, and the record of a test.
+  The design is below, in "The design of part 3".
+  - [ ] The compiler: the methods that can fit a call with open values, the result type of such a call, and the code of the four slots.
+  - [ ] The run process: the table of selections, `select_method`, and the faults. A run of a function and an executable use them.
+  - [ ] The record of a test in both servers: the rows of a run, their names, and their keys.
+  - [ ] Tests that compare with stock Julia, a test that a new method runs again only the tests whose selection it changes, and the documents.
 - [ ] **Part 4:** methods of a type, and `new`.
 - [ ] **Part 5:** `hasmethod`, the message for two methods without a winner, a program that runs, and the report of a fault with open values.
 - [ ] **Part 6:** random programs and the comparisons with stock Julia, the rows of section 10 from the real server, and the limits of section 13 that step 2 can reach.
@@ -604,3 +609,43 @@ most four times.
 **A call with exact types** asks the new question `ASK_SELECTION` for its slot, such as `width(Label)`. The answer is the slot of the method, or an error. So a new method of
 `width` changes the answer only for the slots where it wins, and the callers of the other slots do not compile again (the row "a second method" of section 10). The method
 with exactly the types of the call wins without the question. The caller gives each argument the type of the method, so a value gets a box where the method has an open type.
+
+### The design of part 3
+
+These points are proposals of the assistant, written on 2026-12-19 before the code. They follow section 6 and section 17.
+
+**A call with a value of an open type.** `width(row.item)` with `item::Item` calls the slot `select width(Item)`, which holds the types that the caller knows.
+Four kinds of slots without a definition stand behind it:
+
+| Slot | What it is | Its answer reads |
+|---|---|---|
+| `select width(Item)` | the code behind the call: it reads the type of each open value, asks the table of selections, and calls the entry that the table gives | the number of the arguments, which of them are open, and the result type |
+| `methods width(Item)` | data: the methods that can fit the call, the types that each method accepts at each place, which method accepts fewer types than which other one, and the entry of each method | the methods of `width`, the types above each type, and the result types of these methods |
+| `open width(Label)` | the second entry of the method `width(Label)`: it gets each argument as a pointer, reads the values, calls the method, and gives its result as it is | the types of the method |
+| `boxed width(Label)` | the same entry, but it gives its result in a box when the result is no address | the types of the method |
+
+- **A method can fit a call** when, at each place, an exact type is below the type of the call and below the type of the method. When no method can fit, the
+  checker gives an error, as for a call with exact types.
+- **The result type of the call** is the join of the result types of the methods that can fit. Two different exact types give `Any`. When all methods give the
+  same exact type, the block of `methods` names the `open` entries, and else the `boxed` entries.
+- **The caller gives each argument as one pointer,** as section 6 says. A value that is no address gets a box.
+- **A new method** changes the block of `methods width(Item)`, and no caller, while the result type of the call stays.
+
+**The table of selections** lies in the memory of the run process, outside the pages of the values, so the search does not see it. A row holds the slot of
+`select`, the types of the open values, and the slot of the entry. A test runs in a new copy of the process of the tests, which calls no function, so its
+table starts empty.
+
+- **On a miss,** the new function `select_method` of the run process reads the block of `methods`. A method fits when each open value has a type that the method
+  accepts at its place: the type itself, a type above it, or `Any`. Of the methods that fit, the one wins that accepts fewer types than each other one. The compiler writes
+  this order into the block, so the run process does not compare the types of two methods.
+- **When no method fits, or two fit without a winner,** the run stops with the outcome `stopped` and a message that names the call and the methods, as the table
+  of section 6 says.
+- **The rule is that of `ASK_SELECTION`.** Part 6 compares the two with random programs.
+
+**The record of a test.** A copy of a test writes each new row into memory that it shares with the process of the tests, as it does with the marks. The answer of
+the run gives the rows after the used slots. The server names a row `selected width(Label)`: the name of the function and the types of the call when it ran. The
+key of this name is the answer of `ASK_SELECTION` for `width(Label)`. The store keeps the names with the used slots, so a result holds when each slot and each row
+has its key. A new method then runs again only the tests whose selection it changes.
+
+**Not in part 3:** the traced code of the report of a fault and `hasmethod` (part 5), an edit of a program that runs, which must empty its table (part 5), and a
+lookup in the code of the caller, which saves the call of `select_method` (part 6 measures if it is needed).
