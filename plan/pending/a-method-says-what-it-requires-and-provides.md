@@ -1,7 +1,8 @@
 # A method says what it requires and what it provides
 
-> **Status (2026-12-19):** written after a discussion with the owner, who decided its main points on the same day. The owner did not approve it for
-> implementation yet, and decides when its steps start. It is stage 1 of four stages. The other three stages have no plan.
+> **Status (2026-12-19):** written after a discussion with the owner, who decided its main points and approved it on the same day ("yes, commit it
+> and start step 1"). It is stage 1 of four stages. The other three stages have no plan. **Step 1 is done, and the plan stops for a decision of the
+> owner:** no rule passes 90 % of the functions with `is_` or `has_` ([section 15](#15-the-results-of-step-1)).
 
 ## 1. The goal
 
@@ -212,7 +213,9 @@ The table says what must occur. Step 6 compares it with the real server. `get_sh
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit. No step needs closures, macros or
 exceptions. The program is useful after step 3.
 
-- [ ] **Step 1: the probe.** No change of the compiler. Three counts, with files in [probe/](../../probe/):
+- [x] **Step 1: the probe.** Done 2026-12-19, with the results in [section 15](#15-the-results-of-step-1): rule 1 passes 78 % and rule 2 passes 81 % of
+  the functions with `is_` or `has_`, rule 2 passes 84 % of the conditions, and the checks cost at most 1.7 %. The first limit does not hold, so the
+  plan stops for a decision of the owner. The assistant proposes rule 2. No change of the compiler. Three counts, with files in [probe/](../../probe/):
   1. how many functions in `compiler/` and `server/` only read, by rule 1 and by rule 2 of [section 7](#7-a-condition-only-reads), and how many of
      those whose name starts with `is_` or `has_`;
   2. the conditions that the assistant writes for 50 functions of the compiler: how many are a `requires`, how many are a `provides`, and how many
@@ -311,3 +314,110 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **Other plans change the same files** of the compiler, such as the checker and the text for LLVM. The branch of a step takes `main` often.
 - **The size of an executable** has a limit in the plan of the executables. Measure 5 guards the program without conditions. A program with
   conditions carries their texts.
+
+## 15. The results of step 1
+
+Step 1 ran on 2026-12-19 on the source of `main` at `a180eb9`, with three probes:
+[count-reading-functions.jl](../../probe/count-reading-functions.jl) for count 1,
+[conditions-of-50-methods.jl](../../probe/conditions-of-50-methods.jl) for count 2 and for the copy of count 3, and
+[condition-costs.jl](../../probe/condition-costs.jl) for count 3.
+
+**The plan stops for a decision of the owner.** No rule passes 90 % of the functions with `is_` or `has_`. The two other limits hold.
+
+| Limit of step 1 | Result | Holds |
+|---|---|---|
+| the selected rule passes 90 % of the functions with `is_` or `has_` | rule 1 78 %, rule 2 81 %, in the compiler program | no |
+| the plan can say 80 % of the conditions | rule 1 82 %, rule 2 84 %, in both programs | yes |
+| the checks cost at most 3 % | 0.2 % to 1.7 % | yes |
+
+### Count 1: the functions that only read
+
+The files of `compiler/` belong to two programs. The compiler program has the files that [CompilerInJulia.jl](../../src/CompilerInJulia.jl) names, with
+`NoStore.gl`. The server program has the files that [groups](../../server/groups) names, with `server/StoredThing.gl` in the place of `NoStore.gl`. A call
+goes to a method of its own program, so the probe counts each program alone. A function passes when each of its methods passes.
+
+| Program | Functions | Rule 1 | Rule 2 | Rule 2, ask | Rule 2, kept |
+|---|---|---|---|---|---|
+| compiler, `compiler/`, with `is_` or `has_` | 103 | 80 (78 %) | 83 (81 %) | 85 (83 %) | 90 (87 %) |
+| server, `compiler/`, with `is_` or `has_` | 101 | 69 (68 %) | 72 (71 %) | 74 (73 %) | 88 (87 %) |
+| server, `server/`, with `is_` or `has_` | 38 | 20 (53 %) | 20 (53 %) | 20 (53 %) | 30 (79 %) |
+| compiler, `compiler/`, all | 772 | 180 (23 %) | 232 (30 %) | 238 (31 %) | 277 (36 %) |
+| server, `compiler/`, all | 744 | 149 (20 %) | 196 (26 %) | 201 (27 %) | 254 (34 %) |
+| server, `server/`, all | 656 | 73 (11 %) | 122 (19 %) | 122 (19 %) | 208 (32 %) |
+
+In the variant *ask*, a call of `ask` is a read. In the variant *kept*, a call of a method that keeps what it read is a read: `ask`, `get_number!`,
+`get_thing!`, `get_named_things!`, and the methods that read the store, which the list `KEPT` of the probe names. Each of these methods also changes a
+value that a later read can see, such as the number of a new name. So neither variant is a rule of this plan.
+
+The writes that the functions with `is_` or `has_` reach, by rule 2:
+
+- **The table of names.** `get_number!` gives a new text a number. 16 functions of the compiler program and 37 of the server program reach it. Its read
+  form `find_number` gives 0 for a new text.
+- **The store.** The server reads the store with SQLite, and keeps what it read: `load_thing!`, `prepare_query!`, `next_row!` and others. 31 functions
+  of the server program reach it.
+- **The entries of things.** `get_thing!` and `get_named_things!` make the entry of a thing at the first read. 8 functions reach them.
+- **A reader that moves on.** `get_token` moves `parser.place` past new lines. 2 functions reach it, and 6 more read a text again with
+  `read_definitions`, which also gives names numbers.
+- **The system.** `has_file` and `is_folder` call `access` and `stat`.
+
+Rule 2 passes more of the other functions than rule 1, because these functions fill an array or a text that they made: 54 % against 38 % of the
+functions with `get_` in the compiler program, and 50 % against 26 % of the functions with no prefix.
+
+The probe reads the syntax with the parser of Julia, and not the types. A call goes to each method with its name and its count of arguments. So the
+probe can refuse a method that the compiler would pass, and it passes no method that the compiler would refuse.
+
+### Count 2: the conditions of 50 methods
+
+The sample is 50 of the 772 methods of the compiler program, at random with a fixed seed. The probe names the 50 methods, and has each condition.
+
+| | Count |
+|---|---|
+| methods with a condition | 46 of 50 |
+| conditions | 94: 47 `requires`, 47 `provides` |
+| conditions that the plan can say | 85 (90 %): 47 `requires`, 38 `provides` |
+| conditions that need the value before the call | 9 (10 %), each one a `provides` |
+| rule 1 passes them in both programs | 77 (82 %) |
+| rule 2 passes them in both programs | 79 (84 %) |
+| rule 2 with the variant *kept* passes them in both programs | 80 (85 %) |
+
+- **No `requires` needs more than the plan has.** Each condition that the plan can not say is a `provides` that compares with the value before the call,
+  such as "the printer has one byte more than before".
+- **Rule 2 refuses 6 of the 85 conditions.** Two call `ask_tree`, which asks a question. Two call `load_thing!`, and one calls `is_placed_before`, which
+  read the store in the server program. One reads the content of a thing again, which gives names numbers. Rule 1 also refuses the two conditions that
+  compare a part of a text, because `get_text_part` fills an array that it made.
+- **A condition in a file of `compiler/` belongs to both programs.** Three conditions pass a rule in the compiler program and not in the server program,
+  because `load_thing!` only reads in the first one and reads the store in the second one.
+- **3 of the 94 conditions were wrong when the assistant first wrote them.** Each one stopped a run at once, with the name of its method: one in the
+  precompile, which runs the compiler in Julia over its own source, and two in the tests of the copy. The probe lists them with their reasons. One was a
+  condition of `set_text!` on an input that the method refuses with a message, so the condition turned the message into a stop.
+
+### Count 3: the cost of the checks
+
+The 82 conditions that rule 2 passes in the compiler program are `if` and `error` in a copy of the checkout, with 6 helpers. Both builds compile the same
+source, the one without checks, in turns: 7 runs each, two rounds, on two fixed cores. Each cell has the median of 7 runs, for each round.
+
+| Part of one compile | Without checks | With checks |
+|---|---|---|
+| the machine code of the compiler: the reader, the binder and the questions | 0.2397 s, 0.2397 s | 0.2437 s, 0.2402 s |
+| the whole compile, with LLVM | 4.051 s, 4.044 s | 4.077 s, 4.106 s |
+
+- The checks cost 0.2 % to 1.7 % of the part that runs in the machine code of the compiler, and the ranges of the runs overlap. LLVM takes 3.2 s of the
+  whole compile, and no check runs there. A first measure with 83 checks gave 0.6 % and 0.0 %.
+- 23 of the 46 methods with checks ran in the compile, among them `make_text`, `is_byte_in`, `take_comments!`, `skip_quoted!` and `parse_expression!`.
+  The others belong to the binder, the edits and the merge.
+- The tests of the copy pass with the 82 checks: 37 files, 69,334 checks.
+
+### The decision of the owner
+
+The limit of 90 % does not hold for either rule. The direct measure, count 2, holds for both. These are the proposals of the assistant:
+
+1. **Rule 2, and step 2 starts (recommended).** It is the rule of [section 7](#7-a-condition-only-reads) in its meaning: a condition changes no value that
+   existed before the check. It passes each function that builds a text or an array of its own, which a condition often calls. The cost is a question
+   more in step 4, with the sources of a result. The 19 % of the functions with `is_` or `has_` that it refuses stay callable in a body, and a condition
+   that needs one of them stays an `error` in the body.
+2. **Rule 1.** It is the simplest question. It refuses each function that builds a text, such as `get_text_part`, so an agent can not compare a part of
+   a text in a condition. It passes 2 conditions fewer of the 94.
+3. **A rule with kept values.** A declaration says that a write only keeps what a read gave, as the table of names and the store do. It is a new
+   mechanism, and it passes 1 condition more of the 94 than rule 2.
+4. **Read forms in the source.** The functions that a condition can call use `find_number` in the place of `get_number!` where they only look up a name.
+   This is a change of the compiler, apart from the rule, and it raises the count of each rule.
