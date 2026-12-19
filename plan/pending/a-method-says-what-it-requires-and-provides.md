@@ -588,3 +588,9 @@ the names of now, an executable a table of names from its build (step 5).
 - **The comparison of the readers** gives one difference in 8 rounds, on `main` and on the merge, with the seed 1007: the parser of Julia reads the
   field line ` .. end` of a struct as a field `..` of the type `Any`, and the new reader refuses it with "a value is missing before `..`". The other
   19 kinds give no difference.
+
+### The second merge of `main` after step 3
+
+`main` got the fix of the memory of the questions ([the plan](../done/the-questions-give-back-their-memory-when-they-start-again.md)), which the
+owner approved on 2026-12-19 for this reason. The merge has no conflict. All 37 files pass with 69,684 checks: `ExplanationTest` needs 2,165 to
+2,176 MB, and `SeedTest` took 57.9 s in the run of all files. The difference of the readers with the seed 1007 stays, because it is in `main`.
