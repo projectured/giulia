@@ -372,6 +372,8 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
     elseif node.name == NAME_ERROR && node.kind == NODE_CALL
         write_error!(writer, node)
         return false
+    elseif node.kind == NODE_REQUIRES || node.kind == NODE_PROVIDES
+        # A condition gives no code.
     else
         keep_request_value!(writer, node, write_value!(writer, node))
     end

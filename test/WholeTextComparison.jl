@@ -126,7 +126,7 @@ function check_numbers(before, after, text)
 end
 
 "Why a whole text can be refused: it defines something two times, or it has a name that does not say which thing it means."
-const REFUSALS = r"two times|the name \w+ too|is a variable here|before it has a value|more than one thing has the name|has more than one field|stands behind the name|there is no thing with the number|already|is no field|is a field|is a (struct|function|constant|method), and the text"
+const REFUSALS = r"two times|the name \w+ too|is a variable here|the result needs a name that no argument and no variable has|before it has a value|more than one thing has the name|has more than one field|stands behind the name|there is no thing with the number|already|is no field|is a field|is a (struct|function|constant|method), and the text"
 
 "Do an edit. Return the checked program after it, or the reason why it is refused."
 function try_edit(edit, checked, seed)

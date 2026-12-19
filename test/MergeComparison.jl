@@ -1,7 +1,7 @@
 # The random comparison of the merge: three branches of one program get random edits, requests from older programs, and merges. After each step, a second
 # description of the rules says which versions each part can have. It compares texts and does not know how the compiler merges.
 
-using Giulia: PART_CONTENT, PART_NAME, PART_PLACE, PART_SHORT_NUMBER, get_version, merge_edit, merge_programs
+using Giulia: PART_CONTENT, PART_NAME, PART_PLACE, PART_PROVIDES, PART_REQUIRES, PART_SHORT_NUMBER, get_version, merge_edit, merge_programs
 
 load_helpers("NamedProgram", "BinderComparison")
 
@@ -9,13 +9,18 @@ get_part(program, thing, part) = part == PART_CONTENT ? get(program.contents, th
 describe_versions(versions) = join(("\n$name: $(version isa Giulia.Content ? version.text : repr(version))" for (name, version) in versions))
 get_hash(version) = version isa Giulia.Content ? version.hash : version
 is_method(content) = content !== nothing && content.definition isa FunctionDefinition
+is_condition_part(part) = part == PART_REQUIRES || part == PART_PROVIDES
 
-hide_names(content) = replace(content.text, r"var\"~\w+\"|[A-Za-z_]\w*" => "_", r"\s" => "")
+hide_names(text::AbstractString) = replace(text, r"var\"[~#]\w+\"|[A-Za-z_]\w*" => "_", r"\s" => "")
+hide_names(content) = hide_names(content.text)
 
-"Whether a version is another one where open names got things, and each thing has this name in the program."
+"""
+Whether a version is another one where open names got things, and each thing has this name in the program. A version is a content, or the text of a name, of a
+place or of conditions.
+"""
 function is_version(program, version, old)
     get_hash(version) == get_hash(old) && return true
-    version isa Giulia.Content && old isa Giulia.Content || return false
+    version isa Giulia.Content && old isa Giulia.Content || version isa String && old isa String || return false
     names, old_names = find_content_names(version), find_content_names(old)
     length(names) == length(old_names) && hide_names(version) == hide_names(old) || return false
     return all(zip(names, old_names)) do (name, old_name)
@@ -49,12 +54,16 @@ Stop when a part of a merged program has a version that the rules do not allow. 
 """
 function check_merged_parts(bases, source, target, merged; is_decided = false)
     things = union((keys(table) for program in (source, target, merged) for table in (program.contents, program.names))...)
-    for thing in things, part in (PART_NAME, PART_PLACE, PART_CONTENT)
+    for thing in things, part in (PART_NAME, PART_PLACE, PART_CONTENT, PART_REQUIRES, PART_PROVIDES)
         old = [get_part(base, thing, part) for base in bases]
         from, into, new = (get_part(program, thing, part) for program in (source, target, merged))
+        # A thing that the merge deleted has no conditions.
+        is_condition_part(part) && !haskey(merged.contents, thing) && (new === nothing ? continue : error("the deleted thing $thing has the conditions $new"))
         # The name of a thing that nothing uses is nowhere. A name or a place that a side does not have is no edit of it.
-        part != PART_CONTENT && (new === nothing || !haskey(merged.contents, thing)) && continue
-        has_edit(program, version) = (part == PART_CONTENT || version !== nothing) && any(base -> !is_version(program, version, base), old)
+        part in (PART_NAME, PART_PLACE) && (new === nothing || !haskey(merged.contents, thing)) && continue
+        # A side without the thing did not change its conditions. No conditions are a version too.
+        is_changed(program, version) = is_condition_part(part) ? haskey(program.contents, thing) : part == PART_CONTENT || version !== nothing
+        has_edit(program, version) = is_changed(program, version) && any(base -> !is_version(program, version, base), old)
         has_source_edit, has_target_edit = has_edit(source, from), has_edit(target, into)
         # Two methods with the same types. The number of the one of the target stays.
         part == PART_CONTENT && (has_twin(target, thing, from, merged) || from === nothing && has_twin(source, thing, into, merged) && is_version(merged, new, into)) && continue
@@ -82,11 +91,11 @@ function check_request(old, edited, target, merged)
         version, new = get_part(edited.program, thing, part), get_part(merged, thing, part)
         is_version(merged, new, version) && continue
         # A deleted thing has no place, and it has a name only while something uses it.
-        part != PART_CONTENT && version === nothing && continue
+        part in (PART_NAME, PART_PLACE, PART_SHORT_NUMBER) && version === nothing && continue
         # The target has the thing already, or another thing has the short number there, so the new thing got another one.
         part == PART_SHORT_NUMBER && (haskey(target.short_numbers, thing) || version in values(target.short_numbers)) && continue
         # An open name that got its thing is no edit.
-        part == PART_CONTENT && is_version(edited.program, version, get_part(old, thing, part)) && continue
+        (part == PART_CONTENT || is_condition_part(part)) && is_version(edited.program, version, get_part(old, thing, part)) && continue
         # Another agent wrote an equal method, or the group without a comment is there already.
         part == PART_CONTENT && has_twin(target, thing, version) && any(content -> content.text == version.text, values(merged.contents)) && continue
         is_method(get_part(edited.program, thing, PART_CONTENT)) && has_twin(target, thing, get_part(edited.program, thing, PART_CONTENT)) && continue
@@ -95,9 +104,13 @@ function check_request(old, edited, target, merged)
     end
 end
 
-"What an agent decides about some conflicts: one of the two texts of each one holds. A method with other types is another one. Return also the texts."
+"""
+What an agent decides about some conflicts: one of the two texts of each one holds. The conflicts of the parts of one method show the same two definitions, so
+the agent chooses one side for each slot. A method with other types is another one. Return also the texts.
+"""
 function choose_resolutions(random, conflicts)
-    chosen = [conflict => rand(random, (conflict.source, conflict.target)) for conflict in conflicts]
+    sides = Dict(slot => rand(random, (:source, :target)) for slot in unique(conflict.slot for conflict in conflicts))
+    chosen = [conflict => getfield(conflict, sides[conflict.slot]) for conflict in conflicts]
     texts = unique(String[text for (_, text) in chosen if text !== nothing])
     removed = String[conflict.slot for (conflict, text) in chosen if text === nothing || text === conflict.source && conflict.target !== nothing && get_head(text) != get_head(conflict.target)]
     return Resolutions(join(texts, "\n"), removed), texts

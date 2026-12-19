@@ -530,7 +530,7 @@ function load_definition!(load::FileLoad, file::LoadedFile, definition::Definiti
             return
         end
     end
-    set_content!(bound, index, print_content(names, tree, definition.notes))
+    set_definition_tree!(bound, index, tree, definition.notes)
     add_to_order!(load, file, index)
 end
 

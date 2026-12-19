@@ -371,7 +371,7 @@ function set_definition_text!(edit::TextEdit, definition::Definition, owner::Int
         return 0
     end
     push!(bound.given_things, index)
-    set_content!(bound, index, print_content(names, tree, definition.notes))
+    set_definition_tree!(bound, index, tree, definition.notes)
     return index
 end
 
@@ -462,7 +462,7 @@ function change_uses!(bound::BoundProgram, index::Int, from::Int, to::Int, is_fi
             set_used_name!(names, use, to)
         end
     end
-    set_content!(bound, index, print_content(names, definition.tree, definition.notes))
+    set_definition_tree!(bound, index, definition.tree, definition.notes)
 end
 
 # Bind each name without a number that exactly one thing has now.
@@ -505,9 +505,10 @@ function bind_open_fields!(bound::BoundProgram)
             end
         end
         if definition.tree.kind != NODE_NONE
-            content = print_content(bound.program.names, definition.tree, definition.notes)
-            has_changed = has_changed || content != load_thing!(bound, index).content
-            set_content!(bound, index, content)
+            parts = split_definition(bound.program.names, definition.tree, definition.notes)
+            thing = load_thing!(bound, index)
+            has_changed = has_changed || parts.content != thing.content || parts.requires != thing.requires || parts.provides != thing.provides
+            set_definition_parts!(bound, index, parts)
         end
     end
     return has_changed

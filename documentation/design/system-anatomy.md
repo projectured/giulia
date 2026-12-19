@@ -250,7 +250,7 @@ the planned instances fit to them.
 ## Things, names and places
 
 A program is a set of things. A **thing** is a struct, a field, a function, a method of a function, a constant or a group. It has a
-**long number** that never changes, such as `~k3f9a2m7qd`, and up to four parts. Each part has versions of its own:
+**long number** that never changes, such as `~k3f9a2m7qd`, and up to six parts. Each part has versions of its own:
 
 | Part | What it is |
 | --- | --- |
@@ -258,12 +258,17 @@ A program is a set of things. A **thing** is a struct, a field, a function, a me
 | place | a group, and a key in it. A field has none. |
 | content | the text of the definition, with the long numbers of things in the place of their names. A field has none. |
 | number | a small one, such as 412, that an agent can write behind the name: `wrap₄₁₂`. A method has none, because its function has it. |
+| requires | the conditions that a method needs from its caller, as the first lines of its body. An argument has its place, as `var"#2"`, in the place of its name. Only a method has it. |
+| provides | the conditions that a method gives back, after the lines of `requires`, in the same form. Only a method has it. |
 
 ```julia
 function var"~k3f9a2m7qd"(position::Int)            # the content of the method `wrap(Int)`
     if position < var"~m4t8x2c6wz"                  # the constant `LIMIT`
 ```
 
+- **A method is one definition with three parts.** The binder takes the conditions out of its tree, and `read_content` joins the three parts into one
+  text again ([decision 100](design-decisions.md#100-the-conditions-of-a-method-are-two-parts-of-its-thing)). So the checker and the uses see one
+  definition, and a merge takes a new body and a new condition together.
 - **A name is read one time,** when a text comes in. The binder finds the thing that each name means, and writes its long number. So a new name
   changes only the thing that has it. The compiler reads contents, so it sees no name of the program.
 - **A use that no thing fits** keeps its name, and its definition has an error. It gets its number as soon as exactly one thing has this name.
@@ -381,6 +386,7 @@ Each answer has a record: the questions that it read, with their answers. `ask` 
 | [Reader.gl](../../compiler/Reader.gl), [Note.gl](../../compiler/Note.gl) | the rules of one definition alone; the comments and the spelling of the numbers, which stand beside the tree |
 | [Printer.gl](../../compiler/Printer.gl) | a tree and its notes to a text. It decides each line end and each space of a content. |
 | [Thing.gl](../../compiler/Thing.gl), [Use.gl](../../compiler/Use.gl), [Place.gl](../../compiler/Place.gl) | the things of a program with their parts, and which thing uses which other one; the uses in a tree; the keys of the places |
+| [Condition.gl](../../compiler/Condition.gl) | the parts `requires` and `provides` of a method: the split of a definition into its parts, and the join of the parts |
 | [Binder.gl](../../compiler/Binder.gl), [Edit.gl](../../compiler/Edit.gl) | puts a text into a program; the edits without a text, such as another name |
 | [ShownText.gl](../../compiler/ShownText.gl) | the names that an agent sees |
 | [SavedText.gl](../../compiler/SavedText.gl), [Load.gl](../../compiler/Load.gl) | the text of each thing and of each group, for an agent and for git, which is made again only when a part of it changed; the way back from the files to the things |
@@ -442,7 +448,7 @@ process at a time can open it.
 | `contents` | one content, under its hash |
 | `programs` | a program, with its parent |
 | `origins` | a program, and one program that it was made from: its parent, or the second program of a merge |
-| `changes` | what a program changes against its parent: a thing, one of its parts, and the new version of it. This is a name, a place, the hash of a content, or nothing. |
+| `changes` | what a program changes against its parent: a thing, one of its parts, and the new version of it. This is a name, a place, the hash of a content, the text of the conditions of one kind, or nothing. |
 | `branches` | a name, and the program that it points to |
 | `saves` | the hash of the files that `giulia save` wrote or that `giulia load` read, and the program that they have |
 | `commits` | a commit of git, a folder in its repository, and the program that it has there |

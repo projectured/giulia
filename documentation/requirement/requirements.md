@@ -35,6 +35,7 @@ projectured editor and a simulation IDE that is built on it.
 | [GR-VERSIONS](#gr-versions) | A definition never changes | built |
 | [GR-JULIA-SYNTAX](#gr-julia-syntax) | The syntax is a subset of Julia | built |
 | [GR-JULIA-PROGRAMS](#gr-julia-programs) | A Julia program runs in Giulia, and a program of Giulia can have more | in part |
+| [GR-CONDITIONS](#gr-conditions) | A method can say what it needs and what it gives | in part |
 | [GR-FAST-CODE](#gr-fast-code) | Machine code from LLVM, as fast as Julia | in part |
 | [GR-C-LIBRARIES](#gr-c-libraries) | A program uses C and C++ libraries | in part |
 | [GR-EXECUTABLE](#gr-executable) | A program runs without Giulia | in part |
@@ -159,6 +160,18 @@ to run Julia programs." The compatibility goes one way: "We don't want giulia pr
 - Today Giulia accepts a part of Julia and rejects the rest with an error. A Julia program that Giulia accepts must give the result of stock Julia.
   For example, a search does not move a value whose address C saw, because Julia never moves a value
   ([decision 96](../design/design-decisions.md#96-a-value-whose-address-c-saw-does-not-move)).
+
+### GR-CONDITIONS
+
+A method can say what it needs from its caller and what it gives back. The owner gave this on 2026-12-19: "I'd like to extend giulia functions with
+requires/provides, dependent types, proofs, etc." Each of these is optional, and the compiler can use it for different purposes. The owner decided that
+a condition is data of the store, a field of a thing, and that a method has it.
+
+- Today a method has the parts `requires` and `provides`, and the checker gives the errors of a condition
+  ([decision 100](../design/design-decisions.md#100-the-conditions-of-a-method-are-two-parts-of-its-thing)). A condition gives no code yet.
+- The checks in a run and the safety levels are planned in
+  [a method says what it requires and provides](../../plan/pending/a-method-says-what-it-requires-and-provides.md). Speed, the reach of an edit, and
+  proved programs are three more stages, without a plan yet.
 
 ### GR-FAST-CODE
 

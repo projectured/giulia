@@ -37,8 +37,11 @@ function answer_collect(store::Store)
     before = count_collected_rows(store)
     collect_programs!(store)
     collect_checks!(store)
-    statement = prepare_query!(store, QUERY_DELETE_CONTENTS, "DELETE FROM contents WHERE content NOT IN (SELECT version FROM changes WHERE part = ?)")
+    statement = prepare_query!(store, QUERY_DELETE_CONTENTS, "DELETE FROM contents WHERE content NOT IN (SELECT version FROM changes WHERE part = ?)
+        OR requires != 0 AND requires NOT IN (SELECT version FROM changes WHERE part = ?) OR provides != 0 AND provides NOT IN (SELECT version FROM changes WHERE part = ?)")
     bind_number!(statement, 1, PART_CONTENT)
+    bind_number!(statement, 2, PART_REQUIRES)
+    bind_number!(statement, 3, PART_PROVIDES)
     run_statement!(statement)
     collect_users!(store)
     collect_places!(store)
@@ -69,7 +72,12 @@ end
 function count_collected_rows(store::Store)
     counts = Int[]
     for table in list_collected_tables()
-        push!(counts, read_first_number(store.database, combine_texts(["SELECT COUNT(*) FROM ", table])))
+        query = combine_texts(["SELECT COUNT(*) FROM ", table])
+        if table == "contents"
+            # A content has a row for each set of conditions that it had. The answer counts the contents.
+            query = "SELECT COUNT(DISTINCT content) FROM contents"
+        end
+        push!(counts, read_first_number(store.database, query))
     end
     return counts
 end

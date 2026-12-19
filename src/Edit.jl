@@ -65,6 +65,10 @@ function make_edited_program(program::Program, bound::Compiler.BoundProgram)
         place == get_version(program, number, PART_PLACE) || push!(changes, PartChange(number, PART_PLACE, place))
         short_number = thing.short_number == 0 ? nothing : string(thing.short_number)
         short_number == get_version(program, number, PART_SHORT_NUMBER) || push!(changes, PartChange(number, PART_SHORT_NUMBER, short_number))
+        for (part, conditions) in ((PART_REQUIRES, thing.requires), (PART_PROVIDES, thing.provides))
+            version = isempty(conditions) ? nothing : conditions
+            version == get_version(program, number, part) || push!(changes, PartChange(number, part, version))
+        end
         text = thing.content
         hash = isempty(text) ? nothing : compute_hash(text)
         hash == get_version(program, number, PART_CONTENT) && continue

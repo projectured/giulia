@@ -187,7 +187,7 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
     # `run-comparisons.jl` has the long forms.
     @testset "random programs" begin
         @test compare_loads(MersenneTwister(1), 100)[:loads] > 100
-        @test compare_exchanges(MersenneTwister(1), 10)[:exchanges] > 2
+        @test compare_exchanges(MersenneTwister(1), 20)[:exchanges] > 2
     end
 
     @testset "a folder in a repository" begin

@@ -61,12 +61,12 @@ function print_name!(printer::Printer, name::Int)
     append_text!(printer.bytes, get_printed_name(printer.names, name))
 end
 
-# A name or a type as the text has it. The long number of a thing is in quotes.
+# A name or a type as the text has it. The long number of a thing and the mark of an argument are in quotes.
 function get_printed_name(names::TextTable, name::Int)::String
     text = get_text(names, name)
     if is_vector_type(names, name)
         return combine_texts(["Vector{", get_printed_name(names, get_element_type(names, name)), "}"])
-    elseif is_thing_number(text)
+    elseif is_thing_number(text) || is_argument_mark(text)
         return combine_texts(["var\"", text, "\""])
     end
     return text
@@ -201,9 +201,26 @@ function print_simple_statement!(printer::Printer, node::Node)
         print!(printer, "break")
     elseif node.kind == NODE_CONTINUE
         print!(printer, "continue")
+    elseif node.kind == NODE_REQUIRES || node.kind == NODE_PROVIDES
+        print_condition!(printer, node)
     else
         print_value!(printer, node, false, 0)
     end
+end
+
+# Print a condition of a method as a call with one value. The name of the result stands before an arrow.
+function print_condition!(printer::Printer, node::Node)
+    if node.kind == NODE_REQUIRES
+        print!(printer, "requires(")
+    else
+        print!(printer, "provides(")
+    end
+    if node.name != 0
+        print_name!(printer, node.name)
+        print!(printer, " -> ")
+    end
+    print_list!(printer, node.children, 1, 1)
+    print!(printer, ")")
 end
 
 # Print the rest of a construct after its head. `block` holds its statements, or the fields of a struct.

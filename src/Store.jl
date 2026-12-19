@@ -61,7 +61,7 @@ end
 # of git that a load read, for one folder of its repository. A commit whose files are no program stands there with the
 # programs of its parents. `test_runs` holds each set of slots that ran for a test, where `test` is the key of the test.
 # `results` has an outcome for one set of keys in these slots.
-const STORE_VERSION = 5
+const STORE_VERSION = 6
 const STORE_TABLES = """
     PRAGMA locking_mode = EXCLUSIVE;
     PRAGMA journal_mode = WAL;

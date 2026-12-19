@@ -1,0 +1,171 @@
+# The conditions of a method are two parts of its thing, beside its content: the `requires` and the `provides`. A part holds its conditions as
+# the printer writes them at the start of the body, with their comments. It names an argument by its place, as `var"#2"` for the second one, so
+# a new name of an argument changes only the content. Only the printer writes this form, into a part, and only the join of the parts reads it.
+
+mutable struct DefinitionParts
+    content::String                          # the definition without its conditions
+    requires::String                         # "" when the method has no condition of this kind
+    provides::String
+end
+
+# Whether a name is the place of an argument in a part, such as `#2`.
+function is_argument_mark(text::String)
+    if ncodeunits(text) < 2 || get_byte(text, 1) != 35
+        return false
+    end
+    for index in 2:ncodeunits(text)
+        if !is_digit(get_byte(text, index))
+            return false
+        end
+    end
+    return true
+end
+
+# Take the conditions out of the tree of a definition, and print its three parts. The tree is the same afterwards.
+function split_definition(names::TextTable, tree::Node, notes::Vector{Note})
+    parts = DefinitionParts("", "", "")
+    if tree.kind != NODE_FUNCTION
+        parts.content = print_content(names, tree, notes)
+        return parts
+    end
+    block = tree.children[3]
+    statements = block.children
+    others = Node[]
+    requires_nodes = Node[]
+    provides_nodes = Node[]
+    for statement in statements
+        if statement.kind == NODE_REQUIRES
+            push!(requires_nodes, statement)
+        elseif statement.kind == NODE_PROVIDES
+            push!(provides_nodes, statement)
+        else
+            push!(others, statement)
+        end
+    end
+    block.children = others
+    parts.content = print_content(names, tree, notes)
+    block.children = statements
+    arguments = Int[]
+    marks = Int[]
+    for argument in tree.children[1].children
+        push!(arguments, argument.name)
+        push!(marks, get_number!(names, combine_texts(["#", make_number_text(length(marks) + 1)])))
+    end
+    parts.requires = print_conditions(names, requires_nodes, notes, arguments, marks)
+    parts.provides = print_conditions(names, provides_nodes, notes, arguments, marks)
+    return parts
+end
+
+# The text of a part: its conditions with the indent of a body, without the end of the last line.
+function print_conditions(names::TextTable, conditions::Vector{Node}, notes::Vector{Note}, arguments::Vector{Int}, marks::Vector{Int})
+    if length(conditions) == 0
+        return ""
+    end
+    printer = Printer(names, notes, UInt8[], 0, 4, false)
+    for condition in conditions
+        replace_names!(condition, arguments, marks)
+        print_statement!(printer, condition)
+        replace_names!(condition, marks, arguments)
+    end
+    text = make_text(printer.bytes)
+    return get_text_part(text, 1, ncodeunits(text) - 1)
+end
+
+# Give each name of a value that is in `from` the name at the same place in `to`.
+function replace_names!(node::Node, from::Vector{Int}, to::Vector{Int})
+    if node.kind == NODE_NAME
+        for index in 1:length(from)
+            if node.name == from[index]
+                node.name = to[index]
+                return
+            end
+        end
+    end
+    for child in node.children
+        replace_names!(child, from, to)
+    end
+end
+
+# The text of a definition with its conditions, in the line after its signature. A definition without a condition is its content.
+function join_definition(names::TextTable, content::String, requires_text::String, provides_text::String)
+    if requires_text == "" && provides_text == ""
+        return content
+    end
+    reading = read_definitions(content, names)
+    tree = reading.definitions[1].tree
+    arguments = String[]
+    for argument in tree.children[1].children
+        push!(arguments, get_text(names, argument.name))
+    end
+    last = tree.children[1].last
+    if tree.children[2].kind != NODE_NONE && tree.children[2].last > last
+        last = tree.children[2].last
+    end
+    place = last + 1
+    while get_byte(content, place) != 10
+        place = place + 1
+    end
+    bytes = UInt8[]
+    append_text!(bytes, get_text_part(content, 1, place))
+    if requires_text != ""
+        append_named_part!(bytes, requires_text, arguments)
+        append_byte!(bytes, 10)
+    end
+    if provides_text != ""
+        append_named_part!(bytes, provides_text, arguments)
+        append_byte!(bytes, 10)
+    end
+    append_text!(bytes, get_text_part(content, place + 1, ncodeunits(content)))
+    return make_text(bytes)
+end
+
+# Add a part with the names of the arguments in the place of their marks. A mark is not in a text in quotes or in a comment. The printer writes
+# each comment of a part as lines that start with `#`.
+function append_named_part!(bytes::Vector{UInt8}, part::String, arguments::Vector{String})
+    index = 1
+    size = ncodeunits(part)
+    while index <= size
+        byte = get_byte(part, index)
+        start = index
+        if byte == 35
+            while index <= size && get_byte(part, index) != 10
+                index = index + 1
+            end
+        elseif byte == 34
+            index = index + 1
+            while get_byte(part, index) != 34
+                if get_byte(part, index) == 92
+                    index = index + 1
+                end
+                index = index + 1
+            end
+            index = index + 1
+        elseif byte == 118 && is_quoted_name_start(part, index)
+            index = index + 4
+            while get_byte(part, index) != 34
+                index = index + 1
+            end
+            name = get_text_part(part, start + 4, index - 1)
+            index = index + 1
+            if is_argument_mark(name)
+                append_text!(bytes, arguments[read_number_text(get_text_part(name, 2, ncodeunits(name)))])
+                start = index
+            end
+        else
+            index = index + 1
+        end
+        append_text!(bytes, get_text_part(part, start, index - 1))
+    end
+end
+
+# Whether `var"` starts at a place, and not at the end of a longer name.
+function is_quoted_name_start(text::String, index::Int)
+    if peek_byte(text, index + 1) != 97 || peek_byte(text, index + 2) != 114 || peek_byte(text, index + 3) != 34
+        return false
+    end
+    if index == 1
+        return true
+    end
+    byte = get_byte(text, index - 1)
+    return !is_name_start(byte) && !is_digit(byte) && byte != 33 && byte < 128
+end

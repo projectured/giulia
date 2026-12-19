@@ -1452,6 +1452,43 @@ into `giulia`, and `giulia build` copies them to the start of each executable.
   the server, and needs the C library 2.35 at most. Its run process alone says `this file has no program`. Step 2 of the plan: `give_zero` has
   49,243 bytes, against 114,779 bytes before, and the proof of the executables gives no difference.
 
+## 100. The conditions of a method are two parts of its thing
+
+**Built in [Condition.gl](../../compiler/Condition.gl), [Merge.gl](../../compiler/Merge.gl) and [StoreWrite.gl](../../server/StoreWrite.gl)** by step 2 of
+[a method says what it requires and provides](../../plan/pending/a-method-says-what-it-requires-and-provides.md). **That a condition is data of the store,
+and that a method has it: the owner, 2026-12-19. The form of the parts and the rules of the merge: a proposal.** A method has the parts `requires` and
+`provides` beside its content. A part holds its conditions as the printer writes them at the start of the body, with their comments, and it names an
+argument by its place, as `var"#2"`. The binder takes the conditions out of the tree of a definition, and `read_content` joins the three parts into one
+text again.
+
+```julia
+function get_share(part::Int, whole::Int)          # an agent sends and reads one definition
+    requires(0 <= part && part <= whole)            # the part `requires`: requires(0 <= var"#1" && var"#1" <= var"#2")
+    provides(share -> 0 <= share && share <= 100)   # the part `provides`
+    return div(part * 100, whole)                   # the content has no condition
+end
+```
+
+- **Why:** a new name of an argument changes only the content, and a new name of a thing changes only the name of this thing. A new condition gives only
+  its part a new version, so a merge takes a new body and a new condition together. The checker, the uses and the notes see one definition, so they
+  need no code of their own for a condition.
+- **Why a text, and not a tree:** a part is stored, compared and merged as a content is.
+- **The merge** works on each part alone. Three rules make a condition a part of the definition, as the body is:
+  1. A delete on one side and a new condition on the other side give a conflict of the content, as a delete and a new body do.
+  2. A condition where only open names got their things is no edit.
+  3. When the merged parts do not make a definition that the reader accepts, the definitions conflict, and the merged program keeps the definition of
+     the target. This occurs when the name of the result of a `provides` of one side is a name in the body of the other side. A conflict shows the
+     merged parts with the source version of each part in conflict, or the whole definition of the source for a conflict of the content.
+- **Rejected:** one part for both kinds of condition, because then a new `requires` and a new `provides` from two branches conflict. **Rejected:** that
+  the conditions go with a content of other types, because `bind` changes the types of a method, and then the new condition of the other side is lost.
+  **Rejected:** a definition of its own for each condition, which repeats the arguments.
+- **Cost:** the store has the form 104, so an older server refuses it, and the seed is made again. The table `contents` of the server in the language has a
+  row for each content with each set of conditions, and `collect` counts the contents, not the rows. A read of a method with conditions joins three texts
+  first.
+- **Shown by:** "the parts of a method with conditions" in [BinderTest.jl](../../test/BinderTest.jl), "the conditions of a method are parts of their own"
+  in [MergeTest.jl](../../test/MergeTest.jl), the conditions in [ReaderTest.jl](../../test/ReaderTest.jl) and [CheckerTest.jl](../../test/CheckerTest.jl),
+  and the random comparisons, whose random texts have conditions.
+
 ## Open decisions
 
 | Question | Used now |

@@ -21,6 +21,7 @@ compiler/CodeText.gl
 compiler/Request.gl
 compiler/Place.gl
 compiler/Use.gl
+compiler/Condition.gl
 compiler/Thing.gl
 compiler/Binder.gl
 compiler/Edit.gl

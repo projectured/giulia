@@ -19,6 +19,24 @@ const LANGUAGE_ARGUMENTS = Dict(
     end
 end
 
+@testset "a condition gives no code" begin
+    text = """
+    function get_share(part::Int, whole::Int)
+        requires(0 <= part && part <= whole)
+        provides(share -> 0 <= share && share <= 100)
+        return div(part * 100, whole)
+    end
+
+    function run_share(text::String)
+        if get_share(30, 60) == 50 && get_share(90, 60) == 150
+            return "no check"
+        end
+        return "a check"
+    end
+    """
+    @test find_differences(text, ["run_share" => ""]) == []
+end
+
 # The limits of each type of a number, as texts in the language.
 const LIMIT_VALUES = Dict(
     "Int" => ["0", "1", "-1", "2", "-3", "7", "100", "9223372036854775807", "(-9223372036854775807 - 1)", "2147483648", "-2147483649", "255", "256"],

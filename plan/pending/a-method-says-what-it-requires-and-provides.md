@@ -3,7 +3,7 @@
 > **Status (2026-12-19):** written after a discussion with the owner, who decided its main points and approved it on the same day ("yes, commit it
 > and start step 1"). It is stage 1 of four stages. The other three stages have no plan. Step 1 is done ([section 15](#15-the-results-of-step-1)).
 > No rule passed 90 % of the functions with `is_` or `has_`, so the plan stopped, and the owner chose rule 2 with a summary for each method
-> (decision 6 of [section 2](#2-what-is-decided)). Step 2 is next.
+> (decision 6 of [section 2](#2-what-is-decided)). Step 2 is done ([section 17](#17-the-results-of-step-2)). Step 3 is next.
 
 ## 1. The goal
 
@@ -59,15 +59,15 @@ The method `get_share(Int, Int)` has three parts in the store that hold code:
 | Part | What it holds |
 |---|---|
 | content | the text of the method without its conditions |
-| requires | `0 <= part <= whole`, with the level 1. The part holds `part` and `whole` as the arguments 1 and 2. |
-| provides | `0 <= share <= 100`, with the level 2. `share` is the name that this condition gives to the result. |
+| requires | `0 <= part && part <= whole`, with the level 1. The part holds `part` and `whole` as the arguments 1 and 2. |
+| provides | `0 <= share && share <= 100`, with the level 2. `share` is the name that this condition gives to the result. |
 
 `show` prints the three parts as one definition ([section 8](#8-the-text)):
 
 ```julia
 function get_share(part::Int, whole::Int)
-    requires(0 <= part <= whole)
-    provides(share -> 0 <= share <= 100)
+    requires(0 <= part && part <= whole)
+    provides(share -> 0 <= share && share <= 100)
     return div(part * 100, whole)
 end
 ```
@@ -84,13 +84,13 @@ What a run gives, for each level of the run:
 
 ```json
 {"test": "test_report()", "outcome": "stopped", "passed_in": null,
- "ended": {"reason": "the caller broke `0 <= part <= whole` of `get_share(Int, Int)`",
-           "call": "get_share(500, 100)", "expression": "requires(0 <= part <= whole)",
+ "ended": {"reason": "the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`",
+           "call": "get_share(500, 100)", "expression": "requires(0 <= part && part <= whole)",
            "callers": [{"call": "test_report()", "expression": "get_share(500, 100)"}]}}
 ```
 
 The first entry of `callers` is the side that broke a `requires`. For a `provides`, the reason is
-``` `get_share(Int, Int)` broke its `0 <= share <= 100`, with share = 500 ```, and the side is the call itself.
+``` `get_share(Int, Int)` broke its `0 <= share && share <= 100`, with share = 500 ```, and the side is the call itself.
 
 ## 4. A condition in the store
 
@@ -234,7 +234,7 @@ exceptions. The program is useful after step 3.
 
   *Done when* this plan has the three results, and names rule 1 or rule 2. **The plan stops for a decision of the owner** when the selected rule passes
   fewer than 90 % of the functions with `is_` or `has_`, when the plan can say fewer than 80 % of the 50 conditions, or when the checks cost more than 3 %.
-- [ ] **Step 2: the parts.** Sections 4 and 8: the two parts in the store, the reader and the printer, the binder with the numbers of things and the
+- [x] **Step 2: the parts.** Done 2026-12-19, with the results in [section 17](#17-the-results-of-step-2). Sections 4 and 8: the two parts in the store, the reader and the printer, the binder with the numbers of things and the
   positions of arguments, the errors of the checker, `merge`, `compare`, `list`, `uses`, `save` and `load`. No check runs yet.
   *Done when* the text that `show` gives comes back with the same versions of each part after 1,000 random edits, and each row of
   [section 9](#9-the-cost-of-an-edit) has the right parts with a new version.
@@ -432,3 +432,63 @@ The limit of 90 % does not hold for either rule. The direct measure, count 2, ho
    mechanism, and it passes 1 condition more of the 94 than rule 2.
 4. **Read forms in the source.** The functions that a condition can call use `find_number` in the place of `get_number!` where they only look up a name.
    This is a change of the compiler, apart from the rule, and it raises the count of each rule.
+
+## 16. Step 2: the design in the work
+
+These are proposals of the assistant, made when step 2 started. They follow sections 4 and 8.
+
+- **A thing has two more fields,** `requires` and `provides`, beside `content`. Each one is a text, and `""` when the method has no condition of its
+  kind. A part holds its conditions as the printer writes them at the start of the body, with the indent of the body and their comments. So the
+  join of the parts puts the lines into the definition without a change.
+- **An argument in a part is `var"#2"`** for the second argument. Only the printer writes this form, into a part, and only the join of the parts reads
+  it. The lexer refuses it in each text that it reads, so an agent can not write it, and a definition that the compiler gets has the names of the
+  arguments.
+- **The binder splits a definition.** After it binds the names, it takes the conditions out of the tree, prints the content without them, and prints
+  each part with the positions of the arguments. Each place that sets a definition from a tree uses this split.
+- **The join gives one text.** `read_content` and the text that the compiler gets join the three parts before they read them. So the checker, the
+  uses, the notes and the numbers of the nodes see one definition, and a method without a condition costs nothing more. The conditions go behind the
+  line that ends the signature.
+- **The tree has two more kinds of node:** `NODE_REQUIRES` and `NODE_PROVIDES`, each with the condition as its child. A `provides` has the name of the
+  result as its name, or 0. `requires` and `provides` are fixed names in the group of the names with a role in one place.
+- **Each `requires` stands before each `provides`.** The reader refuses another order, because the printer writes the parts in this order.
+- **In step 2, a condition has one argument.** The level as a second argument comes with step 5.
+- **In step 2, a condition gives no code.** The text for LLVM skips it, and stock Julia gets two functions that do nothing. Step 3 makes both check.
+- **A field can have the name `requires` or `provides`.** The compiler has such fields, and a field name stands only behind a `.`. A variable, an
+  argument and a function can not have these names.
+- **The name of the result is new in the method.** No argument and no variable of the body can have it. So a mark of an argument never becomes the
+  name of the result, and the condition reads its result also when this rule gives an error, so that the error comes once.
+
+The merge needed three rules that sections 4 and 8 do not say. They are proposals of the assistant, found by the random merges:
+
+- **A delete on one side and a new condition on the other side give a conflict of the content,** as a delete and a new body do. Without this rule the
+  merge deleted the method, and the new condition was lost.
+- **A condition where only open names got their things is no edit,** as for a content. The merge reads each condition in the content that it came with,
+  and compares only the uses in the conditions.
+- **Merged parts that do not make one definition are a conflict of the content.** The name of the result of a `provides` of one side can be a variable
+  of the body of the other side. The merged program then keeps the definition of the target, and the conflict shows the whole definition of each side.
+  The same check covers the text that a conflict of a condition shows as its source: the merged parts with the source version of each part in conflict.
+- **Rejected:** that the conditions go with a content of other types. `bind` changes the types of a method, and the new condition of the other side was
+  then lost. Each part is merged alone, as section 4 says.
+
+## 17. The results of step 2
+
+- **The tests:** 37 files pass with 69,418 checks. New tests: the reader, the printer and the checker of a condition, a run of a method with
+  conditions against stock Julia, the parts of each edit of [section 9](#9-the-cost-of-an-edit), and five merges.
+- **The rows of section 9:** a new body gives a new version to the content only, a new condition to its part only, a new name of a thing that a
+  condition names to the name of this thing only, and a new name of an argument to the content only. A merge of a new body from one branch and a new
+  condition from the other one has both, without a conflict. Rows 6 and 7 need steps 5 and 4.
+- **The random comparisons:** 20 kinds, 8 to 64 rounds each, give no difference. The random texts of the binder have a `requires` in 30 % and a
+  `provides` in 30 % of the methods, sometimes with a comment, and a `provides` names the result with the name of a constant in 20 % of them. These
+  texts feed the comparisons of the binder, the merges, the files in git, the queries, the whole texts, the two servers, the store and the exchanges.
+  The binder made 5,527 edits in 8 rounds, and 1,091 times each text that `show` gave came back with no new version.
+- **The store** has the form 104, and the seed is made again for it: its code has 936,443 bytes, against 786,537 before.
+- **Facts found:**
+  - The language has no chained comparison, so the example of [section 3](#3-an-example) writes `0 <= part && part <= whole`.
+  - The comparisons that read a content had to read the definition with its conditions: the uses, the kept uses, the compare of two programs, and the
+    files in git.
+  - An agent decides about the conflicts of one method with one text. The merge comparison now chooses one side for each method, and not for each
+    conflict.
+  - `collect` counts the contents, as the server in Julia does, because the table `contents` of the server in the language has a row for each set of
+    conditions of a content.
+  - The test of the exchanges in [LoadTest.jl](../../test/LoadTest.jl) makes 20 steps, not 10: the random texts take more random numbers, and with 10 steps
+    about 17 % of the seeds give 2 exchanges or fewer.
