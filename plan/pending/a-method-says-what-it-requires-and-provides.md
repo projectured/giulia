@@ -1,0 +1,313 @@
+# A method says what it requires and what it provides
+
+> **Status (2026-12-19):** written after a discussion with the owner, who decided its main points on the same day. The owner did not approve it for
+> implementation yet, and decides when its steps start. It is stage 1 of four stages. The other three stages have no plan.
+
+## 1. The goal
+
+Today a method does not say what it needs from its caller, and what its caller gets from it. So a wrong argument causes a fault far from its
+cause, or a wrong value with no fault. An agent then reads the body of each function on the way to find who is wrong.
+
+The owner wants methods with `requires` and `provides`, and later types that hold a condition, and proofs. All of this is optional, and the compiler
+can use it for different purposes. Each purpose is a stage:
+
+| Stage | Purpose | What a condition is for |
+|---|---|---|
+| 1, this plan | faults | A broken condition ends the run, and the reason names the condition and the side that broke it. |
+| 2 | speed | The compiler removes checks that a condition makes unnecessary. |
+| 3 | the reach of an edit | A caller depends on the conditions of a method, and not on its body. |
+| 4 | proved programs | A condition holds for all inputs, and not only for the inputs of the tests. |
+
+This plan answers one question:
+
+**Can a method hold its conditions as data of the store, so that a broken condition names itself and the side that broke it, and so that a run pays
+only for the checks that its level asks for?**
+
+| Goal | What this plan gives |
+|---|---|
+| the agent knows what is wrong | A run ends at the first broken condition. The reason names the condition, and says who broke it: the caller, or the method. |
+| the agent knows what a method expects | `list` and `show` give the conditions of a method, so an agent does not read the body to learn them. |
+| short cycle | A condition is a part of its method with versions of its own. An edit of the body gives the conditions no new version. |
+| speed | A safety level says which checks a run has. A run at level 0 has the code of a program without conditions. |
+| the later stages | The parts in the store, the rule that a condition only reads, and the check that runs are the base of stages 2 to 4. |
+
+The plan serves [GR-FAULT-REPORT](../../documentation/requirement/requirements.md#gr-fault-report),
+[GR-AGENTS-WRITE](../../documentation/requirement/requirements.md#gr-agents-write) and
+[GR-EDIT-COSTS-ITS-REACH](../../documentation/requirement/requirements.md#gr-edit-costs-its-reach).
+
+## 2. What is decided
+
+The owner decided these points on 2026-12-19.
+
+| | Decision |
+|---|---|
+| 1 | `requires`, `provides`, types that hold a condition, and proofs are optional. The compiler can use them for different purposes. |
+| 2 | Each purpose is a stage of its own: faults, speed, the reach of an edit, proved programs. The first plan has stage 1 only. |
+| 3 | A condition is data of the database: a field of a thing. The design does not start with the text of a program. |
+| 4 | In stage 1, a method has the conditions, and not a function. |
+| 5 | A safety level says which checks run. It is a setting of a run, with the levels 0 to 2, and each condition has a level of its own. |
+
+All other choices in this plan are proposals of the assistant.
+
+## 3. An example
+
+The method `get_share(Int, Int)` has three parts in the store that hold code:
+
+| Part | What it holds |
+|---|---|
+| content | the text of the method without its conditions |
+| requires | `0 <= part <= whole`, with the level 1. The part holds `part` and `whole` as the arguments 1 and 2. |
+| provides | `0 <= share <= 100`, with the level 2. `share` is the name that this condition gives to the result. |
+
+`show` prints the three parts as one definition ([section 8](#8-the-text)):
+
+```julia
+function get_share(part::Int, whole::Int)
+    requires(0 <= part <= whole)
+    provides(share -> 0 <= share <= 100)
+    return div(part * 100, whole)
+end
+```
+
+What a run gives, for each level of the run:
+
+| Case | Today | Level 2 | Level 1 | Level 0 |
+|---|---|---|---|---|
+| `get_share(500, 100)` | gives `500` | stops: the caller broke the `requires` | the same | gives `500` |
+| a wrong body gives `500` for `get_share(50, 100)` | gives `500` | stops: the method broke its `provides` | gives `500` | gives `500` |
+| `get_share(5, 0)` | stops: a division by zero | stops: the caller broke the `requires` | the same | stops: a division by zero |
+
+`giulia explain` has the reason in the form that it has today for each run that ended. For the first row at level 2:
+
+```json
+{"test": "test_report()", "outcome": "stopped", "passed_in": null,
+ "ended": {"reason": "the caller broke `0 <= part <= whole` of `get_share(Int, Int)`",
+           "call": "get_share(500, 100)", "expression": "requires(0 <= part <= whole)",
+           "callers": [{"call": "test_report()", "expression": "get_share(500, 100)"}]}}
+```
+
+The first entry of `callers` is the side that broke a `requires`. For a `provides`, the reason is
+``` `get_share(Int, Int)` broke its `0 <= share <= 100`, with share = 500 ```, and the side is the call itself.
+
+## 4. A condition in the store
+
+A thing has up to four parts today: name, place, content and number. Each part has versions of its own
+([decision 2](../../documentation/design/design-decisions.md#2-the-program-is-in-a-database)). A method gets two more parts, `requires` and `provides`.
+
+- **A part holds all conditions of its kind,** in their order, as one text. A method without a `requires` has no such part. So a method without conditions
+  is in the store as it is today.
+- **A condition is an expression that gives a `Bool`.** It reads the arguments of the method and the things of the program: functions, constants and
+  fields. A `provides` also reads the result. A condition does not read a local variable of the body.
+- **The text of a condition has numbers in the place of names,** as a content has
+  ([decision 43](../../documentation/design/design-decisions.md#43-a-content-is-a-text-with-numbers-in-the-place-of-names)): the long number of each thing,
+  and the position of each argument. So a new name of a thing or of an argument gives no condition a new version.
+- **A condition has a level,** 1 or 2 ([section 6](#6-the-safety-level)). A `provides` that reads the result also has the name that it gives to the result.
+- **The table `changes` needs no new column,** because a part is a number there. The store gets a new number for its form, so an older server refuses it.
+- **A use in a condition is a use of the method.** `uses` finds it, `rename` changes no text of the store, and a deleted thing gives the method an error.
+- **An error in a condition is an error of its method.** The method can not run, and each definition that needs it is blocked, as today for an error
+  in a body.
+- **A merge works on each part alone,** as it does today. When one branch changes the body and another one changes a condition, the merge takes both. When
+  both change the conditions of one kind of one method, the answer has a conflict with `"part": "requires"` or `"part": "provides"`.
+
+Only a method has these parts. A struct, a constant, a C function, a closure and the code of a request have none.
+
+## 5. A check
+
+A check is the code that computes a condition when the program runs.
+
+- **The check is in the code of the method.** Each `requires` runs at the start of the method, in the order of the part. Each `provides` runs before each
+  `return`, and at the end of a function that gives no value. A small function that its callers copy
+  ([decision 18](../../documentation/design/design-decisions.md#18-a-small-function-is-copied-into-its-callers)) brings its checks with it. A call that selects
+  its method when the program runs gets the checks of the method that it selects.
+- **A broken condition is a fault** of the kind that the language has today
+  ([decision 36](../../documentation/design/design-decisions.md#36-a-program-that-ends-its-run-says-why)): the run ends, the outcome is `stopped`, and the
+  store does not keep it. The machine in [Machine.c](../../runtime/Machine.c) gets one more kind of fault. When each fault becomes an exception
+  ([decision 50](../../documentation/design/design-decisions.md#50-a-fault-is-an-exception)), a broken condition becomes one too.
+- **The code holds the slot and the number of the condition, and not its text.** So a new name compiles nothing. The server writes the text of the
+  condition into the reason, with the names of now, as it does for the errors of the compiler. An executable has no server. So a build writes the texts
+  of the conditions that its code checks into the executable, with the names of the program of the build.
+- **The reason names the side.** For a `requires`, the caller broke it. For a `provides`, the method broke it, and the reason has the result. `giulia explain`
+  gives the call with its arguments and the calls that waited, as it does today.
+- **A fault in a condition,** such as an index outside of an array, ends the run with a reason that names the condition and this fault.
+- **A `provides` reads the arguments as they are at the `return`.** The value that an argument had before the call is not in this plan.
+- **Traced code has the same checks.** So the two runs of a fault report end at the same condition.
+
+## 6. The safety level
+
+| Level of a run | The conditions that run | Use |
+|---|---|---|
+| 2 | each condition | the default of each run |
+| 1 | each condition with the level 1 | a program for a user |
+| 0 | none | a measure of speed |
+
+- **The level of a condition** is 1 for a `requires` and 2 for a `provides`, unless the agent writes another one. An agent gives the level 2 to a
+  `requires` that costs much, such as `is_sorted(values)` for a search in halves. A check runs when the level of the run is its level or higher.
+- **The checks of the language run at each level:** an index outside of an array, a division by zero, a number that does not fit. They keep the memory
+  safe. No level of this plan stops them.
+- **A run gets its level from its command:** `giulia test`, `giulia run`, the start of an instance and `giulia build` get the option `--safety <level>`.
+  Without it, the level is 2. An edit runs its tests at level 2.
+- **The compiler reads the level as a setting,** with `ASK_SETTING` of [Question.gl](../../compiler/Question.gl), and only where a method has a condition.
+  The text for LLVM has only the checks that run, and this text is the key of the machine code
+  ([decision 29](../../documentation/design/design-decisions.md#29-the-text-for-llvm-is-the-key-of-the-machine-code)). So a method has one code for all levels
+  when it has no condition, and when the same conditions run at these levels.
+- **The store keeps a test result under the keys of the code that ran**
+  ([decision 14](../../documentation/design/design-decisions.md#14-a-test-result-depends-only-on-the-code)). So the results of two levels are apart, and each
+  is kept.
+- **A build below level 2 runs the tests at its level first,** and its answer has their results. The tests then check the form of code that people run,
+  as [decision 67](../../documentation/design/design-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests) says. The build writes its file
+  also when a test does not pass, as an edit is stored then.
+
+One rule is recorded here for stage 2, and this plan builds nothing for it: the compiler uses a condition as a fact only when the condition runs at this
+level, or when it is proved.
+
+## 7. A condition only reads
+
+With levels, a condition that changes a value gives a program two results: one at the level where the check runs, and one at the level where it does
+not. So the compiler refuses a condition that can change a value that existed before the check, or that can have an effect outside of the program.
+
+- **The rule is a question of the compiler:** does this method only read? The answer has a record of what it read, as each answer. So an edit that lets
+  a function write gives an error to each method whose condition calls it, and to no other one.
+- **Rule 1, the simple one:** a function only reads when its body has no assignment to a field or to an element, no call of a function of the language
+  that changes its argument, such as `push!`, and no call of a C function without the declaration of
+  [decision 9](../../documentation/design/design-decisions.md#9-a-library-is-a-definition). Each function that it calls must also only read.
+- **Rule 2, the finer one:** as rule 1, but a function can change a value that it made itself, such as an array that it fills and gives back.
+- **Step 1 decides between the two rules** with a count in the source of the compiler and of the server.
+- **`objectid` of a value that can change** takes a number from the run at the first ask. So a condition can not call it for such a value.
+- **The rule does not cover time and memory.** A check uses both. A condition that never ends is a fault of the program, which the time limit of a test finds.
+
+## 8. The text
+
+`show`, `set` and the files in git have the program as text. So the printer and the reader need a form for the two parts. An agent sends whole
+definitions, so one text has the content and the conditions of a method.
+
+- **The conditions are the first lines of the body:** each `requires`, then each `provides`. The reader takes these lines out of the body and makes
+  the parts. The printer puts them back. The content of a method has no such line.
+- **The forms** are `requires(condition)` and `provides(condition)`. A `provides` that reads the result is `provides(name -> condition)`. A level
+  that is not the default is a second argument, as in `requires(is_sorted(values), 2)`.
+- **`requires` and `provides` are names of the language,** in [FixedNames.gl](../../compiler/FixedNames.gl). At another place of a body, each one is an
+  error, and the message says where a condition stands.
+- **`name -> condition` is accepted only as the argument of a `provides`.** The language has no closures today, and the compiler makes none here.
+- **A comment above a condition** belongs to its part.
+- **Stock Julia** gets the two functions from [StockJulia.jl](../../test/StockJulia.jl), as it gets `fix_address!`. A helper there changes the tree of a
+  function with a `provides`, so that the check runs at each `return`. Stock Julia has no levels, so it runs each condition.
+- **Rejected:** a definition of its own for each condition. It repeats the arguments, and an agent then sends two definitions for one method.
+- **Rejected:** a macro before the function. The language has no macros yet, and stock Julia needs one macro around the whole function.
+
+## 9. The cost of an edit
+
+The table says what must occur. Step 6 compares it with the real server. `get_share` has both conditions, 100 functions call it, and 100 tests run them.
+
+| Edit | Parts with a new version | Functions that compile | Tests that run |
+|---|---|---|---|
+| the body changes | content | the method, and each caller that holds a copy of it | those that ran the method |
+| a condition changes | `requires` or `provides` | the same | the same |
+| a thing that a condition names gets another name | the name of this thing | 0 | 0 |
+| an argument gets another name | content | 0 | 0 |
+| one agent changes the body, a second one a condition, and a merge brings both together | content and one condition | as for a change of the body | those that ran the method |
+| the `provides` gets the level 1 | `provides` | 0 at level 2; the method at level 1 | none at level 2; at level 1, those that ran the method |
+| a function that a condition calls gets an assignment to a field | the content of this function | this function | its tests; the method with the condition has an error |
+
+## 10. The steps
+
+The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit. No step needs closures, macros or
+exceptions. The program is useful after step 3.
+
+- [ ] **Step 1: the probe.** No change of the compiler. Three counts, with files in [probe/](../../probe/):
+  1. how many functions in `compiler/` and `server/` only read, by rule 1 and by rule 2 of [section 7](#7-a-condition-only-reads), and how many of
+     those whose name starts with `is_` or `has_`;
+  2. the conditions that the assistant writes for 50 functions of the compiler: how many are a `requires`, how many are a `provides`, and how many
+     need something that this plan does not have, such as the value before the call;
+  3. the time of one compile of the compiler by itself, with these conditions written by hand as `if` and `error` in a copy of its source, against
+     the time without them.
+
+  *Done when* this plan has the three results, and names rule 1 or rule 2. **The plan stops for a decision of the owner** when the selected rule passes
+  fewer than 90 % of the functions with `is_` or `has_`, when the plan can say fewer than 80 % of the 50 conditions, or when the checks cost more than 3 %.
+- [ ] **Step 2: the parts.** Sections 4 and 8: the two parts in the store, the reader and the printer, the binder with the numbers of things and the
+  positions of arguments, the errors of the checker, `merge`, `compare`, `list`, `uses`, `save` and `load`. No check runs yet.
+  *Done when* the text that `show` gives comes back with the same versions of each part after 1,000 random edits, and each row of
+  [section 9](#9-the-cost-of-an-edit) has the right parts with a new version.
+- [ ] **Step 3: the checks.** Section 5, at level 2 only: the checks in the text for LLVM, the fault in the machine, the reason with the text of the
+  condition, `explain`, traced code, and the two functions for stock Julia.
+  *Done when* each rule of section 5 has a test that compares with stock Julia, and the rows of the example of [section 3](#3-an-example) for level 2
+  come from the real server.
+- [ ] **Step 4: the rule.** Section 7, with the rule that step 1 selected.
+  *Done when* each form of a write in the language has a test with a condition that the compiler refuses, and an edit that lets a function write gives
+  an error only to the methods whose condition can reach it.
+- [ ] **Step 5: the levels.** Section 6: the level of a condition in its part and in the text, the option `--safety`, the setting of the compiler, and the
+  build that runs the tests at its level.
+  *Done when* the rows of the example for the levels 1 and 0 come from the real server, a method without conditions has one key for the three levels,
+  and an executable at level 1 has the texts of its conditions.
+- [ ] **Step 6: the proof and the measures.** Section 11, with a report in this plan. The conditions of step 1 that this plan can say go into the
+  source of the compiler, for measure 6 and for the count of the faults.
+
+## 11. The proof and the measures
+
+**The proof.** 10,000 random edits of random programs with conditions: edits of bodies and of conditions, new names, new levels, and merges. Five things
+must hold:
+
+1. each kept result is equal to one of an empty store, at each of the three levels;
+2. at level 2, each test gives the result of stock Julia, and a run that a condition ends stops at the same condition there;
+3. a run that no condition ends at level 2 gives the same result at the levels 1 and 0;
+4. the text that `show` gives comes back with the same version of each part;
+5. a merge of a branch that changed a body with a branch that changed a condition of the same method has no conflict, and has both.
+
+One difference stops the plan until its cause is known.
+
+**The faults.** [run-faults.jl](../../test/run-faults.jl) puts 2,000 random faults into the compiler with its conditions. The report says how many of them
+end at a condition, and for how many of these the reason names the function with the fault, a function that calls it, or one that it calls. This
+number shows what stage 1 gives. It has no limit.
+
+**The measures.** The limits are proposals of the assistant.
+
+| | Measure | Limit |
+|---|---|---|
+| 1 | the compile of the compiler by itself, before its source has a condition | 2 % slower than before this plan |
+| 2 | a call of a method with one `requires` of two comparisons, at level 2 | the time of the same method with the comparisons as `if` and `error` in its body |
+| 3 | the same call at level 0 | the same machine code as the method without the condition |
+| 4 | `giulia test` at level 1 after one at level 2, when the code of both levels exists, with 10,000 functions of which 1,000 have a condition | 50 ms |
+| 5 | the executable of a program without conditions | 300 bytes larger than before this plan |
+| 6 | the compile of the compiler by itself, with the conditions in its source, at level 2 against level 0 | 3 % slower |
+
+If a limit does not hold, the report names the cause. The owner then decides how to continue.
+
+## 12. What changes in the system
+
+- **The compiler** reads and prints the conditions, binds their names, and keeps them as two parts of a method. It gets a question for the conditions of a
+  slot and a question for a method that only reads. The text for LLVM of a method gets its checks.
+- **The run process** gets one kind of fault, and an executable gets the texts of its conditions.
+- **The database** gets two parts of a thing, and a new number for its form. The server in Julia gets the same changes while it exists.
+- **The commands** `test`, `run`, `build` and the start of an instance get `--safety`. The answers of `list`, `compare`, `explain`, `merge` and of a build
+  get the new fields.
+- **The tests** get the two functions for stock Julia, random programs with conditions, and the comparison of the three levels.
+- **The documents** get a requirement for the conditions with the owner as its source, a decision for each row of [section 2](#2-what-is-decided) and for
+  each proposal that a step builds, and the new parts in the anatomy.
+
+## 13. Not in this plan
+
+- **The stages 2 to 4.** Each one gets a plan of its own.
+- **A condition for all methods of a function.** A caller that does not know the method needs it. It comes with stage 2.
+- **A condition of a struct, of a field or of a type,** and a type that holds a condition.
+- **The value before the call in a `provides`,** such as the length that an array had.
+- **A condition in the middle of a body or in a loop.** `error` does this today.
+- **Conditions of a C function, of a closure, of the constructor of a struct, and of the code of a request.**
+- **Random inputs that the system makes from a `requires`,** to test a method without a written test.
+- **A command that sets one condition alone.** `set` with the definition does it.
+- **The promise of a result type and the declaration of a pure C function.** They are data of the same kind
+  ([decision 22](../../documentation/design/design-decisions.md#22-the-compiler-finds-the-type-of-an-open-call-and-a-promise-is-possible),
+  [decision 9](../../documentation/design/design-decisions.md#9-a-library-is-a-definition)). Their plans decide if they become parts of this form.
+
+## 14. Risks
+
+- **The rule refuses too much.** A function that builds a text in an array does not pass rule 1. Step 1 counts this before a line of the compiler changes.
+- **Agents write few conditions, or conditions that say what the body says.** The count of the faults shows the gain for the compiler. For another
+  program, only its use shows it.
+- **A wrong condition stops a correct program.** The reason names the condition, so the agent sees the cause at the first test.
+- **A program for a user at level 1 doubles the test runs** of the methods whose code differs between the levels. The store keeps both results, so
+  only the first run after an edit costs.
+- **A check uses time and memory.** A test near its limit can pass at one level and fail at another.
+- **The text shows two parts as lines of one body.** An agent can take a condition for a statement, and write one in the middle of a body. The reader
+  refuses this, and its message says the rule.
+- **Closures come later** with the plan of the calls. `provides(name -> condition)` must then stay a condition, and not become a closure.
+- **Other plans change the same files** of the compiler, such as the checker and the text for LLVM. The branch of a step takes `main` often.
+- **The size of an executable** has a limit in the plan of the executables. Measure 5 guards the program without conditions. A program with
+  conditions carries their texts.
