@@ -896,8 +896,8 @@ is a message from the copy to the server, which keeps the copy alive until it se
 Step 7 adds no mechanism to the system. It adds a random comparison, a script of measures, and a report. Each choice below is a proposal of the
 assistant.
 
-**The proof is the random comparison `instances`** of `run-comparisons.jl`, in the new helper file `InstanceComparison.jl`. One round has 100 requests,
-so `run-comparisons.jl instances 100` sends the 10,000 requests of section 11. A round:
+**The proof is the random comparison `instances`** of `run-comparisons.jl`, in the new helper file `InstanceComparison.jl`. One round has 50 requests,
+so `run-comparisons.jl instances 200` sends the 10,000 requests of section 11. A round:
 
 1. makes a random program with the generator of the comparison `language`, with the text functions, a function `crash()` that raises `SIGABRT`, and a
    function `spin(n)` that computes for a time;
@@ -927,8 +927,9 @@ An edit changes only the bodies of functions, with the same arguments and result
    effect, it sends the same texts with `set twin`. `show main` and `show twin` give the same text, and the field `edit` of the answer has the test results
    of the answer of `set`.
 
-**The measures go into the new script `test/run-tool-measures.jl`**, with the server in the language. Each one is the median of 100, after 5 that are
-not counted. A time is the wall time of the command `giulia`, from its start to its end, as an agent waits for it.
+**The measures are the part `--tools` of `test/run-measures.jl`**, with the server in the language. *Changed during the work:* the design had a new
+script, but `run-measures.jl` has the helpers, and its measure 10 is measure 1 here. Each one is the median of 100, after 5 that are not counted. A
+time is the wall time of the command `giulia`, from its start to its end, as an agent waits for it.
 
 | | Measure | How |
 | --- | --- | --- |

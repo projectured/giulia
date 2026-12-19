@@ -31,7 +31,10 @@ find_struct_of(generator, type) = (index = findfirst(other -> other.name == type
 has_chance(generator, part) = rand(generator.random) < part
 choose(generator, values) = rand(generator.random, values)
 
-"A random program as a text, without the functions of `Text.gl`, and the names of its functions that get a text and give a text."
+"""
+A random program as a text, without the functions of `Text.gl`, the names of its functions that get a text and give a text, and the generator, which
+knows the structs, the constants and the functions of the program.
+"""
 function make_language_program(random; struct_count = rand(random, 0:4), function_count = rand(random, 2:8))
     types = [NUMBER_TYPES; "Int"; "Int"; "Bool"; "Bool"; "String"; "Vector{Int}"; "Vector{UInt8}"; "Vector{String}"; "Vector{Vector{Int32}}"]
     generator = LanguageGenerator(random, [], Dict(), [], types, 0, 0)
@@ -54,7 +57,7 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     runs = ["run_$index" for index in 1:3]
     append!(parts, (make_run(generator, name) for name in runs))
     foreach(type -> is_array(type) && push!(types, get_element(type)), types)          # it also comes to the types that it adds
-    return join(parts, "\n") * join(make_description(generator, type) for type in unique(types)), runs
+    return join(parts, "\n") * join(make_description(generator, type) for type in unique(types)), runs, generator
 end
 
 function make_function(generator, name, index)
@@ -69,6 +72,20 @@ function make_function(generator, name, index)
     arguments = join(("a$place::$type" for (place, type) in enumerate(argument_types)), ", ")
     push!(generator.functions, LanguageFunction(name, argument_types, result_type))
     return "function $name($arguments)$written\n$(body)end\n"
+end
+
+"""
+A new text of a function of the program, with the same arguments and the same result type. It calls only the functions before it, so no call
+reaches it again.
+"""
+function make_new_text(generator, index)
+    callee = generator.functions[index]
+    before = LanguageGenerator(generator.random, generator.structs, generator.constants, generator.functions[1:index-1], generator.types, 3, generator.count)
+    variables = Dict("a$place" => type for (place, type) in enumerate(callee.argument_types))
+    body, _ = make_statements(before, variables, callee.result_type, 1, true, false)
+    generator.count = before.count
+    arguments = join(("a$place::$type" for (place, type) in enumerate(callee.argument_types)), ", ")
+    return "function $(callee.name)($arguments)$(callee.result_type == "" ? "" : "::$(callee.result_type)")\n$(body)end\n"
 end
 
 "A function that calls another one and describes its result, and also its arguments, because the call can change them."

@@ -131,6 +131,7 @@ it starts.
 | [RequestTest.jl](../../../test/RequestTest.jl) | a request as a function: the variables that it reads and gives, and its errors |
 | [InstanceTest.jl](../../../test/InstanceTest.jl) | the run process alone: the variables, the backup at each of its 18 points, the searches, the update, the questions and the word |
 | [InstanceCommandTest.jl](../../../test/InstanceCommandTest.jl) | the commands through the server in the language |
+| [InstanceComparisonTest.jl](../../../test/InstanceComparisonTest.jl) | a small round of the comparison `instances`: random requests with edits, crashes and kills, against the REPL of Julia |
 
 A build of `giulia` with `-DTEST_POINTS` stops the instance at the points that the variable `GIULIA_TEST_POINTS` names, as a kill from outside does.
 
