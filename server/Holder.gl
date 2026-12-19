@@ -180,7 +180,7 @@ function hold_program(branch::String, compiler::Int)
     store = connect_to_store()
     load_compiler!(store, compiler)
     start_reading!(store)
-    holder = Holder(store, branch, BoundProgram[], 0, false, 0, -1, 0, 2, 0, 0, 0)
+    holder = Holder(store, branch, BoundProgram[], 0, false, 0, -1, 0, 2, 0, 0, make_request_edit())
     number = find_branch(store, branch)
     if number != 0
         bound = open_program(store, number)
@@ -256,6 +256,7 @@ function make_next_holder!(holder::Holder, connection::Int)
         take_held_program!(holder, bound, holder.written)
         holder.written = 0
         holder.is_given = false
+        holder.edit = make_request_edit()
         return true
     end
     close_file(pair[2])

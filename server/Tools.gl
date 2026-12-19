@@ -99,12 +99,14 @@ function read_question(text::String)
 end
 
 # Answer a question of the code of an instance with the command that it names, as for an agent. A copy of this process with a connection of its own
-# answers it, so a command that is refused ends only the copy, and the code gets the reason. The reads see the program that the branch had at the start of
-# the request.
+# answers a read, so a command that is refused ends only the copy, and the code gets the reason. The reads see the program that the branch had at the
+# start of the request, with the edits of the request.
 function answer_question(store::Store, holder::Holder, text::String)::Answer
     question = read_question(text)
     command = get_parameter(question.words, 1, "")
-    if !is_read_command(command)
+    if is_edit_question(command)
+        return answer_edit_question(store, holder, question.words, question.input)
+    elseif !is_read_command(command)
         return make_error_answer(combine_texts(["code in an instance can not send the command ", command]))
     end
     answer = make_memory_file()
@@ -132,4 +134,48 @@ end
 # Whether a command only reads the program.
 function is_read_command(command::String)
     return command == "uses" || command == "show" || command == "list" || command == "compare"
+end
+
+function is_edit_question(command::String)
+    return command == "set" || command == "delete" || command == "rename" || command == "move" || command == "bind"
+end
+
+# Make an edit that the code of a request asks for, in the program of the branch with the edits of the request before it. This process makes it, so the
+# next question sees it, and the edits of the program never end the process. An edit that the program refuses fails the request: the code gets the
+# reason, and each later edit of the request is refused.
+function answer_edit_question(store::Store, holder::Holder, words::Vector{String}, input::String)::Answer
+    edit = holder.edit
+    command = words[1]
+    parameters = get_texts_behind(words, 2)
+    if command == "set" && has_text(parameters, "--whole")
+        command = "set --whole"
+        parameters = remove_text(parameters, "--whole")
+    end
+    if !is_edit_command(command, length(parameters))
+        return make_error_answer(combine_texts(["the command ", words[1], " does not have these words"]))
+    elseif edit.base == 0 || get_parameter(words, 2, "") != holder.branch
+        return make_error_answer("a request changes only the branch of its instance")
+    elseif edit.fault != ""
+        return make_error_answer("an edit of the request was refused before, so the request changes nothing")
+    end
+    if length(edit.programs) == 0
+        bound = open_held_program(holder, store, edit.base)
+        edit.chance = draw_edit_seed(store)
+        edit.last_number = find_last_short_number(store)
+        start_edit!(bound, edit.chance, edit.last_number)
+        edit.programs = [bound]
+    end
+    bound = edit.programs[1]
+    make_edit!(bound, EditCommand(command, parameters, input))
+    finish_edit!(bound)
+    refusal = find_edit_refusal(bound)
+    if !refusal.is_good
+        edit.fault = refusal.text
+        return refusal
+    end
+    writer = make_json_writer()
+    open_object!(writer)
+    write_number_field!(writer, "program", edit.base)
+    close_object!(writer)
+    return make_answer(true, writer)
 end

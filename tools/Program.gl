@@ -244,6 +244,49 @@ function read_found_definitions!(reader::AnswerReader)
     return definitions
 end
 
+# ------------------------------------------------------------------------------------------------------------------------------- the tools that change
+
+# Each one changes the program of the branch of the instance, as its command does. The edits of a request take effect together at its end, when the code
+# ended well, and the reads of the request see them before. An edit that the program refuses is an error of the code, and then no edit takes effect.
+
+# Put the definitions of a text into the program: each one takes the place of the one with its slot, or is new.
+function set_text!(program::BranchProgram, text::String)
+    ask_server(["set", program.branch], text)
+end
+
+# Put the definitions of a text into the program. A new one goes into a group.
+function set_text!(program::BranchProgram, text::String, group::String)
+    ask_server(["set", program.branch, group], text)
+end
+
+# Make the program of a whole text: a definition that the text does not have is deleted.
+function set_whole_text!(program::BranchProgram, text::String)
+    ask_server(["set", program.branch, "--whole"], text)
+end
+
+function delete_thing!(program::BranchProgram, thing::String)
+    ask_server(["delete", program.branch, thing], "")
+end
+
+function rename_thing!(program::BranchProgram, thing::String, name::String)
+    ask_server(["rename", program.branch, thing, name], "")
+end
+
+# Put a thing at the end of a group.
+function move_thing!(program::BranchProgram, thing::String, group::String)
+    ask_server(["move", program.branch, thing, group], "")
+end
+
+# Put a thing into a group behind another thing of it.
+function move_thing!(program::BranchProgram, thing::String, group::String, behind::String)
+    ask_server(["move", program.branch, thing, group, behind], "")
+end
+
+# Let each use of a thing mean another one.
+function bind_thing!(program::BranchProgram, thing::String, other::String)
+    ask_server(["bind", program.branch, thing, other], "")
+end
+
 # ------------------------------------------------------------------------------------------------------------------------------- the questions
 
 const RUN_PROCESS = ""                       # the library of the functions of the run process: the run process itself

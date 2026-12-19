@@ -207,6 +207,19 @@ function find_thing_answers!(bound::BoundProgram, index::Int)
     end
 end
 
+# What the code of a request of an instance reads and changes in the program of the branch of the holder.
+mutable struct RequestEdit
+    base::Int                                # the program that the branch had at the start of the request, which its reads see, or 0
+    programs::Vector{BoundProgram}           # the base with the edits of the request, or none before its first edit
+    chance::UInt64                           # of the long numbers of the new things of the edits
+    last_number::Int                         # the last short number of the store at the first edit
+    fault::String                            # the answer that refused an edit of the request, or an empty text
+end
+
+function make_request_edit()
+    return RequestEdit(0, BoundProgram[], UInt64(0), 0, "")
+end
+
 # The program of a branch that a holder keeps, with the store that it was read from. In a process that no holder made, it has no program.
 mutable struct Holder
     store::Store
@@ -220,11 +233,11 @@ mutable struct Holder
     errors::Int                              # the file of the messages of the server, because a request writes its own into the file of its fault
     check::Int                               # the check of the program of the holder; a copy can change its own program
     collect_count::Int                       # the number of collects of the store when the holder read the program
-    fixed::Int                               # in a request of an instance, the program that its reads see for the branch of the holder, or 0
+    edit::RequestEdit                        # what the code of a request of an instance reads and changes
 end
 
 function make_holder()
-    return Holder(make_store(), "", BoundProgram[], 0, false, 0, -1, 0, 2, 0, 0, 0)
+    return Holder(make_store(), "", BoundProgram[], 0, false, 0, -1, 0, 2, 0, 0, make_request_edit())
 end
 
 # The program with a number: the one of the holder, which the first request of a copy takes, or one from the store.
@@ -239,13 +252,22 @@ function open_held_program(holder::Holder, store::Store, number::Int)::BoundProg
     return open_program(store, number)
 end
 
-# The program of a branch that a read sees. In a request of an instance, the branch of the holder has the program that it had at the start of the request,
-# with the edits of the request. Otherwise it is the newest one.
+# The number of the program of a branch that a read sees. In a request of an instance, the branch of the holder has the program that it had at the start
+# of the request. Otherwise it is the newest one.
 function get_read_program(store::Store, holder::Holder, branch::String)
-    if holder.fixed != 0 && branch == holder.branch
-        return holder.fixed
+    if holder.edit.base != 0 && branch == holder.branch
+        return holder.edit.base
     end
     return get_branch_program(store, branch)
+end
+
+# The program of a branch that a read sees, with its number from `get_read_program`: in a request of an instance, with the edits of the request.
+function open_read_program(store::Store, holder::Holder, branch::String, number::Int)
+    edit = holder.edit
+    if edit.base != 0 && branch == holder.branch && length(edit.programs) > 0
+        return edit.programs[1]
+    end
+    return open_held_program(holder, store, number)
 end
 
 # Whether the holder has the program `number` of the store with its newest check, and no collect changed the store after the holder read the program. A new

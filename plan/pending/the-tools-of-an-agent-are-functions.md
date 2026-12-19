@@ -868,8 +868,24 @@ is a message from the copy to the server, which keeps the copy alive until it se
      request sees the same program. A read of another branch sees its newest program.
    - *Found during the work:* the reads of a question take the holder, so `compare` now takes it too.
    - Until part 4, the copy refuses each command of a question that is not `uses`, `show`, `list` or `compare`.
-4. The edit of a request and its end: the tools that change the program, `keep` and `drop`, the merge as `set` does it, and a test point at each step
-   of the end. The tests are the done condition of step 6.
+4. ~~The edit of a request and its end: the tools that change the program, `keep` and `drop`, the merge as `set` does it, and a test point at each step
+   of the end. The tests are the done condition of step 6.~~ **Done:** `InstanceCommandTest` has 162 checks and `InstanceTest` 608. The tools
+   `set_text!`, `set_whole_text!`, `delete_thing!`, `rename_thing!`, `move_thing!` and `bind_thing!` send the words of their commands. 40 changes of
+   the example are one new program, an error at caller 25 leaves the branch as it was, an edit of another agent during the code is merged, and a
+   conflict changes nothing, also not the variables.
+   - *Found during the work:* the edits of the compiler never end the process. They write the reason into the program. So the copy of the holder makes
+     each edit itself, and a read, which a copy of it answers, sees the edits before it. An edit that the program refuses gives the code its reason, and
+     the copy refuses each later edit of the request, so a code that goes on can not store a broken program.
+   - *Found during the work:* the answer to each question says whether the request has an edit now. So the instance knows that its end waits for the
+     word, and a request without an edit ends as before.
+   - *Found during the work:* `answer_edit` and the end of a request share `store_edit!`, which gives a conflict or the errors of the merge as its
+     answer and does not end the process. The copy says `keep` after the store and before the tests of the new program, so the instance waits only for
+     the store. After `keep`, the copy is the next holder with the new program, as after `set`.
+   - *Found during the work:* the instance writes `w` to its backup before the answer. From then on, a death of the instance, or a copy that ends before
+     its word, ends the backup too. A backup that dies before `keep` loses nothing, and one that dies before `drop` ends the instance. The test points
+     14 to 18 stop each step, and `InstanceTest` plays the copy of the holder, so it also ends the copy before its word.
+   - The answer has the fields of `evaluate` and the field `edit` with the answer of `set`, or with the conflicts or the errors. Without a backup, `drop`
+     keeps the variables of the request, and the answer says so.
 5. The documents: [the tools of an agent](../../documentation/design/agent-tools.md), [the anatomy](../../documentation/design/system-anatomy.md),
    decisions 87 and 88, and section 5 of this plan.
 

@@ -17,6 +17,9 @@ const INSTANCE_UPDATE = 5
 const INSTANCE_TIME_MOST = 3600              # seconds that `--time` can give a request
 const INSTANCE_REFUSED = -1                  # the outcome of a request that does not fit the instance
 const INSTANCE_QUESTION = -2                 # a message of the instance that is a question of its code, and not the answer of the request
+const INSTANCE_DROP = 0                      # the words at the end of a request with an edit: the edit did not take effect, or it did
+const INSTANCE_KEEP = 1
+const INSTANCE_DROP_REASON = "the edit of the request did not take effect"
 const CODE_FILE_REFUSAL = "collect wrote a new code file after the start of the instance, so the instance can not take new code; start a new instance"
 const CONNECTION_RESET = 104                 # `ECONNRESET`: the instance ended before it read the whole request
 
@@ -113,7 +116,7 @@ function answer_evaluate(store::Store, holder::Holder, name::String, code::Strin
     connection = open_instance_connection(store, name)
     state = ask_instance_state(store, connection)
     if holder.branch == state.branch
-        holder.fixed = find_branch(store, state.branch)
+        holder.edit.base = find_branch(store, state.branch)
     end
     bound = open_held_program(holder, store, state.program)
     program = bound.program
@@ -142,7 +145,6 @@ function answer_evaluate(store::Store, holder::Holder, name::String, code::Strin
         return make_answer(false, writer)
     end
     reader = InstanceReader(ask_instance_with_questions(store, holder, connection, make_evaluation(store, program, state, request, time_limit)), 0)
-    close_file(connection)
     if length(reader.bytes) == 0
         refuse_request(store, combine_texts(["the instance ", name, " ended during the request, and its variables are gone"]))
     end
@@ -157,6 +159,19 @@ function answer_evaluate(store::Store, holder::Holder, name::String, code::Strin
     if outcome == INSTANCE_REFUSED
         refuse_request(store, combine_texts(["the request does not fit the instance: ", text]))
     end
+    is_edited = outcome == OUTCOME_PASSED && length(holder.edit.programs) > 0
+    ending = RequestEnd(true, true, Answer(true, ""))
+    if is_edited
+        ending = end_edited_request!(store, holder, connection, state.branch)
+        if !ending.is_kept
+            outcome = OUTCOME_STOPPED
+            text = INSTANCE_DROP_REASON
+            if state.has_backup
+                changed = String[]
+            end
+        end
+    end
+    close_file(connection)
     write_text_field!(writer, "outcome", get_outcome_name(outcome))
     if outcome != OUTCOME_PASSED
         write_text_field!(writer, "reason", text)
@@ -165,13 +180,56 @@ function answer_evaluate(store::Store, holder::Holder, name::String, code::Strin
         write_text_field!(writer, "type", show_names(bound, get_text(program.names, request.value_type)))
     end
     write_texts_field!(writer, "changed", changed)
-    if outcome != OUTCOME_PASSED && !state.has_backup
+    if is_edited && !ending.is_kept && !state.has_backup
+        write_text_field!(writer, "note", "the instance has no backup, so it keeps the variables that the request changed")
+    elseif outcome != OUTCOME_PASSED && !state.has_backup
         write_text_field!(writer, "note", "the instance has no backup, so the request can have changed its variables in part")
+    end
+    if !ending.is_instance_there
+        write_text_field!(writer, "error", combine_texts(["the instance ", name, " ended at the end of the request, and its variables are gone"]))
     end
     write_number_field!(writer, "milliseconds", div(microseconds, 1000))
     write_newer_field!(writer, store, holder, bound, state)
+    if is_edited
+        value = make_json_writer()
+        append_text!(value.bytes, remove_line_end(ending.edit.text))
+        write_key!(writer, "edit")
+        write_made_value!(writer, value)
+    end
     close_object!(writer)
-    return make_answer(outcome == OUTCOME_PASSED, writer)
+    return make_answer(outcome == OUTCOME_PASSED && ending.is_instance_there, writer)
+end
+
+# How a request with an edit ended: whether the edit took effect, whether the instance is still there, and the answer of the edit.
+struct RequestEnd
+    is_kept::Bool
+    is_instance_there::Bool
+    edit::Answer                             # what `set` answers for the edit, or why it did not take effect
+end
+
+# End a request whose code made an edit and ended well. The instance waits while this process stores the edit as `set` does, and then gets the word: keep
+# when the edit took effect, or drop. The tests of the new program run after the word, so the instance waits only for the store. The instance answers the
+# word; without that answer, the instance is gone.
+function end_edited_request!(store::Store, holder::Holder, connection::Int, branch::String)
+    edit = holder.edit
+    edited = edit.programs[1]
+    stored = StoredEdit(BoundProgram[], 0, PartChange[], Answer(false, edit.fault))
+    if edit.fault == ""
+        stored = store_edit!(store, holder, branch, edited, edit.base, edit.chance, edit.last_number)
+    end
+    word = INSTANCE_DROP
+    if stored.refusal.is_good
+        word = INSTANCE_KEEP
+    end
+    message = UInt8[]
+    append_word!(message, word)
+    is_there = send_instance_request(connection, message) && length(read_instance_answer(connection)) > 0
+    if !stored.refusal.is_good
+        return RequestEnd(false, is_there, stored.refusal)
+    end
+    bound = stored.programs[1]
+    changed = list_edited_things(bound, stored.changes, list_numbers(edited, edited.given_things))
+    return RequestEnd(true, is_there, answer_changes(bound, stored.number, changed, true))
 end
 
 # The definitions that the branch of an instance has in another version than the program of the instance, as `compare` gives them. An instance keeps its
@@ -786,6 +844,7 @@ function ask_instance_with_questions(store::Store, holder::Holder, connection::I
         reply = answer_question(store, holder, take_instance_text!(InstanceReader(answer, 8)))
         bytes = UInt8[]
         append_word!(bytes, make_flag(reply.is_good))
+        append_word!(bytes, make_flag(length(holder.edit.programs) > 0))
         append_instance_text!(bytes, reply.text)
         if !send_instance_request(connection, bytes)
             return UInt8[]

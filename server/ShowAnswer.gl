@@ -312,7 +312,7 @@ end
 # Show a program, a group, or definitions. With `has_numbers`, each definition and each field has its number. The first line of a text, and the JSON of a definition, have the number of the program.
 function answer_show(store::Store, holder::Holder, branch::String, references::Vector{String}, has_numbers::Bool)
     number = get_read_program(store, holder, branch)
-    bound = open_held_program(holder, store, number)
+    bound = open_read_program(store, holder, branch, number)
     head = combine_texts(["# program ", make_number_text(number)])
     if length(references) == 0
         groups = String[]

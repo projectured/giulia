@@ -170,6 +170,77 @@ const PLACES_PROGRAM = """
     end
     """
 
+"The program of the second example of section 3 of the plan: 40 functions call `sum_column`, and the code of a request changes each call."
+const CALLERS_PROGRAM = """
+    mutable struct Table
+        rows::Vector{Int}
+    end
+
+    function sum_column(table::Table, column::Int)
+        total = 0
+        for row in table.rows
+            total = total + row * column
+        end
+        return total
+    end
+
+    function count_steps(limit::Int)
+        total = 0
+        for index in 1:limit
+            total = rem(total + index, 7)
+        end
+        return total
+    end
+
+    # Whether a text has a part at a place.
+    function is_text_at(text::String, place::Int, part::String)
+        if place + ncodeunits(part) - 1 > ncodeunits(text)
+            return false
+        end
+        for index in 1:ncodeunits(part)
+            if codeunit(text, place + index - 1) != codeunit(part, index)
+                return false
+            end
+        end
+        return true
+    end
+
+    function replace_text(text::String, old::String, new::String)
+        bytes = UInt8[]
+        place = 1
+        while place <= ncodeunits(text)
+            if is_text_at(text, place, old)
+                for index in 1:ncodeunits(new)
+                    push!(bytes, codeunit(new, index))
+                end
+                place = place + ncodeunits(old)
+            else
+                push!(bytes, codeunit(text, place))
+                place = place + 1
+            end
+        end
+        return String(copy(bytes))
+    end
+    """ * join("function caller_$index(table::Table)\n    return sum_column(table, 1)\nend\n\n" for index in 1:40)
+
+"The code of the example, which changes each call of `sum_column`, and which can stop at a caller, or wait at its end."
+function make_callers_code(; stop = 0, wait = 0)
+    return """
+        count = 0
+        for caller in find_callers(program, "sum_column")
+            count = count + 1
+            if count == $stop
+                error("the code stops at caller $stop")
+            end
+            set_text!(program, replace_text(get_text(program, caller), "sum_column(table, 1)", "sum_column(table, 2)"))
+        end
+        count_steps($wait)
+        count"""
+end
+
+"The number of definitions of `main` that call `sum_column` with the column 2."
+count_changed_callers(send) = length(ask_json(send, "list", "main", "sum_column(table, 2)", "--all")["definitions"])
+
 """
 Call a function with a function that sends a command to a new server with `program` in `main`, the process of the server and the folder of its store.
 `settings` are variables of the environment of the server.
@@ -345,9 +416,84 @@ end
             # A command that the server refuses is an error of the code with the reason of the server, and code can not send a command that changes something.
             answer = ask_json(send, "evaluate", "work", "get_text(program, \"nobody\")")
             @test (answer["code"], answer["outcome"], answer["reason"]) == (1, "stopped", ask_json(send, "show", "main", "nobody")["error"])
-            answer = ask_json(send, "evaluate", "work", "ask_server([\"set\", \"main\"], \"const X = 1\")")
-            @test (answer["code"], answer["reason"]) == (1, "code in an instance can not send the command set")
+            answer = ask_json(send, "evaluate", "work", "ask_server([\"start\", \"main\", \"other\"], \"\")")
+            @test (answer["code"], answer["reason"]) == (1, "code in an instance can not send the command start")
             @test value("length(find_uses(program, [\"Row\"]))") == "1"
+        end
+    end
+
+    @testset "the second example of section 3 makes one program, and an error at caller 25 makes none" begin
+        with_instance_server(; program = CALLERS_PROGRAM) do send, server, folder
+            ask_json(send, "start", "main", "work")
+            # The newest program of the store, so the edit of the request must have the next number.
+            old = set_program!(send, CALLERS_PROGRAM * "\nconst LIMIT = 1\n")
+            answer = ask_json(send, "evaluate", "work", make_callers_code(; stop = 25))
+            @test (answer["code"], answer["outcome"], answer["reason"], haskey(answer, "edit")) == (1, "stopped", "the code stops at caller 25", false)
+            @test (ask_json(send, "show", "main", "caller_1")["program"], count_changed_callers(send)) == (old, 0)
+            @test ask_json(send, "evaluate", "work", "count")["code"] == 1
+            answer = ask_json(send, "evaluate", "work", make_callers_code())
+            @test (answer["code"], answer["outcome"], answer["value"], answer["changed"]) == (0, "passed", "40", ["count"])
+            edit = answer["edit"]
+            @test (edit["program"], length(edit["changes"]), edit["errors"]) == (old + 1, 40, [])
+            @test all(change["change"] == "changed" for change in edit["changes"])
+            @test (ask_json(send, "show", "main", "caller_1")["program"], count_changed_callers(send)) == (old + 1, 40)
+            # The instance keeps its program, so the answer names the newer one of the branch.
+            @test answer["newer"]["program"] == old + 1
+            @test ask_json(send, "evaluate", "work", "caller_1(Table([1, 2]))")["value"] == "3"
+        end
+    end
+
+    @testset "the reads of a request see its edits, and a request changes only the branch of its instance" begin
+        with_instance_server(; program = CALLERS_PROGRAM) do send, server, folder
+            send("branch", "other", "main")
+            ask_json(send, "start", "main", "work")
+            new_text = "function caller_1(table::Table)\n    return sum_column(table, 3)\nend"
+            answer = ask_json(send, "evaluate", "work", "set_text!(program, \"$(escape_string(new_text))\")\nget_text(program, \"caller_1\")")
+            @test (answer["code"], answer["value"]) == (0, repr(new_text))
+            @test ask_json(send, "show", "main", "caller_1")["text"] == new_text
+            answer = ask_json(send, "evaluate", "work", "set_text!(get_program(\"other\"), \"const LIMIT = 3\")")
+            @test (answer["code"], answer["reason"]) == (1, "a request changes only the branch of its instance")
+            # An edit that the program refuses is an error of the code, and no edit of the request takes effect.
+            old = ask_json(send, "show", "main", "caller_1")["program"]
+            answer = ask_json(send, "evaluate", "work", "delete_thing!(program, \"caller_2\")\nset_text!(program, \"function broken(\")")
+            @test (answer["code"], answer["outcome"], haskey(answer, "edit")) == (1, "stopped", false)
+            @test contains(answer["reason"], "errors")
+            @test (ask_json(send, "show", "main", "caller_2")["program"], ask_json(send, "show", "main", "caller_2")["text"]) ==
+                  (old, "function caller_2(table::Table)\n    return sum_column(table, 1)\nend")
+        end
+    end
+
+    @testset "two agents on one branch never lose an edit" begin
+        with_instance_server(; program = CALLERS_PROGRAM) do send, server, folder
+            ask_json(send, "start", "main", "work")
+            started = ask_json(send, "show", "main", "caller_1")["program"]
+            limit = 1_000_000
+            duration = ask_json(send, "evaluate", "work", "count_steps($limit)")["milliseconds"]
+            wait = max(limit, round(Int, limit * 3000 / max(duration, 1)))
+            # The other agent changes another function while the code waits: the edit of the request is merged into its program.
+            long = @async ask_json(send, "evaluate", "work", make_callers_code(; wait))
+            sleep(0.5)
+            other = set_program!(send, replace(CALLERS_PROGRAM, "row * column" => "row * column * 10"))
+            @test !istaskdone(long)
+            answer = fetch(long)
+            @test (answer["code"], answer["value"], answer["edit"]["program"]) == (0, "40", other + 1)
+            @test count_changed_callers(send) == 40
+            @test contains(ask_json(send, "show", "main", "sum_column")["text"], "row * column * 10")
+            # The other agent changes a caller that the code changes too: the merge has a conflict, so the request changes nothing.
+            ask_json(send, "evaluate", "work", "marker = 1")
+            code = "set_text!(program, replace_text(get_text(program, \"caller_1\"), \"(table, 2)\", \"(table, 4)\"))\ncount_steps($wait)\nmarker = 2"
+            long = @async ask_json(send, "evaluate", "work", code)
+            sleep(0.5)
+            newest = ask_json(send, "show", "main", "caller_1")["program"]
+            @test first(send("set", "main"; input = "function caller_1(table::Table)\n    return sum_column(table, 5)\nend")) == 0
+            @test !istaskdone(long)
+            answer = fetch(long)
+            @test (answer["code"], answer["outcome"], answer["reason"], answer["changed"]) == (1, "stopped", "the edit of the request did not take effect", [])
+            @test !isempty(answer["edit"]["conflicts"])
+            @test ask_json(send, "evaluate", "work", "marker")["value"] == "1"
+            @test contains(ask_json(send, "show", "main", "caller_1")["text"], "(table, 5)")
+            @test ask_json(send, "show", "main", "caller_1")["program"] == newest + 1
+            @test started < other
         end
     end
 
