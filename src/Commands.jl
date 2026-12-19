@@ -332,8 +332,10 @@ function find_change_kinds(before::CheckedProgram, after::CheckedProgram, edited
         return (; thing, slot, change)
     end
     # A field that is new or that goes away is in the content of its struct. A method says the change of its function too, but not the comment of the function.
+    # A struct has a text of its own, so a method does not say its change.
+    is_function(thing) = (content = get_content(after, before, thing); content !== nothing && content.definition === nothing && !is_group(content))
     said = Set((get_thing(content.definition), change) for (; thing, change) in kinds for content in (get_content(after, before, thing),)
-               if content !== nothing && content.definition isa FunctionDefinition)
+               if content !== nothing && content.definition isa FunctionDefinition && is_function(get_thing(content.definition)))
     has_comment(thing) = startswith(get_content(after, before, thing).text, '#')
     is_said(thing, change) = change != "changed" && (thing, change) in said && !(change in ("added", "removed") && has_comment(thing))
     # Two things can have the same slot, such as a method that went away and a new one. Then the long numbers give the order.

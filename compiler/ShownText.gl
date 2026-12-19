@@ -27,7 +27,7 @@ function is_name_enough(bound::BoundProgram, index::Int)
         entry = get_named_things!(bound, thing.name)
         return length(entry.things) == 1
     elseif is_field(thing)
-        for other in load_members!(bound, thing.owner)
+        for other in list_struct_fields(bound, thing.owner)
             if other != index && load_thing!(bound, other).name == thing.name
                 return false
             end

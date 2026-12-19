@@ -2,7 +2,8 @@
 
 > **Status (2026-12-19):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1, the probe, is
 > done. Parts 1 to 3 of step 2 are done: abstract types, unions, `nothing`, the boxes, the selection of a method in the compiler, and the calls
-> that select their method when the program runs, with the record of a test and `===` of two values of open types. Part 4 is next. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
+> that select their method when the program runs, with the record of a test and `===` of two values of open types. Part 4.1 is done: the methods of a type outside of their struct, and the default
+> constructor as a method. Part 4.2 is next: a method inside its struct. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
 > after the server is a Giulia program. [Section 16](#16-the-order-of-the-language-plans) has the reason and the order of all language plans.
 
 ## 1. The goal
@@ -722,8 +723,30 @@ goes after the struct, where Julia gives it the same meaning.
 
 **Two sub-parts:**
 
-- [ ] **4.1:** a method of a type outside of its struct, the default constructor as a method, `new` in the checker and the code, and the
-  method of a struct in the store. Julia already reads this text, so the parser and the printer do not change.
+- [x] **4.1:** a method of a type outside of its struct, the default constructor as a method, `new` in the checker and the code, and the
+  method of a struct in the store. Julia already reads this text, so the parser and the printer do not change. Done on 2026-12-19
+  (decision 106). Facts of the work:
+    - `new` is a fixed name before `ccall`, so the numbers of the names after it grew by one. A program can not have a function `new`. Julia
+      allows one outside of a struct, so this is a limit in [language.md](../../documentation/package/compiler/language.md). The program of the
+      test "how two programs differ" of `QueryTest.jl` had a function `new()`, which is `other()` now.
+    - A call of a struct finds the types of its values first. With a value of an open type, it goes to `select Row(T)`, also when the struct has no
+      method of its own. Without such a value and without a method, it keeps the checks of the fields and their messages.
+    - The store needs two lists: `list_struct_fields` and `list_thing_methods`. The database store writes only the fields with the content of a
+      struct, and it loads the methods of a struct from the users of its number, as for a function.
+    - The binder takes a method of a struct that the text defines after all other definitions, so that it finds the struct. A text of a whole
+      program has one part for each group, so the names of the structs come from all parts. In a whole text, a method belongs to the struct of
+      the text, or to a function, or to a struct in a group that the text does not cover.
+    - The load gives names to the types first and to the methods after them. A struct has its own text, so it gets no line of a function.
+    - The random merges of `MergeTest.jl` found that a merge made the line `function Row end` of a struct that one side deleted and to which the other
+      side gave a method. A struct now stays while it has a method, as a function does, and the rule of the comparison says it too.
+    - The new test of a whole text found that a struct moved into the group of its first method at each whole text, as the line of a function does.
+      Only a function has such a line now.
+    - The random comparisons `servers` and `store` found a fault of the compiler: while more than one thing changed, two methods of a struct had
+      the same types for a moment, and the delete of one of them also took the fields, which have no slot, as such methods. The functions that
+      compare slots or names of members now take only the methods or only the fields of a struct.
+    - The random comparison `queries` found two more faults. A method of a struct said the change of its struct in `compare`, as a method says
+      that of its function; but a struct has a text of its own, so it is in the answer now. And `uses` of a method of a struct counted the name of
+      the struct as a type and each call of the default constructor; now only a call that selects the method counts.
 - [ ] **4.2:** the text: a method inside a struct in the parser, the reader, the comments and the printer.
 
 **A limit that stays:** a value of an open type that Julia would convert for the default constructor stops the run, because no method fits.

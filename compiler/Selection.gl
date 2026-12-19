@@ -9,7 +9,7 @@ function compute_selection(program::Program, slot::Int)
     names = program.names
     types = get_slot_types(names, slot)
     fitting = Int[]
-    for method in read_lines(program, ask(program, ASK_METHODS, find_function_name(program, slot)))
+    for method in list_methods(program, find_function_name(program, slot))
         if fits_types(program, types, get_slot_types(names, method))
             push!(fitting, method)
         end
@@ -46,6 +46,74 @@ function accepts_fewer_types(program::Program, method::Int, other::Int)
     method_types = get_slot_types(program.names, method)
     other_types = get_slot_types(program.names, other)
     return fits_types(program, method_types, other_types) && !fits_types(program, other_types, method_types)
+end
+
+# ------------------------------------------------------------------------------------------------------------- the default constructor
+
+# A struct without an inner method has a default constructor: the made slot `new Row(String, Int)`, with the types of the fields. Its tree is
+# `function Row(text::String, count::Int) return new(text, count) end`. An inner method is one that calls `new`, because in Julia only a method
+# inside its struct can call it.
+const NEW_SLOT_START = "new "
+
+# The methods of a name: those of `ASK_METHODS`, and the default constructor of a struct.
+function list_methods(program::Program, name::Int)
+    methods = read_lines(program, ask(program, ASK_METHODS, name))
+    constructor = find_default_constructor(program, name)
+    if constructor != 0
+        push!(methods, constructor)
+    end
+    return methods
+end
+
+# The slot of the default constructor of a struct, or 0 when the name is no struct or when the struct has an inner method.
+function find_default_constructor(program::Program, name::Int)
+    if !has_layout(program, name)
+        return 0
+    end
+    for method in read_lines(program, ask(program, ASK_METHODS, name))
+        if calls_new(ask_tree(program, method))
+            return 0
+        end
+    end
+    slot = get_slot!(program.names, name, ask_layout(program, name).field_types)
+    return make_selection_slot(program.names, NEW_SLOT_START, slot)
+end
+
+# The slot of a method as a person sees it. The default constructor `new Row(String, Int)` is `Row(String, Int)`, as in Julia.
+function get_shown_method(names::TextTable, method::Int)
+    if has_slot_start(names, method, NEW_SLOT_START)
+        return get_inner_slot(names, method)
+    end
+    return method
+end
+
+# Whether a tree calls `new`.
+function calls_new(node::Node)::Bool
+    if node.kind == NODE_CALL && node.name == NAME_NEW
+        return true
+    end
+    for child in node.children
+        if calls_new(child)
+            return true
+        end
+    end
+    return false
+end
+
+# The tree of the default constructor in a slot `new Row(String, Int)`. The arguments have the names of the fields.
+function make_constructor_tree(program::Program, slot::Int)
+    names = program.names
+    call = get_inner_slot(names, slot)
+    name = find_function_name(program, call)
+    layout = ask_layout(program, name)
+    arguments = Node[]
+    values = Node[]
+    for index in 1:length(layout.field_names)
+        push!(arguments, make_node(NODE_TYPED_NAME, layout.field_names[index], [make_node(NODE_NAME, layout.field_types[index], Node[])]))
+        push!(values, make_node(NODE_NAME, layout.field_names[index], Node[]))
+    end
+    body = make_node(NODE_BLOCK, 0, [make_node(NODE_RETURN, 0, [make_node(NODE_CALL, NAME_NEW, values)])])
+    return make_node(NODE_FUNCTION, name, [make_node(NODE_LIST, 0, arguments), make_node(NODE_NONE, 0, Node[]), body])
 end
 
 # ------------------------------------------------------------------------------------------------------------- a call with open values
@@ -141,7 +209,7 @@ function find_possible_methods(program::Program, call::Int)
     names = program.names
     types = get_slot_types(names, call)
     possible = Int[]
-    for method in read_lines(program, ask(program, ASK_METHODS, find_function_name(program, call)))
+    for method in list_methods(program, find_function_name(program, call))
         method_types = get_slot_types(names, method)
         can_fit = length(method_types) == length(types)
         for index in 1:length(types)

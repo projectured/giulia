@@ -185,7 +185,14 @@ function write_content!(bound::BoundProgram, thing::Thing, number::Int, content:
     owner = 0
     slot = 0
     if thing.kind == NODE_STRUCT || thing.kind == NODE_MUTABLE_STRUCT
-        members = store_things!(bound, thing.members)
+        # The content names the fields. The methods of the struct name it as their owner.
+        fields = Int[]
+        for member in thing.members
+            if is_field(load_thing!(bound, member))
+                push!(fields, member)
+            end
+        end
+        members = store_things!(bound, fields)
     elseif thing.kind == NODE_FUNCTION
         owner = store_things!(bound, [thing.owner])[1]
         write_user!(link.store, owner, number)

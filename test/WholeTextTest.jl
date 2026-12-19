@@ -117,6 +117,21 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
         end
     end
 
+    @testset "a method of a struct" begin
+        with_two_groups() do server, ask, show
+            set_whole(text, group...) = find_changes(ask("set", "main", group..., "--whole"; input = text))
+            # The method stands in another group than its struct.
+            method = "function State(position::Int)\n    return State(position, 1)\nend\n"
+            text = replace(TWO_GROUPS, "\n# group state.gl" => "\n" * method * "\n# group state.gl")
+            @test set_whole(text) == ["added State(Int)"] && show() == text
+            @test set_whole(text) == [] && set_whole(show("motion.gl"), "motion.gl") == [] && show() == text
+            # Without the struct, the method belongs to a function.
+            without = replace(text, r"struct State\n.*?\nend\n\n"s => "")
+            set_whole(without)
+            @test show() == without && length(Giulia.find_things(get_checked_program(server.store, "main"), "State")) == 1
+        end
+    end
+
     @testset "the text is a whole group" begin
         with_two_groups() do server, ask, show
             set_whole(text, group) = find_changes(ask("set", "main", group, "--whole"; input = text))

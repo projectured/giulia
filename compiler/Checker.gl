@@ -207,11 +207,14 @@ end
 function check_function_once(program::Program, slot::Int, tree::Node, known_types::Vector{Int})
     checker = make_checker(program, slot, tree, false, known_types)
     name = get_text(program.names, tree.name)
+    # The default constructor has the types of the fields, and an inner method takes its place.
+    if has_layout(program, tree.name) && !calls_new(tree) &&
+       has_same_numbers(get_slot_types(program.names, slot), ask_layout(program, tree.name).field_types)
+        add_check_error!(checker, tree, combine_texts([get_text(program.names, slot), " has the types of the fields of ", name,
+            "; this method makes the value with `new`"]))
+    end
     if !is_thing_number(name)
         # The long number of a thing belongs to nothing else. Only a program without numbers can have this error.
-        if has_layout(program, tree.name)
-            add_check_error!(checker, tree, combine_texts([name, " is also the name of a struct"]))
-        end
         constant = ask_tree(program, tree.name)
         if constant.kind == NODE_CONSTANT
             add_check_error!(checker, tree, combine_texts([name, " is also the name of a constant"]))
@@ -939,15 +942,15 @@ function find_named_field_type!(checker::FunctionChecker, node::Node, type::Int,
     return find_type!(checker, layout.field_types[found], node)
 end
 
-# A call of a struct makes a value of it. The types of the arguments select the function of another call.
+# The types of the arguments select the function of a call. A call of a struct selects from its methods and its default constructor, and a
+# struct without a method of its own has the checks of its fields.
 function find_call_type!(checker::FunctionChecker, node::Node)
     if node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION
         return find_language_call_type!(checker, node)
     elseif is_number_type(node.name) || node.name == NAME_STRING
         return find_conversion_type!(checker, node)
-    elseif has_layout(checker.program, node.name)
-        return find_struct_type!(checker, node)
     end
+    program = checker.program
     types = Int[]
     has_error = false
     for argument in node.children
@@ -955,11 +958,14 @@ function find_call_type!(checker::FunctionChecker, node::Node)
         push!(types, type)
         has_error = has_error || type == 0
     end
-    if has_error
+    is_open = !has_error && has_open_type(program, types)
+    if !is_open && has_layout(program, node.name) && ask(program, ASK_METHODS, node.name) == ""
+        return find_struct_type!(checker, node, node.name, types)
+    elseif has_error
         return 0
     end
-    slot = get_slot!(checker.program.names, node.name, types)
-    if has_open_type(checker.program, types)
+    slot = get_slot!(program.names, node.name, types)
+    if is_open
         return find_select_type!(checker, node, slot)
     end
     return find_called_type!(checker, node, slot)
@@ -1011,7 +1017,9 @@ end
 # The type that a function of the language gives. The reader already counted its arguments.
 function find_language_call_type!(checker::FunctionChecker, node::Node)
     user = get_text(checker.program.names, node.name)
-    if node.name == NAME_GC
+    if node.name == NAME_NEW
+        return find_new_type!(checker, node)
+    elseif node.name == NAME_GC
         if length(node.children) == 1
             check_type_of!(checker, node.children[1], NAME_BOOL, user)
         end
@@ -1087,7 +1095,7 @@ function find_called_type!(checker::FunctionChecker, node::Node, slot::Int)
         if !has_number(read_lines(program, ask(program, ASK_METHODS, node.name)), slot)
             method = select_method!(checker, node, slot)
         end
-        if method != 0
+        if method != 0 && !has_slot_start(program.names, method, NEW_SLOT_START)
             add_call!(checker, node, method)
         end
         return 0
@@ -1098,6 +1106,9 @@ function find_called_type!(checker::FunctionChecker, node::Node, slot::Int)
         method = select_method!(checker, node, slot)
         if method == 0
             return 0
+        elseif has_slot_start(program.names, method, NEW_SLOT_START)
+            # The code makes the value in place, as `new` does.
+            return find_type!(checker, node.name, node)
         end
         result = ask(program, ASK_RESULT_TYPE, method)
     end
@@ -1124,7 +1135,7 @@ function select_method!(checker::FunctionChecker, node::Node, slot::Int)
     else
         texts = String[]
         for method in methods
-            push!(texts, get_text(program.names, method))
+            push!(texts, get_text(program.names, get_shown_method(program.names, method)))
         end
         call = get_text(program.names, slot)
         add_check_error!(checker, node, combine_texts(["the call ", call, " fits ", join_texts(texts, " and "), ", and none of them accepts fewer types; ",
@@ -1150,15 +1161,15 @@ end
 
 function add_missing_function!(checker::FunctionChecker, node::Node, slot::Int)
     name = get_text(checker.program.names, node.name)
-    slots = ask(checker.program, ASK_METHODS, node.name)
-    if slots == "" && is_thing_number(name) && has_thing(checker.program, node.name) && !is_constant(checker.program, node.name)
+    methods = list_methods(checker.program, node.name)
+    if length(methods) == 0 && is_thing_number(name) && has_thing(checker.program, node.name) && !is_constant(checker.program, node.name)
         add_check_error!(checker, node, combine_texts([name, " has no method"]))
-    elseif slots == ""
+    elseif length(methods) == 0
         add_check_error!(checker, node, describe_missing_thing(checker.program, node.name, "there is no function or struct ", "function"))
     else
         texts = String[]
-        for other in read_lines(checker.program, slots)
-            push!(texts, get_text(checker.program.names, other))
+        for other in methods
+            push!(texts, get_text(checker.program.names, get_shown_method(checker.program.names, other)))
         end
         text = get_text(checker.program.names, slot)
         add_check_error!(checker, node, combine_texts(["there is no ", text, "; ", name, " exists as ", join_texts(texts, ", ")]))
@@ -1170,21 +1181,37 @@ function is_constant(program::Program, name::Int)
     return tree.kind == NODE_CONSTANT
 end
 
-function find_struct_type!(checker::FunctionChecker, node::Node)
-    type = find_type!(checker, node.name, node)
-    layout = get_layout!(checker, node.name)
-    name = get_text(checker.program.names, node.name)
+# The checks of the default constructor and of `new`: a value for each field, of a subtype of the type of the field. `types` are those of the
+# values.
+function find_struct_type!(checker::FunctionChecker, node::Node, name::Int, types::Vector{Int})
+    program = checker.program
+    type = find_type!(checker, name, node)
+    layout = get_layout!(checker, name)
     if length(node.children) != length(layout.field_names)
-        for argument in node.children
-            find_value_type!(checker, argument)
-        end
-        add_check_error!(checker, node, combine_texts([name, " has ", make_number_text(length(layout.field_names)), " fields, it gets ",
-            make_number_text(length(node.children)), " values"]))
+        add_check_error!(checker, node, combine_texts([get_text(program.names, name), " has ", make_number_text(length(layout.field_names)),
+            " fields, it gets ", make_number_text(length(node.children)), " values"]))
         return 0
     end
     for index in 1:length(node.children)
-        field = get_text(checker.program.names, layout.field_names[index])
-        check_fits!(checker, node.children[index], layout.field_types[index], combine_texts(["field ", field]))
+        field_type = layout.field_types[index]
+        if types[index] != 0 && field_type != 0 && !is_subtype(program, types[index], field_type)
+            field = get_text(program.names, layout.field_names[index])
+            add_check_error!(checker, node.children[index], combine_texts(["field ", field, " needs ", get_text(program.names, field_type), ", ",
+                describe_value(checker, node.children[index]), " gives ", get_text(program.names, types[index])]))
+        end
     end
     return type
+end
+
+# `new(...)` in a method of a struct makes a value of the struct from its fields.
+function find_new_type!(checker::FunctionChecker, node::Node)
+    types = Int[]
+    for argument in node.children
+        push!(types, find_value_type!(checker, argument))
+    end
+    if checker.is_request || !has_layout(checker.program, checker.tree.name)
+        add_check_error!(checker, node, "`new` makes a value only in a method of a struct")
+        return 0
+    end
+    return find_struct_type!(checker, node, checker.tree.name, types)
 end

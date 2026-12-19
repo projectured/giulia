@@ -104,6 +104,38 @@ load_helpers("Example", "JuliaComparison", "NamedProgram", "RandomProgram", "Ser
         end
     end
 
+    @testset "a method of a struct runs again only the tests whose selection it changes" begin
+        program = """
+            struct Box
+                size::Int
+            end
+            function make_box(value)
+                return Box(value)
+            end
+            function test_number()
+                return make_box(2).size == 2
+            end
+            function test_text()
+                return make_box("2").size == 2
+            end
+            """
+        method = "function Box(text::String)\n    return Box(ncodeunits(text) + 1)\nend\n"
+        mktempdir() do folder
+            with_open_server(folder) do server, send
+                @test set_without_tests(server, "main", program)
+                exit_code, answer = send("test", "main")
+                @test exit_code == 1 && read_list(answer, "ran") == Set(["test_number()", "test_text()"])
+                @test set_without_tests(server, "main", method)
+                exit_code, answer = send("test", "main")
+                @test exit_code == 0 && read_list(answer, "ran") == Set(["test_text()"])
+            end
+            with_server_process(folder) do send
+                exit_code, answer = send("test", "main")
+                @test exit_code == 0 && read_list(answer, "ran") == Set()
+            end
+        end
+    end
+
     @testset "the answers" begin
         with_server() do server
             function ask(arguments...; input = "")

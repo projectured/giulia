@@ -45,6 +45,9 @@ machine. So a block has the same bytes in each process, and its key can be the h
   at each place, and calls the entry `open width(M)` or `boxed width(M)` that the run process gives, with each argument as one pointer. The block
   `methods width(Item)` lists the methods that can fit, the types that each accepts, and which one accepts fewer types than which other one
   ([decision 103](../../design/architecture-decisions.md#103-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)).
+- **The default constructor.** The slot `new Row(String, Int)` has the code of `function Row(text::String, count::Int) return new(text, count) end`,
+  which the compiler makes from the fields of `Row`. When the compiler selects it for a call, the code of the caller makes the value in place
+  ([decision 106](../../design/architecture-decisions.md#106-a-method-of-a-type-is-a-method-of-its-struct-and-the-default-constructor-is-one-of-them)).
 - **C functions.** A C function has a slot, such as `ccall((:strlen, LIBC))`. Its block gives the address of the function.
   The text of this block has the version of the library, so a new library gives it another key.
 - **Fixed values.** A `ccall` that gives C the address of a text or of the elements of an array sets the bit of C in the value, so the value does not

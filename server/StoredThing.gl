@@ -155,7 +155,8 @@ end
 function load_members!(bound::BoundProgram, index::Int)
     thing = load_thing!(bound, index)
     stored = get_stored_thing!(bound, index)
-    if !stored.has_members && (thing.kind == NODE_FUNCTION_NAME || thing.kind == KIND_GROUP)
+    # The fields of a struct come with its content, and its methods from the store.
+    if !stored.has_members && (thing.kind == NODE_FUNCTION_NAME || thing.kind == KIND_GROUP || is_struct_thing(thing))
         stored.has_members = true
         known = copy(thing.members)
         candidates = Int[]
@@ -167,7 +168,7 @@ function load_members!(bound::BoundProgram, index::Int)
         for other in candidates
             member = load_thing!(bound, other)
             is_member = member.group == index
-            if thing.kind == NODE_FUNCTION_NAME
+            if thing.kind != KIND_GROUP
                 is_member = member.owner == index && member.kind == NODE_FUNCTION
             end
             if is_member && !has_number(known, other)

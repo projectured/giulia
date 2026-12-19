@@ -19,8 +19,8 @@ function find_things(bound::BoundProgram, reference::String)::Vector{Int}
     dot = find_byte(reference, 46)
     if parenthesis != 0
         for owner in find_things(bound, get_text_part(reference, 1, parenthesis - 1))
-            if load_thing!(bound, owner).kind == NODE_FUNCTION_NAME
-                for index in load_members!(bound, owner)
+            if load_thing!(bound, owner).kind == NODE_FUNCTION_NAME || is_struct_thing(load_thing!(bound, owner))
+                for index in list_thing_methods(bound, owner)
                     if is_slot_meant(bound, get_text(names, load_thing!(bound, index).slot), get_text_part(reference, parenthesis, ncodeunits(reference)))
                         push!(found, index)
                     end
@@ -316,8 +316,8 @@ function delete_found_thing!(bound::BoundProgram, index::Int, reference::String)
     elseif thing.kind == KIND_GROUP && length(load_members!(bound, index)) > 0
         refuse!(bound, combine_texts(["the group ", reference, " is not empty"]))
     else
-        if thing.kind == NODE_FUNCTION_NAME
-            for method in copy(load_members!(bound, index))
+        if thing.kind == NODE_FUNCTION_NAME || is_struct_thing(thing)
+            for method in copy(list_thing_methods(bound, index))
                 remove_thing!(bound, method)
             end
         end
@@ -390,8 +390,8 @@ function move_thing!(bound::BoundProgram, reference::String, group_name::String,
         return
     end
     moved = [index]
-    if thing.kind == NODE_FUNCTION_NAME
-        for method in sort_things(bound, load_members!(bound, index))
+    if thing.kind == NODE_FUNCTION_NAME || is_struct_thing(thing)
+        for method in sort_things(bound, list_thing_methods(bound, index))
             push!(moved, method)
         end
     end

@@ -264,7 +264,27 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors("struct A\n list::Vector{B}\nend\nstruct B\n list::Vector{A}\nend") == Dict("A" => [(1, "A holds itself")], "B" => [(1, "B holds itself")])
         @test isempty(find_check_errors("struct A\n list::Vector{Vector{A}}\nend"))
         @test find_check_errors("const f = 1\nfunction f()\n return 1\nend") == Dict("f()" => [(1, "f is also the name of a constant")])
-        @test find_check_errors(STATE * "function State(x::Int)\n return 1\nend") == Dict("State(Int)" => [(1, "State is also the name of a struct")])
+    end
+
+    @testset "a method of a struct, the default constructor and `new`" begin
+        # A method of a struct stands beside the default constructor, which the code calls in place.
+        @test isempty(find_check_errors(STATE * "function State(x::Int)\n return State(x, 0)\nend\nfunction f()\n return State(5)\nend\nfunction g()\n return State(1, 2)\nend"))
+        @test find_check_errors(STATE * "function State(position::Int, speed::Int)\n return 1\nend") ==
+              Dict("State(Int, Int)" => [(1, "State(Int, Int) has the types of the fields of State; this method makes the value with `new`")])
+        @test find_check_errors(STATE * "function State(x::Bool)\n return State(1, 2)\nend\nfunction f()\n return State(\"a\")\nend") ==
+              Dict("f()" => [(2, "there is no State(String); State exists as State(Bool), State(Int, Int)")])
+        # A method that calls `new` is an inner method, and the struct then has no default constructor.
+        @test isempty(find_check_errors(STATE * "function State(position::Int)\n return new(position, 0)\nend\nfunction f()\n return State(1)\nend"))
+        @test find_check_errors(STATE * "function State(position::Int)\n return new(position, 0)\nend\nfunction f()\n return State(1, 2)\nend") ==
+              Dict("f()" => [(2, "there is no State(Int, Int); State exists as State(Int)")])
+        @test find_check_errors(STATE * "function State(position::Int)\n return new(position)\nend") == Dict("State(Int)" => [(2, "State has 2 fields, it gets 1 values")])
+        @test find_check_errors(STATE * "function State(position::Bool)\n return new(position, 1)\nend") ==
+              Dict("State(Bool)" => [(2, "field position needs Int, position gives Bool")])
+        @test find_check_errors("function f()\n return new(1)\nend") == Dict("f()" => [(2, "`new` makes a value only in a method of a struct")])
+        # A value of an open type selects from the methods and the default constructor when the program runs.
+        holder = "abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\nstruct Holder\n shape::Shape\nend\n"
+        @test isempty(find_check_errors(holder * "function Holder(size::Int)\n return Holder(Box(size))\nend\nfunction f(x::Any)::Holder\n return Holder(x)\nend"))
+        @test isempty(find_check_errors(holder * "function f(x::Any)::Holder\n return Holder(x)\nend"))
     end
 
     @testset "a function that calls itself has a written result type" begin

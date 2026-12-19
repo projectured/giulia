@@ -83,12 +83,14 @@ giulia compare main agent-a
 ```
 
 - **`uses`** gives a call with all its lines. The name of a function means all its methods. `wrap(Int)` means one method, and then only the calls of this method count. A
-  call with an error counts for each method, because the checker does not know which one it means. When a name means more than one thing, the answer has an entry for each one. Under `unbound` are
+  call with an error counts for each method, because the checker does not know which one it means. A method of a struct, such as `Row(String)`, counts only the calls that
+  select it: the name `Row` as a type and a call of the default constructor use the struct. When a name means more than one thing, the answer has an entry for each one. Under `unbound` are
   the definitions where the same name has no thing yet.
 - **`list`** with a text searches the definitions with their comments, and the comments of the groups. The text is a part of one line.
 - **`compare`** says for each thing one of these: `added` and `removed`, with the whole text; `changed`, with the lines; `bound`, when the text is equal and a name in it means another thing;
   `renamed`, `moved` and `renumbered`. `line` is the line in the first branch. The definitions that only use a renamed thing are not in the answer. A removed
-  thing has the name of the first branch.
+  thing has the name of the first branch. The line of a function is in the answer only when its methods do not say the same change, or when its comment changed. A struct
+  has a text of its own, so it is in the answer also when its methods changed in the same way.
 - **The limit.** The entries of an answer of `uses`, `list` and `compare` have at most 10,000 characters together. `left_out` is the number of the entries that did not fit, and `--all` gives
   each entry. `show` has no limit, because an agent changes its text and sends it back.
 

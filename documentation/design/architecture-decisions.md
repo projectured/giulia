@@ -1590,6 +1590,34 @@ assistant.
 - **Shown by:** `run_open_identity` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which compares each two of 21 values with `===` and
   gives the result of stock Julia. It found that a field of type `Any` must count as a pointer, not as a part.
 
+## 106. A method of a type is a method of its struct, and the default constructor is one of them
+
+**Built** in part 4.1 of step 2 of the same plan. **The owner** approved methods of a type with section 4 of the plan. The form in the store and in
+the compiler is **a proposal** of the assistant in "The design of part 4" of the plan.
+
+- **In the store,** `function Row(item::Label)` is a method thing whose owner is the struct thing `Row`. So the name `Row` stays with one thing,
+  and the struct has its fields and its methods as members. A content names the fields, and the store writes only these with it.
+- **An inner method** is a method that calls `new`. In Julia only a method inside its struct can call `new`, and each such method makes the value
+  with `new` or calls one that does. So the content holds the fact, and the store needs no field for it.
+- **The default constructor** is the made slot `new Row(String, Int)`, with the types of the fields. Its tree is
+  `function Row(text::String, count::Int) return new(text, count) end`, which the compiler makes from the fields. A struct with an inner method
+  has none, as in Julia.
+- **A call `Row(x)`** selects from the methods of `Row` and the default constructor, as each other call does: the compiler for exact types, and
+  the run process for values of open types. When the compiler selects the default constructor, the code makes the value in place. A struct
+  without a method of its own keeps the checks of its fields and their messages.
+- **`new`** is a function of the language. In a method of a struct, it makes the value from the fields, with the checks of the default
+  constructor. A method with exactly the types of the fields must call `new`, because it takes the place of the default constructor.
+- **Why:** the default constructor then needs no rule of its own in the selection, in the code, in the record of a test and in the run process.
+  A method of a type changes the result of a test only where it wins, as each other method does.
+- **Rejected:** a field of the method thing that says that it stands inside its struct. The content already says it.
+- **Rejected:** a function thing `Row` beside the struct thing `Row`. A use of the name then means two things.
+- **Cost:** a call of a struct asks for the trees of the methods of the struct, to find an inner method. A program can not have a function with
+  the name `new`, which Julia allows outside of a struct.
+- **Shown by:** `run_type_methods` and `fail_type_method` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which give the result of stock
+  Julia, the test "a method of a struct, the default constructor and `new`" of [CheckerTest.jl](../../test/CheckerTest.jl), the tests "a method
+  of a struct" of [BinderTest.jl](../../test/BinderTest.jl) and [LoadTest.jl](../../test/LoadTest.jl), and the test "a method of a struct runs
+  again only the tests whose selection it changes" of [ServerTest.jl](../../test/ServerTest.jl) and of [NewServerTest.jl](../../test/NewServerTest.jl).
+
 ## Open decisions
 
 | Question | Used now |

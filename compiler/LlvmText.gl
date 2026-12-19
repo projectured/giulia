@@ -621,6 +621,8 @@ function write_value!(writer::LlvmWriter, node::Node)::String
         return write_c_call!(writer, node)
     elseif node.name >= FIRST_SIGN && node.name <= LAST_SIGN
         return write_operator!(writer, node)
+    elseif node.name == NAME_NEW
+        return write_call!(writer, node)
     elseif node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION
         return write_language_call!(writer, node)
     elseif is_number_type(node.name)

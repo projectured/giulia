@@ -661,7 +661,7 @@ function get_argument_count(name::Int)
     if is_number_type(name) || name == NAME_STRING || name == NAME_LENGTH || name == NAME_POP || name == NAME_COPY || name == NAME_NCODEUNITS ||
        name == NAME_TYPEOF || name == NAME_ERROR || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_OBJECTID
         return 1
-    elseif name >= FIRST_FUNCTION && name < LAST_FUNCTION
+    elseif name >= FIRST_FUNCTION && name < NAME_NEW
         return 2
     end
     return 0

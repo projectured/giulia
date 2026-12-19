@@ -116,18 +116,6 @@ function get_group_text!(bound::BoundProgram, group::Int, first_methods::Vector{
     return saved.text
 end
 
-function has_same_numbers(numbers::Vector{Int}, others::Vector{Int})
-    if length(numbers) != length(others)
-        return false
-    end
-    for index in 1:length(numbers)
-        if numbers[index] != others[index]
-            return false
-        end
-    end
-    return true
-end
-
 # Whether a thing of a group has a text in its file. A function without a comment that stands directly before its first method has none, and
 # then the load puts it there.
 function has_line(bound::BoundProgram, members::Vector{Int}, place::Int, first_methods::Vector{Int})
@@ -241,6 +229,8 @@ function get_named_thing(bound::BoundProgram, index::Int, place::Int)
         return index
     elseif place <= length(thing.uses) + 1
         return thing.uses[place - 1]
+    elseif is_struct_thing(thing)
+        return get_entry(list_struct_fields(bound, index), place - 1 - length(thing.uses))
     elseif thing.kind != NODE_FUNCTION_NAME
         return get_entry(load_members!(bound, index), place - 1 - length(thing.uses))
     end
@@ -278,7 +268,7 @@ function print_numbers(bound::BoundProgram, groups::Vector{GroupFile})
                 append_text!(bytes, find_file_name(groups, index))
             end
             append_byte!(bytes, 10)
-            if thing.kind == NODE_FUNCTION_NAME
+            if thing.kind == NODE_FUNCTION_NAME || is_struct_thing(thing)
                 append_methods!(bytes, bound, index)
             end
         end
@@ -306,7 +296,7 @@ end
 
 function append_methods!(bytes::Vector{UInt8}, bound::BoundProgram, function_index::Int)
     owner = load_thing!(bound, function_index)
-    methods = load_members!(bound, function_index)
+    methods = list_thing_methods(bound, function_index)
     if length(methods) == 1
         append_method!(bytes, bound, owner, methods[1])
         return

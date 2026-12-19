@@ -200,7 +200,7 @@ function compute_methods_block(program::Program, slot::Int)
     texts = [get_text(names, call)]
     words = [make_number_text(length(methods)), make_number_text(place_count), ""]
     for method in methods
-        push!(texts, get_text(names, method))
+        push!(texts, get_text(names, get_shown_method(names, method)))
         push!(words, combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(names, start, method)))]))
         method_types = get_slot_types(names, method)
         for place in 1:place_count

@@ -59,12 +59,19 @@ function load_files!(bound::BoundProgram, names::Vector{String}, texts::Vector{S
         return
     end
     remove_missing_things!(load)
-    # Each name has its thing before the first use gets its thing.
+    # Each name has its thing before the first use gets its thing. A method comes after the types, so that a method of a struct finds its struct.
     for file in load.files
         for item in file.items
-            if item > 0
+            if item > 0 && file.definitions[item].tree.kind != NODE_FUNCTION
                 give_definition_name!(load, file.definitions[item], file.things[item])
-            elseif load_thing!(bound, 0 - item).kind == NODE_FUNCTION
+            end
+        end
+    end
+    for file in load.files
+        for item in file.items
+            if item > 0 && file.definitions[item].tree.kind == NODE_FUNCTION
+                give_definition_name!(load, file.definitions[item], file.things[item])
+            elseif item < 0 && load_thing!(bound, 0 - item).kind == NODE_FUNCTION
                 give_function_line!(load, load_thing!(bound, 0 - item).owner)
             end
         end
@@ -295,8 +302,8 @@ function find_old_part!(bound::BoundProgram, text::String, first::Int, last::Int
         index = find_short_thing!(bound, number)
         if index != 0 && has_old_text(bound, index, text, first, last)
             thing = index
-        elseif index != 0 && load_thing!(bound, index).kind == NODE_FUNCTION_NAME
-            for method in load_members!(bound, index)
+        elseif index != 0 && (load_thing!(bound, index).kind == NODE_FUNCTION_NAME || is_struct_thing(load_thing!(bound, index)))
+            for method in list_thing_methods(bound, index)
                 if thing == 0 && has_old_text(bound, method, text, first, last)
                     thing = method
                 end
@@ -460,7 +467,9 @@ function give_definition_name!(load::FileLoad, definition::Definition, index::In
         kind = NODE_FUNCTION_NAME
     end
     set_name!(bound, index, get_name_before_number!(names, definition.tree.name))
-    if is_live(thing) && describe_kind(thing.kind) != describe_kind(kind)
+    if definition.tree.kind == NODE_FUNCTION && is_struct_thing(thing)
+        return
+    elseif is_live(thing) && describe_kind(thing.kind) != describe_kind(kind)
         remove_thing!(bound, index)
     end
     if kind == NODE_FUNCTION_NAME
@@ -470,10 +479,13 @@ function give_definition_name!(load::FileLoad, definition::Definition, index::In
     end
 end
 
-# Give a function the content without a comment, when it is new, and when it has no line of its own now.
+# Give a function the content without a comment, when it is new, and when it has no line of its own now. A struct has its own text.
 function give_function_line!(load::FileLoad, index::Int)
     bound = load.bound
     thing = load_thing!(bound, index)
+    if is_struct_thing(thing)
+        return
+    end
     has_old_comment = find_byte(thing.content, 35) != 0 && get_state(load, index) != LOAD_PLACED && !is_in_other_file(load, index)
     if !is_live(thing) || has_old_comment
         set_content!(bound, index, print_content(bound.program.names, make_node(NODE_FUNCTION_NAME, thing.number, Node[]), Note[]))
@@ -534,10 +546,11 @@ function load_definition!(load::FileLoad, file::LoadedFile, definition::Definiti
     add_to_order!(load, file, index)
 end
 
-# Add a thing to the order of a file. A function without a line of its own stands directly before its first method.
+# Add a thing to the order of a file. A function without a line of its own stands directly before its first method. A struct has its own text.
 function add_to_order!(load::FileLoad, file::LoadedFile, index::Int)
     thing = load_thing!(load.bound, index)
-    if thing.kind == NODE_FUNCTION && get_state(load, thing.owner) != LOAD_PLACED && !is_in_other_file(load, thing.owner)
+    if thing.kind == NODE_FUNCTION && !is_struct_thing(load_thing!(load.bound, thing.owner)) && get_state(load, thing.owner) != LOAD_PLACED &&
+       !is_in_other_file(load, thing.owner)
         load.states[thing.owner] = LOAD_PLACED
         push!(file.order, thing.owner)
     end

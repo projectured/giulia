@@ -35,6 +35,25 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
         end
     end
 
+    @testset "a method of a struct" begin
+        with_stores(2) do folder, ask, (one, other)
+            save(message = "edit") = (ask(one, "save", "main", folder); commit_folder(folder, message))
+            ask(one, "set", "main"; input = EXAMPLE * "\nfunction State(position::Int)\n    return State(position, 0)\nend")
+            # A method that stands before its struct in its file.
+            ask(one, "set", "main", "model/ship.gl"; input = "function Ship(fast::Bool)\n    return Ship(1)\nend\n\nstruct Ship\n    speed::Int\nend")
+            save()
+            @test contains(ask(other, "load", folder, "main"), "\"commits\": 1")
+            @test is_same_program(one, other)
+            ask(one, "set", "main"; input = "function State(position::Int)\n    return State(position, 1)\nend"), save()
+            ask(one, "rename", "main", "State", "Body"), save("rename")
+            ask(one, "set", "main"; input = "function Body(position::Bool)\n    return Body(1, 1)\nend"), save()
+            @test contains(ask(other, "load", folder, "main"), "\"commits\": 3")
+            @test is_same_program(one, other) && contains(ask(other, "show", "main"), "function Body(position::Bool)")
+            ask(one, "delete", "main", "Ship"), save()
+            @test contains(ask(other, "load", folder, "main"), "\"commits\": 1") && is_same_program(one, other)
+        end
+    end
+
     @testset "the store that saved a program knows it" begin
         with_stores(1) do folder, ask, (server,)
             ask(server, "set", "main"; input = "const A = 1"), ask(server, "save", "main", folder), commit_folder(folder)

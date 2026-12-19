@@ -10,7 +10,8 @@ const LANGUAGE_ARGUMENTS = Dict(
     "fail_empty_array" => ["0", "1", "2"],
     "fail_error" => ["", "a reason", "héllo\n"],
     "fail_in_order" => string.(1:9),
-    "fail_open_call" => ["0", "1", "2"])
+    "fail_open_call" => ["0", "1", "2"],
+    "fail_type_method" => ["0", "1"])
 
 @testset "the language" begin
     names = [String(m.captures[1]) for m in eachmatch(r"^function ((?:run|fail)_\w+)\(text::String\)"m, LANGUAGE_PROGRAM)]

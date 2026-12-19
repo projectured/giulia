@@ -146,6 +146,40 @@ const MOTION = """
         @test startswith(refuse(checked, "set"; input = "struct P\n x::Int\nend"), "more than one thing has the name x: xₙ, xₙ")
     end
 
+    @testset "a method of a struct" begin
+        # The method belongs to the thing of the struct, also when it stands before the struct in a text.
+        method = "function Car(fast::Bool)\n return Car(1)\nend"
+        for checked in (set(start_program(MOTION), method), start_program(method * "\n" * MOTION))
+            @test isempty(get_errors(checked))
+            @test length(Giulia.find_things(checked, "Car")) == 1
+            @test show_thing(checked, "Car(Bool)") == "function Car(fast::Bool)\n    return Car(1)\nend"
+            renamed = first(change(checked, "rename", "Car", "Auto"))
+            @test show_thing(renamed, "Auto(Bool)") == "function Auto(fast::Bool)\n    return Auto(1)\nend"
+            @test show_thing(renamed, "move(Auto, Boat)") == "function move(car::Auto, boat::Boat)\n    return slow(car.speed) + boat.speed + LIMIT\nend"
+            # The struct goes with its methods.
+            deleted = first(change(checked, "delete", "Car"))
+            @test isempty(Giulia.find_things(deleted, "Car(Bool)")) && isempty(Giulia.find_things(deleted, "Car"))
+        end
+        # A whole text keeps the method, and the next one without it deletes it.
+        checked = start_program(MOTION * "\n" * method)
+        @test show_thing(set(checked, MOTION * "\n" * method), "Car(Bool)") == show_thing(checked, "Car(Bool)")
+        # While more than one thing changes, a new method can have the types of the method that goes away. The struct then has both, and its fields
+        # come after them when the struct gets another content. A field has no slot, so it is no method with these types.
+        before = start_program(MOTION * "\n" * method)
+        after = set(first(change(before, "delete", "Car(Bool)")), "struct Car\n speed::Int\n size::Int\nend\nfunction Car(fast::Bool)\n return Car(1, 2)\nend")
+        old_method, new_method = only(Giulia.find_things(before, "Car(Bool)")), only(Giulia.find_things(after, "Car(Bool)"))
+        order = [new_method, only(Giulia.find_things(after, "Car")), old_method]
+        changed = Giulia.find_changed_things(before.program, after.program)
+        @test old_method != new_method && issubset(order, changed)
+        questions = Giulia.use_program!(Giulia.Questions(), before.program)
+        foreach(thing -> Giulia.set_thing!(questions.bound, after.program, thing), [order; collect(setdiff(changed, order))])
+        Giulia.set_known!(questions, after.program, changed)
+        Compiler.update_program!(questions.program)
+        slot = only(filter(slot -> endswith(slot, "(Bool)"), keys(after.checks)))
+        check = Giulia.make_check(questions, slot)
+        @test isempty(check.errors) && check.result_type == after.checks[slot].result_type
+    end
+
     @testset "a name that no thing has" begin
         checked = start_program("function use(a::Int)\n return add(a) + LATER + a.count\nend\nfunction other(p::Pair)\n return p.first\nend")
         @test length(get_errors(checked)) == 4
@@ -356,7 +390,7 @@ end
         texts = [
             "const slow = 1" => "slow is a function, and the text has a constant with this name",
             "struct STEP\n x::Int\nend" => "STEP is a constant, and the text has a struct with this name",
-            "function Car(x::Bool)\n return 1\nend" => "Car is a struct, and the text has a function with this name",
+            "function Car end" => "Car is a struct, and the text has a function with this name",
             "const A = 1\nconst B = 2\nfunction f(c::Car)\n return 1\nend\nfunction f(car::Car)\n return 1\nend" => "the text defines f(Car) two times",
             "function f()\n return f₄₁₂()\nend" => "there is no thing with the number of fₙ",
             "function f()\n return f₀()\nend" => "there is no thing with the number of fₙ",

@@ -466,17 +466,32 @@ end
 
 const CHANGE_ROOM = 8                        # a key of `find_said_changes` is the place of a function times this, plus the number of a change
 
-# The changes that the methods say about their functions: a key for each function and each change of one of its methods.
+# The changes that the methods say about their functions: a key for each function and each change of one of its methods. A struct has a text of its
+# own, so a method does not say its change.
 function find_said_changes(bound::BoundProgram, changed::ChangedThings, changes::Vector{String})
     said = make_number_map()
     for place in 1:length(changes)
         function_index = get_function(bound, changed.indices[place], changed.befores[place])
         change = find_change_number(changes[place])
-        if function_index != 0 && change != 0
+        if function_index != 0 && change != 0 && is_function_line(bound, changed, function_index)
             set_value!(said, function_index * CHANGE_ROOM + change, 1)
         end
     end
     return said
+end
+
+# Whether a thing is the line of a function, also when it went away.
+function is_function_line(bound::BoundProgram, changed::ChangedThings, index::Int)
+    thing = load_thing!(bound, index)
+    if thing.content != ""
+        return thing.kind == NODE_FUNCTION_NAME
+    end
+    for place in 1:length(changed.indices)
+        if changed.indices[place] == index
+            return changed.befores[place].kind == NODE_FUNCTION_NAME
+        end
+    end
+    return false
 end
 
 # The number of a change that `find_change` gives, or 0 for none.

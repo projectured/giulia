@@ -21,9 +21,10 @@ language has structs, texts, arrays, five types of numbers, loops and calls of C
 
 **Abstract types.** The language has abstract types, `Any`, unions and `nothing`. A call with values of exact types gets the method that
 accepts the fewest types, and the compiler selects it. A call with values of open types selects its method when the program runs, and the
-record of a test names each such selection. `===` compares two values of open types
-([a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md), parts 1 to 3 of
-step 2).
+record of a test names each such selection. `===` compares two values of open types. A struct has methods beside its default constructor,
+and a call selects from both
+([a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md), parts 1 to 3 and
+part 4.1 of step 2).
 
 **The report of a fault.** `giulia explain` names the first call that gives another value than in the last program where a test passed (step 5
 of the same plan).
@@ -61,7 +62,7 @@ Each line names the plan that carries it, and how far the plan is.
 | The reads in the holder itself | [a-holder-keeps-the-program-of-a-branch.md](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md) | 3 steps of 5 |
 | The tests and the server without Julia | [the-system-needs-no-julia.md](../../plan/pending/the-system-needs-no-julia.md) | 3 steps of 6 |
 | Exceptions, scoped values, dictionaries, the check before an update | [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md) | 2 steps of 6 |
-| A call that selects its method in the run, closures, type parameters | [a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) | step 1 of 6, the probe, and parts 1 to 3 of the six parts of step 2: abstract types, unions, `nothing`, the boxes, the selection of a method in the compiler, and the calls that select when the program runs. Part 4 is next: methods of a type, and `new`. |
+| A call that selects its method in the run, closures, type parameters | [a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) | step 1 of 6, the probe, and parts 1 to 3 of the six parts of step 2: abstract types, unions, `nothing`, the boxes, the selection of a method in the compiler, the calls that select when the program runs, and the methods of a type outside of their struct (part 4.1). Part 4.2 is next: a method inside its struct. |
 | The editor as an executable | [a-program-becomes-an-executable.md](../../plan/pending/a-program-becomes-an-executable.md) | 4 steps of 5. The last one waits for the plans of the language. |
 
 ## Next

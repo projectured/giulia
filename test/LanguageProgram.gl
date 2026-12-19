@@ -912,6 +912,58 @@ function fail_open_call(text::String)
     return describe(total)
 end
 
+# A method of a type stands beside the default constructor. A call selects from both, also with values of open types.
+function Box(size::Int)
+    return Box(size, size)
+end
+
+function Circle(box::Box)
+    return Circle(box.width)
+end
+
+function Holder(shape::Shape)
+    return Holder(nothing, shape)
+end
+
+function run_type_methods(text::String)
+    texts = String[]
+    push!(texts, describe(get_area(Box(3))))
+    push!(texts, describe(get_area(Box(2, 5))))
+    push!(texts, describe(get_area(Circle(Box(4)))))
+    push!(texts, describe(get_area(Circle(2))))
+    values = Any[]
+    push!(values, Box(4, 1))
+    push!(values, 3)
+    for value in values
+        push!(texts, describe(get_area(Circle(value))))
+    end
+    shapes = Shape[]
+    push!(shapes, Box(2))
+    push!(shapes, Circle(1))
+    for shape in shapes
+        holder = Holder(shape)
+        push!(texts, describe(holder.first === nothing))
+        push!(texts, describe(get_area(holder.second)))
+        other = Holder(values[1], shape)
+        push!(texts, get_kind(other.first))
+    end
+    return join_texts(texts, ", ")
+end
+
+function fail_type_method(text::String)
+    values = Any[]
+    push!(values, Box(1, 2))
+    push!(values, 3)
+    if text == "1"
+        push!(values, "x")
+    end
+    total = 0
+    for value in values
+        total = total + get_area(Circle(value))
+    end
+    return describe(total)
+end
+
 function is_same_open(first, second)
     return first === second
 end

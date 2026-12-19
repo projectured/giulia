@@ -267,6 +267,35 @@ end
         end
     end
 
+    @testset "a method of a struct runs again only the tests whose selection it changes" begin
+        program = """
+            struct Box
+                size::Int
+            end
+            function make_box(value)
+                return Box(value)
+            end
+            function test_number()
+                return make_box(2).size == 2
+            end
+            function test_text()
+                return make_box("2").size == 2
+            end
+            """
+        method = "function Box(text::String)\n    return Box(ncodeunits(text) + 1)\nend\n"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = program)
+                @test code == 0 && contains(answer, "\"test\": \"test_text()\", \"outcome\": \"stopped\"")
+                code, answer = send("set", "main"; input = method)
+                @test code == 0 && contains(answer, "\"passed\": 2, ") && endswith(answer, "\"ran_count\": 1}}\n")
+            end
+            with_new_server(folder) do send
+                @test send("test", "main") == (0, """{"passed": 2, "problems": [], "blocked": [], "compiled": [], "ran": []}\n""")
+            end
+        end
+    end
+
     @testset "a new version of a library of C runs the tests that call it again" begin
         mktempdir() do folder
             library = joinpath(folder, "libvalues.so")
