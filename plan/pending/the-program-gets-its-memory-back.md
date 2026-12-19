@@ -690,7 +690,8 @@ shows. Without a setting, a search starts as section 5 says.
         memory, and about 45 million more cycles in the kernel, 13 ms.
       - **The code of the program:** 7 % more cycles, 6 ms. The number before each value is one more write in each new value.
       - Step 1 found 3.7 to 4.3 % with its changed text for LLVM. This program makes many small values, so the 8 bytes cost more here.
-  - **Three proposals of the assistant, which wait for the owner:**
+  - **Three proposals of the assistant. The owner, 2026-12-19: "Yes, make the three changes",** the answer to a question that also asked to record the
+    rest of measure 4 as the cost of the search and of the 8 bytes before each value:
     1. The search clears the marks of the pages in use only. Measure 9 then holds: 1.7 MB for 100 MB.
     2. `empty_pages`, `correct_pointers` and the check walk the marks by words of 64 bits. Measure 4 then takes 25 % more in place of 29 %.
     3. A part of a page that is the zero page of the kernel does not count as shared. The search asks the kernel with `PAGEMAP_SCAN`; a kernel

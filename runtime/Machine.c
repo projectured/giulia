@@ -12,6 +12,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <fcntl.h>
+#include <linux/fs.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <unistd.h>
@@ -336,6 +338,17 @@ static int64_t get_value_size(char **table, const char *value) {
 }
 
 static bool has_bit(const uint64_t *bits, int64_t bit) { return bits[bit / 64] >> (bit % 64) & 1; }
+
+// The first bit from `bit` on that is set in the marks, or `last`. It reads 64 bits at a time, so a walk over the marks of a page reads 1,024
+// words and not 8,192 bits. `last` is the end of a page, so it ends a word too.
+static int64_t find_mark(int64_t bit, int64_t last) {
+    while (bit < last) {
+        uint64_t bits = memory.marks[bit / 64] >> (bit % 64);
+        if (bits) return bit + __builtin_ctzll(bits);
+        bit = (bit / 64 + 1) * 64;
+    }
+    return last;
+}
 static int64_t get_mark_bit(const char *value) { return (value - HEADER_SIZE - memory.region) / 8; }
 
 // Marks a value, and gives whether it had no mark.
@@ -413,27 +426,54 @@ static int open_pagemap(void) {
     return file;
 }
 
+enum { SYSTEM_PAGE = 4096, PARTS = PAGE_SIZE / SYSTEM_PAGE, GROUP = 32 };
+
+// Sets `is_zero` for each page of 4 KB of the `count` from `start` on that is the page of zeros of the kernel. The kernel maps this page where a
+// process read memory that it never wrote, for example the room of a block of elements that the search follows, and `/proc/self/pagemap`
+// gives it as shared. A write there gives the process a new page in each case, so it is no page of a copy. The ioctl `PAGEMAP_SCAN` names it
+// from Linux 6.7 on; with an older kernel, or with older headers at the build, no page counts as the page of zeros.
+static void find_zero_pages(int file, const char *start, int64_t count, bool *is_zero) {
+    memset(is_zero, 0, count * sizeof *is_zero);
+#ifdef PAGEMAP_SCAN
+    struct page_region regions[GROUP * PARTS];
+    struct pm_scan_arg scan = {.size = sizeof scan, .start = (uintptr_t)start, .end = (uintptr_t)start + count * SYSTEM_PAGE,
+                               .vec = (uintptr_t)regions, .vec_len = GROUP * PARTS, .category_mask = PAGE_IS_PFNZERO,
+                               .return_mask = PAGE_IS_PFNZERO};
+    long found = ioctl(file, PAGEMAP_SCAN, &scan);
+    for (long index = 0; index < found; index++)
+        for (uint64_t page = (regions[index].start - (uintptr_t)start) / SYSTEM_PAGE; page < (regions[index].end - (uintptr_t)start) / SYSTEM_PAGE; page++)
+            is_zero[page] = true;
+#else
+    (void)file;
+    (void)start;
+#endif
+}
+
 // Reads from the kernel which pages the process still shares with a copy of itself, or with the process that it is a copy of. A move would write
 // into such a page, and the kernel would then make a second copy of it, so the page does not move. `/proc/self/pagemap` has 8 bytes for each page
-// of 4 KB: bit 63 says that the page is in memory, and bit 56 that only this process maps it. A large value counts as shared when one of its pages
-// is. Without the file, each page counts as only here.
+// of 4 KB: bit 63 says that the page is in memory, and bit 56 that only this process maps it. The page of zeros of the kernel does not count. A
+// large value counts as shared when one of its pages is. Without the file, each page counts as only here.
 static void find_shared_pages(void) {
-    enum { SYSTEM_PAGE = 4096, PARTS = PAGE_SIZE / SYSTEM_PAGE, GROUP = 32 };
     for (int64_t page = 0; page < memory.page_count; page++) memory.pages[page].is_shared = false;
     int file = open_pagemap();
     if (file < 0) return;
     uint64_t entries[GROUP * PARTS];
+    bool is_zero[GROUP * PARTS];
     int64_t first = 0;
     for (int64_t start = 0; start < memory.page_count; start += GROUP) {
         int64_t count = memory.page_count - start < GROUP ? memory.page_count - start : GROUP;
         ssize_t size = count * PARTS * (ssize_t)sizeof *entries;
         if (pread(file, entries, size, (off_t)((uintptr_t)get_page_start(start) / SYSTEM_PAGE * 8)) != size) break;
+        bool has_shared = false;
+        for (int64_t index = 0; index < count * PARTS; index++) has_shared |= (entries[index] >> 63 & 1) && !(entries[index] >> 56 & 1);
+        if (has_shared) find_zero_pages(file, get_page_start(start), count * PARTS, is_zero);
         for (int64_t index = 0; index < count; index++) {
             int64_t page = start + index;
             if (memory.pages[page].state != PAGE_LARGE_REST) first = page;
             for (int64_t part = 0; part < PARTS; part++) {
                 uint64_t entry = entries[index * PARTS + part];
-                if ((entry >> 63 & 1) && !(entry >> 56 & 1)) memory.pages[page].is_shared = memory.pages[first].is_shared = true;
+                if ((entry >> 63 & 1) && !(entry >> 56 & 1) && !is_zero[index * PARTS + part])
+                    memory.pages[page].is_shared = memory.pages[first].is_shared = true;
             }
             if (memory.pages[page].is_shared) memory.pages[page].is_fixed = true;
         }
@@ -563,8 +603,8 @@ static bool empty_pages(char **table) {
         Page *entry = &memory.pages[page];
         if (entry->state != PAGE_SMALL || entry->is_fixed || entry->is_target || entry->live == 0 || entry->live >= memory.move_below) continue;
         if (entry->live > memory.moved_end - memory.moved_next && !has_free_page()) break;
-        for (int64_t bit = page * (PAGE_SIZE / 8), last = bit + PAGE_SIZE / 8; bit < last; bit++)
-            if (has_bit(memory.marks, bit)) move_value(table, memory.region + bit * 8 + HEADER_SIZE);
+        for (int64_t last = (page + 1) * (PAGE_SIZE / 8), bit = find_mark(page * (PAGE_SIZE / 8), last); bit < last; bit = find_mark(bit + 1, last))
+            move_value(table, memory.region + bit * 8 + HEADER_SIZE);
         entry->is_emptied = true;
         has_moved = true;
     }
@@ -610,8 +650,8 @@ static void correct_pointers(char **table) {
         if (entry->state == PAGE_LARGE_FIRST) {
             correct_value(table, get_page_start(page) + HEADER_SIZE);
         } else if (entry->state == PAGE_SMALL && !entry->is_emptied) {
-            for (int64_t bit = page * (PAGE_SIZE / 8), last = bit + PAGE_SIZE / 8; bit < last; bit++)
-                if (has_bit(memory.marks, bit)) correct_value(table, memory.region + bit * 8 + HEADER_SIZE);
+            for (int64_t last = (page + 1) * (PAGE_SIZE / 8), bit = find_mark(page * (PAGE_SIZE / 8), last); bit < last; bit = find_mark(bit + 1, last))
+                correct_value(table, memory.region + bit * 8 + HEADER_SIZE);
         }
     }
 }
@@ -635,13 +675,20 @@ static void give_back_pages(int64_t room) {
     while (memory.dirty_count > 0 && !memory.pages[memory.dirty_count - 1].is_dirty) memory.dirty_count--;
 }
 
+// Clears the marks of each page in use. The marks of a free page are clear, because `free_pages` clears them when it frees the page. A copy of the
+// process shares the marks with it, and a write into them gives the copy memory of its own, so the search writes only where a mark can be.
+static void clear_marks(void) {
+    for (int64_t page = 0; page < memory.page_count; page++)
+        if (memory.pages[page].state != PAGE_UNUSED) memset(&memory.marks[page * (PAGE_SIZE / 512)], 0, PAGE_SIZE / 64);
+}
+
 // Marks each value that the run can reach, frees each page without one, moves the values of the nearly empty pages, and frees these
 // pages too. The registers that a caller keeps lie on the stack then, where `find_held_values` reads them.
 static __attribute__((noinline)) void search_pages(char **table) {
     __builtin_unwind_init();
     close_room(get_machine(table));
     find_held_values(table);
-    memset(memory.marks, 0, memory.page_count * (PAGE_SIZE / 64));
+    clear_marks();
     for (int64_t page = 0; page < memory.page_count; page++) memory.pages[page].live = 0;
     memory.live_values = memory.work_count = 0;
     for (int64_t index = 0; index < memory.held_count; index++) add_work(memory.held[index]);
@@ -756,8 +803,8 @@ static void visit_values(char **table, void (*visit)(char **table, char *value, 
         } else if (entry->state == PAGE_SMALL && entry->is_new) {
             for (char *end = place + entry->used; place < end; place += get_value_size(table, place + HEADER_SIZE)) visit(table, place + HEADER_SIZE, starts);
         } else if (entry->state == PAGE_SMALL) {
-            for (int64_t bit = (place - memory.region) / 8, last = bit + PAGE_SIZE / 8; bit < last; bit++)
-                if (has_bit(memory.marks, bit)) visit(table, memory.region + bit * 8 + HEADER_SIZE, starts);
+            for (int64_t last = (page + 1) * (PAGE_SIZE / 8), bit = find_mark(page * (PAGE_SIZE / 8), last); bit < last; bit = find_mark(bit + 1, last))
+                visit(table, memory.region + bit * 8 + HEADER_SIZE, starts);
         }
     }
 }

@@ -265,6 +265,53 @@ end
             end
             return join_texts([make_number_text(grown), make_number_text(sum)], ",")
         end
+        # Makes 48 MB of short-lived boxes, and then one box that C keeps, so free pages lie below a page in use. A copy of the process shares
+        # each page with it, and the search writes little memory of its own: it clears only the marks of the pages in use.
+        function search_beside_copy_with_free_pages(text::String)
+            sum = 0
+            for index in 1:3000000
+                sum = sum + Box(index).value
+            end
+            kept = Box(7)
+            fix_address!(kept)
+            GC.gc()
+            ends = [Int32(0), Int32(0)]
+            ccall((:pipe, LIBC), Int32, (Ptr{UInt8},), ends)
+            process = ccall((:fork, LIBC), Int32, ())
+            if process == Int32(0)
+                ccall((:close, LIBC), Int32, (Int32,), ends[2])
+                byte = [UInt8(0)]
+                ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), ends[1], byte, 1)
+                ccall((:_exit, LIBC), Cvoid, (Int32,), Int32(0))
+            end
+            before = read_private_memory()
+            GC.gc()
+            grown = read_private_memory() - before
+            ccall((:close, LIBC), Int32, (Int32,), ends[2])
+            status = [Int32(0)]
+            ccall((:waitpid, LIBC), Int32, (Int32, Ptr{UInt8}, Int32), process, status, Int32(0))
+            free_address!(kept)
+            return join_texts([make_number_text(grown), make_number_text(sum + kept.value)], ",")
+        end
+        # Keeps each 100th of 4 million boxes. A search reads the room of the block of the array that holds no element yet, and the system then
+        # maps its page of zeros there. No copy of the process shares this page, so in the tests the kept boxes move out of their pages.
+        function keep_few_boxes(text::String)
+            start = read_resident_pages()
+            kept = Box[]
+            for index in 1:4000000
+                box = Box(index)
+                if rem(index, 100) == 0
+                    push!(kept, box)
+                end
+            end
+            GC.gc()
+            grown = read_resident_pages() - start
+            sum = 0
+            for box in kept
+                sum = sum + box.value
+            end
+            return join_texts([make_number_text(div(4096 * grown, 1048576)), make_number_text(sum)], ",")
+        end
         # Holds 160 arrays of 1 MB, and then drops them. The search gives their pages to the system, beyond the room for the next search.
         function give_back_pages(text::String)
             block = UInt8[]
@@ -296,6 +343,20 @@ end
     grown, sum_of_boxes = parse.(Int, split(beside_copy.text, ","))
     @test grown < 2048
     @test sum_of_boxes == sum(1:100000)
+    # The free pages take 47 MB. The process gets 116 kB of its own. A clear of the marks of each page up to the last one in use gives it 840 kB.
+    (with_free_pages,) = withenv("GIULIA_SEARCH_EACH" => nothing, "GIULIA_MOVE_ALL" => nothing, "GIULIA_CHECK_MEMORY" => nothing) do
+        run_calls(compile_program(program), ["search_beside_copy_with_free_pages" => ""]; memory_limit = 2^28)
+    end
+    @test with_free_pages.outcome == Giulia.passed
+    grown, sum_of_boxes = parse.(Int, split(with_free_pages.text, ","))
+    @test grown < 384
+    @test sum_of_boxes == sum(1:3000000) + 7
+    # The run grows by 2 MB. When the page of zeros counts as shared, the kept boxes do not move, and it grows by 29 MB.
+    (few_boxes,) = run_calls(compile_program(program), ["keep_few_boxes" => ""]; memory_limit = 2^28)
+    @test few_boxes.outcome == Giulia.passed
+    grown, sum_of_boxes = parse.(Int, split(few_boxes.text, ","))
+    @test grown < 16
+    @test sum_of_boxes == sum(100:100:4000000)
 end
 
 # C leaves the bits above a small value undefined, so each side must set those that it needs.
