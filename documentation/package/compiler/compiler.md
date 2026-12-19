@@ -63,7 +63,7 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [FixedNames.gl](../../../compiler/FixedNames.gl) | the names that the compiler knows |
 | [Token.gl](../../../compiler/Token.gl), [Node.gl](../../../compiler/Node.gl), [Type.gl](../../../compiler/Type.gl), [Note.gl](../../../compiler/Note.gl), [Parser.gl](../../../compiler/Parser.gl) | a text to tokens; a tree and its text; a type as a name, with the arrays and the unions; the comments and the spelling of the numbers, which stand beside the tree; tokens to trees |
 | [JuliaNames.gl](../../../compiler/JuliaNames.gl) | the names that Julia has already |
-| [Reader.gl](../../../compiler/Reader.gl) | the rules of one definition alone |
+| [Reader.gl](../../../compiler/Reader.gl) | the rules of one definition alone; a definition of each method inside a struct, and the text of each definition |
 | [Printer.gl](../../../compiler/Printer.gl) | a tree and its notes to a text. It decides each line end and each space of a content. |
 | [Field.gl](../../../compiler/Field.gl), [Question.gl](../../../compiler/Question.gl) | the parts of an answer; the questions, the records, and the way of an edit |
 | [Layout.gl](../../../compiler/Layout.gl) | the answers about structs and abstract types |
@@ -76,7 +76,7 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [Request.gl](../../../compiler/Request.gl) | a request of an instance as a function: its reader, its check, its blocks in memory, and the description of a type for the print |
 | [Place.gl](../../../compiler/Place.gl), [Use.gl](../../../compiler/Use.gl), [Thing.gl](../../../compiler/Thing.gl) | the keys of the places; the uses in a tree; the things of a program with their parts, and which thing uses which other one |
 | [Binder.gl](../../../compiler/Binder.gl), [Edit.gl](../../../compiler/Edit.gl) | puts a text into a program; the edits without a text, such as another name |
-| [ShownText.gl](../../../compiler/ShownText.gl) | the names that an agent sees |
+| [ShownText.gl](../../../compiler/ShownText.gl) | the names that an agent sees, and the inner methods in the text of a struct |
 | [SavedText.gl](../../../compiler/SavedText.gl) | the text of each thing and of each group, for an agent and for git, which is made again only when a part of it changed |
 | [Query.gl](../../../compiler/Query.gl) | where a thing is used, what the groups hold, where a text stands, and which lines of a text are new |
 | [Load.gl](../../../compiler/Load.gl) | the way back from the files to the things |

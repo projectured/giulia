@@ -24,9 +24,10 @@ function compile_compiler(compiler::Module, source::String)
     program = compiler.make_program()
     reading = compiler.read_definitions(source, program.names)
     isempty(reading.error_lines) || throw(ReadException(map(CodeError, reading.error_lines, reading.error_messages)))
-    get_text(definition) = String(codeunits(source)[definition.first:definition.last])
-    foreach(definition -> compiler.set_definition!(program, definition.slot, get_text(definition)), reading.definitions)
+    texts = Dict(definition.slot => compiler.get_definition_text(reading, index) for (index, definition) in enumerate(reading.definitions))
+    foreach(definition -> compiler.set_definition!(program, definition.slot, texts[definition.slot]), reading.definitions)
     compiler.update_program!(program)
+    get_text(definition) = texts[definition.slot]
 
     is_function(definition) = compiler.find_function_name(program, definition.slot) != 0
     functions, others = filter(is_function, reading.definitions), filter(!is_function, reading.definitions)

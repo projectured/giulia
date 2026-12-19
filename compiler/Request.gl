@@ -180,7 +180,7 @@ end
 # ------------------------------------------------------------------------------------------------------------------------------- the reader
 
 function read_request(code::String, names::TextTable, variables::Vector{Int}, types::Vector{Int})
-    reading = Reading(code, names, "", Definition[], Int[], String[])
+    reading = Reading(code, names, "", Definition[], Int[], String[], Int[])
     request = RequestReading(reading, make_node(NODE_NONE, 0, Node[]), Int[], false)
     lexer = read_tokens(code, names)
     parser = make_parser(code, names, lexer.tokens)

@@ -202,6 +202,11 @@ end
 
 # The statements up to the end of a block, which stays the next token.
 function parse_block!(parser::Parser)::Node
+    return parse_block!(parser, false)
+end
+
+# In the body of a struct, `function` starts a method of the struct.
+function parse_block!(parser::Parser, is_struct_body::Bool)::Node
     start = get_token(parser)
     statements = Node[]
     while true
@@ -211,7 +216,11 @@ function parse_block!(parser::Parser)::Node
         if is_block_end(get_token(parser))
             return finish_node(parser, start, NODE_BLOCK, 0, statements)
         end
-        push!(statements, parse_statement!(parser))
+        if is_struct_body && is_keyword(get_token(parser), NAME_FUNCTION)
+            push!(statements, parse_function!(parser))
+        else
+            push!(statements, parse_statement!(parser))
+        end
         if !is_statement_end(get_token(parser))
             fail!(parser, "a new line or `;` is missing between two statements")
         end
@@ -336,10 +345,14 @@ end
 
 # The block after the head of a construct. A bracket in the same line is no start of a statement in Julia.
 function parse_body!(parser::Parser)::Node
+    return parse_body!(parser, false)
+end
+
+function parse_body!(parser::Parser, is_struct_body::Bool)::Node
     if get_bracket_step(get_token(parser)) == 1
         return fail!(parser, "a new line is missing before this bracket")
     end
-    return parse_block!(parser)
+    return parse_block!(parser, is_struct_body)
 end
 
 function parse_while!(parser::Parser)::Node
@@ -1106,7 +1119,7 @@ function parse_function!(parser::Parser)::Node
     return finish_other(parser, start, FUNCTION_FORM)
 end
 
-# `start` is the first token, which can be `mutable`.
+# `start` is the first token, which can be `mutable`. The children are the supertype, and the fields and the methods in the order of the text.
 function parse_struct!(parser::Parser, start::Token, kind::Int)::Node
     keyword = take_token!(parser)
     place = parser.place
@@ -1120,7 +1133,7 @@ function parse_struct!(parser::Parser, start::Token, kind::Int)::Node
         end
         return finish_other(parser, start, STRUCT_FORM)
     end
-    block = parse_body!(parser)
+    block = parse_body!(parser, true)
     take_end!(parser, keyword)
     for field in block.children
         push!(children, field)

@@ -1618,6 +1618,32 @@ the compiler is **a proposal** of the assistant in "The design of part 4" of the
   of a struct" of [BinderTest.jl](../../test/BinderTest.jl) and [LoadTest.jl](../../test/LoadTest.jl), and the test "a method of a struct runs
   again only the tests whose selection it changes" of [ServerTest.jl](../../test/ServerTest.jl) and of [NewServerTest.jl](../../test/NewServerTest.jl).
 
+## 107. A method that calls `new` stands inside its struct in the text
+
+**Built** in part 4.2 of step 2 of the plan
+[a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md). The points are
+**a proposal** of the assistant in part 4.2 of the plan. The store does not change: decision 106 holds.
+
+- **The parser** reads `function ... end` in the body of a struct as a method. A function inside a function stays outside of the language.
+- **The reader** keeps the methods in the tree of the struct while it reads the comments, so each comment goes to its node in the order of the
+  text. Then it makes a definition of each method, after the definition of the struct. A comment above a method belongs to the method, and a
+  comment after the last method belongs to the last lines of the struct. A function inside a struct must have the name of the struct.
+- **The text of a struct** holds each inner method of the same group: the fields, an empty line and each method, and then the comment of the last
+  lines. This holds for `show`, for the text of a group and for the files of a program. The text of a group does not write such a method again.
+- **An inner method in another group** stands alone in the text of its group, so each file gives each thing its group again.
+- **A method inside a struct that does not call `new`** is read as each other method of the struct, and the printer writes it after the struct.
+- **The text of a definition** that Julia code takes from a reading is `get_definition_text`: the part of the text, or the print of the tree for a
+  struct with methods inside it and for these methods.
+- **Why:** Julia reads an inner method only inside its struct, so a program of the language is a program of Julia again. The store keeps one form
+  for all methods, so the binder, the load, the merge and the queries stay as decision 106 made them.
+- **Rejected:** a rule that moves an inner method into the group of its struct. Each edit, each merge and each load would have to keep it.
+- **Cost:** the text of a struct is made again when one of its inner methods changes. Julia does not read a file with an inner method in
+  another group than its struct, and a struct with a method inside it that does not call `new` keeps its default constructor, which Julia does
+  not give it.
+- **Shown by:** `run_inner_methods` and `fail_inner_method` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which give the result of stock
+  Julia, the test "a method inside its struct is a definition of its own" of [ReaderTest.jl](../../test/ReaderTest.jl), and the tests "a method
+  of a struct" of [BinderTest.jl](../../test/BinderTest.jl), [LoadTest.jl](../../test/LoadTest.jl) and [WholeTextTest.jl](../../test/WholeTextTest.jl).
+
 ## Open decisions
 
 | Question | Used now |

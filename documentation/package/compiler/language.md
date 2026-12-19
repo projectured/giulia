@@ -16,7 +16,7 @@ A program holds structs, abstract types, functions and constants. The top level 
 | a struct that can change | `mutable struct Name` … `end`, also with `<: Supertype` |
 | an abstract type | `abstract type Name end`, or `abstract type Name <: Supertype end` |
 | a method | `function name(argument::Type)` … `end`, with an optional `::Type` after the arguments. An argument without a type has the type `Any`. An argument can be without a name, as `::Label`. |
-| a method of a type | `function Name(argument::Type)` … `end`, where `Name` is a struct. A method that calls `new(...)` is an inner method. |
+| a method of a type | `function Name(argument::Type)` … `end`, where `Name` is a struct. A method that calls `new(...)` is an inner method, and it stands inside its struct, after the fields. |
 | a function without a method | `function name end` |
 | a constant | `const NAME = value`, where the value is an integer, `true`, `false` or a text |
 
@@ -27,7 +27,9 @@ methods that fit, the one wins that accepts the fewest types. The compiler selec
 A struct without an inner method has a default constructor: a method with the types of the fields, as in Julia. A call of a struct selects from
 its methods and the default constructor, as each other call does
 ([decision 106](../../design/architecture-decisions.md#106-a-method-of-a-type-is-a-method-of-its-struct-and-the-default-constructor-is-one-of-them)).
-A method with exactly the types of the fields takes the place of the default constructor, so it must call `new`.
+A method with exactly the types of the fields takes the place of the default constructor, so it must call `new`. The text of a struct holds its
+inner methods after the fields, as Julia reads them, and a method inside a struct that does not call `new` stands after the struct
+([decision 107](../../design/architecture-decisions.md#107-a-method-that-calls-new-stands-inside-its-struct-in-the-text)).
 
 A function whose name starts with `test_` and that has no argument is a test. A test must give a `Bool`.
 
@@ -139,7 +141,7 @@ Each of them has a plan:
 
 | Not in the language | Plan |
 | --- | --- |
-| a method inside its struct, `hasmethod`, closures, type parameters | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
+| `hasmethod`, closures, type parameters | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
 | a field by its name on a value of an open type | [a-field-is-found-by-its-name.md](../../../plan/pending/a-field-is-found-by-its-name.md) |
 | macros | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
 | floats, dictionaries, exceptions, closures, keywords and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
@@ -151,8 +153,10 @@ Each of them has a plan:
 ## Limits of today
 
 - `objectid` needs a value of an exact type.
-- The parser reads no method inside a struct. A method that calls `new` stands after its struct, which stock Julia does not read. Part 4.2 of
-  [the plan of the calls](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) puts it inside its struct.
+- An inner method in another group than its struct stands alone in the text of its group. The language reads this text, and Julia does not.
+  Only a `move` or a merge puts an inner method there, because a new method of a struct goes into the group of the struct.
+- A method inside a struct that does not call `new` is a method of the struct as one outside of it, so the struct keeps its default constructor.
+  Julia gives such a struct no default constructor, so only a call that stops in Julia gives another result.
 - A program can not have a function with the name `new`, because `new` is a function of the language. Julia allows it outside of a struct.
 - The default constructor takes a value of an open type only when its type is that of the field. Julia converts such a value, such as an
   `Int32` for a field `Int`, and the run then stops, because no method fits.

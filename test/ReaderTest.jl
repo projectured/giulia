@@ -89,6 +89,30 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected("struct Int\nend", 1, "is a type of the language")
     end
 
+    @testset "a method inside its struct is a definition of its own" begin
+        text = """
+            struct Row
+                text::String
+                # the letters
+                count::Int
+
+                # A row of a text.
+                function Row(text::String) # with its count
+                    return new(text, ncodeunits(text))
+                end
+                # the last lines
+            end
+            """
+        @test [definition.text for definition in read_definitions(text)] == [
+            "struct Row\n    text::String\n    # the letters\n    count::Int\n    # the last lines\nend",
+            "# A row of a text.\n" * rpad("function Row(text::String)", 45) * "# with its count\n    return new(text, ncodeunits(text))\nend"]
+        # A field can stand after a method, as in Julia, and its comment stays with it.
+        @test [definition.text for definition in read_definitions("struct Row\n function Row()\n  return new(1)\n end\n # the count\n count::Int\nend")] ==
+              ["struct Row\n    # the count\n    count::Int\nend", "function Row()\n    return new(1)\nend"]
+        @test is_rejected("struct Row\n count::Int\n function make()\n  return 1\n end\nend", 3, "is a method of it, so it has the name Row")
+        @test is_rejected("struct Row\n count::Int\n function Row()\n  return new(1)\n end\n function Row()\n  return new(2)\n end\nend", 6, "defines Row() two times")
+    end
+
     @testset "a function has typed arguments" begin
         for signature in ("f(x::Int = 1)", "f(x::Int...)", "f(; x::Int)")
             @test is_rejected("function $signature\n return 1\nend", 1, "`name::Type`")

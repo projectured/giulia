@@ -1043,3 +1043,51 @@ function run_c_calls_in_loops(text::String)
     end
     return describe(sum)
 end
+
+# A method that makes the value with `new` stands inside its struct, and the struct has no default constructor then.
+struct Count
+    value::Int
+    text::String
+
+    function Count(text::String)
+        return new(ncodeunits(text), text)
+    end
+
+    function Count(value::Int, text::String)
+        if value < 0
+            return new(0, text)
+        end
+        return new(value, text)
+    end
+end
+
+function run_inner_methods(text::String)
+    counts = Count[]
+    push!(counts, Count(text))
+    push!(counts, Count(-2, "b"))
+    push!(counts, Count(3, "cd"))
+    values = Any[]
+    push!(values, "xyz")
+    for value in values
+        push!(counts, Count(value))
+    end
+    texts = String[]
+    for count in counts
+        push!(texts, describe(count.value))
+        push!(texts, count.text)
+    end
+    return join_texts(texts, ", ")
+end
+
+function fail_inner_method(text::String)
+    values = Any[]
+    push!(values, "a")
+    if text == "1"
+        push!(values, 3)
+    end
+    total = 0
+    for value in values
+        total = total + Count(value).value
+    end
+    return describe(total)
+end

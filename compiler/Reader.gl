@@ -20,6 +20,7 @@ mutable struct Reading
     definitions::Vector{Definition}
     error_lines::Vector{Int}                 # they grow
     error_messages::Vector{String}
+    printed::Vector{Int}                     # the definitions whose text is their print: a struct with methods inside it, and these methods
 end
 
 # A variable has a value on each path to a place when it is assigned there.
@@ -31,7 +32,7 @@ mutable struct PathReader
 end
 
 function read_definitions(text::String, names::TextTable)
-    reading = Reading(text, names, "", Definition[], Int[], String[])
+    reading = Reading(text, names, "", Definition[], Int[], String[], Int[])
     lexer = read_tokens(text, names)
     parser = make_parser(text, names, lexer.tokens)
     has_fault = false
@@ -57,11 +58,97 @@ function read_definitions(text::String, names::TextTable)
     elseif !has_fault && length(reading.definitions) > 0
         add_comments!(reading, lexer.comments)
     end
-    find_slots!(reading)
+    # The methods inside a struct get their notes in the order of the text first.
     if length(reading.error_lines) == 0
         read_notes!(reading, lexer.comments)
     end
+    split_struct_methods!(reading)
+    find_slots!(reading)
     return reading
+end
+
+# Make a definition of each method inside a struct, after the definition of the struct. The nodes of a method have one range of numbers, so its
+# notes go with it, and the notes of the struct after the method move down by the size of the method.
+function split_struct_methods!(reading::Reading)
+    definitions = Definition[]
+    for definition in reading.definitions
+        push!(definitions, definition)
+        outer = length(definitions)
+        tree = definition.tree
+        methods = Node[]
+        if is_struct(tree)
+            children = Node[]
+            for child in tree.children
+                if child.kind == NODE_FUNCTION
+                    push!(methods, child)
+                else
+                    push!(children, child)
+                end
+            end
+            tree.children = children
+        end
+        # From the last method to the first, so that the numbers of the methods before it stay.
+        reversed = Definition[]
+        place = length(methods)
+        while place >= 1
+            method = methods[place]
+            push!(reversed, Definition(0, method, method.line, method.first, method.last, take_method_notes!(definition, method)))
+            place = place - 1
+        end
+        if length(reversed) > 0
+            push!(reading.printed, outer)
+        end
+        place = length(reversed)
+        while place >= 1
+            push!(definitions, reversed[place])
+            push!(reading.printed, length(definitions))
+            if tree.number != 0
+                number_nodes!(reversed[place].tree, 1)
+            end
+            place = place - 1
+        end
+        if length(methods) > 0 && tree.number != 0
+            number_nodes!(tree, 1)
+        end
+    end
+    reading.definitions = definitions
+end
+
+# The text of a definition. A struct with methods inside it, and each of these methods, have their print, because one part of the text holds
+# them all.
+function get_definition_text(reading::Reading, index::Int)
+    definition = reading.definitions[index]
+    if has_number(reading.printed, index)
+        return print_content(reading.names, definition.tree, definition.notes)
+    end
+    return get_text_part(reading.text, definition.first, definition.last)
+end
+
+# Take the notes of a method out of those of its struct, and give them the numbers of the method alone. The notes after the method move down.
+function take_method_notes!(definition::Definition, method::Node)
+    first = method.number
+    last = get_last_number(method)
+    taken = Note[]
+    kept = Note[]
+    for note in definition.notes
+        if note.node >= first && note.node <= last
+            push!(taken, Note(note.node - first + 1, note.kind, note.text))
+        elseif note.node > last
+            push!(kept, Note(note.node - (last - first + 1), note.kind, note.text))
+        else
+            push!(kept, note)
+        end
+    end
+    definition.notes = kept
+    return taken
+end
+
+# The number of the last node of a tree whose nodes have the numbers of a walk.
+function get_last_number(node::Node)::Int
+    if length(node.children) == 0
+        return node.number
+    end
+    return get_last_number(node.children[length(node.children)])
 end
 
 # Give the nodes their numbers, and each definition its notes.
@@ -271,17 +358,40 @@ function check_supertype!(reading::Reading, node::Node)
     end
 end
 
+# The methods keep their places among the fields until the reader makes definitions of them.
 function check_struct_fields!(reading::Reading, node::Node)
-    fields = get_fields(node)
+    fields = Node[]
+    for child in get_fields(node)
+        if child.kind == NODE_FUNCTION
+            check_struct_method!(reading, node, child)
+        else
+            push!(fields, child)
+        end
+    end
     check_typed_names!(reading, fields, "field")
     children = Node[]
     if get_supertype(node) != NAME_ANY
         push!(children, node.children[1])
     end
-    for field in fields
-        push!(children, field)
+    field_place = 1
+    for child in get_fields(node)
+        if child.kind == NODE_FUNCTION
+            push!(children, child)
+        else
+            push!(children, fields[field_place])
+            field_place = field_place + 1
+        end
     end
     node.children = children
+end
+
+# A function inside a struct is a method of the struct.
+function check_struct_method!(reading::Reading, node::Node, method::Node)
+    if method.name != node.name
+        name = get_text(reading.names, node.name)
+        add_code_error!(reading, method, combine_texts(["a function inside the struct ", name, " is a method of it, so it has the name ", name]))
+    end
+    check_definition!(reading, method)
 end
 
 # Whether a name has the same meaning in Julia.

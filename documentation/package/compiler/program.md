@@ -44,6 +44,9 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
   as members, and its content names only the fields. `delete` and `move` of a struct take its methods with it. In a whole text, such a method
   belongs to the struct when the text defines it, or when the text does not cover the group of the struct
   ([decision 106](../../design/architecture-decisions.md#106-a-method-of-a-type-is-a-method-of-its-struct-and-the-default-constructor-is-one-of-them)).
+- **The text of a struct** holds its inner methods of the same group, after the fields, and the text of the group does not write them again
+  ([decision 107](../../design/architecture-decisions.md#107-a-method-that-calls-new-stands-inside-its-struct-in-the-text)). The reader makes a
+  definition of each method inside a struct, so the store does not change.
 - **A merge keeps a struct** that one side deleted while the other side gives it a method, as it keeps such a function.
 - **A key** is a text of letters and digits, and the order of the keys is the order of the things. Between two keys there is always another
   one, so a thing that moves changes no other thing.

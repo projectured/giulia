@@ -160,6 +160,13 @@ const MOTION = """
             deleted = first(change(checked, "delete", "Car"))
             @test isempty(Giulia.find_things(deleted, "Car(Bool)")) && isempty(Giulia.find_things(deleted, "Car"))
         end
+        # A method that makes the value with `new` stands inside its struct. One that does not stands after it, where Julia gives it the same meaning.
+        inner = "struct Box\n    size::Int\n\n    function Box(text::String)\n        return new(ncodeunits(text))\n    end\nend"
+        outer = "function Box(fast::Bool)\n    return Box(\"a\")\nend"
+        checked = start_program(replace(inner, "\n\n" => "\n" * replace(outer, "\n" => "\n    ") * "\n"))
+        @test isempty(get_errors(checked)) && show_thing(checked, "Box") == inner && show_thing(checked, "Box(Bool)") == outer
+        @test Giulia.write_program(checked) == "# group main.gl\n\n" * inner * "\n\n" * outer * "\n"
+        @test show_thing(checked, "Box(String)") == "function Box(text::String)\n    return new(ncodeunits(text))\nend"
         # A whole text keeps the method, and the next one without it deletes it.
         checked = start_program(MOTION * "\n" * method)
         @test show_thing(set(checked, MOTION * "\n" * method), "Car(Bool)") == show_thing(checked, "Car(Bool)")

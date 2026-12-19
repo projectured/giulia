@@ -51,6 +51,13 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
             @test is_same_program(one, other) && contains(ask(other, "show", "main"), "function Body(position::Bool)")
             ask(one, "delete", "main", "Ship"), save()
             @test contains(ask(other, "load", folder, "main"), "\"commits\": 1") && is_same_program(one, other)
+            # A method that makes the value with `new` stands inside its struct. In another group, it stands alone there.
+            ask(one, "set", "main", "model/ship.gl"; input = "struct Ship\n    speed::Int\nend\n\nfunction Ship(fast::Bool)\n    return new(1)\nend"), save()
+            @test contains(read(joinpath(folder, "model", "ship.gl"), String), "::Int\n\n    function Ship")
+            @test contains(ask(other, "load", folder, "main"), "\"commits\": 1") && is_same_program(one, other)
+            ask(one, "move", "main", "Ship(Bool)", "model/fast.gl"), save()
+            @test startswith(read(joinpath(folder, "model", "fast.gl"), String), "function Ship")
+            @test contains(ask(other, "load", folder, "main"), "\"commits\": 1") && is_same_program(one, other)
         end
     end
 

@@ -2,8 +2,8 @@
 
 > **Status (2026-12-19):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1, the probe, is
 > done. Parts 1 to 3 of step 2 are done: abstract types, unions, `nothing`, the boxes, the selection of a method in the compiler, and the calls
-> that select their method when the program runs, with the record of a test and `===` of two values of open types. Part 4.1 is done: the methods of a type outside of their struct, and the default
-> constructor as a method. Part 4.2 is next: a method inside its struct. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
+> that select their method when the program runs, with the record of a test and `===` of two values of open types. Part 4 is done: the methods of a type, the default
+> constructor as a method, and a method inside its struct. Part 5 is next: `hasmethod`, and a program that runs with open values. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
 > after the server is a Giulia program. [Section 16](#16-the-order-of-the-language-plans) has the reason and the order of all language plans.
 
 ## 1. The goal
@@ -590,7 +590,7 @@ Step 2 gives the same to five other things. So the record of a test, the code fi
   - A fact found on 2026-12-19: `ExplanationTest` is at the memory limit of the runner, 3000 MB, on `main` too. At its end its process holds 3026 MB on
     `main` (Pss_Anon, the count of the runner) and 3081 MB on this branch. The runner passes `main` because its samples miss the end. With 8 files at the
     same time, the branch goes over the limit in each run. The number of test copies does not change it: 12 copies in place of 32 give the same memory.
-- [ ] **Part 4:** methods of a type, and `new`. The design is below, in "The design of part 4".
+- [x] **Part 4:** methods of a type, and `new`. The design is below, in "The design of part 4". Done on 2026-12-19 (decisions 106 and 107).
 - [ ] **Part 5:** `hasmethod`, the message for two methods without a winner, a program that runs, and the report of a fault with open values.
 - [ ] **Part 6:** random programs and the comparisons with stock Julia, the rows of section 10 from the real server, and the limits of section 13 that step 2 can reach.
 
@@ -747,8 +747,8 @@ goes after the struct, where Julia gives it the same meaning.
     - The random comparison `queries` found two more faults. A method of a struct said the change of its struct in `compare`, as a method says
       that of its function; but a struct has a text of its own, so it is in the answer now. And `uses` of a method of a struct counted the name of
       the struct as a type and each call of the default constructor; now only a call that selects the method counts.
-- [ ] **4.2:** the text: a method inside a struct in the parser, the reader, the comments and the printer. The points below are proposals
-  of the assistant, written on 2026-12-19 before the code. The store does not change.
+- [x] **4.2:** the text: a method inside a struct in the parser, the reader, the comments and the printer. The points below are proposals
+  of the assistant, written on 2026-12-19 before the code. The store does not change. Done on 2026-12-19 (decision 107).
     - **The parser** reads `function ... end` in the body of a struct as a method. Each other statement stays a field or an error. A function
       inside a function stays "not in the language".
     - **The reader** keeps the methods in the tree of the struct while it reads the comments, so each comment goes to its node in the order of the
@@ -762,5 +762,10 @@ goes after the struct, where Julia gives it the same meaning.
       reads this text, and Julia does not: a limit. A new method of a struct goes into the group of the struct, so only a `move` or a merge
       makes such a method.
     - **A method inside a struct that does not call `new`** is read as each other method of the struct. The printer writes it after the struct.
+    - Facts of the work: the code of the tests, the build of the compiler and the build of the server took the text of a definition as a part of
+      the text, which holds the methods of a struct. The new function `get_definition_text` of the reader gives the print for such a definition,
+      and the seven places use it. A function of the compiler that calls itself needs a written result type, so `make_shown_definition` and
+      `keep_thing_text!` have one now. Julia gives a struct with any method inside it no default constructor; the language keeps it for a
+      struct whose methods inside do not call `new`. This is a limit in [language.md](../../documentation/package/compiler/language.md).
 
 **A limit that stays:** a value of an open type that Julia would convert for the default constructor stops the run, because no method fits.

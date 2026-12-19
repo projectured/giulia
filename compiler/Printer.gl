@@ -269,6 +269,10 @@ end
 function print_block!(printer::Printer, block::Node)
     printer.indent = printer.indent + 4
     for statement in block.children
+        # A method inside a struct has an empty line before it.
+        if statement.kind == NODE_FUNCTION
+            end_line!(printer)
+        end
         print_statement!(printer, statement)
     end
     print_note_lines!(printer, block, NOTE_LAST)

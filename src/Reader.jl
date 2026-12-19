@@ -22,8 +22,7 @@ anything else.
 read_definitions(text::String) = @lock COMPILER_LOCK begin
     reading = Compiler.read_definitions(text, get_reader_names())
     isempty(reading.error_lines) || throw(ReadException(map(CodeError, reading.error_lines, reading.error_messages)))
-    return Definition[convert_definition(reading.names, definition, String(codeunits(text)[definition.first:definition.last]))
-                      for definition in reading.definitions]
+    return Definition[convert_definition(reading.names, definition, Compiler.get_definition_text(reading, index)) for (index, definition) in enumerate(reading.definitions)]
 end
 
 # The names of the last texts. A program has many contents, and each one is a text, so they share one table. A table holds the memory of

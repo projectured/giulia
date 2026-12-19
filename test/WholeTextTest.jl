@@ -130,6 +130,15 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
             set_whole(without)
             @test show() == without && length(Giulia.find_things(get_checked_program(server.store, "main"), "State")) == 1
         end
+        # A method that makes the value with `new` stands inside its struct, and a whole text without it deletes it.
+        with_two_groups() do server, ask, show
+            set_whole(text, group...) = find_changes(ask("set", "main", group..., "--whole"; input = text))
+            state = show("state.gl")
+            inner = replace(state, "    speed::Int\nend" => "    speed::Int\n\n    function State(position::Int, speed::Int, fast::Bool)\n        return new(position, speed)\n    end\nend")
+            @test set_whole(inner, "state.gl") == ["added State(Int, Int, Bool)"] && show("state.gl") == inner
+            @test set_whole(inner, "state.gl") == [] && set_whole(show()) == []
+            @test set_whole(state, "state.gl") == ["removed State(Int, Int, Bool)"] && show("state.gl") == state
+        end
     end
 
     @testset "the text is a whole group" begin

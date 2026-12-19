@@ -38,7 +38,8 @@ end
 mutable struct SavedText
     content::String
     answer::Int                              # the answer about a method, which says where the use of a field does not fit; or 0
-    sources::Vector{Int}                     # for a thing: the names that it has; for a group: its things, each with the version of its text
+    sources::Vector{Int}                     # for a thing: the names that it has, and its inner methods with the versions of their texts; for a
+                                             # group: its things, each with the version of its text
     version::Int                             # 0 before the text is made
     text::String
 end
