@@ -1,8 +1,9 @@
 # A method says what it requires and what it provides
 
 > **Status (2026-12-19):** written after a discussion with the owner, who decided its main points and approved it on the same day ("yes, commit it
-> and start step 1"). It is stage 1 of four stages. The other three stages have no plan. **Step 1 is done, and the plan stops for a decision of the
-> owner:** no rule passes 90 % of the functions with `is_` or `has_` ([section 15](#15-the-results-of-step-1)).
+> and start step 1"). It is stage 1 of four stages. The other three stages have no plan. Step 1 is done ([section 15](#15-the-results-of-step-1)).
+> No rule passed 90 % of the functions with `is_` or `has_`, so the plan stopped, and the owner chose rule 2 with a summary for each method
+> (decision 6 of [section 2](#2-what-is-decided)). Step 2 is next.
 
 ## 1. The goal
 
@@ -47,6 +48,7 @@ The owner decided these points on 2026-12-19.
 | 3 | A condition is data of the database: a field of a thing. The design does not start with the text of a program. |
 | 4 | In stage 1, a method has the conditions, and not a function. |
 | 5 | A safety level says which checks run. It is a setting of a run, with the levels 0 to 2, and each condition has a level of its own. |
+| 6 | A condition only reads by rule 2 of [section 7](#7-a-condition-only-reads): it changes no value that existed before the check, and has no effect outside of the program. The compiler gives each method a summary of its writes. The owner chose this after step 1 ("yes"). |
 
 All other choices in this plan are proposals of the assistant.
 
@@ -168,11 +170,18 @@ not. So the compiler refuses a condition that can change a value that existed be
 
 - **The rule is a question of the compiler:** does this method only read? The answer has a record of what it read, as each answer. So an edit that lets
   a function write gives an error to each method whose condition calls it, and to no other one.
-- **Rule 1, the simple one:** a function only reads when its body has no assignment to a field or to an element, no call of a function of the language
-  that changes its argument, such as `push!`, and no call of a C function without the declaration of
-  [decision 9](../../documentation/design/design-decisions.md#9-a-library-is-a-definition). Each function that it calls must also only read.
-- **Rule 2, the finer one:** as rule 1, but a function can change a value that it made itself, such as an array that it fills and gives back.
-- **Step 1 decides between the two rules** with a count in the source of the compiler and of the server.
+- **Rule 2:** a function only reads when it changes no value that existed before its call, and has no effect outside of the program. It can change a
+  value that it made itself, such as an array that it fills and gives back, and a value that a function that it called made. A call of `push!` or an
+  assignment to a field or to an element is a write of the value that it changes. A call of a C function without the declaration of
+  [decision 9](../../documentation/design/design-decisions.md#9-a-library-is-a-definition) is an effect outside of the program.
+- **The summary of a method** is the answer of the question. It says three things: which arguments the method can change, whether it has an effect
+  outside of the program, and whether its result can hold a value of an argument. A call reads the summary of the method that it calls, and not its
+  body. The later stages, the memory plan and the tasks can use the same summary.
+- **Rejected: rule 1,** which refuses each assignment to a field or to an element and each call of `push!`, also for a value that the function made.
+  It refuses each function that builds a text or an array, such as `get_text_part`, and it gives no summary.
+- **Rejected: writes that only keep what a read gave,** such as the table of names and the answers of the compiler, as reads. Such a write can change
+  what a later read sees: at level 2 a check gives a new name the number 812, and at level 0 the next new name gets 812. The compiler can not check a
+  declaration that a write only keeps a value.
 - **`objectid` of a value that can change** takes a number from the run at the first ask. So a condition can not call it for such a value.
 - **The rule does not cover time and memory.** A check uses both. A condition that never ends is a fault of the program, which the time limit of a test finds.
 
@@ -215,7 +224,7 @@ exceptions. The program is useful after step 3.
 
 - [x] **Step 1: the probe.** Done 2026-12-19, with the results in [section 15](#15-the-results-of-step-1): rule 1 passes 78 % and rule 2 passes 81 % of
   the functions with `is_` or `has_`, rule 2 passes 84 % of the conditions, and the checks cost at most 1.7 %. The first limit does not hold, so the
-  plan stops for a decision of the owner. The assistant proposes rule 2. No change of the compiler. Three counts, with files in [probe/](../../probe/):
+  plan stopped for a decision of the owner, who chose rule 2. No change of the compiler. Three counts, with files in [probe/](../../probe/):
   1. how many functions in `compiler/` and `server/` only read, by rule 1 and by rule 2 of [section 7](#7-a-condition-only-reads), and how many of
      those whose name starts with `is_` or `has_`;
   2. the conditions that the assistant writes for 50 functions of the compiler: how many are a `requires`, how many are a `provides`, and how many
@@ -233,7 +242,7 @@ exceptions. The program is useful after step 3.
   condition, `explain`, traced code, and the two functions for stock Julia.
   *Done when* each rule of section 5 has a test that compares with stock Julia, and the rows of the example of [section 3](#3-an-example) for level 2
   come from the real server.
-- [ ] **Step 4: the rule.** Section 7, with the rule that step 1 selected.
+- [ ] **Step 4: the rule.** Section 7: rule 2, with the summary of each method.
   *Done when* each form of a write in the language has a test with a condition that the compiler refuses, and an edit that lets a function write gives
   an error only to the methods whose condition can reach it.
 - [ ] **Step 5: the levels.** Section 6: the level of a condition in its part and in the text, the option `--safety`, the setting of the compiler, and the
@@ -408,6 +417,8 @@ source, the one without checks, in turns: 7 runs each, two rounds, on two fixed 
 - The tests of the copy pass with the 82 checks: 37 files, 69,334 checks.
 
 ### The decision of the owner
+
+**The owner chose proposal 1 (2026-12-19, "yes"):** rule 2, with the summary of each method of [section 7](#7-a-condition-only-reads). Step 2 starts.
 
 The limit of 90 % does not hold for either rule. The direct measure, count 2, holds for both. These are the proposals of the assistant:
 
