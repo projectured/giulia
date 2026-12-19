@@ -39,9 +39,15 @@ end
 function convert_definition(names::TextTable, definition::Compiler.Definition, text::String)
     tree = definition.tree
     get_line(node) = node.line - definition.line + 1
-    get_name(node) = names.texts[node.name]
+    get_text(name) = name == 0 ? "" : names.texts[name]
+    get_name(node) = get_text(node.name)
     convert_names(nodes) = [TypedName(get_name(node), get_name(node.children[1]), get_line(node)) for node in nodes]
-    Compiler.is_struct(tree) && return StructDefinition(get_name(tree), tree.kind == Compiler.NODE_MUTABLE_STRUCT, convert_names(tree.children), get_line(tree), text)
+    if Compiler.is_type_definition(tree)
+        supertype = get_text(Compiler.get_supertype(tree))
+        tree.kind == Compiler.NODE_ABSTRACT_TYPE && return AbstractTypeDefinition(get_name(tree), supertype, get_line(tree), text)
+        fields = convert_names(Compiler.get_fields(tree))
+        return StructDefinition(get_name(tree), supertype, tree.kind == Compiler.NODE_MUTABLE_STRUCT, fields, get_line(tree), text)
+    end
     tree.kind == Compiler.NODE_CONSTANT && return ConstantDefinition(get_name(tree), get_line(tree), text)
     tree.kind == Compiler.NODE_FUNCTION_NAME && return FunctionName(get_name(tree), get_line(tree), text)
     result_type = tree.children[2].kind == Compiler.NODE_NONE ? nothing : get_name(tree.children[2])

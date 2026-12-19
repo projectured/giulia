@@ -297,13 +297,43 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------ the checker
 
-# Check the types of a request. The result type of the checker is the type of its value, or `nothing`.
+# Check the types of a request. The result type of the checker is the type of its value, or `nothing`. As a function, a request is checked again
+# while the whole type of a variable grew after a read of it.
 function check_request(program::Program, request::RequestReading)
+    checker = check_request_once(program, request, Int[])
+    count = 1
+    while count < CHECK_LIMIT && has_grown_type(checker)
+        checker = check_request_once(program, request, checker.variable_types)
+        count = count + 1
+    end
+    check_request_types!(checker)
+    return checker
+end
+
+# A request gives back no value whose print needs its type from the run: a value of an open type, `nothing` and a type.
+function check_request_types!(checker::FunctionChecker)
+    program = checker.program
+    types = Int[]
+    if checker.value_variable != 0
+        push!(types, checker.variable_types[checker.value_variable])
+    end
+    for variable in find_request_results(checker)
+        push!(types, checker.variable_types[variable])
+    end
+    for type in types
+        if type == NAME_NOTHING_TYPE || type == NAME_DATA_TYPE || type != 0 && is_open_type(program, type)
+            add_check_error!(checker, checker.tree, combine_texts(["a request gives back only values of exact types, and no Nothing or DataType; this one has ",
+                get_text(program.names, type)]))
+            return
+        end
+    end
+end
+
+function check_request_once(program::Program, request::RequestReading, known_types::Vector{Int})
     tree = request.tree
-    checker = FunctionChecker(program, tree.name, tree, Int[], Int[], Int[], Layout[], Int[], Int[], String[], 0, 0, 0, Int[], Int[], true, 0, 0)
+    checker = make_checker(program, tree.name, tree, true, known_types)
     for argument in tree.children[1].children
-        push!(checker.variables, argument.name)
-        push!(checker.variable_types, find_type!(checker, argument.children[1].name, argument))
+        add_variable!(checker, argument.name, find_type!(checker, argument.children[1].name, argument))
     end
     block = tree.children[3]
     count = length(block.children)
@@ -342,9 +372,7 @@ function add_last_value!(checker::FunctionChecker, node::Node, type::Int)
     end
     add_request_value!(checker, node, type)
     if type != NAME_NOTHING
-        push!(checker.variables, 0)
-        push!(checker.variable_types, type)
-        checker.value_variable = length(checker.variables)
+        checker.value_variable = add_variable!(checker, 0, type)
         checker.value_node = node.number
     end
 end

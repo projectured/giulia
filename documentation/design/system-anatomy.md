@@ -346,8 +346,9 @@ It answers questions about one program. A question has a kind and a name, and it
 ```
 ASK_SOURCE ──> ASK_TREE ──> ASK_LAYOUT ──┐
                    │                     ├──> ASK_FUNCTION <──> ASK_RESULT_TYPE
-                   └─────────────────────┘      │      │
-ASK_METHODS ────────────────────────────────────┘      ├──> ASK_COPY ──> ASK_CODE
+                   ├─────────────────────┘      │      │
+                   v                            │      │
+ASK_METHODS ──> ASK_SELECTION ──────────────────┘      ├──> ASK_COPY ──> ASK_CODE
 ASK_SETTING ───────────────────────────────────────────┘                    │
 ASK_LIBRARY ────────────────────────────────────────────────────────────────┘
 ```
@@ -362,6 +363,7 @@ ASK_LIBRARY ──────────────────────�
 | `ASK_LAYOUT` | the fields of a struct and its type in LLVM, or its errors |
 | `ASK_FUNCTION` | the result type, the called slots and the parts of the code of a function, or its errors |
 | `ASK_RESULT_TYPE` | only the type that a function gives |
+| `ASK_SELECTION` | the methods that fit the slot of a call best, such as `width(Label)`: one method that wins, none when no method fits, or two and more without a winner. A call asks it only when no method has its exact types, so a new method changes only the calls where it wins. |
 | `ASK_COPY` | for a small function the answer of `ASK_FUNCTION`, and for each other function an empty text |
 | `ASK_CODE` | the whole text for LLVM of a function, with the copies of the small functions that it calls |
 | `ASK_TRACED_CODE` | the text of a function for the report of a fault, which tells each call and each write |
@@ -388,9 +390,10 @@ Each answer has a record: the questions that it read, with their answers. `ask` 
 | [Query.gl](../../compiler/Query.gl) | where a thing is used, what the groups hold, where a text stands, and which lines of a text are new |
 | [Merge.gl](../../compiler/Merge.gl) | brings the edits of one program into another one: of a branch, or of a request that names an older program |
 | [Question.gl](../../compiler/Question.gl), [Field.gl](../../compiler/Field.gl) | the questions, the records, and the way of an edit; the parts of an answer |
-| [Layout.gl](../../compiler/Layout.gl), [Checker.gl](../../compiler/Checker.gl) | the answers about structs and types |
+| [Layout.gl](../../compiler/Layout.gl), [Checker.gl](../../compiler/Checker.gl) | the answers about structs, abstract types and the types of a function |
+| [Subtype.gl](../../compiler/Subtype.gl), [Selection.gl](../../compiler/Selection.gl) | the open types, the boxes and the rule of the subtypes; the method that a call with exact types calls |
 | [LlvmText.gl](../../compiler/LlvmText.gl), [LlvmOperation.gl](../../compiler/LlvmOperation.gl), [CFunction.gl](../../compiler/CFunction.gl) | the code of statements and calls; of operators and functions of the language; of C functions |
-| [Description.gl](../../compiler/Description.gl) | the description of a type: its kind, its size, and the place of each pointer in it |
+| [Description.gl](../../compiler/Description.gl) | the description of a type: its kind, its size, the place of each pointer in it, and the abstract types above it |
 | [LlvmHelper.gl](../../compiler/LlvmHelper.gl), [CodeText.gl](../../compiler/CodeText.gl) | the code that each function can use, such as the check of an index; the whole text of a function, with its copies |
 | [Request.gl](../../compiler/Request.gl) | a request of an instance as a function: its reader, its check, its blocks in memory, and the description of a type for the print |
 
@@ -421,6 +424,12 @@ the first check and 256 MB more, the questions start again in a new region.
 A program has structs, functions and constants. The language has structs that can change, texts, arrays, five types of numbers, loops,
 calls of C, and `error`. Section 4 of [the plan of the compiler](../../plan/pending/the-compiler-compiles-itself.md) has the table.
 Each program that the compiler accepts gives the result of stock Julia, also when the run ends with an error.
+
+The language also has abstract types, `Any`, `Union{...}` and `nothing`. A value of such an *open* type is an address. A text, an array and a struct that
+can change are addresses already. A number, a `Bool`, a type and a struct that can not change get a *box*: a value of its own with the type before it. `nothing`
+is a constant in the code of each function that uses it. The checker knows the type of a variable behind a test: `isa`, `=== nothing`, `!`, `&&`, `||` and a
+guard such as `x isa Label || return 0`. An operation, a field and a call need a value of an exact type. A call with exact types calls the method that
+accepts the fewest types, and the compiler selects it ([decision 101](design-decisions.md#101-a-call-with-exact-types-gets-its-method-from-the-compiler)).
 
 An error belongs to one definition. A definition that needs one with an error is *blocked*: it has no error
 of its own, and it can not run.
@@ -588,10 +597,14 @@ Four more things belong to the code:
   type, in 4 bytes. The highest bit of the other 4 bytes says that C saw the address of the value, and the other 31 bits hold the number of
   `objectid`, or 0 ([decision 98](design-decisions.md#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask)). The number of the type is the number of a slot with a name such as `type Vector{Int}`, so it is the same in each program of a store. The elements of an array lie in a
   block of their own. The 8 bytes before the block hold the number of the type of the array as a negative number, and the next 8 bytes how many elements have room.
-- **Descriptions.** The entry of the slot of a type is its description: the kind, the size of a value or of one element, and the place of each pointer in it. A
-  struct that can not change lies inside another value, so it adds its places to those of the value. The compiler writes a description as a constant in a text for
-  LLVM, so its block is made in the same way as the block of a C function. The search for free memory reads the descriptions
-  ([decision 90](design-decisions.md#90-the-slot-of-a-type-holds-the-description-of-the-type)).
+- **Descriptions.** The entry of the slot of a type is its description: the kind, the size of a value or of one element, the place of each pointer in it, and
+  the abstract types above it. A struct that can not change lies inside another value, so it adds its places to those of the value. Its own description is that
+  of its box. An abstract type and `Any` have the kind 4, and no value has it. The compiler writes a description as a constant in a text for
+  LLVM, so its block is made in the same way as the block of a C function. The search for free memory reads the descriptions, and `isa` reads the
+  abstract types ([decision 90](design-decisions.md#90-the-slot-of-a-type-holds-the-description-of-the-type)).
+- **Boxes.** A value in a place of an open type is an address with the number of its type before it
+  ([decision 100](design-decisions.md#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)). A box is a value of its own in a page, as a
+  struct that can change. `nothing` is a constant outside the pages, and the search does not follow it. A value of `DataType` is the address of the description.
 - **C functions.** A C function has a slot, such as `ccall((:strlen, LIBC))`. Its block gives the address of the function.
   The text of this block has the version of the library, so a new library gives it another key.
 - **Fixed values.** A `ccall` that gives C the address of a text or of the elements of an array sets the bit of C in the value, so the value does not
@@ -1065,6 +1078,9 @@ see, such as `> 0` in place of `!= 0` for a count. A missed fault is a question 
 - `collect` deletes programs, so the report can find only an older program where the test passed, or none.
 - A program that runs does not see that the file of a C library changed.
 - A page that a word of the stack points into does not move. A word of the stack that looks like an address keeps a dead value alive.
+- A call, `===` with two values, and `objectid` need values of exact types. The planned part 3 of
+  [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) selects the method of a call with a value of an open type when
+  the program runs. A request gives back no value of an open type, `Nothing` or `DataType`.
 - A program has no weak references yet. A value stays fixed only until the end of its run, because the memory of the run ends then.
 - LLVM can make a loop of a recursion without end, such as `go_deep(depth) = go_deep(depth + 1) + 1`. The run then has no end, and stock Julia gives
   `StackOverflowError`.

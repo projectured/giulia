@@ -2,14 +2,19 @@
 
 const USE_OWNER = 1                          # the name of the definition itself; for a method, that of its function
 const USE_MEMBER = 2                         # the name of a field in its struct
-const USE_TYPE = 3                           # a struct as a type, which can be the one of an array
-const USE_NAME = 4                           # a constant
+const USE_TYPE = 3                           # a type of the program in a type, such as `State` in `Vector{State}`
+const USE_NAME = 4                           # a constant, or a type as a value
 const USE_CALL = 5                           # a function, or a struct whose value the call makes
 const USE_FIELD = 6                          # a field of an object
 
-struct Use
+mutable struct Use
     node::Node
     role::Int
+    type::Int                                # for `USE_TYPE`, the name of the thing: a type can name more than one
+end
+
+function make_use(node::Node, role::Int)
+    return Use(node, role, 0)
 end
 
 # The variables of a definition: the arguments of a function, and each name that gets a value.
@@ -17,7 +22,9 @@ function collect_definition_variables(tree::Node)
     variables = Int[]
     if tree.kind == NODE_FUNCTION
         for argument in tree.children[1].children
-            push!(variables, argument.name)
+            if argument.name != 0
+                push!(variables, argument.name)
+            end
         end
         collect_variables!(variables, tree.children[3])
     end
@@ -26,42 +33,53 @@ end
 
 # The uses of a definition, in the order of the text. A variable is no use.
 function collect_uses(names::TextTable, tree::Node)
-    uses = [Use(tree, USE_OWNER)]
-    if is_struct(tree)
-        for field in tree.children
-            push!(uses, Use(field, USE_MEMBER))
-            add_type_use!(uses, names, field.children[1])
+    uses = [make_use(tree, USE_OWNER)]
+    if is_type_definition(tree)
+        if get_supertype(tree) != NAME_ANY
+            add_type_uses!(uses, names, tree.children[1])
+        end
+        for field in get_fields(tree)
+            push!(uses, make_use(field, USE_MEMBER))
+            add_type_uses!(uses, names, field.children[1])
         end
     elseif tree.kind == NODE_FUNCTION
         for argument in tree.children[1].children
-            add_type_use!(uses, names, argument.children[1])
+            add_type_uses!(uses, names, argument.children[1])
         end
         if tree.children[2].kind != NODE_NONE
-            add_type_use!(uses, names, tree.children[2])
+            add_type_uses!(uses, names, tree.children[2])
         end
         collect_block_uses!(uses, names, tree.children[3], collect_definition_variables(tree))
     end
     return uses
 end
 
-function add_type_use!(uses::Vector{Use}, names::TextTable, node::Node)
-    if find_named_struct(names, node.name) != 0
-        push!(uses, Use(node, USE_TYPE))
+function add_type_uses!(uses::Vector{Use}, names::TextTable, node::Node)
+    types = Int[]
+    collect_named_types!(types, names, node.name)
+    for type in types
+        push!(uses, Use(node, USE_TYPE, type))
     end
 end
 
 function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, variables::Vector{Int})
     if node.kind == NODE_EMPTY_ARRAY
-        add_type_use!(uses, names, node.children[1])
+        add_type_uses!(uses, names, node.children[1])
         return
     elseif node.kind == NODE_NAME
-        if !has_number(variables, node.name)
-            push!(uses, Use(node, USE_NAME))
+        if is_vector_type(names, node.name) || is_union_type(names, node.name)
+            add_type_uses!(uses, names, node)
+        elseif !has_number(variables, node.name) && !is_language_name(node.name)
+            push!(uses, make_use(node, USE_NAME))
         end
     elseif node.kind == NODE_FIELD
-        push!(uses, Use(node, USE_FIELD))
+        push!(uses, make_use(node, USE_FIELD))
+    elseif node.kind == NODE_CALL && node.name == NAME_ISA
+        collect_block_uses!(uses, names, node.children[1], variables)
+        add_type_uses!(uses, names, node.children[2])
+        return
     elseif node.kind == NODE_CALL && !is_language_name(node.name)
-        push!(uses, Use(node, USE_CALL))
+        push!(uses, make_use(node, USE_CALL))
     end
     for index in 1:length(node.children)
         # The types of a call of C are types of the language.
@@ -76,10 +94,10 @@ function is_language_name(name::Int)
     return name >= FIRST_SIGN && name <= LAST_SIGN || name >= FIRST_TYPE && name <= LAST_FUNCTION
 end
 
-# The name of a use. For an array, it is the struct of its elements.
+# The name of a use. In a type such as `Vector{State}`, it is that of the thing.
 function get_used_name(names::TextTable, use::Use)
     if use.role == USE_TYPE
-        return find_named_struct(names, use.node.name)
+        return use.type
     end
     return use.node.name
 end
@@ -87,16 +105,9 @@ end
 function set_used_name!(names::TextTable, use::Use, name::Int)
     node = use.node
     if use.role == USE_TYPE
-        node.name = replace_struct(names, node.name, name)
+        node.name = replace_named_type(names, node.name, use.type, name)
+        use.type = name
     else
         node.name = name
     end
-end
-
-# The type with another struct in the place of its own one.
-function replace_struct(names::TextTable, type::Int, name::Int)::Int
-    if is_vector_type(names, type)
-        return get_vector_type(names, replace_struct(names, get_element_type(names, type), name))
-    end
-    return name
 end

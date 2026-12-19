@@ -1,0 +1,105 @@
+# The kinds of types, and the rule of the subtypes. A type is open when its values can have more than one type: `Any`, an abstract type and a
+# union. Each other type is exact. A value of an open type is the address of a value with the number of its type before it.
+
+function is_abstract_type(program::Program, type::Int)
+    if is_plain_type(type) || is_vector_type(program.names, type) || is_union_type(program.names, type)
+        return false
+    end
+    return ask_tree(program, type).kind == NODE_ABSTRACT_TYPE
+end
+
+function is_open_type(program::Program, type::Int)
+    return type == NAME_ANY || is_union_type(program.names, type) || is_abstract_type(program, type)
+end
+
+# Whether a value of an exact type needs a box in a place of an open type. A text, an array and a struct that can change are addresses
+# already, and `nothing` is a constant.
+function needs_box(program::Program, type::Int)
+    return type != NAME_NOTHING_TYPE && !is_open_type(program, type) && !is_pointer_type(program, type)
+end
+
+# The abstract types above a type, from the next one up to `Any`, which is not in the list. The list ends before a name that is no abstract
+# type, and before a type that it already holds.
+function find_supertypes(program::Program, type::Int)
+    found = Int[]
+    if type == NAME_ANY || is_plain_type(type) || is_vector_type(program.names, type) || is_union_type(program.names, type)
+        return found
+    end
+    supertype = get_supertype(ask_tree(program, type))
+    while supertype != NAME_ANY && supertype != type && !has_number(found, supertype) && is_abstract_type(program, supertype)
+        push!(found, supertype)
+        supertype = get_supertype(ask_tree(program, supertype))
+    end
+    return found
+end
+
+# Whether each value of the type `type` is also a value of the type `other`. An array of one type is no array of another one, as in Julia.
+function is_subtype(program::Program, type::Int, other::Int)::Bool
+    names = program.names
+    if other == NAME_ANY || type == other
+        return true
+    elseif is_union_type(names, type)
+        for member in get_member_types(names, type)
+            if !is_subtype(program, member, other)
+                return false
+            end
+        end
+        return true
+    elseif is_union_type(names, other)
+        for member in get_member_types(names, other)
+            if is_subtype(program, type, member)
+                return true
+            end
+        end
+        return false
+    end
+    return has_number(find_supertypes(program, type), other)
+end
+
+# The type of a variable that gets values of two types, or 0 when it can have no type: the wider of two types, or a type with `Nothing`.
+# Two other types give 0, because the language takes no union that a variable makes.
+function join_types(program::Program, type::Int, other::Int)
+    if type == 0 || is_subtype(program, type, other)
+        return other
+    elseif other == 0 || is_subtype(program, other, type)
+        return type
+    elseif type == NAME_NOTHING_TYPE || other == NAME_NOTHING_TYPE
+        return make_union_type(program.names, [type, other])
+    end
+    return 0
+end
+
+# The type of a value of the type `type` where `isa test` holds.
+function narrow_type(program::Program, type::Int, test::Int)
+    if is_subtype(program, type, test)
+        return type
+    elseif is_union_type(program.names, type)
+        members = Int[]
+        for member in get_member_types(program.names, type)
+            if is_subtype(program, member, test)
+                push!(members, member)
+            end
+        end
+        if length(members) > 0
+            return make_union_type(program.names, members)
+        end
+    end
+    return test
+end
+
+# The type of a value of the type `type` where `isa test` does not hold. A union loses its members of the type `test`.
+function remove_type(program::Program, type::Int, test::Int)
+    if !is_union_type(program.names, type)
+        return type
+    end
+    members = Int[]
+    for member in get_member_types(program.names, type)
+        if !is_subtype(program, member, test)
+            push!(members, member)
+        end
+    end
+    if length(members) == 0
+        return type
+    end
+    return make_union_type(program.names, members)
+end
