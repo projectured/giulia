@@ -143,6 +143,11 @@ const INSTANCE_PROGRAM = """
     function crash()
         return ccall((:raise, LIBC), Int32, (Int32,), Int32(6))
     end
+    # Ask the copy of the holder a question, as the tools of an agent do.
+    const RUN_PROCESS = ""
+    function ask_copy(text::String)
+        return ccall((:giulia_send_question, RUN_PROCESS), Int, (Ptr{UInt8}, Int), text, ncodeunits(text))
+    end
     """
 
 "An instance of a compiled program in the run process, its connection, and the names and the types of its variables as the tests know them."
@@ -246,12 +251,21 @@ end
 write_instance_text(io, text) = (write(io, Int64(ncodeunits(text))); write(io, text))
 read_instance_text(io) = String(read(io, read(io, Int64)))
 
-"Send a request on the connection of an instance. Return its answer as an `IOBuffer`, or `nothing` when the instance or the connection is gone."
-function request!(instance::TestInstance, message::Vector{UInt8})
+"""
+Send a request on the connection of an instance. Return its answer as an `IOBuffer`, or `nothing` when the instance or the connection is gone. The tests
+answer each question of the code with `answer_question`, which gives the bytes of the answer to the text of a question.
+"""
+function request!(instance::TestInstance, message::Vector{UInt8}; answer_question = nothing)
     try
         write(instance.connection, Int64(length(message)), message)
         size = read(instance.connection, Int64)
         bytes = read(instance.connection, size)
+        while answer_question !== nothing && length(bytes) == size && size >= 8 && reinterpret(Int64, bytes[1:8])[1] == -2
+            answer = answer_question(read_instance_text(IOBuffer(bytes[9:end])))
+            write(instance.connection, Int64(length(answer)), answer)
+            size = read(instance.connection, Int64)
+            bytes = read(instance.connection, size)
+        end
         return length(bytes) == size ? IOBuffer(bytes) : nothing
     catch exception
         exception isa Union{EOFError,Base.IOError} || rethrow()
@@ -263,7 +277,7 @@ end
 Run a request. Return the errors of the compiler as `(line, message)`, an `InstanceAnswer`, or `nothing` when the instance is gone. `names`
 are the variables that the request can use, which are those that the tests know of by default.
 """
-function evaluate!(instance::TestInstance, code; time_limit = 10.0, names = instance.names)
+function evaluate!(instance::TestInstance, code; time_limit = 10.0, names = instance.names, answer_question = nothing)
     program = instance.compiled.questions
     types = [instance.types[findfirst(==(name), instance.names)] for name in names]
     text = Compiler.make_request_text(names, types, code)
@@ -293,7 +307,7 @@ function evaluate!(instance::TestInstance, code; time_limit = 10.0, names = inst
         write_instance_text(message, result_types[program.names.texts[name]])
         write(message, Int64[layout.flag_offsets[index], layout.result_offsets[index], layout.result_sizes[index]])
     end
-    io = request!(instance, take!(message))
+    io = request!(instance, take!(message); answer_question)
     io === nothing && return nothing
     outcome, process, microseconds, count = (read(io, Int64) for _ in 1:4)
     changed = [read_instance_text(io) for _ in 1:count]
@@ -348,6 +362,54 @@ function build_test_point_runtime(folder)
     path = joinpath(folder, "giulia")
     run(`sh $(joinpath(Giulia.RUNTIME_FOLDER, "compile.sh")) $path -DTEST_POINTS`)
     return path
+end
+
+"The answer of the copy of the holder to a question that it took as an edit: good, the request has an edit now, and an empty text."
+answer_as_edit(text) = [collect(reinterpret(UInt8, Int64[1, 1])); collect(reinterpret(UInt8, Int64[0]))]
+
+"""
+Say a word to an instance at the end of a request with an edit: 1 to keep the edit, 0 to drop it, or `nothing` to close the connection as a copy of the
+holder that ended. Return the first number of the answer, or `nothing` when none came.
+"""
+function say_word!(instance::TestInstance, word)
+    word === nothing && (close(instance.connection); return nothing)
+    io = request!(instance, collect(reinterpret(UInt8, Int64[word])))
+    return io === nothing ? nothing : read(io, Int64)
+end
+
+"Whether an instance ended with each of its processes, so that no process listens on its socket."
+function is_gone(instance::TestInstance)
+    timedwait(() -> process_exited(instance.process), 30.0)
+    process_exited(instance.process) || return false
+    for _ in 1:300
+        connection = try
+            Sockets.connect(instance.path)
+        catch
+            return true
+        end
+        close(connection)
+        sleep(0.1)
+    end
+    return false
+end
+
+"""
+Run a request with an edit in an instance with test points, and say `word` at its end. Return the outcome of the request, the answer to the word, and
+then the value of `values[1]`, or `:gone` when the instance ended. Each is `nothing` when no answer came.
+"""
+function stop_edit_at_points(compiled, runtime, points, word)
+    instance = start_instance(compiled; runtime, points)
+    evaluate!(instance, "values = make_values(10)")
+    answer = evaluate!(instance, "fill_values!(values, 1)\nask_copy(\"set\\nmain\\n\\n\")"; answer_question = answer_as_edit)
+    said = answer isa InstanceAnswer ? say_word!(instance, word) : nothing
+    if word === nothing || said === nothing
+        found = is_gone(instance) ? :gone : :there
+        found == :gone || stop_instance(instance)
+        return (answer isa InstanceAnswer ? answer.outcome : answer, said, found)
+    end
+    state = evaluate!(instance, "values[1]")
+    stop_instance(instance)
+    return (answer isa InstanceAnswer ? answer.outcome : answer, said, state isa InstanceAnswer ? state.text : state)
 end
 
 """
@@ -591,6 +653,39 @@ end
                 @test (points, found) == (points, outcomes)
             end
         end
+    end
+
+    @testset "a request with an edit waits for the word of the copy, and a kill or a copy that ends before the word ends the instance" begin
+        # For each point: keep, drop, and a copy that ends before its word, each as the outcome of the request, the answer to the word, and `values[1]`.
+        # The answer to keep is 1. The answer to drop is the failure that the backup sends, `stopped`, or 0 without a backup.
+        stopped = Int(Giulia.stopped)
+        kept, dropped, ended = (Giulia.passed, 1, "1"), (Giulia.passed, stopped, "0"), (Giulia.passed, nothing, :gone)
+        lost = (Giulia.passed, nothing, :gone)
+        expected = ["" => (kept, dropped, ended),
+                    "14" => (kept, lost, ended),
+                    "15" => ((nothing, nothing, :gone), (nothing, nothing, :gone), (nothing, nothing, :gone)),
+                    "8" => (lost, lost, lost),
+                    "16" => (kept, lost, ended),
+                    "17" => (lost, dropped, ended),
+                    "18" => (lost, dropped, ended)]
+        mktempdir() do folder
+            runtime = build_test_point_runtime(folder)
+            for (points, outcomes) in expected
+                found = Tuple(stop_edit_at_points(compiled, runtime, points, word) for word in (1, 0, nothing))
+                @test (points, found) == (points, outcomes)
+            end
+        end
+        # Without a backup, drop keeps the variables of the request.
+        instance = start_instance(compiled; has_backup = false)
+        evaluate!(instance, "values = make_values(10)")
+        @test evaluate!(instance, "fill_values!(values, 1)\nask_copy(\"set\\nmain\\n\\n\")"; answer_question = answer_as_edit).outcome == Giulia.passed
+        @test say_word!(instance, 0) == 0
+        @test evaluate!(instance, "values[1]").text == "1"
+        # A question with no edit ends the request as before, with no word.
+        reads(text) = [collect(reinterpret(UInt8, Int64[1, 0])); collect(reinterpret(UInt8, Int64[2])); collect(codeunits("ok"))]
+        @test evaluate!(instance, "fill_values!(values, 2)\nask_copy(\"show\\nmain\\n\\n\")"; answer_question = reads).text == "2"
+        @test evaluate!(instance, "values[1]").text == "2"
+        stop_instance(instance)
     end
 
     @testset "a kill during a request gives one answer, and the old values or no instance" begin

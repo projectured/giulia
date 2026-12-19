@@ -1,4 +1,4 @@
-# The command `collect`: delete what no branch needs: old programs and their checks, contents, machine code, and results of tests. The tables `users`,
+# The command `collect`: delete what no branch and no instance needs: old programs and their checks, contents, machine code, and results of tests. The tables `users`,
 # `places` and `readers` get only the rows of what stays. What stays gives the same answers as before. Only an edit that brings back an old content compiles
 # and tests again.
 
@@ -30,12 +30,14 @@ const PART_ROOM = 8                          # a key of a part is `thing * PART_
 
 # Delete what no branch needs, and say how many programs, contents, blocks and results went away and how many stay.
 function answer_collect(store::Store)
-    # A program of a branch can need a new check, which a request writes itself. So this part comes before the transaction.
-    work = find_kept_work(store)
+    # A program of a branch can need a new check, which a request writes itself, and an instance can wait for the store. So this part comes before the
+    # transaction.
+    instances = list_instance_programs(store)
+    work = find_kept_work(store, instances)
     start_writing!(store)
     add_to_list!(store, LIST_COLLECTS, read_collect_count(store) + 1)
     before = count_collected_rows(store)
-    collect_programs!(store)
+    collect_programs!(store, instances)
     collect_checks!(store)
     statement = prepare_query!(store, QUERY_DELETE_CONTENTS, "DELETE FROM contents WHERE content NOT IN (SELECT version FROM changes WHERE part = ?)")
     bind_number!(statement, 1, PART_CONTENT)
@@ -89,12 +91,12 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------- code and results
 
-# The code and the results that the programs of the branches use: the code of each function and of each C function and type that it needs, the code
+# The code and the results that the programs of the branches and of the instances use: the code of each function and of each C function and type that it needs, the code
 # that calls the tests or the start function of an executable, and the results of the tests with this code.
-function find_kept_work(store::Store)
+function find_kept_work(store::Store, instances::Vector{Int})
     work = KeptWork(make_number_map(), Int[], Vector{Int}[])
     statement = prepare_query!(store, QUERY_BRANCH_PROGRAMS, "SELECT DISTINCT program FROM branches")
-    for number in take_numbers!(statement)
+    for number in add_new_numbers!(take_numbers!(statement), instances)
         bound = open_program(store, number)
         program = bound.program
         keep_answer!(work, find_question_answer!(program, ASK_CALLER, get_number!(program.names, TEST_SIGNATURE)))
@@ -365,8 +367,8 @@ end
 # ----------------------------------------------------------------------------------------------------------------------------------- programs
 
 # Delete the programs between those that a branch needs. A branch needs its own program, and each program that a merge can start from. A program that git
-# has stays like the one of a branch, because a later commit can start from it. A program whose parent goes away gets its changes from its new parent.
-function collect_programs!(store::Store)
+# has stays like the one of a branch, because a later commit can start from it, and so does the program of an instance. A program whose parent goes away gets its changes from its new parent.
+function collect_programs!(store::Store, instances::Vector{Int})
     stored = read_stored_lines(store, "SELECT number, parent, line FROM programs ORDER BY number")
     origins = Vector{Int}[]
     for number in stored.numbers
@@ -380,7 +382,7 @@ function collect_programs!(store::Store)
         end
     end
     statement = prepare_query!(store, QUERY_HEADS, "SELECT program FROM branches UNION SELECT program FROM saves")
-    kept = find_needed_programs(stored, origins, take_numbers!(statement))
+    kept = find_needed_programs(stored, origins, add_new_numbers!(take_numbers!(statement), instances))
     # The nearest kept programs that each one was made from.
     kept_origins = Vector{Int}[]
     parents = Int[]
@@ -520,6 +522,14 @@ function merge_numbers(numbers::Vector{Int}, others::Vector{Int})
         end
     end
     return merged
+end
+
+# The numbers with each of the others that they do not have.
+function add_new_numbers!(numbers::Vector{Int}, others::Vector{Int})
+    for number in others
+        add_new_number!(numbers, number)
+    end
+    return numbers
 end
 
 function add_new_number!(numbers::Vector{Int}, number::Int)

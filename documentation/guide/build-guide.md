@@ -24,7 +24,8 @@ says why `giulia` carries a second program.
 ## The server in the language, for the tests
 
 1. Run `julia --project --threads auto server/build.jl`.
-2. The script writes `build/giulia` and `build/seed/`, with the code of each function of `compiler/` and `server/`.
+2. The script writes `build/giulia` and `build/seed/`, with the code of each function of `compiler/` and `server/`. It copies the files of the
+   tools of an agent into `build/tools/`, because the first start of an instance reads them from the folder of the program `giulia`.
 3. Start it with `build/giulia start <folder>`.
 
 The folder `build/` has no `server/groups`, so a store of a test has no branch `server`, and starts with the code that Julia wrote.

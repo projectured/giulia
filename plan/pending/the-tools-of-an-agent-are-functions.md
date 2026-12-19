@@ -153,8 +153,9 @@ A request can change two things: the instance in which it runs, and the branch o
   its place. The instance is then gone, as after `stop`, and the answer says so.
 - **An instance without a backup** (decision 8). When its code fails, the instance stays, and the answer says that the variables can be changed in part. A
   crash ends it with all its variables. The rule for the branch holds also for such an instance.
-- **Another agent changed the branch in this time.** A request that changes the program then fails, and nothing takes
-  effect. The agent sends it again. A request that only reads goes on with the program that it started with.
+- **Another agent changed the branch in this time.** The edit of the request is merged into the newest program, as `set` does it. It fails only on a
+  conflict, and then nothing takes effect. A request that only reads goes on with the program that it started with. *Changed during the work* (the
+  owner, 2026-12-19): the request failed each time another agent changed the branch.
 - **An update of the instance** is a request too, and follows the same rule.
 - **An instance can still be lost,** but only when something outside of its code kills it, such as the system when memory is
   low. This occurs in three cases: no request runs, the request did not make its backup yet, or the backup was killed too.
@@ -237,7 +238,8 @@ A variable that old code computed keeps its value.
 
 - **The tools are a program of their own,** written in Giulia. The server chooses its version, as it chooses the compiler.
   So a program does not name its tools, and no tool is in the program of an agent.
-- **One table** gives each command of section 4 its function. The client sends the words of the command, and the server
+- **One table** gives each command of section 4 its function. *Changed during the work:* it comes after this plan, because it needs functions as values
+  (section 12). The client sends the words of the command, and the server
   calls the function with them. The help is made from this table and from the comment above each function, so nobody writes
   it twice.
 - **A request binds a name** in the program of the agent and in the tools. When both have the name, the request is refused.
@@ -286,7 +288,8 @@ come before step 7 of the plan of the compiler, because the agents that change t
 all their uses, are in the compiler, and the compiler is in Giulia. So the queries are functions of the language now, and only the lines
 of Julia that read a command and write its answer are written again with the new server. The same holds for step 3. Two parts of step 2 need
 the tools as a program of their own, so they come with step 6: the one table of section 7 with its help, and the calls of the queries from the code of an agent.
-The owner agreed on 2026-12-18 that they move from step 4 to step 6, because the calls from code need the variable `program`.
+The owner agreed on 2026-12-18 that they move from step 4 to step 6, because the calls from code need the variable `program`. On 2026-12-19 the owner
+agreed that the table leaves this plan, because it needs functions as values (10.6).
 
 - [x] **Step 1: the probe.** It has two parts, and no compiler.
   *The instance:* the program of section 5, with deliberate kills at random moments, also between the last steps of a
@@ -298,7 +301,8 @@ The owner agreed on 2026-12-18 that they move from step 4 to step 6, because the
   *Done 2026-12-17*, see section 10.1. The first condition holds. The second one did not, and the owner accepted a change of
   the queries, with which they answer 90 to 91 %.
 - [x] **Step 2: the queries.** `uses`, `compare`, `list` and `show` with more things, in the forms of section 4, as functions of the
-  compiler and as commands. The table and the help of section 7, and the same answer from a command and from the code of an agent, come with step 6.
+  compiler and as commands. The same answer from a command and from the code of an agent comes with step 6, and the table and the help of section 7
+  come after this plan (section 12).
   *Done when* `find_uses` agrees with a search in the contents of the whole program in 1,000 random programs, and the changed lines of `compare` make one
   text from the other.
   *Done 2026-12-17*, see section 10.2. Both conditions hold.
@@ -315,10 +319,11 @@ The owner agreed on 2026-12-18 that they move from step 4 to step 6, because the
   *Done when* the two examples with `update` run, and a struct that changed is refused in each place where a variable can
   hold it: a field, an array, and an array in a field.
   *Done 2026-12-19* on the branch `instance-update`, see 10.5. Both conditions hold.
-- [ ] **Step 6: code that reads and changes the program.** The variable `program`, with the functions of section 4, and the one table of section 7
-  that gives each command its function and makes the help.
+- [x] **Step 6: code that reads and changes the program.** The variable `program`, with the functions of section 4. *Changed during the work:* the one
+  table of section 7 leaves this plan (section 12). See 10.6.
   *Done when* the second example of section 3 makes one program, an error at caller 25 makes none, and two agents on one
   branch never lose an edit.
+  *Done 2026-12-19* on the branch `program-by-code`, see 10.6. The three conditions hold, and each read gives in code what its command gives.
 - [ ] **Step 7: the proof, the measures and the comparison.** Section 11, with a report in this plan.
 
 ### 10.1 What step 1 gave
@@ -765,6 +770,127 @@ values, as section 6 says.
      that no variable holds. That test first passed without the search: the old value was the last one on its page, so a walk with the wrong size
      went past the end of the page and read nothing. The test now puts other values after the old one.
 
+### 10.6 The design of step 6
+
+**What the owner decided on 2026-12-19,** each with a "yes" to one question:
+
+1. **The map.** `program` holds only the name of the branch. Each call of a tool is a question to the copy of the holder, on the connection of the
+   request. The copy holds the edit of the request in memory. When the code ended well, the copy stores one program and the backup ends. Otherwise the
+   copy stores nothing, and the backup takes the place of the instance.
+2. **The way of a question.** The code sends it with a `ccall` to two C functions of the run process. The compiler and the language do not change.
+3. **The program of the tools in an instance.** The owner asked for the more correct way, which combines better with the other features. The copy of
+   the holder merges the program of the tools into the program of the instance, with the merge that exists, and stores the result as a program on no
+   branch. A process runs one program, and Giulia joins programs only by a merge. The other way, a second program in which the compiler looks for a
+   name, is a module system, and each part that reads a thing would then read two programs.
+4. **Another agent changed the branch.** An edit by code is merged as `set` merges it, and fails only on a conflict. This changes section 5 and the
+   cost of decision 88: a command and code then give the same result for the same edit.
+5. **The one table of section 7.** The owner: "we need to make only one place but the language needs functions as values". The table needs
+   functions as values in the form of section 8 of [plan B](a-call-selects-its-method-when-the-program-runs.md#8-closures-and-functions-as-values),
+   on the open types of its step 2, and the keyword arguments and a variable number of arguments of
+   [plan A](the-language-gets-the-values-of-julia.md). So step 6 is built without the table, and the table and its help leave this plan (section 12).
+   Until then, the commands stay where they are now.
+6. **A question is the words of a command.** `find_uses(program, ["sum_column"])` sends `uses <branch> sum_column --all`, and the tools read the JSON of
+   the answer into a value. So a command and code go through the same path in the server, and give the same answer.
+
+**Where each thing is.** These are proposals of the assistant, on the decisions above.
+
+| Thing | Where it is |
+|---|---|
+| the text of the tools | the folder `tools/` of the repository, with the file `tools/groups`; the build puts it beside the executable, as the seed |
+| the program of the tools | the branch `tools` of each store. A store without it gets it from these files at the start of the server, as it gets the branch `server`. An agent can change it as each branch. |
+| the program of an instance | a stored merge of the program of its branch and the program of the branch `tools`: its parent is the program of the branch, and its origins are both. `start` and `update` find it, or store it. |
+| `program` | a variable of each instance, of the struct `BranchProgram`, which holds the name of the branch. `start` sets it with a first request, `program = get_program("<branch>")`. |
+| the newest program of the branch | the holder of the branch |
+| the edit of a request | the held program in the memory of the copy of the holder, which is a copy of the process, so the holder does not see it |
+| the work of each tool | the server: the code of the command |
+
+**The program of the tools.** It has the functions of section 4 and `get_program`, each one a small function that sends the words of its command and
+reads the JSON of the answer into a small struct of the tools. It also has `ask_server` and the JSON reader. It uses only the names that the language
+knows, so it shares no thing with a program of an agent, and a test checks this. A name that both programs have is refused in a request that uses it,
+with both numbers, because the binder already says that more than one thing has the name. A test, a program of `giulia run` and an executable have no
+merge with the tools, so their code can not call a tool.
+
+**A question.** The run process gets `giulia_send_question` and `giulia_read_answer`. The library of the `ccall` is the constant `RUN_PROCESS = ""`,
+because `dlopen("")` gives the main program; a probe showed that `dlsym` then finds an exported function. *Found during the work:* this is not new. The
+build links `giulia` with `-rdynamic`, so it exports each function, and the server already calls its own runtime with `const RUNTIME = ""`. A question is a message of a new kind on the connection of the
+request, with the words and the input of a command. The copy answers it with `answer_request`, as for the agent. *Found during the work:* the time limit
+of a request counts the processor time of the instance, so the wait for an answer does not count in it, and the signal of the limit waits until the end of
+the exchange.
+
+**The edit of a request.** The first edit question starts an edit of the held program of the branch, in the program that the branch had at the first
+question of the request. Each edit question makes its edit and finishes it, so the next read sees it. An edit that the program refuses is an error of the
+code, so the request fails, and nothing takes effect. An edit of another branch is refused, because a request changes only the branch of its instance. The
+work checks first that one edit can be finished more than once, and that `list_changes` then gives each change since the start of the edit.
+
+**The end of a request with an edit.** The instance keeps its backup until the copy says what took effect:
+
+1. The code ended well. The instance prints the value and sends the answer, as today, but it does not tell the backup to end.
+2. The copy stores the edit as `answer_edit` does: in the newest program, with the merge when the branch moved.
+3. The copy sends `keep`, or `drop` when the merge gave a conflict.
+4. With `keep`, the instance tells the backup to end, takes the new variables, and sends one byte. With `drop`, the instance gives the failure to the
+   backup, which is the instance after it.
+5. The answer has the fields of `evaluate` and those of `set`: the new program, the changed things and the results of the tests. With `drop`, it has the
+   conflict, and the variables are as before.
+
+A request without an edit ends as today. **When the copy dies in step 2 or 3,** for example because the agent left and the server ended the copy, the
+instance can not know whether the edit is stored. Then the instance and its backup both end, so the instance is gone, as section 5 says for an instance
+that dies after the store. The next request says that the instance ended at the end of a request, and that the branch can have its edit. The other way
+is a message from the copy to the server, which keeps the copy alive until it sent its word.
+
+**New mechanisms in this design.** The owner said "yes" to the five on 2026-12-19, with the end of the instance when the copy dies before its word:
+
+1. The folder `tools/` and the branch `tools` of each store, made as the branch `server`.
+2. The program of an instance as a stored merge, which `start` and `update` find or store.
+3. The first request of `start`, which sets `program`.
+4. The message of a question on the connection of a request, and the library `""` of the run process.
+5. The words `keep` and `drop` at the end of a request with an edit, and the end of the instance when the copy dies before its word.
+
+**The parts.** Each one ends with its tests green, the documents up to date, and one commit.
+
+1. ~~*Found at the start of the step:* a fault of step 4. `collect` deleted the program of an instance whose branch had a newer program, although 10.4
+   says that it keeps it. Then `instances` and `evaluate` answered "a fault in the server: the store has no program or check 2".~~ **Fixed:** `collect`
+   asks each instance for its program before its transaction, and keeps this program and its code as those of a branch. An instance that runs a request
+   does not answer, so `collect` is refused with its name until the request ends. `InstanceCommandTest` has 100 checks.
+2. ~~The program of the tools and the program of an instance: the folder `tools/`, the branch `tools`, the stored merge, `program` at the start, and the
+   refusal of a name that both programs have.~~ **Done:** `InstanceCommandTest` has 107 checks. `server/Tools.gl` has the branch, the merge and the first
+   request, and `set_branch_from_files!` makes both the branch `server` and the branch `tools`. The answers show the parent of the merge, so `collect`
+   also keeps it.
+   - *Found during the work:* the branch `tools` comes at the first start of an instance, and not at the start of the server, so a store without an
+     instance gets no programs of the tools. Each program after the first start of an instance has a number that is 3 larger: the empty program of the
+     branch `tools`, its text, and the merge. The tests now read the number of a new program from the answer of `set`.
+   - *Found during the work:* a request reads the merge from the store, because a holder keeps only the newest program of its branch. Step 4 did this
+     only for an instance with an older program. Step 7 measures the cost.
+   - *A limit:* two instances that start at the same time in a store without the branch `tools` can both try to make it, and one start then fails.
+3. ~~The questions: the two C functions, the loop of the copy, and the tools that read: `find_uses`, `find_callers`, `get_text`, `compare_programs`,
+   `get_groups` and `find_definitions`. The tests give the same answer from a command and from code for each one.~~ **Done:** `InstanceCommandTest` has
+   130 checks. The copy of the holder answers each question in a copy of itself with a connection of its own to the store, so a command that is refused
+   ends only that copy, and the code gets the reason as an error. The tools read the JSON of the answer with a small reader of their own.
+   - *Found during the work:* the copy fixes the program of the branch at the start of the request, and not at the first question, so each read of a
+     request sees the same program. A read of another branch sees its newest program.
+   - *Found during the work:* the reads of a question take the holder, so `compare` now takes it too.
+   - Until part 4, the copy refuses each command of a question that is not `uses`, `show`, `list` or `compare`.
+4. ~~The edit of a request and its end: the tools that change the program, `keep` and `drop`, the merge as `set` does it, and a test point at each step
+   of the end. The tests are the done condition of step 6.~~ **Done:** `InstanceCommandTest` has 162 checks and `InstanceTest` 608. The tools
+   `set_text!`, `set_whole_text!`, `delete_thing!`, `rename_thing!`, `move_thing!` and `bind_thing!` send the words of their commands. 40 changes of
+   the example are one new program, an error at caller 25 leaves the branch as it was, an edit of another agent during the code is merged, and a
+   conflict changes nothing, also not the variables.
+   - *Found during the work:* the edits of the compiler never end the process. They write the reason into the program. So the copy of the holder makes
+     each edit itself, and a read, which a copy of it answers, sees the edits before it. An edit that the program refuses gives the code its reason, and
+     the copy refuses each later edit of the request, so a code that goes on can not store a broken program.
+   - *Found during the work:* the answer to each question says whether the request has an edit now. So the instance knows that its end waits for the
+     word, and a request without an edit ends as before.
+   - *Found during the work:* `answer_edit` and the end of a request share `store_edit!`, which gives a conflict or the errors of the merge as its
+     answer and does not end the process. The copy says `keep` after the store and before the tests of the new program, so the instance waits only for
+     the store. After `keep`, the copy is the next holder with the new program, as after `set`.
+   - *Found during the work:* the instance writes `w` to its backup before the answer. From then on, a death of the instance, or a copy that ends before
+     its word, ends the backup too. A backup that dies before `keep` loses nothing, and one that dies before `drop` ends the instance. The test points
+     14 to 18 stop each step, and `InstanceTest` plays the copy of the holder, so it also ends the copy before its word.
+   - The answer has the fields of `evaluate` and the field `edit` with the answer of `set`, or with the conflicts or the errors. Without a backup, `drop`
+     keeps the variables of the request, and the answer says so.
+5. ~~The documents: [the tools of an agent](../../documentation/design/agent-tools.md), [the anatomy](../../documentation/design/system-anatomy.md),
+   decisions 87 and 88, and section 5 of this plan.~~ **Done:** decision 87 has the merge into the program of an instance and the rejected module
+   system, and decision 88 has the merge as `set` does it as its cost. The random comparison `servers` gives no difference in 24 rounds.
+
 ## 11. The proof and the measures
 
 **The proof.** 10,000 random requests to instances: new variables, changes in place, edits of the branch, errors, crashes,
@@ -803,6 +929,9 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **Code that controls instances,** or that runs the tests of a program that it changed and did not store.
 - **Tasks and background work.** The plan [a program has tasks, files and processes](a-program-has-tasks-files-and-processes.md) says what they do during a request, and it changes the risk with the outside world below.
 - **Documents.** The database holds only the program. An agent reads documents as files.
+- **The one table of section 7, with its help.** It needs functions as values of plan B (step 3) and the keyword arguments and a variable number of
+  arguments of plan A, so it comes after them (the owner, 2026-12-19). Each row then holds its function, as the table of the commands of the package
+  manager of Julia does, and the help comes from the row and from the comment of the function.
 
 ## 13. Risks
 

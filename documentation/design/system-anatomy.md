@@ -16,11 +16,12 @@ only what is on the branch `main`. Each part has documents of its own in [packag
 | the program `giulia` | [runtime/](../../runtime/) | C | the client of an agent, the process of each run, and the process that loads the server in the language | [runtime.md](../package/runtime/runtime.md) |
 | the Julia package | [src/](../../src/) | Julia | the first runner of the compiler, and the server that agents use today | [julia-package.md](../package/julia/julia-package.md) |
 
-Three more folders belong to the system:
+Four more folders belong to the system:
 
 | Folder | What it holds |
 | --- | --- |
 | [seed/](../../seed/) | the machine code of the server in the language, from which a clone starts without Julia ([seed.md](../package/server/seed.md)) |
+| [tools/](../../tools/) | the tools of an agent: a program of Giulia that each instance runs with the program of its branch, so code can read and change the program ([agent-tools.md](agent-tools.md#code-that-changes-the-program)) |
 | [test/](../../test/) | the tests, the random comparisons, the faults and the measures ([testing-guide.md](../guide/testing-guide.md)) |
 | [probe/](../../probe/) | small scripts that measured a claim of a plan before the work on it |
 
@@ -88,6 +89,9 @@ An agent sends `giulia set agent-a --from 7 < text`. These steps follow:
 A program that runs with this branch learns of the new program after step 5. The server compiles what its function `advance` reaches and sends
 the new entries of its program table. The program takes them between two of its steps, so the agent that edits does not wait for it. An instance
 takes the new program when the agent sends `update`.
+
+The code of a request of an instance can make an edit too, with the tools of an agent. The server holds it in memory until the code ended well, and
+then stores it from step 3 on, as one edit ([agent-tools.md](agent-tools.md#code-that-changes-the-program)).
 
 ## What is not in the system
 

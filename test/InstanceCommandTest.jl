@@ -170,6 +170,77 @@ const PLACES_PROGRAM = """
     end
     """
 
+"The program of the second example of section 3 of the plan: 40 functions call `sum_column`, and the code of a request changes each call."
+const CALLERS_PROGRAM = """
+    mutable struct Table
+        rows::Vector{Int}
+    end
+
+    function sum_column(table::Table, column::Int)
+        total = 0
+        for row in table.rows
+            total = total + row * column
+        end
+        return total
+    end
+
+    function count_steps(limit::Int)
+        total = 0
+        for index in 1:limit
+            total = rem(total + index, 7)
+        end
+        return total
+    end
+
+    # Whether a text has a part at a place.
+    function is_text_at(text::String, place::Int, part::String)
+        if place + ncodeunits(part) - 1 > ncodeunits(text)
+            return false
+        end
+        for index in 1:ncodeunits(part)
+            if codeunit(text, place + index - 1) != codeunit(part, index)
+                return false
+            end
+        end
+        return true
+    end
+
+    function replace_text(text::String, old::String, new::String)
+        bytes = UInt8[]
+        place = 1
+        while place <= ncodeunits(text)
+            if is_text_at(text, place, old)
+                for index in 1:ncodeunits(new)
+                    push!(bytes, codeunit(new, index))
+                end
+                place = place + ncodeunits(old)
+            else
+                push!(bytes, codeunit(text, place))
+                place = place + 1
+            end
+        end
+        return String(copy(bytes))
+    end
+    """ * join("function caller_$index(table::Table)\n    return sum_column(table, 1)\nend\n\n" for index in 1:40)
+
+"The code of the example, which changes each call of `sum_column`, and which can stop at a caller, or wait at its end."
+function make_callers_code(; stop = 0, wait = 0)
+    return """
+        count = 0
+        for caller in find_callers(program, "sum_column")
+            count = count + 1
+            if count == $stop
+                error("the code stops at caller $stop")
+            end
+            set_text!(program, replace_text(get_text(program, caller), "sum_column(table, 1)", "sum_column(table, 2)"))
+        end
+        count_steps($wait)
+        count"""
+end
+
+"The number of definitions of `main` that call `sum_column` with the column 2."
+count_changed_callers(send) = length(ask_json(send, "list", "main", "sum_column(table, 2)", "--all")["definitions"])
+
 """
 Call a function with a function that sends a command to a new server with `program` in `main`, the process of the server and the folder of its store.
 `settings` are variables of the environment of the server.
@@ -248,6 +319,13 @@ end
 "Send a command and read its answer as JSON."
 ask_json(send, arguments...; input = "") = read_json_answer(send(arguments...; input))
 
+"Give `main` a new program, and return its number."
+function set_program!(send, text)
+    answer = ask_json(send, "set", "main"; input = text)
+    @test answer["code"] == 0
+    return answer["program"]
+end
+
 "The processes under the server with a command line that starts an instance."
 list_instance_processes(server) = [process.id for process in list_process_tree(getpid(server)) if contains(process.command, "run-instance")]
 
@@ -272,12 +350,167 @@ end
             answer = ask_json(send, "evaluate", "a", "x + 1")
             @test (answer["code"], answer["errors"]) == (1, [Dict("line" => 1, "message" => "there is no variable or constant x")])
             @test ask_json(send, "evaluate", "a", "-"; input = "table.rows")["value"] == "[1, 2, 3, 4]"
-            @test first(send("set", "main"; input = replace(INSTANCE_COMMAND_PROGRAM, "rem(index, 7)" => "rem(index, 5)"))) == 0
+            newest = set_program!(send, replace(INSTANCE_COMMAND_PROGRAM, "rem(index, 7)" => "rem(index, 5)"))
             answer = ask_json(send, "evaluate", "a", "take_step(6)")
-            @test (answer["value"], answer["program"], answer["newer"]["program"]) == ("6", 2, 3)
+            @test (answer["value"], answer["program"], answer["newer"]["program"]) == ("6", 2, newest)
             @test "take_step(Int)" in answer["newer"]["changed"]
             answer = ask_json(send, "evaluate", "nobody", "1")
             @test (answer["code"], answer["error"]) == (1, "there is no instance nobody")
+        end
+    end
+
+    @testset "each instance has the variable program, and a name of the agent and of the tools is refused only where a request uses it" begin
+        with_instance_server() do send, server, folder
+            ask_json(send, "start", "main", "a")
+            answer = ask_json(send, "evaluate", "a", "program")
+            @test (answer["value"], answer["type"]) == ("BranchProgram(\"main\")", "BranchProgram")
+            @test ask_json(send, "evaluate", "a", "get_program(\"other\").branch")["value"] == "\"other\""
+            own = INSTANCE_COMMAND_PROGRAM * "\n# The same name as a tool.\nfunction get_program(count::Int)\n    return count\nend\n"
+            set_program!(send, own)
+            answer = ask_json(send, "start", "main", "b")
+            @test (answer["code"], answer["program"]) == (0, ask_json(send, "evaluate", "a", "1")["newer"]["program"])
+            @test ask_json(send, "evaluate", "b", "program.branch")["value"] == "\"main\""
+            answer = ask_json(send, "evaluate", "b", "get_program(2)")
+            @test answer["code"] == 1 && startswith(answer["error"], "more than one thing has the name get_program")
+        end
+    end
+
+    @testset "each tool that reads gives in code what its command gives" begin
+        with_instance_server(; program = EXAMPLE_PROGRAM) do send, server, folder
+            @test first(send("branch", "other", "main")) == 0
+            @test first(send("set", "other"; input = replace(EXAMPLE_PROGRAM, "2:length(table.rows)" => "1:length(table.rows)"))) == 0
+            ask_json(send, "start", "main", "work")
+            value(code) = ask_json(send, "evaluate", "work", code)["value"]
+            shown(texts) = repr(String[string(text) for text in texts]; context = :limit => true)
+            group = ask_json(send, "list", "main")["groups"][1]["group"]
+            # Each value of an answer, as one list of texts in code and from the JSON of the command.
+            function list_uses(answer)
+                texts = String[]
+                for uses in answer["uses"], definition in uses["definitions"]
+                    push!(texts, uses["thing"], definition["slot"], definition["lines"]...)
+                end
+                return texts
+            end
+            uses_code(call) = "texts = String[]\nfor uses in $call\n    for definition in uses.definitions\n        push!(texts, uses.thing)\n" *
+                              "        push!(texts, definition.slot)\n        for line in definition.lines\n            push!(texts, line)\n        end\n    end\nend\ntexts"
+            @test value(uses_code("find_uses(program, [\"Row\", \"Table.rows\"])")) == shown(list_uses(ask_json(send, "uses", "main", "Row", "Table.rows", "--all")))
+            @test value(uses_code("find_uses(program, [\"Row\"], [\"$group\"])")) == shown(list_uses(ask_json(send, "uses", "main", "Row", "--in", group, "--all")))
+            callers = unique(definition["slot"] for uses in ask_json(send, "uses", "main", "Row", "--all")["uses"] for definition in uses["definitions"])
+            @test value("find_callers(program, \"Row\")") == shown(callers)
+            @test value("get_text(program, \"sum_column\")") == repr(ask_json(send, "show", "main", "sum_column")["text"]; context = :limit => true)
+            group_text = last(send("show", "main", group))
+            @test value("get_text(program, \"$group\")") == repr(group_text[findfirst("\n\n", group_text).stop + 1:end]; context = :limit => true)
+            changes = ask_json(send, "compare", "main", "other", "--all")["changes"]
+            @test !isempty(changes)
+            @test value("texts = String[]\nfor change in compare_programs(program, get_program(\"other\"))\n    push!(texts, change.slot)\n    push!(texts, change.change)\nend\ntexts") ==
+                  shown(vcat(([change["slot"], change["change"]] for change in changes)...))
+            groups = ask_json(send, "list", "main", "--all")["groups"]
+            @test value("texts = String[]\nfor group in get_groups(program)\n    push!(texts, group.name)\n    push!(texts, group.comment)\nend\ntexts") ==
+                  shown(vcat(([group["group"], get(group, "comment", "")] for group in groups)...))
+            @test value("counts = Int[]\nfor group in get_groups(program)\n    push!(counts, group.definitions)\nend\ncounts") == repr([group["definitions"] for group in groups])
+            definitions_code(call) = "texts = String[]\nfor definition in $call\n    push!(texts, definition.slot)\n    for line in definition.lines\n" *
+                                     "        push!(texts, line)\n    end\nend\ntexts"
+            list_definitions(answer) = vcat(String[], ([definition["slot"], definition["lines"]...] for definition in answer["definitions"])...)
+            @test value(definitions_code("find_definitions(program, \"rows\")")) == shown(list_definitions(ask_json(send, "list", "main", "rows", "--all")))
+            @test value(definitions_code("find_definitions(program, \"Row(\", [\"$group\"])")) == shown(list_definitions(ask_json(send, "list", "main", "Row(", "--in", group, "--all")))
+            # A command that the server refuses is an error of the code with the reason of the server, and code can not send a command that changes something.
+            answer = ask_json(send, "evaluate", "work", "get_text(program, \"nobody\")")
+            @test (answer["code"], answer["outcome"], answer["reason"]) == (1, "stopped", ask_json(send, "show", "main", "nobody")["error"])
+            answer = ask_json(send, "evaluate", "work", "ask_server([\"start\", \"main\", \"other\"], \"\")")
+            @test (answer["code"], answer["reason"]) == (1, "code in an instance can not send the command start")
+            @test value("length(find_uses(program, [\"Row\"]))") == "1"
+        end
+    end
+
+    @testset "the second example of section 3 makes one program, and an error at caller 25 makes none" begin
+        with_instance_server(; program = CALLERS_PROGRAM) do send, server, folder
+            ask_json(send, "start", "main", "work")
+            # The newest program of the store, so the edit of the request must have the next number.
+            old = set_program!(send, CALLERS_PROGRAM * "\nconst LIMIT = 1\n")
+            answer = ask_json(send, "evaluate", "work", make_callers_code(; stop = 25))
+            @test (answer["code"], answer["outcome"], answer["reason"], haskey(answer, "edit")) == (1, "stopped", "the code stops at caller 25", false)
+            @test (ask_json(send, "show", "main", "caller_1")["program"], count_changed_callers(send)) == (old, 0)
+            @test ask_json(send, "evaluate", "work", "count")["code"] == 1
+            answer = ask_json(send, "evaluate", "work", make_callers_code())
+            @test (answer["code"], answer["outcome"], answer["value"], answer["changed"]) == (0, "passed", "40", ["count"])
+            edit = answer["edit"]
+            @test (edit["program"], length(edit["changes"]), edit["errors"]) == (old + 1, 40, [])
+            @test all(change["change"] == "changed" for change in edit["changes"])
+            @test (ask_json(send, "show", "main", "caller_1")["program"], count_changed_callers(send)) == (old + 1, 40)
+            # The instance keeps its program, so the answer names the newer one of the branch.
+            @test answer["newer"]["program"] == old + 1
+            @test ask_json(send, "evaluate", "work", "caller_1(Table([1, 2]))")["value"] == "3"
+        end
+    end
+
+    @testset "the reads of a request see its edits, and a request changes only the branch of its instance" begin
+        with_instance_server(; program = CALLERS_PROGRAM) do send, server, folder
+            send("branch", "other", "main")
+            ask_json(send, "start", "main", "work")
+            new_text = "function caller_1(table::Table)\n    return sum_column(table, 3)\nend"
+            answer = ask_json(send, "evaluate", "work", "set_text!(program, \"$(escape_string(new_text))\")\nget_text(program, \"caller_1\")")
+            @test (answer["code"], answer["value"]) == (0, repr(new_text))
+            @test ask_json(send, "show", "main", "caller_1")["text"] == new_text
+            answer = ask_json(send, "evaluate", "work", "set_text!(get_program(\"other\"), \"const LIMIT = 3\")")
+            @test (answer["code"], answer["reason"]) == (1, "a request changes only the branch of its instance")
+            # An edit that the program refuses is an error of the code, and no edit of the request takes effect.
+            old = ask_json(send, "show", "main", "caller_1")["program"]
+            answer = ask_json(send, "evaluate", "work", "delete_thing!(program, \"caller_2\")\nset_text!(program, \"function broken(\")")
+            @test (answer["code"], answer["outcome"], haskey(answer, "edit")) == (1, "stopped", false)
+            @test contains(answer["reason"], "errors")
+            @test (ask_json(send, "show", "main", "caller_2")["program"], ask_json(send, "show", "main", "caller_2")["text"]) ==
+                  (old, "function caller_2(table::Table)\n    return sum_column(table, 1)\nend")
+        end
+    end
+
+    @testset "two agents on one branch never lose an edit" begin
+        with_instance_server(; program = CALLERS_PROGRAM) do send, server, folder
+            ask_json(send, "start", "main", "work")
+            started = ask_json(send, "show", "main", "caller_1")["program"]
+            limit = 1_000_000
+            duration = ask_json(send, "evaluate", "work", "count_steps($limit)")["milliseconds"]
+            wait = max(limit, round(Int, limit * 3000 / max(duration, 1)))
+            # The other agent changes another function while the code waits: the edit of the request is merged into its program.
+            long = @async ask_json(send, "evaluate", "work", make_callers_code(; wait))
+            sleep(0.5)
+            other = set_program!(send, replace(CALLERS_PROGRAM, "row * column" => "row * column * 10"))
+            @test !istaskdone(long)
+            answer = fetch(long)
+            @test (answer["code"], answer["value"], answer["edit"]["program"]) == (0, "40", other + 1)
+            @test count_changed_callers(send) == 40
+            @test contains(ask_json(send, "show", "main", "sum_column")["text"], "row * column * 10")
+            # The other agent changes a caller that the code changes too: the merge has a conflict, so the request changes nothing.
+            ask_json(send, "evaluate", "work", "marker = 1")
+            code = "set_text!(program, replace_text(get_text(program, \"caller_1\"), \"(table, 2)\", \"(table, 4)\"))\ncount_steps($wait)\nmarker = 2"
+            long = @async ask_json(send, "evaluate", "work", code)
+            sleep(0.5)
+            newest = ask_json(send, "show", "main", "caller_1")["program"]
+            @test first(send("set", "main"; input = "function caller_1(table::Table)\n    return sum_column(table, 5)\nend")) == 0
+            @test !istaskdone(long)
+            answer = fetch(long)
+            @test (answer["code"], answer["outcome"], answer["reason"], answer["changed"]) == (1, "stopped", "the edit of the request did not take effect", [])
+            @test !isempty(answer["edit"]["conflicts"])
+            @test ask_json(send, "evaluate", "work", "marker")["value"] == "1"
+            @test contains(ask_json(send, "show", "main", "caller_1")["text"], "(table, 5)")
+            @test ask_json(send, "show", "main", "caller_1")["program"] == newest + 1
+            @test started < other
+        end
+    end
+
+    @testset "the reads of a request see the program that the branch had at the start of the request" begin
+        with_instance_server() do send, server, folder
+            ask_json(send, "start", "main", "a")
+            limit = find_long_limit(send)
+            old = ask_json(send, "show", "main", "take_step")["text"]
+            long = @async ask_json(send, "evaluate", "a", "count_steps($(2 * limit))\nget_text(program, \"take_step\")")
+            sleep(0.5)
+            set_program!(send, replace(INSTANCE_COMMAND_PROGRAM, "rem(index, 7)" => "rem(index, 5)"))
+            # The program changed while the code counted, so the read came after the change.
+            @test !istaskdone(long)
+            @test fetch(long)["value"] == repr(old)
+            newest = ask_json(send, "show", "main", "take_step")["text"]
+            @test newest != old
+            @test ask_json(send, "evaluate", "a", "get_text(program, \"take_step\")")["value"] == repr(newest)
         end
     end
 
@@ -289,11 +522,11 @@ end
             ask_json(send, "evaluate", "a", "table = make_table(2)\ncount = 3")
             list = ask_json(send, "instances")["instances"]
             @test [entry["name"] for entry in list] == ["a", "b"]
-            @test (list[1]["branch"], list[1]["program"], list[1]["variables"]) ==
-                  ("main", 2, [Dict("name" => "table", "type" => "Table"), Dict("name" => "count", "type" => "Int")])
+            @test (list[1]["branch"], list[1]["program"], list[1]["variables"]) == ("main", 2, [Dict("name" => "program", "type" => "BranchProgram"),
+                  Dict("name" => "table", "type" => "Table"), Dict("name" => "count", "type" => "Int")])
             @test list[1]["memory"] > 0 && list[1]["seconds"] >= 0 && list[1]["process"] in list_instance_processes(server)
             @test ask_json(send, "forget", "a", "count", "other")["forgotten"] == ["count"]
-            @test length(ask_json(send, "instances")["instances"][1]["variables"]) == 1
+            @test length(ask_json(send, "instances")["instances"][1]["variables"]) == 2
             process = list[1]["process"]
             @test ask_json(send, "stop", "a") == Dict("stopped" => "a", "process" => process, "code" => 0)
             @test wait_until(() -> !isdir("/proc/$process") && !ispath(joinpath(folder, "instances", "a")))
@@ -308,14 +541,14 @@ end
             ask_json(send, "evaluate", "a", "table = make_table(2)")
             answer = ask_json(send, "update", "a")
             @test (answer["code"], answer["program"], answer["changed"]) == (0, 2, [])
-            @test first(send("set", "main"; input = replace(INSTANCE_COMMAND_PROGRAM, "rem(index, 7)" => "rem(index, 5)"))) == 0
+            newest = set_program!(send, replace(INSTANCE_COMMAND_PROGRAM, "rem(index, 7)" => "rem(index, 5)"))
             @test ask_json(send, "evaluate", "a", "take_step(6)")["value"] == "6"
             answer = ask_json(send, "update", "a")
-            @test (answer["code"], answer["program"], answer["old_program"], answer["changed"]) == (0, 3, 2, ["take_step(Int)"])
+            @test (answer["code"], answer["program"], answer["old_program"], answer["changed"]) == (0, newest, 2, ["take_step(Int)"])
             answer = ask_json(send, "evaluate", "a", "take_step(6)")
             @test (answer["value"], haskey(answer, "newer")) == ("1", false)
             @test ask_json(send, "evaluate", "a", "table.rows")["value"] == "[1, 2]"
-            @test only(ask_json(send, "instances")["instances"])["program"] == 3
+            @test only(ask_json(send, "instances")["instances"])["program"] == newest
             answer = ask_json(send, "evaluate", "a", "count_forever()", "--time", "1")
             @test (answer["code"], answer["outcome"]) == (1, "time_over")
             @test 900 <= answer["milliseconds"] < 5000
@@ -391,24 +624,24 @@ end
             rm(path)
             @test ask_json(send, "evaluate", "work", "remove_empty_rows!(table)\nlength(table.rows)")["value"] == "3"
             @test ask_json(send, "evaluate", "work", "sum_column(table, 2)")["value"] == "50"
-            @test first(send("set", "main"; input = replace(EXAMPLE_PROGRAM, "2:length(table.rows)" => "1:length(table.rows)"))) == 0
+            fixed = set_program!(send, replace(EXAMPLE_PROGRAM, "2:length(table.rows)" => "1:length(table.rows)"))
             # Without `update`, the instance keeps the program of its start, and the answer names the newer one.
             answer = ask_json(send, "evaluate", "work", "sum_column(table, 2)")
             @test (answer["value"], answer["newer"]["changed"]) == ("50", ["sum_column(Table, Int)"])
             answer = ask_json(send, "update", "work")
-            @test (answer["code"], answer["program"], answer["old_program"], answer["changed"]) == (0, 3, 2, ["sum_column(Table, Int)"])
+            @test (answer["code"], answer["program"], answer["old_program"], answer["changed"]) == (0, fixed, 2, ["sum_column(Table, Int)"])
             @test ask_json(send, "evaluate", "work", "sum_column(table, 2)")["value"] == "60"
             # The example of section 6: a struct changed, so the agent keeps the numbers, forgets the table, and makes it again.
             weighted = replace(EXAMPLE_PROGRAM, "2:length(table.rows)" => "1:length(table.rows)", "values::Vector{Int}\n" => "values::Vector{Int}\n    weight::Int\n",
                                "Row(values)" => "Row(values, 1)")
-            @test first(send("set", "main"; input = weighted)) == 0
+            newest = set_program!(send, weighted)
             answer = ask_json(send, "update", "work")
             @test (answer["code"], answer["program"], answer["newest"], answer["old_values"]) ==
-                  (1, 3, 4, [Dict("variable" => "table", "way" => "table.rows[...]", "struct" => "Row")])
+                  (1, fixed, newest, [Dict("variable" => "table", "way" => "table.rows[...]", "struct" => "Row")])
             @test ask_json(send, "evaluate", "work", "saved = get_cells(table)")["value"] == "[2, 1, 10, 2, 2, 20, 2, 3, 30]"
             @test ask_json(send, "forget", "work", "table")["forgotten"] == ["table"]
             answer = ask_json(send, "update", "work")
-            @test (answer["code"], answer["program"], answer["old_program"]) == (0, 4, 3)
+            @test (answer["code"], answer["program"], answer["old_program"]) == (0, newest, fixed)
             @test ask_json(send, "evaluate", "work", "table = make_table(saved)\nsum_column(table, 2)")["value"] == "60"
             @test ask_json(send, "evaluate", "work", "table.rows[3]")["value"] == "Row([3, 30], 1)"
             @test ask_json(send, "stop", "work")["stopped"] == "work"
@@ -421,15 +654,15 @@ end
             code = "point = Point(1)\nbox = Box(Point(2))\npoints = Point[]\npush!(points, Point(3))\nshelf = make_shelf(2)\nnode = Node(Node[])\n" *
                    "push!(node.next, node)\ncount = 4"
             @test ask_json(send, "evaluate", "a", code)["code"] == 0
-            @test first(send("set", "main"; input = replace(PLACES_PROGRAM, "    x::Int\n" => "    x::Int\n    y::Int\n", "Point(index)" => "Point(index, 0)"))) == 0
+            newest = set_program!(send, replace(PLACES_PROGRAM, "    x::Int\n" => "    x::Int\n    y::Int\n", "Point(index)" => "Point(index, 0)"))
             answer = ask_json(send, "update", "a")
-            @test (answer["code"], answer["program"], answer["newest"]) == (1, 2, 3)
+            @test (answer["code"], answer["program"], answer["newest"]) == (1, 2, newest)
             @test sort([(value["variable"], value["way"], value["struct"]) for value in answer["old_values"]]) ==
                   [("box", "box.point", "Point"), ("point", "point", "Point"), ("points", "points[...]", "Point"), ("shelf", "shelf.points[...]", "Point")]
             @test ask_json(send, "evaluate", "a", "point.x + box.point.x + points[1].x + length(shelf.points)")["value"] == "8"
             @test sort(ask_json(send, "forget", "a", "point", "box", "points", "shelf")["forgotten"]) == ["box", "point", "points", "shelf"]
             answer = ask_json(send, "update", "a")
-            @test (answer["code"], answer["program"]) == (0, 3)
+            @test (answer["code"], answer["program"]) == (0, newest)
             @test ask_json(send, "evaluate", "a", "length(node.next) + count + Point(1, 2).y")["value"] == "7"
         end
     end
@@ -445,6 +678,29 @@ end
             code = "boxes = Box[]\nfor index in 1:2000\n    push!(boxes, Box(Point(index), index))\nend\nlength(boxes) + length(shelf.points)"
             answer = ask_json(send, "evaluate", "a", code)
             @test (answer["code"], answer["value"]) == (0, "2003")
+        end
+    end
+
+    @testset "collect keeps the program of each instance, and waits for an instance that runs a request" begin
+        with_instance_server() do send, server, folder
+            ask_json(send, "start", "main", "a")
+            ask_json(send, "evaluate", "a", "table = make_table(2)")
+            program = only(ask_json(send, "instances")["instances"])["program"]
+            @test first(send("set", "main"; input = replace(INSTANCE_COMMAND_PROGRAM, "rem(index, 7)" => "rem(index, 5)"))) == 0
+            @test ask_json(send, "collect")["code"] == 0
+            state = only(ask_json(send, "instances")["instances"])
+            @test (state["program"], [variable["type"] for variable in state["variables"]]) == (program, ["BranchProgram", "Table"])
+            answer = ask_json(send, "evaluate", "a", "length(table.rows)")
+            @test (answer["code"], answer["error"]) == (1, "collect wrote a new code file after the start of the instance, so the instance can not take new code; start a new instance")
+            ask_json(send, "start", "main", "b")
+            long = @async ask_json(send, "evaluate", "b", "count_forever()", "--time", "2")
+            sleep(0.5)
+            answer = ask_json(send, "collect")
+            @test (answer["code"], answer["error"]) == (1, "the instance b runs a request, and `collect` must keep its program; try again later")
+            @test fetch(long)["outcome"] == "time_over"
+            @test ask_json(send, "collect")["code"] == 0
+            programs = [entry["program"] for entry in ask_json(send, "instances")["instances"]]
+            @test programs[1] == program && programs[2] > program
         end
     end
 

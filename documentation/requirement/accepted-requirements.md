@@ -76,8 +76,8 @@ function, or one that calls it.
 
 An agent asks the program, changes it, and controls the instances that run it, with few commands. It can use the same functions in its own code. Text is always a fallback, also
 for the whole program: print, edit, parse. A request takes effect completely, or not at all. The owner decided this on 2026-12-17. The queries, the edits by text, and the
-results of the tests in the answer of an edit are built as commands. The instances are built in the server in the language, by steps 4 and 5 of
-[the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). The functions in code are planned in its step 6. [The tools of an agent](../design/agent-tools.md) says how the parts fit together.
+results of the tests in the answer of an edit are built as commands. The instances and the functions in code are built in the server in the language, by steps 4, 5 and 6 of
+[the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). [The tools of an agent](../design/agent-tools.md) says how the parts fit together.
 
 ### GR-OWN-CYCLE
 

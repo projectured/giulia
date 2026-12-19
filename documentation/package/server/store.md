@@ -105,12 +105,15 @@ finds in the store, and a new store gives each answer of the kept one ([testing-
 
 | What | What stays |
 | --- | --- |
-| programs | the program of each branch, each program that git has, and each program from which a merge of two of these can start. The changes of a program that goes are joined with those of the next one. |
+| programs | the program of each branch, the program of each instance, each program that git has, and each program from which a merge of two of these can start. The changes of a program that goes are joined with those of the next one. |
 | contents | those of these programs |
-| machine code | the code of each function in the program of a branch, and of each C function and the description of each type that it needs, for each machine; the code that calls a test or the start function of an executable; and all code that a process can call |
+| machine code | the code of each function in the program of a branch or of an instance, and of each C function and the description of each type that it needs, for each machine; the code that calls a test or the start function of an executable; and all code that a process can call |
 | results | each result that holds for a test of a branch |
 
 The number of a slot and the number of a program are never used for another one.
+
+`collect` asks each instance for its program before its transaction. An instance that runs a request does not answer, so `collect` is refused until
+the request ends.
 
 Machine code goes only when no process can call it
 ([decision 32](../../design/architecture-decisions.md#32-machine-code-goes-only-when-no-process-can-call-it)). The two servers keep this rule in

@@ -25,6 +25,8 @@ uses it. Only the server in the language has instances.
 | the instance: its variables, its requests, its backup | [InstanceRun.c](../../../runtime/InstanceRun.c) |
 | a request as a function: its reader, its check, its blocks in memory | [Request.gl](../../../compiler/Request.gl) |
 | the commands `start`, `evaluate`, `update`, `forget`, `stop` and `instances` | [Instance.gl](../../../server/Instance.gl) |
+| the answers to the questions of the code, and the edits of a request | [Tools.gl](../../../server/Tools.gl) |
+| the tools of an agent, which the code calls | [Program.gl](../../../tools/Program.gl) |
 | the print of a value as `repr` of Julia does | [Print.c](../../../runtime/Print.c), [Printable.h](../../../runtime/Printable.h) |
 
 ## A request is a function
@@ -78,6 +80,36 @@ stack. `forget` removes a variable, and the next search frees the pages that no 
 
 After a `set`, each answer of `evaluate` has the field `newer`, with the newest program of the branch and the functions that it changed.
 
+## Code that reads and changes the program
+
+An instance runs a merge of the program of its branch with the program of the tools, and its variable `program` names its branch
+([agent-tools.md](../../design/agent-tools.md#code-that-changes-the-program)). A tool sends a *question*, the words of a command such as
+`uses main sum_column --all`, on the connection of the request:
+
+```
+ code ── find_callers(program, "sum_column") ── ccall giulia_send_question ──> the copy of the holder
+                                                                                   │ a read: a fork of the copy answers
+                                                                                   │ an edit: the copy makes it in its memory
+ code <── the JSON of the answer ── ccall giulia_read_answer <────────────────────┘
+```
+
+A question is `-2` in the place of the outcome, with the text. Its answer is `1` when the command was good or `0`, then `1` when the request has an
+edit now or `0`, then the text. A command that the server refuses is an error of the code.
+
+The edits of a request take effect only after its code ended well. So the end of a request with an edit has one more step, the *word* of the copy
+of the holder:
+
+| What happens | What the instance does | What the backup does |
+| --- | --- | --- |
+| the code ends well | writes `w` into the pipe, answers, and waits for the word | waits for `d` or `f` |
+| the copy stored the edit, and says `KEEP` | writes `d` into the pipe, waits for the end of the backup, and answers `1` | ends |
+| the edit is refused, and the copy says `DROP` | writes `f` with the reason `the edit of the request did not take effect`, and ends | is the instance now, with the variables from before the request, and answers that the request failed |
+| the copy of the holder dies before its word | ends | sees that the connection closed, and ends |
+| the instance dies after `w` | nothing | sees that the pipe closed, and ends |
+
+From `w` on, the edit can be stored. Nobody knows then whether it took effect, so a death before the word ends the instance with its backup.
+An instance with `--no-backup` answers `0` to `DROP`, and keeps the variables that the request changed.
+
 ## The bounds
 
 | Bound | Value |
@@ -97,15 +129,14 @@ it starts.
 | Test | What it checks |
 | --- | --- |
 | [RequestTest.jl](../../../test/RequestTest.jl) | a request as a function: the variables that it reads and gives, and its errors |
-| [InstanceTest.jl](../../../test/InstanceTest.jl) | the run process alone: the variables, the backup at each of its 13 points, the searches, the update |
+| [InstanceTest.jl](../../../test/InstanceTest.jl) | the run process alone: the variables, the backup at each of its 18 points, the searches, the update, the questions and the word |
 | [InstanceCommandTest.jl](../../../test/InstanceCommandTest.jl) | the commands through the server in the language |
 
 A build of `giulia` with `-DTEST_POINTS` stops the instance at the points that the variable `GIULIA_TEST_POINTS` names, as a kill from outside does.
 
 ## Limits of today
 
-- The code of a request can not read or change the program yet. This is step 6 of
-  [the plan of the tools](../../../plan/pending/the-tools-of-an-agent-are-functions.md).
+- The code of a request can send only the commands that read or change the program of a branch, and it changes only the branch of its instance.
 - After `collect` wrote a new code file, an instance takes no new code. The answer says so, and the agent starts a new instance.
 - An update looks at the types of the structs, and not at the real values
   ([decision 51](../../design/architecture-decisions.md#51-an-update-looks-at-the-real-values) is planned).
