@@ -1184,6 +1184,13 @@ can reach, and frees each page without a marked value.
   never wrong, but it can keep a dead value alive. A word that points exactly to the end of a value counts, because LLVM can keep such an address.
 - **Why the marks of the last search:** a page that got no values after the last search has dead values between live ones. A word finds its value by
   the marks, so a word that points into a dead value counts for nothing.
+- **Why a search clears only the marks of the pages in use:** `free_pages` clears the marks of a page when it frees it, so the marks of a free page are
+  clear. The pages up to the last one in use include the room that the run takes until the next search, and a copy of the process shares the marks
+  with it. A clear of the marks of all these pages gave a copy that shares 142.6 MB of live values 6,260 kB of its own in part 5 of the plan, and a
+  clear of the pages in use 2,424 kB. The owner agreed on 2026-12-19.
+- **Why a walk over the marks of a page reads 64 bits at a time:** a page has 8,192 marks, and most of them are clear. The moves, the corrections and
+  the check visit only the marks that are set. A test of each bit took 6 ms of 139 ms in a run of the compiler with one search. The owner agreed on
+  2026-12-19.
 - **Why a page is cleared before its use:** the code makes the block of elements before the array. A search between the two sees the block, whose
   elements the code did not write yet. So these places must be 0.
 - **Why a block counts with all its room:** the code can hold the address of the elements in a register, without the array. The search then does not
@@ -1364,17 +1371,25 @@ value does not move any more. It still becomes free when nothing holds it. `free
 ## 97. A search moves no value out of a page that a copy of the process shares
 
 **Built in [Machine.c](../../runtime/Machine.c). That the search asks the kernel about each page: the owner chose this on 2026-12-18, after the
-[probe](../../probe/shared-pages.c), in place of a rule for all pages until the copy ends. The other points: proposals in
+[probe](../../probe/shared-pages.c), in place of a rule for all pages until the copy ends. That the page of zeros of the kernel does not count: the
+owner agreed on 2026-12-19, after part 5 of the plan found it. The other points: proposals in
 [part 4 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2).** When a process makes a copy of
 itself, both share each page until one of them writes it, gives it back, or ends. Before it marks, the search reads `/proc/self/pagemap`, which has
 8 bytes for each page of 4 KB: bit 63 says that the page is in memory, and bit 56 that only this process maps it. A page of 64 KB is shared when one of
-its 16 pages is. The search moves no value out of a shared page, and no value that a value in a shared page points to.
+its 16 pages is, and that page is not the page of zeros of the kernel. The search moves no value out of a shared page, and no value that a value in a
+shared page points to.
 
 - **Why:** a move writes into the old page, and the kernel then makes a second copy of it. A holder makes a copy of itself for each request.
 - **Why the kernel, and not the moment of the copy:** the machine does not learn that a copy was made, because the holder makes it with `clone3`
   through a `ccall`. A rule for all pages until the copy ends would stop the moves of all older pages for the whole life of a copy, such as the next
   holder. With the kernel, the rule ends for each page when it stops being shared, also in the parent.
 - **Why the pages that a shared page points to:** the correction of a pointer to a moved value would write into the shared page.
+- **Why not the page of zeros:** the kernel maps one page of zeros into each process where it read memory that it never wrote, and
+  `/proc/self/pagemap` gives it as shared. The search reads such memory itself, because it follows each place of the room of a block of elements, also
+  the places behind the last element. So the page of a block of a growing array counted as shared at the next search, and no value that the block
+  points to moved. A write there gives the process a new page in each case. The ioctl `PAGEMAP_SCAN` names the page of zeros (`PAGE_IS_PFNZERO`), and
+  the search asks it only for the 2 MB that hold a page that `/proc/self/pagemap` gives as shared. A kernel before Linux 6.7 does not know the ioctl,
+  and a build with older headers does not use it; then the page of zeros counts as shared, as before.
 - **Why the flag for the open:** the copy of a test or of a call is not dumpable, so that the system writes no report of its crash, and then only root
   can open its pagemap. So the copy is dumpable only for the open. Without the file, each page counts as only here, and the search moves as before.
 - **Rejected:** that each search compares the process id with that of the last one, because only the copy learns of the copy, and nothing learns of
@@ -1385,7 +1400,8 @@ its 16 pages is. The search moves no value out of a shared page, and no value th
 - **Shown by:** the test "a search on request" of [LanguageTest.jl](../../test/LanguageTest.jl). A function keeps 100,000 boxes, makes a copy of its
   process with `fork`, and calls `GC.gc()` while the copy waits. Each search of the tests moves each page that can move. Its own memory
   (`Private_Dirty` of `/proc/self/smaps_rollup`) grew by 4,860 kB before this rule, and by 944 kB with it, of which 800 kB is the list of the work of the
-  search.
+  search. In the same test, a function keeps each 100th of 4 million boxes in an array: its run grew by 29 MB while the page of zeros counted as
+  shared, and by 2 MB without it.
 
 ## 98. `objectid` gives a value its number as Julia does: from its contents, or from the run at the first ask
 

@@ -1,0 +1,39 @@
+The probe of point 5 of the proof and of measure 1 of plan/pending/the-program-gets-its-memory-back.md. With this patch, the run process
+writes one line after each search, and one at the end of each call, to its error output. probe/memory-proof.jl reads the lines.
+
+  git apply probe/search-report.patch
+
+diff --git a/runtime/Call.c b/runtime/Call.c
+index 0cad473..e474685 100644
+--- a/runtime/Call.c
++++ b/runtime/Call.c
+@@ -4,6 +4,7 @@
+ 
+ #include "Runtime.h"
+ #include <signal.h>
++#include <stdio.h>
+ #include <sys/mman.h>
+ #include <sys/time.h>
+ #include <ucontext.h>
+@@ -93,5 +94,6 @@ enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot
+     if (swapcontext(&call.caller, &function) < 0) fail("cannot call a function");
+     if (call.outcome != COMPLETE) madvise(stack + STACK_LIMIT_SIZE, STACK_SIZE, MADV_DONTNEED);     // a full stack has 8 MB
+     if (call.outcome == COMPLETE) check_memory(program->table);
++    fprintf(stderr, "end of call: %d\n", (int)call.outcome);
+     return call.outcome;
+ }
+diff --git a/runtime/Machine.c b/runtime/Machine.c
+index 5919e43..9a07387 100644
+--- a/runtime/Machine.c
++++ b/runtime/Machine.c
+@@ -656,6 +656,10 @@ static __attribute__((noinline)) void search_pages(char **table) {
+     }
+     int64_t live = free_pages(), room = live > get_search_size() ? live : get_search_size();
+     give_back_pages(room);
++    int64_t used_pages = 0;
++    for (int64_t page = 0; page < memory.page_count; page++) used_pages += memory.pages[page].state != PAGE_UNUSED;
++    fprintf(stderr, "search: after %" PRId64 ", live values %" PRId64 ", live bytes %" PRId64 ", pages in use %" PRId64 "\n", memory.since,
++            memory.live_values, live, used_pages);
+     for (int64_t page = 0; page < memory.page_count; page++) memory.pages[page].is_fixed = memory.pages[page].is_target = false;
+     memory.since = 0;
+     if (memory.values_between_searches) memory.limit = memory.live_values > memory.values_between_searches ? memory.live_values : memory.values_between_searches;
