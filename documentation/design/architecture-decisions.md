@@ -765,7 +765,9 @@ Julia with many random arguments.
 - **Rejected:** a copy of the whole library. 206 of these methods also call the C code inside Julia, which Giulia does not have. **Rejected:** our own code for everything. The print of a float is easy to get wrong.
 - **A kind of value that is missing** is an error, and never a wrong result.
 - **Where it is, a proposal:** in a branch `library` of the store. A program starts from it, and gets a fix with `merge`.
-- **Shown by:** [count-library.jl](../../probe/count-library.jl) and [count-library-calls.jl](../../probe/count-library-calls.jl) for the need.
+- **Shown by:** [count-library.jl](../../probe/count-library.jl) and [count-library-calls.jl](../../probe/count-library-calls.jl) for the need. [library-in-own-code.jl](../../probe/library-in-own-code.jl)
+  for the way: ten functions in 511 lines of our own code give the results of Julia for 220,000 random arguments, and need at most 1.22 times its time. Julia reaches 81 to 758 methods from
+  each of these calls. [library-against-julia.jl](../../probe/library-against-julia.jl) compares them.
 
 ## 57. A small code fills in the keywords that a caller does not give
 
@@ -782,6 +784,8 @@ Julia with many random arguments.
 
 - **Why:** an accepted program gives the result of stock Julia, and a result that is nearly equal hides other faults.
 - **Cost:** a function of the library must add a list in the same order as Julia.
+- **Open, for a decision of the owner:** the probe of step 1 found two limits. LLVM can swap the operands of an addition, so Julia itself gives other bits to a `NaN` that an addition of two `NaN`s
+  makes, in another form of the same code. And `sum` of floats has an order that depends on the width of a row of the processor, 8 floats with AVX-512 and 4 with AVX2.
 
 ## 59. A thread stops at a check
 
