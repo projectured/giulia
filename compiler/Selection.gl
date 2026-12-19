@@ -224,6 +224,102 @@ function find_possible_methods(program::Program, call::Int)
     return possible
 end
 
+# At most this many lists of types for each call, so that the search for a list without a winner has a bound.
+const MEET_LIST_LIMIT = 64
+
+# The slot `f(M)` of the first list of types `M` that a call with values of open types can have, where two methods or more fit and none of them
+# accepts fewer types than the others, or 0. The lists are the meets of the call with each pair of methods that can fit it and of which none
+# accepts fewer types. When a list of exact types has no winner, two methods that fit it are such a pair, and their meets are above it and
+# have no winner either. So the search misses no such list, as `Test.detect_ambiguities` of Julia; but the meets can have a third method that
+# wins for each list of exact types below them.
+function find_slot_without_winner(program::Program, call::Int)
+    names = program.names
+    types = get_slot_types(names, call)
+    name = find_function_name(program, call)
+    methods = find_possible_methods(program, call)
+    asked = Int[]
+    for index in 1:length(methods)
+        method = methods[index]
+        for later in (index + 1):length(methods)
+            other = methods[later]
+            if !accepts_fewer_types(program, method, other) && !accepts_fewer_types(program, other, method)
+                for list in list_meet_lists(program, types, get_slot_types(names, method), get_slot_types(names, other))
+                    slot = get_slot!(names, name, list)
+                    if !has_number(asked, slot)
+                        if length(asked) == MEET_LIST_LIMIT
+                            return 0
+                        end
+                        push!(asked, slot)
+                        if length(read_lines(program, ask(program, ASK_SELECTION, slot))) > 1
+                            return slot
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return 0
+end
+
+# The lists of types that a value can have where it has the types of a call and of two methods: at each place the meet of the three types, and
+# a union gives the meets of its members. At most `MEET_LIST_LIMIT` lists, in the order of the places and of the members.
+function list_meet_lists(program::Program, types::Vector{Int}, method_types::Vector{Int}, other_types::Vector{Int})
+    lists = Vector{Int}[]
+    push!(lists, Int[])
+    for index in 1:length(types)
+        meets = list_meets(program, types[index], method_types[index], other_types[index])
+        grown = Vector{Int}[]
+        for list in lists
+            for meet in meets
+                if length(grown) < MEET_LIST_LIMIT
+                    longer = copy(list)
+                    push!(longer, meet)
+                    push!(grown, longer)
+                end
+            end
+        end
+        lists = grown
+    end
+    return lists
+end
+
+# The types below three types: of each three members of their unions that lie in one chain of supertypes, the lowest one.
+function list_meets(program::Program, type::Int, method_type::Int, other_type::Int)
+    names = program.names
+    meets = Int[]
+    for member in list_members(names, type)
+        for method_member in list_members(names, method_type)
+            for other_member in list_members(names, other_type)
+                meet = find_lower_type(program, find_lower_type(program, member, method_member), other_member)
+                if meet != 0 && !has_number(meets, meet)
+                    push!(meets, meet)
+                end
+            end
+        end
+    end
+    return meets
+end
+
+# The members of a union, or the type itself.
+function list_members(names::TextTable, type::Int)
+    if is_union_type(names, type)
+        return get_member_types(names, type)
+    end
+    return [type]
+end
+
+# The lower of two types, or 0 when none of them is below the other one. The type 0 is below no type.
+function find_lower_type(program::Program, type::Int, other::Int)
+    if type == 0 || other == 0
+        return 0
+    elseif is_subtype(program, type, other)
+        return type
+    elseif is_subtype(program, other, type)
+        return other
+    end
+    return 0
+end
+
 # The result type of `select f(T)`: the join of the result types of the methods that can fit. Two exact types give `Any`. When no method gives a
 # value, the call gives none, and a method without a value gives `nothing` beside the others.
 function compute_select_result_type(program::Program, slot::Int)

@@ -315,6 +315,42 @@ end
         end
     end
 
+    @testset "an edit gives a warning for a call that fits two methods without a winner, and the program runs" begin
+        program = """
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            function combine(a::Box, b::Shape)
+                return 1
+            end
+            function combine(a::Shape, b::Box)
+                return 2
+            end
+            function combine_all(a::Shape, b::Shape)
+                return combine(a, b)
+            end
+            """
+        warnings = """"blocked_count": 0, "warnings": [{"slot": "combine_all(Shape, Shape)", "line": 2, "message": "the call combine(Shape, Shape) fits """ *
+                """combine(Box, Shape) and combine(Shape, Box) for values of the types (Box, Box), and none of them accepts fewer types, so the run stops """ *
+                """for them; write a method for combine(Box, Box), or make one of them narrower"}]"""
+        # The methods of a message have the order of the long numbers of the things in their slots, which a new store draws by chance.
+        sort_methods(answer) = replace(answer, "combine(Shape, Box) and combine(Box, Shape)" => "combine(Box, Shape) and combine(Shape, Box)")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = program)
+                @test code == 0 && contains(sort_methods(answer), warnings)
+            end
+            # A new process reads the warnings from the list of the store.
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = "function other()\n    return 1\nend\n")
+                @test code == 0 && contains(sort_methods(answer), warnings)
+                code, answer = send("set", "main"; input = "function combine(a::Box, b::Box)\n    return 3\nend\n")
+                @test code == 0 && !contains(answer, "warnings")
+            end
+        end
+    end
+
     @testset "a method of a struct runs again only the tests whose selection it changes" begin
         program = """
             struct Box

@@ -286,6 +286,9 @@ function write_state!(program::Program, number::Int, check::Int, line::Int, has_
             add_to_list!(link.store, LIST_ERRORS, stored_number)
         end
     end
+    if question.kind == ASK_FUNCTION && has_warning(program, question)
+        add_to_list!(link.store, LIST_WARNINGS, stored_number)
+    end
     if question.kind == ASK_LIBRARY
         add_to_list!(link.store, LIST_LIBRARIES, store_name!(program, question.name))
     end
@@ -378,6 +381,12 @@ function has_fault(program::Program, question::Question)
         return text != "" && !is_layout_valid(read_layout(program, text))
     end
     return text != "" && !is_function_valid(read_function_answer(program, text))
+end
+
+# Whether the answer about a function has a warning: a call that can stop the run.
+function has_warning(program::Program, question::Question)
+    text = get_answer_text!(program, question.answer)
+    return text != "" && length(read_function_answer(program, text).warning_nodes) > 0
 end
 
 # ---------------------------------------------------------------------------------------------------------------------------- programs

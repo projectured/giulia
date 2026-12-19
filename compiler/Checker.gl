@@ -24,6 +24,8 @@ mutable struct FunctionChecker
     value_variable::Int                      # in a request, the variable without a name that keeps the value of the last statement, or 0
     value_node::Int                          # the number of this statement
     question_size::Int                       # the most types of a `hasmethod` that the run process answers, or 0
+    warning_nodes::Vector{Int}               # the warnings: a call that can stop the run, which blocks nothing
+    warning_messages::Vector{String}
 end
 
 # The text for LLVM of a function, in the parts that `compute_code` puts together.
@@ -51,6 +53,8 @@ mutable struct FunctionAnswer
     code::FunctionCode
     field_nodes::Vector{Int}
     field_names::Vector{Int}
+    warning_nodes::Vector{Int}               # the calls that can stop the run, which block nothing
+    warning_messages::Vector{String}
 end
 
 # The type that the function in a slot gives, or "" when an error hides it. `NO_FUNCTION` says that the slot has no function.
@@ -108,7 +112,7 @@ function compute_function(program::Program, slot::Int)
         return ""
     end
     answer = FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacle, checker.called_slots, make_function_code(),
-                            checker.field_nodes, checker.field_names)
+                            checker.field_nodes, checker.field_names, checker.warning_nodes, checker.warning_messages)
     if program.needed != 0
         add_circle_error!(checker)
         answer.obstacle = 0
@@ -145,12 +149,13 @@ function write_function_answer(program::Program, answer::FunctionAnswer)
         append_number_field!(bytes, answer.field_nodes[index])
         append_name_field!(bytes, program, answer.field_names[index])
     end
+    append_errors!(bytes, answer.warning_nodes, answer.warning_messages)
     return make_text(bytes)
 end
 
 function read_function_answer(program::Program, text::String)
     reader = TextReader(text, 1)
-    answer = FunctionAnswer(read_name_field!(reader, program), Int[], String[], 0, Int[], make_function_code(), Int[], Int[])
+    answer = FunctionAnswer(read_name_field!(reader, program), Int[], String[], 0, Int[], make_function_code(), Int[], Int[], Int[], String[])
     read_errors!(reader, answer.error_nodes, answer.error_messages)
     answer.obstacle = read_name_field!(reader, program)
     count = read_number_field!(reader)
@@ -173,6 +178,7 @@ function read_function_answer(program::Program, text::String)
         push!(answer.field_nodes, read_number_field!(reader))
         push!(answer.field_names, read_name_field!(reader, program))
     end
+    read_errors!(reader, answer.warning_nodes, answer.warning_messages)
     return answer
 end
 
@@ -182,7 +188,7 @@ const CHECK_LIMIT = 4
 
 function make_checker(program::Program, slot::Int, tree::Node, is_request::Bool, known_types::Vector{Int})
     return FunctionChecker(program, slot, tree, Int[], Int[], Int[], known_types, Int[], Int[], Layout[], Int[], Int[], String[], 0, 0, 0, Int[], Int[],
-                           is_request, 0, 0, 0)
+                           is_request, 0, 0, 0, Int[], String[])
 end
 
 function check_function(program::Program, slot::Int, tree::Node)
@@ -991,6 +997,7 @@ function find_select_type!(checker::FunctionChecker, node::Node, call::Int)
         return 0
     end
     add_call!(checker, node, select)
+    add_winner_warning!(checker, node, call, "the call ")
     if result == ""
         set_obstacle!(checker, find_select_obstacle(program, call, select), node)
         return 0
@@ -1000,6 +1007,26 @@ function find_select_type!(checker::FunctionChecker, node::Node, call::Int)
         return NAME_NOTHING
     end
     return find_type!(checker, type, node)
+end
+
+# A warning at a call with values of open types, or at a `hasmethod` that the run process answers, when a list of types that its values can have fits
+# two methods and none of them accepts fewer types. The run stops for such values, so the agent reads the warning before a test runs into it.
+function add_winner_warning!(checker::FunctionChecker, node::Node, call::Int, start::String)
+    program = checker.program
+    names = program.names
+    slot = find_slot_without_winner(program, call)
+    if slot == 0
+        return
+    end
+    texts = String[]
+    for method in read_lines(program, ask(program, ASK_SELECTION, slot))
+        push!(texts, get_text(names, get_shown_method(names, method)))
+    end
+    text = get_text(names, slot)
+    push!(checker.warning_nodes, node.number)
+    push!(checker.warning_messages, combine_texts([start, get_text(names, call), " fits ", join_texts(texts, " and "), " for values of the types ",
+        get_text_part(text, find_byte(text, 40), ncodeunits(text)), ", and none of them accepts fewer types, so the run stops for them; ",
+        "write a method for ", text, ", or make one of them narrower"]))
 end
 
 # The method that hides the result type of a call with open values, or the slot of the call while a method waits for an answer.
@@ -1166,6 +1193,7 @@ function find_question_type!(checker::FunctionChecker, node::Node)
             end
         end
         node.target = add_slot!(checker, make_selection_slot(program.names, HAS_SLOT_START, slot))
+        add_winner_warning!(checker, node, slot, "the question for ")
         if length(types) > checker.question_size
             checker.question_size = length(types)
         end

@@ -1678,6 +1678,37 @@ of the plan.
   runs again only the tests whose hasmethod it changes" of [ServerTest.jl](../../test/ServerTest.jl) and of
   [NewServerTest.jl](../../test/NewServerTest.jl).
 
+## 109. A call that can stop the run for two methods without a winner gets a warning
+
+**Built** in part 5.2 of step 2 of the plan
+[a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md). **The owner**
+approved the message with section 6 of the plan: "a message that names both". The search, the word and the fields are **a proposal** of the
+assistant in "The design of part 5" of the plan.
+
+- **Where:** a call with values of open types, and a `hasmethod` that the run process answers. When a list of types that its values can have fits
+  two methods and none of the methods that fit accepts fewer types than both, the run stops there.
+- **The search:** for each pair of methods that can fit the call and of which none accepts fewer types than the other, the meet of the call and the
+  two methods at each place. A type has one chain of supertypes, so the meet of two types is the lower one, and a union gives the meets of its
+  members. The checker asks `ASK_SELECTION` for each list of meets, at most 64 for each call. The first list with two lines or more gives the
+  warning.
+- **Nothing is missed:** when a list of exact types has no winner, two of the methods that fit it are such a pair, and `ASK_SELECTION` of their
+  meets has both of them. A warning can name meets where a third method wins for each list of exact types below them, as
+  `Test.detect_ambiguities` of Julia reports a pair when no one method covers its meet.
+- **A warning blocks nothing.** The function has its result type and its code, and the program runs. The answer of `ASK_FUNCTION` holds the
+  warnings beside the errors, with their nodes. The answers of `edit` and `load` have the field `warnings` beside `errors` when the program has a
+  warning, with the slot, the line and the message of each one. The server in the language finds these functions in the list `LIST_WARNINGS` of
+  the store.
+- **Why:** the agent reads the message before a test runs into the stop. The meets need no list of the structs below a type, so a new struct
+  checks no caller again.
+- **Rejected:** a list of the exact types below each meet. The store has no question for it, and such a question would check each caller again
+  at each new struct.
+- **Rejected:** the word "note". A note is a comment beside the tree, and `note` is a field of the answer of an instance.
+- **Cost:** each check of a call with values of open types compares each pair of methods that can fit it. A call with more than 64 lists of
+  meets gets no warning for the later ones.
+- **Shown by:** the test "a warning names the types for which a call with open values fits two methods without a winner" of
+  [CheckerTest.jl](../../test/CheckerTest.jl), and the test "an edit gives a warning for a call that fits two methods without a winner, and the
+  program runs" of [ServerTest.jl](../../test/ServerTest.jl) and of [NewServerTest.jl](../../test/NewServerTest.jl).
+
 ## Open decisions
 
 | Question | Used now |

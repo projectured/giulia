@@ -131,13 +131,15 @@ struct StructCheck <: Check
 end
 
 """
-What the compiler knows about a function. `result_type` is `nothing` when the function has an error or is blocked.
+What the compiler knows about a function. `result_type` is `nothing` when the function has an error or is blocked. A warning names a call that can
+stop the run, and it blocks nothing.
 """
 struct FunctionCheck <: Check
     result_type::Union{String,Nothing}
     called_slots::Vector{String}
     errors::Vector{CodeError}
     blocked_by::Union{String,Nothing}
+    warnings::Vector{CodeError}
 end
 
 """

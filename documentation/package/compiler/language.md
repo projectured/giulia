@@ -53,7 +53,9 @@ A function whose name starts with `test_` and that has no argument is a test. A 
 `Any`, an abstract type and a union are *open* types: their values can have more than one type. Each other type is *exact*. An operation, a
 field need a value of an exact type. So a program tests a value of an open type before it uses it. A call with a value of an open type selects
 its method when the program runs
-([decision 103](../../design/architecture-decisions.md#103-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)), and
+([decision 103](../../design/architecture-decisions.md#103-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). When
+such a call can fit two methods without a winner, the answer of an edit has a warning, and the run stops there for such values
+([decision 109](../../design/architecture-decisions.md#109-a-call-that-can-stop-the-run-for-two-methods-without-a-winner-gets-a-warning)).
 `===` compares two values of open types as Julia does
 ([decision 105](../../design/architecture-decisions.md#105--with-two-values-of-open-types-compares-them-by-the-descriptions-of-their-types)). The checker knows the type of a
 variable behind a test: `isa`, `=== nothing`, `!`, `&&`, `||`, and a guard such as `x isa Label || return 0`
@@ -169,6 +171,8 @@ Each of them has a plan:
   where Julia finds one, so it does not give `false`. With written types, the compiler refuses such a question.
 - `hasmethod` of a struct with the default constructor is refused. Julia gives `true` for each type that the default constructor converts.
 - A `hasmethod` with `typeof` of a value of an open type takes no union at another place.
+- A warning for two methods without a winner comes from the meets of the call and two methods. It can name meets where a third method wins
+  for each list of exact types below them, as `Test.detect_ambiguities` of Julia does. A call gets warnings for at most 64 lists of meets.
 - `giulia explain` has no traced code of the slots behind a call with values of open types. Part 5 of the same plan adds it.
 - A request of an instance gives back no value of an open type, of `Nothing` or of `DataType`.
 - The language takes no union that a variable makes from two types, except a union with `Nothing`.

@@ -306,6 +306,33 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_result_types(program)["f(Shape)"] == "Bool"
     end
 
+    @testset "a warning names the types for which a call with open values fits two methods without a winner" begin
+        shapes = "abstract type Item end\nabstract type Shape <: Item end\nstruct Box <: Shape\n size::Int\nend\nstruct Round <: Shape\n size::Int\nend\n" *
+                 "function g(a::Box, b::Shape)\n return 1\nend\nfunction g(a::Shape, b::Box)\n return 2\nend\n"
+        warnings(text, slot) = [(warning.line, warning.message) for warning in check_program(make_program(text))[slot].warnings]
+        message(call, methods, types) = "$call fits $methods for values of the types $types, and none of them accepts fewer types, so the run stops for them; " *
+                                        "write a method for g$types, or make one of them narrower"
+        both = "g(Box, Shape) and g(Shape, Box)"
+        @test warnings(shapes * "function f(x::Shape, y::Shape)\n return g(x, y)\nend", "f(Shape, Shape)") ==
+              [(2, message("the call g(Shape, Shape)", both, "(Box, Box)"))]
+        # A warning blocks nothing: the function has its result type, and it runs.
+        program = make_program(shapes * "function f(x::Shape, y::Shape)\n return g(x, y)\nend")
+        @test isempty(check_program(program)["f(Shape, Shape)"].errors) && find_result_types(program)["f(Shape, Shape)"] == "Int"
+        # A third method that wins for the meets takes the warning away.
+        @test warnings(shapes * "function g(a::Box, b::Box)\n return 3\nend\nfunction f(x::Shape, y::Shape)\n return g(x, y)\nend", "f(Shape, Shape)") == []
+        # A type that the caller knows narrows the meets, and a union gives the meets of its members.
+        @test warnings(shapes * "function f(x::Round, y::Shape)\n return g(x, y)\nend", "f(Round, Shape)") == []
+        @test warnings(shapes * "function f(x::Union{Box,Round}, y::Shape)\n return g(x, y)\nend", "f(Union{Box,Round}, Shape)") ==
+              [(2, message("the call g(Union{Box,Round}, Shape)", both, "(Box, Box)"))]
+        # The meets can be abstract types, as the intersection of the types in Julia.
+        items = replace(shapes, "g(a::Box, b::Shape)" => "g(a::Shape, b::Item)", "g(a::Shape, b::Box)" => "g(a::Item, b::Shape)")
+        @test warnings(items * "function f(x::Item, y::Item)\n return g(x, y)\nend", "f(Item, Item)") ==
+              [(2, message("the call g(Item, Item)", "g(Item, Shape) and g(Shape, Item)", "(Shape, Shape)"))]
+        # A `hasmethod` that the run process answers stops for such values too.
+        @test warnings(shapes * "function f(x::Shape)\n return hasmethod(g, Tuple{typeof(x), Box})\nend", "f(Shape)") ==
+              [(2, message("the question for g(Shape, Box)", both, "(Box, Box)"))]
+    end
+
     @testset "a function that calls itself has a written result type" begin
         @test find_check_errors("function f(x::Int)\n if x < 2\n return 1\n end\n return x * f(x - 1)\nend") ==
               Dict("f(Int)" => [(5, "f(Int) calls itself and has no written result type")])

@@ -125,15 +125,14 @@ function make_check(questions::Questions, slot::String)
     obstacle = find_name(questions, answer.obstacle)
     definition isa Union{StructDefinition,AbstractTypeDefinition} && return StructCheck(errors, obstacle)
     called_slots = [program.names.texts[name] for name in answer.called_slots]
-    return FunctionCheck(find_name(questions, answer.result_type), called_slots, errors, obstacle)
+    warnings = map(CodeError, Compiler.find_lines(program, number, answer.warning_nodes), answer.warning_messages)
+    return FunctionCheck(find_name(questions, answer.result_type), called_slots, errors, obstacle, warnings)
 end
 
 function read_answer(questions::Questions, slot::String)
     (; program) = questions
     return endswith(slot, ')') ? Compiler.read_function_answer(program, get_answer_text(questions, slot)) : Compiler.ask_layout(program, Compiler.get_number!(program.names, slot))
 end
-
-get_error_nodes(questions::Questions, slot::String) = read_answer(questions, slot).error_nodes
 
 is_c_slot(slot::String) = startswith(slot, Compiler.C_SLOT_START)
 is_type_slot(slot::String) = startswith(slot, Compiler.TYPE_SLOT_START)
@@ -176,7 +175,7 @@ function get_made_slots(checks::Dict{String,Check}, slots)
 end
 
 "A check without errors for a slot without a definition. Its called slots are those of its code."
-make_made_check(questions::Questions, slot::String) = FunctionCheck(nothing, filter(!=(slot), last(get_llvm_text(questions, slot))), [], nothing)
+make_made_check(questions::Questions, slot::String) = FunctionCheck(nothing, filter(!=(slot), last(get_llvm_text(questions, slot))), [], nothing, [])
 
 """
 Add a check for each slot without a definition that the functions in some slots need, also through the code of another such slot, because its code has a

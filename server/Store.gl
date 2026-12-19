@@ -72,6 +72,7 @@ const LIST_ERRORS = 3                        # questions whose answer had an err
 const LIST_TESTS = 4                         # the slots of functions without arguments, which can be tests
 const LIST_LIBRARIES = 5                     # the names of the files of libraries of C that a check read
 const LIST_COLLECTS = 6                      # one item for each `collect`
+const LIST_WARNINGS = 7                      # questions whose answer had a warning
 
 # The statements that a request prepared. Each constant is the place of one query.
 const QUERY_TEXT = 1

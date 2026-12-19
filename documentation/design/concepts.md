@@ -123,6 +123,7 @@ The project has two servers today: one in Julia, which agents use, and one that 
 | record | what an answer read, with the answers that it got | [questions.md](../package/compiler/questions.md) |
 | check | the answers of one compiler about one program | [questions.md](../package/compiler/questions.md) |
 | blocked | a definition that has no error of its own, but needs one with an error, so it can not run | [language.md](../package/compiler/language.md) |
+| warning | a message of the compiler about a function that blocks nothing: a call with values of open types that can fit two methods without a winner, where the run stops | [language.md](../package/compiler/language.md#the-types) |
 | open type, exact type | an open type is `Any`, an abstract type or a union: its values can have more than one type. Each other type is exact. | [language.md](../package/compiler/language.md#the-types) |
 | box | the value of its own that a number gets in a place of an open type | [machine-code.md](../package/compiler/machine-code.md#what-belongs-to-the-code) |
 | selection | the method that a call with values of open types calls, which the run process selects for the types of the values. A `hasmethod` with `typeof` of such a value makes a selection too, also when no method fits. The record of a test names each selection, so a new method runs again only the tests whose selection it changes. | [runtime.md](../package/runtime/runtime.md#the-table-of-selections) |
