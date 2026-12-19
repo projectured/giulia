@@ -62,6 +62,7 @@ Each line names the plan that carries it, and how far the plan is.
 | Exceptions, scoped values, dictionaries, the check before an update | [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md) | 2 steps of 6 |
 | A call that selects its method in the run, closures, type parameters | [a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) | step 1 of 6, the probe, and parts 1 and 2 of the six parts of step 2: abstract types, unions, `nothing`, the boxes, and the selection of a method in the compiler. Part 3 is next: the calls that select when the program runs. |
 | The editor as an executable | [a-program-becomes-an-executable.md](../../plan/pending/a-program-becomes-an-executable.md) | 4 steps of 5. The last one waits for the plans of the language. |
+| A method says what it requires and provides, and a condition only reads | [a-method-says-what-it-requires-and-provides.md](../../plan/pending/a-method-says-what-it-requires-and-provides.md) | 4 steps of 6. Step 5, the safety levels, is next. |
 
 ## Next
 
@@ -78,7 +79,7 @@ One plan is written, and the owner did not approve it for implementation yet:
 
 | What | Plan |
 | --- | --- |
-| A method says what it requires and provides | [a-method-says-what-it-requires-and-provides.md](../../plan/pending/a-method-says-what-it-requires-and-provides.md) |
+| The summary of a method holds its facts: termination, writes, faults, the same result, effects, allocation, bounds, shared state, invariants and a fresh result | [the-summary-of-a-method-holds-its-facts.md](../../plan/pending/the-summary-of-a-method-holds-its-facts.md) |
 
 ## The order
 
