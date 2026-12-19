@@ -388,6 +388,32 @@ static int64_t find_winner(char **table, const int64_t *methods, const int64_t *
     stop_selection(table, methods, first, second);
 }
 
+// Whether two values are the same, as `===` says: they have one type, and a text has the same bytes, a number, `Nothing` and a struct that can
+// not change have the same parts and the same values at their pointers, and each other value has the same address.
+static bool is_same_value(char **table, const char *value, const char *other) {
+    if (value == other) return true;
+    int32_t type = get_type(value);
+    if (type != get_type(other)) return false;
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    if (description->kind == DESCRIPTION_TEXT) {
+        const Text *text = (const Text *)value, *other_text = (const Text *)other;
+        return text->count == other_text->count && memcmp(text->bytes, other_text->bytes, text->count) == 0;
+    }
+    if (description->kind != DESCRIPTION_STRUCT) return false;
+    const int64_t *supertypes = description->places + description->place_count;
+    const int64_t *identity = supertypes + 1 + supertypes[0];
+    if (identity[0] != IDENTITY_CONTENTS) return false;
+    for (int64_t part = 0; part < identity[1]; part++) {
+        int64_t place = identity[2 + 2 * part], size = identity[3 + 2 * part];
+        if (memcmp(value + place, other + place, size) != 0) return false;
+    }
+    for (int64_t index = 0; index < description->place_count; index++) {
+        int64_t place = description->places[index];
+        if (!is_same_value(table, *(char *const *)(value + place), *(char *const *)(other + place))) return false;
+    }
+    return true;
+}
+
 // A new code file can put another block at the address of an old one, so its program starts with an empty table of selections.
 void clear_selections(void) {
     free(selections);
@@ -426,7 +452,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
     return (Machine){.next = region, .end = region + size, .stop = stop, .allocate = allocate_in_region, .grow = grow_array, .copy = copy_array,
                      .make_text = make_text, .compare = memcmp, .find_c_function = find_c_function, .fix_address = fix_address,
                      .free_address = free_address, .search = search_on_request, .note_c_address = note_c_address,
-                     .compute_object_number = compute_object_number, .select_method = select_method, .region = region, .leave = leave};
+                     .compute_object_number = compute_object_number, .select_method = select_method, .is_same_value = is_same_value, .region = region, .leave = leave};
 }
 
 // ------------------------------------------------------------------------------------------------------- the pages and the search for free memory

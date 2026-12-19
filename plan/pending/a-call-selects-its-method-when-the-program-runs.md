@@ -559,7 +559,15 @@ Step 2 gives the same to five other things. So the record of a test, the code fi
     - The messages are "no method fits the call f(Shape) with the types of its values" and "the call f(Shape, Shape) fits f(Shape, Box) and f(Box, Shape)
       with the types of its values, and none of them accepts fewer types". The test of the language maps a `MethodError` of stock Julia to these two.
     - The language has no `T[a, b]`, so the new functions of `test/LanguageProgram.gl` fill their arrays with `push!`.
-  - [ ] `===` with two values of open types, which part 2 gave to this part: the run process compares two values by their descriptions.
+  - [x] `===` with two values of open types, which part 2 gave to this part: the run process compares two values by their descriptions. Done on
+    2026-12-19.
+    - A box comes from memory that can hold old bytes, and a store of a struct does not write its padding. So the run process can not compare a whole
+      box byte by byte. A description has two more parts after its supertypes: how `===` compares two values of the type, by their addresses or by
+      their contents, and the place and the size of each part that is no pointer. The new function `is_same_value` of the run process compares the
+      parts byte by byte, and the values at the pointers with itself.
+    - The search for free memory reads nothing after the places, so it does not change.
+    - In the compiler, `Any` and `String` are plain types too, so the parts test for a pointer first. The test of the language found this: a struct
+      with a field of type `Any` was not the same as its copy.
   - [x] The record of a test in both servers: the rows of a run, their names, and their keys. Done on 2026-12-19.
     - The code of `select` gives the run process the types of all places of the call: the type in each open value, and the type of the call at each
       other place. So a row holds the whole call, and each server makes the name `selected f(M)` from the texts of the slots alone. The block of

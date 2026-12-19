@@ -841,15 +841,10 @@ function find_equality_type!(checker::FunctionChecker, node::Node)
     return NAME_BOOL
 end
 
-# `===` takes values of all types, when one of them has an exact type. The code then knows how to compare them.
+# `===` takes values of all types. The code compares two values of exact types, and the run process two values of open types.
 function find_identity_type!(checker::FunctionChecker, node::Node)
     left = find_value_type!(checker, node.children[1])
     right = find_value_type!(checker, node.children[2])
-    if left != 0 && right != 0 && is_open_type(checker.program, left) && is_open_type(checker.program, right)
-        add_check_error!(checker, node, combine_texts([describe_operator(checker, node), " needs a value of an exact type on one side, it gets ",
-            get_text(checker.program.names, left), " and ", get_text(checker.program.names, right), "; test one of them with `isa` first"]))
-        return NAME_BOOL
-    end
     for type in [left, right]
         if type != 0 && !is_open_type(checker.program, type) && !can_compare_identity(checker, type)
             add_check_error!(checker, node, combine_texts([describe_operator(checker, node), " compares no struct with a field of an open type, and ",

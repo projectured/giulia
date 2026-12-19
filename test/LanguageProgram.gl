@@ -912,6 +912,50 @@ function fail_open_call(text::String)
     return describe(total)
 end
 
+function is_same_open(first, second)
+    return first === second
+end
+
+# Each two of the values, with `===` on two values of open types: 1 when they are the same.
+function run_open_identity(text::String)
+    numbers = [1, 2]
+    label = Label("a")
+    values = Any[]
+    push!(values, 5)
+    push!(values, 5)
+    push!(values, Int32(5))
+    push!(values, UInt8(5))
+    push!(values, "text")
+    push!(values, combine_texts(["te", "xt"]))
+    push!(values, true)
+    push!(values, nothing)
+    push!(values, Box(1, 2))
+    push!(values, Box(1, 2))
+    push!(values, Box(2, 1))
+    push!(values, label)
+    push!(values, label)
+    push!(values, Label("a"))
+    push!(values, Tag("t", numbers))
+    push!(values, Tag(combine_texts(["", "t"]), numbers))
+    push!(values, Tag("t", [1, 2]))
+    push!(values, Holder(Box(1, 1), Circle(2)))
+    push!(values, Holder(Box(1, 1), Circle(2)))
+    push!(values, Holder(Box(1, 1), Circle(3)))
+    push!(values, numbers)
+    bytes = UInt8[]
+    for first in values
+        for second in values
+            if is_same_open(first, second)
+                push!(bytes, UInt8(49))
+            else
+                push!(bytes, UInt8(48))
+            end
+        end
+        push!(bytes, UInt8(32))
+    end
+    return make_text(bytes)
+end
+
 # ------------------------------------------------------------------------------------------------------------------- C functions
 
 function get_c_length(text::String)

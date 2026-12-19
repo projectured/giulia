@@ -91,8 +91,6 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         refused = [
             "function f(x)\n return x + 1\nend" => ("f(Any)", 2, "`+` needs a value of an exact type, x gives Any; test it with `isa` first"),
             "function f(x::Shape)\n return x.size\nend" => ("f(Shape)", 2, "the field size needs a value of an exact type, x gives Shape; test it with `isa` first"),
-            "function f(x, y)\n return x === y\nend" =>
-                ("f(Any, Any)", 2, "`===` needs a value of an exact type on one side, it gets Any and Any; test one of them with `isa` first"),
             "function f(x)\n return [x]\nend" => ("f(Any)", 2, "an array takes the type of its values, x gives the open type Any; write `Any[]` and `push!`"),
             "function f()\n return Union{Box,Circle}\nend" => ("f()", 2, "a union is no value in the language; write each of its types"),
             "function f(x)\n return objectid(x)\nend" => ("f(Any)", 2, "objectid needs a value of an exact type, x gives Any; test it with `isa` first"),
@@ -112,7 +110,8 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
             "function f(x::Shape)\n return x isa Box && x.size > 1\nend",
             "function f(x::Shape)\n if !(x isa Box)\n  return 0\n end\n return x.size\nend",
             "function f(x::Shape)\n while x isa Box\n  return x.size\n end\n return 0\nend",
-            "function f(x::Box)::Shape\n return x\nend"]
+            "function f(x::Box)::Shape\n return x\nend",
+            "function f(x, y::Shape)\n return x === y\nend"]
         for text in accepted
             @test find_check_errors(shapes * text) == Dict()
         end

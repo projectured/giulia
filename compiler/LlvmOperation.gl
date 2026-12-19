@@ -142,14 +142,16 @@ end
 
 # `a === b`. Two values of exact types are the same when they have one type and the same contents, as in Julia: a text by its bytes, an array and
 # a struct that can change by its address, and a struct that can not change by its fields. A value of an open type is the same as a value of
-# the type `T` when it is a `T` with the same contents. The checker takes no two values of open types.
+# the type `T` when it is a `T` with the same contents. The run process compares two values of open types by the descriptions of their types.
 function write_identity!(writer::LlvmWriter, node::Node)::String
     program = writer.checker.program
     left = write_value!(writer, node.children[1])
     right = write_value!(writer, node.children[2])
     left_type = node.children[1].type
     right_type = node.children[2].type
-    if is_open_type(program, right_type)
+    if is_open_type(program, left_type) && is_open_type(program, right_type)
+        return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_IS_SAME_VALUE), "(ptr %table, ptr ", left, ", ptr ", right, ")"])
+    elseif is_open_type(program, right_type)
         return write_open_identity!(writer, right, left, left_type)
     elseif is_open_type(program, left_type)
         return write_open_identity!(writer, left, right, right_type)
