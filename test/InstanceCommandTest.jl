@@ -27,6 +27,14 @@ const INSTANCE_COMMAND_PROGRAM = """
         return total
     end
 
+    function count_forever()
+        total = 0
+        while total >= 0
+            total = rem(total + 1, 1000)
+        end
+        return total
+    end
+
     const LIBC = "libc.so.6"
 
     function go_deep(depth::Int)::Int
@@ -237,6 +245,29 @@ end
             @test wait_until(() -> !isdir("/proc/$process") && !ispath(joinpath(folder, "instances", "a")))
             @test [entry["name"] for entry in ask_json(send, "instances")["instances"]] == ["b"]
             @test first(send("start", "main", "a")) == 0
+        end
+    end
+
+    @testset "update gives an instance the newest program of its branch, and evaluate takes --time" begin
+        with_instance_server() do send, server, folder
+            ask_json(send, "start", "main", "a")
+            ask_json(send, "evaluate", "a", "table = make_table(2)")
+            answer = ask_json(send, "update", "a")
+            @test (answer["code"], answer["program"], answer["changed"]) == (0, 2, [])
+            @test first(send("set", "main"; input = replace(INSTANCE_COMMAND_PROGRAM, "rem(index, 7)" => "rem(index, 5)"))) == 0
+            @test ask_json(send, "evaluate", "a", "take_step(6)")["value"] == "6"
+            answer = ask_json(send, "update", "a")
+            @test (answer["code"], answer["program"], answer["old_program"], answer["changed"]) == (0, 3, 2, ["take_step(Int)"])
+            answer = ask_json(send, "evaluate", "a", "take_step(6)")
+            @test (answer["value"], haskey(answer, "newer")) == ("1", false)
+            @test ask_json(send, "evaluate", "a", "table.rows")["value"] == "[1, 2]"
+            @test only(ask_json(send, "instances")["instances"])["program"] == 3
+            answer = ask_json(send, "evaluate", "a", "count_forever()", "--time", "1")
+            @test (answer["code"], answer["outcome"]) == (1, "time_over")
+            @test 900 <= answer["milliseconds"] < 5000
+            @test first(send("evaluate", "a", "1", "--time", "0")) != 0
+            answer = ask_json(send, "update", "nobody")
+            @test (answer["code"], answer["error"]) == (1, "there is no instance nobody")
         end
     end
 

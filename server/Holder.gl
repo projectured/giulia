@@ -660,9 +660,9 @@ function add_instance!(state::ServerState, message::HolderMessage)
 end
 
 # A request that names an instance is a use of it, so its pause starts again. Return the branch of the instance when its request goes to the holder of the
-# branch, which is the case of `evaluate`, or "".
+# branch, which is the case of `evaluate` and `update`, or "".
 function use_instance_row!(state::ServerState, command::String, name::String)
-    if command != "evaluate" && command != "forget" && command != "stop"
+    if command != "evaluate" && command != "update" && command != "forget" && command != "stop"
         return ""
     end
     rows = list_holder_rows(state)
@@ -670,7 +670,7 @@ function use_instance_row!(state::ServerState, command::String, name::String)
         if is_instance_row(rows[index]) && get_instance_name(rows[index]) == name
             rows[index].last_use = get_time()
             write_holder_row!(state, index, rows[index])
-            if command == "evaluate"
+            if command == "evaluate" || command == "update"
                 return get_instance_branch(rows[index])
             end
             return ""

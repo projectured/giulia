@@ -49,8 +49,12 @@ const USAGE = """
                                                 start an instance: a process with the program of the branch that keeps
                                                 variables between requests; with --no-backup, a request that fails can
                                                 leave a part of its changes
-      giulia evaluate <name> <code>             run code in an instance, with - for the input as the code; a request
-                                                that fails changes no variable, and the answer has the value
+      giulia evaluate <name> <code> [--time <seconds>]
+                                                run code in an instance, with - for the input as the code; a request
+                                                that fails changes no variable, and the answer has the value; the code
+                                                stops after 10 s of processor time, or after the seconds of --time
+      giulia update <name>                      give an instance the newest program of its branch; it is refused when a
+                                                variable holds a struct that changed
       giulia forget <name> <variable>...        remove variables from an instance
       giulia stop <name>                        end an instance
       giulia instances                          give the state of each instance: its branch, program, memory and
@@ -136,7 +140,7 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
         throw(RequestException("only the server in the language writes a seed"))
     elseif command == "build" && length(parameters) == 3
         throw(RequestException("only the server in the language builds an executable"))
-    elseif command in ("start", "evaluate", "forget", "stop", "instances")
+    elseif command in ("start", "evaluate", "update", "forget", "stop", "instances")
         throw(RequestException("only the server in the language has instances"))
     end
     return Answer(false, USAGE)

@@ -748,7 +748,10 @@ values, as section 6 says.
 
 1. ~~The run process: the request `update`, with its test in `InstanceTest`.~~ **Done:** the request has the kind 5 and the number of the program.
    `get_fixed_count` of [Machine.c](../../runtime/Machine.c) gives the count of the values whose address C keeps. `InstanceTest` has 552 checks.
-2. The server: the command `update` with the check and the search first, `--time` for `evaluate`, and the help, with tests in `InstanceCommandTest`.
+2. ~~The server: the command `update` with the check and the search first, `--time` for `evaluate`, and the help, with tests in
+   `InstanceCommandTest`.~~ **Done:** `answer_update` and `find_old_values!` in [Instance.gl](../../server/Instance.gl). `--time` takes 1 to 3600
+   seconds. `InstanceCommandTest` has 69 checks. *Found during the work:* a loop of about two seconds that the test measures first can end in less
+   than one second, so the test of `--time` uses a loop that never ends.
 3. The done condition: the example of section 3 and the example of section 6 run with `update`, and a struct that changed is refused in each place
    where a variable can hold it: in the variable, in a field, in an array, and in an array in a field. Also: a value of a changed struct that no
    variable holds does not break a search after the update.
