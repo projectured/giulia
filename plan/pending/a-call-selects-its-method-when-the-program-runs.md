@@ -747,6 +747,20 @@ goes after the struct, where Julia gives it the same meaning.
     - The random comparison `queries` found two more faults. A method of a struct said the change of its struct in `compare`, as a method says
       that of its function; but a struct has a text of its own, so it is in the answer now. And `uses` of a method of a struct counted the name of
       the struct as a type and each call of the default constructor; now only a call that selects the method counts.
-- [ ] **4.2:** the text: a method inside a struct in the parser, the reader, the comments and the printer.
+- [ ] **4.2:** the text: a method inside a struct in the parser, the reader, the comments and the printer. The points below are proposals
+  of the assistant, written on 2026-12-19 before the code. The store does not change.
+    - **The parser** reads `function ... end` in the body of a struct as a method. Each other statement stays a field or an error. A function
+      inside a function stays "not in the language".
+    - **The reader** keeps the methods in the tree of the struct while it reads the comments, so each comment goes to its node in the order of the
+      text. Then it makes a definition of each method, after the definition of the struct. The nodes of a method have one range of numbers, so
+      its notes go with it, and the notes of the struct after a method move down by the size of the method. A comment above a method belongs to
+      the method; a comment after the last method belongs to the last lines of the struct.
+    - **The text of a struct** has its inner methods inside it: the fields, an empty line and each method that calls `new` and lies in the group
+      of the struct, and then the comment of the last lines. This holds for `show`, for the text of a group and for the files of a program. The
+      text of a group does not write such a method again at its own place.
+    - **An inner method in another group than its struct** stays alone in its group, so each file gives each thing its group again. The language
+      reads this text, and Julia does not: a limit. A new method of a struct goes into the group of the struct, so only a `move` or a merge
+      makes such a method.
+    - **A method inside a struct that does not call `new`** is read as each other method of the struct. The printer writes it after the struct.
 
 **A limit that stays:** a value of an open type that Julia would convert for the default constructor stops the run, because no method fits.
