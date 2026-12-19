@@ -37,7 +37,7 @@ function describe_definition(expression)
     check(expression isa Expr)
     (; head, args) = expression
     if head === :struct
-        return join_parts(args[1] ? "mutable" : "struct", describe_head(args[2])..., map(describe_typed_name, get_parts(args[3]))...)
+        return join_parts(args[1] ? "mutable" : "struct", describe_head(args[2])..., map(describe_field, get_parts(args[3]))...)
     elseif head === :abstract
         return join_parts("abstract", describe_head(only(args))...)
     elseif head === :const
@@ -60,6 +60,9 @@ function describe_head(head)
     name, supertype = head.args
     return supertype === :Any ? [describe_name(name)] : [describe_name(name), string("<:", describe_name(supertype))]
 end
+
+"A field with its type. Julia refuses a field without a name."
+describe_field(expression) = (check(!Meta.isexpr(expression, :(::), 1)); describe_typed_name(expression))
 
 "A name with its type. An argument without a name has the name `-`, and a name without a type has the type `Any`."
 function describe_typed_name(expression)
