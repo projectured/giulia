@@ -326,7 +326,8 @@ agreed that the table leaves this plan, because it needs functions as values (10
   *Done 2026-12-19* on the branch `program-by-code`, see 10.6. The three conditions hold, and each read gives in code what its command gives.
 - [ ] **Step 7: the proof, the measures and the comparison.** Section 11, with a report in this plan.
   *Parts 1 to 3 done 2026-12-19* on the branch `proof-of-the-tools`, see 10.8. They wait for three decisions of the owner: the fix of the rule of a
-  variable of a loop, which the proof found; the limits of measures 1 and 5, which do not hold; and the word for part 4, the comparison with agents.
+  variable of a loop, which the proof found; the limits of `list` in measure 1 and of measure 5, which do not hold; and the word for part 4, the
+  comparison with agents. The 38 test files pass on the branch with 69,642 checks.
 
 ### 10.1 What step 1 gave
 
@@ -1004,21 +1005,21 @@ difference, and its cause is known: a fault of the rule of a variable of a loop,
   In a program, the checker refuses such code, so no value is wrong. A request reads no `y` and gives back each variable with a flag, so it passes,
   and the value of the loop is lost with no error.
 
-**Part 2: the measures 1 to 5.** `run-measures.jl --tools` ran two times, with a load of the machine of 7.3 and of 9.5 of 32 hardware threads from the
-jobs of other sessions. Each number is the median of 100. Three of the five limits do not hold, and the owner decides.
+**Part 2: the measures 1 to 5.** `run-measures.jl --tools` ran three times. The jobs of other sessions gave the machine a load of 7.3, 9.5 and 5.1 of
+32 hardware threads. Each number is the median of 100. The limits of `list` in measure 1 and of measure 5 do not hold in any run, and the owner decides.
 
-| | Measure | First run | Second run | Limit |
-|---|---|---|---|---|
-| 1 | `show main wrap`, 10,000 functions | 5.6 ms | 12.6 ms | 10 ms, holds only in the first run |
-| 1 | `show main wrap State work_1` | 5.2 ms | 12.7 ms | the same |
-| 1 | `uses main wrap` | 12.8 ms | 12.8 ms | 10 ms, does not hold |
-| 1 | `list main`, and `list main --in main.gl` | 21.4 and 21.8 ms | 20.4 and 21.0 ms | 10 ms, does not hold |
-| 1 | `list main position` | 108.7 ms | 107.4 ms | 10 ms, does not hold |
-| 1 | `compare main other` | 12.7 ms | 10.7 ms | 10 ms, does not hold |
-| 2 | `evaluate` of a new expression in an instance with 100 MB, with its compile | not valid | 8.5 ms | 20 ms, holds |
-| 3 | the same with 1,000 MB | not valid | 65.4 ms | 100 ms, holds |
-| 4 | memory that a new instance has alone | 112 kB | 112 kB | 512 kB, holds |
-| 5 | an edit of 100 definitions by code, more than `set` with the same texts | 118.9 ms | 121.8 ms | 20 ms, does not hold |
+| | Measure | Run 1 | Run 2 | Run 3 | Limit |
+|---|---|---|---|---|---|
+| 1 | `show main wrap`, 10,000 functions | 5.6 ms | 12.6 ms | 6.3 ms | 10 ms, holds in runs 1 and 3 |
+| 1 | `show main wrap State work_1` | 5.2 ms | 12.7 ms | 6.3 ms | the same |
+| 1 | `uses main wrap` | 12.8 ms | 12.8 ms | 6.3 ms | 10 ms, holds in run 3 |
+| 1 | `compare main other` | 12.7 ms | 10.7 ms | 9.0 ms | 10 ms, holds in run 3 |
+| 1 | `list main`, and `list main --in main.gl` | 21.4 and 21.8 ms | 20.4 and 21.0 ms | 17.8 and 19.0 ms | 10 ms, does not hold |
+| 1 | `list main position` | 108.7 ms | 107.4 ms | 105.6 ms | 10 ms, does not hold |
+| 2 | `evaluate` of a new expression in an instance with 100 MB, with its compile | not valid | 8.5 ms | 6.6 ms | 20 ms, holds |
+| 3 | the same with 1,000 MB | not valid | 65.4 ms | 60.6 ms | 100 ms, holds |
+| 4 | memory that a new instance has alone | 112 kB | 112 kB | 112 kB | 512 kB, holds |
+| 5 | an edit of 100 definitions by code, more than `set` with the same texts | 118.9 ms | 121.8 ms | 122.4 ms | 20 ms, does not hold |
 
 In measures 2 and 3, the field `memory` of `instances` gives 233 MB and 1,110 MB, because `push!` leaves the smaller arrays behind while a row grows.
 
