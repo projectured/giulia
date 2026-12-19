@@ -325,6 +325,8 @@ agreed that the table leaves this plan, because it needs functions as values (10
   branch never lose an edit.
   *Done 2026-12-19* on the branch `program-by-code`, see 10.6. The three conditions hold, and each read gives in code what its command gives.
 - [ ] **Step 7: the proof, the measures and the comparison.** Section 11, with a report in this plan.
+  *Parts 1 to 3 done 2026-12-19* on the branch `proof-of-the-tools`, see 10.8. They wait for three decisions of the owner: the fix of the rule of a
+  variable of a loop, which the proof found; the limits of measures 1 and 5, which do not hold; and the word for part 4, the comparison with agents.
 
 ### 10.1 What step 1 gave
 
