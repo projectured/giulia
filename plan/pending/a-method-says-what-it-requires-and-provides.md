@@ -5,8 +5,8 @@
 > No rule passed 90 % of the functions with `is_` or `has_`, so the plan stopped, and the owner chose rule 2 with a summary for each method
 > (decision 6 of [section 2](#2-what-is-decided)). Step 2 is done ([section 17](#17-the-results-of-step-2)). Step 3 is done ([section 19](#19-the-results-of-step-3)), with the owner's decision
 > that a broken condition is data until something shows it ([section 18](#18-step-3-the-design-in-the-work)). Steps 1 to 3 are landed on `main` and pushed
-> on 2026-12-19 (bee758b), with the owner's approval. Step 4 is done on the same branch ([section 21](#21-the-results-of-step-4)), and
-> waits for the owner's approval of its land. Step 5 is next.
+> on 2026-12-19 (bee758b), with the owner's approval. Step 4 is done ([section 21](#21-the-results-of-step-4)), and is landed on `main` and
+> pushed on 2026-12-20 (3c1515b), with the owner's approval. Step 5 is next, on the same branch.
 
 ## 1. The goal
 
