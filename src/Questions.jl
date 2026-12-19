@@ -19,13 +19,18 @@ end
 
 Questions() = restart!(Questions(nothing))
 
-"Forget all that the compiler knows."
+"""
+Forget all that the compiler knows. Each use of the questions holds `COMPILER_LOCK` and keeps no value of their memory after this call, so the memory
+of the old questions goes back to the system here.
+"""
 function restart!(questions::Questions)
+    old_region = isdefined(questions, :program) ? CompilerMemory.get_region(questions.program) : nothing
     questions.known = questions.before = questions.listed = Program(Dict{String,Definition}())
     questions.changed_things = Set()
     questions.size_limit = typemax(Int)
     questions.program = make_program_with_settings()
     questions.bound = Compiler.make_bound_program(questions.program)
+    old_region === nothing || CompilerMemory.free_memory!(old_region)
     return questions
 end
 

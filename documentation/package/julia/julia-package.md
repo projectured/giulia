@@ -30,7 +30,9 @@ Each function of the compiler marks its slot when it starts, as each function of
 it knows which of its functions an answer used. The marks are in one place, so the compiler does the work of one task at a time.
 
 The questions about a program have a region of memory, which grows with each edit. When it has two times the size of the first check and 256 MB
-more, the questions start again in a new region. The compiler has no store here: [NoStore.gl](../../../compiler/NoStore.gl) keeps each thing and
+more, the questions start again in a new region. Each use of the questions holds the lock of the compiler and keeps no value of the old region
+after the new start, so `restart!` gives its memory back to the system at once. The addresses of the old region stay taken, with no access, until
+Julia holds no value of it: a value that a fault keeps stops the process when it reads, and it reads no value of another region. The compiler has no store here: [NoStore.gl](../../../compiler/NoStore.gl) keeps each thing and
 each answer in this memory ([questions.md](../compiler/questions.md#a-program-with-a-store-and-without-one)).
 
 The machine code of the compiler runs on each x86-64 processor. The code of a program is for the processor of this machine.

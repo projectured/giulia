@@ -8,8 +8,9 @@ Julia reads and writes their parts in their place. A text is copied.
 module CompilerMemory
 
 const REGION_SIZE = 1 << 34                  # the system gives memory only for the pages that a call writes
-const READ_WRITE = 3                         # `PROT_READ | PROT_WRITE`
+const READ_WRITE, NO_ACCESS = 3, 0           # `PROT_READ | PROT_WRITE`, `PROT_NONE`
 const PRIVATE_MEMORY = 0x4022                # `MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE`
+const FIXED_PLACE = 0x10                     # `MAP_FIXED`
 
 # The start of a region has the arguments and the result of a call.
 const RESULT_PLACE, FIRST_PLACE = 512, 1024
@@ -22,7 +23,7 @@ const USED_SIZE = Threads.Atomic{Int}(0)
 const REGION_COUNT = Threads.Atomic{Int}(0)
 
 """
-A part of the memory that becomes free as a whole, when Julia has no value in it. A call of the compiler puts all that it makes into
+A part of the memory that becomes free as a whole: when the code ends its use with `free_memory!`, or else when Julia has no value in it. A call of the compiler puts all that it makes into
 the region of its arguments. `is_shared` is a region whose values the other regions can hold.
 """
 mutable struct Region
@@ -43,6 +44,19 @@ mutable struct Region
 end
 
 free_region!(region::Region) = @ccall munmap(region.start::Ptr{Cvoid}, REGION_SIZE::Csize_t)::Cint
+
+"""
+Give the memory of a region back to the system when the code knows that it uses no value of the region again. The addresses stay taken until
+Julia holds no value of the region. A value that the code still holds by a fault can then not read another region: a read stops the process.
+"""
+function free_memory!(region::Region)
+    region.is_shared && error("the values of a shared region can be in other regions")
+    start = @ccall mmap(region.start::Ptr{Cvoid}, REGION_SIZE::Csize_t, NO_ACCESS::Cint, (PRIVATE_MEMORY | FIXED_PLACE)::Cint, -1::Cint, 0::Int)::Ptr{UInt8}
+    start == region.start || error("the system did not take the memory of a region")
+    region.next = region.start
+    return region
+end
+
 get_end(region::Region) = region.start + REGION_SIZE
 get_used_size(region::Region) = Int(region.next - region.start)
 

@@ -330,7 +330,8 @@ const HARMLESS_STEP = parse(Int, get(ENV, "GIULIA_HARMLESS_STEP", "4"))
             ask("branch", "harmless", "main")
             definitions = filter(definition -> startswith(definition.text, "function"), read_definitions(CompilerInJulia.SOURCE))
             parts = [replace(definition.text, "\n" => "\n    unused_array = [0]\n"; count = 1) for definition in definitions[1:HARMLESS_STEP:end]]
-            test = get_named_program(server.store, "main").definitions["test_example()"].text
+            # The server has the program checked. A check in new questions would hold the compiler a second time.
+            test = make_named_program(get_branch_state!(server, "main").checked).definitions["test_example()"].text
             ask("set", "harmless"; input = join([parts; replace(test, r"== \d+\n" => "== 1\n")], "\n"))
             answer = ask("explain", "harmless", "test_example()").text
             @test read_difference(answer) == ("test_example()", "result", "true", "false")
