@@ -27,8 +27,9 @@ The graph shows the main reads. The table says what each answer is.
 ```
 ASK_SOURCE ──> ASK_TREE ──> ASK_LAYOUT ──┐
                    │                     ├──> ASK_FUNCTION <──> ASK_RESULT_TYPE
-                   └─────────────────────┘      │      │
-ASK_METHODS ────────────────────────────────────┘      ├──> ASK_COPY ──> ASK_CODE
+                   ├─────────────────────┘      │      │
+                   v                            │      │
+ASK_METHODS ──> ASK_SELECTION ──────────────────┘      ├──> ASK_COPY ──> ASK_CODE
 ASK_SETTING ───────────────────────────────────────────┘                    │
 ASK_LIBRARY ────────────────────────────────────────────────────────────────┘
 ```
@@ -44,6 +45,7 @@ ASK_LIBRARY ──────────────────────�
 | `ASK_LAYOUT` | the fields of a struct and its type in LLVM, or its errors |
 | `ASK_FUNCTION` | the result type, the called slots and the parts of the code of a function, or its errors |
 | `ASK_RESULT_TYPE` | only the type that a function gives. The answer is `-` for a slot without a function, and empty when an error hides the type. |
+| `ASK_SELECTION` | the methods that fit the slot of a call best, such as `width(Label)`: one method that wins, none when no method fits, or two and more without a winner. A call asks it only when no method has its exact types, so a new method changes only the calls where it wins ([decision 101](../../design/architecture-decisions.md#101-a-call-with-exact-types-gets-its-method-from-the-compiler)). |
 | `ASK_COPY` | for a small function the answer of `ASK_FUNCTION`, and for each other function an empty text |
 | `ASK_CODE` | the slots whose numbers the code needs, and the whole text for LLVM of a function, with the copies of the small functions that it calls. For the slot of a C function, the text of the block that gives its address. For the slot of a type, the description of the type. |
 | `ASK_TRACED_CODE` | the text of a function for the report of a fault, which tells each call and each write |
@@ -129,6 +131,7 @@ variable `GIULIA_SETTINGS`, as `name=value`, with a `,` between two settings.
 | [Question.gl](../../../compiler/Question.gl) | the questions, the records, the states, the way of an edit, and the answers `ASK_TREE` and `ASK_NAME_ROLE` |
 | [Field.gl](../../../compiler/Field.gl) | the parts of an answer, each as its size and its bytes |
 | [Layout.gl](../../../compiler/Layout.gl) | `ASK_LAYOUT`: the fields of a struct |
+| [Selection.gl](../../../compiler/Selection.gl) | `ASK_SELECTION`: the methods that fit a call best |
 | [Checker.gl](../../../compiler/Checker.gl) | `ASK_FUNCTION` and `ASK_RESULT_TYPE`: the types and the errors of a function |
 | [CodeText.gl](../../../compiler/CodeText.gl) | `ASK_COPY`, `ASK_CODE` and `ASK_TRACED_CODE` |
 | [Request.gl](../../../compiler/Request.gl) | `ASK_REQUEST` |

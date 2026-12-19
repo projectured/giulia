@@ -3,7 +3,7 @@
 load_helpers("StockJulia")
 
 """
-Define a program in a new module of Julia. A definition comes after the structs that its types name. To interpret saves the time of
+Define a program in a new module of Julia. A definition comes after the types that it names. To interpret saves the time of
 the compiler. Each function calls `start_call` with its slot when it starts.
 """
 function load_in_julia(program; is_interpreted = false, start_call = nothing)
@@ -13,9 +13,9 @@ function load_in_julia(program; is_interpreted = false, start_call = nothing)
     function load(definition)
         get_slot(definition) in loaded && return
         push!(loaded, get_slot(definition))
-        for type in find_types(definition)
-            struct_definition = get(program.definitions, get_innermost_type(type), nothing)
-            struct_definition === nothing || load(struct_definition)
+        for type in find_types(definition), name in find_type_names(type)
+            type_definition = get(program.definitions, name, nothing)
+            type_definition === nothing || load(type_definition)
         end
         expression = Meta.parseall(definition.text)
         if start_call !== nothing && definition isa FunctionDefinition
@@ -29,7 +29,8 @@ function load_in_julia(program; is_interpreted = false, start_call = nothing)
 end
 
 "The types that the head of a definition names."
-find_types(definition::StructDefinition) = [field.type for field in definition.fields]
+find_types(definition::StructDefinition) = [definition.supertype; [field.type for field in definition.fields]]
+find_types(definition::Giulia.AbstractTypeDefinition) = [definition.supertype]
 find_types(definition::FunctionDefinition) = [[argument.type for argument in definition.arguments]; something(definition.result_type, String[])]
 find_types(::Giulia.Definition) = String[]
 
@@ -54,28 +55,30 @@ function find_julia_result_types(program)
 end
 
 """
-The text of a program in an order that Julia can run: the constants are first, a struct comes after those that it holds, the functions
-come after the structs, and the tests are last.
+The text of a program in an order that Julia can run: the constants are first, a type comes after its supertype and after the types of its
+fields, the functions come after the types, and the tests are last.
 """
 function write_julia_program(program::Giulia.Program)
     definitions = [program.definitions[slot] for slot in sort!(collect(keys(program.definitions)))]
-    structs = StructDefinition[]
-    foreach(definition -> definition isa StructDefinition && add_struct!(structs, program, definition), definitions)
+    types = Giulia.Definition[]
+    foreach(definition -> is_type_definition(definition) && add_type!(types, program, definition), definitions)
     functions = filter(definition -> definition isa FunctionDefinition, definitions)
     constants = filter(definition -> definition isa Giulia.ConstantDefinition, definitions)
-    parts = [constants; structs; filter(!Giulia.is_test, functions); filter(Giulia.is_test, functions)]
+    parts = [constants; types; filter(!Giulia.is_test, functions); filter(Giulia.is_test, functions)]
     return join((definition.text * "\n" for definition in parts), '\n')
 end
 
-function add_struct!(structs::Vector{StructDefinition}, program::Giulia.Program, definition::StructDefinition, visited::Set{String} = Set{String}())
-    (definition in structs || definition.name in visited) && return
+is_type_definition(definition) = definition isa Union{StructDefinition,Giulia.AbstractTypeDefinition}
+
+function add_type!(types::Vector{Giulia.Definition}, program::Giulia.Program, definition, visited::Set{String} = Set{String}())
+    (definition in types || definition.name in visited) && return
     push!(visited, definition.name)
-    for field in definition.fields
-        held = get(program.definitions, get_innermost_type(field.type), nothing)
-        held === nothing || add_struct!(structs, program, held, visited)
+    for type in find_types(definition), name in find_type_names(type)
+        held = get(program.definitions, name, nothing)
+        held !== nothing && is_type_definition(held) && add_type!(types, program, held, visited)
     end
-    push!(structs, definition)
+    push!(types, definition)
 end
 
-"The type of the elements of an array, also of an array of arrays. Each other type stays."
-get_innermost_type(type::String) = startswith(type, "Vector{") ? get_innermost_type(type[8:end-1]) : type
+"The names in the text of a type, such as `Nothing` and `Label` in `Union{Nothing,Label}`."
+find_type_names(type::String) = [part.match for part in eachmatch(r"\w+", type)]

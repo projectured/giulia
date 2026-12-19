@@ -61,12 +61,13 @@ const HELPER_NOTE_C_ADDRESS = 20
 const HELPER_COMPUTE_OBJECT_NUMBER = 21
 const HELPER_COMPUTE_TEXT_HASH = 22
 const HELPER_MIX_OBJECT_ID = 23
-const HELPER_COUNT = 23
+const HELPER_HAS_SUPERTYPE = 24
+const HELPER_COUNT = 24
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@remove_element", "@copy_array", "@make_text",
              "@equal_texts", "@shift_left", "@shift_right", "@start_call", "@end_call", "@note_write", "@fix_address", "@free_address", "@search",
-             "@note_c_address", "@compute_object_number", "@compute_text_hash", "@mix_object_id"]
+             "@note_c_address", "@compute_object_number", "@compute_text_hash", "@mix_object_id", "@has_supertype"]
     return names[helper]
 end
 
@@ -126,8 +127,40 @@ function write_helper(helper::Int)::String
         return write_text_hash_helper()
     elseif helper == HELPER_MIX_OBJECT_ID
         return write_mix_helper()
+    elseif helper == HELPER_HAS_SUPERTYPE
+        return write_supertype_helper()
     end
     return write_trace_helper(helper)
+end
+
+# Whether the type with a number has an abstract type above it. The entry of its slot is its description, whose supertypes follow its places.
+function write_supertype_helper()
+    return "define internal i1 @has_supertype(ptr %table, i64 %type, i64 %supertype) alwaysinline #0 {
+start:
+  %entry = getelementptr ptr, ptr %table, i64 %type
+  %description = load ptr, ptr %entry
+  %place_count_address = getelementptr i64, ptr %description, i64 2
+  %place_count = load i64, ptr %place_count_address
+  %list_place = add i64 %place_count, 3
+  %list = getelementptr i64, ptr %description, i64 %list_place
+  %count = load i64, ptr %list
+  br label %loop
+loop:
+  %index = phi i64 [ 0, %start ], [ %next, %check ]
+  %is_end = icmp eq i64 %index, %count
+  br i1 %is_end, label %no, label %check
+check:
+  %next = add i64 %index, 1
+  %address = getelementptr i64, ptr %list, i64 %next
+  %found = load i64, ptr %address
+  %is_found = icmp eq i64 %found, %supertype
+  br i1 %is_found, label %yes, label %loop
+yes:
+  ret i1 true
+no:
+  ret i1 false
+}
+"
 end
 
 # The lines that read an address of the machine into `%f`.

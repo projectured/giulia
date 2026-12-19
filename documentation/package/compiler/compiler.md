@@ -61,14 +61,16 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | --- | --- |
 | [Text.gl](../../../compiler/Text.gl), [TextTable.gl](../../../compiler/TextTable.gl) | texts as bytes; a table that gives each text a number |
 | [FixedNames.gl](../../../compiler/FixedNames.gl) | the names that the compiler knows |
-| [Token.gl](../../../compiler/Token.gl), [Node.gl](../../../compiler/Node.gl), [Note.gl](../../../compiler/Note.gl), [Parser.gl](../../../compiler/Parser.gl) | a text to tokens; a tree and its text; the comments and the spelling of the numbers, which stand beside the tree; tokens to trees |
+| [Token.gl](../../../compiler/Token.gl), [Node.gl](../../../compiler/Node.gl), [Type.gl](../../../compiler/Type.gl), [Note.gl](../../../compiler/Note.gl), [Parser.gl](../../../compiler/Parser.gl) | a text to tokens; a tree and its text; a type as a name, with the arrays and the unions; the comments and the spelling of the numbers, which stand beside the tree; tokens to trees |
 | [JuliaNames.gl](../../../compiler/JuliaNames.gl) | the names that Julia has already |
 | [Reader.gl](../../../compiler/Reader.gl) | the rules of one definition alone |
 | [Printer.gl](../../../compiler/Printer.gl) | a tree and its notes to a text. It decides each line end and each space of a content. |
 | [Field.gl](../../../compiler/Field.gl), [Question.gl](../../../compiler/Question.gl) | the parts of an answer; the questions, the records, and the way of an edit |
-| [Layout.gl](../../../compiler/Layout.gl), [Checker.gl](../../../compiler/Checker.gl) | the answers about structs and types |
+| [Layout.gl](../../../compiler/Layout.gl) | the answers about structs and abstract types |
+| [Subtype.gl](../../../compiler/Subtype.gl), [Selection.gl](../../../compiler/Selection.gl) | the open types, the boxes and the rule of the subtypes; the method that a call with exact types calls |
+| [Checker.gl](../../../compiler/Checker.gl) | the answer about the types of a function |
 | [LlvmHelper.gl](../../../compiler/LlvmHelper.gl), [LlvmText.gl](../../../compiler/LlvmText.gl), [LlvmOperation.gl](../../../compiler/LlvmOperation.gl), [CFunction.gl](../../../compiler/CFunction.gl) | the code that each function can use, such as the check of an index; the code of statements and calls; of operators and functions of the language; of C functions |
-| [Description.gl](../../../compiler/Description.gl) | the description of a type: its kind, its size, and the place of each pointer in it |
+| [Description.gl](../../../compiler/Description.gl) | the description of a type: its kind, its size, the place of each pointer in it, and the abstract types above it |
 | [CodeText.gl](../../../compiler/CodeText.gl) | the whole text of a function, with its copies |
 | [Request.gl](../../../compiler/Request.gl) | a request of an instance as a function: its reader, its check, its blocks in memory, and the description of a type for the print |
 | [Place.gl](../../../compiler/Place.gl), [Use.gl](../../../compiler/Use.gl), [Thing.gl](../../../compiler/Thing.gl) | the keys of the places; the uses in a tree; the things of a program with their parts, and which thing uses which other one |
@@ -93,6 +95,6 @@ The table follows the order of [server/groups](../../../server/groups). The last
 ## Limits of today
 
 - A text that names no group goes into the group `main.gl`. The compiler has no other rule for the group of a new thing.
-- The compiler has no macros, no abstract types and no type parameters of its own, because the language has none yet
+- The compiler uses no macros and no type parameters, because the language has none yet
   ([language.md](language.md#what-the-language-does-not-have)). So its files repeat some code for each type of element.
 - The limits of the language, of the merge and of the questions stand in the documents of these parts.

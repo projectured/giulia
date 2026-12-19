@@ -1173,8 +1173,9 @@ machine, and it reserves only addresses. When the system gives fewer addresses, 
 **Built for the search for free memory. A proposal** in [step 2 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2). The search must know
 the size of each value in a page and the place of each pointer in it.
 
-- **The description** is a list of numbers of 8 bytes: the kind (a struct that can change, an array, or a text), the size of a value or of one element, the count of the pointers, and the
-  place of each pointer. A struct that can not change lies inside another value, so it adds its places to those of the value, and it has no description of its own.
+- **The description** is a list of numbers of 8 bytes: the kind (a struct that can change or a box, an array, a text, or an abstract type), the size of a value or of one element, the count of
+  the pointers, the place of each pointer, and the abstract types above the type: their count, and then their type numbers. A struct that can not change lies inside another value, so it
+  adds its places to those of the value. Its own description is that of its box ([decision 100](#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)).
 - **The block of elements:** the 8 bytes before it hold the number of the type of the array as a negative number, and the next 8 bytes how many elements have room. So each block in a page says
   what it is.
 - **How it reaches a process:** the compiler answers the question of the code of the slot `type X` with a constant in a text for LLVM. LLVM computes each offset. The servers treat the slot as
@@ -1466,6 +1467,56 @@ into `giulia`, and `giulia build` copies them to the start of each executable.
 - **Shown by:** [BuildTest.jl](../../test/BuildTest.jl): an executable starts with the bytes that `giulia` carries, has the names of a run and no name of
   the server, and needs the C library 2.35 at most. Its run process alone says `this file has no program`. Step 2 of the plan: `give_zero` has
   49,243 bytes, against 114,779 bytes before, and the proof of the executables gives no difference.
+
+## 100. A value of an open type is an address, and a number gets a box
+
+**Built** in part 2 of step 2 of [the plan of the calls that select their method](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md). **A proposal** of the assistant in "The design of part 2" of the plan. `Any`, an abstract type and a union are
+*open* types: their values can have more than one type. A value in a place of an open type is an address with the number of its type in the 8 bytes before it.
+
+- **A text, an array and a struct that can change** are such an address already.
+- **A number, a `Bool`, `Ptr{UInt8}`, a type and a struct that can not change** get a box: a new value in a page with the number of its type and the value. Its description is
+  that of its type.
+- **`nothing`** is a constant in the code of each function that uses it, outside the pages. `x === nothing` tests the type, so two copies give the same answer.
+- **A value of `DataType`** is the address of the description of its type. So `typeof(x)` reads the number of the type before the value, and takes the entry of its slot.
+- **Why:** one form for each value in an open place. `isa` reads 8 bytes before the address, and the search finds each box as a value of its own. Julia does the same.
+- **Rejected:** a place with room for a type number and the largest value. An abstract type has no largest value, and a new subtype would change the layout of each
+  struct with such a field.
+- **Rejected:** `nothing` as a value in a page. The constant needs no slot and no search.
+- **Cost:** 16 bytes and a call of the run process for each number in an open place. A read of an open value needs a test with `isa` before its use.
+- **Shown by:** `run_open_values`, `run_open_arrays` and `run_boxes` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which give the result of stock Julia. The tests search after
+  each 100 values, move the values and check the memory after each call, and `run_boxes` keeps 200 boxes through each search.
+
+## 101. A call with exact types gets its method from the compiler
+
+**Built** in part 2 of step 2 of the same plan. **The owner** approved the rule with step 1 of the plan; the question is **a proposal** of the assistant. A method fits a call
+when each type of the call is a subtype of the type of the method at its place. Of the methods that fit, the one wins that accepts the fewest types: each call that fits
+it also fits each other one.
+
+- **The question `ASK_SELECTION`** has the slot of a call as its name, such as `width(Label)`. Its answer is the methods that fit best: one that wins, none, or two and more
+  without a winner. The method with exactly the types of the call wins without the question.
+- **The caller** converts each argument to the type of the method, so a value gets a box where the method has an open type. The code calls the method itself.
+- **Two methods without a winner** give an error that names both, also when Julia selects one. An agent adds a method for the call or makes one of them narrower.
+- **Why:** an answer changes only when the winner changes. So a new method of `width` makes the compiler check again only the callers of the slots where it wins.
+- **Rejected:** each caller reads all methods of the function and selects itself. A new method then checks each caller again.
+- **Rejected:** an error when no method has the exact types of a call. A Julia program with abstract types then fails.
+- **Cost:** one more question for each slot of a call without its exact method. A new method computes the selection of each such slot of its function again.
+- **Shown by:** the tests "a call with exact types calls the method that accepts the fewest types" and "a new method changes only the calls where it wins" of
+  [CheckerTest.jl](../../test/CheckerTest.jl), and `run_selection` of [LanguageProgram.gl](../../test/LanguageProgram.gl).
+
+## 102. The checker knows the type of a variable behind a test
+
+**Built** in part 2 of step 2 of the same plan. **A proposal** of the assistant in "The design of part 2" of the plan.
+
+- **The type of a variable** is the type of all its values: the wider of two types, or a union with `Nothing`. Two other types are an error, as before.
+- **The type of now** comes from the last assignment and from the tests: in the branch where `x isa T` holds, `x` has the type `T`, or its own type when that is narrower. In the
+  other branch, a union loses its members of the type `T`. `x === nothing` is `x isa Nothing`, and `!`, `&&`, `||` and a guard such as `x isa Label || return 0` combine
+  the tests. After an `if`, the branches that reach its end join. A loop gives each variable that it assigns its whole type.
+- **The check runs again** while the whole type of a variable grew after a read, at most four times.
+- **Why:** a Julia program tests a value with `isa` or `=== nothing`, and then uses it without a cast. Julia finds the same types.
+- **Rejected:** the type of a variable from its first value only. `best = nothing` and then `best = label` is a common form in Julia.
+- **Cost:** the check of a function with a loop can run up to four times.
+- **Shown by:** the test "a value of an open type needs a test with `isa`" of [CheckerTest.jl](../../test/CheckerTest.jl), and `run_nothing` of
+  [LanguageProgram.gl](../../test/LanguageProgram.gl).
 
 ## Open decisions
 

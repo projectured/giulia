@@ -1,8 +1,8 @@
 # The documents have the structure of projectured
 
 > **Status (2026-12-19):** asked by the owner on 2026-12-19: "update the documentation to the current design. follow the documentation structure
-> of projectured. you can use diagrams if that helps." All four steps are done, on the branch `documentation`. The merge into `main` waits for the word of the
-> owner. The choices of section 2 are proposals of the assistant.
+> of projectured. you can use diagrams if that helps." All four steps are done, on the branch `documentation`. The owner said yes to the merge into `main` on
+> 2026-12-19. The choices of section 2 are proposals of the assistant.
 
 ## 1. The goal
 
@@ -36,6 +36,11 @@ of its places, and some state marks of the decisions, were behind the code. The 
   After the documents were written, two more audits read 18 of them against the code and the plans. They confirmed about 330 claims and
   gave ten corrections: the order of the table of files in `compiler.md`, which process builds `giulia`, the limits of a request to an
   instance, the text of a fault answer, one time of a copy, the state of step 6 in the roadmap, and four small ones.
+
+**The merge of `main` before the land.** Between the report and the yes of the owner, `main` got the branch `abstract-types` (4699883):
+abstract types, unions, `nothing`, the boxes and the question `ASK_SELECTION`. That branch wrote its new text into the old anatomy. The merge
+keeps the short anatomy, and the text is in the documents of the parts: the types, the open types and the selection in `language.md`, the
+question in `questions.md`, the descriptions and the boxes in `machine-code.md`, and the three new files in the table of `compiler.md`.
 
 ## 4. Where each section of the old anatomy is now
 

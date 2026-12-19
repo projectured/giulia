@@ -8,18 +8,20 @@ lists each construct that the compiler accepts today. The compiler itself uses n
 
 ## What a program holds
 
-A program holds structs, functions and constants. The top level of a text holds nothing else.
+A program holds structs, abstract types, functions and constants. The top level of a text holds nothing else.
 
 | Definition | Form |
 | --- | --- |
-| a struct that can not change | `struct Name` … `end`, with a type for each field |
-| a struct that can change | `mutable struct Name` … `end` |
-| a method | `function name(argument::Type)` … `end`, with an optional `::Type` after the arguments |
+| a struct that can not change | `struct Name` … `end` or `struct Name <: Supertype` … `end`, with one field in each line |
+| a struct that can change | `mutable struct Name` … `end`, also with `<: Supertype` |
+| an abstract type | `abstract type Name end`, or `abstract type Name <: Supertype end` |
+| a method | `function name(argument::Type)` … `end`, with an optional `::Type` after the arguments. An argument without a type has the type `Any`. An argument can be without a name, as `::Label`. |
 | a function without a method | `function name end` |
 | a constant | `const NAME = value`, where the value is an integer, `true`, `false` or a text |
 
-A function can have many methods. A call selects the method whose argument types are exactly the types of the values, and the compiler
-selects it before the program runs.
+A function can have many methods. A method fits a call when each type of the call is a subtype of the type of the method at its place. Of the
+methods that fit, the one wins that accepts the fewest types. The compiler selects it before the program runs
+([decision 101](../../design/architecture-decisions.md#101-a-call-with-exact-types-gets-its-method-from-the-compiler)). Two methods that fit without a winner are an error that names both, also when Julia selects one of them.
 
 A function whose name starts with `test_` and that has no argument is a test. A test must give a `Bool`.
 
@@ -31,12 +33,26 @@ A function whose name starts with `test_` and that has no argument is a test. A 
 | `Bool` | `true` or `false` |
 | `String` | a text. Its bytes do not change. |
 | `Ptr{UInt8}` | an address for C |
-| `Vector{T}` | an array, where `T` is each of these types or a struct |
 | the name of a struct | a struct of the program |
+| `Nothing` | the type of the value `nothing` |
+| `DataType` | the type of a type, such as the value of `typeof(value)` |
+| the name of an abstract type | each value of a struct below it |
+| `Any` | each value |
+| `Union{A,B}` | each value of one of the types |
+| `Vector{T}` | an array, where `T` is a type of the rows above or an array. An array of one type is no array of another one, as in Julia. |
 | `Cvoid` | only as the result type of a `ccall` |
 
-A struct that can not change lies inside the value that holds it. A struct that can change, an array and a text is an address
-([machine-code.md](machine-code.md#what-belongs-to-the-code)).
+`Any`, an abstract type and a union are *open* types: their values can have more than one type. Each other type is *exact*. An operation, a
+field and a call need a value of an exact type. So a program tests a value of an open type before it uses it. The checker knows the type of a
+variable behind a test: `isa`, `=== nothing`, `!`, `&&`, `||`, and a guard such as `x isa Label || return 0`
+([decision 102](../../design/architecture-decisions.md#102-the-checker-knows-the-type-of-a-variable-behind-a-test)).
+
+A variable that gets values of two types has the wider of the two types, or a union with `Nothing`, as in `best = nothing` and later
+`best = label`. Two other types are an error.
+
+A struct that can not change lies inside the value that holds it. A struct that can change, an array and a text is an address. A value in a
+place of an open type is an address also, and a number there gets a box
+([machine-code.md](machine-code.md#what-belongs-to-the-code), [decision 100](../../design/architecture-decisions.md#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)).
 
 ## The statements
 
@@ -54,10 +70,11 @@ A struct that can not change lies inside the value that holds it. A struct that 
 | Expression | Form |
 | --- | --- |
 | a number, a `Bool`, a text | `12`, `1_000`, `true`, `"text"`. A text has `\n`, `\t`, `\r`, `\\`, `\"` and `\$` as the only signs that start with `\`. |
-| an operator | `+`, `-`, `*`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `&&`, `\|\|`, `!`, `&`, `\|`, `<<`, `>>>` |
+| an operator | `+`, `-`, `*`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `&&`, `\|\|`, `!`, `&`, `\|`, `<<`, `>>>` |
 | a function for numbers | `div`, `rem`, `xor` |
 | a change of the type of a number | the type as a function, such as `Int(x)` and `UInt8(x)`. A number that does not fit ends the run. |
 | a new struct | the name of the struct with a value for each field |
+| a type | `value isa Label`, `typeof(value)`, and the value `nothing` with the test `value === nothing` |
 | a field | `value.field` |
 | an array | `T[]`, `[a, b]`, `values[index]`, `length`, `push!`, `pop!`, `copy` |
 | a text | `codeunit`, `ncodeunits`, `==`, and `String(copy(bytes))` |
@@ -88,26 +105,31 @@ no error of its own, and it can not run.
 | Message | When |
 | --- | --- |
 | `this is not in the language` | a construct of Julia that the language does not have |
-| ``the top level holds only `struct`, `function` and `const` `` | another construct at the top level |
+| ``the top level holds only `struct`, `abstract type`, `function` and `const` `` | another construct at the top level |
+| ``write a struct as `struct Name` or `struct Name <: Supertype`, …`` | another form of struct |
+| ``write an abstract type as `abstract type Name end` or …`` | another form of abstract type |
 | ``an `if` is a statement and gives no value`` | an `if` in the place of a value |
 | ``the operators are `+`, `-`, …`` | another operator |
 | ``write a constant as `const NAME = value`, …`` | a constant with a computed value |
 | ``write a loop as `for name in first:last`, …`` | another form of loop |
 | ``write a call of C as `ccall((:name, LIBRARY), …)`, …`` | another form of `ccall` |
-| ``write a function as `function name(argument::Type)`, …`` | the short form `f(x) = …`, or an argument without a type |
+| ``write a function as `function name(argument::Type)`, …`` | a function without a name, a name with a module such as `Base.f`, or `where` |
+| ``write each argument as `name` or as `name::Type` `` | a default value, `...` or a keyword in the arguments |
+| ``… needs a value of an exact type, … gives …; test it with `isa` first`` | a use of a value of an open type without a test |
 | ``a type is `Int`, `UInt8`, …`` | another type |
 | ``C takes and gives only numbers, `Bool` and `Ptr{UInt8}`; …`` | another type in a `ccall` |
 
-The messages are constants at the start of [Parser.gl](../../../compiler/Parser.gl) and in [Reader.gl](../../../compiler/Reader.gl).
+The messages are constants at the start of [Parser.gl](../../../compiler/Parser.gl) and in [Reader.gl](../../../compiler/Reader.gl). The
+messages about types come from [Checker.gl](../../../compiler/Checker.gl).
 
 ## What the language does not have
 
-The language has no macros, no global state, no closures, no abstract types, no type parameters of the program, no `try`, no tasks, no floats
-and no `Dict`. Each of them has a plan:
+The language has no macros, no global state, no closures, no type parameters of the program, no `try`, no tasks, no floats and no `Dict`.
+Each of them has a plan:
 
 | Not in the language | Plan |
 | --- | --- |
-| abstract types, type parameters, a call that selects its method in the run | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
+| a call that selects its method in the run, methods of a type, `hasmethod`, closures, type parameters | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
 | a field by its name on a value of an open type | [a-field-is-found-by-its-name.md](../../../plan/pending/a-field-is-found-by-its-name.md) |
 | macros | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
 | floats, dictionaries, exceptions, closures, keywords and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
@@ -115,3 +137,10 @@ and no `Dict`. Each of them has a plan:
 | weak references | [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) |
 
 [delivery-roadmap.md](../../requirement/delivery-roadmap.md) gives the state of each plan.
+
+## Limits of today
+
+- A call, `===` with two values, and `objectid` need values of exact types. The planned part 3 of
+  [the plan of the calls](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) selects the method of a call with a value of an open type when the program runs.
+- A request of an instance gives back no value of an open type, of `Nothing` or of `DataType`.
+- The language takes no union that a variable makes from two types, except a union with `Nothing`.

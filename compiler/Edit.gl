@@ -106,8 +106,8 @@ function is_slot_meant(bound::BoundProgram, slot::String, reference::String)
     if get_byte(reference, ncodeunits(reference)) != 41
         return false
     end
-    types = split_types(slot)
-    others = split_types(reference)
+    types = split_types(slot, find_byte(slot, 40) + 1)
+    others = split_types(reference, find_byte(reference, 40) + 1)
     if length(types) != length(others)
         return false
     end
@@ -119,18 +119,24 @@ function is_slot_meant(bound::BoundProgram, slot::String, reference::String)
     return true
 end
 
-function split_types(slot::String)
+# The types in a text from the place `start` to the `)` or the `}` that ends their list.
+function split_types(text::String, start::Int)
     types = String[]
-    first = find_byte(slot, 40) + 1
-    for index in first:ncodeunits(slot)
-        byte = get_byte(slot, index)
-        if byte == 44 || byte == 41
+    first = start
+    depth = 0
+    for index in start:ncodeunits(text)
+        byte = get_byte(text, index)
+        if depth == 0 && (byte == 44 || byte == 41 || byte == 125)
             if index > first
-                push!(types, get_text_part(slot, first, index - 1))
+                push!(types, get_text_part(text, first, index - 1))
             end
             first = index + 1
         elseif byte == 32 && index == first
             first = index + 1
+        elseif byte == 123
+            depth = depth + 1
+        elseif byte == 125
+            depth = depth - 1
         end
     end
     return types
@@ -141,6 +147,8 @@ function is_type_meant(bound::BoundProgram, type::String, reference::String)::Bo
         return true
     elseif starts_with(type, "Vector{") && starts_with(reference, "Vector{")
         return is_type_meant(bound, get_text_part(type, 8, ncodeunits(type) - 1), get_text_part(reference, 8, ncodeunits(reference) - 1))
+    elseif starts_with(type, "Union{") && starts_with(reference, "Union{")
+        return are_members_meant(bound, split_types(type, 7), split_types(reference, 7))
     elseif is_thing_number(type)
         index = get_thing!(bound, get_number!(bound.program.names, type))
         if has_short_number(reference)
@@ -162,6 +170,20 @@ function find_meant_thing!(bound::BoundProgram, reference::String)
         refuse!(bound, combine_texts(["more than one thing has the name ", reference, ": ", list_things(bound, found), "; write its number too"]))
     end
     return 0
+end
+
+# Whether each type of a union is in a request, in any order.
+function are_members_meant(bound::BoundProgram, types::Vector{String}, others::Vector{String})::Bool
+    for type in types
+        is_found = false
+        for other in others
+            is_found = is_found || is_type_meant(bound, type, other)
+        end
+        if !is_found
+            return false
+        end
+    end
+    return length(types) == length(others)
 end
 
 # ----------------------------------------------------------------------------------------------------------------------------- groups
@@ -319,9 +341,9 @@ function bind_thing!(bound::BoundProgram, reference::String, other::String)
     if !is_live(thing)
         refuse!(bound, combine_texts([get_exact_name(bound, to), " was deleted"]))
     elseif !can_be_used(load_thing!(bound, from))
-        refuse!(bound, combine_texts(["no definition uses ", reference, " itself, because it is a ", describe_kind(load_thing!(bound, from).kind)]))
+        refuse!(bound, combine_texts(["no definition uses ", reference, " itself, because it is ", describe_kind_in_text(load_thing!(bound, from).kind)]))
     elseif !can_be_used(thing)
-        refuse!(bound, combine_texts([other, " is a ", describe_kind(thing.kind), ", so a definition can not use it"]))
+        refuse!(bound, combine_texts([other, " is ", describe_kind_in_text(thing.kind), ", so a definition can not use it"]))
     elseif is_used_as_field(bound, from) != is_field(thing)
         refuse!(bound, "a field can take only the uses of another field")
     elseif from != to
