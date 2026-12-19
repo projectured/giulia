@@ -448,6 +448,29 @@ end
         end
     end
 
+    @testset "collect keeps the program of each instance, and waits for an instance that runs a request" begin
+        with_instance_server() do send, server, folder
+            ask_json(send, "start", "main", "a")
+            ask_json(send, "evaluate", "a", "table = make_table(2)")
+            program = only(ask_json(send, "instances")["instances"])["program"]
+            @test first(send("set", "main"; input = replace(INSTANCE_COMMAND_PROGRAM, "rem(index, 7)" => "rem(index, 5)"))) == 0
+            @test ask_json(send, "collect")["code"] == 0
+            state = only(ask_json(send, "instances")["instances"])
+            @test (state["program"], [variable["type"] for variable in state["variables"]]) == (program, ["Table"])
+            answer = ask_json(send, "evaluate", "a", "length(table.rows)")
+            @test (answer["code"], answer["error"]) == (1, "collect wrote a new code file after the start of the instance, so the instance can not take new code; start a new instance")
+            ask_json(send, "start", "main", "b")
+            long = @async ask_json(send, "evaluate", "b", "count_forever()", "--time", "2")
+            sleep(0.5)
+            answer = ask_json(send, "collect")
+            @test (answer["code"], answer["error"]) == (1, "the instance b runs a request, and `collect` must keep its program; try again later")
+            @test fetch(long)["outcome"] == "time_over"
+            @test ask_json(send, "collect")["code"] == 0
+            programs = [entry["program"] for entry in ask_json(send, "instances")["instances"]]
+            @test programs[1] == program && programs[2] > program
+        end
+    end
+
     @testset "an instance ends after its pause and with the server" begin
         with_instance_server(; GIULIA_INSTANCE_PAUSE = "1") do send, server, folder
             ask_json(send, "start", "main", "a")

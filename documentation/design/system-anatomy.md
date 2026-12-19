@@ -550,12 +550,15 @@ git add -A && git commit
 
 | What | What stays |
 | --- | --- |
-| programs | the program of each branch, each program that git has, and each program from which a merge of two of these can start. The changes of a program that goes are joined with those of the next one. |
+| programs | the program of each branch, each program that git has, the program of each instance, and each program from which a merge of two of these can start. The changes of a program that goes are joined with those of the next one. |
 | contents | those of these programs |
-| machine code | the code of each function in the program of a branch, and of each C function and the description of each type that it needs, for each machine; the code that calls a test or the start function of an executable; and all code that a process can call |
+| machine code | the code of each function in the program of a branch or of an instance, and of each C function and the description of each type that it needs, for each machine; the code that calls a test or the start function of an executable; and all code that a process can call |
 | results | each result that holds for a test of a branch |
 
 The number of a slot and the number of a program are never used for another one.
+
+The server in the language asks each instance for its program. An instance that runs a request does not answer, so `collect` is refused until the
+request ends.
 
 A process can call the code of its program table. The server keeps a list of these uses. A test run gives its code
 free at its end. A program that runs answers each message with one byte after it took the new entries of its table.

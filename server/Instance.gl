@@ -449,13 +449,7 @@ function answer_instances(store::Store)
     for name in sort_shown_texts(names)
         connection = connect_to_instance(name)
         if connection >= 0
-            bytes = UInt8[]
-            append_word!(bytes, INSTANCE_STATE)
-            answer = UInt8[]
-            if send_instance_request(connection, bytes) && wait_for_reading(connection, INSTANCE_WAIT)
-                answer = read_instance_answer(connection)
-            end
-            close_file(connection)
+            answer = ask_instance_state(connection)
             start_value!(writer)
             open_object!(writer)
             write_text_field!(writer, "name", name)
@@ -471,6 +465,36 @@ function answer_instances(store::Store)
     close_list!(writer)
     close_object!(writer)
     return make_answer(true, writer)
+end
+
+# The answer of an instance to the request `state`, or no bytes when it runs a request. The connection is closed after it.
+function ask_instance_state(connection::Int)
+    bytes = UInt8[]
+    append_word!(bytes, INSTANCE_STATE)
+    answer = UInt8[]
+    if send_instance_request(connection, bytes) && wait_for_reading(connection, INSTANCE_WAIT)
+        answer = read_instance_answer(connection)
+    end
+    close_file(connection)
+    return answer
+end
+
+# The program of each instance, which `collect` keeps. An instance that runs a request does not say its program, so `collect` is refused until it is done.
+function list_instance_programs(store::Store)
+    programs = Int[]
+    for entry in list_folder(INSTANCE_FOLDER)
+        if !entry.is_folder
+            connection = connect_to_instance(entry.name)
+            if connection >= 0
+                answer = ask_instance_state(connection)
+                if length(answer) == 0
+                    refuse_request(store, combine_texts(["the instance ", entry.name, " runs a request, and `collect` must keep its program; try again later"]))
+                end
+                add_new_number!(programs, read_instance_state(answer).program)
+            end
+        end
+    end
+    return programs
 end
 
 function write_instance_state!(writer::JsonWriter, store::Store, programs::Vector{BoundProgram}, state::InstanceState)

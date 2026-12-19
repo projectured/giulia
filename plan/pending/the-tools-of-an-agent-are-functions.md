@@ -765,6 +765,13 @@ values, as section 6 says.
      that no variable holds. That test first passed without the search: the old value was the last one on its page, so a walk with the wrong size
      went past the end of the page and read nothing. The test now puts other values after the old one.
 
+### 10.6 The work of step 6
+
+1. ~~*Found at the start of the step:* a fault of step 4. `collect` deleted the program of an instance whose branch had a newer program, although 10.4
+   says that it keeps it. Then `instances` and `evaluate` answered "a fault in the server: the store has no program or check 2".~~ **Fixed:** `collect`
+   asks each instance for its program before its transaction, and keeps this program and its code as those of a branch. An instance that runs a request
+   does not answer, so `collect` is refused with its name until the request ends. `InstanceCommandTest` has 100 checks.
+
 ## 11. The proof and the measures
 
 **The proof.** 10,000 random requests to instances: new variables, changes in place, edits of the branch, errors, crashes,
