@@ -56,11 +56,13 @@ store/giulia build main 'count_words(Vector{String})' count-words
 
 | Folder | What it holds |
 | --- | --- |
-| [documentation/](documentation/README.md) | why Giulia exists, what it must do, how it is built, and why not otherwise |
+| [documentation/](documentation/README.md) | why Giulia exists, what it must do, how it is built, and why not otherwise; start with [the concepts](documentation/design/concepts.md) |
 | [plan/pending/](plan/pending/) | the plans that are not complete; start with [the plan of the compiler](plan/pending/the-compiler-compiles-itself.md) |
 | [plan/done/](plan/done/) | the plans that are complete, such as [the first prototype](plan/done/the-smallest-language-runs-the-whole-cycle.md), with its measures |
 | [src/](src/) | the store and the server, a Julia package that compiles the compiler and calls it |
 | [compiler/](compiler/) | the compiler, written in the language itself |
+| [server/](server/) | the server that is written in the language |
+| [seed/](seed/) | the machine code of this server, from which a clone starts |
 | [runtime/](runtime/) | the command `giulia` in C, which is also the process that runs the code |
 | [test/](test/) | the tests: `julia --project test/runtests.jl` |
 | [probe/](probe/) | small scripts that checked a claim of a plan before the work on it |

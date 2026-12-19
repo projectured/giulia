@@ -1,53 +1,107 @@
 # The documentation
 
-> **Kind:** reference · **For:** developer · **Status:** current · **Stands on:** every document in this folder
+> **Kind:** reference · **For:** user, developer · **Status:** current · **Stands on:** every document in this folder
 
-This folder says why Giulia exists, what it must do, how it is built, and why not otherwise. This file is
-the map. It lists each document and states the header that each document has.
+This folder says why Giulia exists, what it must do, how it is built, and why not otherwise. This file is the map. It lists each document with
+the question that it answers.
+
+## Where to start
+
+| You want to | Read |
+| --- | --- |
+| know what Giulia is, in ten minutes | [concepts.md](design/concepts.md) |
+| write a program with Giulia | [setup-guide.md](guide/setup-guide.md), then [command-reference.md](guide/command-reference.md) and [language.md](package/compiler/language.md) |
+| change Giulia | [orientation.md](guide/orientation.md) |
+| know what is built and what comes next | [delivery-roadmap.md](requirement/delivery-roadmap.md) |
 
 ## The folders
 
 Each folder answers one question, and stands on the folder above it:
 
 ```
-requirement/   what must the system do, and why
-  └─ design/   how is it built, and why not otherwise
-       └─ the code
+requirement/   why does the system exist, and what must it do
+  └─ design/   how is the whole system built, and why not otherwise
+       └─ package/   how does one part work
+            └─ the code
+rule/          what must a change keep
+guide/         how do I do a task
 ```
 
 The structure is that of the documentation of
-[projectured-julia](https://github.com/projectured/projectured-julia/tree/main/documentation). More folders
-of that structure come when there is something to put in them: `rule/` for what a change is checked
-against, `guide/` for how to do a task, and `study/` for experiments that are not decisions.
+[projectured-julia](https://github.com/projectured/projectured-julia/tree/main/documentation). The plans are not in this folder: a plan in
+[plan/pending/](../plan/pending/) says what changes next, and a plan in [plan/done/](../plan/done/) says how a part came to be.
 
 ## Each document
 
+### requirement/
+
 | Document | Kind | What it answers |
 | --- | --- | --- |
-| [accepted-requirements.md](requirement/accepted-requirements.md) | what | What must the system do, who asked for it, and how is it measured? |
-| [architecture-decisions.md](design/architecture-decisions.md) | decision | Why is it built this way, which other way was rejected, and what shows that? |
+| [product-vision.md](requirement/product-vision.md) | why | Which problem does Giulia solve, and for whom? |
+| [accepted-requirements.md](requirement/accepted-requirements.md) | what | What must the system do, who asked for it, and what is true today? |
+| [delivery-roadmap.md](requirement/delivery-roadmap.md) | what | What is built, what is in work, and what comes next? |
+
+### design/
+
+| Document | Kind | What it answers |
+| --- | --- | --- |
+| [concepts.md](design/concepts.md) | design | What are a program, an edit, a check, a test and a run, and what do the words mean? |
 | [system-anatomy.md](design/system-anatomy.md) | design | What is the system made of today, and how does an edit go through it? |
-| [agent-tools.md](design/agent-tools.md) | design | How does an agent read, change and try a program, which of these tools are built, and how do the planned ones fit? |
+| [communication-anatomy.md](design/communication-anatomy.md) | design | Which processes are there, how do they talk, and which files do they share? |
+| [architecture-decisions.md](design/architecture-decisions.md) | decision | Why is it built this way, which other way was rejected, and what shows that? |
+| [agent-tools.md](design/agent-tools.md) | design | How does an agent read, change and try a program, and why do the tools have their form? |
 
-## The header
+The folder [design/diagrams/](design/diagrams/) holds the pictures of these documents, as files of Graphviz with their SVG files.
 
-Each document starts with its title, this line, and one paragraph that says what the document answers:
+### package/
 
-```markdown
-> **Kind:** decision · **For:** developer · **Status:** current · **Stands on:** [accepted-requirements.md](requirement/accepted-requirements.md)
-```
+[package/README.md](package/README.md) is the index of the parts.
 
-- **Kind** is `what`, `decision`, `rule`, `design`, `reference`, `procedure` or `study`.
-- **Status** is `current`, or `superseded by <document>`.
-- **Stands on** names the documents that this document depends on.
+| Document | Kind | What it answers |
+| --- | --- | --- |
+| [compiler/compiler.md](package/compiler/compiler.md) | design | What does the compiler take and give, and which file does which step? |
+| [compiler/language.md](package/compiler/language.md) | reference | Which texts does the compiler accept today, and what does the language not have? |
+| [compiler/program.md](package/compiler/program.md) | design | What are things, names and places, and how do an edit and a merge change a program? |
+| [compiler/questions.md](package/compiler/questions.md) | design | How does the compiler keep an answer, and what does it compute again after an edit? |
+| [compiler/machine-code.md](package/compiler/machine-code.md) | design | What does the code of a function look like, and what does it need from its process? |
+| [runtime/runtime.md](package/runtime/runtime.md) | design | What are the forms of the program `giulia`, and how do a test and a program run? |
+| [runtime/memory.md](package/runtime/memory.md) | design | Where do the values of a run lie, and how does the run get memory back? |
+| [runtime/fault-report.md](package/runtime/fault-report.md) | design | How does `explain` find the first call that gives something else? |
+| [runtime/instance.md](package/runtime/instance.md) | design | How does a process keep the variables of an agent, so that a request takes effect completely or not at all? |
+| [runtime/executable.md](package/runtime/executable.md) | design | What is in the file that `giulia build` writes, and how does its run start and end? |
+| [server/server.md](package/server/server.md) | design | Which processes does the server in the language have, and how does a request go through them? |
+| [server/store.md](package/server/store.md) | design | What does the folder of a store hold, what is each table, and what does `collect` delete? |
+| [server/git.md](package/server/git.md) | design | Which files does a program have in git, and how does it come back from them? |
+| [server/seed.md](package/server/seed.md) | design | How does a clone start without Julia, and how is a new seed made? |
+| [julia/julia-package.md](package/julia/julia-package.md) | design | What does the Julia package do, and how does its server work? |
 
-The test [DocumentationTest.jl](../test/DocumentationTest.jl) checks the header, the links, and that this map
-lists each document.
+### rule/
 
-## Three rules
+| Document | Kind | What it answers |
+| --- | --- | --- |
+| [architecture-invariants.md](rule/architecture-invariants.md) | rule | Which rules must each change keep, and which test finds a change that breaks one? |
+| [architecture-rules.md](rule/architecture-rules.md) | rule | Into which part does a new piece of code go, and what can each part use? |
+| [code-quality-rules.md](rule/code-quality-rules.md) | rule | What holds for comments, messages, numbers, tests and copied code? |
+| [naming-rules.md](rule/naming-rules.md) | rule | How is a function, a file, a constant, a command or a plan named? |
+| [writing-rules.md](rule/writing-rules.md) | rule | How is a document written, and which document does a change update? |
 
-1. **A document describes what is.** The plans in [plan/done/](../plan/done/) hold how it came to be. A thing
-   that exists only in a plan is marked as planned.
-2. **A change updates the documents in the same commit.** A new decision gets its entry, and a changed part
-   gets its new description.
+### guide/
+
+| Document | Kind | What it answers |
+| --- | --- | --- |
+| [orientation.md](guide/orientation.md) | procedure | I am new and want to change Giulia. What do I read, and in which order do I work? |
+| [setup-guide.md](guide/setup-guide.md) | procedure | What does a machine need, and how do I start a server and give the first commands? |
+| [command-reference.md](guide/command-reference.md) | reference | Which commands are there, and what is the form of each answer? |
+| [testing-guide.md](guide/testing-guide.md) | procedure | Which test do I run after a change, and what does each kind of test prove? |
+| [debugging-guide.md](guide/debugging-guide.md) | procedure | Something does not work. Where do I look? |
+| [build-guide.md](guide/build-guide.md) | procedure | How do I build the program `giulia`, the server for the tests, a new seed and an executable? |
+
+## The rules of the documents
+
+[writing-rules.md](rule/writing-rules.md) has the header that each document starts with, the kinds, and the rules. The three most important:
+
+1. **A document describes what is.** A thing that exists only in a plan is marked as planned.
+2. **A change updates the documents in the same commit.**
 3. **Cite, do not repeat.** A fact is in one document, and the others link to it.
+
+The test [DocumentationTest.jl](../test/DocumentationTest.jl) checks the header, the links, and that this map lists each document.

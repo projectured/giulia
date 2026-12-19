@@ -5,7 +5,7 @@ using Test
 
 const PROJECT_FOLDER = dirname(@__DIR__)
 const DOCUMENT_FOLDER = joinpath(PROJECT_FOLDER, "documentation")
-const DOCUMENT_HEADER = r"^> \*\*Kind:\*\* (what|decision|rule|design|reference|procedure|study) · \*\*For:\*\* [a-z, ]+ · \*\*Status:\*\* (current|superseded by .+) · \*\*Stands on:\*\* .+$"
+const DOCUMENT_HEADER = r"^> \*\*Kind:\*\* (why|what|decision|rule|design|reference|procedure|study) · \*\*For:\*\* [a-z, ]+ · \*\*Status:\*\* (current|superseded by .+) · \*\*Stands on:\*\* .+$"
 
 find_documents(folder::String) =
     sort!([joinpath(root, file) for (root, _, files) in walkdir(folder) for file in files if endswith(file, ".md")])

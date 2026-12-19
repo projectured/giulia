@@ -464,7 +464,7 @@ shows. Without a setting, a search starts as section 5 says.
     show no difference after the change. In one of 4 runs of NewServerTest, the check that kills a process in its write found no write of one kind in
     40 tries; the other 3 runs passed. The count of its checks changes with the tries, from 169 to 195, so the check depends on time.
   - [Decision 91](../../documentation/design/architecture-decisions.md#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
-    the section "The memory of a run" of the [anatomy](../../documentation/design/system-anatomy.md#the-memory-of-a-run), and the requirement
+    the section "The memory of a run" of the anatomy, which is [memory.md](../../documentation/package/runtime/memory.md) now, and the requirement
     [GR-MEMORY-BACK](../../documentation/requirement/accepted-requirements.md#gr-memory-back) describe it.
 - [x] **Part 3: the moves,** with `fix_address!` and `free_address!`. *Done when* all tests pass while each page that can move moves at each search.
   **The moves: done.** All 31 test files pass with the three settings (68,443 checks, 98.5 s in 2 processes,

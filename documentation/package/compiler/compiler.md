@@ -1,0 +1,98 @@
+# The compiler
+
+> **Kind:** design · **For:** user, developer · **Status:** current · **Stands on:** [concepts.md](../../design/concepts.md)
+
+The folder [compiler/](../../../compiler/) holds the compiler. The compiler is a program in its own language, so its files end in `.gl`.
+It compiles itself. This document says what the compiler takes, what it gives, and which file does which part of the work.
+
+## What the compiler takes and what it gives
+
+The compiler is a set of functions. It opens no file, no socket and no database, and it calls neither LLVM nor git. A server calls its functions
+and does the work with the outer world.
+
+| The compiler takes | The compiler gives |
+| --- | --- |
+| the text of one or more definitions, and the group that gets them | an edit of the program: new things, new versions of parts, or a list of errors |
+| a thing and a command, such as `rename` or `move` | an edit of the program |
+| a question about the program | the answer: an error, a layout, a result type, the text of a function for LLVM, the key of its machine code |
+| a program | its text: of one thing, of one group, or of the whole program |
+| two programs and the program that both come from | the merged program, or the conflicts |
+
+So each server gives the compiler the same input, and each server gets the same result. This rule lets the project run two servers
+on one compiler ([server.md](../server/server.md), [julia-package.md](../julia/julia-package.md)).
+
+## From a text to machine code
+
+```
+ the text of a definition
+        │  Token.gl        the tokens
+        │  Parser.gl       a tree for each definition; a construct outside the language becomes a node with a message
+        │  Reader.gl       the rules that one definition can break alone
+        ▼
+ a tree and its notes ───── Printer.gl ────> the text again, with each space and each line end from the printer
+        │  Binder.gl       each name becomes the number of a thing, or an open name
+        ▼
+ the things of the program ── Thing.gl, Use.gl, Place.gl
+        │  Question.gl     which questions the edit reaches
+        │  Layout.gl       the answers about structs
+        │  Checker.gl      the answers about types, methods and errors
+        │  LlvmText.gl, LlvmOperation.gl, CFunction.gl, Description.gl
+        │  CodeText.gl     the whole text of a function for LLVM, with its copies
+        ▼
+ the text for LLVM, and its hash, which is the key of the machine code
+        │  the server      LLVM, and the block in the code file
+        ▼
+ a block of machine code
+```
+
+Three documents describe the steps:
+
+- [language.md](language.md) says which texts the compiler accepts.
+- [program.md](program.md) says what the things are, how a name finds its thing, and how two programs merge.
+- [questions.md](questions.md) says how the compiler keeps an answer and when it computes an answer again.
+- [machine-code.md](machine-code.md) says what the code of a function looks like and what the run process must give it.
+
+## The files
+
+The table follows the order of [server/groups](../../../server/groups). The last row has the two files that are not in that list. The list `FILES` of
+[CompilerInJulia.jl](../../../src/CompilerInJulia.jl) has them: `EmptyStore.gl` before `Question.gl`, and `NoStore.gl` after `Thing.gl`.
+
+| File | What it does |
+| --- | --- |
+| [Text.gl](../../../compiler/Text.gl), [TextTable.gl](../../../compiler/TextTable.gl) | texts as bytes; a table that gives each text a number |
+| [FixedNames.gl](../../../compiler/FixedNames.gl) | the names that the compiler knows |
+| [Token.gl](../../../compiler/Token.gl), [Node.gl](../../../compiler/Node.gl), [Note.gl](../../../compiler/Note.gl), [Parser.gl](../../../compiler/Parser.gl) | a text to tokens; a tree and its text; the comments and the spelling of the numbers, which stand beside the tree; tokens to trees |
+| [JuliaNames.gl](../../../compiler/JuliaNames.gl) | the names that Julia has already |
+| [Reader.gl](../../../compiler/Reader.gl) | the rules of one definition alone |
+| [Printer.gl](../../../compiler/Printer.gl) | a tree and its notes to a text. It decides each line end and each space of a content. |
+| [Field.gl](../../../compiler/Field.gl), [Question.gl](../../../compiler/Question.gl) | the parts of an answer; the questions, the records, and the way of an edit |
+| [Layout.gl](../../../compiler/Layout.gl), [Checker.gl](../../../compiler/Checker.gl) | the answers about structs and types |
+| [LlvmHelper.gl](../../../compiler/LlvmHelper.gl), [LlvmText.gl](../../../compiler/LlvmText.gl), [LlvmOperation.gl](../../../compiler/LlvmOperation.gl), [CFunction.gl](../../../compiler/CFunction.gl) | the code that each function can use, such as the check of an index; the code of statements and calls; of operators and functions of the language; of C functions |
+| [Description.gl](../../../compiler/Description.gl) | the description of a type: its kind, its size, and the place of each pointer in it |
+| [CodeText.gl](../../../compiler/CodeText.gl) | the whole text of a function, with its copies |
+| [Request.gl](../../../compiler/Request.gl) | a request of an instance as a function: its reader, its check, its blocks in memory, and the description of a type for the print |
+| [Place.gl](../../../compiler/Place.gl), [Use.gl](../../../compiler/Use.gl), [Thing.gl](../../../compiler/Thing.gl) | the keys of the places; the uses in a tree; the things of a program with their parts, and which thing uses which other one |
+| [Binder.gl](../../../compiler/Binder.gl), [Edit.gl](../../../compiler/Edit.gl) | puts a text into a program; the edits without a text, such as another name |
+| [ShownText.gl](../../../compiler/ShownText.gl) | the names that an agent sees |
+| [SavedText.gl](../../../compiler/SavedText.gl) | the text of each thing and of each group, for an agent and for git, which is made again only when a part of it changed |
+| [Query.gl](../../../compiler/Query.gl) | where a thing is used, what the groups hold, where a text stands, and which lines of a text are new |
+| [Load.gl](../../../compiler/Load.gl) | the way back from the files to the things |
+| [WholeText.gl](../../../compiler/WholeText.gl) | the text of a whole program with a line for each group, and the edit that makes the program equal to such a text |
+| [Merge.gl](../../../compiler/Merge.gl) | brings the edits of one program into another one: of a branch, or of a request that names an older program |
+| [EmptyStore.gl](../../../compiler/EmptyStore.gl), [NoStore.gl](../../../compiler/NoStore.gl) | the functions of a store for a program that has none ([questions.md](questions.md#a-program-with-a-store-and-without-one)) |
+
+## The rules of the folder
+
+- The compiler uses only its own language. Each construct that it uses is in the table of [language.md](language.md).
+- The compiler keeps no state outside its arguments. The program, the questions and the settings are values that the caller gives.
+- A file of the compiler holds no address and no number of a process. So the same machine code of the compiler runs in each process and
+  in each server.
+
+[architecture-invariants.md](../../rule/architecture-invariants.md) states these rules with the tests that keep them.
+
+## Limits of today
+
+- A text that names no group goes into the group `main.gl`. The compiler has no other rule for the group of a new thing.
+- The compiler has no macros, no abstract types and no type parameters of its own, because the language has none yet
+  ([language.md](language.md#what-the-language-does-not-have)). So its files repeat some code for each type of element.
+- The limits of the language, of the merge and of the questions stand in the documents of these parts.

@@ -60,7 +60,8 @@ key. Decision 29 says what the object is.
 
 ## 5. The compiler records what it reads
 
-**Built in [compiler/](../../compiler/), and planned for the server**, in
+**Built in [compiler/](../../compiler/). The server in the language keeps the records in its store**
+([decision 69](#69-the-store-keeps-all-answers-of-the-compiler)), by
 [the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md). **A proposal, after a
 question of the owner.** The compiler is a set of questions. Each one gets its facts
 through one function, which writes down what was read. An answer fits a program when each recorded question
@@ -75,7 +76,7 @@ has the same answer there.
 
 ## 6. After an edit, mark first and then go up
 
-**Built in [compiler/](../../compiler/), and planned for the server. A proposal.** The system marks all that reads the edit. Then it computes from
+**Built in [compiler/](../../compiler/), and for a program in the store of the server in the language. A proposal.** The system marks all that reads the edit. Then it computes from
 the edit upwards and stops at equal answers. It checks a marked question before it uses the old answer.
 
 - **Why:** the time follows the edit, and not the size of the program.
@@ -85,7 +86,10 @@ the edit upwards and stops at equal answers. It checks a marked question before 
 
 ## 7. A holder exists for what it prepared
 
-**Planned**, in the same plan. **The owner**, who asked for the idea and agreed to this form. A holder is a
+**Built in the server in the language**, by the same plan. The server is the holder that loaded LLVM and SQLite, and each request and each
+compile process is a copy of it. A holder of a branch keeps a program
+([decision 94](#94-a-holder-keeps-the-newest-program-of-a-branch)). No holder waits for the tests: the design of step 6 of the plan measured
+that it saves 0.1 ms of 0.3 ms. **The owner**, who asked for the idea and agreed to this form. A holder is a
 process that loaded libraries, or made a state, and then waits. A task is a copy of a holder. One holder
 serves all versions that its preparation fits.
 
@@ -134,7 +138,8 @@ on its arguments. Only then is the result of a test that calls it kept.
 **In part**, in [the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md). **The owner.** The
 compiler is in the language that it compiles, so stock Julia can run it. Julia does this one time, when it builds the
 package. This run compiles the compiler, and all other work uses the machine code that it gave. This code
-compiles the same source to the same bytes. The server around the compiler is still in Julia.
+compiles the same source to the same bytes. A second server is a program of the language, and a clone starts it from a seed without Julia
+([decision 81](#81-a-seed-is-the-code-of-a-server-with-the-slots-of-the-store-that-wrote-it)). The server that agents use is still the one in Julia.
 
 - **Why:** the system gets its own cycle, and the way through Julia stays as a check.
 - **The server in Julia calls the machine code in its own process** (a proposal). So each test of the compiler and of the server
@@ -480,7 +485,8 @@ empty array, too much memory, and a missing C function end the run. The outcome 
 
 ## 37. The code of a request runs in the instance, and a copy is the backup
 
-**Planned**, in [the-tools-of-an-agent-are-functions.md](../../plan/pending/the-tools-of-an-agent-are-functions.md). **The rule:
+**Built in the server in the language**, by steps 4 and 5 of [the-tools-of-an-agent-are-functions.md](../../plan/pending/the-tools-of-an-agent-are-functions.md)
+([instance.md](../package/runtime/instance.md)). **The rule:
 the owner. The way: a proposal, after an idea of the owner.** An instance is a process in which an agent runs code, as in a
 REPL. A request takes effect completely, or not at all. The process makes a copy of itself before each request. The copy
 takes its place only when the code fails.
@@ -630,7 +636,7 @@ this name. The answers of the server follow from it, as a proposal: they write `
   `wrap` than the one that the agent saw.
 - **Rejected:** a number only when a name is not clear. The server can not know what the agent read.
 - **A request takes effect completely, or not at all.** This is a rule of the **owner**. So the merge of a request refuses some edits that a merge of two branches
-  takes, for example when both moved a thing. [Many agents](system-anatomy.md#many-agents) has the table.
+  takes, for example when both moved a thing. [program.md](../package/compiler/program.md#a-merge-and-an-edit-of-an-older-program) has the table.
 - **The program must be in the history of the branch.** Otherwise the edit is refused, also when `giulia collect` deleted the program.
 - **Shown by:** [MergeTest.jl](../../test/MergeTest.jl), with random edits from older programs: no use meant another thing than in the program of its text.
 
@@ -647,7 +653,11 @@ the group. A new key between two others is longer than they are when there is no
 
 ## 47. A search gives memory back, and moves values out of nearly empty pages
 
-**Planned** in [the program gets its memory back](../../plan/pending/the-program-gets-its-memory-back.md). **The owner.** All tasks stop while the
+**Built for a run with one thread**, by step 2 of [the program gets its memory back](../../plan/pending/the-program-gets-its-memory-back.md):
+decisions [91](#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
+[92](#92-a-search-moves-the-values-of-each-nearly-empty-page) and [95](#95-gcgc-starts-a-search-and-a-search-gives-free-pages-back-to-the-system) to
+[98](#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask) say how. The stop of the tasks
+comes with the tasks. **The owner.** All tasks stop while the
 system finds the data that the program can still reach. Then it moves the live values out of pages that are nearly empty, and these pages become free. The marks
 are beside the data. A search starts only after the program used a set amount of memory, such as 256 MB, and never because of time.
 
@@ -877,12 +887,16 @@ arguments of the command line. The function gives the exit code.
 
 ## 69. The store keeps all answers of the compiler
 
-**Planned** in [the compiler compiles itself](../../plan/pending/the-compiler-compiles-itself.md#which-answers-the-store-keeps), step 6. **The owner.** Each answer goes into the store with its record. `collect` keeps those that the program of a
+**Built in the server in the language**, by step 6 of [the compiler compiles itself](../../plan/pending/the-compiler-compiles-itself.md#which-answers-the-store-keeps):
+the tables `states`, `records` and `readers` ([store.md](../package/server/store.md#the-store-of-the-server-in-the-language)). The server in Julia
+keeps the answers in its memory. **The owner.** Each answer goes into the store with its record. `collect` keeps those that the program of a
 branch uses.
 
 - **Why:** a new server does not check the whole program again, and its memory holds only what it needs now.
 - **Rejected:** only the answers that cost much time. The others are made again after each restart, and somebody must keep the list correct.
 - **Cost:** space on the disk. Nobody measured it.
+- **Shown by:** the random comparison `store`: the compiler makes no answer that its search finds in the store, and a new store gives each
+  answer of the kept one.
 
 ## 70. Git has the program as text, with the numbers
 
@@ -971,7 +985,7 @@ reaches, and put their results into the answer.
 
 ## 77. Each request has a process of its own, which writes the store
 
-**Built in the server in the language, for `branch`, `delete-branch`, `show` and the edits. A proposal** in [step 6 of the plan](../../plan/pending/the-compiler-compiles-itself.md#86-the-design-of-step-6). The server
+**Built in the server in the language, for each command. A proposal** in [step 6 of the plan](../../plan/pending/the-compiler-compiles-itself.md#86-the-design-of-step-6). The server
 makes a copy of itself for each request. The copy opens the store, reads only what the compiler asks for, and writes its edit in one transaction, which also moves the branch.
 
 - **Why:** a request that ends in the middle wrote nothing, so the rule "completely, or not at all" needs no code. Requests work at the same time, and a server without requests has almost no memory.
@@ -1107,7 +1121,8 @@ its part.
 
 ## 86. A request of an instance is a function
 
-**Planned** in [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). **That an instance is like a REPL: the owner. The form: a
+**Built in the server in the language**, by steps 4 and 5 of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md)
+([Request.gl](../../compiler/Request.gl), [instance.md](../package/runtime/instance.md)). **That an instance is like a REPL: the owner. The form: a
 proposal.** The arguments of the function are the variables of the instance. Its result is the value of the last expression, with each new variable.
 
 - **Why:** the language has no global state, and the compiler checks a request as each other function. An error in the types is found before the code runs.

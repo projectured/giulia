@@ -103,7 +103,7 @@ documents and records, and not code. Section 10.1 has the count for the steps th
   comment. With a text, it gives the definitions that contain this text, and below each one the lines that contain it.
 - **`--in` limits a query to some groups.** A group is what a file is in git. The function has the same limit as an argument.
 
-Section 10.2 has the rules that step 2 added. [The anatomy](../../documentation/design/system-anatomy.md#the-queries) has an example of each answer.
+Section 10.2 has the rules that step 2 added. [The command reference](../../documentation/guide/command-reference.md#the-queries) has an example of each answer.
 
 ### Change the program
 
@@ -416,7 +416,7 @@ The limit of section 11 is 10 ms. [run-measures.jl](../../test/run-measures.jl) 
 
 ### 10.3 What step 3 gave
 
-`set` and `set --whole` are functions in [Binder.gl](../../compiler/Binder.gl) and [WholeText.gl](../../compiler/WholeText.gl). [The anatomy](../../documentation/design/system-anatomy.md#the-edits-by-text) has the
+`set` and `set --whole` are functions in [Binder.gl](../../compiler/Binder.gl) and [WholeText.gl](../../compiler/WholeText.gl). [The command reference](../../documentation/guide/command-reference.md#the-edits-by-text) has the
 form of the text, an example, and a table of what each of the two commands does.
 
 **The rules that step 3 added.** They are proposals of the assistant:

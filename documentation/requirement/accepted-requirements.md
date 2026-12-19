@@ -1,6 +1,6 @@
 # Requirements
 
-> **Kind:** what · **For:** developer · **Status:** current · **Stands on:** the goals that the owner gave on 2026-12-16
+> **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [product-vision.md](product-vision.md), the goals that the owner gave on 2026-12-16
 
 This document says what Giulia must do, as a person or an agent sees it from outside. Each requirement has
 a permanent name, who gave it, and what is true today.
@@ -61,7 +61,9 @@ deterministic ([decision 61](../design/architecture-decisions.md#61-each-test-is
 A program that runs takes a new version of a function, and keeps its data. When the new version does not fit
 the data, the program continues with its old code and reports this. This is built for the language of today. Data
 that can change is planned. The agent brings the data of the program to a new struct, and the system refuses an update while
-a value of the old one exists ([decision 51](../design/architecture-decisions.md#51-an-update-looks-at-the-real-values)).
+a value of the old one exists ([decision 51](../design/architecture-decisions.md#51-an-update-looks-at-the-real-values)). An instance takes the
+newest program of its branch with `update`. This is refused when the type of a variable is or holds a struct that changed
+([instance.md](../package/runtime/instance.md#an-update)).
 
 ### GR-FAULT-REPORT
 
@@ -74,13 +76,15 @@ function, or one that calls it.
 
 An agent asks the program, changes it, and controls the instances that run it, with few commands. It can use the same functions in its own code. Text is always a fallback, also
 for the whole program: print, edit, parse. A request takes effect completely, or not at all. The owner decided this on 2026-12-17. The queries, the edits by text, and the
-results of the tests in the answer of an edit are built as commands. The functions in code and the instances are planned in
-[the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). [The tools of an agent](../design/agent-tools.md) says how the parts fit together.
+results of the tests in the answer of an edit are built as commands. The instances are built in the server in the language, by steps 4 and 5 of
+[the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). The functions in code are planned in its step 6. [The tools of an agent](../design/agent-tools.md) says how the parts fit together.
 
 ### GR-OWN-CYCLE
 
 The compiler and the server are programs of Giulia, so that each gain of the cycle also speeds up the work on
-the system itself.
+the system itself. Today the compiler and a second server are programs of Giulia, and a clone starts this server from a seed, without Julia.
+The agents still use the server in Julia. An agent that changes the compiler with `giulia set` is step 7 of
+[the plan of the compiler](../../plan/pending/the-compiler-compiles-itself.md).
 
 ## Many agents on one machine
 
@@ -117,7 +121,9 @@ of one program uses one processor.
 ### GR-LOCAL-CRASH
 
 A test or a program that crashes, or that never ends, changes nothing for the others. The agent learns what
-happened. This is built for tests and for programs that run.
+happened. This is built for tests and for programs that run. In the server in the language it is built for each request too, because each
+request has a process of its own ([decision 77](../design/architecture-decisions.md#77-each-request-has-a-process-of-its-own-which-writes-the-store)).
+In the server in Julia, a crash of the compiler ends the server.
 
 ## The language
 
@@ -130,7 +136,8 @@ definition, and the language needs no comfort for a person who types.
 
 A name in a definition means one thing, and only a request changes this. Another agent that renames, deletes or writes a thing can not give the name
 another meaning, also not through a merge. The owner decided on 2026-12-16 that each name is stored once, in the thing that has it, and that
-names are read only when a text comes in. This is built for the commands, for a text from an older program, and for a merge in the database. Git is planned.
+names are read only when a text comes in. This is built for the commands, for a text from an older program, for a merge in the database, and for a program in git, whose files keep the
+numbers of the things ([decision 70](../design/architecture-decisions.md#70-git-has-the-program-as-text-with-the-numbers)).
 
 ### GR-ONLY-DEFINITIONS
 
@@ -176,5 +183,6 @@ Giulia, and structs that C takes by value, are open.
 ### GR-EXECUTABLE
 
 An agent can make one file from a program, and a person starts it on a Linux system that has no Giulia. The owner asked for this on 2026-12-17. The system must
-have the C libraries that the program uses. `giulia build` makes such a file, by step 2 of
-[a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md). The ends of a run, the proof and the measures are open.
+have the C libraries that the program uses. `giulia build` of the server in the language makes such a file, by steps 2 to 4 of
+[a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md), with each end of a run, the proof and the measures for
+the language of today. The parts of the language that other plans add are open, in step 5.

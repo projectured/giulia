@@ -1,0 +1,87 @@
+# The roadmap
+
+> **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [accepted-requirements.md](accepted-requirements.md)
+
+This document says what Giulia does today, what is in work, and what comes next. It is written from the plans in
+[plan/done/](../../plan/done/) and [plan/pending/](../../plan/pending/). A plan holds the steps, the measures and the reasons, and each line here
+names its plan.
+
+## Built
+
+**The cycle of an agent.** Many agents edit, compile, test and merge one program at the same time. An edit costs what it reaches, and a kept
+result is equal to a new one ([the-smallest-language-runs-the-whole-cycle.md](../../plan/done/the-smallest-language-runs-the-whole-cycle.md)).
+
+**The program as a database of things.** Each name is stored one time, each use holds the number of its thing, and a merge works part by part.
+A program goes into git as text with its numbers, and comes back as the same things
+([the-program-is-a-bound-database.md](../../plan/done/the-program-is-a-bound-database.md)).
+
+**The compiler in its own language.** It compiles itself, and its machine code gives the same bytes as the run of its source in Julia. The
+language has structs, texts, arrays, five types of numbers, loops and calls of C
+([the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md), steps 1 to 4).
+
+**The report of a fault.** `giulia explain` names the first call that gives another value than in the last program where a test passed (step 5
+of the same plan).
+
+**The tools of an agent.** The queries `uses`, `list`, `compare` and `show`, the edits by text, the results of the tests in the answer of an
+edit, and the instances with their update ([the-tools-of-an-agent-are-functions.md](../../plan/pending/the-tools-of-an-agent-are-functions.md),
+steps 1 to 5).
+
+**A server without Julia.** The server is a program of the language. A clone starts it from a seed, and each request has a process of its own
+([the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md), step 6 without its last item;
+[the-system-needs-no-julia.md](../../plan/pending/the-system-needs-no-julia.md), steps 1 to 3).
+
+**The holders.** A process keeps the newest program of a branch in memory, and each request of the branch is a copy of it
+([a-holder-keeps-the-program-of-a-branch.md](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md), steps 1 to 3).
+
+**The memory of a run.** A run frees each page without a live value, moves the values of nearly empty pages, and gives pages back to the system
+([the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md), steps 1 and 2).
+
+**An executable.** `giulia build` writes one file that runs a function of a program on a machine without Giulia, with only the code of a run
+([a-program-becomes-an-executable.md](../../plan/pending/a-program-becomes-an-executable.md), steps 1 to 4;
+[an-executable-carries-only-the-code-of-a-run.md](../../plan/done/an-executable-carries-only-the-code-of-a-run.md)).
+
+**The tests in many processes,** and the version of each C library in the store
+([the-tests-run-in-many-processes.md](../../plan/done/the-tests-run-in-many-processes.md),
+[the-store-keeps-the-version-of-each-library.md](../../plan/done/the-store-keeps-the-version-of-each-library.md)).
+
+## In work
+
+Each line names the plan that carries it, and how far the plan is.
+
+| What | Plan | How far |
+| --- | --- | --- |
+| The server in the language becomes the one that agents use | [the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md) | step 6: parts 1 to 6 are done, and items 1 to 3 of part 7. Item 4 of part 7 is open: the documents make this server the one that agents use. Steps 7 and 8 are open: an agent changes the compiler with `giulia set`, and the proof. |
+| Code of an agent that reads and changes the program | [the-tools-of-an-agent-are-functions.md](../../plan/pending/the-tools-of-an-agent-are-functions.md) | 5 steps of 7 |
+| The reads in the holder itself | [a-holder-keeps-the-program-of-a-branch.md](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md) | 3 steps of 5 |
+| The tests and the server without Julia | [the-system-needs-no-julia.md](../../plan/pending/the-system-needs-no-julia.md) | 3 steps of 6 |
+| Exceptions, scoped values, dictionaries, the check before an update | [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md) | 2 steps of 6 |
+| Abstract types, a call that selects its method in the run, closures, type parameters | [a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) | 1 step of 6, the probe |
+| The editor as an executable | [a-program-becomes-an-executable.md](../../plan/pending/a-program-becomes-an-executable.md) | 4 steps of 5. The last one waits for the plans of the language. |
+
+## Next
+
+These plans have the approval of the owner, and only their probe or no step is done:
+
+| What | Plan | How far |
+| --- | --- | --- |
+| A field that is found by its name on a value of an open type | [a-field-is-found-by-its-name.md](../../plan/pending/a-field-is-found-by-its-name.md) | 1 step of 6, the probe |
+| Macros, as a program of their own | [the-macros-are-a-program-of-their-own.md](../../plan/pending/the-macros-are-a-program-of-their-own.md) | 1 step of 6, the probe |
+| Floats, characters, symbols, tuples, keywords, and a library in our own code | [the-language-gets-the-values-of-julia.md](../../plan/pending/the-language-gets-the-values-of-julia.md) | no step |
+| Tasks, files, processes and threads, with deterministic tests | [a-program-has-tasks-files-and-processes.md](../../plan/pending/a-program-has-tasks-files-and-processes.md) | no step |
+
+One plan is written, and the owner did not approve it for implementation yet:
+
+| What | Plan |
+| --- | --- |
+| A method says what it requires and provides | [a-method-says-what-it-requires-and-provides.md](../../plan/pending/a-method-says-what-it-requires-and-provides.md) |
+
+## The order
+
+The five plans of the language serve one goal: the port of the projectured editor to Giulia. Each plan names the steps of the other plans that
+its steps need. The plan of the compiler and the plan of the system without Julia serve the second goal: the system is developed in itself.
+
+## What no plan covers yet
+
+- Another system than Linux, and another processor than x86-64.
+- A way from one form of a store to the next one.
+- The disk space of a store, which nobody measured.
