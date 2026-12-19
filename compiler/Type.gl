@@ -10,13 +10,18 @@ function get_element_type(names::TextTable, type::Int)
     return get_number!(names, get_text_part(text, 8, ncodeunits(text) - 1))
 end
 
-# Whether a type has no definition in a program, and no type in it.
+# Whether a type has no definition in a program, and no type in it: a type of the language, also `Nothing`, `DataType` and `Any`.
 function is_plain_type(type::Int)
     return type >= FIRST_TYPE && type <= LAST_PLAIN_TYPE
 end
 
 function is_number_type(type::Int)
     return type >= FIRST_TYPE && type <= LAST_NUMBER_TYPE
+end
+
+# Whether `==` compares two values of a type: a number, a `Bool`, a text or an address of C.
+function is_basic_type(type::Int)
+    return type >= FIRST_TYPE && type <= NAME_POINTER
 end
 
 function is_vector_type(names::TextTable, type::Int)

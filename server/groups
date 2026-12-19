@@ -12,6 +12,7 @@ compiler/Printer.gl
 compiler/Field.gl
 compiler/Question.gl
 compiler/Layout.gl
+compiler/Subtype.gl
 compiler/Checker.gl
 compiler/LlvmHelper.gl
 compiler/LlvmText.gl

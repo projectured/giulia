@@ -45,7 +45,7 @@ function compute_code(program::Program, slot::Int)
     if is_c_slot(program.names, slot)
         return write_code(program, [slot], write_c_function(program, slot))
     elseif is_type_slot(program.names, slot)
-        return write_code(program, [slot], write_description(program, slot))
+        return compute_description(program, slot)
     end
     text = ask(program, ASK_FUNCTION, slot)
     if program.needed != 0 || text == ""

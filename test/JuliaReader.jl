@@ -32,6 +32,7 @@ collect_definitions(expression) = Meta.isexpr(expression, :toplevel) ? mapreduce
 
 "The name of a definition or of a type."
 describe_name(name) = (check(name isa Symbol && Base.isidentifier(name)); string(name))
+describe_variable(name) = (check(!(name in (:end, :begin, :Vector, :Ptr, :Union, :Cvoid))); describe_name(name))
 
 function describe_definition(expression)
     check(expression isa Expr)
@@ -48,7 +49,7 @@ function describe_definition(expression)
         check(length(args) == 2)
         signature, result_type = Meta.isexpr(args[1], :(::), 2) ? args[1].args : (args[1], nothing)
         check(Meta.isexpr(signature, :call) && signature.args[1] isa Symbol)
-        arguments = join_parts(map(describe_typed_name, signature.args[2:end])...)
+        arguments = join_parts(map(describe_argument, signature.args[2:end])...)
         return join_parts("function", describe_name(signature.args[1]), arguments, result_type === nothing ? "-" : describe_type(result_type), describe_block(args[2]))
     end
     reject()
@@ -59,6 +60,13 @@ function describe_head(head)
     Meta.isexpr(head, :(<:), 2) || return [describe_name(head)]
     name, supertype = head.args
     return supertype === :Any ? [describe_name(name)] : [describe_name(name), string("<:", describe_name(supertype))]
+end
+
+"An argument is a variable, so its name is no part of a type."
+function describe_argument(expression)
+    name = expression isa Symbol ? expression : Meta.isexpr(expression, :(::), 2) ? expression.args[1] : nothing
+    name === nothing || describe_variable(name)
+    return describe_typed_name(expression)
 end
 
 "A field with its type. Julia refuses a field without a name."
@@ -118,7 +126,7 @@ function describe_statement(statement)
         check(Meta.isexpr(args[1], :(=), 2) && args[1].args[1] isa Symbol)
         values = args[1].args[2]
         is_range = Meta.isexpr(values, :call, 3) && values.args[1] === :(:)
-        return join_parts("for", args[1].args[1], is_range ? join_parts(":", map(describe_value, values.args[2:3])...) : describe_value(values), describe_block(args[2]))
+        return join_parts("for", describe_variable(args[1].args[1]), is_range ? join_parts(":", map(describe_value, values.args[2:3])...) : describe_value(values), describe_block(args[2]))
     elseif head === :return
         return args[1] === nothing ? "(return)" : join_parts("return", describe_value(args[1]))
     elseif head in (:break, :continue)
@@ -139,7 +147,7 @@ const OPERATORS = [:+, :-, :*, :<, :>, :<=, :>=, :(==), :!=, :(===), :!==, :isa,
 
 function describe_value(value)
     value isa Union{Int,Bool,String} && return repr(value)
-    value isa Symbol && return (check(Base.isidentifier(value) && !(value in (:end, :begin, :Vector, :Ptr, :Union, :Cvoid))); string(value))
+    value isa Symbol && return describe_variable(value)
     check(value isa Expr)
     (; head, args) = value
     if head in (:&&, :||)

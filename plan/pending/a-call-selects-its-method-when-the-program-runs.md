@@ -532,8 +532,10 @@ Step 2 gives the same to five other things. So the record of a test, the code fi
   The design is below, in "The design of part 2".
   - [x] The reader, the printer, the uses and the merge take the new forms: `abstract type`, `<: Supertype`, `Union{...}`, a guard, a name without a type, an argument
     without a name. Done on 2026-12-19, with the merge of the search for free memory.
-  - [ ] The checker and the layout: the open types, the rule of the subtypes, the type of a variable, what the compiler knows behind a test, and the refusals.
-  - [ ] The code: the boxes, `nothing`, `isa`, `===` and `typeof`.
+  - [x] The checker and the layout: the open types, the rule of the subtypes, the type of a variable, what the compiler knows behind a test, and the refusals.
+    Written on 2026-12-19. The tests of the language for these rules come with the last point.
+  - [x] The code: the boxes, `nothing`, `isa`, `===` and `typeof`. Written on 2026-12-19, with the same note. The random texts of the comparison of the readers
+    found two gaps, which this point closes: a variable can not have the name `Vector`, `Ptr`, `Union` or `Cvoid`, and the test reader takes only a name as an argument.
   - [ ] The selection of a method in the compiler, and the tests that compare with stock Julia.
 - [ ] **Part 3:** the calls that select when the program runs: the table, the lists, the entries, and the record of a test.
 - [ ] **Part 4:** methods of a type, and `new`.

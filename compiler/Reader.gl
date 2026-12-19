@@ -210,6 +210,28 @@ function get_slot!(names::TextTable, name::Int, types::Vector{Int})
     return get_number!(names, make_text(bytes))
 end
 
+# The types of the arguments in a slot such as `width(Label, Vector{Int})`. A comma in braces belongs to a type.
+function get_slot_types(names::TextTable, slot::Int)
+    text = get_text(names, slot)
+    types = Int[]
+    first = find_byte(text, 40) + 1
+    depth = 0
+    for index in first:ncodeunits(text)
+        byte = get_byte(text, index)
+        if depth == 0 && (byte == 44 || byte == 41)
+            if index > first
+                push!(types, get_number!(names, get_text_part(text, first, index - 1)))
+            end
+            first = index + 2
+        elseif byte == 123
+            depth = depth + 1
+        elseif byte == 125
+            depth = depth - 1
+        end
+    end
+    return types
+end
+
 function check_definition!(reading::Reading, node::Node)
     if node.kind == NODE_OTHER
         add_code_error!(reading, node, get_text(reading.names, node.name))
@@ -281,6 +303,8 @@ function check_variable_name!(reading::Reading, name::Int, line::Int)
     text = get_text(reading.names, name)
     if is_thing_number(text) || find_short_number(text) != 0
         add_error!(reading, line, combine_texts(["`", text, "` is the name of a thing, so it can not be a variable"]))
+    elseif name >= NAME_VECTOR && name <= LAST_TYPE && name != NAME_NOTHING
+        add_error!(reading, line, combine_texts(["`", text, "` is a part of a type, so it can not be a variable"]))
     end
 end
 
