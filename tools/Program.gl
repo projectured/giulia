@@ -1,0 +1,13 @@
+# The tools of an agent: functions that code in an instance calls to read and change the program of a branch. A store keeps them as the branch `tools`, and
+# each instance runs a merge of its program with them. They use only the names that the language knows, so they share no thing with the program of an agent.
+
+# The program of a branch. It holds only the name of the branch, because the server holds the program. Code reads the newest program of the branch, and it
+# changes only the branch of its instance.
+struct BranchProgram
+    branch::String
+end
+
+# The newest program of a branch. Each instance has the variable `program`, with the program of its branch.
+function get_program(branch::String)
+    return BranchProgram(branch)
+end

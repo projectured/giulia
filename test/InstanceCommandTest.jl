@@ -248,6 +248,13 @@ end
 "Send a command and read its answer as JSON."
 ask_json(send, arguments...; input = "") = read_json_answer(send(arguments...; input))
 
+"Give `main` a new program, and return its number."
+function set_program!(send, text)
+    answer = ask_json(send, "set", "main"; input = text)
+    @test answer["code"] == 0
+    return answer["program"]
+end
+
 "The processes under the server with a command line that starts an instance."
 list_instance_processes(server) = [process.id for process in list_process_tree(getpid(server)) if contains(process.command, "run-instance")]
 
@@ -272,12 +279,28 @@ end
             answer = ask_json(send, "evaluate", "a", "x + 1")
             @test (answer["code"], answer["errors"]) == (1, [Dict("line" => 1, "message" => "there is no variable or constant x")])
             @test ask_json(send, "evaluate", "a", "-"; input = "table.rows")["value"] == "[1, 2, 3, 4]"
-            @test first(send("set", "main"; input = replace(INSTANCE_COMMAND_PROGRAM, "rem(index, 7)" => "rem(index, 5)"))) == 0
+            newest = set_program!(send, replace(INSTANCE_COMMAND_PROGRAM, "rem(index, 7)" => "rem(index, 5)"))
             answer = ask_json(send, "evaluate", "a", "take_step(6)")
-            @test (answer["value"], answer["program"], answer["newer"]["program"]) == ("6", 2, 3)
+            @test (answer["value"], answer["program"], answer["newer"]["program"]) == ("6", 2, newest)
             @test "take_step(Int)" in answer["newer"]["changed"]
             answer = ask_json(send, "evaluate", "nobody", "1")
             @test (answer["code"], answer["error"]) == (1, "there is no instance nobody")
+        end
+    end
+
+    @testset "each instance has the variable program, and a name of the agent and of the tools is refused only where a request uses it" begin
+        with_instance_server() do send, server, folder
+            ask_json(send, "start", "main", "a")
+            answer = ask_json(send, "evaluate", "a", "program")
+            @test (answer["value"], answer["type"]) == ("BranchProgram(\"main\")", "BranchProgram")
+            @test ask_json(send, "evaluate", "a", "get_program(\"other\").branch")["value"] == "\"other\""
+            own = INSTANCE_COMMAND_PROGRAM * "\n# The same name as a tool.\nfunction get_program(count::Int)\n    return count\nend\n"
+            set_program!(send, own)
+            answer = ask_json(send, "start", "main", "b")
+            @test (answer["code"], answer["program"]) == (0, ask_json(send, "evaluate", "a", "1")["newer"]["program"])
+            @test ask_json(send, "evaluate", "b", "program.branch")["value"] == "\"main\""
+            answer = ask_json(send, "evaluate", "b", "get_program(2)")
+            @test answer["code"] == 1 && startswith(answer["error"], "more than one thing has the name get_program")
         end
     end
 
@@ -289,11 +312,11 @@ end
             ask_json(send, "evaluate", "a", "table = make_table(2)\ncount = 3")
             list = ask_json(send, "instances")["instances"]
             @test [entry["name"] for entry in list] == ["a", "b"]
-            @test (list[1]["branch"], list[1]["program"], list[1]["variables"]) ==
-                  ("main", 2, [Dict("name" => "table", "type" => "Table"), Dict("name" => "count", "type" => "Int")])
+            @test (list[1]["branch"], list[1]["program"], list[1]["variables"]) == ("main", 2, [Dict("name" => "program", "type" => "BranchProgram"),
+                  Dict("name" => "table", "type" => "Table"), Dict("name" => "count", "type" => "Int")])
             @test list[1]["memory"] > 0 && list[1]["seconds"] >= 0 && list[1]["process"] in list_instance_processes(server)
             @test ask_json(send, "forget", "a", "count", "other")["forgotten"] == ["count"]
-            @test length(ask_json(send, "instances")["instances"][1]["variables"]) == 1
+            @test length(ask_json(send, "instances")["instances"][1]["variables"]) == 2
             process = list[1]["process"]
             @test ask_json(send, "stop", "a") == Dict("stopped" => "a", "process" => process, "code" => 0)
             @test wait_until(() -> !isdir("/proc/$process") && !ispath(joinpath(folder, "instances", "a")))
@@ -308,14 +331,14 @@ end
             ask_json(send, "evaluate", "a", "table = make_table(2)")
             answer = ask_json(send, "update", "a")
             @test (answer["code"], answer["program"], answer["changed"]) == (0, 2, [])
-            @test first(send("set", "main"; input = replace(INSTANCE_COMMAND_PROGRAM, "rem(index, 7)" => "rem(index, 5)"))) == 0
+            newest = set_program!(send, replace(INSTANCE_COMMAND_PROGRAM, "rem(index, 7)" => "rem(index, 5)"))
             @test ask_json(send, "evaluate", "a", "take_step(6)")["value"] == "6"
             answer = ask_json(send, "update", "a")
-            @test (answer["code"], answer["program"], answer["old_program"], answer["changed"]) == (0, 3, 2, ["take_step(Int)"])
+            @test (answer["code"], answer["program"], answer["old_program"], answer["changed"]) == (0, newest, 2, ["take_step(Int)"])
             answer = ask_json(send, "evaluate", "a", "take_step(6)")
             @test (answer["value"], haskey(answer, "newer")) == ("1", false)
             @test ask_json(send, "evaluate", "a", "table.rows")["value"] == "[1, 2]"
-            @test only(ask_json(send, "instances")["instances"])["program"] == 3
+            @test only(ask_json(send, "instances")["instances"])["program"] == newest
             answer = ask_json(send, "evaluate", "a", "count_forever()", "--time", "1")
             @test (answer["code"], answer["outcome"]) == (1, "time_over")
             @test 900 <= answer["milliseconds"] < 5000
@@ -391,24 +414,24 @@ end
             rm(path)
             @test ask_json(send, "evaluate", "work", "remove_empty_rows!(table)\nlength(table.rows)")["value"] == "3"
             @test ask_json(send, "evaluate", "work", "sum_column(table, 2)")["value"] == "50"
-            @test first(send("set", "main"; input = replace(EXAMPLE_PROGRAM, "2:length(table.rows)" => "1:length(table.rows)"))) == 0
+            fixed = set_program!(send, replace(EXAMPLE_PROGRAM, "2:length(table.rows)" => "1:length(table.rows)"))
             # Without `update`, the instance keeps the program of its start, and the answer names the newer one.
             answer = ask_json(send, "evaluate", "work", "sum_column(table, 2)")
             @test (answer["value"], answer["newer"]["changed"]) == ("50", ["sum_column(Table, Int)"])
             answer = ask_json(send, "update", "work")
-            @test (answer["code"], answer["program"], answer["old_program"], answer["changed"]) == (0, 3, 2, ["sum_column(Table, Int)"])
+            @test (answer["code"], answer["program"], answer["old_program"], answer["changed"]) == (0, fixed, 2, ["sum_column(Table, Int)"])
             @test ask_json(send, "evaluate", "work", "sum_column(table, 2)")["value"] == "60"
             # The example of section 6: a struct changed, so the agent keeps the numbers, forgets the table, and makes it again.
             weighted = replace(EXAMPLE_PROGRAM, "2:length(table.rows)" => "1:length(table.rows)", "values::Vector{Int}\n" => "values::Vector{Int}\n    weight::Int\n",
                                "Row(values)" => "Row(values, 1)")
-            @test first(send("set", "main"; input = weighted)) == 0
+            newest = set_program!(send, weighted)
             answer = ask_json(send, "update", "work")
             @test (answer["code"], answer["program"], answer["newest"], answer["old_values"]) ==
-                  (1, 3, 4, [Dict("variable" => "table", "way" => "table.rows[...]", "struct" => "Row")])
+                  (1, fixed, newest, [Dict("variable" => "table", "way" => "table.rows[...]", "struct" => "Row")])
             @test ask_json(send, "evaluate", "work", "saved = get_cells(table)")["value"] == "[2, 1, 10, 2, 2, 20, 2, 3, 30]"
             @test ask_json(send, "forget", "work", "table")["forgotten"] == ["table"]
             answer = ask_json(send, "update", "work")
-            @test (answer["code"], answer["program"], answer["old_program"]) == (0, 4, 3)
+            @test (answer["code"], answer["program"], answer["old_program"]) == (0, newest, fixed)
             @test ask_json(send, "evaluate", "work", "table = make_table(saved)\nsum_column(table, 2)")["value"] == "60"
             @test ask_json(send, "evaluate", "work", "table.rows[3]")["value"] == "Row([3, 30], 1)"
             @test ask_json(send, "stop", "work")["stopped"] == "work"
@@ -421,15 +444,15 @@ end
             code = "point = Point(1)\nbox = Box(Point(2))\npoints = Point[]\npush!(points, Point(3))\nshelf = make_shelf(2)\nnode = Node(Node[])\n" *
                    "push!(node.next, node)\ncount = 4"
             @test ask_json(send, "evaluate", "a", code)["code"] == 0
-            @test first(send("set", "main"; input = replace(PLACES_PROGRAM, "    x::Int\n" => "    x::Int\n    y::Int\n", "Point(index)" => "Point(index, 0)"))) == 0
+            newest = set_program!(send, replace(PLACES_PROGRAM, "    x::Int\n" => "    x::Int\n    y::Int\n", "Point(index)" => "Point(index, 0)"))
             answer = ask_json(send, "update", "a")
-            @test (answer["code"], answer["program"], answer["newest"]) == (1, 2, 3)
+            @test (answer["code"], answer["program"], answer["newest"]) == (1, 2, newest)
             @test sort([(value["variable"], value["way"], value["struct"]) for value in answer["old_values"]]) ==
                   [("box", "box.point", "Point"), ("point", "point", "Point"), ("points", "points[...]", "Point"), ("shelf", "shelf.points[...]", "Point")]
             @test ask_json(send, "evaluate", "a", "point.x + box.point.x + points[1].x + length(shelf.points)")["value"] == "8"
             @test sort(ask_json(send, "forget", "a", "point", "box", "points", "shelf")["forgotten"]) == ["box", "point", "points", "shelf"]
             answer = ask_json(send, "update", "a")
-            @test (answer["code"], answer["program"]) == (0, 3)
+            @test (answer["code"], answer["program"]) == (0, newest)
             @test ask_json(send, "evaluate", "a", "length(node.next) + count + Point(1, 2).y")["value"] == "7"
         end
     end
@@ -456,7 +479,7 @@ end
             @test first(send("set", "main"; input = replace(INSTANCE_COMMAND_PROGRAM, "rem(index, 7)" => "rem(index, 5)"))) == 0
             @test ask_json(send, "collect")["code"] == 0
             state = only(ask_json(send, "instances")["instances"])
-            @test (state["program"], [variable["type"] for variable in state["variables"]]) == (program, ["Table"])
+            @test (state["program"], [variable["type"] for variable in state["variables"]]) == (program, ["BranchProgram", "Table"])
             answer = ask_json(send, "evaluate", "a", "length(table.rows)")
             @test (answer["code"], answer["error"]) == (1, "collect wrote a new code file after the start of the instance, so the instance can not take new code; start a new instance")
             ask_json(send, "start", "main", "b")

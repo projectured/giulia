@@ -338,7 +338,7 @@ function make_server_of_clone(compiler::Int, answer::Int)
             return 0
         end
         if find_branch(store, SERVER_BRANCH) == 0
-            set_server_branch!(store, clone)
+            set_branch_from_files!(store, SERVER_BRANCH, clone, SERVER_GROUPS_FILE)
         end
         write_server_seed(make_seed(open_program(store, get_branch_program(store, SERVER_BRANCH))), folder)
         return START_AGAIN
@@ -382,14 +382,15 @@ function get_program_folder()
     return get_text_part(path, 1, last)
 end
 
-# Give the new branch `server` the files of the clone that `server/groups` names. Each file is a group, with its path as its name.
-function set_server_branch!(store::Store, clone::String)
+# Give a new branch the files that a list in a folder names, such as `server/groups` in a clone. Each file is a group, with its path as its name. Return the
+# answer of the edit.
+function set_branch_from_files!(store::Store, branch::String, folder::String, groups_file::String)
     texts = String[]
-    for name in split_lines(read_file(combine_texts([clone, SERVER_GROUPS_FILE])))
+    for name in split_lines(read_file(combine_texts([folder, groups_file])))
         if name != ""
-            path = combine_texts([clone, name])
+            path = combine_texts([folder, name])
             if !has_file(path)
-                error(combine_texts(["the clone has no file ", name, ", which ", SERVER_GROUPS_FILE, " names"]))
+                error(combine_texts(["the folder ", folder, " has no file ", name, ", which ", groups_file, " names"]))
             end
             push!(texts, combine_texts([GROUP_LINE, name, "\n\n", read_file(path), "\n"]))
         end
@@ -397,9 +398,9 @@ function set_server_branch!(store::Store, clone::String)
     start_writing!(store)
     number = add_program!(store, ProgramLine(Int[], Int[]), Int[])
     add_check!(store, ProgramLine(Int[], Int[]), number, 0)
-    add_branch!(store, SERVER_BRANCH, number)
+    add_branch!(store, branch, number)
     end_writing!(store)
-    answer_edit(store, make_holder(), SERVER_BRANCH, make_number_text(number), EditCommand("set --whole", String[], combine_texts(texts)))
+    return answer_edit(store, make_holder(), branch, make_number_text(number), EditCommand("set --whole", String[], combine_texts(texts)))
 end
 
 # Start this program again with the code of the store. The round of the start goes up by one.

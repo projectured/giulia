@@ -1,0 +1,73 @@
+# The tools of an agent in an instance. The folder `tools` beside the program `giulia` has their files, and `tools/groups` names them. A store keeps them as
+# the branch `tools`, which it gets from these files at the first start of an instance. An instance runs a merge of the program of its branch with the program
+# of the tools. The store keeps this merge as a program on no branch: its parent is the program of the branch, and its origins are both. So code in an
+# instance can call each tool, and no program of an agent has them.
+
+const TOOLS_BRANCH = "tools"
+const TOOLS_GROUPS_FILE = "tools/groups"     # in the folder of the program `giulia`
+const PROGRAM_FUNCTION = "get_program"       # the tool that gives the variable `program` its value
+
+# The program of the branch `tools`. A store without this branch gets it from the files beside the program `giulia`.
+function find_tools_program(store::Store)
+    number = find_branch(store, TOOLS_BRANCH)
+    if number != 0
+        return number
+    end
+    folder = get_program_folder()
+    if !has_file(combine_texts([folder, TOOLS_GROUPS_FILE]))
+        refuse_request(store, combine_texts(["the server has no tools of an agent: the folder ", folder, " has no file ", TOOLS_GROUPS_FILE]))
+    end
+    set_branch_from_files!(store, TOOLS_BRANCH, folder, TOOLS_GROUPS_FILE)
+    return get_branch_program(store, TOOLS_BRANCH)
+end
+
+# The program of an instance of the program `number` of a branch: the merge of this program with the program `tools` of the tools. The first instance of
+# each pair stores it, and each later one finds it.
+function find_instance_program!(store::Store, number::Int, tools::Int)
+    found = find_instance_merge(store, number, tools)
+    if found != 0
+        return found
+    end
+    bound = open_program(store, number)
+    last_number = find_last_short_number(store)
+    merge_programs(bound, open_program(store, tools), [0], draw_edit_seed(store), last_number, "", String[])
+    changes = list_changes(bound)
+    start_writing!(store)
+    found = find_instance_merge(store, number, tools)
+    if found == 0
+        move_short_numbers!(bound, last_number)
+        found = store_program!(bound, [number, tools], changes)
+    end
+    end_writing!(store)
+    return found
+end
+
+# The stored merge of a program of a branch with a program of the tools, or 0.
+function find_instance_merge(store::Store, number::Int, tools::Int)
+    statement = prepare_query!(store, QUERY_INSTANCE_MERGE, "SELECT IFNULL(MIN(programs.number), 0) FROM programs
+        JOIN origins AS first ON first.program = programs.number JOIN origins AS second ON second.program = programs.number
+        WHERE programs.parent = ? AND first.origin = ? AND second.origin = ?")
+    bind_number!(statement, 1, number)
+    bind_number!(statement, 2, number)
+    bind_number!(statement, 3, tools)
+    return take_number!(statement)
+end
+
+# The program of the branch from which the program of an instance was made, which is the parent of the merge. An agent sees this number.
+function find_instance_branch_program(store::Store, number::Int)
+    statement = prepare_query!(store, QUERY_PROGRAM_PARENT, "SELECT parent FROM programs WHERE number = ?")
+    bind_number!(statement, 1, number)
+    return take_number!(statement)
+end
+
+# The code of the first request of an instance, which gives it the variable `program`. It names the tool by the number of its thing, so a function of the
+# agent with the same name does not stop it.
+function make_program_request(store::Store, tools::Int, branch::String)
+    bound = open_program(store, tools)
+    found = find_things(bound, PROGRAM_FUNCTION)
+    if length(found) != 1
+        refuse_request(store, combine_texts(["the branch ", TOOLS_BRANCH, " has no one function ", PROGRAM_FUNCTION]))
+    end
+    number = get_text(bound.program.names, load_thing!(bound, found[1]).number)
+    return combine_texts(["program = var\"", number, "\"(\"", branch, "\")"])
+end

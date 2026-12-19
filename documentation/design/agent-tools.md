@@ -158,10 +158,17 @@ for caller in find_callers(program, "sum_column")
 end
 ```
 
-- **The tools are a program of their own** ([decision 87](design-decisions.md#87-the-tools-are-a-program-of-their-own)). The server chooses their version,
-  as it chooses the compiler, so the program of an agent names no tool. One table gives each command its function, and the help comes from this table.
-- **`program` is a variable of each instance.** It means the newest program of the branch. `get_program("main")` gives the program of another branch, and
-  a request can only read it.
+- **The tools are a program of their own** ([decision 87](design-decisions.md#87-the-tools-are-a-program-of-their-own)). **Built:** their files are in the
+  folder [tools/](../../tools/), which the build puts beside the program `giulia`. A store keeps them as the branch `tools`, which it gets from these files
+  at the first start of an instance, as it gets the branch `server`. So the program of an agent names no tool.
+- **An instance runs a merge of the program of its branch with the program of the tools.** **Built:** the store keeps this merge as a program on no
+  branch. Its parent is the program of the branch, and its origins are both. `start` and `update` find it or store it, and each answer shows the
+  program of the branch. A name that both programs have is refused only in a request that uses it, and the request then writes the number of the thing.
+- **`program` is a variable of each instance.** **Built:** the first request of `start` sets it with `get_program`, which it names by the number of its
+  thing. It is a `BranchProgram`, which holds only the name of the branch. `get_program("main")` gives the program of another branch, and a request can
+  only read it.
+- **One table** that gives each command its function, with the help from this table, comes after this plan. It needs functions as values, which plan B
+  adds, and the keyword arguments and a variable number of arguments of plan A.
 - **A thing is a text,** such as `"sum_column"` or `"State.speed"`, as in the commands.
 - **The edit waits for the end of the code** ([decision 88](design-decisions.md#88-an-edit-by-code-waits-for-the-end-of-the-code)). The 40 changes of the
   example are one edit, with one check, one compile and one run of the tests. When the code stops at caller 25, the branch is as it was.
@@ -183,7 +190,8 @@ The tests of the tools are [QueryTest.jl](../../test/QueryTest.jl) and [WholeTex
 
 ## Limits of today
 
-- The code of an agent can not call the tools yet. Only the server in the language has instances. After `collect` wrote a new code file, an instance
+- The code of an agent can not call the tools that ask the server yet: it has only `get_program`. Only the server in the language has instances. A
+  request reads the program of its instance from the store, because a holder keeps only the newest program of its branch. After `collect` wrote a new code file, an instance
   takes no new code, and the agent starts a new one.
 - The comment of a definition can not start with a line such as `# group motion.gl`, because such a line starts a group in the text of a program.
 - The text of a whole program is a fallback, and it costs more than an edit of some definitions. With 10,000 functions, `set --whole` takes 100 ms and

@@ -12,6 +12,16 @@ const FIRST_SERVER_SLOT = 2049
 # The server keeps no text, array or struct between two events, so its state holds only numbers.
 const SERVER_STATE = "ServerState"
 
+"Put the files of the tools of an agent, which `tools/groups` names, beside the executable, where the server reads them."
+function write_tools(folder::String)
+    groups = joinpath(ROOT_FOLDER, "tools", "groups")
+    mkpath(joinpath(folder, "tools"))
+    for line in readlines(groups)
+        isempty(line) || cp(joinpath(ROOT_FOLDER, line), joinpath(folder, line); force = true)
+    end
+    cp(groups, joinpath(folder, "tools", "groups"); force = true)
+end
+
 "The files of the server, which `server/groups` names in their order."
 read_server_paths() = [joinpath(ROOT_FOLDER, line) for line in readlines(joinpath(SERVER_FOLDER, "groups")) if !isempty(line)]
 
@@ -49,6 +59,7 @@ function write_server(folder::String)
     mkpath(joinpath(folder, "seed"))
     mkpath(joinpath(folder, "blocks"))
     build_runtime(joinpath(folder, "giulia"))
+    write_tools(folder)
     source, starts = read_server_source()
     program = check_server(source, starts)
     slots = [program.names.texts[slot] for slot in list_server_slots(program)]

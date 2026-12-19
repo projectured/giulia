@@ -809,9 +809,9 @@ knows, so it shares no thing with a program of an agent, and a test checks this.
 with both numbers, because the binder already says that more than one thing has the name. A test, a program of `giulia run` and an executable have no
 merge with the tools, so their code can not call a tool.
 
-**A question.** The run process gets `giulia_send_question` and `giulia_read_answer`, and exports only these two. The library of the `ccall` is the
-constant `RUN_PROCESS = ""`, because `dlopen("")` gives the main program; a probe showed that `dlsym` then finds an exported function. The version of this
-library is the hash of the executable, so a new run process gives the tools new keys. A question is a message of a new kind on the connection of the
+**A question.** The run process gets `giulia_send_question` and `giulia_read_answer`. The library of the `ccall` is the constant `RUN_PROCESS = ""`,
+because `dlopen("")` gives the main program; a probe showed that `dlsym` then finds an exported function. *Found during the work:* this is not new. The
+build links `giulia` with `-rdynamic`, so it exports each function, and the server already calls its own runtime with `const RUNTIME = ""`. A question is a message of a new kind on the connection of the
 request, with the words and the input of a command. The copy answers it with `answer_request`, as for the agent. The time of the questions counts in the
 time limit of the request.
 
@@ -849,8 +849,16 @@ is a message from the copy to the server, which keeps the copy alive until it se
    says that it keeps it. Then `instances` and `evaluate` answered "a fault in the server: the store has no program or check 2".~~ **Fixed:** `collect`
    asks each instance for its program before its transaction, and keeps this program and its code as those of a branch. An instance that runs a request
    does not answer, so `collect` is refused with its name until the request ends. `InstanceCommandTest` has 100 checks.
-2. The program of the tools and the program of an instance: the folder `tools/`, the branch `tools`, the stored merge, `program` at the start, and the
-   refusal of a name that both programs have.
+2. ~~The program of the tools and the program of an instance: the folder `tools/`, the branch `tools`, the stored merge, `program` at the start, and the
+   refusal of a name that both programs have.~~ **Done:** `InstanceCommandTest` has 107 checks. `server/Tools.gl` has the branch, the merge and the first
+   request, and `set_branch_from_files!` makes both the branch `server` and the branch `tools`. The answers show the parent of the merge, so `collect`
+   also keeps it.
+   - *Found during the work:* the branch `tools` comes at the first start of an instance, and not at the start of the server, so a store without an
+     instance gets no programs of the tools. Each program after the first start of an instance has a number that is 3 larger: the empty program of the
+     branch `tools`, its text, and the merge. The tests now read the number of a new program from the answer of `set`.
+   - *Found during the work:* a request reads the merge from the store, because a holder keeps only the newest program of its branch. Step 4 did this
+     only for an instance with an older program. Step 7 measures the cost.
+   - *A limit:* two instances that start at the same time in a store without the branch `tools` can both try to make it, and one start then fails.
 3. The questions: the two C functions, the loop of the copy, and the tools that read: `find_uses`, `find_callers`, `get_text`, `compare_programs`,
    `get_groups` and `find_definitions`. The tests give the same answer from a command and from code for each one.
 4. The edit of a request and its end: the tools that change the program, `keep` and `drop`, the merge as `set` does it, and a test point at each step

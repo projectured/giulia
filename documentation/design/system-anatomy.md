@@ -37,7 +37,8 @@ stays.
 
 The folder `server/` has a second server, which is in work. The agents do not use it yet. It is a program of the language: the files that
 `server/groups` names, in `compiler/` and `server/`. For the tests, `julia --project --threads auto server/build.jl` builds it into the folder `build/`:
-the executable `giulia`, and the folder `seed/` with its machine code. `giulia start <folder>` opens the store in a folder.
+the executable `giulia`, the folder `seed/` with its machine code, and the folder `tools/` with the tools of an agent. `giulia start <folder>` opens the
+store in a folder.
 
 A clone starts it without Julia, from the seed in the folder `seed/` of the repository
 ([decision 82](design-decisions.md#82-a-clone-compiles-its-server-until-the-compiler-gives-its-own-code)):
@@ -99,13 +100,16 @@ sh runtime/compile.sh giulia
   gives a refused line, and the program runs on. A run holds a shared lock of a file for its branch in `runs/`, so `delete-branch` refuses while a program
   runs with the branch (`server/ProgramRun.gl`, [decision 79](design-decisions.md#79-a-program-that-runs-learns-of-a-new-program-from-a-file)).
 - `explain` makes the traced code of the functions that changed, and runs `giulia compare-test-runs` (`server/Explanation.gl`).
-- `start` makes an instance in a copy of the holder of its branch. The copy starts `giulia run-instance` with `CLONE_PARENT`, so the server is its parent,
+- `start` makes an instance in a copy of the holder of its branch. The program of the instance is a merge of the program of the branch with the program
+  of the branch `tools`, which the store keeps on no branch (`server/Tools.gl`). A store gets the branch `tools` at the first start of an instance, from
+  the files that `tools/groups` beside the executable names. The copy starts `giulia run-instance` with `CLONE_PARENT`, so the server is its parent,
   and gives the server its process and the end of a pair of sockets with the message `MESSAGE_INSTANCE`. The server keeps a row with the state
-  `ROW_INSTANCE` in the table of the holders, which does not count in their number. It sends `END` on the pair after one hour without a request
+  `ROW_INSTANCE` in the table of the holders, which does not count in their number. The first request of the instance sets its variable `program`.
+  The server sends `END` on the pair after one hour without a request
   (`GIULIA_INSTANCE_PAUSE`, in seconds), and deletes the socket file `instances/<name>` when each process of the instance closed its end of the pair.
   `evaluate` asks the instance for the types of its variables, puts the long number of its thing in the place of each name in the code, compiles the
   request with the program of the instance, and sends the code on the same connection. `update` walks the type of each variable in the program of the
-  instance and in the newest one, runs `GC.gc()` in the instance, and then gives it the number of the newest program. `forget`, `stop` and `instances`
+  instance and in the merge of the newest one with the tools, runs `GC.gc()` in the instance, and then gives it the number of this merge. `forget`, `stop` and `instances`
   go to a copy of the server.
   `delete-branch` stops each instance of the branch through its socket file (`server/Instance.gl`).
 - `save` reads the folder with `opendir` and `readdir`, and writes only the files that changed. A lock of the file `saves` in the store lets one save at
@@ -553,7 +557,7 @@ git add -A && git commit
 
 | What | What stays |
 | --- | --- |
-| programs | the program of each branch, each program that git has, the program of each instance, and each program from which a merge of two of these can start. The changes of a program that goes are joined with those of the next one. |
+| programs | the program of each branch, each program that git has, the program of each instance with the program of the branch from which it was made, and each program from which a merge of two of these can start. The changes of a program that goes are joined with those of the next one. |
 | contents | those of these programs |
 | machine code | the code of each function in the program of a branch or of an instance, and of each C function and the description of each type that it needs, for each machine; the code that calls a test or the start function of an executable; and all code that a process can call |
 | results | each result that holds for a test of a branch |
