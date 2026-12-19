@@ -589,7 +589,7 @@ Step 2 gives the same to five other things. So the record of a test, the code fi
   - A fact found on 2026-12-19: `ExplanationTest` is at the memory limit of the runner, 3000 MB, on `main` too. At its end its process holds 3026 MB on
     `main` (Pss_Anon, the count of the runner) and 3081 MB on this branch. The runner passes `main` because its samples miss the end. With 8 files at the
     same time, the branch goes over the limit in each run. The number of test copies does not change it: 12 copies in place of 32 give the same memory.
-- [ ] **Part 4:** methods of a type, and `new`.
+- [ ] **Part 4:** methods of a type, and `new`. The design is below, in "The design of part 4".
 - [ ] **Part 5:** `hasmethod`, the message for two methods without a winner, a program that runs, and the report of a fault with open values.
 - [ ] **Part 6:** random programs and the comparisons with stock Julia, the rows of section 10 from the real server, and the limits of section 13 that step 2 can reach.
 
@@ -687,3 +687,32 @@ has its key. A new method then runs again only the tests whose selection it chan
 
 **Not in part 3:** the traced code of the report of a fault and `hasmethod` (part 5), an edit of a program that runs, which must empty its table (part 5), and a
 lookup in the code of the caller, which saves the call of `select_method` (part 6 measures if it is needed).
+
+### The design of part 4
+
+These points are proposals of the assistant, written on 2026-12-19 before the code. They start from the store, as the owner asked on 2026-12-19:
+first the fields of the things, then the questions, and the text last.
+
+**In the store.**
+
+- **A method of a type is a method of the struct.** `function Row(item::Label)` is a method thing whose owner is the struct thing `Row`, as a field
+  is. So the name `Row` stays in one thing, and the struct thing has its fields and its methods as members. The error "Row is also the name of a
+  struct" goes away.
+- **An inner method** has one new field: it lies inside its struct. Only such a method can call `new`. The printer writes it inside the
+  struct, after the fields, as Julia does.
+- **The default constructor** has no thing. The compiler makes it from the fields: one method with the types of the fields. A struct with an
+  inner method has no default constructor, as in Julia.
+
+**In the compiler.**
+
+- **`ASK_METHODS` of `Row`** lists the methods of the struct and the default constructor. So a call `Row(x)` selects its method as each other
+  call does: the compiler for exact types, and the run process for values of open types.
+- **`new(...)`** in an inner method makes the value from the fields, as the default constructor does today.
+- **The refusals** of section 17 stay: `new` outside of an inner method, a method outside of its struct with exactly the types of the fields, and
+  an argument of exact type that Julia would convert for the default constructor, such as an `Int32` for a field `Int`.
+
+**In the text.** `struct Row ... function Row(text::String) return new(text, 1) end end` and `Row(text::String) = new(text, 1)` inside a struct,
+and `function Row(item::Label)` outside of it. The merge, the save and the load take the methods of a struct as they take its fields.
+
+**A limit that stays:** a value of an open type that Julia would convert for the default constructor stops the run, because no method fits.
+
