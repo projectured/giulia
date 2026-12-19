@@ -7,6 +7,9 @@
 >
 > **The owner, 2026-12-18:** "let's have a GC first, other agents will need it". Step 2, the search, starts now. It takes the description of each type from step 2 of
 > the plan of the calls. [Section 16](#16-the-design-of-step-2) has its design and its parts.
+>
+> **Step 2 is done on 2026-12-19,** without weak references and `@noinline`, which come after part 2 of step 2 of the plan of the calls. The proof holds for
+> 1,000 random programs. Measures 1, 9 and 10 hold, and measure 4 takes 22 % more in place of 5 %, as part 5 of section 16 says.
 
 ## 1. The goal
 
@@ -303,7 +306,9 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *The others:* [dictionary-in-order.c](../../probe/dictionary-in-order.c), and [stack-words.c](../../probe/stack-words.c) for two tests of the editor that check that a
   value is gone.
   *Done when* this plan has the numbers for measures 1 to 8 of section 12. **If measure 1, 2 or 3 does not hold, the plan stops for a decision of the owner.**
-- [ ] **Step 2: the search.** Sections 5 and 6, with `GC.gc()`, `objectid`, the fixed values, and `@noinline` for a function that is never copied into its caller.
+- [x] **Step 2: the search.** Sections 5 and 6, with `GC.gc()`, `objectid`, the fixed values, and `@noinline` for a function that is never copied into its caller.
+  **Done on 2026-12-19, without weak references and `@noinline`,** which come after part 2 of step 2 of the plan of the calls, as the owner agreed on
+  2026-12-18. [Section 16](#16-the-design-of-step-2) has its parts and the numbers of the proof.
   *Done when* the proof of section 12 holds for 1,000 random programs, and a program that makes 100 GB of short-lived values ends with the right result.
   *Needs* the description of each type, which this step makes itself (section 16).
 - [ ] **Step 3: exceptions.** Section 7, with the report of a fault.
@@ -617,7 +622,7 @@ shows. Without a setting, a search starts as section 5 says.
         it by 1. The seed stays.
       - All 34 test files pass with the three settings (68,607 checks, 123.0 s in 2 processes), and the ten kinds of comparisons show no difference.
         [Decision 98](../../documentation/design/design-decisions.md#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask) describes it.
-- [ ] **Part 5: the proof and the measures.** The proof of section 12 for 1,000 random programs, and the measures that this step can reach.
+- [x] **Part 5: the proof and the measures.** The proof of section 12 for 1,000 random programs, and the measures that this step can reach.
   The points of this part are proposals of the assistant.
   - **Points 1 to 3 of the proof:** a kind of comparison `memory`. A round makes 20 programs, as the kind `language` does, and runs each call in
     four settings: no search, the three settings of the tests, the same with a search after each value, and the normal start. "No search" is a
@@ -697,8 +702,33 @@ shows. Without a setting, a search starts as section 5 says.
     3. A part of a page that is the zero page of the kernel does not count as shared. The search asks the kernel with `PAGEMAP_SCAN`; a kernel
        older than 6.7 does not know it, and then the search counts as now.
 
-    The rest of measure 4, about 25 %, is the cost of the search and of the 8 bytes before each value. The 8 bytes come from part 1 of step 2 of
-    the plan of the calls, so a change of them is not a part of this plan.
+    The rest of measure 4 is the cost of the search and of the 8 bytes before each value. The 8 bytes come from part 1 of step 2 of the plan of the
+    calls, so a change of them is not a part of this plan.
+  - **The three changes are done, on 2026-12-19.** [Decision 91](../../documentation/design/design-decisions.md#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value)
+    has the marks, and [decision 97](../../documentation/design/design-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)
+    the page of zeros. What the work found:
+    - `PAGEMAP_SCAN` runs only for the 2 MB of 32 pages that hold a part that `/proc/self/pagemap` gives as shared, so a process without a copy
+      makes no call of it. A build with headers older than Linux 6.7 leaves it out, and an older kernel refuses it; then the search counts as before.
+    - Two new checks in the test "a search on request" of [LanguageTest.jl](../../test/LanguageTest.jl) fail without the changes. A process makes
+      48 MB of short-lived boxes and one box that C keeps, and then a copy of itself: its search gives it 116 kB of its own, and 840 kB without the
+      first change. A function keeps each 100th of 4 million boxes: its run grows by 2 MB, and by 29 MB without the third change.
+    - All 34 test files pass with the three settings (68,612 checks, 131.1 s in 2 processes), and the comparisons `memory` 50, `language` 6,
+      `programs` 4, `reports` 2, `servers` 6, `store` 10, `collect` 4, `proof` 4, `questions` 4, `loads` 10 and `exchange` 4 rounds show no
+      difference.
+    - The probe again: point 5 holds for the 12,000 pairs, with 4,246 and 75,664 searches.
+
+      | Measure | Limit | Before the changes | With the changes |
+      |---|---|---|---|
+      | 1, normal start | 80 MB | 524 pages, 34.3 MB | 524 pages, 34.3 MB |
+      | 1, settings of the tests | | 13,702 pages, 898 MB | 523 pages, 34.3 MB |
+      | 9, for 100 MB of live values | 3 MB | 4.4 MB | 1.7 MB (2,416 kB for 142.6 MB) |
+      | 4, processor time of the run, `perf stat` of 21 runs | +5 % | 129.2 ms against 99.2 ms, +30 % | 118.8 ms against 97.7 ms, +22 % |
+      | 10, `compile_compiler`, medians of 5 in three rounds | +5 % | +1 to +5 % | 2.93 to 2.96 s against 2.87 to 2.90 s, +2 % |
+
+    - The time of measure 4 changes with the load of the machine: three rounds of 21 runs gave +17 to +27 % in time. Its parts with the changes:
+      the search about 12 ms, the page faults about 14 ms (193 against 142 million cycles in the kernel), and the code of the program 6 % more
+      cycles. **Measure 4 does not hold, and the plan records the rest as the cost of the search and of the 8 bytes before each value, as the owner
+      agreed on 2026-12-19.**
 
 **Weak references and `@noinline` come later, after part 2 of step 2 of the plan of the calls.** `reference.value` has the type `Any`, and the language gets `Any` there.
 `@noinline` serves only the tests that check that a value is gone, and these tests need weak references. **The owner agreed on 2026-12-18.**
