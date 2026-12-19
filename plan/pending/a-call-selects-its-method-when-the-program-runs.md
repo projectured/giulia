@@ -35,7 +35,7 @@ name](a-field-is-found-by-its-name.md); E. [the outside](a-program-has-tasks-fil
 | 2 | An agent asks for one code for each type with a type parameter. No rule of the compiler selects methods for this. | the owner, 2026-12-17 |
 | 3 | Each method with a type parameter also has one general code, which works for all types. So no program waits for the compiler. | the owner, 2026-12-17, after the second measure of section 3 |
 | 4 | The exact codes come from the text of the program and from its tests. An earlier run of the program changes nothing. | the owner, 2026-12-17 |
-| 5 | The compiler finds the type of a call that selects its method at run time. A promise is possible, and not necessary. | the owner, 2026-12-16 ([decision 22](../../documentation/design/design-decisions.md#22-the-compiler-finds-the-type-of-an-open-call-and-a-promise-is-possible)) |
+| 5 | The compiler finds the type of a call that selects its method at run time. A promise is possible, and not necessary. | the owner, 2026-12-16 ([decision 22](../../documentation/design/architecture-decisions.md#22-the-compiler-finds-the-type-of-an-open-call-and-a-promise-is-possible)) |
 | 6 | A call goes to a slot that is named by what the caller knows. A closure is named by its place. The use of a field reads only this field. | proposals of step 1 of the plan of the compiler (decisions 19 to 21) |
 
 All other choices in this plan are proposals of the assistant, which the owner approved with the plan. The probe of step 1 added the four points at the end

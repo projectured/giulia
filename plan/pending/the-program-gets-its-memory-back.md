@@ -228,7 +228,7 @@ chain, and it needs no search in tables. It stores only addresses, and only thos
 
 For this, the store has a small table beside each block of machine code: which call in the block is which expression. A process loads it only when it
 reads a list. The table has no lines and no files, so
-[decision 8](../../documentation/design/design-decisions.md#8-the-fault-report-runs-the-test-again) stays.
+[decision 8](../../documentation/design/architecture-decisions.md#8-the-fault-report-runs-the-test-again) stays.
 
 **The report of a fault** compares how each call ended: with a value, or with an exception. An exception that only one of the two runs has is a difference, and
 the report shows its type and its reason.
@@ -438,7 +438,7 @@ shows. Without a setting, a search starts as section 5 says.
   description is never called. Now it also keeps the code of each C function and type in the `called_slots` of the answer about each function, as the server in Julia
   does with `made_callers`. The C functions had the same gap, but the random programs have none. All 31 test files pass (68,417 checks), and the comparisons
   `language` 6, `programs` 4, `reports` 2, `servers` 16, `store` 6, `collect` 4, `proof` 4 and `questions` 8 rounds show no difference.
-  [Decision 90](../../documentation/design/design-decisions.md#90-the-slot-of-a-type-holds-the-description-of-the-type).
+  [Decision 90](../../documentation/design/architecture-decisions.md#90-the-slot-of-a-type-holds-the-description-of-the-type).
 - [x] **Part 2: the pages, the marks and the free pages.** *Done when* all tests pass with a search after each 100 values, and a program that makes 100 GB of short-lived values
   ends with the right result.
   **Done.** All 31 test files pass with the setting `GIULIA_SEARCH_EACH=100` and the check (68,410 checks, 93.9 s in 2 processes). The comparisons
@@ -463,9 +463,9 @@ shows. Without a setting, a search starts as section 5 says.
     SQLite copies the bytes. No other C function of the server keeps an address after its call. The comparisons `servers`, `store`, `loads` and `exchange`
     show no difference after the change. In one of 4 runs of NewServerTest, the check that kills a process in its write found no write of one kind in
     40 tries; the other 3 runs passed. The count of its checks changes with the tries, from 169 to 195, so the check depends on time.
-  - [Decision 91](../../documentation/design/design-decisions.md#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
+  - [Decision 91](../../documentation/design/architecture-decisions.md#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
     the section "The memory of a run" of the [anatomy](../../documentation/design/system-anatomy.md#the-memory-of-a-run), and the requirement
-    [GR-MEMORY-BACK](../../documentation/requirement/requirements.md#gr-memory-back) describe it.
+    [GR-MEMORY-BACK](../../documentation/requirement/accepted-requirements.md#gr-memory-back) describe it.
 - [x] **Part 3: the moves,** with `fix_address!` and `free_address!`. *Done when* all tests pass while each page that can move moves at each search.
   **The moves: done.** All 31 test files pass with the three settings (68,443 checks, 98.5 s in 2 processes,
   against 93.9 s without the moves). The comparisons `language` 6, `programs` 4, `reports` 2, `servers` 6, `store` 4, `collect` 4, `proof` 4, `questions` 4,
@@ -482,7 +482,7 @@ shows. Without a setting, a search starts as section 5 says.
     the frees clear the marks of each page that they free.
   - With the limit of 256 MB, a run of 1 MB is full before its first search, and no page is free for the moves. So a region smaller than 1 GB searches
     after a quarter of it.
-  - [Decision 92](../../documentation/design/design-decisions.md#92-a-search-moves-the-values-of-each-nearly-empty-page) and the anatomy describe it.
+  - [Decision 92](../../documentation/design/architecture-decisions.md#92-a-search-moves-the-values-of-each-nearly-empty-page) and the anatomy describe it.
 
   **`fix_address!` and `free_address!`: done.** A value of any type has no form in the language before part 2 of step 2 of the plan of the calls. The
   assistant proposed a function of the library with `x::Any` after that part. On the question which way is more correct and combines better, the
@@ -505,7 +505,7 @@ shows. Without a setting, a search starts as section 5 says.
     the page did not move. So the test shows that a fixed value keeps its place and lives, but not that a value without a fix moves. Part 5 looks at it.
   - All 33 test files pass with the three settings and the new seed (68,470 checks, 145.4 s in 2 processes). The comparisons `language` 6,
     `programs` 4, `reports` 2, `servers` 6, `store` 4, `collect` 4, `proof` 4, `questions` 4, `loads` 10 and `exchange` 4 rounds show no difference.
-    [Decision 93](../../documentation/design/design-decisions.md#93-fix_address-and-free_address-are-functions-that-the-compiler-knows) describes it.
+    [Decision 93](../../documentation/design/architecture-decisions.md#93-fix_address-and-free_address-are-functions-that-the-compiler-knows) describes it.
 
   **A fault of the moves, fixed on 2026-12-18.** A random fault in the compiler on the branch `instances` ended the run process with "the array at …
   does not fit its elements at 0xffffffffffffffdd", only with `GIULIA_MOVE_ALL`. What the work found:
@@ -535,11 +535,11 @@ shows. Without a setting, a search starts as section 5 says.
     - The seed stays: the source of the compiler and of the server does not call `GC.gc()`, and the seed reads only fields 1 to 14 of the machine.
     - A run of 256 MB that drops 160 MB of arrays gives 95 MB back. The test allows 80 to 112 MB.
     - `SeedTest` is near its limit of 60 s on `main` too: 58.2 s in a run of all files with 2 processes.
-    [Decision 95](../../documentation/design/design-decisions.md#95-gcgc-starts-a-search-and-a-search-gives-free-pages-back-to-the-system) describes it.
+    [Decision 95](../../documentation/design/architecture-decisions.md#95-gcgc-starts-a-search-and-a-search-gives-free-pages-back-to-the-system) describes it.
   - [x] **The address that C saw (rule B). The owner agreed on 2026-12-18.** When the address of a value goes to C through `ccall`, the value does not
     move any more. It still becomes free when nothing holds it. Why: Julia never moves a value, so a Julia program has no `fix_address!`. Without
     rule B, a search can move the bytes that C keeps, and the program gives another result with no error. This breaks
-    [GR-JULIA-PROGRAMS](../../documentation/requirement/requirements.md#gr-julia-programs), which the owner gave on the same day: a Julia program
+    [GR-JULIA-PROGRAMS](../../documentation/requirement/accepted-requirements.md#gr-julia-programs), which the owner gave on the same day: a Julia program
     must run in Giulia, and a program of Giulia can have more than stock Julia. So `fix_address!` and `free_address!` stay. `fix_address!` fixes a
     value whose address C gets in another way, for example in a struct. `free_address!` ends the fix, so the page can move again.
   - **Proposals of the assistant for rule B:** one bit in the high 4 bytes of the header marks a value that C saw, so a `ccall` writes one bit for
@@ -559,7 +559,7 @@ shows. Without a setting, a search starts as section 5 says.
       only into the memory of the run: the pages, the region, or the two regions of a traced run. `free_address!` writes only a bit that is set.
     - The bit is set in a region too, where nothing moves, so that `free_address!` gives the same outcome in a traced run.
     - The seed stays. All 34 test files pass with the three settings (68,656 checks, 145.0 s in 2 processes), and the ten kinds of comparisons show
-      no difference. [Decision 96](../../documentation/design/design-decisions.md#96-a-value-whose-address-c-saw-does-not-move) describes it.
+      no difference. [Decision 96](../../documentation/design/architecture-decisions.md#96-a-value-whose-address-c-saw-does-not-move) describes it.
   - [x] **The pages that a copy shares (way C). The owner agreed on 2026-12-18.** When a process makes a copy of itself, both processes share each page
     until one of them writes it. A move writes into the page, and the kernel then makes a second copy of it. The machine does not learn that a copy
     was made: the holder makes each copy with `clone3` through a `ccall`. So the search asks the kernel about each page. `/proc/self/pagemap` has 8
@@ -594,7 +594,7 @@ shows. Without a setting, a search starts as section 5 says.
         dumpable for the open only, and a file that is open reads its pages also after the flag goes back. The holder and the server are dumpable.
       - The file is opened at each search, because a file that the parent opened reads the pages of the parent in a copy.
       - All 34 test files pass with the three settings (68,642 checks, 151.1 s in 2 processes), and the ten kinds of comparisons show no difference.
-        [Decision 97](../../documentation/design/design-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares) describes it.
+        [Decision 97](../../documentation/design/architecture-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares) describes it.
   - [x] **`objectid`.** Section 5 gives the form: a value gets its number at the first ask, in the 4 bytes before it, and a small value without an
     address gets its number from its contents, as in Julia. **Proposals of the assistant:**
     - The result is a `UInt64`, as in Julia. `objectid` is a name that the compiler knows, after `GC.gc` in the fixed names.
@@ -621,7 +621,7 @@ shows. Without a setting, a search starts as section 5 says.
       - The function asks 17 questions, and Giulia and stock Julia give "yes" to each. The name `objectid` moves the numbers of the fixed names after
         it by 1. The seed stays.
       - All 34 test files pass with the three settings (68,607 checks, 123.0 s in 2 processes), and the ten kinds of comparisons show no difference.
-        [Decision 98](../../documentation/design/design-decisions.md#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask) describes it.
+        [Decision 98](../../documentation/design/architecture-decisions.md#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask) describes it.
 - [x] **Part 5: the proof and the measures.** The proof of section 12 for 1,000 random programs, and the measures that this step can reach.
   The points of this part are proposals of the assistant.
   - **Points 1 to 3 of the proof:** a kind of comparison `memory`. A round makes 20 programs, as the kind `language` does, and runs each call in
@@ -704,8 +704,8 @@ shows. Without a setting, a search starts as section 5 says.
 
     The rest of measure 4 is the cost of the search and of the 8 bytes before each value. The 8 bytes come from part 1 of step 2 of the plan of the
     calls, so a change of them is not a part of this plan.
-  - **The three changes are done, on 2026-12-19.** [Decision 91](../../documentation/design/design-decisions.md#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value)
-    has the marks, and [decision 97](../../documentation/design/design-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)
+  - **The three changes are done, on 2026-12-19.** [Decision 91](../../documentation/design/architecture-decisions.md#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value)
+    has the marks, and [decision 97](../../documentation/design/architecture-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)
     the page of zeros. What the work found:
     - `PAGEMAP_SCAN` runs only for the 2 MB of 32 pages that hold a part that `/proc/self/pagemap` gives as shared, so a process without a copy
       makes no call of it. A build with headers older than Linux 6.7 leaves it out, and an older kernel refuses it; then the search counts as before.

@@ -676,7 +676,7 @@ One of the five runs broke the limit, with 117 ms. The other work makes the rang
 in one run and 117 ms in another. The first compiler had 13 to 45 ms for the same three programs, in one run. Step 8
 measures this again with the server in Giulia.
 
-**What the work decided.** All are proposals, and [design-decisions.md](../../documentation/design/design-decisions.md) has
+**What the work decided.** All are proposals, and [architecture-decisions.md](../../documentation/design/architecture-decisions.md) has
 the reasons in decisions 9, 18 and 34 to 36:
 
 - A C function has a slot with a small block of code of its own. So the version of its library is in a key, and the server
@@ -1006,7 +1006,7 @@ All choices are proposals of the assistant, made in the work.
 - **`run`** is the request of the run, which stays with its client. It waits with `poll` for the client and for a change of the file `news`. A request that adds or moves a branch writes one byte into
   `news` after its commit, with the flag `has_news` of the store. A copy of the request makes each message, so a fault in it gives a refused line, and the program runs on. A file for each branch in
   `runs/` has a lock: a run holds it shared, and `delete-branch` takes it alone without a wait, so it refuses while a program runs with the branch. These are new mechanisms of the server in the
-  language ([decision 79](../../documentation/design/design-decisions.md#79-a-program-that-runs-learns-of-a-new-program-from-a-file)).
+  language ([decision 79](../../documentation/design/architecture-decisions.md#79-a-program-that-runs-learns-of-a-new-program-from-a-file)).
 - **`use_code!` takes signatures,** and gives the code that calls a function of each signature from outside: `run` needs two, one for `make_state` and one for `advance`.
 - **`explain`** makes the traced code with `use_code_of_kind!`, and gives `giulia compare-test-runs` the request that the server in Julia gives. The search for a program where the test passed starts at
   the first program that got the name of the test, as in the server in Julia. The comparison found this: a second thing can define the same test later.
@@ -1046,7 +1046,7 @@ All choices are proposals of the assistant, made in the work.
   case of `CollectTest.jl` deletes 5 blocks without copies and 15 with them, in both servers. The comparison collects after 1 % of the commands. After a start with
   other settings, the server in the language has other blocks and other results, so the comparison then removes their counts from the answer, as it does the
   counts of compiled functions. 40 rounds of 300 commands from seed 11000 gave no difference in 72 s, with 115 `collect` that deleted 3,510 programs.
-- **The numbered code files** (point 6 of the design below, [decision 80](../../documentation/design/design-decisions.md#80-the-code-file-has-a-number-and-collect-writes-a-new-one)):
+- **The numbered code files** (point 6 of the design below, [decision 80](../../documentation/design/architecture-decisions.md#80-the-code-file-has-a-number-and-collect-writes-a-new-one)):
   - The start of a run names the code file, and a message can name a new one. So `runtime/ProgramRun.c` and the server in Julia change: the server in Julia names its file
     `code` at the start, and its messages name no new file.
   - A message with a new file gives each slot of the run, and the place of the code that calls `advance`. The run compares the keys of the blocks, not their places, to name

@@ -54,14 +54,14 @@ A result that the system keeps is equal to the result that it would compute now.
 machine code and test results. A plan that keeps a new kind of result proves this with random edits, against
 a system with an empty store and against stock Julia. This is proved for the language of today:
 10,000 random edits gave no difference. Tests with tasks, files and clocks are planned: each test is then
-deterministic ([decision 61](../design/design-decisions.md#61-each-test-is-deterministic)).
+deterministic ([decision 61](../design/architecture-decisions.md#61-each-test-is-deterministic)).
 
 ### GR-LIVE-UPDATE
 
 A program that runs takes a new version of a function, and keeps its data. When the new version does not fit
 the data, the program continues with its old code and reports this. This is built for the language of today. Data
 that can change is planned. The agent brings the data of the program to a new struct, and the system refuses an update while
-a value of the old one exists ([decision 51](../design/design-decisions.md#51-an-update-looks-at-the-real-values)).
+a value of the old one exists ([decision 51](../design/architecture-decisions.md#51-an-update-looks-at-the-real-values)).
 
 ### GR-FAULT-REPORT
 
@@ -95,9 +95,9 @@ hold another one.
 Memory is the limited resource, and the disk is cheap. Processes of different agents, versions and tasks
 share equal code and equal data. One more process needs only the memory that it writes. This is built for machine code:
 16 processes have it in memory one time, and each one has 0.2 MB alone with 10,000 functions. Data comes with the memory
-of the language. For the program of a branch, a holder and the copies for its edits share it ([decision 94](../design/design-decisions.md#94-a-holder-keeps-the-newest-program-of-a-branch)).
+of the language. For the program of a branch, a holder and the copies for its edits share it ([decision 94](../design/architecture-decisions.md#94-a-holder-keeps-the-newest-program-of-a-branch)).
 A search keeps each page that a copy still shares at its place, so a search beside a copy gives the process 944 kB of its own, and not 4,860 kB
-([decision 97](../design/design-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)).
+([decision 97](../design/architecture-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)).
 
 ### GR-MEMORY-BACK
 
@@ -145,7 +145,7 @@ sends the command `collect`.
 ### GR-JULIA-SYNTAX
 
 Each program of Giulia has the syntax of Julia. Whether it also gives the same result as in stock Julia is an
-open decision; see [design-decisions.md](../design/design-decisions.md#1-a-subset-of-julia-with-the-same-result).
+open decision; see [architecture-decisions.md](../design/architecture-decisions.md#1-a-subset-of-julia-with-the-same-result).
 
 ### GR-JULIA-PROGRAMS
 
@@ -158,14 +158,14 @@ to run Julia programs." The compatibility goes one way: "We don't want giulia pr
   comparison stays.
 - Today Giulia accepts a part of Julia and rejects the rest with an error. A Julia program that Giulia accepts must give the result of stock Julia.
   For example, a search does not move a value whose address C saw, because Julia never moves a value
-  ([decision 96](../design/design-decisions.md#96-a-value-whose-address-c-saw-does-not-move)).
+  ([decision 96](../design/architecture-decisions.md#96-a-value-whose-address-c-saw-does-not-move)).
 
 ### GR-FAST-CODE
 
 LLVM makes the machine code, and a program is as fast as the same program in Julia. The owner named this on
 2026-12-16 as a condition for the compiler in Giulia. The compiler is such a program. When it compiles its own source,
 its code needs 0.6 to 0.7 times the time of Julia; see
-[design-decisions.md](../design/design-decisions.md#18-a-small-function-is-copied-into-its-callers).
+[architecture-decisions.md](../design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers).
 
 ### GR-C-LIBRARIES
 

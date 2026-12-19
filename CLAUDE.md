@@ -5,17 +5,17 @@ A programming language, a compiler and an environment for programs that agents w
 ## Before you work
 
 1. Read [documentation/README.md](documentation/README.md), the map of the documents. Then read
-   [requirements.md](documentation/requirement/requirements.md),
-   [design-decisions.md](documentation/design/design-decisions.md) and
+   [accepted-requirements.md](documentation/requirement/accepted-requirements.md),
+   [architecture-decisions.md](documentation/design/architecture-decisions.md) and
    [system-anatomy.md](documentation/design/system-anatomy.md).
 2. Read the plan in [plan/pending/](plan/pending/) that you work on.
 
 ## Rules
 
 - **Keep the documents up to date, in the same commit as the change.** A new decision gets an entry in
-  `design-decisions.md`, with the way that was rejected and what shows the claim. A new or changed part gets
+  `architecture-decisions.md`, with the way that was rejected and what shows the claim. A new or changed part gets
   its description in `system-anatomy.md`. A new or changed requirement, and a new state of one, goes into
-  `requirements.md`.
+  `accepted-requirements.md`.
 - **Measure a hard decision.** Write a small probe in `probe/`, and put the result into the plan and into the
   decision. If the answer is still not clear, ask the owner.
 - **Name the source of a decision.** Write "the owner" only for what the owner said or agreed to. Each other

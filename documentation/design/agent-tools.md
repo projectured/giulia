@@ -1,6 +1,6 @@
 # The tools of an agent
 
-> **Kind:** design · **For:** developer · **Status:** current · **Stands on:** [requirements.md](../requirement/requirements.md), [design-decisions.md](design-decisions.md), [system-anatomy.md](system-anatomy.md)
+> **Kind:** design · **For:** developer · **Status:** current · **Stands on:** [accepted-requirements.md](../requirement/accepted-requirements.md), [architecture-decisions.md](architecture-decisions.md), [system-anatomy.md](system-anatomy.md)
 
 This document says how an agent reads, changes and tries a program of Giulia, how the tools fit together, and why they have their form. It
 names the parts that are built and the parts that are planned. [The anatomy](system-anatomy.md#the-commands) has the form of each command and of
@@ -23,7 +23,7 @@ An agent repeats a few steps. Each step is one command, and no step needs a file
 
 ## The rules
 
-The owner gave the rules of the tools on 2026-12-17, and [GR-AGENT-TOOLS](../requirement/requirements.md#gr-agent-tools) states them. For the tools,
+The owner gave the rules of the tools on 2026-12-17, and [GR-AGENT-TOOLS](../requirement/accepted-requirements.md#gr-agent-tools) states them. For the tools,
 they mean this:
 
 - **Few commands, and the same functions in code.** Each command calls a function of the compiler. When the code of an agent can call the tools, it calls the
@@ -50,7 +50,7 @@ The queries answer the questions that agents asked most often. In the records of
 Of 300 random steps that read code, the four queries answer 90 to 91 %. Most of the others ask for an old commit, which git has, or for an include or the
 size of a file, which do not exist in Giulia. Section 10.1 of the plan has the count.
 
-- **A query reads the things, and not texts** ([decision 74](design-decisions.md#74-a-query-reads-the-things-and-not-files)). Each use points to its
+- **A query reads the things, and not texts** ([decision 74](architecture-decisions.md#74-a-query-reads-the-things-and-not-files)). Each use points to its
   thing, so `uses` finds no comment, no other thing with the same name and no part of a longer word.
 - **A line in an answer is the line that `show` prints.** So an agent finds it again in the text that it changes.
 - **An answer is short.** The entries of `uses`, `list` and `compare` have at most 10,000 characters together, and the answer says how many entries it left
@@ -79,7 +79,7 @@ edit by whole definitions is not much longer, and it needs no old text. Giulia h
   than one thing, and the answer then names each of them.
 - **The whole text has a line for each group,** such as `# group motion.gl`. `set` reads these lines too, so one text can put definitions into many groups.
   [The edits by text](system-anatomy.md#the-edits-by-text) has the rules of `set` and `set --whole`, and
-  [decision 75](design-decisions.md#75-a-whole-text-makes-the-program-equal-to-it) says why.
+  [decision 75](architecture-decisions.md#75-a-whole-text-makes-the-program-equal-to-it) says why.
 - **Only `--whole` deletes.** The system can not know that a text is complete, so a text without `--whole` deletes nothing. An empty text, and a whole
   program without the lines of the groups, are refused, because a shell command that fails can make them.
 - **An agent can edit a program that is not the newest one.** `--from` names the program in which it read the text. The server makes the edit there, and
@@ -88,7 +88,7 @@ edit by whole definitions is not much longer, and it needs no old text. Giulia h
 ## The results of the tests
 
 `set`, `delete`, `bind` and `merge` can change the result of a test. Each one stores the new program, runs the tests that the edit reaches, and puts their
-results into its answer ([decision 76](design-decisions.md#76-an-edit-runs-the-tests)). So an agent needs one request for an edit and its results.
+results into its answer ([decision 76](architecture-decisions.md#76-an-edit-runs-the-tests)). So an agent needs one request for an edit and its results.
 
 - **The program is stored first.** A test without an end, or an agent that ends the command, loses no edit. The exit code is 0 when the edit is stored,
   also when a test does not pass.
@@ -116,10 +116,10 @@ giulia evaluate work 'sum_column(table, 2)'                     the correct sum;
 giulia stop work
 ```
 
-- **A request is a function** ([decision 86](design-decisions.md#86-a-request-of-an-instance-is-a-function)). Its arguments are the variables of the
+- **A request is a function** ([decision 86](architecture-decisions.md#86-a-request-of-an-instance-is-a-function)). Its arguments are the variables of the
   instance, and its result is the value of the last expression with each new variable. The compiler checks it as each other function, before it runs.
 - **A request holds no definition.** A new function or struct goes into the branch with `set`.
-- **A copy of the instance is the backup** ([decision 37](design-decisions.md#37-the-code-of-a-request-runs-in-the-instance-and-a-copy-is-the-backup)).
+- **A copy of the instance is the backup** ([decision 37](architecture-decisions.md#37-the-code-of-a-request-runs-in-the-instance-and-a-copy-is-the-backup)).
   The code runs in the instance. When it fails, the instance ends, and the copy takes its place and answers. A probe killed each process at each point
   of a request: 66,591 kills in 65,334 requests left no half-done state. The test of the run process, `giulia run-instance`, stops it at each of its 13
   points. The backup also watches the connection of the request: when the agent leaves during the code, the backup ends the instance and takes its place.
@@ -142,7 +142,7 @@ giulia stop work
 
 | Process | What it keeps | What a request does | State |
 | --- | --- | --- | --- |
-| a program that runs, `giulia run` | the state of a program, which its own steps change | no request goes to it. It takes each new program of its branch between two steps ([decision 23](design-decisions.md#23-the-command-giulia-run-is-the-process-that-runs-the-program)). | built |
+| a program that runs, `giulia run` | the state of a program, which its own steps change | no request goes to it. It takes each new program of its branch between two steps ([decision 23](architecture-decisions.md#23-the-command-giulia-run-is-the-process-that-runs-the-program)). | built |
 | a holder | the things of the newest program of a branch | each request of the branch is a copy of the holder. The request that writes a new program becomes the holder. | planned in [the plan of the holder](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md) |
 | an instance | the variables of an agent | the code runs in the instance, and a copy of it waits as the backup | built in the server in the language |
 
@@ -158,12 +158,12 @@ for caller in find_callers(program, "sum_column")
 end
 ```
 
-- **The tools are a program of their own** ([decision 87](design-decisions.md#87-the-tools-are-a-program-of-their-own)). The server chooses their version,
+- **The tools are a program of their own** ([decision 87](architecture-decisions.md#87-the-tools-are-a-program-of-their-own)). The server chooses their version,
   as it chooses the compiler, so the program of an agent names no tool. One table gives each command its function, and the help comes from this table.
 - **`program` is a variable of each instance.** It means the newest program of the branch. `get_program("main")` gives the program of another branch, and
   a request can only read it.
 - **A thing is a text,** such as `"sum_column"` or `"State.speed"`, as in the commands.
-- **The edit waits for the end of the code** ([decision 88](design-decisions.md#88-an-edit-by-code-waits-for-the-end-of-the-code)). The 40 changes of the
+- **The edit waits for the end of the code** ([decision 88](architecture-decisions.md#88-an-edit-by-code-waits-for-the-end-of-the-code)). The 40 changes of the
   example are one edit, with one check, one compile and one run of the tests. When the code stops at caller 25, the branch is as it was.
 - **Text first, trees later.** `get_text` and `set_text!` need nothing new in the language. Functions that change a tree come with the type `Code` of
   [the macros](../../plan/pending/the-macros-are-a-program-of-their-own.md).

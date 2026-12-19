@@ -123,7 +123,7 @@ functions for this.
 - **A linker.** It would be one more program or library that the server needs, and the result would do the same.
 - **A C compiler at the build,** which puts the code into the run process. A build then takes the time of `cc`, and the machine needs it.
 - **The code for the tests is general too,** so that LLVM compiles each function one time. A loop over many numbers can lose much more than the compiler did, and
-  [GR-FAST-CODE](../../documentation/requirement/requirements.md#gr-fast-code) asks for the speed of Julia.
+  [GR-FAST-CODE](../../documentation/requirement/accepted-requirements.md#gr-fast-code) asks for the speed of Julia.
 
 ## 6. The run
 
@@ -215,7 +215,7 @@ If a limit does not hold, the report names the cause, and the owner decides.
 - **`collect`** gets the rule for general code.
 - **The compiler** gets no new question. `ASK_CALLER` already gives the code that calls a function from C.
 - **The store** does not change its form.
-- **The documents** get the file and the command in the anatomy. Decisions 66 to 68 and the requirement [GR-EXECUTABLE](../../documentation/requirement/requirements.md#gr-executable) become "built".
+- **The documents** get the file and the command in the anatomy. Decisions 66 to 68 and the requirement [GR-EXECUTABLE](../../documentation/requirement/accepted-requirements.md#gr-executable) become "built".
 
 ## 11. Not in this plan
 

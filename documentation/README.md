@@ -24,8 +24,8 @@ against, `guide/` for how to do a task, and `study/` for experiments that are no
 
 | Document | Kind | What it answers |
 | --- | --- | --- |
-| [requirements.md](requirement/requirements.md) | what | What must the system do, who asked for it, and how is it measured? |
-| [design-decisions.md](design/design-decisions.md) | decision | Why is it built this way, which other way was rejected, and what shows that? |
+| [accepted-requirements.md](requirement/accepted-requirements.md) | what | What must the system do, who asked for it, and how is it measured? |
+| [architecture-decisions.md](design/architecture-decisions.md) | decision | Why is it built this way, which other way was rejected, and what shows that? |
 | [system-anatomy.md](design/system-anatomy.md) | design | What is the system made of today, and how does an edit go through it? |
 | [agent-tools.md](design/agent-tools.md) | design | How does an agent read, change and try a program, which of these tools are built, and how do the planned ones fit? |
 
@@ -34,7 +34,7 @@ against, `guide/` for how to do a task, and `study/` for experiments that are no
 Each document starts with its title, this line, and one paragraph that says what the document answers:
 
 ```markdown
-> **Kind:** decision · **For:** developer · **Status:** current · **Stands on:** [requirements.md](requirement/requirements.md)
+> **Kind:** decision · **For:** developer · **Status:** current · **Stands on:** [accepted-requirements.md](requirement/accepted-requirements.md)
 ```
 
 - **Kind** is `what`, `decision`, `rule`, `design`, `reference`, `procedure` or `study`.

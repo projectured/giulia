@@ -1,6 +1,6 @@
 # System anatomy
 
-> **Kind:** design · **For:** developer · **Status:** current · **Stands on:** [design-decisions.md](design-decisions.md)
+> **Kind:** design · **For:** developer · **Status:** current · **Stands on:** [architecture-decisions.md](architecture-decisions.md)
 
 This document says what Giulia is made of today and how an edit goes through it. It describes only what is on
 the branch `main`.
@@ -40,7 +40,7 @@ The folder `server/` has a second server, which is in work. The agents do not us
 the executable `giulia`, and the folder `seed/` with its machine code. `giulia start <folder>` opens the store in a folder.
 
 A clone starts it without Julia, from the seed in the folder `seed/` of the repository
-([decision 82](design-decisions.md#82-a-clone-compiles-its-server-until-the-compiler-gives-its-own-code)):
+([decision 82](architecture-decisions.md#82-a-clone-compiles-its-server-until-the-compiler-gives-its-own-code)):
 
 ```
 sh runtime/compile.sh giulia
@@ -61,7 +61,7 @@ sh runtime/compile.sh giulia
   to `epoll`, which gives them back with the event. The runtime starts the memory of the server again at each event (`start_run` in `runtime/Machine.c`), so nothing else lives from one
   event to the next.
 - A holder is a copy of the server, with the name `holder`, that keeps the newest program of a branch in memory (`server/Holder.gl`,
-  [decision 94](design-decisions.md#94-a-holder-keeps-the-newest-program-of-a-branch)). The server reads the command and the branch of a request with `MSG_PEEK`, and gives the
+  [decision 94](architecture-decisions.md#94-a-holder-keeps-the-newest-program-of-a-branch)). The server reads the command and the branch of a request with `MSG_PEEK`, and gives the
   connection to the holder of the branch through a socket pair with `SCM_RIGHTS`. The reads `show`, `test`, `uses`, `list`, `compare`, `explain` and `save`,
   the edits, `merge` for its target, `start`, and `evaluate` and `update` for the branch of its instance go to a holder. Each other command, and `run`, goes to a copy of the server. A holder makes a copy for each
   request with `clone(CLONE_PARENT)`, so the server is the parent of the copy and watches it as each request. A plan moves the reads into the holder itself.
@@ -77,8 +77,8 @@ sh runtime/compile.sh giulia
 - The process of a request opens the store, and reads a thing or a question the first time that the compiler asks for it
   (`server/StoredThing.gl`, `server/StoredQuestion.gl`). The server in Julia has the same functions in `compiler/NoStore.gl`, which read memory.
 - An edit writes its program, the check of the program and the move of the branch in one transaction (`server/StoreWrite.gl`). When another
-  agent moved the branch first, the request merges its edit into the new program and writes again ([decision 77](design-decisions.md#77-each-request-has-a-process-of-its-own-which-writes-the-store)).
-- A check names its compiler. A request that opens a program with another compiler checks it again ([decision 78](design-decisions.md#78-a-check-is-apart-from-its-program)).
+  agent moved the branch first, the request merges its edit into the new program and writes again ([decision 77](architecture-decisions.md#77-each-request-has-a-process-of-its-own-which-writes-the-store)).
+- A check names its compiler. A request that opens a program with another compiler checks it again ([decision 78](architecture-decisions.md#78-a-check-is-apart-from-its-program)).
 - The keeper is a copy of the server that holds the store open. After each pause of 10 s it brings the log of SQLite into the database (`server/Keeper.gl`).
   When the keeper ends, the requests go on, and the last process that closes the store brings the log into the database.
 - The environment variable `GIULIA_SEED` is for the tests: with it, the random keys and numbers of an edit are the same as those of the server in Julia. The seed
@@ -97,7 +97,7 @@ sh runtime/compile.sh giulia
 - The request of `run` stays with its client. It waits with `poll` for the client and for a change of the file `news`, and sends each new program of the
   branch. A request that adds or moves a branch writes one byte into `news` after its commit. A copy of the request makes each message, so a fault in it
   gives a refused line, and the program runs on. A run holds a shared lock of a file for its branch in `runs/`, so `delete-branch` refuses while a program
-  runs with the branch (`server/ProgramRun.gl`, [decision 79](design-decisions.md#79-a-program-that-runs-learns-of-a-new-program-from-a-file)).
+  runs with the branch (`server/ProgramRun.gl`, [decision 79](architecture-decisions.md#79-a-program-that-runs-learns-of-a-new-program-from-a-file)).
 - `explain` makes the traced code of the functions that changed, and runs `giulia compare-test-runs` (`server/Explanation.gl`).
 - `start` makes an instance in a copy of the holder of its branch. The copy starts `giulia run-instance` with `CLONE_PARENT`, so the server is its parent,
   and gives the server its process and the end of a pair of sockets with the message `MESSAGE_INSTANCE`. The server keeps a row with the state
@@ -116,7 +116,7 @@ sh runtime/compile.sh giulia
 - `collect` deletes the programs, contents, blocks and results that the server in Julia deletes (`server/Collect.gl`). The table `code_file` has the number
   of the code file: `code-1`, `code-2`, and so on. When a block went away, `collect` writes the blocks that stay into a new file. A request holds a shared
   lock of the file of its blocks until its end, and `collect` deletes an older file only when nobody holds its lock. A program that runs takes a new file
-  with the next program of its branch ([decision 80](design-decisions.md#80-the-code-file-has-a-number-and-collect-writes-a-new-one)).
+  with the next program of its branch ([decision 80](architecture-decisions.md#80-the-code-file-has-a-number-and-collect-writes-a-new-one)).
 
 It now answers `branch`, `delete-branch`, `show`, `test`, `set`, `rename`, `delete`, `move`, `bind`, `merge`, `uses`, `list`, `compare`, `run`,
 `explain`, `save`, `load` and `collect`, with the results of the tests.
@@ -586,34 +586,34 @@ Four more things belong to the code:
   region of memory, and some functions, such as the one that gives more memory and the one that ends the run with a reason.
 - **Objects.** A struct that can change, an array and a text is the address of its data. The 8 bytes before the data start with the number of the
   type, in 4 bytes. The highest bit of the other 4 bytes says that C saw the address of the value, and the other 31 bits hold the number of
-  `objectid`, or 0 ([decision 98](design-decisions.md#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask)). The number of the type is the number of a slot with a name such as `type Vector{Int}`, so it is the same in each program of a store. The elements of an array lie in a
+  `objectid`, or 0 ([decision 98](architecture-decisions.md#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask)). The number of the type is the number of a slot with a name such as `type Vector{Int}`, so it is the same in each program of a store. The elements of an array lie in a
   block of their own. The 8 bytes before the block hold the number of the type of the array as a negative number, and the next 8 bytes how many elements have room.
 - **Descriptions.** The entry of the slot of a type is its description: the kind, the size of a value or of one element, and the place of each pointer in it. A
   struct that can not change lies inside another value, so it adds its places to those of the value. The compiler writes a description as a constant in a text for
   LLVM, so its block is made in the same way as the block of a C function. The search for free memory reads the descriptions
-  ([decision 90](design-decisions.md#90-the-slot-of-a-type-holds-the-description-of-the-type)).
+  ([decision 90](architecture-decisions.md#90-the-slot-of-a-type-holds-the-description-of-the-type)).
 - **C functions.** A C function has a slot, such as `ccall((:strlen, LIBC))`. Its block gives the address of the function.
   The text of this block has the version of the library, so a new library gives it another key.
 - **Fixed values.** A `ccall` that gives C the address of a text or of the elements of an array sets the bit of C in the value, so the value does not
-  move any more, as in Julia ([decision 96](design-decisions.md#96-a-value-whose-address-c-saw-does-not-move)). A constant text lies in the block of the code, so it gets no bit, and it never
+  move any more, as in Julia ([decision 96](architecture-decisions.md#96-a-value-whose-address-c-saw-does-not-move)). A constant text lies in the block of the code, so it gets no bit, and it never
   moves. When C gets an address in another way, for example in a struct, the program calls `fix_address!(x)` before. `free_address!(x)` ends a fix or
   the bit, so the value can move again. Both are functions of the language. The machine keeps a list of the fixed values with a count for each, so two
   fixes need two frees, and `free_address!` of a value without a fix and without the bit ends the run. A search keeps each fixed value alive and at its
   place, and each value with the bit at its place. In stock Julia, both functions only keep the value alive
-  ([decision 93](design-decisions.md#93-fix_address-and-free_address-are-functions-that-the-compiler-knows)).
+  ([decision 93](architecture-decisions.md#93-fix_address-and-free_address-are-functions-that-the-compiler-knows)).
 
 Texts and other constants lie in the block, after the code.
 
 The store keeps the code for two machines. The tests and the programs that run use the code of the processor of this machine. The server in the
 language, a seed and an executable use the code of each x86-64 processor
-([decision 83](design-decisions.md#83-the-server-and-a-seed-have-the-code-of-each-x86-64-processor)). LLVM makes both from the same text, and the key of a
+([decision 83](architecture-decisions.md#83-the-server-and-a-seed-have-the-code-of-each-x86-64-processor)). LLVM makes both from the same text, and the key of a
 block holds the machine.
 
 ## The memory of a run
 
 A run keeps its structs that can change, its arrays and its texts in a region of memory. The region has the size of the limit of the run: 4 GB, or
 less when the request says so. In an executable, it has the size of the memory of the machine, or the half of the addresses that a limit gives
-([decision 89](design-decisions.md#89-an-executable-takes-the-half-of-the-addresses-that-a-limit-gives)). The pages also need addresses beside the region:
+([decision 89](architecture-decisions.md#89-an-executable-takes-the-half-of-the-addresses-that-a-limit-gives)). The pages also need addresses beside the region:
 a sixty-fourth of its size for the marks, and a half for the list of the work of a search. [Machine.c](../../runtime/Machine.c) has two forms of it:
 
 | Run | Where its values lie | When memory becomes free |
@@ -638,7 +638,7 @@ its next use, so each part of a value that the code did not write yet is 0. Each
 as were alive after it when this is more, and when no free page is left. In a region smaller than 1 GB, a quarter of the region takes the place of the
 256 MB, so a move finds free pages. A run that needs less than 256 MB has no search. A program can also start a search with `GC.gc()`, as in Julia.
 In a traced run and in the compiler in the process of Julia, `GC.gc()` does nothing, because nothing becomes free during these runs
-([decision 95](design-decisions.md#95-gcgc-starts-a-search-and-a-search-gives-free-pages-back-to-the-system)).
+([decision 95](architecture-decisions.md#95-gcgc-starts-a-search-and-a-search-gives-free-pages-back-to-the-system)).
 
 **The search** (`search_memory`) first clears 16 KB of the stack below its frame. Its frames lie where a function that returned had its frames, and an
 old address there would keep a dead value alive.
@@ -660,7 +660,7 @@ old address there would keep a dead value alive.
    the address of the elements. A page that the process still shares with a copy of itself, or with the process that it is a copy of, does not move,
    and neither does a page that such a page points into. The search reads which pages are shared from `/proc/self/pagemap`. The page of zeros of the
    kernel, which it maps where the run read memory that it never wrote, does not count
-   ([decision 97](design-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)).
+   ([decision 97](architecture-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)).
    A page moves only when its values fit into free memory, and a large value never moves.
 5. It corrects each pointer of each marked value, and the elements of each array, to the new address. It writes only where a pointer changes. Then it
    frees the emptied pages.
@@ -673,8 +673,8 @@ after:   page 1 free             page 2 free                  page 3 | d . . . |
 ```
 
 The marks are one bit for each 8 bytes of the region, beside it. A walk over the marks of a page reads 64 bits at a time. The list of the pages, the marks and the lists of the search are mapped without memory
-behind them, so a run uses only what it writes ([decision 91](design-decisions.md#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
-[decision 92](design-decisions.md#92-a-search-moves-the-values-of-each-nearly-empty-page)).
+behind them, so a run uses only what it writes ([decision 91](architecture-decisions.md#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
+[decision 92](architecture-decisions.md#92-a-search-moves-the-values-of-each-nearly-empty-page)).
 
 **The settings of the tests.** [Setup.jl](../../test/Setup.jl) sets three variables for each run process of the tests:
 
@@ -783,7 +783,7 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
 
 The server in the language is a program of the language. So a machine needs its machine code before it can compile anything. The folder
 [seed/](../../seed/) of the repository holds this code. A seed is three files
-([decision 81](design-decisions.md#81-a-seed-is-the-code-of-a-server-with-the-slots-of-the-store-that-wrote-it)):
+([decision 81](architecture-decisions.md#81-a-seed-is-the-code-of-a-server-with-the-slots-of-the-store-that-wrote-it)):
 
 | File | What it holds |
 | --- | --- |
@@ -793,7 +793,7 @@ The server in the language is a program of the language. So a machine needs its 
 
 A block holds the numbers of the slots that it calls. So a seed keeps the numbers of the store that wrote it, and its server has a program table of its own.
 
-**The first start of a clone** goes in rounds ([decision 82](design-decisions.md#82-a-clone-compiles-its-server-until-the-compiler-gives-its-own-code)):
+**The first start of a clone** goes in rounds ([decision 82](architecture-decisions.md#82-a-clone-compiles-its-server-until-the-compiler-gives-its-own-code)):
 
 1. `runtime/Server.c` finds no folder `server` in the store, so it loads the seed beside the program `giulia`.
 2. The folder of the program has `server/groups`. A copy of the server gives the branch `server` the files that this list names. It writes the code of
@@ -822,7 +822,7 @@ folder `build/` has no `server/groups`, so a store of a test has no branch `serv
 
 `giulia build main 'count_words(Vector{String})' count-words` writes the file `count-words`. A person runs it with `./count-words notes.txt` on a Linux
 system with an x86-64 processor and the C libraries that the program uses. The system needs no Giulia, no LLVM and no SQLite
-([decision 68](design-decisions.md#68-an-executable-is-the-run-process-with-a-program-behind-its-end)).
+([decision 68](architecture-decisions.md#68-an-executable-is-the-run-process-with-a-program-behind-its-end)).
 
 The file is the small run process with a program behind its end:
 
@@ -843,7 +843,7 @@ The file is the small run process with a program behind its end:
 The errors come before the form, because the result type of a function with an error is not sure.
 
 The file has the code of each x86-64 processor, and the calls go through the program table, as in a test
-([decision 67](design-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests)). The store keeps this code, also after `collect`, so a second build compiles
+([decision 67](architecture-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests)). The store keeps this code, also after `collect`, so a second build compiles
 only the functions that changed. The blocks keep the numbers of their slots, and the table has empty places for the other slots. The file holds no time and no
 path, so one program gives the same bytes. The answer gives the program, the count of the functions and of those that the build compiled, the size, and
 the C libraries:
@@ -853,7 +853,7 @@ the C libraries:
 ```
 
 **The small run process** comes from `runtime/compile.sh`, with the same object files as `giulia`
-([decision 99](design-decisions.md#99-an-executable-carries-only-the-code-of-a-run)):
+([decision 99](architecture-decisions.md#99-an-executable-carries-only-the-code-of-a-run)):
 
 1. It compiles each C file of `runtime/` with `-ffunction-sections -fdata-sections`.
 2. It links the small run process from `ExecutableMain.c` and each other file but `Main.c`, with `-Wl,--gc-sections` and without `-rdynamic`. The linker

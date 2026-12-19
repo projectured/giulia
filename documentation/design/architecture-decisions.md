@@ -1,6 +1,6 @@
 # Design decisions
 
-> **Kind:** decision · **For:** developer · **Status:** current · **Stands on:** [requirements.md](../requirement/requirements.md)
+> **Kind:** decision · **For:** developer · **Status:** current · **Stands on:** [accepted-requirements.md](../requirement/accepted-requirements.md)
 
 This document says why Giulia is built in this way, and which other way was rejected. Each decision names its
 state, who decided it, and the probe or the test that shows its claim.
@@ -13,7 +13,7 @@ approved.
 
 **Built. The syntax: the owner. The same result: a proposal, open. One way: the owner, 2026-12-18.** Giulia takes the syntax of Julia. It can
 reject a Julia program, but a Julia program that it accepts gives the result that stock Julia gives. The compatibility goes one way, as
-[GR-JULIA-PROGRAMS](../requirement/requirements.md#gr-julia-programs) says: a program of Giulia can use names that stock Julia does not have.
+[GR-JULIA-PROGRAMS](../requirement/accepted-requirements.md#gr-julia-programs) says: a program of Giulia can use names that stock Julia does not have.
 
 - **Why:** agents write Julia well, existing code can move one function at a time, and stock Julia checks the
   compiler. The comparison found two faults that the example did not show.
@@ -1316,7 +1316,7 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
 
 **Built in [compiler/](../../compiler/) and [Machine.c](../../runtime/Machine.c). `GC.gc()`: the owner agreed on 2026-12-18 to it as the first point
 of part 4 of [the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2). The form of Julia: the rule
-[GR-JULIA-PROGRAMS](../requirement/requirements.md#gr-julia-programs), which the owner gave on the same day. The pages for the next search:
+[GR-JULIA-PROGRAMS](../requirement/accepted-requirements.md#gr-julia-programs), which the owner gave on the same day. The pages for the next search:
 [section 5 of the plan](../../plan/pending/the-program-gets-its-memory-back.md#5-the-search-for-free-memory), which the owner approved. The other points:
 proposals.** `GC.gc()` and `GC.gc(full)` start a search in a run with pages. After each search, the machine gives back to the system each free page that
 the run wrote, beyond as many as the run can take until the next search. These are as many bytes as are alive, and at least 256 MB, or a quarter of
@@ -1344,7 +1344,7 @@ a smaller region. Each search first clears 16 KB of the stack below its frame.
 ## 96. A value whose address C saw does not move
 
 **Built in [CFunction.gl](../../compiler/CFunction.gl), [Machine.c](../../runtime/Machine.c) and [TracedRun.c](../../runtime/TracedRun.c). The rule:
-the owner agreed on 2026-12-18, with [GR-JULIA-PROGRAMS](../requirement/requirements.md#gr-julia-programs). The bit in the header and the free of the
+the owner agreed on 2026-12-18, with [GR-JULIA-PROGRAMS](../requirement/accepted-requirements.md#gr-julia-programs). The bit in the header and the free of the
 bit: proposals in [part 4 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2), which the owner
 agreed to with the rule. The helper of the machine: a proposal.** When a `ccall` gives C the address of a text or of the elements of an array, the
 value does not move any more. It still becomes free when nothing holds it. `free_address!` ends this, so the value can move again.

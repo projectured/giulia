@@ -162,7 +162,7 @@ A request can change two things: the instance in which it runs, and the branch o
 
 **Why a copy is necessary.** `error` or a wrong index already leaves the code without an end of the process. But the
 code can have changed half of the data before this point. Decision 25 of
-[the design decisions](../../documentation/design/design-decisions.md#25-a-step-that-breaks-a-limit-does-not-end-the-program)
+[the design decisions](../../documentation/design/architecture-decisions.md#25-a-step-that-breaks-a-limit-does-not-end-the-program)
 names this limit.
 
 **What the rule can not cover:** the world outside. A file that the code wrote and a message that it sent stay. The answer
