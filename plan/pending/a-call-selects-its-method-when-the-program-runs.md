@@ -592,6 +592,7 @@ Step 2 gives the same to five other things. So the record of a test, the code fi
     same time, the branch goes over the limit in each run. The number of test copies does not change it: 12 copies in place of 32 give the same memory.
 - [x] **Part 4:** methods of a type, and `new`. The design is below, in "The design of part 4". Done on 2026-12-19 (decisions 106 and 107).
 - [ ] **Part 5:** `hasmethod`, the message for two methods without a winner, a program that runs, and the report of a fault with open values.
+  The design is below, in "The design of part 5".
 - [ ] **Part 6:** random programs and the comparisons with stock Julia, the rows of section 10 from the real server, and the limits of section 13 that step 2 can reach.
 
 ### The design of part 2
@@ -769,3 +770,69 @@ goes after the struct, where Julia gives it the same meaning.
       struct whose methods inside do not call `new`. This is a limit in [language.md](../../documentation/package/compiler/language.md).
 
 **A limit that stays:** a value of an open type that Julia would convert for the default constructor stops the run, because no method fits.
+
+### The design of part 5
+
+These points are proposals of the assistant, written on 2026-12-19 before the code. Part 5 has four sub-parts, and each one ends with its tests
+green, the documents up to date, and one commit.
+
+**What stock Julia does,** in a probe with Julia 1.14 on 2026-12-19:
+
+| Question | Julia |
+|---|---|
+| `hasmethod(width, Tuple{Label})` with `width(::Label)` | `true` |
+| `hasmethod(width, Tuple{Item})` with `width(::Label)` and `width(::Icon)` | `false`: no one method takes each `Item` |
+| `hasmethod(width, Tuple{Union{Label,Icon}})` with the same methods | `false` |
+| `hasmethod(f, Tuple{Label, Label})` with `f(::Item, ::Label)` and `f(::Label, ::Item)` | `false`: none of the two wins |
+| `hasmethod(g, Tuple{Item})` with `g(::Any)` | `true` |
+| `hasmethod(Label, Tuple{String})` for `struct Label size::Int end` | `true`: the default constructor converts each value |
+
+So `hasmethod(f, Tuple{T...})` is true when the methods whose types are above `T` at each place have one that wins. This is the answer of
+`ASK_SELECTION` for the slot `f(T...)`: one line.
+
+- [ ] **5.1: `hasmethod`.**
+  - **The form** is `hasmethod(f, Tuple{T1, ..., Tn})`. `f` is the name of a function, or of a struct with an inner method. Each `Ti` is a written
+    type or `typeof(x)` of a variable. The reader refuses each other form with a message. A function as a value comes with step 3, and a type as a
+    value with step 4. `hasmethod` is a function of the language; `Tuple` is a name only in this place, as `GC` is in `GC.gc()`.
+  - **A struct with the default constructor** is refused: Julia gives `true` for each type that the default constructor converts, and the
+    language has no conversion. A limit in [language.md](../../documentation/package/compiler/language.md).
+  - **The name `f`** is a use of the function with the role `USE_NAME`, as a type as a value is. So the binder, `rename` and `uses` see it.
+  - **When the compiler knows each type** (a written type, or `typeof(x)` of a value of an exact type), the checker asks `ASK_SELECTION`. One line
+    gives `true`, and no line gives `false`. Two lines give an error that names both methods, as for a call with exact types. The value is a
+    constant, so a new method changes the code of the caller only where it changes the answer.
+  - **With `typeof(x)` of a value of an open type,** the run process answers. The code reads the type of each such value as `select` does, and calls
+    the new function `has_method` of the run process with the block of `methods f(T)`, which a call `f(x)` also uses. `has_method` finds the
+    winner as `select_method` does. When no method fits, it gives `false`, and the table gets a row without an entry. A later call with these
+    types finds this row and stops with "no method fits". Two methods without a winner stop the run with the message of a call.
+  - **The record of a test** gets each new row of `has_method` too, also a row without an entry. So a new method runs the test again when it
+    changes the answer, as section 6 says.
+  - **A limit:** for two methods without a winner, stock Julia gives `false`, and the language stops the run. The rule of the language finds no
+    winner for some pairs where Julia finds one (section 3), so it can not give `false` there.
+  - **The tests:** functions of `LanguageProgram.gl` that compare with stock Julia (written types, open types, `typeof` of open values, a struct
+    with an inner method), the refusals in the tests of the reader and of the checker, and a test that a new method runs again a test whose
+    `hasmethod` it changes.
+- [ ] **5.2: the message for two methods without a winner,** the second row of the table in section 6, in the answer to an edit.
+  - **Where:** at a call that selects when the program runs. A list of exact types that the caller can have can fit two methods, and none of
+    the methods that fit accepts fewer types than each other one. The run stops for such values, so the agent gets the message before a test
+    runs into it.
+  - **How the checker finds it:** for each pair of methods that can fit the call and of which none accepts fewer types than the other, the meet
+    of the three types at each place: the call, the first method and the second one. A type has one chain of supertypes, so the meet of two
+    types is the lower one, and a union gives the meets of its members. From the exact types in these meets, the checker makes lists of
+    types in a fixed order, and asks `ASK_SELECTION` for each list. The first list with two or more lines gives the message. At most 64 lists
+    for each call, so the check has a bound: a limit.
+  - **The message** names the call, the methods and the list: "the call `width(row.item)` fits `width(A)` and `width(B)` when its values have
+    the types `(C)`, and none of them accepts fewer types". It does not block the function: the program runs.
+  - **In the store:** the answer of `ASK_FUNCTION` gets the list of these notes beside the errors, with their nodes. The answer of an edit gets a
+    field `notes` beside `errors`, with the slot, the line and the message of each note, in both servers. This is a new field, which the plan
+    asks for ("a message that names both").
+- [ ] **5.3: a program that runs,** which is an instance.
+  - A request can give back a value of an open type, `nothing` and a value of `DataType`, and `objectid` takes a value of an open type. The
+    print reads the type in the 8 bytes before the value. The details of the print come before the code of 5.3.
+  - A variable of an open type can hold each struct below its type, so `update` is refused when one of these structs changed.
+  - After `update`, a call that selects uses the methods of the new program. A new block of `methods` has a new address, so it gets new rows,
+    and a row of a block that stays names the slot of its entry, which the program table of the new program gives. A test of an instance shows
+    it: a new method that wins changes the answer of the next request.
+- [ ] **5.4: the report of a fault with open values.**
+  - The traced code of `select`, `open` and `boxed`, and the comparison and the description of a value of an open type: two values are the same
+    when they have one type and the same value of this type. The server gives the comparison the type of each slot `type X` of the program,
+    because a value of an open type can have each of them. The details come before the code of 5.4.
