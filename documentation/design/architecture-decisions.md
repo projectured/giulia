@@ -1591,6 +1591,46 @@ after a rename:           the caller broke `0 <= part && part <= whole` of `comp
 - **Shown by:** "a broken condition ends the run, as in stock Julia" in [LanguageTest.jl](../../test/LanguageTest.jl), with and without copies, and
   "a broken condition, with the names of now" in [ExplanationTest.jl](../../test/ExplanationTest.jl).
 
+## 105. The summary of a method comes from the local facts of each method that it reaches
+
+**Built in [Summary.gl](../../compiler/Summary.gl), [Question.gl](../../compiler/Question.gl) and [Checker.gl](../../compiler/Checker.gl)** by step 4 of
+[a method says what it requires and provides](../../plan/pending/a-method-says-what-it-requires-and-provides.md). **That a condition only reads, by
+rule 2 with a summary of each method: the owner, 2026-12-19. That the summary comes from the local facts of each method that it reaches, and never
+from another summary: the owner, 2026-12-19. The steps, the objects and the four parts of a summary: a proposal.** A condition can change no value
+that existed before it, and can have no effect outside of the program. Two questions find what a method can change:
+
+- `ASK_LOCAL_FACTS` gives the steps of the body of one method over its values, without the methods that it calls: which values a value can be, what a
+  value holds, which values change, which calls there are, what the method gives back, and its effects.
+- `ASK_SUMMARY` asks the local facts of each method that the method reaches, and solves them all together, from summaries that change nothing,
+  until no summary changes. Its answer says which objects of the arguments the method can change, which ones its result can be, which ones a new
+  result can hold, and whether it has an effect outside of the program.
+
+```julia
+function first_part(lists::Vector{Vector{Int}})     # summary: the result can be the parts of argument 1
+    return lists[1]
+end
+function f(lists::Vector{Vector{Int}})
+    requires(add_zero!(first_part(lists)))          # error: a `requires` only reads, add_zero!(Vector{Int}) can change lists
+    requires(add_zero!(copy(lists[1])))             # no error: the change is in a new array
+    return 1
+end
+```
+
+- **Why from the local facts:** a summary that reads the summaries of its callees keeps an old answer when an edit makes a new cycle of calls,
+  because the questions of the cycle then wait for each other. The local facts of a method read no other method, so they make no cycle, and an edit
+  that makes a new cycle gives each summary that reaches it all methods of the cycle.
+- **Why an argument and its parts are two objects:** a method that adds an element to a new array that holds an argument changes the array, not the
+  argument. With one object for an argument and its parts, such a call changed each object that the argument reaches.
+- **The reach of an edit:** a new body gives its method new local facts. Each summary that read them solves again, and each condition whose summary
+  changed gets its check again. A summary with the same answer stops the way, so a new body that writes nothing more reaches no condition.
+- **Rejected:** a summary from the summaries of the callees, for the reason above. **Rejected:** rule 1 of the plan, which refuses each write, also
+  of a value that the function made.
+- **Cost:** only the check of a method with a condition asks a summary. The summary of a method solves the facts of each method that it reaches, so
+  a condition that calls a method high in the calls solves many methods. A summary knows 31 arguments, and the object of the 31st argument is also
+  the object of each argument after it, which is less exact, and never wrong.
+- **Shown by:** "a condition only reads" in [CheckerTest.jl](../../test/CheckerTest.jl), with each form of a write and of an effect, and "an edit
+  that lets a function write reaches only the conditions that can call it" in [QuestionTest.jl](../../test/QuestionTest.jl).
+
 ## Open decisions
 
 | Question | Used now |

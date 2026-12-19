@@ -23,7 +23,9 @@ const ASK_TRACED_CODE = 16                   # as `ASK_CODE`, for a traced run; 
 const ASK_NAME_ROLE = 17                     # what the name of a thing says to an answer: "", `ROLE_TEST` or `ROLE_OTHER`
 const ASK_REQUEST = 18                       # the answer about the code of a request, whose text `make_request_text` gives
 const ASK_SELECTION = 19                     # the methods that fit the slot of a call best, one in each line: one wins, and none says that no method fits
-const KIND_COUNT = 19
+const ASK_LOCAL_FACTS = 20                   # what the body of a method does with the values that can hold an object, without the methods that it calls
+const ASK_SUMMARY = 21                       # which arguments a method can change, which ones its result can hold, and whether it has an effect outside
+const KIND_COUNT = 21
 
 const STATE_NEW = 1                          # no answer for this program is known
 const STATE_MARKED = 2                       # the answer is from before an edit that the question can reach
@@ -74,7 +76,7 @@ end
 # A function can wait for the result type of another one through a long chain of calls. So these questions do not call each
 # other: the computation stops, and `find_answer!` continues with the question that it needs.
 function is_in_chain(kind::Int)
-    return kind >= ASK_RESULT_TYPE && kind <= ASK_CODE
+    return kind >= ASK_RESULT_TYPE && kind <= ASK_CODE || kind == ASK_LOCAL_FACTS || kind == ASK_SUMMARY
 end
 
 function is_input(kind::Int)
@@ -562,6 +564,10 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_request(program, name)
     elseif kind == ASK_SELECTION
         return compute_selection(program, name)
+    elseif kind == ASK_LOCAL_FACTS
+        return compute_local_facts(program, name)
+    elseif kind == ASK_SUMMARY
+        return compute_summary(program, name)
     end
     error("there is no such question")
 end

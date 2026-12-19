@@ -10,7 +10,8 @@ function append_number_field!(bytes::Vector{UInt8}, number::Int)
     append_field!(bytes, make_number_text(number))
 end
 
-function read_field!(reader::TextReader)
+# Move the reader after a field, and return the place of the first byte of the field. Its last byte is before the place of the reader.
+function skip_field!(reader::TextReader)
     first = reader.place
     while get_byte(reader.text, reader.place) != 58
         reader.place = reader.place + 1
@@ -18,10 +19,16 @@ function read_field!(reader::TextReader)
     size = read_integer(reader.text, first, reader.place - 1)
     first = reader.place + 1
     reader.place = first + size
-    return get_text_part(reader.text, first, first + size - 1)
+    return first
 end
 
+function read_field!(reader::TextReader)
+    first = skip_field!(reader)
+    return get_text_part(reader.text, first, reader.place - 1)
+end
+
+# A number makes no text of its own: it is read in the text of the reader.
 function read_number_field!(reader::TextReader)
-    text = read_field!(reader)
-    return read_integer(text, 1, ncodeunits(text))
+    first = skip_field!(reader)
+    return read_integer(reader.text, first, reader.place - 1)
 end

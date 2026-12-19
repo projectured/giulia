@@ -329,7 +329,9 @@ const HARMLESS_STEP = parse(Int, get(ENV, "GIULIA_HARMLESS_STEP", "4"))
         @testset "a change without an effect in many functions of the compiler gives no difference" begin
             ask("branch", "harmless", "main")
             definitions = filter(definition -> startswith(definition.text, "function"), read_definitions(CompilerInJulia.SOURCE))
-            parts = [replace(definition.text, "\n" => "\n    unused_array = [0]\n"; count = 1) for definition in definitions[1:HARMLESS_STEP:end]]
+            # The array comes after the signature, which can take more than one line.
+            parts = [replace(definition.text, r"\)(::[^\n]*)?\n" => signature -> signature * "    unused_array = [0]\n"; count = 1)
+                     for definition in definitions[1:HARMLESS_STEP:end]]
             # The server has the program checked. A check in new questions would hold the compiler a second time.
             test = make_named_program(get_branch_state!(server, "main").checked).definitions["test_example()"].text
             ask("set", "harmless"; input = join([parts; replace(test, r"== \d+\n" => "== 1\n")], "\n"))
