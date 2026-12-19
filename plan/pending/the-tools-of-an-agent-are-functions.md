@@ -103,7 +103,7 @@ documents and records, and not code. Section 10.1 has the count for the steps th
   comment. With a text, it gives the definitions that contain this text, and below each one the lines that contain it.
 - **`--in` limits a query to some groups.** A group is what a file is in git. The function has the same limit as an argument.
 
-Section 10.2 has the rules that step 2 added. [The anatomy](../../documentation/design/system-anatomy.md#the-queries) has an example of each answer.
+Section 10.2 has the rules that step 2 added. [The command reference](../../documentation/guide/command-reference.md#the-queries) has an example of each answer.
 
 ### Change the program
 
@@ -163,7 +163,7 @@ A request can change two things: the instance in which it runs, and the branch o
 
 **Why a copy is necessary.** `error` or a wrong index already leaves the code without an end of the process. But the
 code can have changed half of the data before this point. Decision 25 of
-[the design decisions](../../documentation/design/design-decisions.md#25-a-step-that-breaks-a-limit-does-not-end-the-program)
+[the design decisions](../../documentation/design/architecture-decisions.md#25-a-step-that-breaks-a-limit-does-not-end-the-program)
 names this limit.
 
 **What the rule can not cover:** the world outside. A file that the code wrote and a message that it sent stay. The answer
@@ -421,7 +421,7 @@ The limit of section 11 is 10 ms. [run-measures.jl](../../test/run-measures.jl) 
 
 ### 10.3 What step 3 gave
 
-`set` and `set --whole` are functions in [Binder.gl](../../compiler/Binder.gl) and [WholeText.gl](../../compiler/WholeText.gl). [The anatomy](../../documentation/design/system-anatomy.md#the-edits-by-text) has the
+`set` and `set --whole` are functions in [Binder.gl](../../compiler/Binder.gl) and [WholeText.gl](../../compiler/WholeText.gl). [The command reference](../../documentation/guide/command-reference.md#the-edits-by-text) has the
 form of the text, an example, and a table of what each of the two commands does.
 
 **The rules that step 3 added.** They are proposals of the assistant:

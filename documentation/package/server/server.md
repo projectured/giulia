@@ -1,0 +1,184 @@
+# The server in the language
+
+> **Kind:** design · **For:** developer · **Status:** current · **Stands on:** [system-anatomy.md](../../design/system-anatomy.md), [compiler.md](../compiler/compiler.md)
+
+The folder [server/](../../../server/) holds a server that is a program of the language: the files that [server/groups](../../../server/groups)
+names, in `compiler/` and `server/`. It needs no Julia. This document says which processes it has, how a request goes through them, and what
+each file does.
+
+The agents still use the server of the Julia package ([julia-package.md](../julia/julia-package.md)). The server in the language answers each
+command, and the proof of its store holds. It does not hold each limit of the measures yet, so the change of the default waits
+([delivery-roadmap.md](../../requirement/delivery-roadmap.md)).
+
+## The processes
+
+```
+                        giulia start <folder>
+                                 │ loads the code of the server from the store, or from a seed
+                                 ▼
+ client ── socket ──>         server  ───────────── keeper: holds the store open, writes the log of SQLite into it
+                              │    │
+          a command of a      │    │  each other command
+          branch              ▼    ▼
+                 holder of the branch     a copy of the server ── one request
+                    │  keeps the newest program in memory
+                    ▼
+               a copy of the holder ── one request ──> copies for the machine code, one for each processor
+                    │                              └─> a copy for the tests ──> giulia run-tests ──> a copy for each test
+                    └─ an edit that wrote the new program is the next holder
+```
+
+| Process | What it does | File |
+| --- | --- | --- |
+| the server | waits for events, and gives each request to a holder or to a copy of itself. It keeps no program. | [Server.gl](../../../server/Server.gl), [Server.c](../../../runtime/Server.c) |
+| the keeper | holds the store open while the server runs, so a request opens it in 0.1 ms | [Keeper.gl](../../../server/Keeper.gl) |
+| a holder | keeps the newest program of one branch in memory | [Holder.gl](../../../server/Holder.gl) |
+| a request | a copy of the server or of a holder. It opens the store, answers, and ends. | [Command.gl](../../../server/Command.gl) |
+| a compile process | a copy of a request that compiles a share of the functions | [Code.gl](../../../server/Code.gl) |
+| a test process | a copy of a request that starts `giulia run-tests` | [TestRun.gl](../../../server/TestRun.gl) |
+| an instance | `giulia run-instance`, with the variables of an agent | [Instance.gl](../../../server/Instance.gl), [instance.md](../runtime/instance.md) |
+
+Each request has a process of its own
+([decision 77](../../design/architecture-decisions.md#77-each-request-has-a-process-of-its-own-which-writes-the-store)). So a fault in a request,
+or a request without an end, stops nothing else. The server sends the reason of the fault to the agent, also for a `SIGKILL` of the system. When
+an agent does not wait for its answer, the server ends the process.
+
+## The server is a loop
+
+[Server.c](../../../runtime/Server.c) loads the machine code of the server. It calls `make_state` one time and then `advance` again and again. Each
+call of `advance` waits for one event with `epoll`.
+
+`make_state` does this work in this order:
+
+1. It raises the limit of open files, and opens the newest LLVM of the system with `RTLD_GLOBAL`, so each copy shares the library.
+2. It takes the lock file `lock` of the folder. When another server has the store open, it ends with a message that says so.
+3. It copies its own program to the file `giulia` of the folder, through `giulia.new`, when the folder has another one.
+4. It makes the store ready ([OpenProgram.gl](../../../server/OpenProgram.gl)), and it does the rounds of a first start of a clone ([seed.md](seed.md)).
+5. It starts the keeper, opens the socket file `socket`, and deletes the socket files of old instances.
+6. It prints `The server is ready. Its command is …`.
+
+The server itself keeps only the numbers of some files in its state, and the table of its holders in a file in memory. It gives the files of a
+request to `epoll`, which gives them back with the event. The run process starts the memory of the server again at each event, so nothing else
+lives from one event to the next.
+
+## A holder
+
+A holder is a copy of the server that keeps the newest program of a branch in memory
+([decision 94](../../design/architecture-decisions.md#94-a-holder-keeps-the-newest-program-of-a-branch)). A request of the branch then starts from
+this program, and reads from the store only what the holder does not have.
+
+- **The way of a request.** The server reads the command and the branch of a request with `MSG_PEEK`, and gives the connection to the holder of the
+  branch through a socket pair with `SCM_RIGHTS`. The holder makes a copy for the request with `clone(CLONE_PARENT)`, so the server is the parent
+  of the copy and watches it as each request.
+- **Which commands go to a holder.** `show`, `test`, `uses`, `list`, `compare`, `explain`, `save`, each edit, `start`, `merge` for its target, and
+  `evaluate` and `update` for the branch of their instance. Each other command goes to a copy of the server: `branch`, `delete-branch`, `run`,
+  `load`, `collect`, `forget`, `stop`, `instances`, `write-seed` and `build`.
+- **After an edit.** The copy of an edit that wrote the new program of its branch makes a copy of itself as the next holder, and the server ends the
+  old one. First the copy takes the written program as the one in the store (`keep_written_parts!` in
+  [StoreWrite.gl](../../../server/StoreWrite.gl)), because the answer of the edit reads the program before the edit.
+- **A holder keeps no connection to the store.** It closes its connection after it read its program. Each copy connects again. A copy takes the
+  program of its holder only when the branch still has it with its newest check, and no `collect` changed the store since. Else it reads from the
+  store, and the server ends the holder.
+- **How many.** A holder ends after 10 minutes without a request. The holder that waited longest ends when a new one would be one more than 8.
+  A branch with a name longer than 200 bytes gets no holder.
+
+A read is a copy of the holder today. Step 4 of [the plan of the holder](../../../plan/pending/a-holder-keeps-the-program-of-a-branch.md) moves
+the reads into the holder itself.
+
+## A request
+
+- **The store.** The process of a request opens the store, and reads a thing or a question the first time that the compiler asks for it
+  ([StoredThing.gl](../../../server/StoredThing.gl), [StoredQuestion.gl](../../../server/StoredQuestion.gl)). [store.md](store.md) has the tables.
+- **An edit** writes its program, the check of the program and the move of the branch in one transaction
+  ([StoreWrite.gl](../../../server/StoreWrite.gl)). When another agent moved the branch first, the request merges its edit into the new program and
+  writes again.
+- **A check names its compiler.** A request that opens a program with another compiler checks it again
+  ([decision 78](../../design/architecture-decisions.md#78-a-check-is-apart-from-its-program)).
+- **The libraries of C.** When a request opens a program, it compares the version of each library with the file of now. A new version gives the
+  program a check of its own ([Library.gl](../../../server/Library.gl)).
+- **The machine code.** A request that needs machine code makes a copy of itself for each processor, and each copy compiles a share of the
+  functions. The blocks go into the code file behind the last one ([Code.gl](../../../server/Code.gl), [Llvm.gl](../../../server/Llvm.gl),
+  [CodeBlock.gl](../../../server/CodeBlock.gl)).
+- **The tests.** A copy of the request runs the tests with `giulia run-tests`, so a fault in the run ends only the copy, and the answer of the edit
+  says why under `tests`. A result of a test that passed or failed holds for the answers `ASK_CODE` of the functions that ran.
+
+## The commands that need more than one request
+
+| Command | How it works | File |
+| --- | --- | --- |
+| `uses`, `list`, `compare` | read the things of the programs from the store | [QueryAnswer.gl](../../../server/QueryAnswer.gl) |
+| `merge` | finds the last common programs with a recursive query of SQLite, and merges the things that changed since them | [MergeAnswer.gl](../../../server/MergeAnswer.gl) |
+| `run` | The request stays with its client. It waits with `poll` for the client and for a change of the file `news`, and sends each new program of the branch. A request that adds or moves a branch writes one byte into `news` after its commit. A copy of the request makes each message, so a fault in it gives a refused line, and the program runs on. A run holds a shared lock of a file for its branch in `runs/`, so `delete-branch` refuses while a program runs with the branch ([decision 79](../../design/architecture-decisions.md#79-a-program-that-runs-learns-of-a-new-program-from-a-file)). | [ProgramRun.gl](../../../server/ProgramRun.gl) |
+| `explain` | makes the traced code of the functions that changed, and runs `giulia compare-test-runs` | [Explanation.gl](../../../server/Explanation.gl) |
+| `start`, `evaluate`, `update` | A copy of the holder starts `giulia run-instance` with `CLONE_PARENT`, so the server is its parent. The server keeps a row of the instance in the table of the holders, which does not count in their number. The instance runs a merge of the program of its branch with the branch `tools`, which the store keeps as a program on no branch: `start` and `update` find it or store it, and the first request of `start` sets the variable `program`. `evaluate` asks the instance for the types of its variables, compiles the request with the program of the instance, and sends the code on the same connection. During the code, the copy answers the questions of the tools: a read in a copy of itself, and an edit in its memory (`RequestEdit` in [OpenProgram.gl](../../../server/OpenProgram.gl)), which each later read of the request sees. When the code ended well, the copy stores the edit as `set` does, with `store_edit!` of [EditAnswer.gl](../../../server/EditAnswer.gl), and tells the instance to keep or to drop its new variables ([instance.md](../runtime/instance.md#code-that-reads-and-changes-the-program)). | [Instance.gl](../../../server/Instance.gl), [Tools.gl](../../../server/Tools.gl) |
+| `save` | reads the folder, and writes only the files that changed. A lock of the file `saves` in the store lets one save at a time write. | [SaveAnswer.gl](../../../server/SaveAnswer.gl) |
+| `load` | runs `git rev-parse` and `git rev-list`, and reads the objects through one process of `git cat-file --batch`. Each new commit gets its program in a copy of the request, in a transaction of its own. So the memory of the commit goes back at the end of the copy. | [LoadAnswer.gl](../../../server/LoadAnswer.gl) |
+| `collect` | deletes what no branch needs, and writes a new code file when a block went away | [Collect.gl](../../../server/Collect.gl), [store.md](store.md#what-collect-deletes) |
+| `write-seed`, `build` | write the code of a server, or of one function with all that it reaches, into files | [Seed.gl](../../../server/Seed.gl), [Build.gl](../../../server/Build.gl) |
+
+## The keeper
+
+The keeper is a copy of the server that holds the store open. It waits for a change of the log of SQLite, `store.sqlite-wal`. Then it waits 10 s
+and brings the log into the database. A loss of power can take the changes of this time away. When the keeper ends, the requests go on, and the
+last process that closes the store brings the log into the database.
+
+## The variables of the environment
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `GIULIA_HOLDERS` | 8 | the largest number of holders; 0 gives no holders, and then no instance can start |
+| `GIULIA_HOLDER_PAUSE` | 600 | the seconds without a request after which a holder ends |
+| `GIULIA_INSTANCE_PAUSE` | 3600 | the seconds without a request after which an instance ends |
+| `GIULIA_LLVM` | the newest LLVM of the system, version 20 to 23 | the path of the library of LLVM |
+| `GIULIA_SETTINGS` | none | the settings of the compiler, such as `copy limit=0` ([questions.md](../compiler/questions.md#the-settings-of-the-compiler)) |
+| `GIULIA_SEED` | random | for the tests: the random keys and numbers of an edit then are those of the server in Julia. The seed of an edit is the variable plus the count of the programs that the store made. |
+| `GIULIA_START_ROUND` | set by the server | the round of the first start of a clone. A person does not set it. |
+
+## The files
+
+| File | What it does |
+| --- | --- |
+| [System.gl](../../../server/System.gl) | the calls of the system: files, processes, sockets and times |
+| [Sha256.gl](../../../server/Sha256.gl), [Json.gl](../../../server/Json.gl), [NumberMap.gl](../../../server/NumberMap.gl), [Sort.gl](../../../server/Sort.gl) | the hash function SHA-256; an answer as JSON; a table from a number to a number; the order of some texts |
+| [Database.gl](../../../server/Database.gl) | a thin layer over the SQLite library |
+| [Store.gl](../../../server/Store.gl) | the tables of a store, and the texts in it |
+| [ProgramStore.gl](../../../server/ProgramStore.gl) | a program in the store, as the compiler uses it, and the lines of the programs and the checks |
+| [StoredQuestion.gl](../../../server/StoredQuestion.gl), [StoredThing.gl](../../../server/StoredThing.gl) | the questions and the things of a program in the store, which a request reads at the first ask |
+| [StoreWrite.gl](../../../server/StoreWrite.gl) | writes an edited program into the store, as one change |
+| [OpenProgram.gl](../../../server/OpenProgram.gl) | makes the store ready when the server starts, and opens a program of it for a request |
+| [Library.gl](../../../server/Library.gl) | the libraries of C that a program calls, and their versions |
+| [Llvm.gl](../../../server/Llvm.gl), [CodeBlock.gl](../../../server/CodeBlock.gl), [Code.gl](../../../server/Code.gl) | the library of LLVM; the block of machine code out of an object file; the machine code of the functions of a program in the code file |
+| [TestRun.gl](../../../server/TestRun.gl) | runs the tests of a program with the run process, and keeps their results |
+| [ShowAnswer.gl](../../../server/ShowAnswer.gl) | what the answers say about the definitions of a program: their names, their errors, what calls them, and which can not run |
+| [EditAnswer.gl](../../../server/EditAnswer.gl), [MergeAnswer.gl](../../../server/MergeAnswer.gl), [QueryAnswer.gl](../../../server/QueryAnswer.gl) | the edits of a branch; `merge`; `uses`, `list` and `compare` |
+| [ProgramRun.gl](../../../server/ProgramRun.gl), [Explanation.gl](../../../server/Explanation.gl) | the programs that run; `explain` |
+| [SaveAnswer.gl](../../../server/SaveAnswer.gl), [LoadAnswer.gl](../../../server/LoadAnswer.gl) | the files of a program in a folder of git; the programs of the commits of a repository |
+| [Collect.gl](../../../server/Collect.gl) | `collect` |
+| [Seed.gl](../../../server/Seed.gl), [Build.gl](../../../server/Build.gl) | the seed; an executable |
+| [BranchAnswer.gl](../../../server/BranchAnswer.gl) | `branch` and `delete-branch` |
+| [Keeper.gl](../../../server/Keeper.gl), [Server.gl](../../../server/Server.gl), [Holder.gl](../../../server/Holder.gl), [Instance.gl](../../../server/Instance.gl) | the keeper; the loop of the server; the holders; the instances |
+| [Tools.gl](../../../server/Tools.gl) | the branch `tools`, the merge of an instance, and the answers to the questions of the code of a request |
+| [Usage.gl](../../../server/Usage.gl), [Command.gl](../../../server/Command.gl) | what an agent reads after a wrong command; the answer to each command |
+| [groups](../../../server/groups) | the files of the server in their order. A file uses only the files above it. |
+| [build.jl](../../../server/build.jl) | builds the server with the Julia package, for the tests ([build-guide.md](../../guide/build-guide.md)) |
+
+## The tests
+
+| Test | What it checks |
+| --- | --- |
+| [NewServerTest.jl](../../../test/NewServerTest.jl) | each command, the faults of each kind of process, and the files of a store |
+| [HolderTest.jl](../../../test/HolderTest.jl) | the path of each command through a holder, the pause and the number of the holders |
+| [InstanceCommandTest.jl](../../../test/InstanceCommandTest.jl) | the commands of the instances, and the code that reads and changes the program |
+| [BuildTest.jl](../../../test/BuildTest.jl), [SeedTest.jl](../../../test/SeedTest.jl) | an executable; the seed and the start of a clone |
+
+The random comparisons `servers`, `store` and `exchange` compare this server with the server in Julia
+([testing-guide.md](../../guide/testing-guide.md#the-random-comparisons)).
+
+## Limits of today
+
+- The first request of a branch, and the first one after a `collect`, waits while a new holder reads each thing from the store: with 10,000
+  functions, `show main` takes 193 ms without a holder. Each read is a copy of the holder.
+- The server does not start a new keeper when the keeper ends.
+- The line of an error in the source of a clone is the line in the text of all files of the server together, and not the line of its file.
+- The server holds some limits of the measures only in part. Section 8.6 of
+  [the plan of the compiler](../../../plan/pending/the-compiler-compiles-itself.md) and the plan of the holder have the numbers.

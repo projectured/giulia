@@ -1,0 +1,144 @@
+# The store
+
+> **Kind:** design · **For:** developer · **Status:** current · **Stands on:** [program.md](../compiler/program.md), [questions.md](../compiler/questions.md)
+
+A store is a folder that holds the programs of a project: a SQLite database, the machine code, and the command `giulia` of this store. This
+document says what the folder holds, what each table of the database is, and what `collect` deletes. The two servers write two forms of the
+database. A server refuses a store with another form, because there is no way yet to change an old store into the new form.
+
+## The folder of a store
+
+| File | Server | What it is |
+| --- | --- | --- |
+| `store.sqlite` | both | the database |
+| `store.sqlite-wal`, `store.sqlite-shm` | in the language | the log of SQLite and its index. The keeper brings the log into the database. |
+| `code` | in Julia | the code file |
+| `code-1`, `code-2`, … | in the language | the code file with its number |
+| `giulia` | both | the command of this store, which is a copy of the program in C. `giulia.new` is the copy before it gets its name. |
+| `socket` | both | the socket file of the server |
+| `lock` | in the language | the lock file of the server. One server at a time can open a store. |
+| `news` | in the language | a file that gets one byte after each commit that adds or moves a branch. A program that runs waits for it. |
+| `saves` | in the language | a file whose lock lets one `save` at a time write into folders |
+| `runs/` | in the language | a file for each branch with a program that runs, with the hash of the name of the branch as its name |
+| `instances/` | in the language | the socket file of each instance |
+| `server/` | in the language | the machine code of the server of this store: the three files of a seed ([seed.md](seed.md)) |
+
+## What both forms share
+
+- **A slot** has a number that is the same in each program of the store and never changes. Its name says what the caller knows, such as
+  `~k3f9a2m7qd(Int)` ([decision 19](../../design/architecture-decisions.md#19-a-slot-is-named-by-what-the-caller-knows)).
+- **A program** is a row with its parent. The store keeps only what a program changes against its parent: a thing, one of its four parts, and the
+  new version of the part ([program.md](../compiler/program.md)). So a program can come from each other one: the store reads only the parts that
+  changed between the two.
+- **A branch** is a name and the program that it points to.
+- **A block of machine code** has a key, and a place, a size and a hash in the code file. When a server opens the store, it removes each block
+  whose bytes do not have their hash. The compiler makes such a block again.
+- **A result of a test** holds for one set of slots that ran, with the keys of the code in these slots.
+- **The store keeps no history** of who edited what ([decision 33](../../design/architecture-decisions.md#33-the-store-keeps-no-history)). Git
+  has the history ([git.md](git.md)).
+
+## The store of the server in Julia
+
+The form has the number 5, and 11 tables ([Store.jl](../../../src/Store.jl)). The server keeps the checks and the answers of the compiler in its
+memory, and not in the store.
+
+| Table | What a row is |
+| --- | --- |
+| `slots` | the number of a slot, and its name |
+| `contents` | one content, under its hash |
+| `programs` | a program, with its parent |
+| `origins` | a program, and one program that it was made from: its parent, or the second program of a merge |
+| `changes` | what a program changes against its parent: a thing, one of its parts, and the new version of it. This is a name, a place, the hash of a content, a short number, or nothing. |
+| `branches` | a name, and the program that it points to |
+| `saves` | the hash of the files that `giulia save` wrote or that `giulia load` read, and the program that they have |
+| `commits` | a commit of git, a folder in its repository, and the program that it has there |
+| `code` | a key, and the place, the size and the hash of its block in the code file |
+| `test_runs` | the key of a test, and one set of slots that ran for it |
+| `results` | one such set, a hash of the keys in these slots and of the run process, and the outcome |
+
+## The store of the server in the language
+
+The form has the number 103, and 22 tables ([Store.gl](../../../server/Store.gl)). It keeps all answers of the compiler
+([decision 69](../../design/architecture-decisions.md#69-the-store-keeps-all-answers-of-the-compiler)), because each request is a process of its
+own and has no memory of the request before it.
+
+Each text of this store has a number, and equal texts have the same one: names, contents, places and answers. A name in a row is the number of
+its text. A thing is the number of its long number. The number of a question is the number of its name, times 32, plus its kind.
+
+| Table | What a row is |
+| --- | --- |
+| `texts` | each text, with its number |
+| `slots` | the number in the program table for a slot |
+| `programs` | a program; `parent` is the program that its changes count from |
+| `origins` | each program that a program was made from: its parent, and for a merge also the other one |
+| `branches` | the program of each branch |
+| `saves` | the hash of the files of each program that `save` wrote or that `load` read |
+| `commits` | the program of each commit of git that `load` read, for one folder of its repository |
+| `changes` | the version of a part of a thing from a program on: the number of a text, or a short number; 0 takes the part away |
+| `contents` | what a content says: its kind, its slot, the function of a method, the things that it uses, the fields of a struct, the names that no thing had, and whether it has a use of a field without a number |
+| `users` | which thing used another one, or a name, in any program |
+| `places` | the key that a thing had in a group in any program |
+| `checks` | what a compiler knows about a program; `parent` is the check that it was made from |
+| `states` | the record and the answer of a question from a check on |
+| `records` | all known answers: what a question read, with the answers, and what it gives |
+| `readers` | which question read another one, in any program |
+| `lists` | what a request must find without a name, in any program: the groups, the things with an open use of a field, the questions with an error, the slots that can be tests, the files of libraries, and one item for each `collect` |
+| `compilers` | the hash of all functions and settings of a compiler |
+| `code` | the answer `ASK_CODE` or `ASK_CALLER` and the machine of a block, and its place, its size and its hash in the code file |
+| `code_file` | the number of the code file |
+| `runs` | a test, and one set of slots that ran for it |
+| `results` | one such set, the codes in these slots, and the outcome |
+| `libraries` | the path of a C library, the size and the time of its file, and its version, which is the hash of the file. So a request reads the file of a library again only when its size or its time changed. |
+
+**Lines.** A program or a check stands in a line: each one of a line was made from the one before. A row with the number and the line of its
+program holds in another program of the same line, and the newest of these rows holds. So a request finds the version of a part with one query,
+without a walk through the parents ([ProgramStore.gl](../../../server/ProgramStore.gl)).
+
+**A request and the store.** Each request opens the store for itself, reads from one state of it, and writes at its end. The database runs in
+the WAL mode of SQLite, and only the keeper brings the log into the database. An edit writes its program, its check and the move of its branch in
+one transaction ([StoreWrite.gl](../../../server/StoreWrite.gl)).
+
+**The proof of the store.** The random comparison `store` checks two rules after each command: the compiler makes no answer that its search
+finds in the store, and a new store gives each answer of the kept one ([testing-guide.md](../../guide/testing-guide.md#the-random-comparisons)).
+
+## What `collect` deletes
+
+| What | What stays |
+| --- | --- |
+| programs | the program of each branch, the program of each instance, each program that git has, and each program from which a merge of two of these can start. The changes of a program that goes are joined with those of the next one. |
+| contents | those of these programs |
+| machine code | the code of each function in the program of a branch or of an instance, and of each C function and the description of each type that it needs, for each machine; the code that calls a test or the start function of an executable; and all code that a process can call |
+| results | each result that holds for a test of a branch |
+
+The number of a slot and the number of a program are never used for another one.
+
+`collect` asks each instance for its program before its transaction. An instance that runs a request does not answer, so `collect` is refused until
+the request ends.
+
+Machine code goes only when no process can call it
+([decision 32](../../design/architecture-decisions.md#32-machine-code-goes-only-when-no-process-can-call-it)). The two servers keep this rule in
+different ways:
+
+| | Server in Julia | Server in the language |
+| --- | --- | --- |
+| the code file | one file `code`, which keeps its size. New code goes into the first free place that is large enough. | a file with a number: `code-1`, `code-2`, and so on. When a block went away, `collect` writes the blocks that stay into a new file ([decision 80](../../design/architecture-decisions.md#80-the-code-file-has-a-number-and-collect-writes-a-new-one)). |
+| who can call a block | The server keeps a list of the uses. A test run gives its code free at its end. A program that runs answers each message with one byte after it took the new entries of its table, and then the server gives the code of the old table free. | A request holds a shared lock of the file of its blocks until its end. `collect` deletes an older file only when nobody holds its lock. A program that runs takes a new file with the next program of its branch. |
+| a stop of the server | Its programs stop too, but each one ends its step first. Each process holds a shared lock of the code file (`flock`), and a new server waits up to 5 s until nobody has one. | The lock file `lock` of the folder lets one server at a time open the store. |
+
+## The files
+
+| File | What it does |
+| --- | --- |
+| [Store.jl](../../../src/Store.jl), [Database.jl](../../../src/Database.jl) | the store of the server in Julia: contents, programs and branches; a thin layer over the SQLite library |
+| [TestResults.jl](../../../src/TestResults.jl), [Collect.jl](../../../src/Collect.jl) | the results of tests in the store; `collect` |
+| [Store.gl](../../../server/Store.gl), [Database.gl](../../../server/Database.gl) | the tables of the store of the server in the language, and the texts in it; a thin layer over the SQLite library |
+| [ProgramStore.gl](../../../server/ProgramStore.gl), [StoredThing.gl](../../../server/StoredThing.gl), [StoredQuestion.gl](../../../server/StoredQuestion.gl) | a program in the store as the compiler uses it; its things; its questions |
+| [StoreWrite.gl](../../../server/StoreWrite.gl) | writes an edited program into the store, as one change |
+| [Collect.gl](../../../server/Collect.gl) | `collect` in the server in the language |
+
+## Limits of today
+
+- A store has no way from one form to the next one. A new form needs a new folder, and `giulia load` brings the programs from git.
+- Nobody calls `collect` but an agent. In the server in Julia, the code file does not become smaller.
+- `collect` deletes programs, so a report of a fault can find only an older program where the test passed, or none.
+- The disk space of the store of the server in the language is not measured.

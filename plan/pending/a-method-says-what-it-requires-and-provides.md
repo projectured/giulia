@@ -31,9 +31,9 @@ only for the checks that its level asks for?**
 | speed | A safety level says which checks a run has. A run at level 0 has the code of a program without conditions. |
 | the later stages | The parts in the store, the rule that a condition only reads, and the check that runs are the base of stages 2 to 4. |
 
-The plan serves [GR-FAULT-REPORT](../../documentation/requirement/requirements.md#gr-fault-report),
-[GR-AGENTS-WRITE](../../documentation/requirement/requirements.md#gr-agents-write) and
-[GR-EDIT-COSTS-ITS-REACH](../../documentation/requirement/requirements.md#gr-edit-costs-its-reach).
+The plan serves [GR-FAULT-REPORT](../../documentation/requirement/accepted-requirements.md#gr-fault-report),
+[GR-AGENTS-WRITE](../../documentation/requirement/accepted-requirements.md#gr-agents-write) and
+[GR-EDIT-COSTS-ITS-REACH](../../documentation/requirement/accepted-requirements.md#gr-edit-costs-its-reach).
 
 ## 2. What is decided
 
@@ -92,14 +92,14 @@ The first entry of `callers` is the side that broke a `requires`. For a `provide
 ## 4. A condition in the store
 
 A thing has up to four parts today: name, place, content and number. Each part has versions of its own
-([decision 2](../../documentation/design/design-decisions.md#2-the-program-is-in-a-database)). A method gets two more parts, `requires` and `provides`.
+([decision 2](../../documentation/design/architecture-decisions.md#2-the-program-is-in-a-database)). A method gets two more parts, `requires` and `provides`.
 
 - **A part holds all conditions of its kind,** in their order, as one text. A method without a `requires` has no such part. So a method without conditions
   is in the store as it is today.
 - **A condition is an expression that gives a `Bool`.** It reads the arguments of the method and the things of the program: functions, constants and
   fields. A `provides` also reads the result. A condition does not read a local variable of the body.
 - **The text of a condition has numbers in the place of names,** as a content has
-  ([decision 43](../../documentation/design/design-decisions.md#43-a-content-is-a-text-with-numbers-in-the-place-of-names)): the long number of each thing,
+  ([decision 43](../../documentation/design/architecture-decisions.md#43-a-content-is-a-text-with-numbers-in-the-place-of-names)): the long number of each thing,
   and the position of each argument. So a new name of a thing or of an argument gives no condition a new version.
 - **A condition has a level,** 1 or 2 ([section 6](#6-the-safety-level)). A `provides` that reads the result also has the name that it gives to the result.
 - **The table `changes` needs no new column,** because a part is a number there. The store gets a new number for its form, so an older server refuses it.
@@ -117,12 +117,12 @@ A check is the code that computes a condition when the program runs.
 
 - **The check is in the code of the method.** Each `requires` runs at the start of the method, in the order of the part. Each `provides` runs before each
   `return`, and at the end of a function that gives no value. A small function that its callers copy
-  ([decision 18](../../documentation/design/design-decisions.md#18-a-small-function-is-copied-into-its-callers)) brings its checks with it. A call that selects
+  ([decision 18](../../documentation/design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers)) brings its checks with it. A call that selects
   its method when the program runs gets the checks of the method that it selects.
 - **A broken condition is a fault** of the kind that the language has today
-  ([decision 36](../../documentation/design/design-decisions.md#36-a-program-that-ends-its-run-says-why)): the run ends, the outcome is `stopped`, and the
+  ([decision 36](../../documentation/design/architecture-decisions.md#36-a-program-that-ends-its-run-says-why)): the run ends, the outcome is `stopped`, and the
   store does not keep it. The machine in [Machine.c](../../runtime/Machine.c) gets one more kind of fault. When each fault becomes an exception
-  ([decision 50](../../documentation/design/design-decisions.md#50-a-fault-is-an-exception)), a broken condition becomes one too.
+  ([decision 50](../../documentation/design/architecture-decisions.md#50-a-fault-is-an-exception)), a broken condition becomes one too.
 - **The code holds the slot and the number of the condition, and not its text.** So a new name compiles nothing. The server writes the text of the
   condition into the reason, with the names of now, as it does for the errors of the compiler. An executable has no server. So a build writes the texts
   of the conditions that its code checks into the executable, with the names of the program of the build.
@@ -148,13 +148,13 @@ A check is the code that computes a condition when the program runs.
   Without it, the level is 2. An edit runs its tests at level 2.
 - **The compiler reads the level as a setting,** with `ASK_SETTING` of [Question.gl](../../compiler/Question.gl), and only where a method has a condition.
   The text for LLVM has only the checks that run, and this text is the key of the machine code
-  ([decision 29](../../documentation/design/design-decisions.md#29-the-text-for-llvm-is-the-key-of-the-machine-code)). So a method has one code for all levels
+  ([decision 29](../../documentation/design/architecture-decisions.md#29-the-text-for-llvm-is-the-key-of-the-machine-code)). So a method has one code for all levels
   when it has no condition, and when the same conditions run at these levels.
 - **The store keeps a test result under the keys of the code that ran**
-  ([decision 14](../../documentation/design/design-decisions.md#14-a-test-result-depends-only-on-the-code)). So the results of two levels are apart, and each
+  ([decision 14](../../documentation/design/architecture-decisions.md#14-a-test-result-depends-only-on-the-code)). So the results of two levels are apart, and each
   is kept.
 - **A build below level 2 runs the tests at its level first,** and its answer has their results. The tests then check the form of code that people run,
-  as [decision 67](../../documentation/design/design-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests) says. The build writes its file
+  as [decision 67](../../documentation/design/architecture-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests) says. The build writes its file
   also when a test does not pass, as an edit is stored then.
 
 One rule is recorded here for stage 2, and this plan builds nothing for it: the compiler uses a condition as a fact only when the condition runs at this
@@ -169,7 +169,7 @@ not. So the compiler refuses a condition that can change a value that existed be
   a function write gives an error to each method whose condition calls it, and to no other one.
 - **Rule 1, the simple one:** a function only reads when its body has no assignment to a field or to an element, no call of a function of the language
   that changes its argument, such as `push!`, and no call of a C function without the declaration of
-  [decision 9](../../documentation/design/design-decisions.md#9-a-library-is-a-definition). Each function that it calls must also only read.
+  [decision 9](../../documentation/design/architecture-decisions.md#9-a-library-is-a-definition). Each function that it calls must also only read.
 - **Rule 2, the finer one:** as rule 1, but a function can change a value that it made itself, such as an array that it fills and gives back.
 - **Step 1 decides between the two rules** with a count in the source of the compiler and of the server.
 - **`objectid` of a value that can change** takes a number from the run at the first ask. So a condition can not call it for such a value.
@@ -293,8 +293,8 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **Random inputs that the system makes from a `requires`,** to test a method without a written test.
 - **A command that sets one condition alone.** `set` with the definition does it.
 - **The promise of a result type and the declaration of a pure C function.** They are data of the same kind
-  ([decision 22](../../documentation/design/design-decisions.md#22-the-compiler-finds-the-type-of-an-open-call-and-a-promise-is-possible),
-  [decision 9](../../documentation/design/design-decisions.md#9-a-library-is-a-definition)). Their plans decide if they become parts of this form.
+  ([decision 22](../../documentation/design/architecture-decisions.md#22-the-compiler-finds-the-type-of-an-open-call-and-a-promise-is-possible),
+  [decision 9](../../documentation/design/architecture-decisions.md#9-a-library-is-a-definition)). Their plans decide if they become parts of this form.
 
 ## 14. Risks
 
