@@ -53,7 +53,7 @@ function answer_explanation(store::Store, holder::Holder, branch::String, refere
     writer = make_json_writer()
     open_object!(writer)
     write_text_field!(writer, "test", get_text(names, test))
-    write_outcome!(writer, result)
+    write_outcome!(writer, bound, result)
     if result.outcome == OUTCOME_PASSED
         close_object!(writer)
         return make_shown_answer(show_names(bound, make_text(writer.bytes)))
@@ -89,10 +89,10 @@ function is_test_slot(program::Program, slot::Int)
     return tree.kind == NODE_FUNCTION && length(tree.children[1].children) == 0 && ask(program, ASK_NAME_ROLE, tree.name) == ROLE_TEST
 end
 
-function write_outcome!(writer::JsonWriter, result::TestResult)
+function write_outcome!(writer::JsonWriter, bound::BoundProgram, result::TestResult)
     write_text_field!(writer, "outcome", get_outcome_name(result.outcome))
     if result.outcome == OUTCOME_STOPPED
-        write_text_field!(writer, "reason", result.reason)
+        write_text_field!(writer, "reason", describe_run_fault(bound, result.fault))
     elseif result.outcome == OUTCOME_CRASHED
         write_number_field!(writer, "signal", result.signal)
     end
@@ -109,7 +109,7 @@ end
 
 function find_passed_program(store::Store, number::Int, bound::BoundProgram, test::Int)
     end_time = get_time() + SEARCH_TIME
-    none = PassedProgram(0, bound, TestResult(test, 0 - 1, 0, Int[], ""))
+    none = PassedProgram(0, bound, TestResult(test, 0 - 1, 0, Int[], make_no_fault()))
     # No program before the first one that got the name of the test has it.
     statement = prepare_query!(store, QUERY_FIRST_CHANGE, "SELECT MIN(program) FROM changes WHERE thing = ?")
     bind_number!(statement, 1, find_name_number!(bound.program, find_function_name(bound.program, test)))
@@ -244,7 +244,7 @@ end
 # The answer of the run process. `state` is 1 when a call differs, and 2 when the runs differ and no changed function did it.
 struct RunReport
     state::Int
-    fault::String
+    fault::RunFault
     place::String
     old_value::String
     new_value::String
@@ -328,7 +328,10 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
     end
     reader = AnswerReader(ending.output, 0, make_number_map())
     state = read_answer_word!(reader)
-    fault = read_answer_text!(reader)
+    kind = read_answer_word!(reader)
+    first = read_answer_word!(reader)
+    read_answer_word!(reader)
+    fault = read_traced_fault(reader, new_program.bound.program, kind, first, read_answer_text!(reader))
     place = read_answer_text!(reader)
     old_value = read_answer_text!(reader)
     new_value = read_answer_text!(reader)
@@ -578,13 +581,19 @@ function read_calls!(reader::AnswerReader, program::Program)
     return CallList(total_count, calls)
 end
 
+# The fault of a traced run, whose slot is a number of the program table.
+function read_traced_fault(reader::AnswerReader, program::Program, kind::Int, first::Int, text::String)
+    if is_condition_fault(kind)
+        return RunFault(kind, find_number_slot!(reader, program, rem(first, CONDITION_PLACE_UNIT)), div(first, CONDITION_PLACE_UNIT), text)
+    end
+    return RunFault(kind, 0, 0, text)
+end
+
 # The name of the slot with a number of the program table.
 function find_number_slot!(reader::AnswerReader, program::Program, number::Int)
     name = find_value(reader.names, number)
     if name == 0
-        statement = prepare_query!(program.store.store, QUERY_SLOT_OF_NUMBER, "SELECT slot FROM slots WHERE number = ?")
-        bind_number!(statement, 1, number)
-        name = load_name!(program, take_number!(statement))
+        name = find_slot_of_number(program, number)
         set_value!(reader.names, number, name)
     end
     return name
@@ -603,23 +612,11 @@ function get_expression(bound::BoundProgram, call::TracedCall)
     if call.node == 0
         return ""
     end
-    text = find_shown_expression(bound, find_slot_thing(bound, call.slot), call.node)
+    text = make_one_line(find_shown_expression(bound, find_slot_thing(bound, call.slot), call.node))
     bytes = UInt8[]
-    is_space = false
-    for index in 1:ncodeunits(text)
-        byte = codeunit(text, index)
-        if byte == UInt8(32) || byte >= UInt8(9) && byte <= UInt8(13)
-            if !is_space
-                push!(bytes, UInt8(32))
-            end
-            is_space = true
-        else
-            push!(bytes, byte)
-            is_space = false
-        end
-    end
+    append_text!(bytes, text)
     if count_characters(bytes) <= 100
-        return make_text(bytes)
+        return text
     end
     shortened = UInt8[]
     count = 0
@@ -690,7 +687,11 @@ function write_difference!(writer::JsonWriter, program::TracedProgram, report::R
             write_text_field!(writer, "place", report.place)
         end
         write_text_field!(writer, "before", report.old_value)
-        write_text_field!(writer, "now", report.new_value)
+        now = report.new_value
+        if now == ""
+            now = describe_run_fault(bound, report.fault)
+        end
+        write_text_field!(writer, "now", now)
         write_callers!(writer, bound, report.difference_calls, length(calls))
         close_object!(writer)
         return
@@ -716,9 +717,19 @@ function write_difference!(writer::JsonWriter, program::TracedProgram, report::R
     write_text_field!(writer, "note", combine_texts(parts))
 end
 
+# The reason of the end of a run at a call. A fault in a condition names this condition.
+function describe_end_of_run(bound::BoundProgram, fault::RunFault, call::TracedCall)
+    reason = describe_run_fault(bound, fault)
+    if is_condition_fault(fault.kind) || call.node == 0
+        return reason
+    end
+    definition = show_definition(bound, find_slot_thing(bound, call.slot))
+    return describe_fault_at_node(read_shown_tree(bound, definition), definition, get_text(bound.program.names, call.slot), call.node, reason)
+end
+
 # Where the run ended, when it gave no result, and the last calls of the test, when it ran alone.
 function write_run!(writer::JsonWriter, bound::BoundProgram, report::RunReport)
-    if report.fault != ""
+    if !is_no_fault(report.fault)
         call = report.fault_calls.calls[1]
         # The report has the callers of the call that differs already.
         last = 0
@@ -730,7 +741,7 @@ function write_run!(writer::JsonWriter, bound::BoundProgram, report::RunReport)
         end
         write_key!(writer, "ended")
         open_object!(writer)
-        write_text_field!(writer, "reason", report.fault)
+        write_text_field!(writer, "reason", describe_end_of_run(bound, report.fault, call))
         write_text_field!(writer, "call", describe_call(bound, call))
         write_open_field!(writer, "expression", get_expression(bound, call))
         write_callers!(writer, bound, report.fault_calls, last)

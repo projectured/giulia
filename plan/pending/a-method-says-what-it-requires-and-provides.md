@@ -1,7 +1,10 @@
 # A method says what it requires and what it provides
 
-> **Status (2026-12-19):** written after a discussion with the owner, who decided its main points on the same day. The owner did not approve it for
-> implementation yet, and decides when its steps start. It is stage 1 of four stages. The other three stages have no plan.
+> **Status (2026-12-19):** written after a discussion with the owner, who decided its main points and approved it on the same day ("yes, commit it
+> and start step 1"). It is stage 1 of four stages. The other three stages have no plan. Step 1 is done ([section 15](#15-the-results-of-step-1)).
+> No rule passed 90 % of the functions with `is_` or `has_`, so the plan stopped, and the owner chose rule 2 with a summary for each method
+> (decision 6 of [section 2](#2-what-is-decided)). Step 2 is done ([section 17](#17-the-results-of-step-2)). Step 3 is done ([section 19](#19-the-results-of-step-3)), with the owner's decision
+> that a broken condition is data until something shows it ([section 18](#18-step-3-the-design-in-the-work)). Step 4 is next.
 
 ## 1. The goal
 
@@ -46,6 +49,7 @@ The owner decided these points on 2026-12-19.
 | 3 | A condition is data of the database: a field of a thing. The design does not start with the text of a program. |
 | 4 | In stage 1, a method has the conditions, and not a function. |
 | 5 | A safety level says which checks run. It is a setting of a run, with the levels 0 to 2, and each condition has a level of its own. |
+| 6 | A condition only reads by rule 2 of [section 7](#7-a-condition-only-reads): it changes no value that existed before the check, and has no effect outside of the program. The compiler gives each method a summary of its writes. The owner chose this after step 1 ("yes"). |
 
 All other choices in this plan are proposals of the assistant.
 
@@ -56,15 +60,15 @@ The method `get_share(Int, Int)` has three parts in the store that hold code:
 | Part | What it holds |
 |---|---|
 | content | the text of the method without its conditions |
-| requires | `0 <= part <= whole`, with the level 1. The part holds `part` and `whole` as the arguments 1 and 2. |
-| provides | `0 <= share <= 100`, with the level 2. `share` is the name that this condition gives to the result. |
+| requires | `0 <= part && part <= whole`, with the level 1. The part holds `part` and `whole` as the arguments 1 and 2. |
+| provides | `0 <= share && share <= 100`, with the level 2. `share` is the name that this condition gives to the result. |
 
 `show` prints the three parts as one definition ([section 8](#8-the-text)):
 
 ```julia
 function get_share(part::Int, whole::Int)
-    requires(0 <= part <= whole)
-    provides(share -> 0 <= share <= 100)
+    requires(0 <= part && part <= whole)
+    provides(share -> 0 <= share && share <= 100)
     return div(part * 100, whole)
 end
 ```
@@ -81,13 +85,13 @@ What a run gives, for each level of the run:
 
 ```json
 {"test": "test_report()", "outcome": "stopped", "passed_in": null,
- "ended": {"reason": "the caller broke `0 <= part <= whole` of `get_share(Int, Int)`",
-           "call": "get_share(500, 100)", "expression": "requires(0 <= part <= whole)",
+ "ended": {"reason": "the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`",
+           "call": "get_share(500, 100)", "expression": "requires(0 <= part && part <= whole)",
            "callers": [{"call": "test_report()", "expression": "get_share(500, 100)"}]}}
 ```
 
 The first entry of `callers` is the side that broke a `requires`. For a `provides`, the reason is
-``` `get_share(Int, Int)` broke its `0 <= share <= 100`, with share = 500 ```, and the side is the call itself.
+``` `get_share(Int, Int)` broke its `0 <= share && share <= 100`, with share = 500 ```, and the side is the call itself.
 
 ## 4. A condition in the store
 
@@ -167,11 +171,18 @@ not. So the compiler refuses a condition that can change a value that existed be
 
 - **The rule is a question of the compiler:** does this method only read? The answer has a record of what it read, as each answer. So an edit that lets
   a function write gives an error to each method whose condition calls it, and to no other one.
-- **Rule 1, the simple one:** a function only reads when its body has no assignment to a field or to an element, no call of a function of the language
-  that changes its argument, such as `push!`, and no call of a C function without the declaration of
-  [decision 9](../../documentation/design/architecture-decisions.md#9-a-library-is-a-definition). Each function that it calls must also only read.
-- **Rule 2, the finer one:** as rule 1, but a function can change a value that it made itself, such as an array that it fills and gives back.
-- **Step 1 decides between the two rules** with a count in the source of the compiler and of the server.
+- **Rule 2:** a function only reads when it changes no value that existed before its call, and has no effect outside of the program. It can change a
+  value that it made itself, such as an array that it fills and gives back, and a value that a function that it called made. A call of `push!` or an
+  assignment to a field or to an element is a write of the value that it changes. A call of a C function without the declaration of
+  [decision 9](../../documentation/design/architecture-decisions.md#9-a-library-is-a-definition) is an effect outside of the program.
+- **The summary of a method** is the answer of the question. It says three things: which arguments the method can change, whether it has an effect
+  outside of the program, and whether its result can hold a value of an argument. A call reads the summary of the method that it calls, and not its
+  body. The later stages, the memory plan and the tasks can use the same summary.
+- **Rejected: rule 1,** which refuses each assignment to a field or to an element and each call of `push!`, also for a value that the function made.
+  It refuses each function that builds a text or an array, such as `get_text_part`, and it gives no summary.
+- **Rejected: writes that only keep what a read gave,** such as the table of names and the answers of the compiler, as reads. Such a write can change
+  what a later read sees: at level 2 a check gives a new name the number 812, and at level 0 the next new name gets 812. The compiler can not check a
+  declaration that a write only keeps a value.
 - **`objectid` of a value that can change** takes a number from the run at the first ask. So a condition can not call it for such a value.
 - **The rule does not cover time and memory.** A check uses both. A condition that never ends is a fault of the program, which the time limit of a test finds.
 
@@ -212,7 +223,9 @@ The table says what must occur. Step 6 compares it with the real server. `get_sh
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit. No step needs closures, macros or
 exceptions. The program is useful after step 3.
 
-- [ ] **Step 1: the probe.** No change of the compiler. Three counts, with files in [probe/](../../probe/):
+- [x] **Step 1: the probe.** Done 2026-12-19, with the results in [section 15](#15-the-results-of-step-1): rule 1 passes 78 % and rule 2 passes 81 % of
+  the functions with `is_` or `has_`, rule 2 passes 84 % of the conditions, and the checks cost at most 1.7 %. The first limit does not hold, so the
+  plan stopped for a decision of the owner, who chose rule 2. No change of the compiler. Three counts, with files in [probe/](../../probe/):
   1. how many functions in `compiler/` and `server/` only read, by rule 1 and by rule 2 of [section 7](#7-a-condition-only-reads), and how many of
      those whose name starts with `is_` or `has_`;
   2. the conditions that the assistant writes for 50 functions of the compiler: how many are a `requires`, how many are a `provides`, and how many
@@ -222,15 +235,15 @@ exceptions. The program is useful after step 3.
 
   *Done when* this plan has the three results, and names rule 1 or rule 2. **The plan stops for a decision of the owner** when the selected rule passes
   fewer than 90 % of the functions with `is_` or `has_`, when the plan can say fewer than 80 % of the 50 conditions, or when the checks cost more than 3 %.
-- [ ] **Step 2: the parts.** Sections 4 and 8: the two parts in the store, the reader and the printer, the binder with the numbers of things and the
+- [x] **Step 2: the parts.** Done 2026-12-19, with the results in [section 17](#17-the-results-of-step-2). Sections 4 and 8: the two parts in the store, the reader and the printer, the binder with the numbers of things and the
   positions of arguments, the errors of the checker, `merge`, `compare`, `list`, `uses`, `save` and `load`. No check runs yet.
   *Done when* the text that `show` gives comes back with the same versions of each part after 1,000 random edits, and each row of
   [section 9](#9-the-cost-of-an-edit) has the right parts with a new version.
-- [ ] **Step 3: the checks.** Section 5, at level 2 only: the checks in the text for LLVM, the fault in the machine, the reason with the text of the
+- [x] **Step 3: the checks.** Done 2026-12-19, with the results in [section 19](#19-the-results-of-step-3). Section 5, at level 2 only: the checks in the text for LLVM, the fault in the machine, the reason with the text of the
   condition, `explain`, traced code, and the two functions for stock Julia.
   *Done when* each rule of section 5 has a test that compares with stock Julia, and the rows of the example of [section 3](#3-an-example) for level 2
   come from the real server.
-- [ ] **Step 4: the rule.** Section 7, with the rule that step 1 selected.
+- [ ] **Step 4: the rule.** Section 7: rule 2, with the summary of each method.
   *Done when* each form of a write in the language has a test with a condition that the compiler refuses, and an edit that lets a function write gives
   an error only to the methods whose condition can reach it.
 - [ ] **Step 5: the levels.** Section 6: the level of a condition in its part and in the text, the option `--safety`, the setting of the compiler, and the
@@ -311,3 +324,273 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **Other plans change the same files** of the compiler, such as the checker and the text for LLVM. The branch of a step takes `main` often.
 - **The size of an executable** has a limit in the plan of the executables. Measure 5 guards the program without conditions. A program with
   conditions carries their texts.
+
+## 15. The results of step 1
+
+Step 1 ran on 2026-12-19 on the source of `main` at `a180eb9`, with three probes:
+[count-reading-functions.jl](../../probe/count-reading-functions.jl) for count 1,
+[conditions-of-50-methods.jl](../../probe/conditions-of-50-methods.jl) for count 2 and for the copy of count 3, and
+[condition-costs.jl](../../probe/condition-costs.jl) for count 3.
+
+**The plan stops for a decision of the owner.** No rule passes 90 % of the functions with `is_` or `has_`. The two other limits hold.
+
+| Limit of step 1 | Result | Holds |
+|---|---|---|
+| the selected rule passes 90 % of the functions with `is_` or `has_` | rule 1 78 %, rule 2 81 %, in the compiler program | no |
+| the plan can say 80 % of the conditions | rule 1 82 %, rule 2 84 %, in both programs | yes |
+| the checks cost at most 3 % | 0.2 % to 1.7 % | yes |
+
+### Count 1: the functions that only read
+
+The files of `compiler/` belong to two programs. The compiler program has the files that [CompilerInJulia.jl](../../src/CompilerInJulia.jl) names, with
+`NoStore.gl`. The server program has the files that [groups](../../server/groups) names, with `server/StoredThing.gl` in the place of `NoStore.gl`. A call
+goes to a method of its own program, so the probe counts each program alone. A function passes when each of its methods passes.
+
+| Program | Functions | Rule 1 | Rule 2 | Rule 2, ask | Rule 2, kept |
+|---|---|---|---|---|---|
+| compiler, `compiler/`, with `is_` or `has_` | 103 | 80 (78 %) | 83 (81 %) | 85 (83 %) | 90 (87 %) |
+| server, `compiler/`, with `is_` or `has_` | 101 | 69 (68 %) | 72 (71 %) | 74 (73 %) | 88 (87 %) |
+| server, `server/`, with `is_` or `has_` | 38 | 20 (53 %) | 20 (53 %) | 20 (53 %) | 30 (79 %) |
+| compiler, `compiler/`, all | 772 | 180 (23 %) | 232 (30 %) | 238 (31 %) | 277 (36 %) |
+| server, `compiler/`, all | 744 | 149 (20 %) | 196 (26 %) | 201 (27 %) | 254 (34 %) |
+| server, `server/`, all | 656 | 73 (11 %) | 122 (19 %) | 122 (19 %) | 208 (32 %) |
+
+In the variant *ask*, a call of `ask` is a read. In the variant *kept*, a call of a method that keeps what it read is a read: `ask`, `get_number!`,
+`get_thing!`, `get_named_things!`, and the methods that read the store, which the list `KEPT` of the probe names. Each of these methods also changes a
+value that a later read can see, such as the number of a new name. So neither variant is a rule of this plan.
+
+The writes that the functions with `is_` or `has_` reach, by rule 2:
+
+- **The table of names.** `get_number!` gives a new text a number. 16 functions of the compiler program and 37 of the server program reach it. Its read
+  form `find_number` gives 0 for a new text.
+- **The store.** The server reads the store with SQLite, and keeps what it read: `load_thing!`, `prepare_query!`, `next_row!` and others. 31 functions
+  of the server program reach it.
+- **The entries of things.** `get_thing!` and `get_named_things!` make the entry of a thing at the first read. 8 functions reach them.
+- **A reader that moves on.** `get_token` moves `parser.place` past new lines. 2 functions reach it, and 6 more read a text again with
+  `read_definitions`, which also gives names numbers.
+- **The system.** `has_file` and `is_folder` call `access` and `stat`.
+
+Rule 2 passes more of the other functions than rule 1, because these functions fill an array or a text that they made: 54 % against 38 % of the
+functions with `get_` in the compiler program, and 50 % against 26 % of the functions with no prefix.
+
+The probe reads the syntax with the parser of Julia, and not the types. A call goes to each method with its name and its count of arguments. So the
+probe can refuse a method that the compiler would pass, and it passes no method that the compiler would refuse.
+
+### Count 2: the conditions of 50 methods
+
+The sample is 50 of the 772 methods of the compiler program, at random with a fixed seed. The probe names the 50 methods, and has each condition.
+
+| | Count |
+|---|---|
+| methods with a condition | 46 of 50 |
+| conditions | 94: 47 `requires`, 47 `provides` |
+| conditions that the plan can say | 85 (90 %): 47 `requires`, 38 `provides` |
+| conditions that need the value before the call | 9 (10 %), each one a `provides` |
+| rule 1 passes them in both programs | 77 (82 %) |
+| rule 2 passes them in both programs | 79 (84 %) |
+| rule 2 with the variant *kept* passes them in both programs | 80 (85 %) |
+
+- **No `requires` needs more than the plan has.** Each condition that the plan can not say is a `provides` that compares with the value before the call,
+  such as "the printer has one byte more than before".
+- **Rule 2 refuses 6 of the 85 conditions.** Two call `ask_tree`, which asks a question. Two call `load_thing!`, and one calls `is_placed_before`, which
+  read the store in the server program. One reads the content of a thing again, which gives names numbers. Rule 1 also refuses the two conditions that
+  compare a part of a text, because `get_text_part` fills an array that it made.
+- **A condition in a file of `compiler/` belongs to both programs.** Three conditions pass a rule in the compiler program and not in the server program,
+  because `load_thing!` only reads in the first one and reads the store in the second one.
+- **3 of the 94 conditions were wrong when the assistant first wrote them.** Each one stopped a run at once, with the name of its method: one in the
+  precompile, which runs the compiler in Julia over its own source, and two in the tests of the copy. The probe lists them with their reasons. One was a
+  condition of `set_text!` on an input that the method refuses with a message, so the condition turned the message into a stop.
+
+### Count 3: the cost of the checks
+
+The 82 conditions that rule 2 passes in the compiler program are `if` and `error` in a copy of the checkout, with 6 helpers. Both builds compile the same
+source, the one without checks, in turns: 7 runs each, two rounds, on two fixed cores. Each cell has the median of 7 runs, for each round.
+
+| Part of one compile | Without checks | With checks |
+|---|---|---|
+| the machine code of the compiler: the reader, the binder and the questions | 0.2397 s, 0.2397 s | 0.2437 s, 0.2402 s |
+| the whole compile, with LLVM | 4.051 s, 4.044 s | 4.077 s, 4.106 s |
+
+- The checks cost 0.2 % to 1.7 % of the part that runs in the machine code of the compiler, and the ranges of the runs overlap. LLVM takes 3.2 s of the
+  whole compile, and no check runs there. A first measure with 83 checks gave 0.6 % and 0.0 %.
+- 23 of the 46 methods with checks ran in the compile, among them `make_text`, `is_byte_in`, `take_comments!`, `skip_quoted!` and `parse_expression!`.
+  The others belong to the binder, the edits and the merge.
+- The tests of the copy pass with the 82 checks: 37 files, 69,334 checks.
+
+### The decision of the owner
+
+**The owner chose proposal 1 (2026-12-19, "yes"):** rule 2, with the summary of each method of [section 7](#7-a-condition-only-reads). Step 2 starts.
+
+The limit of 90 % does not hold for either rule. The direct measure, count 2, holds for both. These are the proposals of the assistant:
+
+1. **Rule 2, and step 2 starts (recommended).** It is the rule of [section 7](#7-a-condition-only-reads) in its meaning: a condition changes no value that
+   existed before the check. It passes each function that builds a text or an array of its own, which a condition often calls. The cost is a question
+   more in step 4, with the sources of a result. The 19 % of the functions with `is_` or `has_` that it refuses stay callable in a body, and a condition
+   that needs one of them stays an `error` in the body.
+2. **Rule 1.** It is the simplest question. It refuses each function that builds a text, such as `get_text_part`, so an agent can not compare a part of
+   a text in a condition. It passes 2 conditions fewer of the 94.
+3. **A rule with kept values.** A declaration says that a write only keeps what a read gave, as the table of names and the store do. It is a new
+   mechanism, and it passes 1 condition more of the 94 than rule 2.
+4. **Read forms in the source.** The functions that a condition can call use `find_number` in the place of `get_number!` where they only look up a name.
+   This is a change of the compiler, apart from the rule, and it raises the count of each rule.
+
+## 16. Step 2: the design in the work
+
+These are proposals of the assistant, made when step 2 started. They follow sections 4 and 8.
+
+- **A thing has two more fields,** `requires` and `provides`, beside `content`. Each one is a text, and `""` when the method has no condition of its
+  kind. A part holds its conditions as the printer writes them at the start of the body, with the indent of the body and their comments. So the
+  join of the parts puts the lines into the definition without a change.
+- **An argument in a part is `var"#2"`** for the second argument. Only the printer writes this form, into a part, and only the join of the parts reads
+  it. The lexer refuses it in each text that it reads, so an agent can not write it, and a definition that the compiler gets has the names of the
+  arguments.
+- **The binder splits a definition.** After it binds the names, it takes the conditions out of the tree, prints the content without them, and prints
+  each part with the positions of the arguments. Each place that sets a definition from a tree uses this split.
+- **The join gives one text.** `read_content` and the text that the compiler gets join the three parts before they read them. So the checker, the
+  uses, the notes and the numbers of the nodes see one definition, and a method without a condition costs nothing more. The conditions go behind the
+  line that ends the signature.
+- **The tree has two more kinds of node:** `NODE_REQUIRES` and `NODE_PROVIDES`, each with the condition as its child. A `provides` has the name of the
+  result as its name, or 0. `requires` and `provides` are fixed names in the group of the names with a role in one place.
+- **Each `requires` stands before each `provides`.** The reader refuses another order, because the printer writes the parts in this order.
+- **In step 2, a condition has one argument.** The level as a second argument comes with step 5.
+- **In step 2, a condition gives no code.** The text for LLVM skips it, and stock Julia gets two functions that do nothing. Step 3 makes both check.
+- **A field can have the name `requires` or `provides`.** The compiler has such fields, and a field name stands only behind a `.`. A variable, an
+  argument and a function can not have these names.
+- **The name of the result is new in the method.** No argument and no variable of the body can have it. So a mark of an argument never becomes the
+  name of the result, and the condition reads its result also when this rule gives an error, so that the error comes once.
+
+The merge needed three rules that sections 4 and 8 do not say. They are proposals of the assistant, found by the random merges:
+
+- **A delete on one side and a new condition on the other side give a conflict of the content,** as a delete and a new body do. Without this rule the
+  merge deleted the method, and the new condition was lost.
+- **A condition where only open names got their things is no edit,** as for a content. The merge reads each condition in the content that it came with,
+  and compares only the uses in the conditions.
+- **Merged parts that do not make one definition are a conflict of the content.** The name of the result of a `provides` of one side can be a variable
+  of the body of the other side. The merged program then keeps the definition of the target, and the conflict shows the whole definition of each side.
+  The same check covers the text that a conflict of a condition shows as its source: the merged parts with the source version of each part in conflict.
+- **Rejected:** that the conditions go with a content of other types. `bind` changes the types of a method, and the new condition of the other side was
+  then lost. Each part is merged alone, as section 4 says.
+
+## 17. The results of step 2
+
+- **The tests:** 37 files pass with 69,418 checks. New tests: the reader, the printer and the checker of a condition, a run of a method with
+  conditions against stock Julia, the parts of each edit of [section 9](#9-the-cost-of-an-edit), and five merges.
+- **The rows of section 9:** a new body gives a new version to the content only, a new condition to its part only, a new name of a thing that a
+  condition names to the name of this thing only, and a new name of an argument to the content only. A merge of a new body from one branch and a new
+  condition from the other one has both, without a conflict. Rows 6 and 7 need steps 5 and 4.
+- **The random comparisons:** 20 kinds, 8 to 64 rounds each, give no difference. The random texts of the binder have a `requires` in 30 % and a
+  `provides` in 30 % of the methods, sometimes with a comment, and a `provides` names the result with the name of a constant in 20 % of them. These
+  texts feed the comparisons of the binder, the merges, the files in git, the queries, the whole texts, the two servers, the store and the exchanges.
+  The binder made 5,527 edits in 8 rounds, and 1,091 times each text that `show` gave came back with no new version.
+- **The store** has the form 104, and the seed is made again for it: its code has 936,443 bytes, against 786,537 before.
+- **Facts found:**
+  - The language has no chained comparison, so the example of [section 3](#3-an-example) writes `0 <= part && part <= whole`.
+  - The comparisons that read a content had to read the definition with its conditions: the uses, the kept uses, the compare of two programs, and the
+    files in git.
+  - An agent decides about the conflicts of one method with one text. The merge comparison now chooses one side for each method, and not for each
+    conflict.
+  - `collect` counts the contents, as the server in Julia does, because the table `contents` of the server in the language has a row for each set of
+    conditions of a content.
+  - The test of the exchanges in [LoadTest.jl](../../test/LoadTest.jl) makes 20 steps, not 10: the random texts take more random numbers, and with 10 steps
+    about 17 % of the seeds give 2 exchanges or fewer.
+
+## 18. Step 3: the design in the work
+
+Built, proposals of the assistant:
+
+- **The checks in the code:** `write_conditions!` of [LlvmText.gl](../../compiler/LlvmText.gl) computes each `requires` after the stores of the
+  arguments, and `write_end!` computes each `provides` before the `ret`, also before the end of the call in traced code. The name of the result reads
+  the value of the `return` directly. A copy of a small function is the code of the function itself, so it brings its checks, and its `$0` is the slot
+  of the copied function.
+- **Two new kinds of fault,** `FAULT_REQUIRES = 6` and `FAULT_PROVIDES = 7`, in [LlvmHelper.gl](../../compiler/LlvmHelper.gl) and
+  [Runtime.h](../../runtime/Runtime.h). Their first number is the slot of the method plus the place of the condition in its part times 2³², and
+  the second number is 0, or for a `provides` with a name of the result, the address of a record in the stack: the description of the type of the
+  result, then the value. The machine prints the value from this record, and sets the second number to 0. A broken check goes to a block of its own
+  that calls the stop of the machine, so a check that holds costs one branch.
+- **Traced code notes the node of the condition** before its check, so `explain` gives `"expression": "requires(0 <= part && part <= whole)"`
+  and the call of the method, with the caller as the first entry of `callers`.
+- **Stock Julia:** `add_condition_checks` of [StockJulia.jl](../../test/StockJulia.jl) rewrites each method with conditions. Each `requires`
+  becomes `condition || error(reason)`, and the rest of the body runs as a function of its own, so that each `return` gives its value to the
+  checks of the `provides`. The function sees the arguments, so a `provides` reads them as they are at the `return`. `define_in_julia` and
+  `load_in_julia` use it.
+- **A fault in a condition:** the answer of `test` gives the reason of the fault, as stock Julia does, because a test run notes no nodes. `explain` has
+  the node of the end, so the reason in `"ended"` also names the condition: ``the index 2 is outside, the number of elements is 1, in the `requires`
+  `values[place] > 0` of `get_second(Vector{Int}, Int)` ``. `describe_fault_at_node` of [Condition.gl](../../compiler/Condition.gl) finds the
+  condition around the node, and both servers use it.
+- **A call that selects its method when the program runs** has no test yet, because the language has no such call before
+  [the plan of the calls that select their method](a-call-selects-its-method-when-the-program-runs.md). The check is in the code of the method, so the
+  method that a call selects brings its checks. That plan adds the test.
+- **The server in the language:** the test of `explain` uses the server in Julia. So "a broken condition gives the reason of the server in Julia" in [NewServerTest.jl](../../test/NewServerTest.jl) sends one program with the three kinds of end to both servers, and compares the answers of
+  `test` and `explain`.
+- **A fact:** the conditions are nodes of the tree, so they count for the limit of 20 nodes of a copy
+  ([decision 18](../../documentation/design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers)). So a method with conditions is
+  copied less often. Step 6 measures what this costs.
+
+**Decided by the owner, 2026-12-19: a broken condition is data until something shows it.** The machine keeps a fault as data: its kind, two
+numbers, and a text. Each run process sends this data in its answer, in one form. Whoever shows the reason puts in the names that it has: the server
+the names of now, an executable a table of names from its build (step 5).
+
+- **Why:** the system keeps data with long numbers, and puts in the names only when it shows something, as `explain` does today. A rename while an
+  instance runs compiles nothing, and the next broken condition of the instance then has the new name.
+- **Rejected:** a table of the texts of the conditions in each run, written by the server with the names of the start of the run. Its names go stale
+  when the program changes under a running instance, and it costs work for each version of a program, also when no condition breaks.
+- **For decision 50:** an exception holds this data, and its text is made when the program shows it, as `showerror` makes the text of a
+  `BoundsError` in Julia.
+- **The value of a `provides`:** the run prints it before it ends, because its memory goes. This text is the text of the fault. The description of the
+  type has no names of fields, because the print of Julia shows none, so a new name of a field changes no code.
+- **The shared form:** the test run, the function run, the traced run and the instance send the kind, the two numbers and the text. `giulia run`, a
+  server of its own and an executable write the slot and the place of a broken condition until step 5 gives them a table of names.
+- **In the documents:** [decision 104](../../documentation/design/architecture-decisions.md#104-a-broken-condition-is-data-until-something-shows-it).
+
+## 19. The results of step 3
+
+- **The tests:** 37 files pass with 69,442 checks. New tests: "a broken condition ends the run, as in stock Julia" in
+  [LanguageTest.jl](../../test/LanguageTest.jl), with 13 calls, each with and without copies of small functions; "a broken condition, with the names
+  of now" in [ExplanationTest.jl](../../test/ExplanationTest.jl); and "a broken condition gives the reason of the server in Julia" in
+  [NewServerTest.jl](../../test/NewServerTest.jl).
+- **The rules of section 5:** each has a test that compares with stock Julia: the order of two `requires`, a `provides` at each of two `return`, a
+  `provides` at the end of a function that gives no value, a `provides` that reads a changed argument, a fault in a `requires`, and a result that is a
+  text. Traced code gives the same end. Only the call that selects its method when the program runs waits for its plan
+  ([section 18](#18-step-3-the-design-in-the-work)).
+- **The rows of [section 3](#3-an-example) for level 2** come from the real server: the reason, the call, the expression and the callers of the
+  broken `requires`, and the reason with `share = 500` of the broken `provides`. A rename of `get_share` gives the new name at the next `test`, and
+  compiles nothing.
+- **The random comparisons:** 20 kinds, 8 rounds each, give no difference.
+- **The seed** is made again: its code has 946,491 bytes, against 936,443 before. A clone from it compiles the server in 2 rounds, as before.
+- **Facts found:**
+  - The description of a type had the names of its fields. A new name of a field then changed the code of each method that prints a value of the type,
+    and the print of Julia shows no name of a field. Now the description has none.
+  - A recursive function of the compiler needs a declared result type, as `has_node(tree::Node, number::Int)::Bool`.
+  - SeedTest is near its limit of 60 s when the machine has other work: in the same minute, it took 61.6 s on `main` and 45.2 s on this branch. So
+    one run of the whole suite went over the limit on this branch.
+
+### The merge of `main` after step 3
+
+`main` got abstract types, the calls that select their method, and documents with the structure of projectured. The merge needed these changes:
+
+- `requires` and `provides` are the fixed names 66 and 67, after the new names of `main`, and each sign has a number two higher.
+- The node kinds of the conditions are 32 and 33, because `main` keeps the numbers of the node kinds apart from `KIND_GROUP = 29`.
+- The check of a `provides` gives the arguments and the name of the result the four lists of the checker for each variable, because `main` added
+  the type of now, the known types and the reads of the whole type ([decision 102](../../documentation/design/architecture-decisions.md#102-the-checker-knows-the-type-of-a-variable-behind-a-test)).
+- The name of the result reads its value in `write_name!` of `main`, with the conversion from the result type of the method.
+- The failure of an instance whose edit did not take effect is a fault with the kind 0 and a text.
+- The decisions of the branch are 103 and 104, after the decisions 100 to 102 of `main`. The rows of the branch went into the package documents.
+- The seed is made again: its code has 1,011,131 bytes.
+
+**Two files go over a limit of the test runner, and the cause is in `main`.** 35 of 37 files pass. The other two:
+
+- **ExplanationTest needs 3183 to 3196 MB, and the limit is 3000 MB.** The runner counts the memory of all the processes of a file. On `main` the file
+  needs 2964 to 2975 MB, and at the common base (877a0ba) about 1920 MB. Most of it is garbage: the setup that puts the compiler into a server has a
+  peak of 2608 MB on `main` and 2750 MB on the merge, and after `GC.gc()` the process holds 511 and 504 MB. The regions of the compiler in the server
+  come from `mmap`, and a finalizer frees them ([CompilerMemory.jl](../../src/CompilerMemory.jl)), so the GC of Julia does not know their size and
+  collects late. `--heap-size-hint` changed nothing. The new tests of the conditions do not cause it: without them, the file needs 3195 to 3204 MB.
+- **SeedTest takes 60.5 to 61.3 s, and the limit is 60 s.** Alone, it takes 58.3 and 61.6 s on `main` when the machine has other work.
+- **The comparison of the readers** gives one difference in 8 rounds, on `main` and on the merge, with the seed 1007: the parser of Julia reads the
+  field line ` .. end` of a struct as a field `..` of the type `Any`, and the new reader refuses it with "a value is missing before `..`". The other
+  19 kinds give no difference.
+
+### The second merge of `main` after step 3
+
+`main` got the fix of the memory of the questions ([the plan](../done/the-questions-give-back-their-memory-when-they-start-again.md)), which the
+owner approved on 2026-12-19 for this reason. The merge has no conflict. All 37 files pass with 69,684 checks: `ExplanationTest` needs 2,165 to
+2,176 MB, and `SeedTest` took 57.9 s in the run of all files. The difference of the readers with the seed 1007 stays, because it is in `main`.

@@ -192,6 +192,11 @@ end
     @test print_text("function f(a::Int)\n if a == 1 # one\n else return 2 # two\n end # three\n return 0\nend") ==
           "function f(a::Int)\n    if a == 1                                # one\n    else\n        return 2                             # two\n        # three\n    end\n    return 0\nend\n"
     @test print_text("# only\nconst A = 1\n# two\nconst B = 2") == "# only\nconst A = 1\n\n# two\nconst B = 2\n"
+    # A condition is a statement at the start of the body, with its comments.
+    conditions = "function f(a::Int)::Int\n    # what the caller gives\n    requires(a > 0)\n    provides(r -> r > a)\n    return a + 1\nend\n"
+    @test print_text(conditions) == conditions
+    @test print_text("function f(a::Int) requires(a>0); provides( r->r>a ) ; return a+1 end") ==
+          "function f(a::Int)\n    requires(a > 0)\n    provides(r -> r > a)\n    return a + 1\nend\n"
 
     sources = [read(joinpath(CompilerInJulia.FOLDER, file * ".gl"), String) for file in CompilerInJulia.FILES]
     @test compare_printed([WRITTEN_TEXT; LONG_TEXT; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 3, different = 0)

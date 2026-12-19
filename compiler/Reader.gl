@@ -238,6 +238,7 @@ function check_definition!(reading::Reading, node::Node)
         return
     end
     check_name!(reading, node.name, node.line)
+    check_condition_name!(reading, node.name, node.line)
     name = get_text(reading.names, node.name)
     if node.name >= FIRST_TYPE && node.name <= LAST_TYPE
         add_error!(reading, node.line, combine_texts([name, " is a type of the language"]))
@@ -298,8 +299,23 @@ function check_name!(reading::Reading, name::Int, line::Int)
     end
 end
 
+# A condition has its own form, so only a field can have its name.
+function check_condition_name!(reading::Reading, name::Int, line::Int)
+    if name == NAME_REQUIRES || name == NAME_PROVIDES
+        add_error!(reading, line, combine_texts(["`", get_text(reading.names, name), "` can not be a name here; ", describe_condition_place(name)]))
+    end
+end
+
+function describe_condition_place(name::Int)
+    if name == NAME_REQUIRES
+        return "a `requires` stands only at the start of the body of a method, before each other statement"
+    end
+    return "a `provides` stands only at the start of the body of a method, after each `requires` and before each other statement"
+end
+
 # A variable belongs to one definition, so it is no thing.
 function check_variable_name!(reading::Reading, name::Int, line::Int)
+    check_condition_name!(reading, name, line)
     text = get_text(reading.names, name)
     if is_thing_number(text) || find_short_number(text) != 0
         add_error!(reading, line, combine_texts(["`", text, "` is the name of a thing, so it can not be a variable"]))
@@ -405,9 +421,58 @@ function check_function_definition!(reading::Reading, node::Node)
         reader.gives_value = true
         check_inner_type!(reader, result_type)
     end
-    if check_block!(reader, block, assigned) && reader.gives_value
+    first = check_conditions!(reader, block, assigned)
+    if check_statements_from!(reader, block, first, assigned) && reader.gives_value
         add_error!(reading, node.line, combine_texts(["a path through ", get_text(reading.names, node.name), " ends without `return`"]))
     end
+end
+
+# Check the conditions at the start of the body of a method. A condition reads the arguments, and a `provides` also the result. Return the place of
+# the first statement after them.
+function check_conditions!(reader::PathReader, block::Node, assigned::Vector{Bool})
+    place = 1
+    has_provides = false
+    while place <= length(block.children) && is_condition(block.children[place])
+        statement = block.children[place]
+        result = 0                             # the place of the name of the result in the variables
+        is_new = false
+        was_assigned = false
+        if statement.kind == NODE_REQUIRES && has_provides
+            add_code_error!(reader.reading, statement, "each `requires` stands before each `provides`")
+        elseif statement.kind == NODE_PROVIDES && statement.name != 0
+            check_name!(reader.reading, statement.name, statement.line)
+            check_variable_name!(reader.reading, statement.name, statement.line)
+            # The condition reads its result under this name, also when another variable has the name, which is an error.
+            result = find_variable(reader, statement.name)
+            if result != 0
+                name = get_text(reader.reading.names, statement.name)
+                message = combine_texts(["the result needs a name that no argument and no variable has, ", name, " is one"])
+                add_code_error!(reader.reading, statement, message)
+            else
+                push!(reader.variables, statement.name)
+                push!(assigned, false)
+                result = length(reader.variables)
+                is_new = true
+            end
+            was_assigned = assigned[result]
+            assigned[result] = true
+        end
+        has_provides = has_provides || statement.kind == NODE_PROVIDES
+        check_expression!(reader, statement.children[1], assigned)
+        if result != 0
+            assigned[result] = was_assigned
+        end
+        if is_new
+            pop!(reader.variables)
+            pop!(assigned)
+        end
+        place = place + 1
+    end
+    return place
+end
+
+function is_condition(node::Node)
+    return node.kind == NODE_REQUIRES || node.kind == NODE_PROVIDES
 end
 
 # Check a type that Julia reads inside a function, where a variable with its name hides it.
@@ -447,8 +512,14 @@ end
 # Check the statements of a block. `assigned` says which variables have a value on each path to the block, and after it, on each
 # path to its end. Return whether a path reaches the end of the block.
 function check_block!(reader::PathReader, block::Node, assigned::Vector{Bool})::Bool
+    return check_statements_from!(reader, block, 1, assigned)
+end
+
+# Check the statements of a block from one place to its end.
+function check_statements_from!(reader::PathReader, block::Node, first::Int, assigned::Vector{Bool})::Bool
     can_continue = true
-    for statement in block.children
+    for place in first:length(block.children)
+        statement = block.children[place]
         if !can_continue
             add_code_error!(reader.reading, statement, "this can never run, because no path before it continues")
             return false
@@ -487,6 +558,10 @@ function check_statement!(reader::PathReader, node::Node, assigned::Vector{Bool}
         add_code_error!(reader.reading, node, get_text(reader.reading.names, node.name))
     elseif node.kind == NODE_TYPED_NAME
         add_code_error!(reader.reading, node, NOT_IN_LANGUAGE)
+    elseif node.kind == NODE_REQUIRES
+        add_code_error!(reader.reading, node, describe_condition_place(NAME_REQUIRES))
+    elseif node.kind == NODE_PROVIDES
+        add_code_error!(reader.reading, node, describe_condition_place(NAME_PROVIDES))
     else
         add_code_error!(reader.reading, node, "nothing uses this value; write `return` before it, or give it to a variable")
     end
@@ -556,6 +631,7 @@ end
 function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool})
     if node.kind == NODE_NAME
         check_name!(reader.reading, node.name, node.line)
+        check_condition_name!(reader.reading, node.name, node.line)
         # A name that is no variable can be a constant or a type, and only the checker knows those of the program.
         variable = find_variable(reader, node.name)
         if variable != 0 && !assigned[variable]
@@ -636,6 +712,7 @@ end
 
 function check_called_name!(reader::PathReader, node::Node, name::String)
     check_name!(reader.reading, node.name, node.line)
+    check_condition_name!(reader.reading, node.name, node.line)
     if find_variable(reader, node.name) != 0
         add_code_error!(reader.reading, node, combine_texts([name, " is a variable here, so it can not be called"]))
     end

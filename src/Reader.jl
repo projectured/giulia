@@ -26,6 +26,10 @@ read_definitions(text::String) = @lock COMPILER_LOCK begin
                       for definition in reading.definitions]
 end
 
+"The text of a definition with its conditions, as `compiler/Condition.gl` joins its parts."
+join_definition(content::String, requires::String, provides::String) =
+    isempty(requires) && isempty(provides) ? content : @lock COMPILER_LOCK Compiler.join_definition(get_reader_names(), content, requires, provides)
+
 # The names of the last texts. A program has many contents, and each one is a text, so they share one table. A table holds the memory of
 # each text that it read, so a new one comes after some texts.
 const READER_NAMES = Ref{TextTable}()

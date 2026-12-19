@@ -90,7 +90,7 @@ answer says that only the server in the language has them
 | [CompilerCode.jl](../../../src/CompilerCode.jl) | compiles the compiler, with Julia or with its own machine code. The result runs on each x86-64 processor. |
 | [Compiler.jl](../../../src/Compiler.jl) | a Julia function for each function of the compiler, which calls the machine code |
 | [CompilerMemory.jl](../../../src/CompilerMemory.jl) | the regions of memory of the compiler, and its structs, arrays and texts as Julia sees them |
-| [CompilerMachine.c](../../../src/CompilerMachine.c) | calls the compiler, and gives a fault of it as an error |
+| [CompilerMachine.c](../../../src/CompilerMachine.c) | calls the compiler, and gives a fault of it as an error; it includes Print.c, because the machine prints the value of a broken `provides` |
 | [Runtime.jl](../../../src/Runtime.jl) | compiles the program in C of the folder `runtime/` |
 | [ServerBuild.jl](../../../src/ServerBuild.jl) | builds the server in the language: the program `giulia`, and the folder `seed` with its machine code |
 | [Definition.jl](../../../src/Definition.jl), [Reader.jl](../../../src/Reader.jl) | the head of a definition with its text; reads a text with the compiler, and rejects what is not in the language |
@@ -105,7 +105,7 @@ answer says that only the server in the language has them
 | [Database.jl](../../../src/Database.jl) | a thin layer over the SQLite library |
 | [Store.jl](../../../src/Store.jl) | contents, programs and branches |
 | [Merge.jl](../../../src/Merge.jl) | finds the last common programs of two branches, and gives the merge the parts that differ |
-| [TestRun.jl](../../../src/TestRun.jl) | starts the run process and reads its answers |
+| [TestRun.jl](../../../src/TestRun.jl) | starts the run process, reads its answers, and writes the reason of a fault with the names of now |
 | [TestResults.jl](../../../src/TestResults.jl) | keeps the results of tests in the store |
 | [ProgramRun.jl](../../../src/ProgramRun.jl) | what a program that runs gets at its start and after an edit |
 | [Collect.jl](../../../src/Collect.jl) | deletes what nobody needs |

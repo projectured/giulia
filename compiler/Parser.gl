@@ -254,6 +254,8 @@ function parse_statement!(parser::Parser)::Node
         take_token!(parser)
         skip_block!(parser)
         return finish_other(parser, start, NOT_IN_LANGUAGE)
+    elseif is_condition_start(parser)
+        return parse_condition!(parser)
     end
     return make_guard(parse_expression!(parser, true))
 end
@@ -278,6 +280,45 @@ function make_guard(node::Node)::Node
         push!(then_block.children, statement)
     end
     return Node(NODE_IF, node.name, [node.children[1], then_block, else_block], node.first, node.last, node.line, 0, 0, 0)
+end
+
+# Whether a `requires(` or a `provides(` starts the statement.
+function is_condition_start(parser::Parser)
+    start = parser.tokens[parser.place]
+    next = parser.tokens[parser.place + 1]
+    return start.kind == TOKEN_NAME && (start.name == NAME_REQUIRES || start.name == NAME_PROVIDES) && is_sign(next, NAME_LEFT_PARENTHESIS) &&
+           start.last + 1 == next.first
+end
+
+# A condition of a method, as `requires(0 <= part <= whole)`. A `provides` can give the result a name, as in `provides(share -> share <= 100)`.
+function parse_condition!(parser::Parser)::Node
+    start = take_token!(parser)
+    kind = NODE_REQUIRES
+    if start.name == NAME_PROVIDES
+        kind = NODE_PROVIDES
+    end
+    take_token!(parser)
+    was_in_question = parser.is_in_question
+    was_in_brackets = parser.is_in_brackets
+    parser.is_in_question = false
+    parser.is_in_brackets = false
+    parser.parentheses = parser.parentheses + 1
+    name = 0
+    token = get_token(parser)
+    if kind == NODE_PROVIDES && token.kind == TOKEN_NAME && is_sign(parser.tokens[parser.place + 1], NAME_ARROW)
+        name = token.name
+        take_token!(parser)
+        take_token!(parser)
+    end
+    condition = parse_expression!(parser, false)
+    if !is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS)
+        return fail!(parser, combine_texts(["a `", get_text(parser.names, start.name), "` has one condition, and `)` is missing after it"]))
+    end
+    take_token!(parser)
+    parser.parentheses = parser.parentheses - 1
+    parser.is_in_question = was_in_question
+    parser.is_in_brackets = was_in_brackets
+    return finish_node(parser, start, kind, name, [condition])
 end
 
 # A `break` or a `continue`. Julia takes no `else` behind it in the same line.

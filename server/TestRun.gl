@@ -14,14 +14,50 @@ function get_outcome_name(outcome::Int)
     return names[outcome + 1]
 end
 
-# The result of a test. `used` has each slot whose function ran, also when the test did not end. `signal` is that of a crash, and `reason` says why a test
+# Why a run stopped, as data: the kind of the fault, the slot of the method of a broken condition with the place of the condition in its part, and
+# the text of the fault: that of `error`, the value of a broken `provides`, or what a fault of the language says. A run that did not stop has the
+# kind 0 and no text. The slot is a name in the memory.
+struct RunFault
+    kind::Int
+    slot::Int
+    place::Int
+    text::String
+end
+
+function make_no_fault()
+    return RunFault(0, 0, 0, "")
+end
+
+function is_no_fault(fault::RunFault)
+    return fault.kind == 0 && fault.text == ""
+end
+
+# The fault from the numbers of an answer of a run process. `slots` has the name of each number of the program table.
+function read_run_fault(slots::NumberMap, kind::Int, first::Int, text::String)
+    if is_condition_fault(kind)
+        return RunFault(kind, find_value(slots, rem(first, CONDITION_PLACE_UNIT)), div(first, CONDITION_PLACE_UNIT), text)
+    end
+    return RunFault(kind, 0, 0, text)
+end
+
+# Why a run stopped, with the names of the program and the long numbers of things that `show_names` turns into names. A broken condition has the
+# text of the condition.
+function describe_run_fault(bound::BoundProgram, fault::RunFault)
+    if !is_condition_fault(fault.kind)
+        return fault.text
+    end
+    definition = show_definition(bound, find_slot_thing(bound, fault.slot))
+    return describe_broken_condition(bound.program, definition, get_text(bound.program.names, fault.slot), fault.kind, fault.place, fault.text)
+end
+
+# The result of a test. `used` has each slot whose function ran, also when the test did not end. `signal` is that of a crash, and `fault` says why a test
 # stopped. The slots are names in the memory.
 struct TestResult
     test::Int
     outcome::Int
     signal::Int
     used::Vector{Int}
-    reason::String
+    fault::RunFault
 end
 
 # The result of each test of a program that can run, the tests that can not run with the definition that has the error, and what the run needed.
@@ -151,13 +187,14 @@ function run_tests(use::CodeUse, reached::Vector{Int}, tests::Vector{Int})
     place = 1
     while place <= length(words)
         used = Int[]
-        for offset in 1:words[place + 4]
-            push!(used, find_value(slots, words[place + 4 + offset]))
+        for offset in 1:words[place + 7]
+            push!(used, find_value(slots, words[place + 7 + offset]))
         end
-        size = words[place + 3]
-        start = place + 5 + words[place + 4]
-        reason = read_memory(get_text_address(ending.output) + 8 * (start - 1), size)
-        push!(results, TestResult(find_value(slots, words[place]), words[place + 1], words[place + 2], used, reason))
+        size = words[place + 6]
+        start = place + 8 + words[place + 7]
+        text = read_memory(get_text_address(ending.output) + 8 * (start - 1), size)
+        fault = read_run_fault(slots, words[place + 3], words[place + 4], text)
+        push!(results, TestResult(find_value(slots, words[place]), words[place + 1], words[place + 2], used, fault))
         place = start + div(size + 7, 8)
     end
     return results
@@ -189,7 +226,7 @@ end
 # The kept result of a test, or a result with the outcome -1.
 function find_kept_result(program::Program, test::Int)
     store = program.store.store
-    none = TestResult(test, 0 - 1, 0, Int[], "")
+    none = TestResult(test, 0 - 1, 0, Int[], make_no_fault())
     key = find_question_answer!(program, ASK_CODE, test)
     if key == 0
         return none
@@ -216,7 +253,7 @@ function find_kept_result(program::Program, test::Int)
         if next_row!(statement)
             outcome = read_number_column(statement, 1)
             end_rows!(statement)
-            return TestResult(test, outcome, 0, used, "")
+            return TestResult(test, outcome, 0, used, make_no_fault())
         end
     end
     return none
@@ -358,7 +395,7 @@ function write_test_report!(writer::JsonWriter, bound::BoundProgram, report::Tes
         write_text_field!(writer, "test", names[index])
         write_text_field!(writer, "outcome", get_outcome_name(problem.outcome))
         if problem.outcome == OUTCOME_STOPPED
-            write_text_field!(writer, "reason", problem.reason)
+            write_text_field!(writer, "reason", show_names(bound, describe_run_fault(bound, problem.fault)))
         else
             write_number_field!(writer, "signal", problem.signal)
         end

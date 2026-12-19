@@ -81,7 +81,7 @@ end
 
 function get_kept_text!(texts::Vector{SavedText}, index::Int)
     while length(texts) < index
-        push!(texts, SavedText("", 0, Int[], 0, ""))
+        push!(texts, SavedText("", "", "", 0, Int[], 0, ""))
     end
     return texts[index]
 end
@@ -188,7 +188,10 @@ end
 function keep_thing_text!(bound::BoundProgram, texts::Vector{SavedText}, index::Int, is_for_file::Bool)
     saved = get_kept_text!(texts, index)
     if saved.version == 0 || !is_text_right(bound, index, saved)
-        saved.content = load_thing!(bound, index).content
+        thing = load_thing!(bound, index)
+        saved.content = thing.content
+        saved.requires = thing.requires
+        saved.provides = thing.provides
         saved.answer = get_method_answer(bound, index)
         saved.sources = Int[]
         place = 1
@@ -207,7 +210,9 @@ end
 
 # Whether a text was made from what the program has now.
 function is_text_right(bound::BoundProgram, index::Int, saved::SavedText)
-    if saved.content != load_thing!(bound, index).content || saved.answer != get_method_answer(bound, index)
+    thing = load_thing!(bound, index)
+    if saved.content != thing.content || saved.requires != thing.requires || saved.provides != thing.provides ||
+       saved.answer != get_method_answer(bound, index)
         return false
     end
     place = 1

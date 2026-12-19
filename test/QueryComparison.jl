@@ -34,8 +34,15 @@ function find_written_uses(text)
                 add(code.args[2].value, true)
                 find_code_uses(code.args[1])
             elseif code.head === :call
-                add(code.args[1])
+                # A condition is no call.
+                code.args[1] in (:requires, :provides) || add(code.args[1])
                 foreach(find_code_uses, code.args[2:end])
+            elseif code.head === :->
+                # The name of the result of a `provides` is a name only in its condition.
+                is_new = !(code.args[1] in variables)
+                push!(variables, code.args[1])
+                find_code_uses(code.args[2])
+                is_new && delete!(variables, code.args[1])
             else
                 foreach(find_code_uses, code.args)
             end
@@ -67,7 +74,7 @@ end
 function compare_uses(checked)
     (; program) = checked
     definitions = [thing for (thing, content) in program.contents if content.definition !== nothing]
-    uses = Dict(thing => find_written_uses(program.contents[thing].text) for thing in definitions)
+    uses = Dict(thing => find_written_uses(get_definition_text(program, thing)) for thing in definitions)
     shown(thing) = only(show_names(checked, [get_thing_slot(program, thing)]))
     exact(thing) = only(show_names(checked, [replace(get_thing_slot(program, thing), "~" => "~~")]))
     count = 0
@@ -190,8 +197,8 @@ function compare_versions(before, after)
             content = something(old, new)
             is_said = entry === nothing && content.definition === nothing && !is_group(content) && !startswith(content.text, '#')
             is_said || has_change(kind, show_text(checked, thing)) || error("$slot is $kind, and the answer is $entry")
-        elseif old.hash != new.hash
-            is_group(new) || entry !== nothing || error("$slot has another content, and the answer does not say it")
+        elseif !has_same_definition(before.program, after.program, thing)
+            is_group(new) || entry !== nothing || error("$slot has another definition, and the answer does not say it")
             is_group(new) && continue
             made = apply_lines(show_text(before, thing), get(entry, :lines, []))
             made == show_text(after, thing) || error("the lines of $slot make $made")

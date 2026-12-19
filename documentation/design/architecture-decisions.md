@@ -474,8 +474,9 @@ process to open the library, and the process keeps the address.
 ## 36. A program that ends its run says why
 
 **Built. A proposal.** `error`, an index outside of an array, a division by zero, a number that does not fit, `pop!` of an
-empty array, too much memory, and a missing C function end the run. The outcome is `stopped`, with a reason, such as
-`the index 4 is outside, the number of elements is 3`. The store does not keep this outcome.
+empty array, a broken condition, too much memory, and a missing C function end the run. The outcome is `stopped`, with a reason, such as
+`the index 4 is outside, the number of elements is 3`. The store does not keep this outcome. The reason of a broken condition has the names of now
+([decision 104](#104-a-broken-condition-is-data-until-something-shows-it)).
 
 - **Why:** the reason is what an agent needs first. The same programs stop in stock Julia with an exception.
 - **Rejected:** a crash by a signal, as in the prototype. It can not be told from a fault of the compiler.
@@ -1522,6 +1523,73 @@ it also fits each other one.
 - **Cost:** the check of a function with a loop can run up to four times.
 - **Shown by:** the test "a value of an open type needs a test with `isa`" of [CheckerTest.jl](../../test/CheckerTest.jl), and `run_nothing` of
   [LanguageProgram.gl](../../test/LanguageProgram.gl).
+
+## 103. The conditions of a method are two parts of its thing
+
+**Built in [Condition.gl](../../compiler/Condition.gl), [Merge.gl](../../compiler/Merge.gl) and [StoreWrite.gl](../../server/StoreWrite.gl)** by step 2 of
+[a method says what it requires and provides](../../plan/pending/a-method-says-what-it-requires-and-provides.md). **That a condition is data of the store,
+and that a method has it: the owner, 2026-12-19. The form of the parts and the rules of the merge: a proposal.** A method has the parts `requires` and
+`provides` beside its content. A part holds its conditions as the printer writes them at the start of the body, with their comments, and it names an
+argument by its place, as `var"#2"`. The binder takes the conditions out of the tree of a definition, and `read_content` joins the three parts into one
+text again.
+
+```julia
+function get_share(part::Int, whole::Int)          # an agent sends and reads one definition
+    requires(0 <= part && part <= whole)            # the part `requires`: requires(0 <= var"#1" && var"#1" <= var"#2")
+    provides(share -> 0 <= share && share <= 100)   # the part `provides`
+    return div(part * 100, whole)                   # the content has no condition
+end
+```
+
+- **Why:** a new name of an argument changes only the content, and a new name of a thing changes only the name of this thing. A new condition gives only
+  its part a new version, so a merge takes a new body and a new condition together. The checker, the uses and the notes see one definition, so they
+  need no code of their own for a condition.
+- **Why a text, and not a tree:** a part is stored, compared and merged as a content is.
+- **The merge** works on each part alone. Three rules make a condition a part of the definition, as the body is:
+  1. A delete on one side and a new condition on the other side give a conflict of the content, as a delete and a new body do.
+  2. A condition where only open names got their things is no edit.
+  3. When the merged parts do not make a definition that the reader accepts, the definitions conflict, and the merged program keeps the definition of
+     the target. This occurs when the name of the result of a `provides` of one side is a name in the body of the other side. A conflict shows the
+     merged parts with the source version of each part in conflict, or the whole definition of the source for a conflict of the content.
+- **Rejected:** one part for both kinds of condition, because then a new `requires` and a new `provides` from two branches conflict. **Rejected:** that
+  the conditions go with a content of other types, because `bind` changes the types of a method, and then the new condition of the other side is lost.
+  **Rejected:** a definition of its own for each condition, which repeats the arguments.
+- **Cost:** the store has the form 104, so an older server refuses it, and the seed is made again. The table `contents` of the server in the language has a
+  row for each content with each set of conditions, and `collect` counts the contents, not the rows. A read of a method with conditions joins three texts
+  first.
+- **Shown by:** "the parts of a method with conditions" in [BinderTest.jl](../../test/BinderTest.jl), "the conditions of a method are parts of their own"
+  in [MergeTest.jl](../../test/MergeTest.jl), the conditions in [ReaderTest.jl](../../test/ReaderTest.jl) and [CheckerTest.jl](../../test/CheckerTest.jl),
+  and the random comparisons, whose random texts have conditions.
+
+## 104. A broken condition is data until something shows it
+
+**Built in [LlvmText.gl](../../compiler/LlvmText.gl), [Machine.c](../../runtime/Machine.c), [Condition.gl](../../compiler/Condition.gl) and both
+servers** by step 3 of [a method says what it requires and provides](../../plan/pending/a-method-says-what-it-requires-and-provides.md). **That a fault
+is data, and that whoever shows it puts in the names: the owner, 2026-12-19. The form of the data: a proposal.** The code of a method checks each
+`requires` at its start and each `provides` before each `return`. A broken condition ends the run with the fault `FAULT_REQUIRES` or `FAULT_PROVIDES`.
+The machine keeps each fault as data: its kind, two numbers and a text. For a condition, the first number is the slot of the method and the place of
+the condition in its part, and the text is the value of the method, which the run prints before its memory goes. Each run process that a server reads
+sends this data in its answer, and the server writes the reason with the names of now.
+
+```text
+get_share(500, 100)       the code knows: FAULT_REQUIRES, slot 17, place 1
+the server writes:        the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`
+after a rename:           the caller broke `0 <= part && part <= whole` of `compute_share(Int, Int)`, and nothing compiled again
+```
+
+- **Why:** the store keeps data with long numbers and puts in the names only when it shows something, as `explain` does with its calls. So a new name
+  compiles nothing, and a running instance gives the new name at its next broken condition. When a fault becomes an exception
+  ([decision 50](#50-a-fault-is-an-exception)), the exception holds this data, and its text is made when the program shows it, as `showerror` of Julia
+  makes the text of a `BoundsError`.
+- **The value of a `provides`:** the code passes the address of a record in the stack, with the description of the type of the result that
+  `print_value` reads. The description has no name of a field, because the print of Julia shows none, so a new name of a field compiles nothing.
+- **Rejected:** a table of the texts of the conditions in each run, which the server writes with the names of the start of the run. Its names go stale
+  when the program changes under a running instance, and the server must write it for each version of a program, also when no condition breaks.
+  **Rejected:** the text of a condition in the code, because a new name of an argument then compiles the method again.
+- **Cost:** the answers of the test run, the function run, the traced run and the instance have three more numbers. `giulia run`, a server of its own
+  and an executable have no server that shows the fault, so they write the slot and the place of the condition until each gets a table of names.
+- **Shown by:** "a broken condition ends the run, as in stock Julia" in [LanguageTest.jl](../../test/LanguageTest.jl), with and without copies, and
+  "a broken condition, with the names of now" in [ExplanationTest.jl](../../test/ExplanationTest.jl).
 
 ## Open decisions
 

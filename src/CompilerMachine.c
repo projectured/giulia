@@ -2,6 +2,7 @@
 // gets its region of memory, and what the call made stays in the region.
 
 #include "../runtime/Machine.c"
+#include "../runtime/Print.c"
 #include <errno.h>
 #include <setjmp.h>
 
@@ -12,6 +13,12 @@ static void leave_call(void) { longjmp(start, 1); }
 _Noreturn void fail(const char *message) {
     fprintf(stderr, errno ? "%s: %s\n" : "%s\n", message, strerror(errno));
     _Exit(100);
+}
+
+void *allocate(size_t count, size_t size) {
+    void *memory = calloc(count ? count : 1, size ? size : 1);
+    if (!memory) fail("cannot get memory");
+    return memory;
 }
 
 void *reallocate(void *memory, size_t size) {

@@ -217,6 +217,50 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "the conditions of a method are parts of their own" begin
+        share = "function get_share(part::Int, whole::Int)\n    requires(0 <= part && part <= whole)\n    provides(share -> 0 <= share && share <= 100)\n" *
+                "    return div(part * 100, whole)\nend"
+        with_program(share) do store, edit
+            # One branch changes the body, and the other one a condition: the merge has both.
+            edit("a", "set"; input = replace(share, "part * 100" => "100 * part"))
+            edit("b", "set"; input = replace(share, "share <= 100" => "share < 101"))
+            @test describe(() -> merge_branch!(store, "b", "a")) == []
+            @test contains(show(store, "a"), "    provides(share -> 0 <= share && share < 101)\n    return div(100 * part, whole)\n")
+        end
+        with_program(share) do store, edit
+            # Both change the `requires`: a conflict of this part, which a text decides.
+            edit("a", "set"; input = replace(share, "0 <= part && " => ""))
+            edit("b", "set"; input = replace(share, "part <= whole" => "part < whole"))
+            @test [(conflict.slot, conflict.part) for conflict in describe(() -> merge_branch!(store, "b", "a"))] == [("get_share(Int, Int)", "requires")]
+            merge_branch!(store, "b", "a"; resolutions = Resolutions(replace(share, "0 <= part && part <= whole" => "0 < part"), []))
+            @test contains(show(store, "a"), "    requires(0 < part)\n")
+        end
+        with_program(share) do store, edit
+            # One branch deletes the method, and the other one changes a condition: a conflict, as for a new body.
+            edit("a", "delete", "get_share")
+            edit("b", "set"; input = replace(share, "share <= 100" => "share < 101"))
+            @test [(conflict.slot, conflict.part, conflict.into === nothing) for conflict in describe(() -> merge_branch!(store, "b", "a"))] ==
+                  [("get_share(Int, Int)", "content", true)]
+            @test [(conflict.slot, conflict.part, conflict.from === nothing) for conflict in describe(() -> merge_branch!(store, "a", "b"))] ==
+                  [("get_share(Int, Int)", "content", true)]
+        end
+        with_program(share) do store, edit
+            # The name of the result in one branch is a variable of the body in the other one. The definitions conflict, and each one reads.
+            edit("a", "set"; input = replace(share, "    return div(part * 100, whole)" => "    rate = div(part * 100, whole)\n    return rate"))
+            edit("b", "set"; input = replace(share, "share -> 0 <= share && share <= 100" => "rate -> 0 <= rate && rate <= 100"))
+            conflicts = describe(() -> merge_branch!(store, "b", "a"))
+            @test [(conflict.slot, conflict.part) for conflict in conflicts] == [("get_share(Int, Int)", "content")]
+            @test contains(only(conflicts).from, "provides(rate ->") && contains(only(conflicts).into, "rate = div(")
+        end
+        with_program("function f(x::Int)\n    requires(x == k)\n    return x\nend") do store, edit
+            # A name that gets its thing in one branch is no edit of the condition.
+            edit("a", "set"; input = "const k = 1")
+            edit("b", "set"; input = "function f(x::Int)\n    requires(x == k + 1)\n    return x\nend")
+            @test describe(() -> merge_branch!(store, "b", "a")) == []
+            @test contains(show(store, "a"), "    requires(x == k + 1)\n")
+        end
+    end
+
     @testset "one branch deletes what the other one uses" begin
         with_program(EXAMPLE) do store, edit
             edit("a", "delete", "wrap")

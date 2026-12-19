@@ -146,12 +146,13 @@ function check_kept_uses(sources, after, given)
     for (thing, content) in after.program.contents
         # A group and the name of a function use nothing.
         (thing in given || content.definition === nothing) && continue
-        old_contents = [program.contents[thing] for program in sources if haskey(program.contents, thing)]
-        names = find_content_names(content)
-        any(old_contents) do old_content
-            old_names = find_content_names(old_content)
+        old_texts = [get_definition_text(program, thing) for program in sources if haskey(program.contents, thing)]
+        text = get_definition_text(after.program, thing)
+        names = find_content_names(text)
+        any(old_texts) do old_text
+            old_names = find_content_names(old_text)
             return length(old_names) == length(names) && all(splat(is_same_use), zip(old_names, names))
-        end || error("a use in $(content.text) means another thing than in $(join((old_content.text for old_content in old_contents), " and "))")
+        end || error("a use in $text means another thing than in $(join(old_texts, " and "))")
     end
     for program in sources, (thing, number) in program.short_numbers
         # Two branches can make the same group, each with a number of its own.

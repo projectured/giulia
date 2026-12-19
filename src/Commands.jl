@@ -323,7 +323,8 @@ function find_change_kinds(before::CheckedProgram, after::CheckedProgram, edited
     kinds = map(things) do thing
         (old_content, new_content), (old_name, new_name), (old_number, new_number) = (versions(thing, part) for part in (PART_CONTENT, PART_NAME, PART_SHORT_NUMBER))
         change = old_content === nothing && new_content !== nothing ? "added" : old_content !== nothing && new_content === nothing ? "removed" :
-                 old_content != new_content ? (thing in edited.given ? "changed" : "bound") :
+                 old_content != new_content || any(part -> !=(versions(thing, part)...), (PART_REQUIRES, PART_PROVIDES)) ?
+                     (thing in edited.given ? "changed" : "bound") :
                  old_name != new_name ? (old_name !== nothing !== new_name ? "renamed" : "") :
                  !=(versions(thing, PART_PLACE)...) ? "moved" :
                  # Two branches can make the same group, each with a number of its own. This says nothing to an agent.
@@ -385,7 +386,7 @@ function describe_errors(checked::CheckedProgram, slot::String)
 end
 
 describe_conflict(conflict::MergeConflict) =
-    (; conflict.slot, part = ("name", "place", "content")[conflict.part], from = conflict.source, into = conflict.target)
+    (; conflict.slot, part = ("name", "place", "content", "number", "requires", "provides")[conflict.part], from = conflict.source, into = conflict.target)
 
 "Show a program, a group, or definitions. The first line of a text, and the JSON of a definition, have the number of the program."
 function answer_text!(server::Server, branch::String, references::Vector{String}, has_numbers::Bool)
@@ -453,6 +454,6 @@ end
 
 function describe_problem(checked::CheckedProgram, result::TestResult)
     outcome, used = string(result.outcome), sort_by_names!(checked, collect(result.used_slots))
-    result.outcome == stopped && return (; result.test, outcome, result.reason, used)
+    result.outcome == stopped && return (; result.test, outcome, reason = describe_run_fault(checked, result.fault), used)
     return (; result.test, outcome, result.signal, used)
 end

@@ -196,6 +196,22 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors(procedure * "function f()\n x = put([1], 2)\nend") == Dict("f()" => [(2, "put(Vector{Int}, Int) gives no value")])
     end
 
+    @testset "a condition is a Bool, and a `provides` names the result" begin
+        share = "function get_share(part::Int, whole::Int)\n requires(0 <= part && part <= whole)\n provides(share -> 0 <= share && share <= 100)\n" *
+                " return div(part * 100, whole)\nend"
+        @test isempty(find_check_errors(share))
+        @test find_check_errors("function f(a::Int)\n requires(a)\n provides(r -> r)\n return a\nend") ==
+              Dict("f(Int)" => [(2, "`requires` needs Bool, a gives Int"), (3, "`provides` needs Bool, r gives Int")])
+        @test find_check_errors("function f(a::Int)\n provides(r -> r > 0)\n a = a + 1\nend") ==
+              Dict("f(Int)" => [(2, "f(Int) gives no value, so its `provides` has no result to name")])
+        # The result has the type of the method. The errors keep the order of the lines.
+        @test find_check_errors("function f(a::Int)\n provides(r -> r > a + true)\n return a + true\nend") ==
+              Dict("f(Int)" => [(2, "`+` needs two numbers of one type, it gets Int and Bool"), (3, "`+` needs two numbers of one type, it gets Int and Bool")])
+        # An error in a condition is an error of its method, and a caller is blocked.
+        @test find_check_errors("function f(a::Int)\n requires(a)\n return a\nend\nfunction g()\n return f(1)\nend") ==
+              Dict("f(Int)" => [(2, "`requires` needs Bool, a gives Int")], "g()" => "f(Int)")
+    end
+
     @testset "a variable has one type" begin
         @test find_check_errors("function f()\n x = 1\n x = true\n return x\nend") == Dict("f()" => [(3, "x is Int, the value gives Bool")])
         @test find_check_errors("function f(x::Int)\n x = x < 1\n return x\nend") == Dict("f(Int)" => [(2, "x is Int, the value gives Bool")])

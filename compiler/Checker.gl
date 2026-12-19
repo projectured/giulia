@@ -223,6 +223,7 @@ function check_function_once(program::Program, slot::Int, tree::Node, known_type
         checker.result_type = NAME_NOTHING
     end
     check_statements!(checker, tree.children[3])
+    check_result_conditions!(checker)
     if length(tree.children[1].children) == 0 && ask(program, ASK_NAME_ROLE, tree.name) == ROLE_TEST
         if checker.result_type != 0 && checker.result_type != NAME_BOOL
             type = get_text(program.names, checker.result_type)
@@ -357,7 +358,86 @@ function check_statement_types!(checker::FunctionChecker, statement::Node)
         statement.type = find_call_type!(checker, statement)
     elseif statement.kind == NODE_C_CALL
         statement.type = find_c_call_type!(checker, statement)
+    elseif statement.kind == NODE_REQUIRES
+        check_type_of!(checker, statement.children[1], NAME_BOOL, "`requires`")
     end
+end
+
+# Check each `provides` of a method after its body, when the type of the result is known. It sees the arguments and the name of the result.
+function check_result_conditions!(checker::FunctionChecker)
+    tree = checker.tree
+    argument_count = length(tree.children[1].children)
+    first_error = length(checker.error_nodes) + 1
+    next_node = 0
+    for statement in tree.children[3].children
+        if next_node == 0 && !is_condition(statement)
+            next_node = statement.number
+        end
+        if statement.kind == NODE_PROVIDES
+            # A `provides` runs at each end of the function, so each argument has its whole type.
+            variables = checker.variables
+            variable_types = checker.variable_types
+            now_types = checker.now_types
+            whole_reads = checker.whole_reads
+            checker.variables = Int[]
+            checker.variable_types = Int[]
+            checker.now_types = Int[]
+            checker.whole_reads = Int[]
+            for index in 1:argument_count
+                push!(checker.variables, variables[index])
+                push!(checker.variable_types, variable_types[index])
+                push!(checker.now_types, 0)
+                push!(checker.whole_reads, whole_reads[index])
+            end
+            if statement.name != 0
+                type = checker.result_type
+                if type == NAME_NOTHING
+                    add_check_error!(checker, statement, combine_texts([get_text(checker.program.names, checker.slot),
+                        " gives no value, so its `provides` has no result to name"]))
+                    type = 0
+                end
+                push!(checker.variables, statement.name)
+                push!(checker.variable_types, type)
+                push!(checker.now_types, 0)
+                push!(checker.whole_reads, 0)
+            end
+            check_type_of!(checker, statement.children[1], NAME_BOOL, "`provides`")
+            for index in 1:argument_count
+                whole_reads[index] = checker.whole_reads[index]
+            end
+            checker.variables = variables
+            checker.variable_types = variable_types
+            checker.now_types = now_types
+            checker.whole_reads = whole_reads
+        end
+    end
+    if next_node != 0
+        move_errors_before!(checker, first_error, next_node)
+    end
+end
+
+# Move the errors from a place to the end before each older error of a node from `node` on, so that the errors keep the order of the nodes.
+function move_errors_before!(checker::FunctionChecker, first::Int, node::Int)
+    place = 1
+    while place < first && checker.error_nodes[place] < node
+        place = place + 1
+    end
+    nodes = Int[]
+    messages = String[]
+    for index in 1:(place - 1)
+        push!(nodes, checker.error_nodes[index])
+        push!(messages, checker.error_messages[index])
+    end
+    for index in first:length(checker.error_nodes)
+        push!(nodes, checker.error_nodes[index])
+        push!(messages, checker.error_messages[index])
+    end
+    for index in place:(first - 1)
+        push!(nodes, checker.error_nodes[index])
+        push!(messages, checker.error_messages[index])
+    end
+    checker.error_nodes = nodes
+    checker.error_messages = messages
 end
 
 # A variable that gets its first value in a loop is a variable of this loop. Julia makes a new one in each pass, and the reader

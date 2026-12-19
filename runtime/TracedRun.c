@@ -16,8 +16,9 @@
 //
 // The answer:
 //   1 when a call differs, 2 when the runs differ and no changed function did it, or 0
-//   why the last run of the new program ended before its result, or ""
-//   three texts: the place that differs, and the old and the new value there
+//   why the last run of the new program ended before its result: the kind of the fault, its two numbers, and its text, or 0, 0, 0 and ""
+//   three texts: the place that differs, and the old and the new value there. A value is "" when its run ended there at a broken
+//     condition, whose reason the server writes.
 //   three lists of calls: the call that differs and those that wait for it; the calls that were open when the run ended; the last calls
 //     of the test itself, when no call in the test differs. A list is the number of all its calls, the number of those that follow, and
 //     for each the slot, the number of the expression that it computes, its arguments, and its result
@@ -146,10 +147,16 @@ static void set_fault_text(Side *side, const char *text, int64_t size) {
 // Ends a run that gives no result. It does not go on.
 static void leave_run(void) {
     Side *side = current;
-    int64_t size;
-    const char *fault = get_fault(&size);
-    set_fault_text(side, fault, size);
+    const Fault *fault = get_fault();
+    side->fault_numbers[0] = fault->kind;
+    side->fault_numbers[1] = fault->first;
+    side->fault_numbers[2] = fault->second;
+    set_fault_text(side, fault->text, fault->size);
     leave_side(side, EVENT_FAULT);
+}
+
+static bool is_broken_condition(const Side *side) {
+    return side->fault_numbers[0] == FAULT_REQUIRES || side->fault_numbers[0] == FAULT_PROVIDES;
 }
 
 static bool is_in_time(const Side *side) {
@@ -267,6 +274,7 @@ static void prepare_side(Side *side, const SideInput *input, bool is_all_traced)
     side->event = EVENT_END;
     side->has_started = false;
     side->fault[0] = 0;
+    side->fault_numbers[0] = side->fault_numbers[1] = side->fault_numbers[2] = 0;
 }
 
 static void prepare_signals(void) {
@@ -303,8 +311,9 @@ static void list_calls(const Side *side, const Call *call, CallList *list) {
 
 static void describe_end(const Side *side, const Call *call, Description *description) {
     *description = (Description){0};
-    if (side->event == EVENT_FAULT) add_bytes(description, side->fault, strlen(side->fault));
-    else describe_value(description, side->input, side->input->signatures[call->slot].result, call->result);
+    if (side->event == EVENT_FAULT) {
+        if (!is_broken_condition(side)) add_bytes(description, side->fault, strlen(side->fault));
+    } else describe_value(description, side->input, side->input->signatures[call->slot].result, call->result);
 }
 
 // Describes what the innermost common call gave in both runs, which stand at its end.
@@ -467,6 +476,7 @@ void compare_test_runs(const char *code_path) {
     if (new_side->event == EVENT_FAULT) list_calls(new_side, new_side->call, &fault_calls);
 
     write_number(outcome);
+    for (int index = 0; index < 3; index++) write_number(new_side->fault_numbers[index]);
     write_text(new_side->fault, strlen(new_side->fault));
     write_description(&place);
     write_description(&old_value);

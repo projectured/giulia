@@ -31,6 +31,19 @@ function collect_definition_variables(tree::Node)
     return variables
 end
 
+# The names that the conditions of a method give to its result. Each one is a variable only in its condition.
+function collect_result_names(tree::Node)
+    names = Int[]
+    if tree.kind == NODE_FUNCTION
+        for statement in tree.children[3].children
+            if statement.kind == NODE_PROVIDES && statement.name != 0
+                push!(names, statement.name)
+            end
+        end
+    end
+    return names
+end
+
 # The uses of a definition, in the order of the text. A variable is no use.
 function collect_uses(names::TextTable, tree::Node)
     uses = [make_use(tree, USE_OWNER)]
@@ -50,6 +63,18 @@ function collect_uses(names::TextTable, tree::Node)
             add_type_uses!(uses, names, tree.children[2])
         end
         collect_block_uses!(uses, names, tree.children[3], collect_definition_variables(tree))
+    end
+    return uses
+end
+
+# The uses of the conditions of a method, in the order of the text.
+function collect_condition_uses(names::TextTable, tree::Node)
+    uses = Use[]
+    variables = collect_definition_variables(tree)
+    for statement in tree.children[3].children
+        if statement.kind == NODE_REQUIRES || statement.kind == NODE_PROVIDES
+            collect_block_uses!(uses, names, statement, variables)
+        end
     end
     return uses
 end
@@ -80,6 +105,12 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
         return
     elseif node.kind == NODE_CALL && !is_language_name(node.name)
         push!(uses, make_use(node, USE_CALL))
+    elseif node.kind == NODE_PROVIDES && node.name != 0
+        # The name of the result is a variable only in its condition.
+        inner = copy(variables)
+        push!(inner, node.name)
+        collect_block_uses!(uses, names, node.children[1], inner)
+        return
     end
     for index in 1:length(node.children)
         # The types of a call of C are types of the language.

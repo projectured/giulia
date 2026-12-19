@@ -8,7 +8,8 @@ documents of the parts say how each concept is built, and the last section lists
 ## A program is a set of things in a database
 
 A program of Giulia is not a set of text files. It is a set of **things** in a **store**. A thing is a struct, a field, a function, a method, a
-constant or a group. Each thing has a number that never changes, and up to four parts: a name, a place, a content and a small number.
+constant or a group. Each thing has a number that never changes, and up to six parts: a name, a place, a content, a small number, and the `requires` and the
+`provides` of a method.
 
 ```
  what an agent sees                            what the store has

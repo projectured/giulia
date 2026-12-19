@@ -1,11 +1,11 @@
 # The random comparison of the files in git: a program comes back from its files with the same things, whatever program was there before.
 
-using Giulia: HASH_FILE, PART_CONTENT, PART_NAME, PART_SHORT_NUMBER, compute_hashes, get_files, get_version, load_files
+using Giulia: HASH_FILE, PART_CONTENT, PART_NAME, PART_PROVIDES, PART_REQUIRES, PART_SHORT_NUMBER, compute_hashes, get_files, get_version, load_files
 
 load_helpers("NamedProgram", "BinderComparison")
 
 "What a program has but the keys of the places, which are not in git."
-get_program_parts(program) = Dict((thing, part) => get_version(program, thing, part) for part in (PART_NAME, PART_CONTENT, PART_SHORT_NUMBER)
+get_program_parts(program) = Dict((thing, part) => get_version(program, thing, part) for part in (PART_NAME, PART_CONTENT, PART_SHORT_NUMBER, PART_REQUIRES, PART_PROVIDES)
                                   for thing in keys(part == PART_CONTENT ? program.contents : Giulia.get_texts(program, part)))
 
 """

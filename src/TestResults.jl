@@ -25,7 +25,7 @@ function find_result(store::Store, checked::CheckedProgram, runtime_version::Str
         slots = split(text, '\n')
         all(slot -> haskey(checked.keys, slot), slots) || continue
         rows = run_query!(store.database, "SELECT outcome FROM results WHERE run = ? AND keys = ?", run, compute_result_key(checked, runtime_version, slots))
-        isempty(rows) || return TestResult(test, TestOutcome(only(only(rows))), 0, Set{String}(slots), "")
+        isempty(rows) || return TestResult(test, TestOutcome(only(only(rows))), 0, Set{String}(slots), NO_FAULT)
     end
     return nothing
 end
