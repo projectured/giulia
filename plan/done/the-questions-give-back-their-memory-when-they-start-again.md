@@ -1,6 +1,7 @@
 # The questions give back their memory when they start again
 
-> **Status (2026-12-19):** approved by the owner on 2026-12-19. The owner answered "yes" to the question "Do you want me to make that branch from
+> **Status (2026-12-19):** complete on the branch `free-compiler-memory`, not landed. `ExplanationTest` needs 1,992 to 2,003 MB, against 2,964 to
+> 2,975 MB on `main` ([section 5](#5-the-results)). Approved by the owner on 2026-12-19. The owner answered "yes" to the question "Do you want me to make that branch from
 > `main` and fix the memory of the compiler regions, before the conditions are landed?". The recommendation before it was: "The fix frees the
 > compiler memory when its use ends, not through a finalizer." The other decisions in section 3 are proposed by the assistant and approved with the
 > plan.
@@ -49,7 +50,7 @@ its limit with room for the branch `conditions`.
 - [x] **Step 2.** `ExplanationTest` reads the program of `main` from the server, which has it checked, and not from a new check. The measure of
   step 1 found this second check of the whole compiler at the peak ([section 6](#6-where-the-peak-of-explanationtest-is)). This step is proposed by
   the assistant after that measure: without it, the change does not bring the test under its limit, which is the goal of the branch.
-- [ ] **Step 3.** The checks:
+- [x] **Step 3.** The checks:
   1. `QuestionTest`, and a test file of my own that starts the questions again at each use in rounds of the `proof` comparison. A value of
      the old region that a caller still holds stops this run.
   2. The memory of `ExplanationTest`, three times, against 2,964 to 2,975 MB on `main`.
@@ -77,6 +78,17 @@ its limit with room for the branch `conditions`.
 | steps 1 and 2 | 1,992 to 2,003 MB, three runs | at the end: the questions of the server, 1,632 MB |
 
 Each step takes off a part of its own. Step 1 takes off about 360 MB in the setup, and step 2 about 960 MB at the end.
+
+### Step 3
+
+- `QuestionTest` and the test file with a new start at each use pass (step 1).
+- All 37 test files: 36 pass with 69,607 checks. `SeedTest` goes over its limit of 60 s with 60.4 s, under the load of the whole run. Alone it
+  takes 50.1 and 50.4 s on the branch. On `main` it took 58.3 to 61.6 s alone earlier on the same day, so the limit is a fault of `main`, which
+  this branch does not change.
+- `questions`: 30 rounds, no difference, 10,004,302 answers.
+- `proof`: 30 rounds, no difference, 3,000 edits, 56 new starts of the server.
+- A copy of the branch `conditions` with this branch merged: `ExplanationTest` needs 2,165 to 2,176 MB, and passes with 49 checks. Without this
+  branch it needed 3,183 to 3,196 MB.
 
 ## 6. Where the peak of `ExplanationTest` is
 
