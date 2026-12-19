@@ -77,8 +77,8 @@ end
 describe_question(program, number) = (question = program.questions[number]; (question.kind, get_name(program, question)))
 
 """
-The answer to each question that the definitions of a program and their code need, with the questions that it read. The numbers of the
-sets of compiler functions are different in each program, so such a set has the names of its functions.
+The answer to each question that the definitions of a program and their code need, and the summary of each function, with the questions that
+it read. The numbers of the sets of compiler functions are different in each program, so such a set has the names of its functions.
 """
 function collect_answers(questions)
     (; program) = questions
@@ -90,7 +90,7 @@ function collect_answers(questions)
     end
     get_number(kind, slot) = Compiler.get_question!(program, kind, Compiler.get_number!(program.names, slot))
     waiting = [get_number(Giulia.get_answer_kind(slot), slot) for slot in keys(questions.known.definitions)]
-    append!(waiting, (get_number(Compiler.ASK_CODE, slot) for slot in keys(questions.known.definitions) if endswith(slot, ')')))
+    append!(waiting, (get_number(kind, slot) for slot in keys(questions.known.definitions) if endswith(slot, ')') for kind in (Compiler.ASK_CODE, Compiler.ASK_SUMMARY)))
     foreach(number -> Compiler.find_answer!(program, number), waiting)
     while !isempty(waiting)
         number = pop!(waiting)

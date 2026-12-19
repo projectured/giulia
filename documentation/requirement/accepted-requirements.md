@@ -180,8 +180,10 @@ a condition is data of the store, a field of a thing, and that a method has it.
 - Today a method has the parts `requires` and `provides`, and the checker gives the errors of a condition
   ([decision 103](../design/architecture-decisions.md#103-the-conditions-of-a-method-are-two-parts-of-its-thing)). Each run checks each condition, and a
   broken condition ends the run with a reason that has the names of now
-  ([decision 104](../design/architecture-decisions.md#104-a-broken-condition-is-data-until-something-shows-it)).
-- The rule that a condition only reads, and the safety levels, are planned in
+  ([decision 104](../design/architecture-decisions.md#104-a-broken-condition-is-data-until-something-shows-it)). A condition only reads: the
+  compiler refuses one that can change a value that existed before it, or that can have an effect outside of the program
+  ([decision 105](../design/architecture-decisions.md#105-the-summary-of-a-method-comes-from-the-local-facts-of-each-method-that-it-reaches)).
+- The safety levels are planned in
   [a method says what it requires and provides](../../plan/pending/a-method-says-what-it-requires-and-provides.md). Speed, the reach of an edit, and
   proved programs are three more stages, without a plan yet.
 

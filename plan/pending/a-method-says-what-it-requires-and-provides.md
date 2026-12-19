@@ -4,7 +4,9 @@
 > and start step 1"). It is stage 1 of four stages. The other three stages have no plan. Step 1 is done ([section 15](#15-the-results-of-step-1)).
 > No rule passed 90 % of the functions with `is_` or `has_`, so the plan stopped, and the owner chose rule 2 with a summary for each method
 > (decision 6 of [section 2](#2-what-is-decided)). Step 2 is done ([section 17](#17-the-results-of-step-2)). Step 3 is done ([section 19](#19-the-results-of-step-3)), with the owner's decision
-> that a broken condition is data until something shows it ([section 18](#18-step-3-the-design-in-the-work)). Step 4 is next.
+> that a broken condition is data until something shows it ([section 18](#18-step-3-the-design-in-the-work)). Steps 1 to 3 are landed on `main` and pushed
+> on 2026-12-19 (bee758b), with the owner's approval. Step 4 is done on the same branch ([section 21](#21-the-results-of-step-4)), and
+> waits for the owner's approval of its land. Step 5 is next.
 
 ## 1. The goal
 
@@ -243,7 +245,8 @@ exceptions. The program is useful after step 3.
   condition, `explain`, traced code, and the two functions for stock Julia.
   *Done when* each rule of section 5 has a test that compares with stock Julia, and the rows of the example of [section 3](#3-an-example) for level 2
   come from the real server.
-- [ ] **Step 4: the rule.** Section 7: rule 2, with the summary of each method.
+- [x] **Step 4: the rule.** Done 2026-12-19, with the design in [section 20](#20-step-4-the-design-in-the-work) and the results in
+  [section 21](#21-the-results-of-step-4). Section 7: rule 2, with the summary of each method.
   *Done when* each form of a write in the language has a test with a condition that the compiler refuses, and an edit that lets a function write gives
   an error only to the methods whose condition can reach it.
 - [ ] **Step 5: the levels.** Section 6: the level of a condition in its part and in the text, the option `--safety`, the setting of the compiler, and the
@@ -594,3 +597,124 @@ the names of now, an executable a table of names from its build (step 5).
 `main` got the fix of the memory of the questions ([the plan](../done/the-questions-give-back-their-memory-when-they-start-again.md)), which the
 owner approved on 2026-12-19 for this reason. The merge has no conflict. All 37 files pass with 69,684 checks: `ExplanationTest` needs 2,165 to
 2,176 MB, and `SeedTest` took 57.9 s in the run of all files. The difference of the readers with the seed 1007 stays, because it is in `main`.
+
+## 20. Step 4: the design in the work
+
+**Decided by the owner, 2026-12-19: the summary of a method comes from the local facts of each method that it reaches, and never from another
+summary.** The question asked: "Do you agree that the summary is computed from the local facts of each reached method, and never from another
+summary?", and the owner answered "yes".
+
+- **The problem:** the summary of a method depends on the methods that it calls, and calls can make a cycle. When a summary reads the summaries of
+  its callees, a cycle is answered with the part of its group that `answer_circle!` found, which is the fault "the stop misses a new cycle".
+- **Two questions,** both of the chain, so that they never call each other:
+  1. `ASK_LOCAL_FACTS = 20`: what the body of a method does with the values that can hold an object, without the methods that it calls. It runs
+     the checker on the body again, so that each value has its type and each call its method. It reads no fact of another method.
+  2. `ASK_SUMMARY = 21`: the summary of a method. It asks the local facts of the method and of each method that they call, until it has all
+     methods that the method reaches. Then it solves all of them together, until no summary changes.
+- **The reach of an edit:** the record of a summary holds the local facts of each method that it reached. An edit that changes the local facts of
+  one method makes each summary that reached it compute again, and this computation follows the new calls, so it finds a new cycle. An edit that
+  changes a body but not its local facts changes no summary.
+
+Built, proposals of the assistant:
+
+- **The local facts are steps over values.** A value is an argument, a variable, or a part of an expression. A value of a type that can hold no
+  object has no steps: a number, a `Bool`, a text, an address of C, `nothing` and a type. The steps are:
+
+  | Step | What it says |
+  |---|---|
+  | copy | a value can be each object that another value can be: an assignment, an argument |
+  | load | a value can be each object that the objects of another value hold: a field, an element, the variable of a `for` |
+  | store | the objects of a value change, and they can hold the objects of another value: an assignment to a field or to an element, `push!`, `pop!` |
+  | new | a value is an object that the method made: a struct, an array, `copy` |
+  | hold | the objects that the method made hold the objects of a value: the values of a new struct or array |
+  | call | a value is the result of a call of a method with some values |
+  | return | the result can be the objects of a value |
+  | effect | an effect outside of the program: `ccall` of a C function that the program does not declare pure, `fix_address!`, `free_address!`, `GC.gc`, and `objectid` of an array or of a struct that can change |
+
+  A step does not know the order of the statements: a variable can be each object that one of its assignments gives it. All objects that a method
+  made are one object for the solution. This is less exact, and never wrong.
+- **An argument and its parts are two objects.** The object of an argument holds the object of its parts, and the parts hold their own object. An
+  object is a bit of a number: the argument `n` is the bit `n - 1`, its parts are the bit `n + 30`, and the objects that the method made are the bit
+  62. So a summary knows 31 arguments. The object of the 31st argument is also the object of each argument after it, which is less exact, and never
+  wrong.
+- **The summary of a method** has four parts: the objects of the arguments that the method can change, those that its result can be, those that a new
+  result can hold, and whether the method can have an effect outside of the program. The second and the third part are the "result can hold a value
+  of an argument" of section 7 in two parts, so that a method that makes a new value from an argument, such as `copy`, does not make each change of
+  its result a change of the argument.
+- **A call** reads the summary of the method that it calls, and gives each object of the summary the objects of the caller: the argument `k` is the
+  objects of the value of `k` in the call, and the parts of `k` are each object that these objects reach. The call changes the objects of its
+  changed part, and these can then hold each object that the arguments reach, and new objects. The result is a new object, or one of the objects of
+  the second part.
+- **Why the parts are an object of their own.** With one object for an argument and its parts, the first version gave two errors to conditions that
+  only read. `add_zero!(copy(values))` changes a new array, but the copy holds the parts of `values`, which were `values` itself. And
+  `add_list!(wrap(values))` adds an element to a new array that holds `values`, but a change of an argument changed each object that the argument
+  reaches. With two objects, a method that changes only its argument changes only the objects of the value in the call. And `copy` of an array of
+  numbers holds nothing, because its elements can hold no object.
+- **A summary that the compiler does not know:** a method that has an error, or a cycle of questions without an answer, has an unknown summary, and
+  so has each method that calls it. A condition that calls a method with an unknown summary gets no error from this rule, because the error of that
+  method blocks it already.
+- **The rule for a condition:** after the check of the types, the compiler makes the local facts of each condition, with the arguments of the method
+  and the name of the result, and solves them with the summaries of the methods that the condition calls. A condition with an error of its own is not
+  checked. Each step that can change an argument or the result, or that has an effect, gives an error at its node:
+
+  ```
+  a `requires` only reads, `push!` changes values
+  a `requires` only reads, add_zero!(Vector{Int}) can change values
+  a `provides` only reads, write_line(String) can have an effect outside of the program
+  ```
+- **A condition that reaches its own method.** The local facts of a method need the result types of the methods that it calls. When the condition of
+  `b` calls `a`, `a` calls `b`, and `b` has no written result type, the questions of `b` wait for each other. `b` then gets the error
+  "b(Vector{Int}) calls itself and has no written result type". The error is true: at level 2, `b` calls itself through its condition. A written
+  result type ends the cycle. Before this step, the checker gave no error here, because the written type of `a` ended the cycle of the types.
+- **No global values:** a constant of the language is a number, a `Bool` or a text. So a method can change only its arguments, the objects that it
+  made, and the world outside of the program through C.
+- **The checks of a body are not in the local facts.** The conditions only read, which this rule checks, so they add no step. And without them the
+  local facts of a method never ask a summary, so they make no cycle through a condition.
+- **The solver of a summary** keeps one solution for each reached method. A summary only grows, so each round continues the solutions of the round
+  before. A round goes from the last reached method to the first one, because a method that the search reached later is often one that an earlier
+  one calls. The arguments of all calls of a method are one array of its local facts.
+- **The files:** [Summary.gl](../../compiler/Summary.gl) holds the two questions and the rule, in both programs. `read_number_field!` in
+  [Field.gl](../../compiler/Field.gl) reads a number in the text of its reader, and makes no text of its own.
+
+## 21. The results of step 4
+
+- **The tests:** 37 files pass with 69,757 checks. New tests:
+  - "a condition only reads" in [CheckerTest.jl](../../test/CheckerTest.jl), with 23 conditions. Each form of a write and of an effect in the language
+    gives an error: `pop!`, `ccall` and `objectid` in the condition; `push!`, an assignment to an element, an assignment to a field, `GC.gc`,
+    `fix_address!`, `free_address!`, `ccall` and `objectid` in a method that the condition calls; a write through the variable of a `for`, through a
+    part that a result gives, and through a new array that holds an argument; a cycle of calls; and an argument after the 31st. Seven conditions get
+    no error: five only write values that they or their methods made, one calls a cycle that only reads, and one calls a C function that the program
+    declares pure. More checks: a `provides` that changes the result, a condition with an error of
+    its own, a method with an error that blocks the condition, and a condition that reaches its own method.
+  - "an edit that lets a function write reaches only the conditions that can call it" in [QuestionTest.jl](../../test/QuestionTest.jl). A new body
+    of `get_count` that writes gives an error to `f` and to `k`, whose conditions reach it, and the compiler analyses only these three functions again.
+    `g` and `h` call it outside of a condition, and keep their answers. A new body that writes no more makes the compiler analyse only `get_count`.
+  - The random comparison of the questions compares the summary of each function too, after each random edit: 500 edits in QuestionTest.jl, and
+    3,227,378 answers in the comparison `questions`, against 2,700,424 before. So the reach of an edit on the summaries, also with new cycles, has a
+    random test. No random program has a condition that calls a method yet; the proof of step 6 has such programs.
+- **The random comparisons:** 20 kinds, 8 rounds each, give no difference, except the difference of the readers with the seed 1007, which is in
+  `main` (section 19).
+- **The cost**, measured on the compiler as a program, in the compiler that runs in this process. The machine had other work, so a time varies by
+  about 20 %.
+
+  | | Time | Memory of the compiler |
+  |---|---|---|
+  | one check of all 1,339 definitions | 0.43 to 0.58 s | 1.0 GB |
+  | the summary of each of the 942 functions, as if a condition called each one | 2.5 to 2.9 s | 1.6 GB |
+
+  The first summary computes the local facts of each method that it reaches. `accepts_fewer_types` reaches the whole question system, so its
+  summary takes 0.44 s. Each other summary takes 2 to 3 ms on average and 20 ms at most, and the largest one makes 1.8 MB. The local facts of all
+  functions make 256 MB, because they run the checker of each function again. Only a method that a condition calls gets a summary, so a program
+  without conditions has no cost. Step 6 measures the cost with the conditions of step 1 in the source of the compiler.
+- **Four changes made the summaries cheaper,** from 4.65 s and 4.0 GB for the summaries of all functions to the numbers above: each round of the
+  solver continues the solutions of the round before; a round goes from the last reached method to the first one; the arguments of all calls of a
+  method are one array; and `read_number_field!` reads a number in the text of its reader. The compiler keeps all that a computation makes until its
+  questions start again, and a number field made a text of its own before. This last change makes each read of an answer cheaper.
+- **The seed** is made again: its code has 1,033,083 bytes, against 1,011,131 before.
+- **Facts found:**
+  - One object for an argument and its parts gave errors to two conditions that only read. An argument and its parts are now two objects
+    ([section 20](#20-step-4-the-design-in-the-work)).
+  - A condition that reaches its own method makes a cycle of questions when the method has no written result type, and the method gets the error
+    that it calls itself ([section 20](#20-step-4-the-design-in-the-work)).
+  - A test of [ExplanationTest.jl](../../test/ExplanationTest.jl) put a line after the first line of functions of the compiler. This breaks a signature
+    of two lines, and the new functions moved such a function into its sample. The line now comes after the signature.
