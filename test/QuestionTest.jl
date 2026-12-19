@@ -82,6 +82,16 @@ end
     @test compare_questions(MersenneTwister(3), 500).different == 0
 end
 
+"The access that the system gives to the page at an address of this process, as `/proc/self/maps` writes it, or `nothing` without a mapping."
+function get_access(address::Ptr{UInt8})
+    for line in eachline("/proc/self/maps")
+        range, access = split(line)
+        start, stop = (parse(UInt, bound; base = 16) for bound in split(range, '-'))
+        start <= UInt(address) < stop && return access
+    end
+    return nothing
+end
+
 @testset "the questions start again when they use too much memory" begin
     program = Giulia.make_program(read_definitions(EXAMPLE))
     first_check = make_checked_program(program)
@@ -91,8 +101,12 @@ end
     edited = Giulia.Program(definitions)
     known = make_checked_program(edited, first_check)
     old_program, questions.size_limit = questions.program, 0
+    old_region = Giulia.CompilerMemory.get_region(old_program)
     checked = make_checked_program(edited, known)
     @test questions.program !== old_program && 0 < Giulia.get_used_size(questions) < questions.size_limit
+    # The memory of the old questions goes back to the system at once. Its addresses stay taken, and give no access.
+    @test Giulia.CompilerMemory.get_used_size(old_region) == 0
+    @test get_access(old_region.start) == "---p"
     @test checked.keys == known.keys
     describe_checks(checks) = Dict(slot => [getfield(check, name) for name in fieldnames(typeof(check))] for (slot, check) in checks)
     @test describe_checks(checked.checks) == describe_checks(known.checks)
