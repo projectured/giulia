@@ -1308,6 +1308,15 @@ files (d8cb361). The merge of `origin/main` at 95e583e had conflicts in 10 files
     `k2 = f5(...)` has an error, so the compiler names this made slot as the obstacle of `run_2`. Both servers give a made slot a check without
     errors and without an obstacle (`make_made_check` in `src/Questions.jl`), so the walk from `run_2` to the error finds none. The keywords
     are part 3 of step 3 of the plan of the library (94b1e66). The random programs meet it on this branch because its requests differ.
+  - After the merge of 41347e7, InstanceComparisonTest found a difference: "the outcome is none, and Julia gives passed" after request 6, or
+    "Julia gives stopped" after request 12. The times of the round decide which request shows it. The cause is on this branch:
+    `make_new_text` in [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl) wrote a new text with only the plain arguments. The
+    random functions of `main` have default values and keywords, so an edit removed the methods `f5(Vector{UInt8})` and
+    `f5(Vector{UInt8}, Bool)`, which other functions and the request call. Stock Julia keeps the old methods of default values after a new
+    definition, so the call runs there. The edit that showed the fault of the made slot above was such an edit. `make_new_text` now writes
+    the arguments, the default values and the keywords with `make_arguments_text`, the same function as `make_function` (0726100), so the new
+    text has the same methods. The difference stays for an edit that removes a method: Julia keeps the method, and the language removes it,
+    because the program is its text. The comparison makes no such edit.
 - [ ] The proof of 200 rounds of the comparison `instances`, because the print of the instance changed.
 
 ## 11. The proof and the measures
