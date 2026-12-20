@@ -84,7 +84,7 @@ function compute_method_result_type(program::Program, slot::Int, tree::Node)
     if written.kind == NODE_NONE && !has_result(tree.children[3])
         return get_text(program.names, NAME_NOTHING)
     elseif written.kind == NODE_NONE
-        answer = ask(program, ASK_FUNCTION, slot)
+        answer = ask(program, ASK_BODY, slot)
         if program.needed != 0
             return ""
         end
@@ -113,8 +113,9 @@ function has_type(program::Program, type::Int)::Bool
     return has_layout(program, type) || is_abstract_type(program, type)
 end
 
-# The answer about the function in a slot, as a text, or "" when there is none.
-function compute_function(program::Program, slot::Int)
+# The answer about the body of the function in a slot, as a text, or "" when there is none. It has no error of a rule that needs facts, so the
+# result type of a method and the calls of a method come from it, and the facts can read them.
+function compute_body(program::Program, slot::Int)
     requires(slot >= 1 && slot <= length(program.names.texts))
     tree = ask_tree(program, slot)
     if tree.kind != NODE_FUNCTION
@@ -125,12 +126,54 @@ function compute_function(program::Program, slot::Int)
     return write_checked_function(program, slot, tree)
 end
 
-# The answer about the function of a tree in a slot, after a check of the tree.
-function write_checked_function(program::Program, slot::Int, tree::Node)
+# The answer about the function in a slot: the answer of its body, or an answer with the errors of the rules that need facts and without code. A
+# method with a condition has such a rule: a condition only reads. The definition of a method with keywords has the errors of its body, which
+# is checked in the slot of the body.
+function compute_function(program::Program, slot::Int)
+    requires(slot >= 1 && slot <= length(program.names.texts))
+    body = ask(program, ASK_BODY, slot)
+    if program.needed != 0 || body == ""
+        return ""
+    end
+    tree = ask_tree(program, slot)
+    if has_keywords(tree) && !has_keyword_part(program.names, slot)
+        text = ask(program, ASK_FUNCTION, get_body_slot(program.names, slot, list_keywords(tree)))
+        if program.needed != 0 && length(program.circle) == 0
+            return ""
+        elseif program.needed == 0 && text != "" && !is_function_valid(read_function_answer(program, text))
+            return text
+        end
+        return body
+    elseif !has_condition(tree)
+        return body
+    end
     checker = check_function(program, slot, tree)
+    count = length(checker.error_nodes)
     if program.needed == 0
         check_conditions_only_read!(checker)
     end
+    if program.needed != 0 && length(program.circle) == 0
+        return ""
+    elseif program.needed != 0 || length(checker.error_nodes) == count
+        return body
+    end
+    answer = FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacle, checker.called_slots, make_function_code(),
+                            checker.field_nodes, checker.field_names, checker.warning_nodes, checker.warning_messages)
+    return write_function_answer(program, answer)
+end
+
+function has_condition(tree::Node)
+    for statement in tree.children[3].children
+        if is_condition(statement)
+            return true
+        end
+    end
+    return false
+end
+
+# The answer about the function of a tree in a slot, after a check of the tree.
+function write_checked_function(program::Program, slot::Int, tree::Node)
+    checker = check_function(program, slot, tree)
     if program.needed != 0 && length(program.circle) == 0
         return ""
     end

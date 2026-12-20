@@ -348,7 +348,7 @@ end
                 (; questions) = report.checked
                 # Most edits run the tests, and after `rename` and `move` `run_branch_tests!` does it.
                 find_work(name) = length(getfield(report, Symbol(name))) + sum(parse(Int, found[1]) for found in eachmatch(Regex("\"$(name)_count\": (\\d+)"), answers); init = 0)
-                return length(rows), count(question -> question.kind == Compiler.ASK_FUNCTION, questions.program.questions[questions.program.computed]), find_work("compiled"), find_work("ran")
+                return length(rows), count(question -> question.kind == Compiler.ASK_BODY, questions.program.questions[questions.program.computed]), find_work("compiled"), find_work("ran")
             end
             ask_good(arguments...; input = "") = (answer = ask_server(server, arguments...; input); answer.is_good || error(answer.text); answer.text)
             edit(arguments...; input = "") = (arguments, input)

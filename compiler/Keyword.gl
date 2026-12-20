@@ -339,7 +339,7 @@ end
 # about a node of the definition, and a call gets the error of the missing keyword. In a circle the body has no answer yet, so
 # the definition is checked in its own slot to give the error of the circle.
 function write_keyword_definition(program::Program, slot::Int, tree::Node)
-    text = ask(program, ASK_FUNCTION, get_body_slot(program.names, slot, list_keywords(tree)))
+    text = ask(program, ASK_BODY, get_body_slot(program.names, slot, list_keywords(tree)))
     if program.needed != 0 && length(program.circle) == 0
         return ""
     elseif program.needed != 0

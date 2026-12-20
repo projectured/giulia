@@ -14,7 +14,7 @@ function run_change!(change, server)
     report = run_branch_tests!(server, "main")
     (; checked) = server.branches["main"]
     (; program) = checked.questions
-    analysed = [get_name(program, question) for question in program.questions[program.computed] if question.kind == Compiler.ASK_FUNCTION]
+    analysed = [get_name(program, question) for question in program.questions[program.computed] if question.kind == Compiler.ASK_BODY]
     (; outcomes, obstacles, compiled, ran) = name_report(report)
     return (; analysed = show_slots(checked, filter(slot -> haskey(checked.program.definitions, slot), analysed)), compiled, ran,
             stopped = Set(keys(obstacles)), failed = Set(test for (test, (outcome, _)) in outcomes if outcome != "passed"))

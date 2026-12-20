@@ -15,7 +15,7 @@ const ASK_COMPILER_PARTS = 8                 # the versions of some functions of
 const ASK_TREE = 9                           # the tree of the definition in a slot, without comments and places
 const ASK_LAYOUT = 10                        # the fields of a struct
 const ASK_RESULT_TYPE = 11                   # the type that the function in a slot gives
-const ASK_FUNCTION = 12                      # the types, the calls, the errors and the text for LLVM of the function in a slot
+const ASK_FUNCTION = 12                      # the answer of the body of the function in a slot, with the errors of the rules that need facts
 const ASK_COPY = 13                          # the answer about a small function, which its callers copy, or "" for each other one
 const ASK_CODE = 14                          # the whole text for LLVM of the function in a slot, with the functions that it copies
 const ASK_CALLER = 15                        # the text for LLVM of the code that calls a function of a signature from outside
@@ -25,7 +25,8 @@ const ASK_REQUEST = 18                       # the answer about the code of a re
 const ASK_SELECTION = 19                     # the methods that fit the slot of a call best, one in each line: one wins, and none says that no method fits
 const ASK_LOCAL_FACTS = 20                   # what the body of a method does with the values that can hold an object, without the methods that it calls
 const ASK_SUMMARY = 21                       # which arguments a method can change, which ones its result can hold, and whether it has an effect outside
-const KIND_COUNT = 21
+const ASK_BODY = 22                          # the types, the calls, the errors and the text for LLVM of the function in a slot, from the check of its body
+const KIND_COUNT = 22
 
 const STATE_NEW = 1                          # no answer for this program is known
 const STATE_MARKED = 2                       # the answer is from before an edit that the question can reach
@@ -76,7 +77,7 @@ end
 # A function can wait for the result type of another one through a long chain of calls. So these questions do not call each
 # other: the computation stops, and `find_answer!` continues with the question that it needs.
 function is_in_chain(kind::Int)
-    return kind >= ASK_RESULT_TYPE && kind <= ASK_CODE || kind == ASK_LOCAL_FACTS || kind == ASK_SUMMARY
+    return kind >= ASK_RESULT_TYPE && kind <= ASK_CODE || kind >= ASK_LOCAL_FACTS && kind <= ASK_BODY
 end
 
 function is_input(kind::Int)
@@ -325,7 +326,7 @@ function answer_circle!(program::Program, open::Vector{Int}, needed::Int)
     end
     slots = Int[]
     for index in first:length(open)
-        if program.questions[open[index]].kind == ASK_FUNCTION
+        if program.questions[open[index]].kind == ASK_BODY
             push!(slots, program.questions[open[index]].name)
         end
     end
@@ -336,7 +337,7 @@ function answer_circle!(program::Program, open::Vector{Int}, needed::Int)
         for distance in 0:(length(slots) - 1)
             push!(program.circle, slots[rem(start + distance - 1, length(slots)) + 1])
         end
-        if program.questions[open[index]].kind == ASK_FUNCTION
+        if program.questions[open[index]].kind == ASK_BODY
             start = start + 1
         end
         program.needed = 0
@@ -558,6 +559,8 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_result_type(program, name)
     elseif kind == ASK_FUNCTION
         return compute_function(program, name)
+    elseif kind == ASK_BODY
+        return compute_body(program, name)
     elseif kind == ASK_COPY
         return compute_copy(program, name)
     elseif kind == ASK_CODE
