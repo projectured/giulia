@@ -1,0 +1,144 @@
+# Programs with values of open types and calls that select their method, and edits of them, for the report of a test that does not pass.
+
+const SHAPE_PROGRAM = """
+    abstract type Shape end
+    struct Box <: Shape
+        side::Int
+    end
+    struct Ring <: Shape
+        size::Int
+    end
+    function area(box::Box)
+        return box.side * box.side
+    end
+    function area(ring::Ring)
+        return 3 * ring.size
+    end
+    function area(shape::Shape)
+        return 5
+    end
+    function total(shapes::Vector{Shape})
+        sum = 0
+        for shape in shapes
+            sum = sum + area(shape)
+        end
+        return sum
+    end
+    function make_shapes()
+        shapes = Shape[]
+        push!(shapes, Box(2))
+        push!(shapes, Ring(1))
+        return shapes
+    end
+    function test_total()
+        return total(make_shapes()) == 7
+    end
+    function pick(shapes::Vector{Shape}, index::Int)::Shape
+        return shapes[index]
+    end
+    function test_pick()
+        return pick(make_shapes(), 2) === Ring(1)
+    end
+    function kind_of(shapes::Vector{Shape}, index::Int)
+        return typeof(shapes[index])
+    end
+    function test_kind()
+        return kind_of(make_shapes(), 2) === typeof(Ring(1))
+    end
+    mutable struct Holder
+        item::Shape
+    end
+    function choose!(holder::Holder, shapes::Vector{Shape})
+        holder.item = shapes[2]
+        return holder
+    end
+    function test_choose()
+        holder = Holder(Box(0))
+        choose!(holder, make_shapes())
+        return holder.item === Ring(1)
+    end
+    function mark!(holder::Holder, shape::Shape)
+        holder.item = shape
+        return 0
+    end
+    function mark!(holder::Holder, box::Box)
+        holder.item = box
+        return 0
+    end
+    function test_mark()
+        holder = Holder(Box(0))
+        mark!(holder, make_shapes()[2])
+        return holder.item === Ring(1)
+    end
+    function corner(ring::Ring)
+        return 1
+    end
+    function count_corners(shapes::Vector{Shape})
+        count = 0
+        for shape in shapes
+            if hasmethod(corner, Tuple{typeof(shape)})
+                count = count + 1
+            end
+        end
+        return count
+    end
+    function test_corners()
+        return count_corners(make_shapes()) == 1
+    end
+    function make_items()
+        items = Any[]
+        push!(items, 1)
+        push!(items, "a")
+        return items
+    end
+    function test_items()
+        return make_items()[1] === 1
+    end
+    """
+
+# `area(Ring(1))` gives 5 without its own method.
+const SHAPE_PROGRAM_WITHOUT_RING = replace(SHAPE_PROGRAM, "function area(ring::Ring)\n    return 3 * ring.size\nend\n" => "")
+
+# A method that a call selects calls a changed function.
+const TRIPLE_PROGRAM = replace(SHAPE_PROGRAM, "return 3 * ring.size" => "return triple(ring.size)") * """
+    function triple(number::Int)
+        return 3 * number
+    end
+    struct Dot <: Shape
+        size::Int
+    end
+    """
+
+change_shapes(edit) = (SHAPE_PROGRAM, replace(SHAPE_PROGRAM, edit))
+
+"""
+For each test: the test, its programs, and the first difference that the report gives: the call, the place, and the value before and now, as they
+stand in the answer. A program is a text, or a command with a name, such as `"delete" => "area(Ring)"`.
+"""
+const OPEN_VALUE_CASES = [
+    # A changed method that a call selects.
+    ("test_total()", change_shapes("3 * ring.size" => "4 * ring.size"), ("area(Ring(1))", "result", "3", "4")),
+    # A result of an open type with another type, and an element of an open type with another value.
+    ("test_pick()", change_shapes("return shapes[index]" => "return shapes[1]"), ("pick([Box(2), Ring(1)], 2)", "result", "Ring(1)", "Box(2)")),
+    ("test_total()", change_shapes("push!(shapes, Ring(1))" => "push!(shapes, Ring(2))"), ("make_shapes()", "result[2].size", "1", "2")),
+    # A field of an open type that the call writes.
+    ("test_choose()", change_shapes("holder.item = shapes[2]" => "holder.item = shapes[1]"),
+     ("choose!(Holder(Box(0)), [Box(2), Ring(1)])", "holder.item", "Ring(1)", "Box(2)")),
+    # A number and a text in a box.
+    ("test_items()", change_shapes("push!(items, 1)" => "push!(items, 2)"), ("make_items()", "result[1]", "1", "2")),
+    ("test_items()", change_shapes("push!(items, 1)" => "push!(items, \"1\")"), ("make_items()", "result[1]", "1", "\\\"1\\\"")),
+    # A type as a value.
+    ("test_kind()", change_shapes("typeof(shapes[index])" => "typeof(shapes[1])"), ("kind_of([Box(2), Ring(1)], 2)", "result", "Ring", "Box")),
+    # A method that is gone, and a new method that wins.
+    ("test_total()", (SHAPE_PROGRAM, "delete" => "area(Ring)"), ("area(Ring(1))", "result", "3", "5")),
+    # A place in an argument of a call that selects, which a new method that wins writes.
+    ("test_mark()", (SHAPE_PROGRAM, SHAPE_PROGRAM * "function mark!(holder::Holder, ring::Ring)\n    holder.item = Box(1)\n    return 0\nend\n"),
+     ("mark!(Holder(Box(0)), Ring(1))", "argument 1.item", "Ring(1)", "Box(1)")),
+    # A new method that changes the answer of `hasmethod` in the run.
+    ("test_corners()", (SHAPE_PROGRAM, SHAPE_PROGRAM * "function corner(box::Box)\n    return 4\nend\n"),
+     ("count_corners([Box(2), Ring(1)])", "result", "1", "2")),
+    ("test_total()", (replace(SHAPE_PROGRAM_WITHOUT_RING, "== 7" => "== 9"), replace(SHAPE_PROGRAM, "== 7" => "== 9")), ("area(Ring(1))", "result", "5", "3")),
+    # A new method changes the call that selects, and the method that it selects calls a changed function.
+    ("test_total()", (TRIPLE_PROGRAM, replace(TRIPLE_PROGRAM, "3 * number" => "4 * number") * "function area(dot::Dot)\n    return 0\nend\n"),
+     ("triple(1)", "result", "3", "4")),
+]

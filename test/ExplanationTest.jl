@@ -1,13 +1,16 @@
 # The command `giulia explain`: the first call that gives something else than in the last program where the test passed.
 
-load_helpers("CompilerFaults", "Example", "NamedProgram", "ServerUse")
+load_helpers("CompilerFaults", "Example", "NamedProgram", "OpenValueProgram", "ServerUse")
 
-"Give a server each of some edits of one branch, run the tests after each one, and ask for the report of a test."
+"""
+Give a server each of some edits of one branch, run the tests after each one, and ask for the report of a test. An edit is a program, or a command with
+a name, such as `"delete" => "area(Ring)"`.
+"""
 function explain_edits(test, edits...; time_limit = 1.0)
     with_server(; time_limit) do server
         ask(arguments...; input = "") = ask_server(server, arguments...; input).text
         for edit in edits
-            answer = ask("set", "main"; input = edit)
+            answer = edit isa Pair ? ask(first(edit), "main", last(edit)) : ask("set", "main"; input = edit)
             contains(answer, "\"errors\": []") || error(answer)
             ask("test", "main")
         end
@@ -181,6 +184,17 @@ const HARMLESS_STEP = parse(Int, get(ENV, "GIULIA_HARMLESS_STEP", "4"))
         many = "function test_many()\n for number in 1:20\n halve(number)\n end\n return false\nend"
         @test contains(explain_edits("test_many()", DEEP_PROGRAM * many), "\"last_calls\": [{\"call\": \"halve(11)\", \"result\": \"5\"}, ")
         @test endswith(explain_edits("test_many()", DEEP_PROGRAM * many), "{\"call\": \"halve(20)\", \"result\": \"10\"}], \"more_calls\": 10}")
+    end
+
+    @testset "a value of an open type, and a call that selects its method" begin
+        answers = [explain_edits(test, programs...) for (test, programs, _) in OPEN_VALUE_CASES]
+        @test [read_difference(answer) for answer in answers] == [expected for (_, _, expected) in OPEN_VALUE_CASES]
+        # A call that waits for the method that it selects is no caller of its own.
+        @test contains(first(answers), "\"callers\": [{\"call\": \"total([Box(2), Ring(1)])\", \"expression\": \"area(shape)\"}, " *
+                                       "{\"call\": \"test_total()\", \"expression\": \"total(make_shapes())\"}]")
+        @test contains(last(answers), "\"callers\": [{\"call\": \"area(Ring(1))\", \"expression\": \"triple(ring.size)\"}, " *
+                                      "{\"call\": \"total([Box(2), Ring(1)])\", \"expression\": \"area(shape)\"}, " *
+                                      "{\"call\": \"test_total()\", \"expression\": \"total(make_shapes())\"}]")
     end
 
     @testset "a run that gives no result" begin

@@ -78,12 +78,16 @@ typedef struct {
     int64_t count, room;                // `room` is the number of elements that fit into the memory of the array
 } Array;
 
+// The expression of a call of `select f(T)` in traced code. It has none of its own, because it is the same call of the program as the call of
+// the method that it selects.
+enum { SELECTION_NODE = -1 };
+
 // A call of a function in a traced run. Its code has this on its stack. `compiler/LlvmText.gl` has the same size, and the place of
 // `node`.
 typedef struct Call {
     struct Call *caller;
     int64_t slot;
-    int64_t node;                       // the number of the expression that the function computes now
+    int64_t node;                       // the number of the expression that the function computes now, or `SELECTION_NODE`
     const char *arguments, *result;     // `result` has a value when the call ends
     int64_t number;                     // how many calls of changed functions started until this one, or 0 for a function that did not change
 } Call;
