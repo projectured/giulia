@@ -1,7 +1,7 @@
 # The system is as good as Julia, and a guard keeps each gain
 
 > **Status (2026-12-20):** written after a discussion with the owner, who made decisions 1 to 3 of section 2 on 2026-12-20. Approved by the
-> owner on 2026-12-20 ("yes, approved, commit it and start step 1"). Steps 1 and 2 are done (sections 15 and 16). The decisions that section 2 marks as
+> owner on 2026-12-20 ("yes, approved, commit it and start step 1"). Steps 1 and 2 are done (sections 15 and 16). Step 3 waits for its quiet run (section 17). The decisions that section 2 marks as
 > proposals are the assistant's, and the owner approved them with the plan.
 
 ## 1. The goal
@@ -149,7 +149,7 @@ rounds, less that of a run with no round. Step 1 checks both rules with two prog
 | 8 | `GrownArray.gl` | arrays that grow, and a linked list | `GCBenchmarks` |
 | 9 | `TextWork.gl` | texts: make, compare, read a number, write a number | the micro benchmarks of Julia, `GCBenchmarks` |
 | 10 | `Shapes.gl` | calls with values of open types | our own |
-| 11 | the compiler | a real program of 942 functions: it compiles its own source | [SelfCompileTest.jl](../../test/SelfCompileTest.jl) |
+| 11 | `CompilerRounds.gl` | a real program of 942 functions: it compiles its own source | [SelfCompileTest.jl](../../test/SelfCompileTest.jl) |
 
 A program uses only what the language has today. So no program has a closure, a tuple, a dictionary, an exception or a task yet. The plan that
 adds such a part adds its program (P11). A program that we write from the description of an algorithm needs no notice. A program that is a copy
@@ -234,6 +234,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - [ ] **Step 3: the programs.** The ten programs of section 6 and the compiler, with a test that compares the number of each program with
   stock Julia, and their rows.
   *Done when* this plan has the first table of Giulia against stock Julia, for the time and for the memory, from a quiet run.
+  The programs, the test and the rows are done (section 17); the quiet run is open.
 - [ ] **Step 4: the other measures of section 5:** the compiler, the disk, the start, the pauses of the search, the server without a request,
   the use of the cores, and the work on Giulia itself.
   *Done when* each cell of the table in section 5 has its rows, and no document says "nobody measured" about one of them.
@@ -497,3 +498,57 @@ measure 1 of section 11, 120 s, does not hold yet. Step 5 makes it hold. The lon
 One more fact for the rounds: the server, its keeper and its holder of a program of 10,000 functions have 421,344 kB alone, about 42 kB
 for each function. The memory of one of 16 programs, the copies of the machine code, the rename, the start of a file and the compiler as a
 file against the code of the tests hold their limits.
+
+## 17. What step 3 gave
+
+The 11 programs are in [measure/](../../measure/), the list with the count of rounds R of each is in
+[MeasurePrograms.jl](../../test/MeasurePrograms.jl), and [MeasureProgramTest.jl](../../test/MeasureProgramTest.jl) checks that each program
+writes the same number in both systems. The group `programs` of `run-measures.jl` gives 8 rows for each program, so the table has 184 rows.
+
+### 17.1 Decisions of the implementation
+
+- **R gives about 1 s of work** in the slower system, from 40,000 rounds of `Fibonacci.gl` to 3 rounds of `CompilerRounds.gl`.
+- **`BinaryTree.gl` counts each tree 8 times.** One search for free memory costs about 70 million instructions, and the count of searches in
+  a run changes by one between R and 2R. With one count of each tree, the two costs of a round differed by 0.7 to 0.8 % at each R from
+  3,000 to 8,000. With 8 counts, the search is a smaller share, and they differ by 0.018 %.
+- **The compiler is `CompilerRounds.gl`:** both systems read the files of the compiler and `compile_text` before it, and a round compiles the
+  source of the compiler. Its two costs of a round differ by 1.3 %, because a round makes about 300 MB of values in 3 rounds, so the check
+  of the rule has a step of 2 % for it. Two exact runs give the same cost of a round to 80 instructions.
+- **Stock Julia reads each program with the checks of the conditions** (`add_condition_checks`), as the tests of the language do, each
+  program in a module of its own.
+- **The build of the programs has a fixed seed,** so each build gives the same bytes.
+- **An exact run gives each executable fixed addresses.** With random addresses, `Shapes.gl` counts 162 or 324 million instructions more in 2
+  runs of 10; with fixed addresses, the 10 runs are within 180 instructions. A run of the times keeps random addresses, as a user has them.
+- **The memory of the work has a step of 2 % and at least 2,048 kB.** With fixed addresses, the memory of the work of `Bodies.gl` went from
+  20,904 to 22,016 kB in five runs. Pages of 2 MB that the system gives to a heap that grows fit these jumps; the probe did not check it.
+- **A memory below 1,024 kB counts as 1,024 kB in the ratio,** so a program without values gives 1. A negative memory of the work counts as 0.
+
+### 17.2 The first table, at a load of 15
+
+This run of the times is not quiet, so the table of the done criterion of step 3 waits for a run at night. Processor time of a round, and
+memory of the work, Giulia against Julia:
+
+| Program | R | Instructions of a round in Giulia | Processor time | Memory of the work |
+|---|---|---|---|---|
+| `Fibonacci.gl` | 40,000 | 501,497 | 0.72 | 1, none in Giulia |
+| `BinaryTree.gl` | 2,000 | 8,066,283 | 0.42 | 57.4: 268,644 against 4,684 kB |
+| `Quicksort.gl` | 4,000 | 1,584,317 | 1.15 | 1 |
+| `Mandelbrot.gl` | 8,000 | 1,830,035 | 1.19 | 1 |
+| `Bodies.gl` | 50,000 | 388,769 | 1.01 | 21.0: 21,452 kB against none |
+| `Fannkuch.gl` | 12,000 | 2,190,683 | 1.48 | 0.97 |
+| `MatrixProduct.gl` | 45,000 | 939,532 | 1.03 | 1 |
+| `GrownArray.gl` | 9,000 | 1,488,274 | 3.13 | 12.9: 266,700 against 20,752 kB |
+| `TextWork.gl` | 15,000 | 638,274 | 0.35 | 40.0: 266,188 against 6,648 kB |
+| `Shapes.gl` | 180,000 | 116,458 | 1.86 | 32.6: 266,188 against 8,168 kB |
+| `CompilerRounds.gl` | 3 | 5,239,290,218 | 0.39 | 15.7: 311,904 against 19,904 kB |
+
+13 ratios are over their limit of 1, and each has the reason "open since 2026-12-20". The group took 537.6 s in the run of the times, and
+36 s in an exact run.
+
+### 17.3 Findings for the rounds
+
+- **The memory of the work** is about 266 MB in each program that makes many values, because the first search for free memory starts after
+  a run took 256 MB of pages. Julia needs 4.7 to 20.8 MB for the same work.
+- **A call that selects its method when the program runs** costs about 900 or 4,800 instructions more in about one run of five with random
+  addresses, likely from a table whose keys are addresses.
+- **`GrownArray.gl` needs 3.1 times the processor time of Julia,** and `Shapes.gl` 1.9 times.

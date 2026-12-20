@@ -200,7 +200,8 @@ functions, and the executables that `giulia build` makes. The table [record.tsv]
 its kind, its limit, its step and its record.
 
 - An `exact` row has a number that the same commit gives again: the instructions of a request or of a run, a count, a size in bytes. The counter
-  [ProcessCounts.c](../../measure/ProcessCounts.c) counts the instructions of the server and of each process under it.
+  [ProcessCounts.c](../../measure/ProcessCounts.c) counts the instructions of the server and of each process under it. An exact run gives
+  each executable fixed addresses, because a call that selects its method when the program runs costs more with some addresses.
 - A `time` row has a time, a ratio of times, or a memory that depends on the moment of the look. Other work on the machine changes it, so it has
   only a limit.
 
@@ -213,7 +214,10 @@ its kind, its limit, its step and its record.
 | `... record <measure>... --reason <text>` | the same for a worse value, or the reason of a row of a time; a worse record needs the word of the owner |
 | `julia --project test/run-measures.jl record --new` | the record of each exact row that has none, such as a new row |
 
-`--only <group>` runs one group, such as `cycles`, `git` or `executables`; the help of the command names each group. Run the command in a job
+`--only <group>` runs one group, such as `cycles`, `git` or `executables`; the help of the command names each group. The group `programs`
+builds each program of [measure/](../../measure/) and gives the cost of a round: that of a run with 2R rounds, less that of a run with R rounds,
+divided by R. A run of the times also runs each program in stock Julia, and compares the processor time and the memory of the two systems.
+[MeasureProgramTest.jl](../../test/MeasureProgramTest.jl) checks that each program writes the same number in both systems. Run the command in a job
 with 8 cores, because the server compiles with each processor that its process can use. Each result goes into the history
 `~/.local/state/giulia-measures/history.tsv`, with the commit, the load of the machine and the configuration: the processor and the versions
 of LLVM, the C compiler, the C library and Julia. The variable `GIULIA_MEASURES_HOME` puts the history into another folder. An exact value of

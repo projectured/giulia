@@ -89,7 +89,7 @@ memory that one more compile process has alone at the first look	kB	time	512	10 
 memory that one more process of the tests has alone at the first look	kB	time	512	10 %		
 the size of a file that only gives a number	bytes	exact	60_000	1 %	151_643	open since 2026-12-20: it had 49,243 bytes on 2026-12-19 in the plan of the executables; a round of step 7 finds the cause
 from the start to the end of this file	ms	time	1	10 %		
-from the start to the end of this file, instructions	instructions	exact		0.5 %	168_016	
+from the start to the end of this file, instructions	instructions	exact		0.5 %	168_014	
 the first build of the compiler, `set` and `build`	ms	time	2_000	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
 the first build of the compiler, `set` and `build`, instructions	instructions	exact		0.5 %	52_990_815_591	
 functions that the first build of the compiler compiles	count	exact		0 %	856	
@@ -101,8 +101,96 @@ the `set` of this edit	ms	time		10 %
 the `set` of this edit, instructions	instructions	exact		0.5 %	16_017_558	
 a build without an edit	ms	time		10 %		
 a build without an edit, instructions	instructions	exact		0.5 %	464_951_089	
-the compiler as a file compiles its source, instructions	instructions	exact		0.5 %	5_221_171_863	
+the compiler as a file compiles its source, instructions	instructions	exact		0.5 %	5_221_171_939	
 the compiler as a file compiles its source, largest memory	kB	exact		2 % 512	303_584	
 the compiler as a file compiles its source	ms	time		10 %		
 the compiler as a file, against the code of the tests	ratio	time	1.05	10 %		
 the highest minor version of the C library 2 that `giulia` needs	count	exact	35	0 %	34	
+Fibonacci: instructions of a round in Giulia	instructions	exact		0.5 %	501_497	
+Fibonacci: memory of the work in Giulia	kB	exact		2 % 2_048	0	
+Fibonacci: processor time of a round in Giulia	µs	time		10 %		
+Fibonacci: instructions of a round in Julia	instructions	time		10 %		
+Fibonacci: processor time of a round in Julia	µs	time		10 %		
+Fibonacci: memory of the work in Julia	kB	time		10 %		
+Fibonacci: processor time of a round, Giulia against Julia	ratio	time	1	10 %		
+Fibonacci: memory of the work, Giulia against Julia	ratio	time	1	10 %		
+BinaryTree: instructions of a round in Giulia	instructions	exact		0.5 %	8_066_283	
+BinaryTree: memory of the work in Giulia	kB	exact		2 % 2_048	268_400	
+BinaryTree: processor time of a round in Giulia	µs	time		10 %		
+BinaryTree: instructions of a round in Julia	instructions	time		10 %		
+BinaryTree: processor time of a round in Julia	µs	time		10 %		
+BinaryTree: memory of the work in Julia	kB	time		10 %		
+BinaryTree: processor time of a round, Giulia against Julia	ratio	time	1	10 %		
+BinaryTree: memory of the work, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the memory of Giulia is 57.354 times that of Julia in the first run of the times, at a load of 15; a round of step 7 finds the cause
+Quicksort: instructions of a round in Giulia	instructions	exact		0.5 %	1_584_317	
+Quicksort: memory of the work in Giulia	kB	exact		2 % 2_048	0	
+Quicksort: processor time of a round in Giulia	µs	time		10 %		
+Quicksort: instructions of a round in Julia	instructions	time		10 %		
+Quicksort: processor time of a round in Julia	µs	time		10 %		
+Quicksort: memory of the work in Julia	kB	time		10 %		
+Quicksort: processor time of a round, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the processor time of Giulia is 1.148 times that of Julia in the first run of the times, at a load of 15; a round of step 7 finds the cause
+Quicksort: memory of the work, Giulia against Julia	ratio	time	1	10 %		
+Mandelbrot: instructions of a round in Giulia	instructions	exact		0.5 %	1_830_035	
+Mandelbrot: memory of the work in Giulia	kB	exact		2 % 2_048	0	
+Mandelbrot: processor time of a round in Giulia	µs	time		10 %		
+Mandelbrot: instructions of a round in Julia	instructions	time		10 %		
+Mandelbrot: processor time of a round in Julia	µs	time		10 %		
+Mandelbrot: memory of the work in Julia	kB	time		10 %		
+Mandelbrot: processor time of a round, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the processor time of Giulia is 1.187 times that of Julia in the first run of the times, at a load of 15; a round of step 7 finds the cause
+Mandelbrot: memory of the work, Giulia against Julia	ratio	time	1	10 %		
+Bodies: instructions of a round in Giulia	instructions	exact		0.5 %	388_769	
+Bodies: memory of the work in Giulia	kB	exact		2 % 2_048	21_452	
+Bodies: processor time of a round in Giulia	µs	time		10 %		
+Bodies: instructions of a round in Julia	instructions	time		10 %		
+Bodies: processor time of a round in Julia	µs	time		10 %		
+Bodies: memory of the work in Julia	kB	time		10 %		
+Bodies: processor time of a round, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the processor time of Giulia is 1.008 times that of Julia in the first run of the times, at a load of 15; a round of step 7 finds the cause
+Bodies: memory of the work, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the memory of Giulia is 20.949 times that of Julia in the first run of the times, at a load of 15; a round of step 7 finds the cause
+Fannkuch: instructions of a round in Giulia	instructions	exact		0.5 %	2_190_683	
+Fannkuch: memory of the work in Giulia	kB	exact		2 % 2_048	3_072	
+Fannkuch: processor time of a round in Giulia	µs	time		10 %		
+Fannkuch: instructions of a round in Julia	instructions	time		10 %		
+Fannkuch: processor time of a round in Julia	µs	time		10 %		
+Fannkuch: memory of the work in Julia	kB	time		10 %		
+Fannkuch: processor time of a round, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the processor time of Giulia is 1.482 times that of Julia in the first run of the times, at a load of 15; a round of step 7 finds the cause
+Fannkuch: memory of the work, Giulia against Julia	ratio	time	1	10 %		
+MatrixProduct: instructions of a round in Giulia	instructions	exact		0.5 %	939_532	
+MatrixProduct: memory of the work in Giulia	kB	exact		2 % 2_048	0	
+MatrixProduct: processor time of a round in Giulia	µs	time		10 %		
+MatrixProduct: instructions of a round in Julia	instructions	time		10 %		
+MatrixProduct: processor time of a round in Julia	µs	time		10 %		
+MatrixProduct: memory of the work in Julia	kB	time		10 %		
+MatrixProduct: processor time of a round, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the processor time of Giulia is 1.032 times that of Julia in the first run of the times, at a load of 15; a round of step 7 finds the cause
+MatrixProduct: memory of the work, Giulia against Julia	ratio	time	1	10 %		
+GrownArray: instructions of a round in Giulia	instructions	exact		0.5 %	1_488_274	
+GrownArray: memory of the work in Giulia	kB	exact		2 % 2_048	267_008	
+GrownArray: processor time of a round in Giulia	µs	time		10 %		
+GrownArray: instructions of a round in Julia	instructions	time		10 %		
+GrownArray: processor time of a round in Julia	µs	time		10 %		
+GrownArray: memory of the work in Julia	kB	time		10 %		
+GrownArray: processor time of a round, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the processor time of Giulia is 3.13 times that of Julia in the first run of the times, at a load of 15; a round of step 7 finds the cause
+GrownArray: memory of the work, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the memory of Giulia is 12.852 times that of Julia in the first run of the times, at a load of 15; a round of step 7 finds the cause
+TextWork: instructions of a round in Giulia	instructions	exact		0.5 %	638_274	
+TextWork: memory of the work in Giulia	kB	exact		2 % 2_048	266_496	
+TextWork: processor time of a round in Giulia	µs	time		10 %		
+TextWork: instructions of a round in Julia	instructions	time		10 %		
+TextWork: processor time of a round in Julia	µs	time		10 %		
+TextWork: memory of the work in Julia	kB	time		10 %		
+TextWork: processor time of a round, Giulia against Julia	ratio	time	1	10 %		
+TextWork: memory of the work, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the memory of Giulia is 40.04 times that of Julia in the first run of the times, at a load of 15; a round of step 7 finds the cause
+Shapes: instructions of a round in Giulia	instructions	exact		0.5 %	116_458	
+Shapes: memory of the work in Giulia	kB	exact		2 % 2_048	266_496	
+Shapes: processor time of a round in Giulia	µs	time		10 %		
+Shapes: instructions of a round in Julia	instructions	time		10 %		
+Shapes: processor time of a round in Julia	µs	time		10 %		
+Shapes: memory of the work in Julia	kB	time		10 %		
+Shapes: processor time of a round, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the processor time of Giulia is 1.857 times that of Julia in the first run of the times, at a load of 15; a round of step 7 finds the cause
+Shapes: memory of the work, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the memory of Giulia is 32.589 times that of Julia in the first run of the times, at a load of 15; a round of step 7 finds the cause
+CompilerRounds: instructions of a round in Giulia	instructions	exact		0.5 %	5_239_290_218	
+CompilerRounds: memory of the work in Giulia	kB	exact		2 % 2_048	311_900	
+CompilerRounds: processor time of a round in Giulia	µs	time		10 %		
+CompilerRounds: instructions of a round in Julia	instructions	time		10 %		
+CompilerRounds: processor time of a round in Julia	µs	time		10 %		
+CompilerRounds: memory of the work in Julia	kB	time		10 %		
+CompilerRounds: processor time of a round, Giulia against Julia	ratio	time	1	10 %		
+CompilerRounds: memory of the work, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the memory of Giulia is 15.67 times that of Julia in the first run of the times, at a load of 15; a round of step 7 finds the cause

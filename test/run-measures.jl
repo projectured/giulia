@@ -12,11 +12,11 @@
 #
 # `exact` and `times` add each result to the history, compare it with its row, and end with the exit code 1 when a rule of section 7 of the plan
 # stops a land. The groups are `cycles`, `memory`, `reports`, `renames`, `late-edits`, `git`, `queries`, `whole-texts`, `quiet-edits`,
-# `server-memory` and `executables`. Run it in a job with 8 cores, because the server compiles with each processor that its process can use.
+# `server-memory`, `executables` and `programs`. Run it in a job with 8 cores, because the server compiles with each processor that its process can use.
 # Other work on the machine makes a time longer, so each result keeps the load of the machine.
 
 include("Setup.jl")
-load_helpers("NewServerUse", "LanguageRun", "CompilerExecutable", "Example", "MeasureTable")
+load_helpers("NewServerUse", "LanguageRun", "CompilerExecutable", "Example", "MeasureTable", "MeasurePrograms")
 
 using Libdl: Libdl
 using Statistics: median
@@ -489,10 +489,14 @@ function measure_server_memory()
     end
 end
 
-"Run a command under the counter, and return what it wrote and the numbers that the counter wrote at its end."
+"""
+Run a command under the counter, and return what it wrote and the numbers that the counter wrote at its end. An exact run gives the command fixed
+addresses: with random addresses, a call that selects its method when the program runs costs more in about one run of five.
+"""
 function count_command(command::Cmd)
     path = tempname()
-    output = read(`$COUNTER_PATH $path $command`, String)
+    options = IS_EXACT ? ["--fixed-addresses"] : String[]
+    output = read(`$COUNTER_PATH $options $path $command`, String)
     words = split(last(readlines(path)))
     rm(path)
     counts = Dict(words[index] => parse(Int, words[index+1]) for index in 1:2:length(words))
@@ -602,9 +606,85 @@ function measure_executables()
     end
 end
 
+"What runs of one program at one count of rounds gave: the medians of the counts of the counter, and the output of each run."
+struct ProgramRuns
+    instructions::Float64
+    processor_ns::Float64
+    largest_kB::Float64
+    outputs::Vector{String}
+end
+
+"Run a command of a count of rounds `run_count` times under the counter."
+function count_program_runs(make_command, rounds, run_count)
+    outputs, counts = String[], Dict{String,Int}[]
+    for _ in 1:run_count
+        output, numbers = count_command(make_command(rounds))
+        push!(outputs, output)
+        push!(counts, numbers)
+    end
+    get_median(name) = median([numbers[name] for numbers in counts])
+    return ProgramRuns(get_median("instructions"), get_median("processor_ns"), get_median("largest_kB"), outputs)
+end
+
+"The cost of a round: that of a run with 2R rounds, less that of a run with R rounds, divided by R (P5 of the plan)."
+compute_round_cost(single, double, field, rounds) = (getfield(double, field) - getfield(single, field)) / rounds
+
+"A memory below 1,024 kB counts as 1,024 kB in a comparison of the two systems, so a work without values gives the ratio 1."
+compute_memory_ratio(giulia, julia) = round(max(giulia, 1024) / max(julia, 1024); digits = 3)
+
+"""
+The programs of the measure (section 6 of the plan). The cost of a round in instructions and in processor time, and the memory of the work: the
+largest memory of a run with R rounds, less that of a run with no round. An exact run measures Giulia with one run at each count. A run of the
+times measures both systems with 5 runs at each count, compares the two, and checks with one run at 4R that a round of Giulia does the same work
+at each count.
+"""
+function measure_programs()
+    folder = mktempdir()
+    try
+        paths = build_measure_programs(folder)
+        run_count = IS_EXACT ? 1 : 5
+        results = MeasureResult[]
+        for program in MEASURE_PROGRAMS
+            name, rounds = get_program_name(program), program.round_count
+            make_command(count) = make_giulia_command(paths[program.file], program, count)
+            giulia = [count_program_runs(make_command, count, run_count) for count in (0, rounds, 2rounds)]
+            all(runs -> allequal(runs.outputs), giulia) || push!(CHECK_FAILURES, "$name: two runs of one count write two numbers")
+            giulia_instructions = round(compute_round_cost(giulia[2], giulia[3], :instructions, rounds))
+            giulia_memory = max(0, giulia[2].largest_kB - giulia[1].largest_kB)
+            push!(results, MeasureResult("$name: instructions of a round in Giulia", giulia_instructions))
+            push!(results, MeasureResult("$name: memory of the work in Giulia", giulia_memory))
+            IS_EXACT && continue
+            quadruple = count_program_runs(make_command, 4rounds, 1)
+            later_cost = compute_round_cost(giulia[3], quadruple, :instructions, 2rounds)
+            # A round of the compiler makes about 300 MB of values in R = 3 rounds, so one search for free memory more or less in a run moves
+            # the cost of its round by about 1.3 %.
+            rule_step = MeasureStep(program.is_compiler ? 2 : 0.5, 0)
+            is_within_step(rule_step, giulia_instructions, later_cost) ||
+                push!(CHECK_FAILURES, "$name: a round of Giulia has $(format_value(giulia_instructions)) instructions from R to 2R and " *
+                                      "$(format_value(later_cost)) from 2R to 4R")
+            julia = [count_program_runs(count -> make_julia_command([(program, count)]), count, run_count) for count in (0, rounds, 2rounds)]
+            first.(getfield.(julia, :outputs)) == first.(getfield.(giulia, :outputs)) ||
+                push!(CHECK_FAILURES, "$name: Giulia and Julia write other numbers")
+            giulia_time = compute_round_cost(giulia[2], giulia[3], :processor_ns, rounds) / 1000
+            julia_time = compute_round_cost(julia[2], julia[3], :processor_ns, rounds) / 1000
+            julia_memory = max(0, julia[2].largest_kB - julia[1].largest_kB)
+            append!(results, [MeasureResult("$name: processor time of a round in Giulia", round(giulia_time; digits = 2)),
+                              MeasureResult("$name: instructions of a round in Julia", round(compute_round_cost(julia[2], julia[3], :instructions, rounds))),
+                              MeasureResult("$name: processor time of a round in Julia", round(julia_time; digits = 2)),
+                              MeasureResult("$name: memory of the work in Julia", julia_memory),
+                              MeasureResult("$name: processor time of a round, Giulia against Julia", round(giulia_time / julia_time; digits = 3)),
+                              MeasureResult("$name: memory of the work, Giulia against Julia", compute_memory_ratio(giulia_memory, julia_memory))])
+        end
+        return results
+    finally
+        rm(folder; recursive = true, force = true)
+    end
+end
+
 const GROUPS = ["cycles" => measure_all_cycles, "memory" => measure_all_memory, "reports" => measure_all_reports, "renames" => measure_renames,
                 "late-edits" => measure_all_late_edits, "git" => measure_git, "queries" => measure_queries, "whole-texts" => measure_whole_texts,
-                "quiet-edits" => measure_quiet_edits, "server-memory" => measure_server_memory, "executables" => measure_executables]
+                "quiet-edits" => measure_quiet_edits, "server-memory" => measure_server_memory, "executables" => measure_executables,
+                "programs" => measure_programs]
 
 # The commands of this file.
 

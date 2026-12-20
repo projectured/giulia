@@ -1,5 +1,5 @@
 # Many small values, and the search for free memory, after the binary trees of GCBenchmarks. A round makes a tree of 16,383 to 65,535 nodes
-# and counts them. Each tenth tree stays alive for ten rounds, so each search finds live values beside the free ones.
+# and counts them eight times. Each tenth tree stays alive for ten rounds, so each search finds live values beside the free ones.
 
 mutable struct TreeNode
     left::Union{Nothing,TreeNode}
@@ -32,7 +32,9 @@ function run_binary_tree(arguments::Vector{String})::Int
     total = 0
     for round in 1:rounds
         tree = make_tree(13 + rem(round, 3))
-        total = total + count_nodes(tree)
+        for pass in 1:8
+            total = total + count_nodes(tree)
+        end
         if rem(round, 10) == 0
             kept = tree
         end
