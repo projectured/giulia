@@ -41,7 +41,7 @@ step, with the order by value and cost. Ask me before you add a fact that is not
 | A fact is data in the store, and the text form comes last | the owner, also for the conditions |
 | A fresh result is computed or proved, never only declared, and level 0 does not skip it | the owner |
 | Each fact has its own step, in the order of value and cost | the owner |
-| A summary comes from the local facts of each method that it reaches, and never from another summary ([decision 105](../../documentation/design/architecture-decisions.md#105-the-summary-of-a-method-comes-from-the-local-facts-of-each-method-that-it-reaches)) | the owner, 2026-12-19, for step 4 |
+| The cycles of calls are data of their own, and the facts of a cycle come from the local facts of its methods and from the facts of the cycles that it calls ([section 14](#14-the-results-of-step-1)). This replaces the rule "a summary never comes from another summary" of [decision 105](../../documentation/design/architecture-decisions.md#105-the-summary-of-a-method-comes-from-the-local-facts-of-each-method-that-it-reaches), which the owner gave on 2026-12-19 for step 4 | the owner, 2026-12-20, after the measure of step 1 |
 | **P1.** One solution gives all facts of a method, and one small question for each fact gives its part (section 4) | proposal |
 | **P2.** A fact is yes, no or unknown. A no and an unknown name their cause: the method and its step (section 4) | proposal |
 | **P3.** A declaration is a part `declares` of the thing of a method, as `requires` and `provides` are (section 5) | proposal |
@@ -212,9 +212,9 @@ plan comes last.
 
 - [ ] **Step 1: the frame, and fact 10.** The summary holds facts with three values and causes; the questions of the facts; the part `declares` in the
   store, with its merge and the new form of the store; the local facts hold the declarations; `explain` shows the facts; the random comparison of the
-  questions compares each fact. No fact yet but the writes of step 4. **Started 2026-12-20:** the measure of section 10 comes first, with the results
-  in [section 14](#14-the-results-of-step-1). Measure 1 does not hold, and no change inside the summary of each reach makes it hold, so the plan
-  waits for the owner.
+  questions compares each fact. No fact yet but the writes of step 4. **Started 2026-12-20:** the measure of section 10 came first, with the results
+  in [section 14](#14-the-results-of-step-1). Measure 1 did not hold, and the owner decided that the facts of a cycle of calls come from the facts
+  of the cycles that it calls.
   *Done when* the random comparison gives no difference after 500 edits that make and break cycles, and an edit of a body reaches only the facts of
   the methods that reach it, in a test such as the one of step 4.
 - [ ] **Step 2: fact 5, no effect outside of the program.** Step 4 almost has it. Value: deterministic tests.
@@ -336,4 +336,22 @@ the work small, and that needs one of two new things:
    "never from another summary" of decision 105, which is a decision of the owner, and the cycle of a method needs either a walk of its whole reach or
    a question about the whole program, as in way 1.
 
-The assistant proposes way 1. It waits for the word of the owner.
+**The decision of the owner, 2026-12-20.** The assistant first proposed way 1, because it keeps decision 105. The owner then asked: "ignore my
+previous decisions for a moment, what is the more correct and more future proof and more efficient way, which combines best with other features?"
+The answer of the assistant was way 2 made complete, and the owner approved it ("yes"):
+
+- **The cycles of calls are data.** One question reads only the call lists of the methods, and gives the cycles. It runs again only when a call list
+  changes, and its answer changes only when a cycle changes.
+- **The facts of a cycle** come from the local facts of its members and from the facts of the methods that it calls outside of the cycle. A cycle is
+  solved inside one question, the called cycles first. This is the order "one time" of the probe: 2,245 solutions for all summaries, with the same
+  summary as now for each of the 1,120 methods.
+- **Why no cycle is missed:** the questions between cycles can form no cycle, because a cycle of them would be one cycle of calls. An edit that
+  makes a new cycle changes the data of the cycles first, and each method of the new cycle reads this data, so its facts are solved again.
+- **Why this way:** an edit solves only its own cycle again, and a caller computes again only when the facts of a method that it calls change. This
+  is the principle of stage 3 of the conditions: a caller depends on the facts of a method, and not on its body. Facts 1 and 7 need the cycles as
+  data. Measure 2 holds as section 10 has it. LLVM finds the same kinds of facts in the same order, one cycle of calls at a time.
+- **Rejected:** way 1, one solution of the whole program, which solves the whole program after each edit of local facts and keeps a new answer for
+  the whole program each time, so two branches share none of it. **Rejected:** a question system that finds the cycles while it computes, which is
+  the design of the fault "the stop misses a new cycle" and does not give the cycles as data.
+- **The cost:** the question of the cycles is about the whole program, so it needs a new input that lists the methods. Decision 105 gets a new
+  decision in its place, and sections 4 and 7 of this plan change with the design of step 1.
