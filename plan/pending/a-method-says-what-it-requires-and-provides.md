@@ -281,7 +281,7 @@ number shows what stage 1 gives. It has no limit.
 | 1 | the compile of the compiler by itself, before its source has a condition | 2 % slower than before this plan |
 | 2 | a call of a method with one `requires` of two comparisons, at level 2 | the time of the same method with the comparisons as `if` and `error` in its body |
 | 3 | the same call at level 0 | the same machine code as the method without the condition |
-| 4 | `giulia test` at level 1 after one at level 2, when the code of both levels exists, with 10,000 functions of which 1,000 have a condition | 50 ms |
+| 4 | `giulia test` at level 1 after one at level 2, when the code of both levels exists, with 10,000 functions of which 1,000 have a condition | 0.2 ms for each method with a condition: 200 ms. The owner changed the limit from 50 ms on 2026-12-20, see section 25 |
 | 5 | the executable of a program without conditions | 300 bytes larger than before this plan |
 | 6 | the compile of the compiler by itself, with the conditions in its source, at level 2 against level 0 | 3 % slower |
 
@@ -860,8 +860,8 @@ run reads the output of the test process: a broken condition there names a slot 
 condition, and how many of these name the function with the fault, a function that calls it, or one that it calls, by the calls of the compiler
 program. The count has no limit.
 
-**Part 4: the measures** of section 11, in a new probe, `probe/condition-measures.jl`. **Done:** see section 25. Two limits do not hold, and the
-owner decides how to continue.
+**Part 4: the measures** of section 11, in a new probe, `probe/condition-measures.jl`. **Done:** see section 25. Two limits did not hold. The owner
+chose way 1 for measure 4, so its new limit holds. Measure 5 waits for the word of the owner.
 
 1. **Measure 1:** the other plans also changed the compiler since step 1, so the measure takes each land of this plan alone: `bee758b` for
    steps 1 to 3, `3c1515b` for step 4 and `932e76e` for step 5. The machine code of the compiler before and after each land compiles the same
@@ -964,7 +964,7 @@ turns.
 | 1 | the compile of the compiler, before and after each land | 2 % slower | -1.1 % for the part in the machine code of the compiler, -1.2 % for the whole compile with LLVM: the sum of the three lands | yes |
 | 2 | 200,000,000 calls of a method with `requires(0 <= part && part <= whole)` at level 2 | the time with `if` and `error` | 0.285 s against 0.2857 s: -0.2 %. Without a check: 0.2515 s | yes |
 | 3 | the same executable at level 0 | the bytes of the method without the condition | the same 152,225 bytes | yes |
-| 4 | `test --safety 1` after `test`, 10,000 functions of which 1,000 have a condition | 50 ms | 149 ms | **no** |
+| 4 | `test --safety 1` after `test`, 10,000 functions of which 1,000 have a condition | 0.2 ms for each method with a condition: 200 ms. It was 50 ms | 149 ms | yes, with the limit that the owner chose |
 | 5 | the executable of a program without conditions | 300 bytes more than before this plan | 12,288 bytes more, all from steps 1 to 3 | **no** |
 | 6 | the compile of the compiler with its 79 conditions, at level 2 against level 0 | 3 % slower | 0.3 % for the part in the machine code of the compiler, 0.6 % for the whole compile | yes |
 
@@ -996,7 +996,8 @@ turns.
   2. The copy writes its answers into the store, under the value of the level that they read. Then only the first request at a level pays. This is
      a new mechanism: step 5 keeps the setting out of the store, because the settings of the process are a part of the hash of the compiler.
 
-  The assistant proposes way 1. It waits for the word of the owner.
+  **Decision of the owner, 2026-12-20: way 1.** The limit of measure 4 in section 11 is now 0.2 ms for each method with a condition, and 149 ms
+  holds.
 - **Measure 5: the cause.** Steps 1 to 3 put the value of a broken `provides` into the reason of the fault. In an executable, `get_fault_reason`
   calls `print_value` of [Print.c](../../runtime/Print.c). The small run process of an executable is linked one time, when `giulia` is built, and the
   linker keeps the code that `run_executable` reaches. So each executable has the printer of values, also when its program has no condition. The
