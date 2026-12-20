@@ -181,6 +181,30 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
         end
     end
 
+    @testset "a float in the state is a number of JSON, and NaN and Inf are texts" begin
+        with_open_server() do server, send
+            send("set", "main"; input = """
+                struct State
+                    size::Float64
+                    part::Float32
+                    flag::Bool
+                end
+                function make_state()
+                    return State(1.0e16, 1.5f0, true)
+                end
+                function advance(state::State)
+                    return State(state.size * -1.0e300, state.part - state.part / 0.0f0, !state.flag)
+                end
+                """)
+            with_run(server, "main") do process
+                @test startswith(readline(process), """{"program": 2""")
+                @test [readline(process) for _ in 1:3] == ["""{"step": 0, "state": {"size": 1.0e16, "part": 1.5, "flag": true}}""",
+                                                           """{"step": 1, "state": {"size": "-Inf", "part": "-Inf", "flag": false}}""",
+                                                           """{"step": 2, "state": {"size": "Inf", "part": "NaN", "flag": true}}"""]
+            end
+        end
+    end
+
     @testset "a struct has the same form in memory as in Julia" begin
         random = MersenneTwister(21)
         for _ in 1:10

@@ -41,6 +41,13 @@ static void clear_fault(void) {
 
 static Machine *get_machine(char **table) { return (Machine *)table[0]; }
 
+// The float with the bits `bits`.
+static double read_float(int64_t bits) {
+    double value;
+    memcpy(&value, &bits, sizeof value);
+    return value;
+}
+
 static size_t get_memory_size(const Machine *run);
 static char *allocate_in_pages(char **table, int64_t size);
 
@@ -71,6 +78,25 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
         break;
     case FAULT_DIVISION: set_fault(sprintf(fault_text, "a division by zero, or the smallest number divided by -1")); break;
     case FAULT_NUMBER: set_fault(sprintf(fault_text, "the number %" PRId64 " does not fit into the type", first)); break;
+    case FAULT_FLOAT: {
+        char number[40];
+        number[write_float_text(number, read_float(first), second, true, second ? 'f' : 'e')] = 0;
+        set_fault(sprintf(fault_text, "the number %s does not fit into the type", number));
+        break;
+    }
+    case FAULT_SQRT: {
+        char number[40];
+        number[write_float_text(number, read_float(first), second, true, second ? 'f' : 'e')] = 0;
+        set_fault(sprintf(fault_text, "`sqrt` of the negative number %s", number));
+        break;
+    }
+    case FAULT_EXPONENT:
+        if (second)
+            set_fault(sprintf(fault_text, "the exponent %" PRId64 " of a float is outside of -4096 to 24576, where Julia computes the power with "
+                              "`log` and `exp`, which the language does not have", first));
+        else
+            set_fault(sprintf(fault_text, "the negative exponent %" PRId64 " of a whole number that is not 1 or -1", first));
+        break;
     case FAULT_EMPTY_ARRAY: set_fault(sprintf(fault_text, "`pop!` of an array without elements")); break;
     case FAULT_REQUIRES: break;
     case FAULT_PROVIDES:
@@ -87,6 +113,28 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
 }
 
 _Noreturn void stop_unknown_function(char **table) { stop(table, FAULT_UNKNOWN_FUNCTION, 0, 0); }
+
+// The exponents of a float that Julia computes by the squaring.
+static bool is_squared_exponent(int64_t n) { return n >= -4096 && n <= 24576; }
+
+static double raise_float(char **table, double x, int64_t n) {
+    if (n != 0 && !is_squared_exponent(n)) stop(table, FAULT_EXPONENT, n, 1);
+    return compute_float_power(x, n);
+}
+
+static float raise_single(char **table, float x, int64_t n) {
+    if (n != 0 && !is_squared_exponent(n)) stop(table, FAULT_EXPONENT, n, 1);
+    return compute_single_power(x, n);
+}
+
+// A whole number with `bits` bits. Julia gives 1 and -1 to a negative exponent too, and ends the run for each other number.
+static int64_t raise_whole(char **table, int64_t x, int64_t n, int64_t bits) {
+    if (n >= 0) return compute_whole_power(x, n);
+    uint64_t mask = bits == 64 ? UINT64_MAX : ((uint64_t)1 << bits) - 1;
+    if (((uint64_t)x & mask) == 1) return x;
+    if (((uint64_t)-x & mask) == 1) return n % 2 == 0 ? 1 : x;
+    stop(table, FAULT_EXPONENT, n, 0);
+}
 
 static int64_t round_size(int64_t size) { return (size + 7) & -8; }
 
@@ -493,7 +541,8 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .make_text = make_text, .compare = memcmp, .find_c_function = find_c_function, .fix_address = fix_address,
                      .free_address = free_address, .search = search_on_request, .note_c_address = note_c_address,
                      .compute_object_number = compute_object_number, .select_method = select_method, .is_same_value = is_same_value, .has_method = has_method,
-                     .region = region, .leave = leave};
+                     .compute_float_power = raise_float, .compute_single_power = raise_single, .compute_whole_power = raise_whole, .region = region,
+                     .leave = leave};
 }
 
 // ------------------------------------------------------------------------------------------------------- the pages and the search for free memory

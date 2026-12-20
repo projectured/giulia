@@ -19,6 +19,14 @@ function is_number_type(type::Int)
     return type >= FIRST_TYPE && type <= LAST_NUMBER_TYPE
 end
 
+function is_whole_type(type::Int)
+    return type >= FIRST_TYPE && type <= LAST_WHOLE_TYPE
+end
+
+function is_float_type(type::Int)
+    return type == NAME_FLOAT64 || type == NAME_FLOAT32
+end
+
 # Whether the highest bit of a number gives its sign.
 function is_signed(type::Int)
     return type == NAME_INT || type == NAME_INT32 || type == NAME_INT16 || type == NAME_INT8
@@ -30,7 +38,7 @@ function count_number_bits(type::Int)
         return 8
     elseif type == NAME_INT16 || type == NAME_UINT16
         return 16
-    elseif type == NAME_INT32 || type == NAME_UINT32
+    elseif type == NAME_INT32 || type == NAME_UINT32 || type == NAME_FLOAT32
         return 32
     end
     return 64

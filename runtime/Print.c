@@ -12,7 +12,7 @@
 
 enum Kind {
     KIND_INT = 1, KIND_BOOL, KIND_UINT8, KIND_INT32, KIND_UINT32, KIND_UINT64, KIND_TEXT, KIND_POINTER, KIND_INT8, KIND_INT16, KIND_UINT16,
-    KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT
+    KIND_FLOAT64, KIND_FLOAT32, KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT
 };
 
 typedef struct {
@@ -146,7 +146,7 @@ static void push_shown(Printer *printer, int64_t type, const char *value) {
 // Whether the elements of an array show their type, as `typeinfo_implicit` in Julia.
 static bool is_implicit(Printer *printer, int64_t type_place) {
     Type *type = &printer->types[type_place];
-    return type->kind == KIND_INT || type->kind == KIND_TEXT || (type->kind == KIND_STRUCT && type->field_count == 0) ||
+    return type->kind == KIND_INT || type->kind == KIND_FLOAT64 || type->kind == KIND_TEXT || (type->kind == KIND_STRUCT && type->field_count == 0) ||
            (type->kind == KIND_ARRAY && is_implicit(printer, type->element));
 }
 
@@ -331,6 +331,21 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
         uint64_t number;
         memcpy(&number, value, sizeof number);
         put_format(printer, "0x%0*" PRIx64, number, 16);
+        break;
+    }
+    case KIND_FLOAT64: {
+        double number;
+        memcpy(&number, value, sizeof number);
+        char bytes[40];
+        put_bytes(printer, bytes, write_float_text(bytes, number, false, true, 'e'));
+        break;
+    }
+    case KIND_FLOAT32: {
+        // A `Float32` shows its type with `f`, but where the type is known, as in the elements of `Float32[1.5, 2.0]`.
+        float number;
+        memcpy(&number, value, sizeof number);
+        char bytes[40];
+        put_bytes(printer, bytes, write_float_text(bytes, number, true, typeinfo != type, 'f'));
         break;
     }
     case KIND_POINTER:

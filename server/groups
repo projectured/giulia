@@ -3,6 +3,7 @@ compiler/TextTable.gl
 compiler/FixedNames.gl
 compiler/Token.gl
 compiler/Node.gl
+compiler/FloatBits.gl
 compiler/Type.gl
 compiler/Note.gl
 compiler/Parser.gl

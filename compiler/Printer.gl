@@ -431,6 +431,8 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         else
             print!(printer, digits)
         end
+    elseif node.kind == NODE_FLOAT
+        print!(printer, get_text(printer.names, node.name))
     elseif node.kind == NODE_BOOL
         if node.name == 1
             print!(printer, "true")
@@ -497,7 +499,7 @@ function print_call!(printer::Printer, node::Node, rest::Int)
         # `-1` is a number, and `-(1)` is the minus before a number.
         value = node.children[1]
         print!(printer, "-")
-        print_value!(printer, value, is_operation(value) || value.kind == NODE_INTEGER, rest)
+        print_value!(printer, value, is_operation(value) || value.kind == NODE_INTEGER || value.kind == NODE_FLOAT, rest)
     elseif is_operation(node)
         print_operation!(printer, node, rest)
     elseif node.name == NAME_NOT
@@ -522,12 +524,12 @@ function print_operation!(printer::Printer, node::Node, rest::Int)
         print_value!(printer, right, is_operation(right), rest)
         return
     end
-    print_value!(printer, node.children[1], needs_parentheses(node, node.children[1], true), 1 + ncodeunits(operator))
+    print_value!(printer, node.children[1], needs_left_parentheses(printer, node, node.children[1]), 1 + ncodeunits(operator))
     print!(printer, " ")
     print!(printer, operator)
     # All values of `a || b || c` are parts of one list.
     while is_operation(right) && right.name == node.name && !needs_parentheses(node, right, false)
-        print_next_value!(printer, right.children[1], needs_parentheses(node, right.children[1], true), 1 + ncodeunits(operator), " ", column)
+        print_next_value!(printer, right.children[1], needs_left_parentheses(printer, node, right.children[1]), 1 + ncodeunits(operator), " ", column)
         print!(printer, " ")
         print!(printer, operator)
         right = right.children[2]
@@ -612,7 +614,20 @@ function needs_parentheses(node::Node, value::Node, is_left::Bool)
     if rank != value_rank
         return value_rank < rank
     end
-    return rank == RANK_COMPARISON || is_left == (rank <= RANK_AND)
+    return rank == RANK_COMPARISON || is_left == (rank <= RANK_AND || rank == RANK_POWER)
+end
+
+# Whether the value before an operator is in parentheses. Julia reads `-2 ^ 2` as `-(2 ^ 2)`, so a number with a sign before `^` is in them.
+function needs_left_parentheses(printer::Printer, node::Node, value::Node)
+    if needs_parentheses(node, value, true)
+        return true
+    elseif node.name != NAME_POWER
+        return false
+    elseif value.kind == NODE_INTEGER
+        digits = find_note(printer, value, NOTE_DIGITS)
+        return value.name < 0 || digits != "" && get_byte(digits, 1) == 43
+    end
+    return value.kind == NODE_FLOAT && is_byte_in(get_byte(get_text(printer.names, value.name), 1), "+-")
 end
 
 function is_bit_operator(name::Int)

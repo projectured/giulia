@@ -16,6 +16,7 @@
 #include "Runtime.h"
 #include <errno.h>
 #include <inttypes.h>
+#include <math.h>
 #include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -64,14 +65,25 @@ static void end_line(void) {
 }
 
 // The bytes are those of `STATE_TYPES` in `src/ProgramRun.jl`.
-enum StateType { TYPE_INT = 1, TYPE_BOOL, TYPE_UINT8, TYPE_INT32, TYPE_UINT32, TYPE_UINT64, TYPE_INT8, TYPE_INT16, TYPE_UINT16 };
+enum StateType { TYPE_INT = 1, TYPE_BOOL, TYPE_UINT8, TYPE_INT32, TYPE_UINT32, TYPE_UINT64, TYPE_INT8, TYPE_INT16, TYPE_UINT16, TYPE_FLOAT64,
+                 TYPE_FLOAT32 };
+
+// A float in the form of `string` of Julia, which is a number of JSON. JSON has no number for `NaN`, `Inf` and `-Inf`, so they are texts.
+static void print_float(double value, bool is_single) {
+    char bytes[40];
+    size_t size = write_float_text(bytes, value, is_single, false, 'e');
+    bool is_number = isfinite(value);
+    if (!is_number) putchar('"');
+    fwrite(bytes, 1, size, stdout);
+    if (!is_number) putchar('"');
+}
 
 static void print_state(int64_t step, const char *state) {
     printf("{\"step\": %" PRId64 ", \"state\": ", step);
     const int64_t *place = places;
     for (int64_t index = 0; index < header.text_size; index++) {
         char character = state_text[index];
-        const char *value = character < TYPE_INT || character > TYPE_UINT16 ? NULL : state + *place++;
+        const char *value = character < TYPE_INT || character > TYPE_FLOAT32 ? NULL : state + *place++;
         switch (character) {
         case TYPE_INT: printf("%" PRId64, *(const int64_t *)value); break;
         case TYPE_BOOL: fputs(*value ? "true" : "false", stdout); break;
@@ -82,6 +94,8 @@ static void print_state(int64_t step, const char *state) {
         case TYPE_INT8: printf("%" PRId8, *(const int8_t *)value); break;
         case TYPE_INT16: printf("%" PRId16, *(const int16_t *)value); break;
         case TYPE_UINT16: printf("%" PRIu16, *(const uint16_t *)value); break;
+        case TYPE_FLOAT64: print_float(*(const double *)value, false); break;
+        case TYPE_FLOAT32: print_float(*(const float *)value, true); break;
         default: putchar(character);
         }
     }

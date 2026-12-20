@@ -136,6 +136,10 @@ function get_plain_llvm_type(type::Int)
         return "i16"
     elseif type == NAME_UINT8 || type == NAME_INT8
         return "i8"
+    elseif type == NAME_FLOAT64
+        return "double"
+    elseif type == NAME_FLOAT32
+        return "float"
     elseif type == NAME_BOOL
         return "i1"
     elseif type == NAME_NOTHING_TYPE

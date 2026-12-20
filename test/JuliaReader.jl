@@ -42,7 +42,7 @@ function describe_definition(expression)
     elseif head === :abstract
         return join_parts("abstract", describe_head(only(args))...)
     elseif head === :const
-        check(Meta.isexpr(args[1], :(=), 2) && args[1].args[2] isa Union{Int,Bool,String})
+        check(Meta.isexpr(args[1], :(=), 2) && args[1].args[2] isa Union{Int,Bool,String,Float64,Float32})
         return join_parts("const", describe_name(args[1].args[1]), repr(args[1].args[2]))
     elseif head === :function
         length(args) == 1 && return join_parts("function", describe_name(args[1]))
@@ -143,10 +143,10 @@ function describe_statement(statement)
     return describe_value(statement)
 end
 
-const OPERATORS = [:+, :-, :*, :<, :>, :<=, :>=, :(==), :!=, :(===), :!==, :isa, :!, :&, :|, :<<, :>>>]
+const OPERATORS = [:+, :-, :*, :/, :^, :<, :>, :<=, :>=, :(==), :!=, :(===), :!==, :isa, :!, :&, :|, :<<, :>>>]
 
 function describe_value(value)
-    value isa Union{Int,Bool,String} && return repr(value)
+    value isa Union{Int,Bool,String,Float64,Float32} && return repr(value)
     value isa Symbol && return describe_variable(value)
     check(value isa Expr)
     (; head, args) = value
@@ -225,6 +225,7 @@ function describe_node(names, node)
     kind == Compiler.NODE_IF && return join_parts("if", parts...)
     kind == Compiler.NODE_RETURN && return join_parts("return", parts...)
     kind == Compiler.NODE_INTEGER && return repr(node.name)
+    kind == Compiler.NODE_FLOAT && return describe_float(name)
     kind == Compiler.NODE_BOOL && return repr(node.name == 1)
     kind == Compiler.NODE_TEXT && return repr(name)
     kind == Compiler.NODE_NAME && return name
@@ -240,4 +241,11 @@ function describe_node(names, node)
     kind == Compiler.NODE_C_CALL && return join_parts("ccall", name, parts...)
     kind == Compiler.NODE_PARAMETERS && return join_parts("curly", name, parts...)
     error("a tree holds a node of kind $kind")
+end
+
+"A float as the compiler reads its text, as Julia shows it."
+function describe_float(text)
+    bits = Compiler.read_float_bits(text, 1, ncodeunits(text))
+    Compiler.is_single_float_text(text, 1, ncodeunits(text)) && return repr(reinterpret(Float32, UInt32(bits)))
+    return repr(reinterpret(Float64, bits))
 end

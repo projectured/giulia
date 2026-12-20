@@ -325,7 +325,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                 "y = x && true" => "`&&` needs Bool, x gives Int", "y = x + UInt8(1)" => "`+` needs two numbers of one type, it gets Int and UInt8",
                 "y = \"a\" < \"b\"" => "`<` needs two numbers of one type, it gets String and String",
                 "y = v == v" => "`==` needs two numbers, two Bool or two texts, it gets Vector{Int} and Vector{Int}",
-                "y = \"a\" << 1" => "`<<` needs a number, it gets String", "y = x << UInt8(1)" => "`<<` needs Int, UInt8 gives UInt8",
+                "y = \"a\" << 1" => "`<<` needs a whole number, it gets String", "y = x << UInt8(1)" => "`<<` needs Int, UInt8 gives UInt8",
                 "y = Int(\"1\")" => "Int needs a number, the value gives String", "y = String(copy(v))" => "String needs Vector{UInt8}, copy gives Vector{Int}",
                 "error(1)" => "error needs String, the value gives Int", "y = codeunit(v, 1)" => "codeunit needs String, v gives Vector{Int}",
                 "y = State(1, 2).x" => "State has no field x", "s.speed = 2" => "State is no `mutable struct`, so its fields can not change",

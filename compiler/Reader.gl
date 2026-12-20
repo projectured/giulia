@@ -329,6 +329,8 @@ function check_definition!(reading::Reading, node::Node)
     name = get_text(reading.names, node.name)
     if node.name >= FIRST_TYPE && node.name <= LAST_TYPE
         add_error!(reading, node.line, combine_texts([name, " is a type of the language"]))
+    elseif node.name >= FIRST_VALUE && node.name <= LAST_VALUE
+        add_error!(reading, node.line, combine_texts([name, " is a value of the language"]))
     elseif node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION && node.name != NAME_CCALL
         add_error!(reading, node.line, combine_texts([name, " is a function of the language"]))
     elseif node.kind == NODE_CONSTANT && is_julia_name(name)
@@ -431,6 +433,8 @@ function check_variable_name!(reading::Reading, name::Int, line::Int)
         add_error!(reading, line, combine_texts(["`", text, "` is the name of a thing, so it can not be a variable"]))
     elseif name >= NAME_VECTOR && name <= LAST_TYPE && name != NAME_NOTHING
         add_error!(reading, line, combine_texts(["`", text, "` is a part of a type, so it can not be a variable"]))
+    elseif name >= FIRST_VALUE && name <= LAST_VALUE
+        add_error!(reading, line, combine_texts(["`", text, "` is a value of the language, so it can not be a variable"]))
     end
 end
 
@@ -773,7 +777,7 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
         add_code_error!(reader.reading, node, get_text(reader.reading.names, node.name))
     elseif node.kind == NODE_ASSIGNMENT
         add_code_error!(reader.reading, node, "an assignment is a statement and gives no value")
-    elseif node.kind != NODE_INTEGER && node.kind != NODE_BOOL && node.kind != NODE_TEXT
+    elseif node.kind != NODE_INTEGER && node.kind != NODE_FLOAT && node.kind != NODE_BOOL && node.kind != NODE_TEXT
         add_code_error!(reader.reading, node, NOT_IN_LANGUAGE)
     end
 end
@@ -846,7 +850,8 @@ end
 
 # Whether a sign is an operator between two values in the language.
 function is_operator(name::Int)
-    return name == NAME_PLUS || name == NAME_MINUS || name == NAME_TIMES || name >= NAME_LESS && name <= NAME_NOT_IDENTICAL ||
+    return name == NAME_PLUS || name == NAME_MINUS || name == NAME_TIMES || name == NAME_DIVIDE || name == NAME_POWER ||
+           name >= NAME_LESS && name <= NAME_NOT_IDENTICAL ||
            name == NAME_ISA || name == NAME_AND || name == NAME_OR || name == NAME_AMPERSAND || name == NAME_BAR ||
            name == NAME_SHIFT_LEFT || name == NAME_SHIFT_RIGHT
 end
@@ -861,6 +866,10 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
     if node.name == NAME_GC
         if length(node.children) > 1
             add_code_error!(reader.reading, node, "`GC.gc` needs 0 or 1 values")
+        end
+    elseif node.name == NAME_ROUND
+        if length(node.children) != 1 && length(node.children) != 2
+            add_code_error!(reader.reading, node, "`round` needs 1 or 2 values, as in `round(x)` and `round(Int, x)`")
         end
     elseif count != 0 && count != length(node.children)
         add_code_error!(reader.reading, node, combine_texts(["`", name, "` needs ", make_number_text(count), " values"]))
@@ -877,9 +886,9 @@ end
 # The number of values that a function or a type of the language needs, or 0 for each other name.
 function get_argument_count(name::Int)
     if is_number_type(name) || name == NAME_STRING || name == NAME_LENGTH || name == NAME_POP || name == NAME_COPY || name == NAME_NCODEUNITS ||
-       name == NAME_TYPEOF || name == NAME_ERROR || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_OBJECTID
+       name == NAME_TYPEOF || name == NAME_ERROR || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_OBJECTID || name == NAME_SQRT
         return 1
-    elseif name >= FIRST_FUNCTION && name < NAME_NEW
+    elseif name >= FIRST_FUNCTION && name < NAME_NEW && name != NAME_ROUND
         return 2
     end
     return 0

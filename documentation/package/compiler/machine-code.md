@@ -64,7 +64,7 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 17 addresses. The first two are the room. The others are functions of [Machine.c](../../../runtime/Machine.c)
+The machine of a process holds 23 addresses. The first two are the room. The others are functions of [Machine.c](../../../runtime/Machine.c)
 that the code calls through the machine:
 
 | Entry | What it does |
@@ -79,12 +79,23 @@ that the code calls through the machine:
 | `fix_address`, `free_address`, `search` | for `fix_address!`, `free_address!` and `GC.gc()` |
 | `note_c_address` | for a `ccall` with the address of a text or of the elements of an array |
 | `compute_object_number` | for `objectid` of a value that can change |
+| `select_method`, `is_same_value`, `has_method` | for a call with values of open types, for `===` of two values of open types, and for `hasmethod` with `typeof` of such a value |
+| `compute_float_power`, `compute_single_power`, `compute_whole_power` | for `^` of a `Float64`, of a `Float32` and of a whole number, but for the exponents 0, 1, 2, 3, -1 and -2 written as numbers |
 
 The head of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) has the list with the arguments. The reasons of the end of a run have the same
 numbers in `LlvmHelper.gl` and in `Machine.c`.
 
 A function with a large frame touches each page of the frame. So a full stack always reaches the pages without access at its end, and the run
 ends as `stack_full`. The code calls no function of the C library by itself, because it can hold no address.
+
+## Floats
+
+Each operation with floats is an instruction of LLVM without a flag that lets LLVM join or reorder two of them. So a
+float gets the bits that Julia gives it ([decision 58](../../design/architecture-decisions.md#58-a-float-has-the-bits-that-it-has-in-julia)).
+`sqrt` is the function `llvm.sqrt` of LLVM, which is one instruction of the processor. `round` uses the bits of the float, and needs no call.
+`^` with an exponent in a variable calls the machine, and [FloatArithmetic.c](../../../runtime/FloatArithmetic.c) computes the power as Julia
+does. The C compiler of the run process joins no two operations on floats either. That file has its own `fma` and remainder, which are exact,
+because the executable of `giulia build` loads only `libc`.
 
 ## The code for two machines
 
@@ -107,7 +118,7 @@ A test that needs the exact calls of a program sets the limit to 0. [testing-gui
 
 | File | What it does |
 | --- | --- |
-| [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) | the functions in LLVM that the code of a function can call: the stop, the checks, the memory of a new value |
+| [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) | the functions in LLVM that the code of a function can call: the stop, the checks, the memory of a new value, the powers and `llvm.sqrt` |
 | [LlvmText.gl](../../../compiler/LlvmText.gl) | the code of statements and calls, and the code for a traced run |
 | [LlvmOperation.gl](../../../compiler/LlvmOperation.gl) | the code of the operators and of the functions of the language |
 | [CFunction.gl](../../../compiler/CFunction.gl) | the slot and the block of a C function, and the code of a `ccall` |

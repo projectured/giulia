@@ -200,9 +200,9 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------ the state
 
-# The types in a state are the bytes 1 to 9 of `runtime/ProgramRun.c`, or 0 for a struct.
+# The types in a state are the bytes 1 to 11 of `runtime/ProgramRun.c`, or 0 for a struct.
 function get_state_kind(type::String)
-    kinds = ["Int", "Bool", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16"]
+    kinds = ["Int", "Bool", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16", "Float64", "Float32"]
     for kind in 1:length(kinds)
         if kinds[kind] == type
             return kind
@@ -221,7 +221,7 @@ end
 function compute_state_layout(program::Program, type::String)::StateLayout
     kind = get_state_kind(type)
     if kind != 0
-        size = [8, 1, 1, 4, 4, 8, 1, 2, 2][kind]
+        size = [8, 1, 1, 4, 4, 8, 1, 2, 2, 8, 4][kind]
         return StateLayout(size, size, Int[])
     end
     size = 0

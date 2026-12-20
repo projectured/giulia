@@ -69,12 +69,14 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
     end
 
     @testset "a constant has a literal value" begin
-        for value in ("1 + 1", "[1]", "f()", "B", "-B", "1.5", "nothing")
+        for value in ("1 + 1", "[1]", "f()", "B", "-B", "Inf", "nothing")
             @test is_rejected("const A = $value", 1, "write a constant as")
         end
         @test is_rejected("const A = 1\nconst A = 2", 2, "two times")
         @test is_rejected("const A = 1\nstruct A\nend", 2, "two times")
+        @test isempty(find_read_errors("const A = -1.5e3\nconst B = 1.5f0"))
         @test is_rejected("const Int = 1", 1, "is a type of the language")
+        @test is_rejected("const NaN = 1.0", 1, "is a value of the language")
         @test is_rejected("const eval = 1", 1, "a constant can not have the name")
     end
 
@@ -161,10 +163,14 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
 
     @testset "an expression is in the table of the language" begin
         for (expression, message) in (
-                "a / 2" => "the operators are", "a % 2" => "the operators are", "a in a" => "", "a'" => "the operators are",
+                "a // 2" => "the operators are", "a % 2" => "the operators are", "a in a" => "", "a'" => "the operators are",
                 "+a" => "two values", "==(a, a, a)" => "two values", "<(a)" => "two values",
                 "1 < a < 3" => "two values at a time", "b ? 1 : 2" => "gives no value", "(x = 1)" => "gives no value",
-                "1.5" => "decimal `Int`", "1.5f0" => "decimal `Int`", "0x10" => "decimal `Int`", "0b1" => "decimal `Int`",
+                "0x10" => "decimal digits", "0b1" => "decimal digits", "0x1p3" => "decimal digits", "-0x10" => "decimal digits",
+                "1e309" => "does not fit into a `Float64`", "-1e309" => "does not fit into a `Float64`", "1f39" => "does not fit into a `Float32`",
+                "1e1_0" => "write `*`", "1.5e" => "write `*`", "1.5F0" => "write `*`", "2.0a" => "write `*`", "1.+a" => "a digit after the point", "1.5.a" => "no point right after",
+                "1e5.a" => "no point right after", "-1.5f0.a" => "no point right after", "1.5." => "no point right after", "round()" => "`round` needs 1 or 2 values",
+                "round(Int, a, a)" => "`round` needs 1 or 2 values", "sqrt(a, a)" => "`sqrt` needs 1 value", "reinterpret(a)" => "`reinterpret` needs 2 values",
                 "'c'" => "", "2a" => "", "(a, a)" => "", "f(a...)" => "", "f(a; b)" => "", "f(a = 1)" => "gives no value", "a .+ a" => "", "x -> x" => "",
                 ":a" => "", "Base.f(a)" => "", "f{Int}(a)" => "", "[a b]" => "", "[x for x in a]" => "", "a[1, 2]" => "", "a[1:2]" => "", "a[]" => "",
                 "\"\$a\"" => "", "String(a)" => "empties the array", "1:3" => "", "div(a)" => "`div` needs 2 values", "length()" => "`length` needs 1 value",
@@ -179,6 +185,11 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         end
         @test is_rejected(in_function("GC.gc(true, true)\nreturn 1"), 2, "`GC.gc` needs 0 or 1 values")
         @test isempty(find_read_errors(in_function("return -a")))
+        @test isempty(find_read_errors(in_function("return 1.5 + .5 + 1. + 1e3 + 1_000.5 + -2.5e-3 + 1.5f0 / Inf - NaN32 + a ^ 2")))
+        @test isempty(find_read_errors(in_function("return round(Int, sqrt(1e-400)) + reinterpret(Int, 1.0)")))
+        @test isempty(find_read_errors(in_function("x = [1., 2.]\nreturn f(1.) + (1.) + 1.#c\n")))
+        @test isempty(find_read_errors(in_function("return -2 ^ 2 + -x ^ -2 + 2 ^ 3 ^ 2 + (-2) ^ 2")))
+        @test is_rejected(in_function("Inf = 1.0\nreturn 1"), 2, "`Inf` is a value of the language")
         @test isempty(find_read_errors(in_function("GC.gc()\nGC.gc(false)\nreturn 1")))
     end
 
@@ -229,7 +240,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
     end
 
     @testset "a text with an error gives each error with its line" begin
-        errors = find_read_errors("# a comment\nstruct A\n x::Dict{Int}\nend\n\nfunction f()\n return 1.5\nend\n")
+        errors = find_read_errors("# a comment\nstruct A\n x::Dict{Int}\nend\n\nfunction f()\n return 0x10\nend\n")
         @test [error.line for error in errors] == [3, 7]
         @test first(find_read_errors("function f()\n x = = 1\n return x\nend\n")).line == 2
         @test first(find_read_errors("function f()\n return 1\n")).line == 3

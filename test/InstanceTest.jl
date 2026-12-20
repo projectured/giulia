@@ -12,6 +12,11 @@ const INSTANCE_PROGRAM = """
     end
     struct Empty
     end
+    struct Measure
+        flag::Bool
+        size::Float64
+        part::Float32
+    end
     struct Wide
         small::Int32
         byte::UInt8
@@ -613,7 +618,10 @@ end
                  "[Empty(), Empty()]", "Empty[]", "Point(1, -2)", "[Point(1, 2)]", "[[Point(1, 2)]]", "make_table(0)", "make_table(25)",
                  "make_table(25).rows", "make_table(21).rows", "make_table(20).rows", "[make_table(2), make_table(1)]", "make_tree()",
                  "[make_tree()]", "\"\"", "\"a\\\$b\\\"c\\\\d\"", "make_code_points(0, 127)", "make_nul_before_digit()",
-                 "[make_code_points(1, 2), \"\"]", "String[]", "[[\"a\"]]"]
+                 "[make_code_points(1, 2), \"\"]", "String[]", "[[\"a\"]]", "1.5", "-0.0", "0.1 + 0.2", "1.0e16", "1.0e15", "123456.0", "1234567.0",
+                 "0.0001", "0.00001", "-1.5e-7", "5.0e-324", "1.7976931348623157e308", "NaN", "-Inf", "[1.5, 2.0]", "[[1.5], Float64[]]", "Float64[]",
+                 "1.5f0", "Float32(0.1)", "1.0f10", "-1.0f-45", "Inf32", "NaN32", "[1.5f0, 2.0f0]", "[NaN32, -Inf32, 3.0f7]", "Float32[]",
+                 "Measure(true, 1.5, 2.5f0)", "[Measure(false, -0.0, 1.0f10)]"]
         for code in codes
             answer = evaluate!(instance, code)
             @test (code, answer isa InstanceAnswer ? answer.text : answer) == (code, repr_in_julia(program_module, code))

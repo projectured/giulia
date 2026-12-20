@@ -91,15 +91,21 @@ typedef struct {
     bool (*is_same_value)(char **table, const char *value, const char *other);
     // `hasmethod` with `typeof` of a value of an open type uses this one. It says whether a method wins for the types.
     bool (*has_method)(char **table, int64_t select, int64_t methods, const int64_t *types, int64_t count);
+    // `^` of a `Float64`, of a `Float32` and of a whole number with `bits` bits uses these three, but for some exponents that are written as
+    // numbers. They end the run for an exponent that the language does not compute.
+    double (*compute_float_power)(char **table, double x, int64_t n);
+    float (*compute_single_power)(char **table, float x, int64_t n);
+    int64_t (*compute_whole_power)(char **table, int64_t x, int64_t n, int64_t bits);
     // Only the process uses the rest.
     char *region;
     void (*leave)(void);
     uint32_t object_count;              // the last number of `objectid` that the run gave, or 0
 } Machine;
 
-// `compiler/LlvmHelper.gl` has the same numbers for the first seven.
+// `compiler/LlvmHelper.gl` has the same numbers for the first seven, and for `FAULT_FLOAT` and `FAULT_SQRT`. The first number of these two is
+// the bits of a float as a `Float64`, and the second is 1 for a `Float32`. `FAULT_EXPONENT` has the exponent, and 1 for a float.
 enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_REQUIRES, FAULT_PROVIDES, FAULT_MEMORY,
-             FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED };
+             FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT };
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number.
 #define CONDITION_PLACE_UNIT ((int64_t)1 << 32)
@@ -161,6 +167,14 @@ void run_tests(const char *code_path);
 void run_functions(const char *code_path);
 void run_instance(const char *code_path);
 void print_value(const char *description, const char *value, char **text, size_t *size);
+// The shortest text of a float that reads back as the float, as `show` of Julia writes it with `is_typed`, and as `string` without it. A
+// `Float32` has the value of `value`, and its exponent comes after `exponent_mark`. The text has at most 32 bytes.
+size_t write_float_text(char *bytes, double value, bool is_single, bool is_typed, char exponent_mark);
+// `rem(x, y)` of Julia for two floats, as `fmod` of C: `x - n * y`, where `n` is `x / y` without its fraction. The result is exact.
+double compute_remainder(double x, double y);
+double compute_float_power(double x, int64_t n);
+float compute_single_power(float x, int64_t n);
+int64_t compute_whole_power(int64_t x, int64_t p);
 void compare_test_runs(const char *code_path);
 int run_client(int argument_count, char **arguments);
 _Noreturn void run_program(int connection, const char *folder);

@@ -687,6 +687,8 @@ end
 function write_value!(writer::LlvmWriter, node::Node)::String
     if node.kind == NODE_INTEGER
         return make_number_text(node.name)
+    elseif node.kind == NODE_FLOAT
+        return write_float!(writer, node)
     elseif node.kind == NODE_BOOL
         if node.name == 1
             return "true"
@@ -728,6 +730,10 @@ function write_name!(writer::LlvmWriter, node::Node)::String
     checker = writer.checker
     if node.target == 0 && node.type == NAME_DATA_TYPE
         return write_type_value!(writer, node.name)
+    elseif node.target == 0 && (node.name == NAME_INF || node.name == NAME_INF32)
+        return make_float_constant_text(9218868437227405312)
+    elseif node.target == 0 && (node.name == NAME_NAN || node.name == NAME_NAN32)
+        return make_float_constant_text(9221120237041090560)
     elseif node.target == 0
         return "zeroinitializer"
     end
@@ -738,6 +744,16 @@ function write_name!(writer::LlvmWriter, node::Node)::String
     type = checker.variable_types[node.target]
     value = add_value!(writer, ["load ", get_llvm_type!(checker, type), ", ptr ", get_variable(node.target)])
     return write_converted!(writer, value, type, node.type)
+end
+
+# A float is a constant of the code, with the bits of its text. LLVM reads a `Float32` as the `Float64` with the same value.
+function write_float!(writer::LlvmWriter, node::Node)
+    text = get_text(writer.checker.program.names, node.name)
+    bits = read_float_bits(text, 1, ncodeunits(text))
+    if node.type == NAME_FLOAT32
+        bits = widen_single_bits(bits)
+    end
+    return make_float_constant_text(bits)
 end
 
 # A literal text lies in the block of the function, in the form of each other text: the number of the type, the number of the bytes, and the

@@ -43,6 +43,8 @@ const FAULT_NUMBER = 4                       # the number that does not fit
 const FAULT_EMPTY_ARRAY = 5                  # `pop!` of an array without elements
 const FAULT_REQUIRES = 6                     # a `requires` that is false; the first number is the slot of the method and the place of the condition
 const FAULT_PROVIDES = 7                     # a `provides` that is false; the same, and the second number is the value that the method gives
+const FAULT_FLOAT = 12                       # a float that is not whole or does not fit: its bits as a `Float64`, and 1 for a `Float32`
+const FAULT_SQRT = 13                        # `sqrt` of a negative number: the same two numbers
 
 # The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number.
 const CONDITION_PLACE_UNIT = 4294967296
@@ -74,13 +76,18 @@ const HELPER_HAS_SUPERTYPE = 24
 const HELPER_SELECT_METHOD = 25
 const HELPER_IS_SAME_VALUE = 26
 const HELPER_HAS_METHOD = 27
-const HELPER_COUNT = 27
+const HELPER_FLOAT_POWER = 28
+const HELPER_SINGLE_POWER = 29
+const HELPER_WHOLE_POWER = 30
+const HELPER_SQRT = 31                       # the instruction of the processor, which LLVM declares
+const HELPER_SINGLE_SQRT = 32
+const HELPER_COUNT = 32
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@remove_element", "@copy_array", "@make_text",
              "@equal_texts", "@shift_left", "@shift_right", "@start_call", "@end_call", "@note_write", "@fix_address", "@free_address", "@search",
              "@note_c_address", "@compute_object_number", "@compute_text_hash", "@mix_object_id", "@has_supertype", "@select_method",
-             "@is_same_value", "@has_method"]
+             "@is_same_value", "@has_method", "@compute_float_power", "@compute_single_power", "@compute_whole_power", "@llvm.sqrt.f64", "@llvm.sqrt.f32"]
     return names[helper]
 end
 
@@ -151,6 +158,19 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_HAS_METHOD
         return combine_texts(["define internal i1 @has_method(ptr %table, i64 %select, i64 %methods, ptr %types, i64 %count) alwaysinline #0 {\n",
             read_machine(20), "  %has = call i1 %f(ptr %table, i64 %select, i64 %methods, ptr %types, i64 %count)\n  ret i1 %has\n}\n"])
+    elseif helper == HELPER_FLOAT_POWER
+        return combine_texts(["define internal double @compute_float_power(ptr %table, double %x, i64 %n) alwaysinline #0 {\n", read_machine(21),
+            "  %power = call double %f(ptr %table, double %x, i64 %n)\n  ret double %power\n}\n"])
+    elseif helper == HELPER_SINGLE_POWER
+        return combine_texts(["define internal float @compute_single_power(ptr %table, float %x, i64 %n) alwaysinline #0 {\n", read_machine(22),
+            "  %power = call float %f(ptr %table, float %x, i64 %n)\n  ret float %power\n}\n"])
+    elseif helper == HELPER_WHOLE_POWER
+        return combine_texts(["define internal i64 @compute_whole_power(ptr %table, i64 %x, i64 %n, i64 %bits) alwaysinline #0 {\n", read_machine(23),
+            "  %power = call i64 %f(ptr %table, i64 %x, i64 %n, i64 %bits)\n  ret i64 %power\n}\n"])
+    elseif helper == HELPER_SQRT
+        return "declare double @llvm.sqrt.f64(double)\n"
+    elseif helper == HELPER_SINGLE_SQRT
+        return "declare float @llvm.sqrt.f32(float)\n"
     end
     return write_trace_helper(helper)
 end

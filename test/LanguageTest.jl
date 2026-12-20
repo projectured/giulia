@@ -218,6 +218,116 @@ end
     @test find_differences(program, calls) == []
 end
 
+# The floats of each type, as texts in the language: both zeros, whole numbers, the middles between two of them, the limits of the types of whole
+# numbers, the largest and the smallest floats, and `Inf` and `NaN`.
+const FLOAT_VALUES = Dict(
+    "Float64" => ["0.0", "-0.0", "1.0", "-1.0", "0.5", "1.5", "2.5", "-2.5", "0.1", "3.0", "-7.0", "255.0", "256.0", "-128.0", "127.5", "65535.0",
+                  "4.294967295e9", "9.223372036854775e18", "-9.223372036854775808e18", "1.8446744073709552e19", "4503599627370497.0", "1.0e300",
+                  "1.0e-300", "5.0e-324", "2.2250738585072014e-308", "1.7976931348623157e308", "Inf", "-Inf", "NaN", "(0.0 / 0.0)"],
+    "Float32" => ["0.0f0", "-0.0f0", "1.0f0", "-1.0f0", "0.5f0", "1.5f0", "2.5f0", "-2.5f0", "0.1f0", "3.0f0", "255.0f0", "-128.0f0", "16777216.0f0",
+                  "8388609.0f0", "3.4028235f38", "1.0f-45", "1.1754944f-38", "Inf32", "-Inf32", "NaN32"])
+const OPERATORS_OF_FLOATS = ["+", "-", "*", "/", "<", "<=", ">", ">=", "==", "!="]
+# The exponents that Julia computes by the squaring, also near its limits.
+const FLOAT_EXPONENTS = [0, 1, 2, 3, 4, 5, 7, 10, 31, 64, 1023, 4096, 24576, -1, -2, -3, -4, -64, -1074, -4096]
+const WRITTEN_EXPONENTS = ["0", "1", "2", "3", "4", "5", "-1", "-2", "-3", "-5"]
+
+"""
+A program that gives the result of each operation on floats for each two values of a type, and its calls. An operation that can fail is one call.
+`/` and `^` of whole numbers are here too.
+"""
+function make_float_program()
+    parts, calls = String[], Pair{String,String}[]
+    lines(texts) = join("append_text!(bytes, describe($text))\nappend_byte!(bytes, 32)\n" for text in texts)
+    function add_calls!(name, values, body)
+        push!(parts, "function $name(text::String)\n$(body)end\n")
+        append!(calls, [name => String(UInt8[index]) for index in eachindex(values)])
+    end
+    for (type, values) in FLOAT_VALUES
+        push!(parts, "function get_$type()\nreturn [$(join(values, ", "))]\nend\n")
+        # The bits of a `NaN` that an operation makes are not the same in each compiler, so two `NaN`s are the same here (decision 9).
+        operations = [["left $operator right" for operator in OPERATORS_OF_FLOATS]; "left === right || left != left && right != right"]
+        singles = [["-left", "round(left)"]; ["left ^ $exponent" for exponent in WRITTEN_EXPONENTS]; ["$other(left)" for other in keys(FLOAT_VALUES)]]
+        push!(parts, "function floats_$type(text::String)\nbytes = UInt8[]\nfor left in get_$type()\nfor right in get_$type()\n$(lines(operations))end\n" *
+                     "$(lines(singles))for exponent in [$(join(FLOAT_EXPONENTS, ", "))]\n$(lines(["left ^ exponent"]))end\nend\nreturn make_text(bytes)\nend\n")
+        push!(calls, "floats_$type" => "")
+        value = "get_$type()[Int(codeunit(text, 1))]"
+        add_calls!("sqrt_$type", values, "return describe(sqrt($value))\n")
+        add_calls!("round_$type", values, "return describe(round(Int, $value))\n")
+        add_calls!("bits_$type", values, "return describe(reinterpret($type, reinterpret($(type == "Float64" ? "Int" : "UInt32"), $value)))\n")
+        for other in keys(LIMIT_VALUES)
+            add_calls!("convert_$(type)_$other", values, "return describe($other($value))\n")
+        end
+    end
+    for (type, values) in LIMIT_VALUES
+        singles = [["Float64(left)", "Float32(left)"]; ["left ^ $exponent" for exponent in WRITTEN_EXPONENTS]]
+        push!(parts, "function whole_$type(text::String)\nbytes = UInt8[]\nfor left in get_$type()\nfor right in get_$type()\n$(lines(["left / right"]))end\n" *
+                     "$(lines(singles))for exponent in [0, 1, 2, 3, 5, 63, 64]\n$(lines(["left ^ exponent"]))end\nend\nreturn make_text(bytes)\nend\n")
+        push!(calls, "whole_$type" => "")
+        # A negative exponent that is not written as a number ends the run, but for 1 and -1.
+        push!(parts, "function power_$type(text::String)\nreturn describe(get_$type()[Int(codeunit(text, 1))] ^ [-3, -2, -1, -64][Int(codeunit(text, 2))])\nend\n")
+        append!(calls, ["power_$type" => String(UInt8[index, exponent]) for index in eachindex(values) for exponent in 1:4])
+    end
+    return first(make_number_program()) * join(parts), calls
+end
+
+@testset "floats" begin
+    program, calls = make_float_program()
+    @test find_differences(program, calls) == []
+end
+
+@testset "a call of C takes and gives floats" begin
+    program = compile_program(TEXT_FUNCTIONS * """
+        const LIBC = "libc.so.6"
+        const LIBC_ldexp_is_pure = true
+        const LIBC_ldexpf_is_pure = true
+        function scale(text::String)
+            x = ccall((:ldexp, LIBC), Float64, (Float64, Int32), 1.5, Int32(codeunit(text, 1)))
+            y = ccall((:ldexpf, LIBC), Float32, (Float32, Int32), -2.5f0, Int32(codeunit(text, 1)))
+            return make_number_text(round(Int, x) + round(Int, y))
+        end
+        """)
+    @test [(result.outcome, result.text) for result in run_calls(program, ["scale" => "\x03", "scale" => "\x04"])] ==
+          [(Giulia.passed, "-8"), (Giulia.passed, "-16")]
+end
+
+@testset "the messages of the faults of floats" begin
+    program = compile_program(TEXT_FUNCTIONS * """
+        function get_number(text::String)
+            return Int(codeunit(text, 1))
+        end
+        function raise(text::String)
+            return make_number_text(round(Int, 1.5 ^ (1000 * get_number(text))))
+        end
+        function raise_single(text::String)
+            return make_number_text(round(Int, 1.5f0 ^ (-1000 * get_number(text))))
+        end
+        function raise_whole(text::String)
+            return make_number_text(get_number(text) ^ (get_number(text) - 5))
+        end
+        function find_root(text::String)
+            return make_number_text(round(Int, sqrt(Float64(-get_number(text)))))
+        end
+        function convert(text::String)
+            return make_number_text(Int(Int8(Float64(get_number(text)) * 100.5)))
+        end
+        function convert_single(text::String)
+            return make_number_text(Int(Int32(Float32(get_number(text)) * 1.0f10)))
+        end
+        """)
+    calls = ["raise" => "\x19", "raise_single" => "\x05", "raise_whole" => "\x02", "find_root" => "\x02", "convert" => "\x03",
+             "convert_single" => "\x7f"]
+    results = run_calls(program, calls)
+    @test [(result.outcome, result.text) for result in results] ==
+          [(Giulia.stopped, "the exponent 25000 of a float is outside of -4096 to 24576, where Julia computes the power with `log` and `exp`, " *
+                            "which the language does not have"),
+           (Giulia.stopped, "the exponent -5000 of a float is outside of -4096 to 24576, where Julia computes the power with `log` and `exp`, " *
+                            "which the language does not have"),
+           (Giulia.stopped, "the negative exponent -3 of a whole number that is not 1 or -1"),
+           (Giulia.stopped, "`sqrt` of the negative number -2.0"),
+           (Giulia.stopped, "the number 301.5 does not fit into the type"),
+           (Giulia.stopped, "the number 1.27f12 does not fit into the type")]
+end
+
 @testset "the limits of a run" begin
     program = compile_program(TEXT_FUNCTIONS * """
         struct Large

@@ -383,8 +383,8 @@ the step stops for a decision of the owner.
 **The parts.** Each one ends with its tests green, the documents up to date, and one commit.
 
 - [x] **Part 1:** whole numbers of 8 and 16 bits, and `-x`. Done on 2026-12-20.
-- [ ] **Part 2:** floats in the compiler and in the run process.
-- [ ] **Part 3:** the print of a float, which is the copy from Julia.
+- [x] **Part 2:** floats in the compiler and in the run process. Done on 2026-12-20, in one commit with part 3.
+- [x] **Part 3:** the print of a float, which is the copy from Julia. Done on 2026-12-20.
 - [ ] **Part 4:** characters.
 - [ ] **Part 5:** symbols.
 - [ ] **Part 6:** tuples and named tuples.
@@ -431,7 +431,7 @@ What the implementation found:
 | `sqrt` | the instruction of the processor. A negative number ends the run, as `DomainError` of Julia. | |
 | `round` | `round(x)` to the nearest whole float, ties to even, and `round(Int, x)` with the check of `Int(x)` | the editor uses both |
 | `^` with a whole exponent | The rules of `literal_pow` of Julia for a literal exponent, then the compensated squaring of `pow_body`, as a function of the run process in C. An exponent outside of -4,096 to 24,576 ends the run, because Julia uses its `log` and `exp` there, which are not in this plan. `Int ^ Int` is the squaring of Julia, and a negative exponent ends the run, as `DomainError`. | A literal `2` or `3` is the most frequent exponent in the editor. |
-| `muladd` in a copy | a multiplication and then an addition. `fma` stays `fma`. | Stock Julia does not join them here: 6,000,000 random powers in C give its bits with this rule, and 11 % of them differ with `fma`. The C code joins nothing, so its result is one on each processor. |
+| `muladd` in a copy | a multiplication and then an addition. `fma` is an exact `fma` of the run process. | Stock Julia does not join them here: 6,000,000 random powers in C give its bits with this rule, and 11 % of them differ with `fma`. The C code joins nothing, so its result is one on each processor. |
 | `^` of two floats | not in the language. The compiler says so. | It needs the `log` and `exp` of Julia. A program that needs it brings it in, as decision 1 says. |
 | a call of C | takes and gives floats | `strtod` for the library later |
 | the C code | `runtime/compile.sh` gives `-ffp-contract=off`, so the C compiler joins no two operations either. | |
@@ -440,11 +440,51 @@ The random programs of the language get floats in variables, fields and arrays. 
 `reinterpret`, and a `NaN` as the text `NaN`, because two `NaN`s are equal (decision 9). `run_in_julia` maps a `DomainError` to the message of
 the run process.
 
+What the implementation found, and the choices of the assistant in it:
+
+- **Parts 2 and 3 are one commit.** The print of a result needs the print of a float, so the tests of part 2 need part 3.
+- **The run process loads no `libm`.** `BuildTest` needs an executable that loads only `libc.so.6`, with no symbol after `GLIBC_2.35`. The C
+  library gives `fma`, `fmod` and `pow` only in `libm`, and `fmod` there needs `GLIBC_2.38`. So
+  [FloatArithmetic.c](../../runtime/FloatArithmetic.c) has an exact `fma` and an exact remainder of its own, and the print computes `10^k` by
+  multiplication. An exact result has one value, so it is the result of the processor: [float-arithmetic.c](../../probe/float-arithmetic.c)
+  gives the bits of the `fma` of the processor for 60,000,000 random sums, 4,832,301 of them where two roundings give another result, and the
+  bits of `fmod` for 30,000,000 random remainders.
+- **The C copies against Julia.** [float-copies-against-julia.jl](../../probe/float-copies-against-julia.jl) gives the bits of `^` of Julia for
+  6,000,000 random powers, and the texts of `repr`, `string` and an element of an array for 6,000,000 random floats and each 997th bit pattern
+  of `Float32`.
+- **The size of the small run process.** The floats add 13,176 bytes of code to it: 75,904 bytes in place of 62,728. The limit of 60,000
+  bytes of the probe `executable-measures.jl` is passed on `main` already.
+- **`round` needs no call.** `round(x)` adds and subtracts 2^52 (2^23 for `Float32`) with the sign of `x`, for a value below that size.
+  `round(T, x)` then has the check of `T(x)`.
+- **`sqrt` is `llvm.sqrt`**, through a helper text that is a `declare` line. A negative number ends the run first.
+- **`sqrt` and `round` take only a float**, and the exponent of `^` is an `Int`. Julia takes more. The compiler says
+  ``write `Float64(x)` first``.
+- **LLVM computes `0.0 / 0.0` as a positive `NaN`**, and the processor and Julia make a negative one. So `===` of two `NaN`s can differ from
+  Julia. Decision 9 covers this: the tests take two `NaN`s as equal.
+- **The precedence of `^`.** The comparison with Julia found `-(x) ^ 2`, which Julia reads as `-(x ^ 2)`. A minus, a plus or a `!` before a
+  value now takes the whole power, also after a line end in parentheses, and the printer writes `(-2) ^ 2` and `(x ^ y) ^ z` with
+  parentheses.
+- **A point after a number.** The comparison with the parser of Julia found `1.+x`, `1.5.x` and `1e5.a`, which Julia rejects. The tokenizer
+  now gives the message ``write a digit after the point of a number, such as `1.0`, and no point right after a number``.
+- **New faults** come after the faults of today, as 12 to 14: a float that does not fit, `sqrt` of a negative number, and an exponent that the
+  language does not compute.
+- **The state of a program that runs** writes a float as `string` of Julia, a number of JSON, and `NaN`, `Inf` and `-Inf` as texts.
+- **The random programs** get floats in variables, fields, arrays, constants, operations, conversions, `sqrt`, `round`, `^` and `reinterpret`.
+  The exponent of a float is from -63 to 63 there. 400 rounds of the comparison `language`, with 48,000 calls, gave no difference, and so did
+  `memory`, `printer`, `executables` and `questions`.
+- **The comparison `reader`** found 11 other differences in 200 rounds, in texts with no float, no `^` and no point after a number: `\`, `~`
+  and `:` as the name of a field, `&&=` and `&&==`, a text right after a field, `48true`, `:>` and an `end` that is missing. They are not
+  in this part.
+- **`SeedTest` is near its limit of 60 s.** It needs 51.1 s alone. When all 37 files run together, it needed 60.4 and 55.9 s in part 1, and
+  61.3 and 62.3 s now, because the old seed in git compiles a larger compiler. The other 36 files pass. A new limit for this file, or a faster
+  seed, is a decision of the owner.
+
 ### Part 3: the print of a float
 
 The print of a value in `Print.c` is a copy of the rules of `show` in Julia. A float gets the same: the shortest digits of Ryū and the form of
 `writeshortest` from `base/ryu/` of Julia, written in C, with their notice in `THIRD-PARTY.md`. So a test that gives a float shows `1.0e16`,
-`0.0001`, `1.5f0` and `Float32[1.5, 2.0]`, as `repr` of Julia. The tables of the powers of five come from exact whole numbers at the first use, so
+`0.0001`, `1.5f0` and `[1.5f0, 2.0f0]`, as `repr` of Julia. The language has no `Float32[...]`, so `InstanceTest` writes an array of `Float32`
+with `[1.5f0, 2.0f0]`. The tables of the powers of five come from exact whole numbers at the first use, so
 the repository holds no generated table and no script that makes one. Before the code, the C copy gave the texts of `repr`, `string` and an element
 of an array for 12,307,891 floats, with 0 differences: 4,000,000 random ones of each type with two seeds, and each 997th bit pattern of `Float32`.
 `string(x)` in a program uses the same C code in step 4.
