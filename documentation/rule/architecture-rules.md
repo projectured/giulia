@@ -36,7 +36,7 @@ change. So when a piece of work can be a function of the compiler, it is one.
 
 **The owner, 2026-12-19.** The design of new data of a program starts from the database: the data is a field of a thing, with a version. The
 text form of the data comes last, because a text is only one view of the things. The plan
-[a-method-says-what-it-requires-and-provides.md](../../plan/pending/a-method-says-what-it-requires-and-provides.md) states the rule for the
+[a-method-says-what-it-requires-and-provides.md](../../plan/done/a-method-says-what-it-requires-and-provides.md) states the rule for the
 conditions of a method.
 
 For a new kind of data, answer these questions in this order:

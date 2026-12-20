@@ -254,7 +254,8 @@ exceptions. The program is useful after step 3.
   compiler, and the build that runs the tests at its level.
   *Done when* the rows of the example for the levels 1 and 0 come from the real server, a method without conditions has one key for the three levels,
   and an executable at level 1 has the texts of its conditions.
-- [ ] **Step 6: the proof and the measures.** The design is in [section 24](#24-step-6-the-design-in-the-work). Section 11, with a report in this plan. The conditions of step 1 that this plan can say go into the
+- [x] **Step 6: the proof and the measures.** Done 2026-12-20, with the design in [section 24](#24-step-6-the-design-in-the-work) and the results in
+  [section 25](#25-the-results-of-step-6). Section 11, with a report in this plan. The conditions of step 1 that this plan can say go into the
   source of the compiler, for measure 6 and for the count of the faults.
 
 ## 11. The proof and the measures
@@ -522,7 +523,7 @@ Built, proposals of the assistant:
   `values[place] > 0` of `get_second(Vector{Int}, Int)` ``. `describe_fault_at_node` of [Condition.gl](../../compiler/Condition.gl) finds the
   condition around the node, and both servers use it.
 - **A call that selects its method when the program runs** has no test yet, because the language has no such call before
-  [the plan of the calls that select their method](a-call-selects-its-method-when-the-program-runs.md). The check is in the code of the method, so the
+  [the plan of the calls that select their method](../pending/a-call-selects-its-method-when-the-program-runs.md). The check is in the code of the method, so the
   method that a call selects brings its checks. That plan adds the test.
 - **The server in the language:** the test of `explain` uses the server in Julia. So "a broken condition gives the reason of the server in Julia" in [NewServerTest.jl](../../test/NewServerTest.jl) sends one program with the three kinds of end to both servers, and compares the answers of
   `test` and `explain`.
@@ -855,7 +856,7 @@ server takes `--safety`.
   5. One edit in ten is a pair: one branch changes the body of a method with a condition, another branch changes a condition of the same method,
      and the merge of the two has no conflict and has both changes.
 
-**Part 3: the faults.** `run-faults.jl random 2000` puts the faults into the compiler with its conditions. For each fault that a test finds, the
+**Part 3: the faults.** Done: see [section 25](#25-the-results-of-step-6). `run-faults.jl random 2000` puts the faults into the compiler with its conditions. For each fault that a test finds, the
 run reads the output of the test process: a broken condition there names a slot of the compiler. The report counts the faults that end at a
 condition, and how many of these name the function with the fault, a function that calls it, or one that it calls, by the calls of the compiler
 program. The count has no limit.
@@ -894,7 +895,7 @@ chose way 1 for measures 4 and 5, so their new limits hold.
      the code, and the description named a struct by the long number of its thing. Each store gives other long numbers, so two clones made other
      code for `parse_expression!` and `merge_things!`, and the seed had no fixed point: the seed test failed. An executable also showed the long
      number: `with share = ~iercpfqb38(500)`. Part 5.3 of the plan
-     [a call selects its method when the program runs](a-call-selects-its-method-when-the-program-runs.md) solved the same fault on `main`
+     [a call selects its method when the program runs](../pending/a-call-selects-its-method-when-the-program-runs.md) solved the same fault on `main`
      ([decision 114](../../documentation/design/architecture-decisions.md#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)):
      the record holds the type number of the value, and each run process reads the name of the type beside its table. So the code holds no name,
      and a new name of a struct compiles nothing. The merge of `main` takes this design, in place of a fix of this branch that put the name that a
@@ -952,6 +953,36 @@ new seed. The checks of the merged code:
 - the proof of part 2 again: 100 rounds, no difference, 1,355 s, with the same counts as before the merge;
 - 8 rounds of each of the 20 other comparisons: no difference, except `reader` at the seeds 1004 and 1007, and `servers` and `store` at the seed
   1003. `main` at `638df2b` gives the same difference at the seed 1003 in both.
+
+### Part 3: the faults
+
+`run-faults.jl random 2000 --processes 8 -- LanguageTest CheckerTest CodeTest ReaderTest PrinterTest BinderTest MergeTest` ran on the merged code
+`a438772`, in 12,694 s. The check of the free memory let 6 processes run at the same time. The exit code is 1, because the run missed faults.
+
+- 1,734 different faults: 1,186 found, 548 missed. With each of the 548 missed faults, the seven test files pass. These faults are not a part of this plan.
+
+  | Test file | Found | Failed | Over the memory limit | Over the time limit | Signal 11 |
+  |---|---|---|---|---|---|
+  | `LanguageTest` | 623 | 597 | 11 | 15 | 0 |
+  | `CheckerTest` | 89 | 79 | 3 | 7 | 0 |
+  | `CodeTest` | 97 | 91 | 3 | 2 | 1 |
+  | `ReaderTest` | 93 | 90 | 0 | 3 | 0 |
+  | `PrinterTest` | 65 | 64 | 1 | 0 | 0 |
+  | `BinderTest` | 165 | 160 | 4 | 1 | 0 |
+  | `MergeTest` | 54 | 54 | 0 | 0 | 0 |
+
+- **39 of the 1,186 found faults end at a condition of the compiler: 3.3 %.** Where the broken condition is, by the calls of the compiler program:
+
+  | Where the broken condition is | Faults |
+  |---|---|
+  | in the function with the fault | 25 |
+  | in a function that calls it | 6 |
+  | in a function that it calls | 1 |
+  | in another function: not the function with the fault, and no direct call between the two | 7 |
+
+  So in 32 of the 39 faults, the reason names the function with the fault or a function next to it. Only 45 methods of the compiler have a
+  condition, so this count shows what a few conditions give, and not what a source with many conditions gives. The run does not show whether
+  a test also finds a fault without its condition: the gain is the place that the reason names, not a fault that only a condition finds.
 
 ### Part 4: the measures
 

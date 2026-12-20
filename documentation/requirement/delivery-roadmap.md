@@ -29,6 +29,11 @@ step 2).
 **The report of a fault.** `giulia explain` names the first call that gives another value than in the last program where a test passed (step 5
 of the same plan).
 
+**The conditions of a method.** A method says what it requires and what it provides, and a condition only reads. A broken condition ends the
+run with a reason that names the method, the condition and its values. A run has a safety level from 0 to 2, and an executable keeps the checks
+of its level. The compiler checks the conditions of its own source
+([a-method-says-what-it-requires-and-provides.md](../../plan/done/a-method-says-what-it-requires-and-provides.md)).
+
 **The tools of an agent.** The queries `uses`, `list`, `compare` and `show`, the edits by text, the results of the tests in the answer of an
 edit, and the instances with their update ([the-tools-of-an-agent-are-functions.md](../../plan/pending/the-tools-of-an-agent-are-functions.md),
 steps 1 to 5).
@@ -64,7 +69,6 @@ Each line names the plan that carries it, and how far the plan is.
 | Exceptions, scoped values, dictionaries, the check before an update | [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md) | 2 steps of 6 |
 | A call that selects its method in the run, closures, type parameters | [a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) | step 1 of 6, the probe, and parts 1 to 3 of the six parts of step 2: abstract types, unions, `nothing`, the boxes, the selection of a method in the compiler, the calls that select when the program runs, and the methods of a type, also inside their struct (part 4), `hasmethod` (part 5.1), the warning for two methods without a winner (part 5.2), and an instance with open values (part 5.3). The rest of part 5 is next: the report of a fault with open values. |
 | The editor as an executable | [a-program-becomes-an-executable.md](../../plan/pending/a-program-becomes-an-executable.md) | 4 steps of 5. The last one waits for the plans of the language. |
-| A method says what it requires and provides, and a condition only reads | [a-method-says-what-it-requires-and-provides.md](../../plan/pending/a-method-says-what-it-requires-and-provides.md) | 5 steps of 6. Step 6, the proof and the measures, is next. |
 
 ## Next
 

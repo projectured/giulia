@@ -1549,7 +1549,7 @@ it also fits each other one.
 ## 103. The conditions of a method are two parts of its thing
 
 **Built in [Condition.gl](../../compiler/Condition.gl), [Merge.gl](../../compiler/Merge.gl) and [StoreWrite.gl](../../server/StoreWrite.gl)** by step 2 of
-[a method says what it requires and provides](../../plan/pending/a-method-says-what-it-requires-and-provides.md). **That a condition is data of the store,
+[a method says what it requires and provides](../../plan/done/a-method-says-what-it-requires-and-provides.md). **That a condition is data of the store,
 and that a method has it: the owner, 2026-12-19. The form of the parts and the rules of the merge: a proposal.** A method has the parts `requires` and
 `provides` beside its content. A part holds its conditions as the printer writes them at the start of the body, with their comments, and it names an
 argument by its place, as `var"#2"`. The binder takes the conditions out of the tree of a definition, and `read_content` joins the three parts into one
@@ -1586,7 +1586,7 @@ end
 ## 104. A broken condition is data until something shows it
 
 **Built in [LlvmText.gl](../../compiler/LlvmText.gl), [Machine.c](../../runtime/Machine.c), [Condition.gl](../../compiler/Condition.gl) and both
-servers** by step 3 of [a method says what it requires and provides](../../plan/pending/a-method-says-what-it-requires-and-provides.md). **That a fault
+servers** by step 3 of [a method says what it requires and provides](../../plan/done/a-method-says-what-it-requires-and-provides.md). **That a fault
 is data, and that whoever shows it puts in the names: the owner, 2026-12-19. The form of the data: a proposal.** The code of a method checks each
 `requires` at its start and each `provides` before each `return`. A broken condition ends the run with the fault `FAULT_REQUIRES` or `FAULT_PROVIDES`.
 The machine keeps each fault as data: its kind, two numbers and a text. For a condition, the first number is the slot of the method and the place of
@@ -1620,7 +1620,7 @@ after a rename:           the caller broke `0 <= part && part <= whole` of `comp
 ## 105. The summary of a method comes from the local facts of each method that it reaches
 
 **Built in [Summary.gl](../../compiler/Summary.gl), [Question.gl](../../compiler/Question.gl) and [Checker.gl](../../compiler/Checker.gl)** by step 4 of
-[a method says what it requires and provides](../../plan/pending/a-method-says-what-it-requires-and-provides.md). **That a condition only reads, by
+[a method says what it requires and provides](../../plan/done/a-method-says-what-it-requires-and-provides.md). **That a condition only reads, by
 rule 2 with a summary of each method: the owner, 2026-12-19. That the summary comes from the local facts of each method that it reaches, and never
 from another summary: the owner, 2026-12-19. The steps, the objects and the four parts of a summary: a proposal.** A condition can change no value
 that existed before it, and can have no effect outside of the program. Two questions find what a method can change:
@@ -1853,7 +1853,7 @@ assistant in "The design of part 5" of the plan.
 
 **Built in [LlvmText.gl](../../compiler/LlvmText.gl), [CodeText.gl](../../compiler/CodeText.gl), [OpenProgram.gl](../../server/OpenProgram.gl),
 [Command.gl](../../server/Command.gl) and [Build.gl](../../server/Build.gl)** by step 5 of
-[a method says what it requires and provides](../../plan/pending/a-method-says-what-it-requires-and-provides.md). **That the safety level is a setting
+[a method says what it requires and provides](../../plan/done/a-method-says-what-it-requires-and-provides.md). **That the safety level is a setting
 of a run, with the levels 0 to 2, and that each condition has a level of its own: the owner, 2026-12-19. The way a request gives the level, the
 readers of a setting in the store, and the table of the conditions in an executable: a proposal.** A condition has the level 1 for a `requires` and 2
 for a `provides`, unless its text gives another one. A run at a level has the checks of each condition with this level or a lower one:
@@ -1953,7 +1953,7 @@ plan.
 
 ## 115. The compiler checks the conditions of its own source
 
-**Built** in part 1 of step 6 of [a method says what it requires and provides](../../plan/pending/a-method-says-what-it-requires-and-provides.md).
+**Built** in part 1 of step 6 of [a method says what it requires and provides](../../plan/done/a-method-says-what-it-requires-and-provides.md).
 **That the conditions of step 1 go into the source of the compiler: the plan, which the owner approved. Which ones stay out, and the way the
 compiler in Julia runs them: a proposal.**
 

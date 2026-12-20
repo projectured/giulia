@@ -1,4 +1,4 @@
-# The measures of step 6 of the plan plan/pending/a-method-says-what-it-requires-and-provides.md, with the limits of its section 11:
+# The measures of step 6 of the plan plan/done/a-method-says-what-it-requires-and-provides.md, with the limits of its section 11:
 #
 #   1  the compile of the compiler by its machine code, before and after each land of the plan, of the source before the land
 #   2  a loop that calls a method with `requires(0 <= part && part <= whole)` in an executable at level 2, against the same method with `if` and `error`,

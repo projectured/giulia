@@ -1,5 +1,5 @@
 # The conditions that the assistant wrote for 50 methods of the compiler: count 2 of step 1 of the plan
-# plan/pending/a-method-says-what-it-requires-and-provides.md. The file also writes the copy of the source with these conditions as `if` and
+# plan/done/a-method-says-what-it-requires-and-provides.md. The file also writes the copy of the source with these conditions as `if` and
 # `error`, for count 3.
 #
 # The 50 methods are a sample of the 772 methods of the compiler program: `randperm(Xoshiro(20261219), 772)[1:50]` over the methods in
