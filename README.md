@@ -156,7 +156,7 @@ Each row says what a user of Giulia gets, and its state on 2026-12-20. The plans
 
 | | Feature | Plan |
 | --- | --- | --- |
-| ➖ | Two stores copy the versions of a program directly. A version has a name that is equal in each store, and a copy changes nothing that it copies | [two stores](plan/pending/two-stores-share-their-programs.md), stage 1 |
+| ⬜ | Two stores copy the versions of a program directly. A version has a name that is equal in each store, and a copy changes nothing that it copies | [a store copies the versions of another store](plan/pending/a-store-copies-the-versions-of-another-store.md) |
 | ➖ | A team has a common program: a branch that its store moves on the request of a member, after the tests pass in this store | [two stores](plan/pending/two-stores-share-their-programs.md), stage 2 |
 | ➖ | A take brings one function or one library from another program, without the rest of that program | [two stores](plan/pending/two-stores-share-their-programs.md), stage 3 |
 | ➖ | Machine code and the results of tests go with a version, between stores that trust each other | [two stores](plan/pending/two-stores-share-their-programs.md), stage 4 |
