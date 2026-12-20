@@ -7,8 +7,8 @@ updates only what the edit reaches. Each name is stored once, and each use point
 a new name compiles nothing.
 
 The project is at its start. Many agents can already edit, compile, test and merge a program at the same time, and run one
-that takes each edit while it runs. The language has structs, texts, arrays, loops, five types of numbers, and calls of C.
-The compiler is written in this language, and it compiles itself:
+that takes each edit while it runs. The language has structs, texts, arrays, loops, whole numbers, floats, characters, symbols, abstract types, keyword arguments and
+calls of C, and [the features](#features) list the rest with their state. The compiler is written in this language, and it compiles itself:
 
 ```
 julia --threads=auto --project -m Giulia store &   # the server; it puts the command `giulia` into the folder `store`
@@ -53,6 +53,111 @@ This server also makes a file that runs a function of a program on a Linux syste
 store/giulia build main 'count_words(Vector{String})' count-words
 ./count-words notes.txt
 ```
+
+## Features
+
+Each row says what a user of Giulia gets, and its state on 2026-12-20. The plans hold the steps, the measures and the reasons.
+[The roadmap](documentation/requirement/delivery-roadmap.md) says how far each plan is.
+
+| Mark | State |
+| --- | --- |
+| ✅ | done, on `main` |
+| 🔶 | in work: a part is on `main`, or the work is on a branch |
+| ⬜ | planned: an approved plan holds it |
+| ➖ | a plan names it as a later stage, and no plan of its own exists yet |
+
+### The work of an agent
+
+| | Feature | Plan |
+| --- | --- | --- |
+| ✅ | Many agents edit, compile, test and merge one program at the same time, each on a branch of its own | [the whole cycle](plan/done/the-smallest-language-runs-the-whole-cycle.md) |
+| ✅ | An edit compiles and tests only what it reaches, and a kept result equals a new one | [the whole cycle](plan/done/the-smallest-language-runs-the-whole-cycle.md) |
+| ✅ | A program is a database of definitions. Each name is stored one time, so a new name compiles nothing | [the bound database](plan/done/the-program-is-a-bound-database.md) |
+| ✅ | An edit of an older program merges into the newest one, and each name keeps the meaning that the agent read | [the bound database](plan/done/the-program-is-a-bound-database.md) |
+| ✅ | `save` and `load`: a program goes into git as text, and comes back as the same definitions | [the bound database](plan/done/the-program-is-a-bound-database.md) |
+| ✅ | The queries `show`, `uses`, `list` and `compare`, and edits by text with the results of the tests in the answer | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), steps 2 and 3 |
+| ✅ | `giulia run` and instances: a program stays open, an agent evaluates code in it, and it takes the edits of its branch. A changed struct with old values in memory still needs a new start | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), steps 4 and 5 |
+| ✅ | Code of an agent reads and changes the program, with the same functions as the commands | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), step 6 |
+| 🔶 | The proof and the measures of the tools | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), step 7, on a branch |
+| ✅ | `giulia explain` names the first call that gives another result than in the last program where the test passed | [the compiler](plan/pending/the-compiler-compiles-itself.md), step 5 |
+| ✅ | The store keeps the version of each C library that a program uses | [the libraries](plan/done/the-store-keeps-the-version-of-each-library.md) |
+
+### The language
+
+| | Feature | Plan |
+| --- | --- | --- |
+| ✅ | The syntax is a subset of Julia, and a file of the language ends in `.gl` | [no Julia](plan/pending/the-system-needs-no-julia.md), step 1 |
+| ✅ | Structs, texts, arrays, loops, `Bool`, whole numbers of 8 to 64 bits, and calls of C | [the compiler](plan/pending/the-compiler-compiles-itself.md), step 3; [the values](plan/pending/the-language-gets-the-values-of-julia.md), step 2 |
+| ✅ | Floats with the bits of Julia, characters and symbols | [the values](plan/pending/the-language-gets-the-values-of-julia.md), step 2 |
+| ✅ | Default values of arguments, and keyword arguments. A new default value or a new keyword compiles no caller | [the values](plan/pending/the-language-gets-the-values-of-julia.md), step 3 |
+| ⬜ | Tuples, named tuples, `f(items...)` and `f(text; options...)`. They wait for the type parameters | [the values](plan/pending/the-language-gets-the-values-of-julia.md), steps 2 and 3 |
+| ✅ | Abstract types, `Any`, unions, `nothing`, `isa`, `===` and `typeof` | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 2 |
+| ✅ | A call with values of open types selects its method when the program runs. A method has one machine code for all types | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 2 |
+| ✅ | Methods of a type and `new`, also inside the struct, `hasmethod`, and a warning for two methods without a winner | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 2 |
+| ✅ | An instance with values of open types | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 2 |
+| ✅ | The report of a fault with values of open types | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 2 |
+| ⬜ | Closures | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 3 |
+| ⬜ | Type parameters: one general code for each method, and exact codes where an agent asks for them, with the command `codes` | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), steps 4 and 5 |
+| ⬜ | A field that is found by its name when the program runs, `getfield`, `hasfield`, `fieldnames` and an own `getproperty`. `rename` lists each use that can mean the field | [fields by name](plan/pending/a-field-is-found-by-its-name.md) |
+| ⬜ | Texts, lists from a rule, regular expressions, and the print of each value as in Julia | [the values](plan/pending/the-language-gets-the-values-of-julia.md), step 4 |
+| ⬜ | A library of our own code, small enough for an agent to read, with a test against stock Julia for each function | [the values](plan/pending/the-language-gets-the-values-of-julia.md), step 5 |
+| ⬜ | Exceptions, with the report of a fault | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 3 |
+| ⬜ | Scoped values and dictionaries | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4 |
+| ⬜ | Macros, as a program of their own. An edit of a macro repeats only the work that used it | [the macros](plan/pending/the-macros-are-a-program-of-their-own.md) |
+
+### Conditions and facts of a method
+
+| | Feature | Plan |
+| --- | --- | --- |
+| ✅ | `requires` and `provides`. A broken condition ends the run, and names the condition and the side that broke it. A condition only reads | [the conditions](plan/pending/a-method-says-what-it-requires-and-provides.md), steps 1 to 4 |
+| ✅ | Three levels of checks, which the text of a condition or the option `--safety` sets | [the conditions](plan/pending/a-method-says-what-it-requires-and-provides.md), step 5 |
+| 🔶 | The proof and the measures of the conditions | [the conditions](plan/pending/a-method-says-what-it-requires-and-provides.md), step 6, on a branch |
+| ⬜ | The summary of each method holds facts that the compiler computes or an agent declares: it terminates, what it writes, its faults, the same result each time, no effect outside the program, no allocation, bounds, no shared state, a fresh result, and the invariants of a struct | [the facts](plan/pending/the-summary-of-a-method-holds-its-facts.md) |
+| ➖ | Conditions that make the code faster, conditions that limit the reach of an edit, and proved conditions | [the conditions](plan/pending/a-method-says-what-it-requires-and-provides.md), stages 2 to 4 |
+
+### A program that runs
+
+| | Feature | Plan |
+| --- | --- | --- |
+| ✅ | The run frees each page without a live value, moves the values of nearly empty pages, and gives pages back to the system. `GC.gc()` and `objectid` work | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 2 |
+| ⬜ | Weak references: `WeakRef` and `WeakKeyDict` | [the memory](plan/pending/the-program-gets-its-memory-back.md) |
+| ⬜ | The check of the live values before the update of a running program | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 5 |
+| 🔶 | Tasks on one thread: `@async`, locks, channels, timers and the stop of a task. The first part, the places where a task can stop, is done | [tasks and files](plan/pending/a-program-has-tasks-files-and-processes.md), step 2 |
+| ⬜ | Deterministic tests: the order of the tasks, the clock, random numbers and files as inputs | [tasks and files](plan/pending/a-program-has-tasks-files-and-processes.md), step 3 |
+| ⬜ | Processes, sockets, watched files, and C code that calls Giulia | [tasks and files](plan/pending/a-program-has-tasks-files-and-processes.md), step 4 |
+| ⬜ | Threads, with `@spawn` and atomic values | [tasks and files](plan/pending/a-program-has-tasks-files-and-processes.md), step 5 |
+| ⬜ | An instance with background tasks takes updates, and keeps its tasks when a request fails | [tasks and files](plan/pending/a-program-has-tasks-files-and-processes.md), step 6 |
+
+### The system
+
+| | Feature | Plan |
+| --- | --- | --- |
+| ✅ | The compiler is written in the language and compiles itself. Its machine code gives the same bytes as its source in Julia | [the compiler](plan/pending/the-compiler-compiles-itself.md), steps 1 to 4 |
+| ✅ | A server written in the language. A clone starts it from the seed without Julia, and each request has a process of its own | [the compiler](plan/pending/the-compiler-compiles-itself.md), step 6; [no Julia](plan/pending/the-system-needs-no-julia.md), steps 1 to 3 |
+| 🔶 | This server becomes the one that agents use | [the compiler](plan/pending/the-compiler-compiles-itself.md), step 6 |
+| ✅ | A holder keeps the newest program of a branch in memory, and each request of the branch is a copy of it | [the holder](plan/pending/a-holder-keeps-the-program-of-a-branch.md), steps 1 to 3 |
+| ⬜ | The reads in the holder itself, and the proof with faults | [the holder](plan/pending/a-holder-keeps-the-program-of-a-branch.md), steps 4 and 5 |
+| ⬜ | The tests of the compiler and of the server are programs of Giulia, and the Julia package goes away | [no Julia](plan/pending/the-system-needs-no-julia.md), steps 4 to 6 |
+| ⬜ | An agent changes the compiler with `giulia set`, and the server takes the new compiler between two requests | [the compiler](plan/pending/the-compiler-compiles-itself.md), steps 7 and 8 |
+| ✅ | `giulia build` writes one file that runs a function of a program on Linux without Giulia, LLVM and SQLite, with only the code of a run | [the executable](plan/pending/a-program-becomes-an-executable.md), steps 1 to 4 |
+| ⬜ | Executables with the features of the language plans | [the executable](plan/pending/a-program-becomes-an-executable.md), step 5 |
+| ✅ | The tests of Giulia run in many processes, with random comparisons against stock Julia and runs with planted faults | [the tests](plan/done/the-tests-run-in-many-processes.md) |
+
+### Development from within
+
+| | Feature | Plan |
+| --- | --- | --- |
+| ➖ | The plain parts of the run process are a program of Giulia, which an agent changes with `giulia set` | [the roadmap](plan/pending/the-system-and-its-programs-are-developed-from-within.md), stage 3 |
+| ➖ | A live program takes an update of a struct, with a conversion of the old values | [the roadmap](plan/pending/the-system-and-its-programs-are-developed-from-within.md), stage 4 |
+| ➖ | The copy of a live program: an agent tries an edit on a copy, and goes back after a wrong result | [the roadmap](plan/pending/the-system-and-its-programs-are-developed-from-within.md), stage 5 |
+| ⬜ | The projectured editor runs in Giulia, and an agent develops it from within while it runs | [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md); [the roadmap](plan/pending/the-system-and-its-programs-are-developed-from-within.md), stage 6 |
+
+No plan covers these yet:
+
+- Another system than Linux, and another processor than x86-64.
+- A way from one form of a store to the next one.
+
+## The folders
 
 | Folder | What it holds |
 | --- | --- |
