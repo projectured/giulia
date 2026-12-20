@@ -316,7 +316,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Done when* this plan has their lines and their times, and 10,000 random arguments for each function give equal results. **If a function can not be equal, or needs more than 1.5 times the time of Julia, the plan stops for a
   decision of the owner.**
 - [ ] **Step 2: the values.** Floats, characters, symbols, tuples, named tuples, and the copies for floats. Started on 2026-12-20 on the branch
-  `values-step-2`. [Section 13](#13-the-design-of-step-2) has its design and its parts.
+  `values-step-2`. [Section 13](#13-the-design-of-step-2) has its design and its parts. Parts 1 to 5 are on `main` since 2026-12-20: the
+  owner chose to land them and to let parts 6 and 7 wait for step 4 of plan B.
   *Done when* 3,000 random programs with these values give the result of stock Julia, with equal bits for floats.
 - [ ] **Step 3: the arguments.** Section 6.
   *Done when* each row of the table of section 6 comes from the real server, and each rule has a test that compares with stock Julia.
@@ -602,8 +603,9 @@ What the implementation found, and the choices of the assistant in it:
   `opt` of LLVM 20 and 21 keeps the `fdiv`, and `opt` of LLVM 23.0 changes it. Stock Julia has the same fault:
   `h(a::Int16, b::Int16) = (Int16(0) / a) * (Int16(0) / b)` gives `h(Int16(0), Int16(0))` = `0.0` on 1.14.0-beta2 with LLVM 23.1.4, and
   `NaN` on 1.12.7 with LLVM 18. The program of the seed gives `NaN` in Julia only because Julia calls `f2` and does not copy it into the
-  caller. A search found no report with `sitofp`. The nearest are the new use of `SimplifyDemandedFPClass` on `fmul` (LLVM PR #177490) and
-  the open issue llvm/llvm-project#241500, which has a wrong mask for `fmul` and `fdiv` too. This waits for a decision of the owner.
+  caller. LLVM knows the fault as llvm/llvm-project#246503, with a `sitofp` divisor in a comment. LLVM fixed it on `main` with bcb4e7d061
+  (#202482), and LLVM 23.1.8 has it. The LLVM of Julia, `julia-23.1.4-4`, does not have it. The owner chose on 2026-12-20 to land parts 1
+  to 5 with this fault open.
 
 ### Part 6: tuples and named tuples
 
