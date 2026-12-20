@@ -159,7 +159,7 @@ end
 Write names after the entries of a request of a run process, which keeps them beside its table for its print: their count, and the number and the
 text of each one.
 """
-function write_type_names(io::IO, names::Vector{Pair{Int,String}})
+function write_slot_names(io::IO, names::Vector{Pair{Int,String}})
     write(io, length(names))
     foreach(((number, name),) -> write(io, number, ncodeunits(name), name), names)
 end

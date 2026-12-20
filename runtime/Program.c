@@ -104,13 +104,13 @@ void read_entries(Program *program, int file, int64_t entry_count) {
     free(entries);
 }
 
-// Gives a slot the name of its type, in place of the one that it had.
+// Gives a slot its name, in place of the one that it had.
 void set_name(Program *program, int64_t slot, Text *name) {
     free(program->names[slot]);
     program->names[slot] = name;
 }
 
-// Reads the names of the types after the entries: their count, and the slot and the text of each one.
+// Reads the names of the slots after the entries: their count, and the slot and the text of each one. The text of a name ends with a zero byte.
 void read_names(Program *program, int file) {
     int64_t count;
     if (!read_bytes(file, &count, sizeof count) || count < 0) fail("the request is not complete");

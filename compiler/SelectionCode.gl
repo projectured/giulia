@@ -226,6 +226,22 @@ end
 
 # The block of `methods f(T)` or of `has f(T)`, which the run process reads when the table of selections has no row for the types of the
 # open values. A `hasmethod` calls no method, so its block needs no result type.
+# The names of a block of methods: those of the call and of each method, with a line end between two.
+function join_selection_names(names::TextTable, call::Int, methods::Vector{Int})
+    texts = [get_text(names, call)]
+    for method in methods
+        push!(texts, get_text(names, get_shown_method(names, method)))
+    end
+    return join_texts(texts, "\n")
+end
+
+# The names of the block of the slot `methods f(T)`, as the block holds them. A run process that prints for the person itself keeps them beside its
+# table, with the names that the program shows, for the text of a selection that stops.
+function make_methods_names(program::Program, slot::Int)
+    call = get_inner_slot(program.names, slot)
+    return join_selection_names(program.names, call, find_possible_methods(program, call))
+end
+
 function compute_methods_block(program::Program, slot::Int)
     names = program.names
     call = get_inner_slot(names, slot)
@@ -242,11 +258,9 @@ function compute_methods_block(program::Program, slot::Int)
     methods = find_possible_methods(program, call)
     place_count = length(get_slot_types(names, call))
     checker = make_slot_checker(program, slot)
-    texts = [get_text(names, call)]
     words = [make_number_text(length(methods)), make_number_text(place_count), ""]
     for index in 1:length(methods)
         method = methods[index]
-        push!(texts, get_text(names, get_shown_method(names, method)))
         if is_question
             push!(words, make_number_text(index))
         else
@@ -284,7 +298,7 @@ function compute_methods_block(program::Program, slot::Int)
     for word in words
         push!(values, combine_texts(["i64 ", word]))
     end
-    text = join_texts(texts, "\n")
+    text = join_selection_names(names, call, methods)
     size = make_number_text(ncodeunits(text) + 1)
     bytes = UInt8[]
     append_text!(bytes, combine_texts(["; the methods that can fit ", get_text(names, call), "\n@f\$0 = constant { ", write_list_type(values), ", [", size,

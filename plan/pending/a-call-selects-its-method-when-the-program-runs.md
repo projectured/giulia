@@ -4,7 +4,7 @@
 > done. Parts 1 to 3 of step 2 are done: abstract types, unions, `nothing`, the boxes, the selection of a method in the compiler, and the calls
 > that select their method when the program runs, with the record of a test and `===` of two values of open types. Part 4 is done: the methods of a type, the default
 > constructor as a method, and a method inside its struct. Part 5.1, `hasmethod`, and part 5.2, the warning for two methods without a
-> winner, are done, and main is merged in (2026-12-20). Part 5.3, an instance with open values, is done with option B, which the owner chose on 2026-12-20, and each run process has the names of the types beside its table. Main is merged in again after 5.3. Part 5.4, the report of a fault with open values, is done (decision 115), so part 5 is done. Next is part 6: random programs and the comparisons with stock Julia. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
+> winner, are done, and main is merged in (2026-12-20). Part 5.3, an instance with open values, is done with option B, which the owner chose on 2026-12-20, and each run process has the names of the types beside its table. Main is merged in again after 5.3. Part 5.4, the report of a fault with open values, is done (decision 115), so part 5 is done. Part 6.1, the random programs of the language with open types, is done: it found four faults, and a selection that stops in an executable or in the run of a program names the methods as the program shows them (decision 116). Part 6.2, the programs with tests and the edits of the servers, started: it corrected the fault of seed 1003, a fault of the functions with keywords in the server in the language, and the names of a selection that stops. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
 > after the server is a Giulia program. [Section 16](#16-the-order-of-the-language-plans) has the reason and the order of all language plans.
 
 ## 1. The goal
@@ -1072,7 +1072,7 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
 
 **The parts.** Each one ends with its tests green, the documents up to date, and one commit.
 
-- [ ] **6.1: the random programs of the language.** `make_language_program` gets:
+- [x] **6.1: the random programs of the language.** Done on 2026-12-20, with decision 116. `make_language_program` gets:
   - zero to two abstract types, the second one sometimes below the first, and a supertype for some structs;
   - the types `Any`, each abstract type, `Union{Nothing,S}` and `Union{S1,S2}` for structs, and arrays of these, for fields, arguments,
     results, elements and keywords;
@@ -1089,8 +1089,7 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
   the limit of section 4, and no difference. The same holds for a run that stops with the names of two methods. This is point 4 of the proof
   of section 13 for the random programs.
 
-  **What 6.1 made and found (2026-12-20).** The choices are proposals of the assistant. One gap is open, so 6.1 is not done: the names in a
-  selection stop of an executable and of the run of a program, below.
+  **What 6.1 made and found (2026-12-20).** The choices are proposals of the assistant, except the names of a selection that stops, below.
   - **The rules of the checker that the generator follows.** The first programs of the generator showed each of them:
     - A variable gets a value of an open type only through a function `as_<type>(value::T)::T`, which the generator writes for each open type.
       The checker narrows a variable behind a test, so a test of `nothing` with a variable of an exact type narrows it to `Nothing`.
@@ -1133,10 +1132,19 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
     the product the flags `nnan ninf`. This is the fault of part 5 of the plan of the values (llvm/llvm-project#246503), there with a product of
     two such quotients, here with a constant and one quotient. Stock Julia 1.14 gives `0.0` too when it compiles the function; the
     comparison runs the program of Julia in the interpreter, which gives `NaN`. No marker and no filter: the owner keeps this fault open.
-  - **The open gap: the names in a selection stop.** A test run shows `the call h1(Any) fits h1(Any) and h1(Union{S2,S3})`, because the server
-    changes each stored name with `show_names`. An executable and the run of a program write the reason themselves, from the texts of the
-    block of the selection, so they show `the call ~uq8bt2p1xw(Any) fits ~uq8bt2p1xw(Any) and ~uq8bt2p1xw(Union{~gh0hy4ltps,~rdhc61ws9j})`.
-    Their files have the names of the types only (part 5.3). All 85 differences of `executables` in 20 rounds have this cause.
+  - **The names in a selection that stops (decision 116).** A test run shows `the call h1(Any) fits h1(Any) and h1(Union{S2,S3})`, because the
+    server changes each stored name with `show_names`. An executable and the run of a program write the reason themselves, from the texts of
+    the block of the selection, so they showed `the call ~uq8bt2p1xw(Any) fits ~uq8bt2p1xw(Any) and ~uq8bt2p1xw(Union{~gh0hy4ltps,~rdhc61ws9j})`.
+    Their files had the names of the types only (part 5.3). All 85 differences of `executables` in 20 rounds had this cause. **The owner**
+    chose on 2026-12-20 that these two run processes get the names of the called function and of its methods. So each run process that prints
+    for the person itself gets, beside the names of the types, the name of each block `methods f(T)` that its code reaches: the text of the
+    names in the block, as the program shows it. `stop_selection` of `Machine.c` writes these names when the process has them. The seed of the
+    server gets them too, in both servers, because the server prints for the person itself. The struct `TypeNames` of `server/Code.gl` is
+    `SlotNames` now, because it holds names of blocks too. The tests found one more fact: the methods of a block have the order of the long
+    numbers of the things in their slots, which a new store draws by chance, so a test puts the two methods of the text in one order, as the
+    tests of the warning did already. Tests: "each end of a run has its exit code and its lines" of `BuildTest.jl`, with a call that two
+    methods fit and one that no method fits, and a run of a program in each server. Each new check fails when `stop_selection` does not read
+    the kept names.
   - **The check before the commit of 6.1.** All 39 test files pass with 70,615 checks, and the documents with 167. Of the 20 comparisons with 4
     rounds, 17 give no difference: `servers` and `store` give the difference of the seed 1003 of `main` (6.2), and `executables` the names
     above. More rounds with the new generator: `language` 300 rounds with 36,000 calls, 266 stops at the limit of section 4 and 47,472
@@ -1151,6 +1159,34 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
   rows of the tables, and the warnings. The comparison `proof` then shows points 1 and 2 of section 13 with selections: each kept result is
   equal to one of an empty store, and each test gives the result of stock Julia. The difference of seed 1003 in `servers` and `store`, which
   part 5.4 found on `main`, is a fault of the methods of a struct of part 4, so 6.2 finds its cause and corrects it.
+
+  **What 6.2 found so far (2026-12-20).** The choices are proposals of the assistant.
+  - **Three faults, each corrected, with a test that fails without its correction:**
+    1. *The methods of a struct after a check with other settings (seed 1003 of `servers` and `store`).* When the server opens a program
+       whose check had other settings of the compiler, `check_again!` of `OpenProgram.gl` starts a line of its own and writes into it each
+       question that the memory has. `find_thing_answers!` brought the methods of each function into the memory, but not those of a struct,
+       which has methods since part 4. When no check of the program asked for them, the new line had none, and the next call of a method of
+       the struct found only the fields: "f has 3 fields, it gets 2 values", where the server in Julia names the methods. A struct now gets
+       its methods there too. The round 1003 then runs its 300 commands with 6 restarts and no difference. Test: "a struct keeps its methods
+       when the server checks a program again with other settings" of `NewServerTest.jl`, with a method of `Span` whose body calls no `Span`.
+    2. *An error in a function with keywords (`executables`, seeds 1008, 1014 and 1015, also on 749393f).* A function with keywords has a
+       slot that the compiler makes for the call with keywords, and its question has the errors of the body too. `list_errors` and
+       `write_warnings!` of `ShowAnswer.gl` looked for the thing of each slot with errors, found none for the made slot, and read the thing
+       0: "the index 0 is outside". These two now skip a slot without a thing. The definition of the method gives the error, as in the
+       server in Julia. Test: "an error in a function with keywords is an error of its method, as in the server in Julia" of
+       `NewServerTest.jl`.
+    3. *A fault of part 3 in the names of a selection that stops (`executables`, seed 1006).* `find_winner` of `Machine.c` named the first
+       two methods that fit, in the order of the block. With `h1(Any)`, `h1(Union{S2,S3})` and `h1(Union{S3,S4})` and a value of the type
+       `S3`, it named `h1(Any)`, which loses to both unions, and the second name depended on the long numbers. The stop now names the first
+       two methods that fit and that no other method that fits beats, as `list_best_methods` of `Selection.gl` does for exact types. Test: "a
+       selection that stops names two methods without a winner, and no method that one of them beats" of `LanguageTest.jl`.
+  - **The order of the names in the comparison `executables`.** The code of the tests orders the methods of a block and the members of a union
+    by the names, and the file by the long numbers of the things. So the two methods of a selection that stops can have the other order
+    (seed 1006: `fits h1(A1, Union{S2,S3}) and h1(Any, S3)` against `fits h1(Any, S3) and h1(A1, Union{S3,S2})`), and so can the members of
+    a union. The comparison puts both in the order of their texts, with `sort_selection_names` of `ServerUse.jl`, which the tests of the
+    warnings and of the runs use too.
+  - **The check before the commit of the names and the three faults.** All 39 test files pass with 70,622 checks, and the documents with
+    167. The 20 comparisons with 4 rounds and `executables` with 20 rounds give no difference.
 - [ ] **6.3: the rows of section 10 from the real server.** A test of `NewServerTest.jl` makes the seven rows without closures in the
   server in the language, with 3 callers of each thing, and compares the names that each edit compiles and runs with the names that the rows
   say. The measure script `test/run-selection-measures.jl` makes the same edits with 100 callers, as the probe did, and prints the table with

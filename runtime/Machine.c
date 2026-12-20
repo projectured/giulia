@@ -451,24 +451,29 @@ static bool is_accepted(char **table, int64_t type, const int64_t *accepted, int
     return false;
 }
 
-// The line `number` of the names of a block of `methods`, which starts with the call.
-static const char *find_selection_name(const int64_t *methods, int64_t number, int *size) {
-    const char *name = (const char *)methods + methods[2];
+// The line `number` of the names of a block of `methods`, which start with the call and end with a zero byte.
+static const char *find_selection_name(const char *names, int64_t number, int *size) {
+    const char *name = names;
     for (int64_t line = 0; line < number; line++) name = strchr(name, '\n') + 1;
     const char *end = strchr(name, '\n');
     *size = end ? (int)(end - name) : (int)strlen(name);
     return name;
 }
 
-// Ends the run when no method fits the types, or when two fit and none of them accepts fewer types than the other.
-_Noreturn static void stop_selection(char **table, const int64_t *methods, int64_t first, int64_t second) {
+// Ends the run when no method fits the types, or when two fit and none of them accepts fewer types than the other. The names are those of the
+// block, or those that the process keeps beside its table for the slot of the block, which the program shows: the block has the long numbers of
+// the things.
+_Noreturn static void stop_selection(char **table, int64_t methods_slot, int64_t first, int64_t second) {
+    const int64_t *methods = (const int64_t *)table[methods_slot];
+    Text *const *kept = get_machine(table)->names;
+    const char *names = kept && kept[methods_slot] ? kept[methods_slot]->bytes : (const char *)methods + methods[2];
     int call_size, first_size, second_size;
-    const char *call = find_selection_name(methods, 0, &call_size);
+    const char *call = find_selection_name(names, 0, &call_size);
     if (first < 0) {
         set_fault(snprintf(fault_text, sizeof fault_text, "no method fits the call %.*s with the types of its values", call_size, call));
     } else {
-        const char *first_name = find_selection_name(methods, first + 1, &first_size);
-        const char *second_name = find_selection_name(methods, second + 1, &second_size);
+        const char *first_name = find_selection_name(names, first + 1, &first_size);
+        const char *second_name = find_selection_name(names, second + 1, &second_size);
         set_fault(snprintf(fault_text, sizeof fault_text, "the call %.*s fits %.*s and %.*s with the types of its values, and none of them accepts fewer types",
                            call_size, call, first_size, first_name, second_size, second_name));
     }
@@ -494,8 +499,10 @@ static void add_to_record(char **table, int64_t select_slot, const int64_t *type
 }
 
 // The method that wins: it fits, and it accepts fewer types than each other method that fits. The block has the order of the methods. It
-// gives -1 when no method fits, and it ends the run when two fit and none of them wins.
-static int64_t find_winner(char **table, const int64_t *methods, const int64_t *types, int64_t count, int64_t *entry) {
+// gives -1 when no method fits, and it ends the run when two fit and none of them wins. The text then names the first two methods that fit
+// and that no other method that fits beats, as the compiler names them for exact types.
+static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *types, int64_t count, int64_t *entry) {
+    const int64_t *methods = (const int64_t *)table[methods_slot];
     int64_t method_count = methods[0];
     int64_t row_size = (method_count + 63) / 64;
     bool fits[method_count > 0 ? method_count : 1];
@@ -514,20 +521,22 @@ static int64_t find_winner(char **table, const int64_t *methods, const int64_t *
     int64_t first = -1, second = -1;
     for (int64_t method = 0; method < method_count; method++) {
         if (!fits[method]) continue;
-        bool wins = true;
+        bool wins = true, loses = false;
         for (int64_t other = 0; other < method_count; other++) {
             if (other == method || !fits[other]) continue;
             if (!((uint64_t)rows[method * row_size + other / 64] >> (other % 64) & 1)) wins = false;
+            if ((uint64_t)rows[other * row_size + method / 64] >> (method % 64) & 1) loses = true;
         }
         if (wins) {
             *entry = entries[method];
             return method;
         }
+        if (loses) continue;
         if (first < 0) first = method;
         else if (second < 0) second = method;
     }
     if (first < 0) return -1;
-    stop_selection(table, methods, first, second);
+    stop_selection(table, methods_slot, first, second);
 }
 
 // Whether two values are the same, as `===` says: they have one type, and a text has the same bytes, a number, `Nothing` and a struct that can
@@ -657,7 +666,7 @@ static int64_t find_entry(char **table, int64_t select_slot, int64_t methods_slo
         if (row->methods) return row->entry;
     }
     int64_t entry = 0;
-    find_winner(table, methods, types, count, &entry);
+    find_winner(table, methods_slot, types, count, &entry);
     if (selection_record) add_to_record(table, select_slot, types, count);
     if (2 * (selection_count + 1) > selection_room) grow_selections();
     if (selection_types_count + count > selection_types_room) {
@@ -674,7 +683,7 @@ static int64_t find_entry(char **table, int64_t select_slot, int64_t methods_slo
 
 static char *select_method(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
     int64_t entry = find_entry(table, select_slot, methods_slot, types, count);
-    if (!entry) stop_selection(table, (const int64_t *)table[methods_slot], -1, -1);
+    if (!entry) stop_selection(table, methods_slot, -1, -1);
     return table[entry];
 }
 

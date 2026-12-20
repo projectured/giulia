@@ -136,6 +136,16 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
         end
     end
 
+    @testset "a selection that stops names the call and its methods as the program shows them" begin
+        with_open_server() do server, send
+            send("set", "main"; input = STOPPED_SELECTION_EXAMPLE)
+            with_run(server, "main") do process
+                @test startswith(readline(process), "{\"program\": 2")
+                @test sort_selection_names(readline(process)) == """{"step": 0, "fault": "stopped", "reason": "$STOPPED_SELECTION"}"""
+            end
+        end
+    end
+
     @testset "the program table grows with the program" begin
         with_open_server() do server, send
             send("set", "main"; input = "function make_state()\n return 1\nend\nfunction keep(x::Int)\n return x\nend\nfunction advance(state::Int)\n return keep(state)\nend")

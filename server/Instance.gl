@@ -725,7 +725,7 @@ function make_evaluation(store::Store, program::Program, state::InstanceState, r
         append_word!(bytes, use.numbers[index])
         append_word!(bytes, use.places[index])
     end
-    append_type_names!(bytes, make_type_names(program, reached, use.numbers))
+    append_slot_names!(bytes, make_type_names(program, reached, use.numbers))
     for word in [place, time_limit, layout.argument_size, length(request.arguments)]
         append_word!(bytes, word)
     end

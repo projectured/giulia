@@ -60,6 +60,43 @@ end
                          "and none of them accepts fewer types"
 end
 
+# A value of the type `Ball` fits all three methods. `measure(Any)` loses to both unions, and the two unions have no winner, so the text names them,
+# whatever the order of the methods in the block.
+@testset "a selection that stops names two methods without a winner, and no method that one of them beats" begin
+    program = """
+        struct Box
+            size::Int
+        end
+        struct Ball
+            size::Int
+        end
+        struct Cube
+            size::Int
+        end
+        function measure(shape)
+            return 0
+        end
+        function measure(shape::Union{Box, Ball})
+            return 1
+        end
+        function measure(shape::Union{Ball, Cube})
+            return 2
+        end
+        function run_measure(text::String)
+            shapes = Any[]
+            push!(shapes, Ball(1))
+            if measure(shapes[1]) == 1
+                return "one"
+            end
+            return "other"
+        end
+        """
+    result = only(run_calls(compile_program(program), ["run_measure" => ""]))
+    @test result.outcome == Giulia.stopped
+    @test result.text == "the call measure(Any) fits measure(Union{Ball,Box}) and measure(Union{Ball,Cube}) with the types of its values, " *
+                         "and none of them accepts fewer types"
+end
+
 @testset "a broken condition ends the run, as in stock Julia" begin
     text = """
     function get_share(part::Int, whole::Int)

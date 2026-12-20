@@ -334,19 +334,62 @@ end
         warnings = """"blocked_count": 0, "warnings": [{"slot": "combine_all(Shape, Shape)", "line": 2, "message": "the call combine(Shape, Shape) fits """ *
                 """combine(Box, Shape) and combine(Shape, Box) for values of the types (Box, Box), and none of them accepts fewer types, so the run stops """ *
                 """for them; write a method for combine(Box, Box), or make one of them narrower"}]"""
-        # The methods of a message have the order of the long numbers of the things in their slots, which a new store draws by chance.
-        sort_methods(answer) = replace(answer, "combine(Shape, Box) and combine(Box, Shape)" => "combine(Box, Shape) and combine(Shape, Box)")
         mktempdir() do folder
             with_new_server(folder) do send
                 code, answer = send("set", "main"; input = program)
-                @test code == 0 && contains(sort_methods(answer), warnings)
+                @test code == 0 && contains(sort_selection_names(answer), warnings)
             end
             # A new process reads the warnings from the list of the store.
             with_new_server(folder) do send
                 code, answer = send("set", "main"; input = "function other()\n    return 1\nend\n")
-                @test code == 0 && contains(sort_methods(answer), warnings)
+                @test code == 0 && contains(sort_selection_names(answer), warnings)
                 code, answer = send("set", "main"; input = "function combine(a::Box, b::Box)\n    return 3\nend\n")
                 @test code == 0 && !contains(answer, "warnings")
+            end
+        end
+    end
+
+    @testset "an error in a function with keywords is an error of its method, as in the server in Julia" begin
+        # The call with keywords has a slot that the compiler makes, and the definition of the method has the lines of the error.
+        program = """
+            function f1(a3::Int; k1::Int = 1)::Int
+                x = g(1)
+                return 1
+            end
+            """
+        julia_answer = with_server(server -> ask_server(server, "set", "main"; input = program).text)
+        @test contains(julia_answer, """"errors": [{"slot": "f1(Int)", "line": 2, "message": "there is no function or struct g"}]""")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = program)
+                @test code == 0 && chomp(answer) == chomp(julia_answer)
+            end
+        end
+    end
+
+    @testset "a struct keeps its methods when the server checks a program again with other settings" begin
+        # No check of the program asks for the methods of `Span`, because the body of its method calls no `Span`. The check with the other settings must
+        # bring them into its line all the same, or the next call of `Span(Int)` finds only the fields.
+        program = """
+            struct Span
+                low::Int
+                high::Int
+            end
+            function Span(value::Int)
+                return make_span(value)
+            end
+            """
+        error = """{"slot": "Span(Int)", "line": 2, "message": "there is no function or struct make_span"}"""
+        mktempdir() do folder
+            for (settings, input) in (("", program), ("copy limit=0", "function get_high()\n    return Span(2).high\nend\n"))
+                process = start_new_server(folder; settings)
+                try
+                    code, answer = send_command(folder, "set", "main"; input)
+                    @test code == 0 && contains(answer, """"errors": [$error]""")
+                finally
+                    kill(process, Base.SIGKILL)
+                    wait(process)
+                end
             end
         end
     end
@@ -485,6 +528,22 @@ end
                     @test startswith(readline(process), "{\"program\": ")
                     line = readline(process)
                     @test startswith(line, "{\"step\": 0, \"fault\": \"stopped\"") && endswith(line, "with the value State(0, 2)\"}")
+                finally
+                    kill(process, Base.SIGKILL)
+                    wait(process)
+                end
+            end
+        end
+    end
+
+    @testset "a selection that stops in a run names the call and its methods as the program shows them" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                send("set", "main"; input = STOPPED_SELECTION_EXAMPLE)
+                process = open(pipeline(ignorestatus(`$(joinpath(folder, "giulia")) run main 10`); stderr = devnull))
+                try
+                    @test startswith(readline(process), "{\"program\": ")
+                    @test sort_selection_names(readline(process)) == """{"step": 0, "fault": "stopped", "reason": "$STOPPED_SELECTION"}"""
                 finally
                     kill(process, Base.SIGKILL)
                     wait(process)

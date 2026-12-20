@@ -199,8 +199,10 @@ function list_errors(bound::BoundProgram, slot::Int, is_function::Bool)
         messages = layout.error_messages
     end
     errors = ShownError[]
-    if length(nodes) > 0
-        lines = find_shown_lines(bound, find_slot_thing(bound, slot), nodes)
+    thing = find_slot_thing(bound, slot)
+    # A made slot, such as a call with keywords, has the errors of its method, which the method names.
+    if length(nodes) > 0 && thing != 0
+        lines = find_shown_lines(bound, thing, nodes)
         for index in 1:length(nodes)
             push!(errors, ShownError(show_name(bound, slot), lines[index], show_names(bound, messages[index])))
         end
@@ -297,9 +299,11 @@ function write_warnings!(writer::JsonWriter, bound::BoundProgram)
         slot = load_name!(program, div(item, KIND_ROOM))
         number = load_stored_question!(program, item)
         question = program.questions[number]
-        if question.answer != 0 && get_question_state(program, number) == STATE_VALID && has_warning(program, question)
+        thing = find_slot_thing(bound, slot)
+        # A made slot, such as a call with keywords, has the warnings of its method, which the method names.
+        if question.answer != 0 && get_question_state(program, number) == STATE_VALID && has_warning(program, question) && thing != 0
             answer = ask_function_answer(bound, slot)
-            lines = find_shown_lines(bound, find_slot_thing(bound, slot), answer.warning_nodes)
+            lines = find_shown_lines(bound, thing, answer.warning_nodes)
             for index in 1:length(lines)
                 warning = ShownError(show_name(bound, slot), lines[index], show_names(bound, answer.warning_messages[index]))
                 push!(warnings, warning)

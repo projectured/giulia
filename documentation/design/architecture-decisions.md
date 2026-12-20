@@ -1045,10 +1045,13 @@ its settings.
 
 - **Why:** the same program gets other answers when the compiler, its settings or a library of C changes. A branch that gets an old program back finds its old check.
 - **Another compiler:** a request that opens a program with a check of another compiler finds each answer again, and writes a new check with a line of its own.
+  The new line gets each input of the program, also one that no answer asks for: the source and the name of each thing, the constants, and the methods of each
+  function and of each struct. A later edit reads them there.
 - **The check of an edit starts at the program before the edit,** so the request can ask for the answer before the edit, such as the old result type of a function.
 - **Rejected:** answers that belong to the program. A new compiler then must change old programs, or the store loses what the old compiler found.
 - **Cost:** the first request after a new compiler checks the whole program.
-- **Shown by:** [ServerComparison.jl](../../test/ServerComparison.jl), which starts the server again with other settings.
+- **Shown by:** [ServerComparison.jl](../../test/ServerComparison.jl), which starts the server again with other settings, and the testset "a struct keeps its methods
+  when the server checks a program again with other settings" of [NewServerTest.jl](../../test/NewServerTest.jl).
 
 ## 79. A program that runs learns of a new program from a file
 
@@ -2004,6 +2007,33 @@ part 5.4 of the plan, written on 2026-12-20 before the code.
   value, a number and a text in a box of `Any`, a type as a value, a method that is gone, a new method that wins, a place in an argument of a
   call that selects, a new method that changes the answer of `hasmethod`, and the callers of a call that selects; and the test "a report with values of open types and calls that select their
   method is the same as that of the server in Julia" of [NewServerTest.jl](../../test/NewServerTest.jl).
+
+## 116. A run process that prints for the person itself keeps the names of each block of methods beside its table
+
+**Built** in part 6.1 of the plan
+[a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md). **The owner** chose
+on 2026-12-20 that the run of a program and an executable get the names of the called function and of its methods, so that a selection that
+stops shows the names of the program. The form of the names and the seed of the server are **proposals** of the assistant.
+
+- **The name of a block `methods f(T)`** is the text of the names that the block holds: the call and each method that can fit, with a line end
+  between two. `make_methods_names` of [SelectionCode.gl](../../compiler/SelectionCode.gl) makes it from the same list as the block.
+- **Which run processes get them:** those that print for the person itself. These are the run of a program, an executable, and the seed of the
+  server. They get the name of each block that their code reaches, after the names of the types, as the program shows it. The server shows
+  the output of an instance, of a run of tests and of a traced run with `show_names`, so these get no name of a block: the block has the same
+  text with the long numbers of the store.
+- **A selection that stops** writes the names that the process keeps for the slot of the block, and else the names in the block. The two
+  methods have the order of the block, which is that of the long numbers of the things in their slots, so it can change from store to store.
+- **Why:** the block holds the long numbers of the things, so that one program gives the same code in each store (decision 81). An executable
+  and the run of a program write their texts themselves, with no server that changes the long numbers into names. A test of the comparison of
+  executables showed `the call ~uq8bt2p1xw(Any) fits ~uq8bt2p1xw(Any) and …` in place of `the call h1(Any) fits h1(Any) and …`.
+- **Rejected:** the long numbers in the text of an executable, as a limit of the executable. A person who runs the file can not read them.
+- **Cost:** each start and each update of the run of a program, and each build, computes the methods that can fit each block that the code
+  reaches, again. The file of an executable has one name more for each such block.
+- **Shown by:** "each end of a run has its exit code and its lines" of [BuildTest.jl](../../test/BuildTest.jl), with a call that two methods fit
+  and a call that no method fits; "a selection that stops in a run names the call and its methods as the program shows them" of
+  [NewServerTest.jl](../../test/NewServerTest.jl); "a selection that stops names the call and its methods as the program shows them" of
+  [ProgramRunTest.jl](../../test/ProgramRunTest.jl); and the comparison `executables` of
+  [run-comparisons.jl](../../test/run-comparisons.jl), whose random programs have calls with values of open types.
 
 ## Open decisions
 
