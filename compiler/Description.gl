@@ -22,10 +22,16 @@ function is_type_slot(names::TextTable, slot::Int)
     return starts_with(get_text(names, slot), TYPE_SLOT_START)
 end
 
-# Whether a slot has no definition, and the compiler makes its code from the slot itself: a C function, the description of a type, or a
-# slot behind a call with open values, or the default constructor of a struct.
-function is_made_slot(names::TextTable, slot::Int)
+# Whether the compiler makes the code of a slot from the slot itself, without a tree that it checks: a C function, the description of a type, a
+# slot behind a call with open values, or the default constructor of a struct, whose value the caller makes in place.
+function has_made_code(names::TextTable, slot::Int)
     return is_c_slot(names, slot) || is_type_slot(names, slot) || is_selection_slot(names, slot) || has_slot_start(names, slot, NEW_SLOT_START)
+end
+
+# Whether a slot has no definition: one with made code, or a method of default values, whose tree the compiler makes from the definition of
+# its method.
+function is_made_slot(names::TextTable, slot::Int)
+    return has_made_code(names, slot) || has_slot_start(names, slot, DEFAULT_SLOT_START)
 end
 
 # The type of a slot such as `type State`.

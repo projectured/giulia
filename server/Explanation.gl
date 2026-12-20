@@ -154,7 +154,7 @@ end
 
 # The slots of the functions that the function in a slot calls.
 function list_called_slots(bound::BoundProgram, slot::Int)
-    if is_made_slot(bound.program.names, slot)
+    if has_made_code(bound.program.names, slot)
         return Int[]
     end
     return ask_function_answer(bound, slot).called_slots
@@ -423,7 +423,7 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
     is_listed = make_number_map()
     for slot in traced
         name = get_slot_name(traced_program, slot)
-        if !is_made_slot(names, name)
+        if !has_made_code(names, name)
             push!(functions, name)
             add_type!(types, is_listed, program, ask_function_answer(bound, name).result_type)
             for argument in ask_tree(program, name).children[1].children

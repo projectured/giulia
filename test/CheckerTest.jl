@@ -51,6 +51,32 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors("function g()\n return f(true)\nend") == Dict("g()" => [(2, "there is no function or struct f")])
     end
 
+    @testset "a default value gives a method of default values" begin
+        program = make_program("""
+            function f(a::Int, b::Int = a + 1, c::Int = b * 2)
+                return a + b + c
+            end
+            function g()
+                return f(1) + f(1, 2) + f(1, 2, 3)
+            end
+            """)
+        @test all(is_valid, values(check_program(program)))
+        types = filter(((slot, _),) -> !Giulia.is_made_slot(slot), find_result_types(program))
+        @test types == Dict("f(Int, Int, Int)" => "Int", "g()" => "Int")
+        @test types == find_julia_result_types(program)
+        @test sort(collect(values(check_program(program)["g()"].called_slots))) == ["default f(Int)", "default f(Int, Int)", "f(Int, Int, Int)"]
+        @test find_check_errors("function f(a::Int, b::Float64 = a)\n return b\nend") ==
+              Dict("f(Int, Float64)" => [(1, "the argument b needs Float64, a gives Int")])
+        # Julia keeps only the later one of two methods with the same types.
+        @test find_check_errors("function f(a::Int, b::Int = 2)\n return b\nend\nfunction f(a::Int)\n return a\nend") ==
+              Dict("f(Int, Int)" => [(1, "the default value makes a second method f(Int)")])
+        @test find_check_errors("function f(a::Int, b::Int = 2)\n return b\nend\nfunction f(a::Int, b::String = \"b\")\n return a\nend") ==
+              Dict("f(Int, Int)" => [(1, "the default value makes a second method f(Int)")],
+                   "f(Int, String)" => [(1, "the default value makes a second method f(Int)")])
+        @test find_check_errors("function f(a::Int, b::Int = 2)\n return b\nend\nfunction g()\n return f()\nend") ==
+              Dict("g()" => [(2, "there is no f(); f exists as f(Int, Int)")])
+    end
+
     @testset "a call with exact types calls the method that accepts the fewest types" begin
         shapes = "abstract type Shape end\nabstract type Round <: Shape end\nstruct Box <: Shape\n size::Int\nend\nstruct Circle <: Round\n size::Int\nend\n"
         program = make_program(shapes * """

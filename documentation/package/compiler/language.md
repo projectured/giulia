@@ -15,7 +15,7 @@ A program holds structs, abstract types, functions and constants. The top level 
 | a struct that can not change | `struct Name` … `end` or `struct Name <: Supertype` … `end`, with one field in each line |
 | a struct that can change | `mutable struct Name` … `end`, also with `<: Supertype` |
 | an abstract type | `abstract type Name end`, or `abstract type Name <: Supertype end` |
-| a method | `function name(argument::Type)` … `end`, with an optional `::Type` after the arguments. An argument without a type has the type `Any`. An argument can be without a name, as `::Label`. |
+| a method | `function name(argument::Type)` … `end`, with an optional `::Type` after the arguments. An argument without a type has the type `Any`. An argument can be without a name, as `::Label`. The last arguments can have a default value, as `b::Int = 2`. |
 | a method of a type | `function Name(argument::Type)` … `end`, where `Name` is a struct. A method that calls `new(...)` is an inner method, and it stands inside its struct, after the fields. |
 | a function without a method | `function name end` |
 | a constant | `const NAME = value`, where the value is an integer, `true`, `false` or a text |
@@ -23,6 +23,11 @@ A program holds structs, abstract types, functions and constants. The top level 
 A function can have many methods. A method fits a call when each type of the call is a subtype of the type of the method at its place. Of the
 methods that fit, the one wins that accepts the fewest types. The compiler selects it before the program runs
 ([decision 101](../../design/architecture-decisions.md#101-a-call-with-exact-types-gets-its-method-from-the-compiler)). Two methods that fit without a winner are an error that names both, also when Julia selects one of them.
+
+A default value can use the arguments before it, and its type must fit the type of its argument. A method with default values is also a method
+for each shorter list of values: `f(a::Int, b::Int = 2)` is also the method `f(Int)`, whose code computes `b = 2` and calls `f(a, b)`. So
+the call selects its method as in Julia, and the method with the fewest types wins. Such a method can not have the types of another method of
+the function, because Julia keeps only the later one of the two.
 
 A struct without an inner method has a default constructor: a method with the types of the fields, as in Julia. A call of a struct selects from
 its methods and the default constructor, as each other call does
@@ -143,7 +148,8 @@ no error of its own, and it can not run.
 
 | Message | When |
 | --- | --- |
-| `this is not in the language` | a construct of Julia that the language does not have, such as a second `;` in the arguments or a `;` with no keyword after it. The checker gives it for a default value and for a keyword, until step 3 of the [plan of the values](../../../plan/pending/the-language-gets-the-values-of-julia.md) is done. |
+| `this is not in the language` | a construct of Julia that the language does not have, such as a second `;` in the arguments or a `;` with no keyword after it. The checker gives it for a keyword, until step 3 of the [plan of the values](../../../plan/pending/the-language-gets-the-values-of-julia.md) is done. |
+| ``the default value makes a second method f(Int)`` | a default value that gives a method with the types of another method of the function |
 | ``write `*` between a number or a text and the value after it`` | a value right after a number or a text, which Julia reads as a product, such as `2x`, `1.5e` or `1e1_0` |
 | ``write a number with decimal digits, such as `16` or `1.5` `` | a number such as `0x10`, `0b1` or `0x1p3` |
 | ``write a digit after the point of a number, such as `1.0`, and no point right after a number`` | a point that Julia does not read as a part of the number, as in `1.+x` and `1.5.x` |
@@ -195,10 +201,11 @@ Each of them has a plan:
 
 ## Limits of today
 
-- The reader and the printer know default values and keywords, but the checker does not take them yet. An argument can have a default
-  value, as `b::Int = 2`, and the arguments after a `;` are keywords, as `; color::Int = 0, size::Int`. A call gives a keyword as
-  `f(a; size = 14)`, as `f(a, size = 14)` or as `f(a; size)`, which gives the variable `size`. The printer writes each keyword after the `;`.
-  A default value can use the arguments before it.
+- The reader and the printer know keywords, but the checker does not take them yet. The arguments after a `;` are keywords, as
+  `; color::Int = 0, size::Int`. A call gives a keyword as `f(a; size = 14)`, as `f(a, size = 14)` or as `f(a; size)`, which gives the
+  variable `size`. The printer writes each keyword after the `;`.
+- A default value that does not fit the type of its argument is an error, also when another method of the function takes it. Julia
+  then calls the other method.
 - `objectid` needs a value of an exact type.
 - `sqrt` and `round` take only a float. Julia also takes a whole number. `round` has no rounding mode and no digits.
 - A float is written with decimal digits. Julia also reads `0x1p3`.

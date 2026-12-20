@@ -9,8 +9,11 @@
 # does not run at the safety level of the run do not count.
 const COPY_LIMIT = 20
 
-# The answer about a small function, or "".
+# The answer about a small function, or "". A method of default values is never copied, so that a new default value reaches no caller.
 function compute_copy(program::Program, slot::Int)
+    if has_slot_start(program.names, slot, DEFAULT_SLOT_START)
+        return ""
+    end
     tree = ask_tree(program, slot)
     limit = COPY_LIMIT
     setting = ask(program, ASK_SETTING, get_number!(program.names, "copy limit"))
@@ -107,7 +110,7 @@ end
 
 # The code of a function for a traced run. It calls each function through the table.
 function compute_traced_code(program::Program, slot::Int)
-    if is_made_slot(program.names, slot)
+    if has_made_code(program.names, slot)
         return ask(program, ASK_CODE, slot)
     end
     text = ask(program, ASK_FUNCTION, slot)

@@ -230,13 +230,19 @@ function check_function_once(program::Program, slot::Int, tree::Node, known_type
             add_check_error!(checker, tree, combine_texts([name, " is also the name of a constant"]))
         end
     end
+    # A default value sees the arguments before it, and fits the type of its argument.
     for argument in tree.children[1].children
         typed = get_argument(argument)
-        if argument.kind == NODE_KEYWORD || length(typed.children) == 2
+        if argument.kind == NODE_KEYWORD
             add_check_error!(checker, argument, NOT_IN_LANGUAGE)
         end
-        add_variable!(checker, typed.name, find_type!(checker, typed.children[1].name, argument))
+        type = find_type!(checker, typed.children[1].name, argument)
+        if argument.kind != NODE_KEYWORD && length(typed.children) == 2
+            check_fits!(checker, typed.children[2], type, combine_texts(["the argument ", get_text(program.names, typed.name)]))
+        end
+        add_variable!(checker, typed.name, type)
     end
+    check_default_methods!(checker, tree)
     if tree.children[2].kind != NODE_NONE
         checker.result_type = find_type!(checker, tree.children[2].name, tree)
     elseif !has_result(tree.children[3])
@@ -244,13 +250,41 @@ function check_function_once(program::Program, slot::Int, tree::Node, known_type
     end
     check_statements!(checker, tree.children[3])
     check_result_conditions!(checker)
-    if length(tree.children[1].children) == 0 && ask(program, ASK_NAME_ROLE, tree.name) == ROLE_TEST
+    if length(tree.children[1].children) == 0 && !has_slot_start(program.names, slot, DEFAULT_SLOT_START) &&
+       ask(program, ASK_NAME_ROLE, tree.name) == ROLE_TEST
         if checker.result_type != 0 && checker.result_type != NAME_BOOL
             type = get_text(program.names, checker.result_type)
             add_check_error!(checker, tree, combine_texts(["a test gives a Bool, ", get_text(program.names, slot), " gives ", type]))
         end
     end
     return checker
+end
+
+# Each default value gives a method of default values, such as `default f(Int)`. No other method of the function can have its types: Julia keeps
+# only the later one of two methods with the same types.
+function check_default_methods!(checker::FunctionChecker, tree::Node)
+    program = checker.program
+    names = program.names
+    types = get_slot_types(names, checker.slot)
+    count = 0
+    for argument in tree.children[1].children
+        if argument.kind != NODE_KEYWORD && length(argument.children) == 2
+            plain = get_slot!(names, tree.name, copy_first_types(types, count))
+            made = make_selection_slot(names, DEFAULT_SLOT_START, plain)
+            found = 0
+            for method in list_call_methods(program, tree.name, count)
+                if method == plain || method == made
+                    found = found + 1
+                end
+            end
+            if found > 1
+                add_check_error!(checker, argument.children[2], combine_texts(["the default value makes a second method ", get_text(names, plain)]))
+            end
+        end
+        if argument.kind != NODE_KEYWORD
+            count = count + 1
+        end
+    end
 end
 
 # Add a variable with its whole type. When the last pass knew more values of it, it has their type. Return its place.

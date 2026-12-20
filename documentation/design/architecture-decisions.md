@@ -771,12 +771,17 @@ Julia with many random arguments.
 
 ## 57. A small code fills in the keywords that a caller does not give
 
-**Planned** in the same plan. **A proposal.** A call goes to a slot that is named by the function and the set of keywords that the call gives. The code of this slot computes the default values and calls the body.
+**Built** for the default values of the arguments before the `;`, and **planned** for the keywords, in the same plan. **A proposal.** A call goes to a slot that is named by the function and the set of keywords that the call gives. The code of this slot computes the default values and calls the body.
 
 - **Why:** a new default value or a new keyword compiles no caller.
 - **Rejected:** the caller fills in the values, because each caller then depends on them. **Rejected:** a list of names and values for each call, because each call must then look for names.
 - **Cost:** one small code for each set. In projectured, 1,016 functions have 1,620 sets in 4,950 calls.
-- **Shown by:** [count-keywords.jl](../../probe/count-keywords.jl) for the number of sets.
+- **A default value of an argument before the `;`** gives the made slot `default f(Int)` for each count of values that a call can give. Its code
+  computes the default values and calls the function with all values, so the call selects its method as in Julia. It is never copied into a
+  caller. [Selection.gl](../../compiler/Selection.gl) makes its tree, and `list_call_methods` adds it to the methods of a call.
+- **Shown by:** [count-keywords.jl](../../probe/count-keywords.jl) for the number of sets, the test "a default value gives a method of default
+  values" of [CheckerTest.jl](../../test/CheckerTest.jl), and `run_default_values` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which
+  `LanguageTest` compares with stock Julia.
 
 ## 58. A float has the bits that it has in Julia
 

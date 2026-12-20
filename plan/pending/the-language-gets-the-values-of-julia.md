@@ -683,7 +683,29 @@ with keywords or default values is no test, also when it has no positional argum
     reads and then rejects, and `JuliaReader.jl` now rejects it too. The comparison `printer` gave no difference in 20 rounds.
   - **SeedTest** needed 61 s before the rebase onto d8cb361, which splits the tests of a clone into three files. A measure of each step
     gave the same 47 s for the first test set on `main` and on the branch, so part 1 adds no time to the start of a clone.
-- [ ] **Part 2:** default values of positional arguments, with the made methods `default f(…)`.
+- [x] **Part 2:** default values of positional arguments, with the made methods `default f(…)`. Done on 2026-12-20:
+  - **The methods of a call.** `list_call_methods(program, name, count)` gives the methods that a call with `count` values can call: the
+    methods with as many arguments, the made slot `default f(…)` of each method with more arguments whose other arguments all have a default
+    value, and the default constructor. It reads the trees only of the methods with more arguments, so an edit of another method changes no
+    selection. `compute_selection` and `find_possible_methods` use it. `list_methods` stays for the other questions: whether a function has a
+    method, and the methods that an error names.
+  - **The made tree.** `make_default_tree` finds the method in `ASK_METHODS`: the first one with more arguments whose first types are those of
+    the slot. Its tree has the first arguments, an assignment of each default value in the order of the definition, and the call with all
+    values: `return f(a, b)`, or `f(a, b)` alone when the method gives no value. An argument without a name gets the name `argument 1`, with
+    its place, which no text can have.
+  - **The checks.** The checker of the definition checks each default value with the arguments before it, and its type must fit the type of
+    its argument. A made method can not have the types of another method of the function, because Julia keeps only the later one of the two:
+    the message is ``the default value makes a second method f(Int)``. A made method with no argument is no test.
+  - **Two kinds of made slots.** `is_made_slot` says that a slot has no definition, and now includes `default f(…)`. The new `has_made_code`
+    says that the compiler makes the code from the slot itself, without a checked tree: a C function, a type, a slot of the selection and the
+    default constructor. The code for a traced run and the called slots of an explanation use it, so a method of default values has the code
+    and the calls of each other function there.
+  - **A change of the design.** A call with values of open types and fewer values works: the run selects the made method as each other
+    method, with the entries `open default f(…)` and `boxed default f(…)`. So the limit of this step holds only for keywords.
+  - **The tests.** All 39 files pass, with 70,514 checks. `CheckerTest` has the test "a default value gives a method of default values".
+    `LanguageProgram.gl` has `run_default_values`, which gives the result of stock Julia with and without copies, also for a call with a value
+    of an open type. The comparisons `language` 100, `questions` 20 and `memory` 10 gave no difference. `servers` 10 found 2 differences,
+    with the seeds 1003 and 1009, and `main` d8cb361 has the same two: an error about a `provides` that only the server in Julia gives.
 - [ ] **Part 3:** keywords: the body, the small codes and the checks of the caller.
 - [ ] **Part 4:** the proof. A test of the server shows each row of the table of section 6: what compiles after each edit. The random programs
   get default values and keywords, and the comparisons `language`, `printer` and `reader` run. Decision 57 becomes "built".
