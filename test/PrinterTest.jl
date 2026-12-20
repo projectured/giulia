@@ -202,6 +202,11 @@ end
     # A level that is not the default is a second argument, and the printer writes no default.
     @test print_text("function f(a::Int) requires(a>0,2); requires(a>1,1); provides(r->r>a,1); provides(a>0,2); return a+1 end") ==
           "function f(a::Int)\n    requires(a > 0, 2)\n    requires(a > 1)\n    provides(r -> r > a, 1)\n    provides(a > 0)\n    return a + 1\nend\n"
+    # A `declares` is a statement after the conditions, with its comments. Each value has its name.
+    declarations = "function f(a::Int)::Int\n    requires(a > 0)\n    # why it ends\n    declares(terminates, decreases = a + 1, bound = 2)\n    declares(pure)\n    return a + 1\nend\n"
+    @test print_text(declarations) == declarations
+    @test print_text("function f(a::Int) declares( terminates,decreases=a+1 ) ; declares(pure); return a+1 end") ==
+          "function f(a::Int)\n    declares(terminates, decreases = a + 1)\n    declares(pure)\n    return a + 1\nend\n"
 
     sources = [read(joinpath(CompilerInJulia.FOLDER, file * ".gl"), String) for file in CompilerInJulia.FILES]
     @test compare_printed([WRITTEN_TEXT; LONG_TEXT; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 3, different = 0)

@@ -274,6 +274,36 @@ end
     @test find_cause("uses_broken(Vector{Int})", no_outside_effect) == (Compiler.STEP_CALL, "broken(Vector{Int})")
 end
 
+@testset "an edit of a declaration computes the local facts of its method again" begin
+    texts = Dict("leaf(Vector{Int})" => "function leaf(values::Vector{Int})\n declares(terminates)\n return length(values)\nend",
+                 "other(Vector{Int})" => "function other(values::Vector{Int})\n return length(values)\nend",
+                 "user(Vector{Int})" => "function user(values::Vector{Int})\n return leaf(values)\nend")
+    slots = sort!(collect(keys(texts)))
+    program = ask_about(join((texts[slot] for slot in slots), '\n'))
+    read_known(slot) = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot)).is_known
+    # No fact takes a declaration, so `leaf` has an error. Nothing is known about a method with an error, and about its caller.
+    @test map(read_known, slots) == [false, true, false]
+    "Give `leaf` another text, and return the questions of two kinds that the compiler computed again, and the methods with a known summary."
+    function edit(text)
+        empty!(program.computed)
+        Compiler.set_definition!(program, Compiler.get_number!(program.names, "leaf(Vector{Int})"), text)
+        Compiler.update_program!(program)
+        known = map(read_known, slots)
+        list_computed(kind) = sort!([program.names.texts[question.name] for question in program.questions[program.computed] if question.kind == kind])
+        return (; local_facts = list_computed(Compiler.ASK_LOCAL_FACTS), summaries = list_computed(Compiler.ASK_SUMMARY), known)
+    end
+    declared = texts["leaf(Vector{Int})"]
+    # The declaration is in the tree of the method. So another declaration computes the local facts of the method again, and an equal answer
+    # computes no summary again.
+    @test edit(replace(declared, "declares(terminates)" => "declares(terminates, decreases = length(values))")) ==
+          (; local_facts = ["leaf(Vector{Int})"], summaries = String[], known = [false, true, false])
+    # Without the declaration the method has no error. Its summary and that of its caller compute again.
+    @test edit(replace(declared, " declares(terminates)\n" => "")) ==
+          (; local_facts = ["leaf(Vector{Int})", "user(Vector{Int})"], summaries = ["leaf(Vector{Int})", "user(Vector{Int})"], known = [true, true, true])
+    # The first text again computes nothing: the answers of the first program are known.
+    @test edit(declared) == (; local_facts = String[], summaries = String[], known = [false, true, false])
+end
+
 @testset "an edit of a body of the compiler computes only the summaries of the methods that reach it" begin
     program = ask_about(CompilerInJulia.SOURCE)
     methods = split(get_answer(program, Compiler.ASK_ALL_METHODS, "module"), '\n')

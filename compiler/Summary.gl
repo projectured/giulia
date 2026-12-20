@@ -241,7 +241,7 @@ function add_statement_steps!(facts::LocalFacts, checker::FunctionChecker, state
                 add_step!(facts, STEP_RETURN, 0, value, statement)
             end
         end
-    elseif kind != NODE_BREAK && kind != NODE_CONTINUE && !is_condition(statement)
+    elseif kind != NODE_BREAK && kind != NODE_CONTINUE && !is_condition(statement) && kind != NODE_DECLARES
         add_value_steps!(facts, checker, statement)
     end
 end

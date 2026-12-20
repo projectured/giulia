@@ -339,7 +339,7 @@ function find_change_kinds(before::CheckedProgram, after::CheckedProgram, edited
     kinds = map(things) do thing
         (old_content, new_content), (old_name, new_name), (old_number, new_number) = (versions(thing, part) for part in (PART_CONTENT, PART_NAME, PART_SHORT_NUMBER))
         change = old_content === nothing && new_content !== nothing ? "added" : old_content !== nothing && new_content === nothing ? "removed" :
-                 old_content != new_content || any(part -> !=(versions(thing, part)...), (PART_REQUIRES, PART_PROVIDES)) ?
+                 old_content != new_content || any(part -> !=(versions(thing, part)...), SIDE_PARTS) ?
                      (thing in edited.given ? "changed" : "bound") :
                  old_name != new_name ? (old_name !== nothing !== new_name ? "renamed" : "") :
                  !=(versions(thing, PART_PLACE)...) ? "moved" :
@@ -410,7 +410,7 @@ function describe_messages(checked::CheckedProgram, slot::String, messages::Vect
 end
 
 describe_conflict(conflict::MergeConflict) =
-    (; conflict.slot, part = ("name", "place", "content", "number", "requires", "provides")[conflict.part], from = conflict.source, into = conflict.target)
+    (; conflict.slot, part = ("name", "place", "content", "number", "requires", "provides", "declares")[conflict.part], from = conflict.source, into = conflict.target)
 
 "Show a program, a group, or definitions. The first line of a text, and the JSON of a definition, have the number of the program."
 function answer_text!(server::Server, branch::String, references::Vector{String}, has_numbers::Bool)

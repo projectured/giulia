@@ -335,6 +335,45 @@ end
     @test get_errors(deleted) == ["LIMITₙ was deleted"]
 end
 
+@testset "the `declares` of a method is a part of its own" begin
+    method = """
+        function get_share(part::Int, whole::Int)
+            requires(0 <= part && part <= whole)
+            # the part gets small
+            declares(terminates, decreases = part + LIMIT)
+            return div(part * LIMIT, whole)
+        end"""
+    parts(edited) = sort!([change.part for change in edited.changes])
+    start = start_program("const LIMIT = 100\n\n" * method)
+    thing = only(Giulia.find_things(start, "get_share(Int, Int)"))
+    @test show_thing(start, "get_share(Int, Int)") == method
+    # The content holds no declaration. A declaration names an argument by its place and a thing by its number, and its comment belongs to it.
+    @test !contains(start.program.contents[thing].text, "declares") && !contains(start.program.requires[thing], "declares")
+    @test startswith(start.program.declares[thing], "    # the part gets small\n    declares(terminates, decreases = var\"#1\" + var\"~")
+    @test isempty(change(start, "set"; input = method)[2].changes)
+    # No fact takes a declaration, so each one is an error of its method.
+    @test get_errors(start) == ["`terminates` is no fact that a method can declare"]
+    edit_parts(old, new) = parts(change(start, "set"; input = replace(method, old => new))[2])
+    @test edit_parts("part + LIMIT", "part") == [Giulia.PART_DECLARES]
+    @test edit_parts("    # the part gets small\n    declares(terminates, decreases = part + LIMIT)\n", "") == [Giulia.PART_DECLARES]
+    @test edit_parts("part * LIMIT", "LIMIT * part") == [Giulia.PART_CONTENT]
+    @test edit_parts("part <= whole", "part < whole") == [Giulia.PART_REQUIRES]
+    @test edit_parts("whole", "total") == [Giulia.PART_CONTENT]
+    @test edit_parts("the part gets", "the share gets") == [Giulia.PART_DECLARES]
+    without = set(start, replace(method, "    # the part gets small\n    declares(terminates, decreases = part + LIMIT)\n" => ""))
+    @test !haskey(without.program.declares, thing) && isempty(get_errors(without))
+    # A use in a declaration is a use of the method: a new name of the thing is in the text, and a deleted thing gives the method an error.
+    renamed, edited = change(start, "rename", "LIMIT", "CAP")
+    @test parts(edited) == [Giulia.PART_NAME]
+    @test show_thing(renamed, "get_share(Int, Int)") == replace(method, "LIMIT" => "CAP")
+    only_declared = "function check(part::Int)\n    declares(terminates, decreases = LIMIT)\n    return part\nend"
+    deleted, _ = change(set(start_program("const LIMIT = 100"), only_declared), "delete", "LIMIT")
+    @test get_errors(deleted) == ["LIMITₙ was deleted", "`terminates` is no fact that a method can declare"]
+    # The name of a fact and the name of a value are no names of things.
+    named = set(start_program("const terminates = 1\nconst decreases = 2"), "function check(part::Int)\n    declares(terminates, decreases = part)\n    return part\nend")
+    @test named.program.declares[only(Giulia.find_things(named, "check(Int)"))] == "    declares(terminates, decreases = var\"#1\")"
+end
+
 @testset "the commands" begin
     @testset "each edit of the table of the plan" begin
         with_server() do server

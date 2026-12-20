@@ -2208,6 +2208,52 @@ argument, and "no effect outside of the program".
   of a method, each with its cause" in [NewServerTest.jl](../../test/NewServerTest.jl), with a way through calls, a cycle of calls, an error, and a
   method with keywords.
 
+## 121. A method declares a fact with a statement, and its declarations are a third side part of its thing
+
+**Built in [Parser.gl](../../compiler/Parser.gl), [Condition.gl](../../compiler/Condition.gl), [Merge.gl](../../compiler/Merge.gl) and
+[StoreWrite.gl](../../server/StoreWrite.gl)** by step 1 of [the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md).
+**That an agent can declare a fact, and that a declaration is data of the store: the owner, 2026-12-19. The statement, the form of the part, and
+that the statement comes before the first fact that takes one: a proposal.** A method has a part `declares` beside `requires` and `provides`
+([decision 103](#103-the-conditions-of-a-method-are-two-parts-of-its-thing)). The three are the **side parts** of a method. The part holds each
+`declares` of the method as the printer writes it, with its comments, and it names an argument by its place.
+
+```julia
+function walk(node::Node, depth::Int)::Int
+    requires(depth >= 0)                              # the part `requires`
+    declares(terminates, decreases = depth)           # the part `declares`: declares(terminates, decreases = var"#2")
+    if depth == 0                                     # the content has no side part
+        return 0
+    end
+    return walk(node.children[1], depth - 1) + 1
+end
+```
+
+- **The statement** is `declares(<fact>)` or `declares(<fact>, <name> = <value>, ...)`. It stands at the start of the body, after each condition.
+  The fact and the name of a value are words of the language and no things. A value is an expression that reads the values of the call, as a
+  `requires` does, so a use in it is a use of the method. No variable and no function can have the name `declares`.
+- **No fact takes a declaration.** The checker gives each one the error ``` `terminates` is no fact that a method can declare ```, and it checks
+  each value as an expression. Each later step of the plan gives its fact a declaration, with its values and its check at level 2.
+- **Why the statement comes with the part, and not with the first fact:** a program can then have the part. So the binder, the merge, the store
+  and both servers have tests with texts, and the random programs of the comparisons have declarations. Without the statement only a test can
+  fill the part. The text that `show` gives has no place for it then, so the next `set` of this text takes the part away.
+- **The merge** works on the part alone, with the three rules of decision 103. A new body of one branch and a new declaration of the other one
+  come together, and two new declarations give a conflict of the part `declares`.
+- **The reach of an edit:** a declaration is in the tree of its method, which the body and the local facts of the method read. So an edit of a
+  declaration computes them again, and an equal answer computes no summary again. The local facts get a field for a declared fact with the first
+  fact that takes a declaration. Until then a method with a declaration has an error, and nothing is known about a method with an error.
+- **Stock Julia** runs a method without its `declares` ([ConditionChecks.jl](../../src/ConditionChecks.jl)).
+- **Rejected:** the part in the store without the statement, for the reason above. **Rejected:** only the new form of the store in this step, and
+  the part with the first fact. Then the step that brings the first fact also changes the binder, the merge and both servers.
+- **Cost:** the store has the form 105, so an older server refuses it, and the seed is made again. The key of the table `contents` has a column
+  `declares`. The new form also gives a kind of question the room 64 in the number of a stored question, in place of 32, because 29 of 31 kinds
+  are in use. A program that has a variable or a function with the name `declares` gets an error of the reader.
+- **Shown by:** "a `declares` stands after the conditions of a method" in [ReaderTest.jl](../../test/ReaderTest.jl), "the `declares` of a method
+  is a part of its own" in [BinderTest.jl](../../test/BinderTest.jl), "the `declares` of a method merges as its conditions do" in
+  [MergeTest.jl](../../test/MergeTest.jl), "no fact takes a declaration" in [CheckerTest.jl](../../test/CheckerTest.jl), "an edit of a declaration
+  computes the local facts of its method again" in [QuestionTest.jl](../../test/QuestionTest.jl), "the store keeps the `declares` of a method, and
+  the answers are those of the server in Julia" in [NewServerTest.jl](../../test/NewServerTest.jl), and the random programs of the comparisons
+  `binder`, `merges`, `loads`, `queries`, `texts`, `servers`, `store` and `exchange`.
+
 ## Open decisions
 
 | Question | Used now |

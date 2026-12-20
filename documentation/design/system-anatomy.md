@@ -41,7 +41,7 @@ The project has two servers. Both call the same compiler, answer the same comman
 | the compiler | machine code in the process of Julia | a part of the program of the server |
 | the program of a branch between two requests | in the memory of the server | in the store, and in the memory of the holder of the branch |
 | the answers of the compiler | in the memory of the server | in the store |
-| the store | form 5, with 11 tables | form 104, with 22 tables |
+| the store | form 5, with 11 tables | form 105, with 22 tables |
 | a fault of the compiler in a request | ends the server | ends the process of the request |
 | instances, `write-seed`, `build` | no | yes |
 

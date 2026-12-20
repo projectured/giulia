@@ -44,8 +44,8 @@ has the change and the new seed.
 
 ## The seed in git
 
-The seed in git has 2,000 blocks, which is the count of the entries of its table, in 1,678,314 bytes: `code` has 1,537,019 bytes, `table`
-36,026 with the names of the types, and `source` 105,269. The numbers are those of the seed of 2026-12-20, and they change with each new seed.
+The seed in git has the code of 2,112 functions in 1,800,501 bytes: `code` has 1,647,803 bytes, `table` 37,818 with the names of the types, and `source`
+114,880. The numbers are those of the seed of 2026-12-20, and they change with each new seed.
 
 ## The seed of the tests
 

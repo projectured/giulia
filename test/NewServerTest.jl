@@ -769,6 +769,30 @@ end
         end
     end
 
+    @testset "the store keeps the `declares` of a method, and the answers are those of the server in Julia" begin
+        method = "function get_share(part::Int, whole::Int)\n    requires(0 <= part && part <= whole)\n    # the part gets small\n" *
+                 "    declares(terminates, decreases = part)\n    return div(part * 100, whole)\nend"
+        edited = replace(method, "decreases = part" => "decreases = whole")
+        ask_all(ask) = chomp.([ask("set", "main"; input = method), ask("show", "main", "get_share"), ask("set", "main"; input = edited), ask("show", "main", "get_share"),
+                               ask("set", "main"; input = edited)])
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        # No fact takes a declaration, so the method has an error. An edit of the declaration is a change of the method.
+        @test contains(julia_answers[1], "`terminates` is no fact that a method can declare")
+        @test contains(julia_answers[2], "    # the part gets small\\n    declares(terminates, decreases = part)\\n    return div(part * 100, whole)\\n")
+        @test contains(julia_answers[3], "\"change\": \"changed\"") && contains(julia_answers[4], "    declares(terminates, decreases = whole)\\n")
+        @test contains(julia_answers[5], "\"changes\": []")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test ask_all((arguments...; input = "") -> last(send(arguments...; input))) == julia_answers
+            end
+            # Another server reads the part from the store, so the same text is no edit.
+            with_new_server(folder) do send
+                @test chomp(last(send("show", "main", "get_share"))) == julia_answers[4]
+                @test chomp(last(send("set", "main"; input = edited))) == julia_answers[5]
+            end
+        end
+    end
+
     @testset "a report with values of open types and calls that select their method is the same as that of the server in Julia" begin
         # Each case has a server of its own, because the cases differ in their programs.
         function explain_case(ask, test, programs)
@@ -864,13 +888,13 @@ end
                 return wrap(1) == 2
             end
             """
-        "The newest list of all methods in the store of a folder. The number of a question is that of its name, times 32, and its kind."
+        "The newest list of all methods in the store of a folder. The number of a question is that of its name, times 64, and its kind."
         function read_all_methods(folder)
             database = Giulia.open_database(joinpath(folder, "store.sqlite"))
             try
-                rows = run_query!(database, """SELECT answers.text FROM states JOIN texts AS names ON names.number = states.question / 32
+                rows = run_query!(database, """SELECT answers.text FROM states JOIN texts AS names ON names.number = states.question / 64
                     JOIN texts AS answers ON answers.number = states.answer
-                    WHERE names.text = 'module' AND states.question % 32 = ? ORDER BY states.check_number DESC LIMIT 1""", Giulia.CompilerInJulia.ASK_ALL_METHODS)
+                    WHERE names.text = 'module' AND states.question % 64 = ? ORDER BY states.check_number DESC LIMIT 1""", Giulia.CompilerInJulia.ASK_ALL_METHODS)
                 return isempty(rows) ? String[] : split(only(only(rows)), '\n'; keepempty = false)
             finally
                 Giulia.close_database!(database)

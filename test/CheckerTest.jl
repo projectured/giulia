@@ -286,6 +286,18 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
               Dict("f(Int)" => [(2, "`requires` needs Bool, a gives Int")], "g()" => "f(Int)")
     end
 
+    @testset "no fact takes a declaration" begin
+        @test find_check_errors("function f(a::Int)\n requires(a > 0)\n declares(terminates, decreases = a)\n return a\nend") ==
+              Dict("f(Int)" => [(3, "`terminates` is no fact that a method can declare")])
+        # An error of a declaration is an error of its method, and a caller is blocked. Each declaration has its error.
+        @test find_check_errors("function f(a::Int)\n declares(reads_only)\n declares(pure)\n return a\nend\nfunction g()\n return f(1)\nend") ==
+              Dict("f(Int)" => [(2, "`reads_only` is no fact that a method can declare"), (3, "`pure` is no fact that a method can declare")], "g()" => "f(Int)")
+        # A value of a declaration is an expression with its own errors.
+        @test find_check_errors("function f(a::Int)\n declares(terminates, decreases = a + true, bound = missing_name)\n return a\nend") ==
+              Dict("f(Int)" => [(2, "`terminates` is no fact that a method can declare"), (2, "`+` needs two numbers of one type, it gets Int and Bool"),
+                                (2, "there is no variable or constant missing_name")])
+    end
+
     @testset "a condition only reads" begin
         values, lists = "values::Vector{Int}", "lists::Vector{Vector{Int}}"
         add_zero = "function add_zero!(values::Vector{Int})\n push!(values, 0)\n return true\nend\n"

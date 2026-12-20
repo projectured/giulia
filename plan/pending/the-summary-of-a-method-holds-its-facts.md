@@ -64,7 +64,7 @@ end                                                   #   6 allocates: no; keeps
                                                       #   8 shared state: none
                                                       #  11 fresh result: no result that can hold an object
 function walk(node::Node, depth::Int)::Int
-    declares(terminates, decreases = depth)           # the text form of a declaration, which comes last
+    declares(terminates, decreases = depth)           # a declaration, which step 2 gives to fact 1
     if depth == 0
         return 0
     end
@@ -96,12 +96,16 @@ is yes by the declaration. At level 2 a run that breaks the measure ends with a 
   It holds the declared facts, each with its data: the measure of fact 1, the arguments of fact 2, the bounds of fact 7. It names an argument by its
   place, as a condition does. So a new name of an argument changes only the content. The store gets a new form, and the seed is made again.
 - **The local facts hold the declarations.** A summary reads a declaration as any other local fact of a method. So a new declaration reaches the
-  same summaries as a new body, and a declared fact needs no way of its own.
+  same summaries as a new body, and a declared fact needs no way of its own. Step 1 builds the way: a declaration is in the tree that the local
+  facts read. The field of a declared fact comes with the first fact that takes a declaration ([section 15](#15-step-1-the-design-in-the-work),
+  part 5).
 - **A declaration counts only where the compiler gives `unknown`.** A computed `yes` makes the declaration redundant, and the compiler says so. A
   computed `no` against a declared `yes` is an error of the method, with the cause of the `no`.
 - **Fact 11 has no declaration**, as the owner decided. Section 8 proposes the same for the memory uses of fact 6.
-- **The text form comes last** in each step: a statement at the start of the body, after the conditions, such as `declares(terminates, decreases =
-  depth)`. Stock Julia gets a function `declares` that checks at level 2 as the code of Giulia does, so the comparison with stock Julia stays.
+- **The text form** is a statement at the start of the body, after the conditions, such as `declares(terminates, decreases = depth)`. Step 1
+  builds the statement, and no fact takes a declaration then ([decision 121](../../documentation/design/architecture-decisions.md#121-a-method-declares-a-fact-with-a-statement-and-its-declarations-are-a-third-side-part-of-its-thing)).
+  Each later step gives its fact a declaration. Stock Julia runs a method without its `declares`. A step that checks a declaration at level 2
+  gives stock Julia the same check, so the comparison with stock Julia stays.
 
 ## 6. The checks at level 2, and the proofs of stage 4
 
@@ -214,11 +218,12 @@ plan of their own, with the garbage collector of [the program gets its memory ba
 ## 9. The steps
 
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit. Each step after step 1 has the same
-parts: the field of the fact in the summary, its question, the computation with `unknown`, the declaration in the part `declares`, the check at
-level 2, the use, and the text form last. The order follows value and cost: a fact that step 4 almost has comes first, and a fact that needs another
+parts: the field of the fact in the summary, its question, the computation with `unknown`, the declaration of the fact in the statement
+`declares`, the check at level 2, and the use. The order follows value and cost: a fact that step 4 almost has comes first, and a fact that needs another
 plan comes last.
 
-- [ ] **Step 1: the frame, and fact 10.** The summary holds facts with three values and causes; the questions of the facts; the part `declares` in the
+- [x] **Step 1: the frame, and fact 10.** *Done 2026-12-20 on the branch `facts`, with the six parts of
+  [section 15](#15-step-1-the-design-in-the-work).* The summary holds facts with three values and causes; the questions of the facts; the part `declares` in the
   store, with its merge and the new form of the store; the local facts hold the declarations; `explain` shows the facts; the random comparison of the
   questions compares each fact. No fact yet but the writes of step 4. **Started 2026-12-20:** the measure of section 10 came first, with the results
   in [section 14](#14-the-results-of-step-1). Measure 1 did not hold, and the owner decided that the facts of a cycle of calls come from the facts
@@ -560,12 +565,40 @@ outside.
   at the seed 1003, which is the known difference of `main`. The probe on the code of the part, with 1,155 functions: no value of a summary and
   no cycle differs from its own solution.
 
-**Part 5: the part `declares`.** The part in the store with its merge, the new form of the store and a new seed; the local facts hold the
-declarations. No fact has a declaration yet, so the part is empty in each program, and the text form comes with the first fact that has one.
+**Part 5: the part `declares`.** Done 2026-12-20, with [decision 121](../../documentation/design/architecture-decisions.md#121-a-method-declares-a-fact-with-a-statement-and-its-declarations-are-a-third-side-part-of-its-thing),
+which is my proposal.
+
+- **The statement** `declares(<fact>)` or `declares(<fact>, <name> = <value>, ...)` stands at the start of the body, after each condition. The
+  reader checks its place and its values. `declares` is a fixed name, as `requires` and `provides` are.
+- **No fact takes a declaration.** The checker gives each declaration an error, and it checks each value as an expression. So a deleted thing
+  in a value is an error of the method.
+- **The part.** `requires`, `provides` and `declares` are the side parts of a method. The binder takes the `declares` statements out of the tree,
+  and the join puts them back after the conditions. A use in a declaration is a use of the method. The name of a fact and the name of a value
+  are no things.
+- **The merge** treats the part as it treats a condition part: a new body and a new declaration come together, two new declarations conflict,
+  and a delete against a new declaration is a conflict of the content.
+- **The store** has the form 105. The key of `contents` has the column `declares`, and the number of a stored question has room for 63 kinds in
+  place of 31. The seed is made again from the build of Julia, because the code of the old seed makes a store of the form 104.
+- **The local facts** have no field for a declaration. A method with a declaration has an error, and nothing is known about a method with an
+  error. The way exists: an edit of a declaration computes the body and the local facts of its method again, and no summary. The field comes
+  with the declaration of fact 1 in step 2.
+- **Stock Julia** runs a method without its `declares`.
+- **Why the statement is in step 1,** against the first text of this part: without it only a test can fill the part, and the text that `show`
+  gives has no place for it, so the next `set` of this text takes the part away. With it, each layer has tests with texts, and the random
+  programs of eight comparisons have declarations.
+- **A changed check:** the random merge test has the seed 51 in place of 50. The random programs changed with the declarations, and the run of
+  the seed 50 has 19 stopped requests, where the test needs more than 20.
+- **Checked:** the 39 test files pass (70,769 checks), and the clone test starts a clone with the new seed. 8 rounds of each of 21 random
+  comparisons give no difference, except `reader` in 1 round, and `servers` and `store` in 2 rounds each.
+- **The three differences are those of `main`** (2bb1785), which a run on a checkout of `main` shows. `reader` differs there at the same seed
+  1007 with the same text, a struct with a line ` .. end`. `servers` differs there in 4 of 24 rounds, at the seeds 1003, 1009, 1015 and 1016,
+  and this branch without the random declarations differs at the same four seeds. With the declarations the random programs are others, and 2
+  of 24 rounds differ. Each difference of `servers` comes after a request with `--from` an older program: one server reads a name with a number
+  as a struct, and the other one as a function.
 
 **Part 6: the proof of step 1.** The random comparison of the questions compares each new question, with 500 edits that make and break cycles; the
-test of the reach of an edit; and measure 1 and measure 2 again. The work for the questions of parts 2 to 4 is done, 2026-12-20. The proof runs
-again after part 5.
+test of the reach of an edit; and measure 1 and measure 2 again. Done 2026-12-20. The proof ran for the questions of parts 2 to 4, and again
+after part 5.
 
 - **The comparison `questions`** asks the summary and the two facts of each function, and compares each answer and each answer that it read with
   those of an empty program. One edit in five gives a function of a ring `r1` to `r5` a random body: it calls up to two functions of the ring,
@@ -577,3 +610,6 @@ again after part 5.
 - **Checked:** 40 rounds of the comparison `questions`, which are 20,000 edits, give no difference in 25,268,351 answers. 2,610 edits changed
   the cycles of calls. Summed over the edits, the programs had 816,344 functions, of which 30,767 in a cycle, 11,202 that can change an
   argument, 43,535 with an effect outside, and 646,879 about which nothing is known. `QuestionTest` passes with 76 checks.
+- **After part 5:** 8 rounds of the comparison `questions`, which are 4,000 edits, give no difference in 4,993,762 answers, and 543 edits changed
+  the cycles of calls. Measure 1 holds on the 1,165 functions of the compiler: one check takes 0.432 s, the local facts 0.121 s and the
+  summaries 0.026 s, which is 0.34 times, and the memory is 0.29 times. Measure 2 holds: its test passes, and `QuestionTest` has 80 checks.

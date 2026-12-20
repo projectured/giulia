@@ -582,7 +582,7 @@ function bind_open_fields!(bound::BoundProgram)
         if definition.tree.kind != NODE_NONE
             parts = split_definition(bound.program.names, definition.tree, definition.notes)
             thing = load_thing!(bound, index)
-            has_changed = has_changed || parts.content != thing.content || parts.requires != thing.requires || parts.provides != thing.provides
+            has_changed = has_changed || !has_definition_parts(thing, parts)
             set_definition_parts!(bound, index, parts)
         end
     end

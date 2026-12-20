@@ -558,6 +558,18 @@ function check_statement_types!(checker::FunctionChecker, statement::Node)
         statement.type = find_c_call_type!(checker, statement)
     elseif statement.kind == NODE_REQUIRES
         check_type_of!(checker, statement.children[1], NAME_BOOL, "`requires`")
+    elseif statement.kind == NODE_DECLARES
+        check_declaration!(checker, statement)
+    end
+end
+
+# Check a fact that a method declares. No fact takes a declaration, so each one is an error. Each value is an expression that reads the arguments,
+# and it has its own errors.
+function check_declaration!(checker::FunctionChecker, statement::Node)
+    name = get_text(checker.program.names, statement.name)
+    add_check_error!(checker, statement, combine_texts(["`", name, "` is no fact that a method can declare"]))
+    for value in statement.children
+        find_value_type!(checker, value.children[1])
     end
 end
 
