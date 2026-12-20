@@ -778,9 +778,9 @@ with keywords or default values is no test, also when it has no positional argum
   - **The tests.** All 39 files pass, with 70,528 checks. The comparisons `language` 100, `memory` 10, `printer` 4, `reader` 4 and
     `executables` 2 gave no difference. The reader pieces had default values and keywords since part 1.
   - Decision 57 says "Built" since part 3, and now names these tests.
-- [ ] **A fault after the land: a made slot ended the walk to an error.** The session of the branch `proof-of-the-tools` found it on
-  2026-12-20 with `InstanceComparisonTest`, after an edit that gave a default value of a keyword a call that does not exist. The fix is on the
-  branch `made-slot-obstacle`.
+- [x] **A fault after the land: a made slot ended the walk to an error.** The session of the branch `proof-of-the-tools` found it on
+  2026-12-20 with `InstanceComparisonTest`, after an edit that gave a default value of a keyword a call that does not exist. Fixed on
+  2026-12-20 on the branch `made-slot-obstacle`.
   - **The fault.** A function that calls a slot with keywords, the body, or `default f(Int)` named that slot as its obstacle when the slot
     had no result type. Both servers walk from a function to the definition with the error, and the walk ended at the made slot: the server
     in Julia with "TypeError: in typeassert, expected String, got a value of type Nothing" in `find_error_slot`, the server in the language
@@ -796,3 +796,14 @@ with keywords or default values is no test, also when it has no positional argum
     a made slot. Before it writes a check, it answers the function of each such slot whose result type a function asked
     (`answer_made_slots!`), as the server in Julia does in `add_made_checks!`, so its walk sees the slots that a caller with a written
     result type calls. Both servers count only definitions as blocked functions.
+  - **Only in a check whose answer stays.** While a function waits for an answer, the compiler checks it again later, so `set_obstacle!`
+    keeps the slot then, as `find_select_obstacle` does. With the mapping in each check, the peak of `CheckerTest` alone was 3,424 to
+    3,436 MB against 3,387 to 3,395 MB of main; now it is 3,408 to 3,417 MB. The long chain of calls alone is the same in both.
+  - **The tests.** `CheckedProgramTest` has the test "a slot with keywords or of default values that is not valid is blocked by the
+    definition of its method" with eight programs, and `NewServerTest` the test "a test that calls a slot with keywords or of default values
+    is blocked by the definition of its method". The two servers give the same answer for the eight programs and for the edit of the fault.
+    All 39 files pass, with 70,641 checks. `WorkersTest` once failed with "opening file /proc/…/oom_score_adj: Permission denied", the
+    known race of `Workers.jl`, and passed three times alone. With a cap of 24 GB for 8 processes, `CheckerTest` once went over its limit
+    of 3,000 MB; alone it passes with this cap in the branch and in main. The comparisons `proof` 10, `language` 100, `questions` 20,
+    `memory` 10, `printer` 4, `reader` 4 and `executables` 2 gave no difference. `servers` 20 differs in the seeds 1003, 1009, 1015 and
+    1016, and `store` 10 in 1003 and 1009, with the same texts in main 2b3d62c: faults of main, not of this branch.
