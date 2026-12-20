@@ -177,7 +177,8 @@ fault 18 was missed: get_thing_name(BoundProgram, Int), compiler/Edit.gl:59
 
 - **`random 200 --in Binder,Edit -- BinderTest StoreTest`** takes 200 random faults in two files of `compiler/`. A fault is another word, another number or a
   line less in a function. Its number is its seed, so the same command gives the same faults until the source changes. `random --only 18,44` with the same
-  files runs two of them again.
+  files runs two of them again. The last line says how many of the found faults end at a broken condition of the compiler, and where this condition
+  is: in the function with the fault, in one that calls it, in one that it calls, or in another one.
 - **`listed faults.txt -- TestRunTest`** takes the faults of a file, for the server and for the C program. The head of `run-faults.jl` shows its form. Each of these faults
   gets a copy of the project, which is built.
 
