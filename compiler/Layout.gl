@@ -127,10 +127,11 @@ function add_layout_error!(layout::Layout, node::Node, message::String)
     push!(layout.error_messages, message)
 end
 
-# A whole number and a character choose by their bits. A chain of many types that each give a text becomes a table of the addresses of the
-# texts in LLVM, and such a table needs a section that the block of a function does not have.
+# A whole number, a character and a symbol choose by their bits. A symbol is the address of its record in the process, as a number. A
+# chain of many types that each give a text becomes a table of the addresses of the texts in LLVM, and such a table needs a section that the
+# block of a function does not have.
 function get_plain_llvm_type(type::Int)
-    if is_whole_type(type) || type == NAME_CHAR
+    if is_whole_type(type) || type == NAME_CHAR || type == NAME_SYMBOL
         return get_whole_llvm_type(count_number_bits(type))
     elseif type == NAME_FLOAT64
         return "double"

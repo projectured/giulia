@@ -508,8 +508,8 @@ function write_typeof!(writer::LlvmWriter, node::Node)::String
 end
 
 # `objectid` as in Julia. A text gets its number from its bytes, an array and a struct that can change get the next number of the run at
-# the first ask, and each other value from its bits and its type. A struct that can not change mixes the numbers of its fields into the hash
-# of its name, so two such structs with the same fields have the same number.
+# the first ask, a symbol from the bytes of its text and its type, and each other value from its bits and its type. A struct that can not
+# change mixes the numbers of its fields into the hash of its name, so two such structs with the same fields have the same number.
 function write_object_id!(writer::LlvmWriter, value::String, type::Int)::String
     checker = writer.checker
     if type == NAME_STRING
@@ -520,6 +520,9 @@ function write_object_id!(writer::LlvmWriter, value::String, type::Int)::String
         bits = value
         if type == NAME_POINTER
             bits = add_value!(writer, ["ptrtoint ptr ", value, " to i64"])
+        elseif type == NAME_SYMBOL
+            text = add_value!(writer, ["inttoptr i64 ", value, " to ptr"])
+            bits = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_COMPUTE_TEXT_HASH), "(ptr ", text, ")"])
         elseif type == NAME_FLOAT64
             bits = write_float_bits!(writer, value, type)
         elseif type == NAME_FLOAT32

@@ -40,6 +40,7 @@ A function whose name starts with `test_` and that has no argument is a test. A 
 | `Int`, `Int32`, `Int16`, `Int8`, `UInt64`, `UInt32`, `UInt16`, `UInt8` | the eight types of whole numbers. `Int8` and `Int16` print as a number, `UInt8` and `UInt16` as `0x05` and `0x0005`, as in Julia. |
 | `Float64`, `Float32` | the two types of floats. A float has the bits that Julia gives it ([decision 58](../../design/architecture-decisions.md#58-a-float-has-the-bits-that-it-has-in-julia)). `Inf`, `NaN`, `Inf32` and `NaN32` are values of the language. |
 | `Char` | a character, with the 32 bits of `Char` in Julia: the bytes of its UTF-8 from the highest byte on. So a character can hold bytes that are no UTF-8, as in Julia. It prints as `repr` of Julia, such as `'a'`, `'\n'` and `'\xff'`. |
+| `Symbol` | a name as a value, such as `:size`. Two symbols are equal when their texts are equal. A symbol prints as `repr` of Julia, such as `:size`, `:(==)` and `Symbol("a b")`. |
 | `Bool` | `true` or `false` |
 | `String` | a text. Its bytes do not change. |
 | `Ptr{UInt8}` | an address for C |
@@ -87,6 +88,7 @@ place of an open type is an address also, and a number there gets a box
 | --- | --- |
 | a number, a `Bool`, a text | `12`, `1_000`, `1.5`, `-1.5e3`, `1.5f0`, `true`, `"text"`. A number has decimal digits. A text has `\n`, `\t`, `\r`, `\\`, `\"` and `\$` as the only signs that start with `\`. |
 | a character | `'a'`, `'é'`, `'\n'`. A character has one letter, or one of the signs of a text that start with `\`, or `\'`. `'''` is the quote too, as in Julia. |
+| a symbol | `:name`, where the name is no keyword, and `Symbol(text)`. `==`, `!=`, `===` and `!==` compare two symbols, and `objectid` of a symbol comes from its text. |
 | an operator | `+`, `-`, `-x`, `*`, `/`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `&&`, `\|\|`, `!`, `&`, `\|`, `<<`, `>>>` |
 | a function for numbers | `div`, `rem`, `xor`; `sqrt(x)` and `round(x)` of a float; `round(T, x)`, which gives a whole number of the type `T`; `reinterpret(T, x)` with a number of the same size |
 | a change of the type of a number | the type as a function, such as `Int(x)`, `UInt8(x)` and `Float64(x)`. A number that does not fit ends the run, as does a float with a fraction for a type of whole numbers. A character is its code point here: `Int(c)`, `UInt32(c)` and `Float64(c)` give it, and `Char(n)` gives the character of the code point `n`. |
@@ -119,6 +121,7 @@ they only keep the value alive ([decision 93](../../design/architecture-decision
 - `Char(n)` of a code point from 2,097,152 on ends the run, as `CodePointError` does. A negative number, or a float with a fraction, ends the
   run as a number that does not fit into `UInt32`.
 - `<`, `<=`, `>` and `>=` compare two characters by their bits, so a character with more bytes comes later, as in Julia.
+- `Symbol(text)` of a text with the byte 0 ends the run, as `ArgumentError` does in Julia. The message gives the place of the byte.
 - A minus before a value takes the whole power, as in Julia: `-x ^ 2` is `-(x ^ 2)`, and `-2 ^ 2` is -4. `^` takes the rest first:
   `2 ^ 3 ^ 2` is `2 ^ (3 ^ 2)`.
 - `^` of a float with an exponent outside of -4,096 to 24,576 ends the run. Julia computes this power with `log` and `exp`, which the language
@@ -146,6 +149,7 @@ no error of its own, and it can not run.
 | ``write a digit after the point of a number, such as `1.0`, and no point right after a number`` | a point that Julia does not read as a part of the number, as in `1.+x` and `1.5.x` |
 | ``the number does not fit into a `Float64` `` | a float that is too large for its type, such as `1e309`, and the same for `Float32` |
 | ``a character has the form `'a'`, with one letter, or with one of …`` | another form of character, such as `''`, `'ab'`, `'\x41'` or `'\u41'` |
+| ``a symbol has the form `:name`, where the name is no keyword, or `Symbol(text)` `` | another form of symbol, such as `:end`, `:+`, `:(a)` or `:1` |
 | ``Inf is a value of the language`` | a definition with the name of a value of the language, such as `const NaN = 1.0`, and a variable with such a name |
 | ``` `round` needs 1 or 2 values, …``` | `round` with no value or with more than 2 values |
 | ``` `sqrt` needs a float, … gives …; write `Float64(x)` first``` | `sqrt` or `round` of a whole number |
@@ -178,7 +182,7 @@ Each of them has a plan:
 | closures, type parameters, a function as a value | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
 | a field by its name on a value of an open type | [a-field-is-found-by-its-name.md](../../../plan/pending/a-field-is-found-by-its-name.md) |
 | macros | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
-| symbols, tuples, dictionaries, exceptions, closures, keywords and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
+| tuples, dictionaries, exceptions, closures, keywords and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
 | tasks, files and processes | [a-program-has-tasks-files-and-processes.md](../../../plan/pending/a-program-has-tasks-files-and-processes.md) |
 | weak references | [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) |
 
@@ -192,6 +196,9 @@ Each of them has a plan:
 - A character is written with a letter or with the signs of a text that start with `\`. Julia also reads `'\x41'`, `'\u41'`, `'\0'`, `'\e'`
   and the other forms of `\`.
 - A text has no `length`, and a character is no value of a call of C and of `reinterpret`.
+- A symbol is written as `:name` with a name of the language, or as `Symbol(text)`. Julia also reads a keyword, an operator, a number and a
+  value in brackets after `:`, such as `:end`, `:+`, `:1` and `:(a)`.
+- Two symbols have no `<`, and a symbol has no `string` and no `hash`. Julia orders two symbols by their texts.
 - An inner method in another group than its struct stands alone in the text of its group. The language reads this text, and Julia does not.
   Only a `move` or a merge puts an inner method there, because a new method of a struct goes into the group of the struct.
 - A method inside a struct that does not call `new` is a method of the struct as one outside of it, so the struct keeps its default constructor.

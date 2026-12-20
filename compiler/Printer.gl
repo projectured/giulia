@@ -435,6 +435,9 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print!(printer, get_text(printer.names, node.name))
     elseif node.kind == NODE_CHARACTER
         print_quoted_character!(printer, node.name)
+    elseif node.kind == NODE_SYMBOL
+        print!(printer, ":")
+        print!(printer, get_text(printer.names, node.name))
     elseif node.kind == NODE_BOOL
         if node.name == 1
             print!(printer, "true")

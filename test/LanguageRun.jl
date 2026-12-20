@@ -144,7 +144,7 @@ function run_in_julia(program_module::Module, name, argument)
         exception isa DivideError && return Giulia.stopped, "a division by zero"
         exception isa InexactError && return Giulia.stopped, "the number "
         exception isa DomainError && return Giulia.stopped, occursin("sqrt", string(exception.msg)) ? "`sqrt` of the negative number " : "the negative exponent "
-        exception isa ArgumentError && return Giulia.stopped, "`pop!`"
+        exception isa ArgumentError && return Giulia.stopped, startswith(exception.msg, "Symbol name") ? "the text of a symbol " : "`pop!`"
         # The message reads the functions of the program, which are newer than the world of a test set.
         exception isa MethodError && return Giulia.stopped, occursin("ambiguous", Base.invokelatest(sprint, showerror, exception)) ? "the call " : "no method fits"
         exception isa StackOverflowError && return Giulia.stack_full, ""

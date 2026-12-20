@@ -232,6 +232,32 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
         end
     end
 
+    @testset "a symbol in the state is a text of JSON with its repr" begin
+        with_open_server() do server, send
+            send("set", "main"; input = """
+                struct State
+                    name::Symbol
+                    count::Int8
+                end
+                function make_state()
+                    return State(:size, Int8(0))
+                end
+                function advance(state::State)
+                    names = [Symbol("a b"), Symbol("=="), :push!, Symbol("é")]
+                    return State(names[Int(state.count) + 1], state.count + Int8(1))
+                end
+                """)
+            with_run(server, "main") do process
+                @test startswith(readline(process), """{"program": 2""")
+                @test [readline(process) for _ in 1:5] == ["""{"step": 0, "state": {"name": ":size", "count": 0}}""",
+                                                           """{"step": 1, "state": {"name": "Symbol(\\"a b\\")", "count": 1}}""",
+                                                           """{"step": 2, "state": {"name": ":(==)", "count": 2}}""",
+                                                           """{"step": 3, "state": {"name": ":push!", "count": 3}}""",
+                                                           """{"step": 4, "state": {"name": ":é", "count": 4}}"""]
+            end
+        end
+    end
+
     @testset "a struct has the same form in memory as in Julia" begin
         random = MersenneTwister(21)
         for _ in 1:10

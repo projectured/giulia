@@ -720,6 +720,9 @@ function write_value!(writer::LlvmWriter, node::Node)::String
             return make_number_text(node.name - 4294967296)
         end
         return make_number_text(node.name)
+    elseif node.kind == NODE_SYMBOL
+        text = write_constant_text!(writer, get_text(writer.checker.program.names, node.name))
+        return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MAKE_SYMBOL), "(ptr %table, ptr ", text, ")"])
     elseif node.kind == NODE_BOOL
         if node.name == 1
             return "true"
@@ -754,6 +757,10 @@ function write_value!(writer::LlvmWriter, node::Node)::String
         return write_language_call!(writer, node)
     elseif is_number_type(node.name) || node.name == NAME_CHAR
         return write_conversion!(writer, node)
+    elseif node.name == NAME_SYMBOL
+        text = write_value!(writer, node.children[1])
+        note_node!(writer, node)
+        return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MAKE_SYMBOL), "(ptr %table, ptr ", text, ")"])
     elseif node.name == NAME_STRING
         return write_new_text!(writer, node)
     end

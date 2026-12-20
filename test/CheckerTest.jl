@@ -309,10 +309,10 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         # Julia converts `true` to `1` in the first three programs.
         @test find_check_errors(STATE * "function f()\n return State(true, 1)\nend") == Dict("f()" => [(2, "field position needs Int, the value gives Bool")])
         @test find_check_errors("function f()::Int\n return true\nend") == Dict("f()" => [(2, "the result of f() is Int, the value gives Bool")])
-        @test find_check_errors("function f()\n return 1 == true\nend") == Dict("f()" => [(2, "`==` needs two numbers, two characters, two Bool or two texts, it gets Int and Bool")])
+        @test find_check_errors("function f()\n return 1 == true\nend") == Dict("f()" => [(2, "`==` needs two numbers, two characters, two symbols, two Bool or two texts, it gets Int and Bool")])
         @test find_check_errors("function f()\n return true + 1\nend") == Dict("f()" => [(2, "`+` needs two numbers of one type, it gets Bool and Int")])
         @test find_check_errors("function f(x::Int)\n if x\n return 1\n end\n return 2\nend") == Dict("f(Int)" => [(2, "`if` needs Bool, x gives Int")])
-        @test find_check_errors(STATE * "function f(x::State)\n return x == x\nend") == Dict("f(State)" => [(2, "`==` needs two numbers, two characters, two Bool or two texts, it gets State and State")])
+        @test find_check_errors(STATE * "function f(x::State)\n return x == x\nend") == Dict("f(State)" => [(2, "`==` needs two numbers, two characters, two symbols, two Bool or two texts, it gets State and State")])
         @test find_check_errors(STATE * "function f()\n return State(1)\nend") == Dict("f()" => [(2, "State has 2 fields, it gets 1 values")])
         @test find_check_errors(STATE * "function f(x::State)\n return x.y + x.speed.z\nend") ==
               Dict("f(State)" => [(2, "State has no field y"), (2, "Int has no field z")])
@@ -324,7 +324,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                 "for y in 1:true\n end" => "`for` needs Int, the value gives Bool", "while x\n end" => "`while` needs Bool, x gives Int",
                 "y = x && true" => "`&&` needs Bool, x gives Int", "y = x + UInt8(1)" => "`+` needs two numbers of one type, it gets Int and UInt8",
                 "y = \"a\" < \"b\"" => "`<` needs two numbers of one type, it gets String and String",
-                "y = v == v" => "`==` needs two numbers, two characters, two Bool or two texts, it gets Vector{Int} and Vector{Int}",
+                "y = v == v" => "`==` needs two numbers, two characters, two symbols, two Bool or two texts, it gets Vector{Int} and Vector{Int}",
                 "y = \"a\" << 1" => "`<<` needs a whole number, it gets String", "y = x << UInt8(1)" => "`<<` needs Int, UInt8 gives UInt8",
                 "y = Int(\"1\")" => "Int needs a number or a character, the value gives String", "y = String(copy(v))" => "String needs Vector{UInt8}, copy gives Vector{Int}",
                 "error(1)" => "error needs String, the value gives Int", "y = codeunit(v, 1)" => "codeunit needs String, v gives Vector{Int}",
@@ -339,7 +339,10 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                 "GC.gc(x)" => "GC.gc needs Bool, x gives Int", "y = 'a' < 1" => "`<` needs two numbers of one type, it gets Char and Int",
                 "y = 'a' + 'b'" => "`+` needs two numbers of one type, it gets Char and Char",
                 "\"ab\"[1] = 'c'" => "the characters of a text can not change; make a new text",
-                "y = Char(\"a\")" => "Char needs a number or a character, the value gives String")
+                "y = Char(\"a\")" => "Char needs a number or a character, the value gives String",
+                "y = :a < :b" => "`<` needs two numbers of one type, it gets Symbol and Symbol",
+                "y = :a == \"a\"" => "`==` needs two numbers, two characters, two symbols, two Bool or two texts, it gets Symbol and String",
+                "y = Symbol(1)" => "Symbol needs String, the value gives Int", "y = Int(:a)" => "Int needs a number or a character, the value gives Symbol")
             text = STATE * "const NUMBER = 1\nconst LIBC = \"libc.so.6\"\nfunction f(v::Vector{Int}, x::Int, s::State)\n $statement\nend"
             @test find_check_errors(text) == Dict("f(Vector{Int}, Int, State)" => [(2, message)])
         end
@@ -446,7 +449,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         edited = replace(EXAMPLE, "return position\n" => "return true\n", "return 0\n" => "return false\n")
         @test find_check_errors(edited) == Dict(
             "advance(State)" => [(2, "field position needs Int, wrap(Int) gives Bool")],
-            "test_wrap()" => [(2, "`==` needs two numbers, two characters, two Bool or two texts, it gets Bool and Int")],
+            "test_wrap()" => [(2, "`==` needs two numbers, two characters, two symbols, two Bool or two texts, it gets Bool and Int")],
             "test_advance()" => "advance(State)", "test_second_step()" => "advance(State)")
         @test find_result_types(make_program(edited))["test_make_state()"] == "Bool"
         # A written result type lets the callers of a function with an error be checked.

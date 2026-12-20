@@ -96,19 +96,21 @@ typedef struct {
     double (*compute_float_power)(char **table, double x, int64_t n);
     float (*compute_single_power)(char **table, float x, int64_t n);
     int64_t (*compute_whole_power)(char **table, int64_t x, int64_t n, int64_t bits);
+    // A symbol, `:name` or `Symbol(text)`, uses this one. It gives the symbol of a text, or ends the run for a text with a byte 0.
+    const Text *(*find_symbol)(char **table, const Text *text);
     // Only the process uses the rest.
     char *region;
     void (*leave)(void);
     uint32_t object_count;              // the last number of `objectid` that the run gave, or 0
 } Machine;
 
-// `compiler/LlvmHelper.gl` has the same numbers for the first seven, for `FAULT_FLOAT` and `FAULT_SQRT`, and for the last three. The first
-// number of `FAULT_FLOAT` and `FAULT_SQRT` is the bits of a float as a `Float64`, and the second is 1 for a `Float32`. `FAULT_EXPONENT` has the
-// exponent, and 1 for a float. `FAULT_CODE_POINT` has the code point, `FAULT_CHARACTER` the bits of the character, and `FAULT_TEXT_INDEX` the
-// index.
+// `compiler/LlvmHelper.gl` has the same numbers for the first seven, for `FAULT_FLOAT` and `FAULT_SQRT`, and for the three before
+// `FAULT_SYMBOL`. The first number of `FAULT_FLOAT` and `FAULT_SQRT` is the bits of a float as a `Float64`, and the second is 1 for a
+// `Float32`. `FAULT_EXPONENT` has the exponent, and 1 for a float. `FAULT_CODE_POINT` has the code point, `FAULT_CHARACTER` the bits of the
+// character, `FAULT_TEXT_INDEX` the index, and `FAULT_SYMBOL` the place of the byte 0 in the text.
 enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_REQUIRES, FAULT_PROVIDES, FAULT_MEMORY,
              FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT, FAULT_CODE_POINT, FAULT_CHARACTER,
-             FAULT_TEXT_INDEX };
+             FAULT_TEXT_INDEX, FAULT_SYMBOL };
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number.
 #define CONDITION_PLACE_UNIT ((int64_t)1 << 32)
@@ -178,6 +180,9 @@ double compute_remainder(double x, double y);
 // The text of a character with the 32 bits of `Char` in Julia, as `show` writes it, such as `'a'`, `'\n'`, `'\u200b'` and `'\xc0\x80'`. The
 // text has at most 18 bytes.
 size_t write_character_text(char *bytes, uint32_t bits);
+// The text of a symbol, which is the address of its record, as `show` writes it, such as `:size`, `:+`, `:(==)` and `Symbol("a b")`. The text
+// lies in memory of `reallocate`.
+char *make_symbol_text(const Text *symbol, size_t *size);
 double compute_float_power(double x, int64_t n);
 float compute_single_power(float x, int64_t n);
 int64_t compute_whole_power(int64_t x, int64_t p);

@@ -8,8 +8,9 @@ const OPERATORS_ARE = "the operators are `+`, `-`, `*`, `/`, `^`, `<`, `>`, `<=`
 const TOP_LEVEL_HOLDS = "the top level holds only `struct`, `abstract type`, `function` and `const`"
 const STRUCT_FORM = "write a struct as `struct Name` or `struct Name <: Supertype`, with one field in each line"
 const ABSTRACT_TYPE_FORM = "write an abstract type as `abstract type Name end` or `abstract type Name <: Supertype end`"
-const CONSTANT_FORM = "write a constant as `const NAME = value`, where the value is a number, `true`, `false`, a character or a text"
+const CONSTANT_FORM = "write a constant as `const NAME = value`, where the value is a number, `true`, `false`, a character, a symbol or a text"
 const CHARACTER_FORM = "a character has the form `'a'`, with one letter, or with one of `\\n`, `\\t`, `\\r`, `\\\\`, `\\'`, `\\\"` and `\\\$`"
+const SYMBOL_FORM = "a symbol has the form `:name`, where the name is no keyword, or `Symbol(text)`"
 const LOOP_FORM = "write a loop as `for name in first:last`, as `for name in values`, or with `while`"
 const C_CALL_FORM = "write a call of C as `ccall((:name, LIBRARY), Result, (Type,), value)`, where LIBRARY is a constant"
 const TEXT_FORM = "a text has the form `\"…\"`, with `\\n`, `\\t`, `\\r`, `\\\\`, `\\\"` and `\\\$` as the only signs that start with `\\`"
@@ -954,7 +955,15 @@ function parse_sign_value!(parser::Parser)::Node
     elseif start.name == NAME_AT
         skip_statement!(parser)
         return finish_other(parser, start, NOT_IN_LANGUAGE)
-    elseif start.name == NAME_COLON || start.name == NAME_DOLLAR
+    elseif start.name == NAME_COLON
+        take_token!(parser)
+        if is_adjacent(parser)
+            node = parse_symbol!(parser, start)
+            if node.kind != NODE_NONE
+                return node
+            end
+        end
+    elseif start.name == NAME_DOLLAR
         take_token!(parser)
         if is_adjacent(parser) && get_token(parser).kind != TOKEN_KEYWORD
             parse_value!(parser)
@@ -962,6 +971,27 @@ function parse_sign_value!(parser::Parser)::Node
         end
     end
     return fail!(parser, combine_texts(["a value is missing before `", get_text(parser.names, start.name), "`"]))
+end
+
+# A symbol, after its `:` and right before its name. Julia also reads a keyword, each operator, a number and a value in brackets after a
+# `:`. Return a node of the kind `NODE_NONE` when no value comes after the `:`.
+function parse_symbol!(parser::Parser, start::Token)::Node
+    token = get_token(parser)
+    is_sign = token.kind == TOKEN_SIGN || token.kind == TOKEN_DOTTED_SIGN
+    is_open = token.name == NAME_LEFT_PARENTHESIS || token.name == NAME_LEFT_BRACKET || token.name == NAME_LEFT_BRACE
+    is_end = token.name == NAME_RIGHT_PARENTHESIS || token.name == NAME_RIGHT_BRACKET || token.name == NAME_RIGHT_BRACE || token.name == NAME_COMMA ||
+             token.name == NAME_SEMICOLON
+    if token.kind == TOKEN_NAME
+        take_token!(parser)
+        return finish_node(parser, start, NODE_SYMBOL, token.name, Node[])
+    elseif token.kind == TOKEN_END_OF_TEXT || is_sign && is_end
+        return make_node(NODE_NONE, 0, Node[])
+    elseif token.kind == TOKEN_KEYWORD || is_sign && !is_open
+        take_token!(parser)
+    else
+        parse_value!(parser)
+    end
+    return finish_other(parser, start, SYMBOL_FORM)
 end
 
 # One value in parentheses is the value itself. The places of the node are those of the value.
@@ -1325,8 +1355,8 @@ function parse_constant!(parser::Parser)::Node
     node = parse_expression!(parser, true)
     if node.kind == NODE_ASSIGNMENT
         value = node.children[2]
-        if node.children[1].kind == NODE_NAME && (value.kind == NODE_INTEGER || value.kind == NODE_FLOAT || value.kind == NODE_CHARACTER || value.kind == NODE_BOOL ||
-            value.kind == NODE_TEXT)
+        if node.children[1].kind == NODE_NAME && (value.kind == NODE_INTEGER || value.kind == NODE_FLOAT || value.kind == NODE_CHARACTER ||
+                                                  value.kind == NODE_SYMBOL || value.kind == NODE_BOOL || value.kind == NODE_TEXT)
             return finish_node(parser, start, NODE_CONSTANT, node.children[1].name, [value])
         end
     end

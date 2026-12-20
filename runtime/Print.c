@@ -5,6 +5,7 @@
 
 #include "Runtime.h"
 #include "Printable.h"
+#include "SymbolText.h"
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,7 +13,7 @@
 
 enum Kind {
     KIND_INT = 1, KIND_BOOL, KIND_UINT8, KIND_INT32, KIND_UINT32, KIND_UINT64, KIND_TEXT, KIND_POINTER, KIND_INT8, KIND_INT16, KIND_UINT16,
-    KIND_FLOAT64, KIND_FLOAT32, KIND_CHAR, KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT
+    KIND_FLOAT64, KIND_FLOAT32, KIND_CHAR, KIND_SYMBOL, KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT
 };
 
 typedef struct {
@@ -146,7 +147,8 @@ static void push_shown(Printer *printer, int64_t type, const char *value) {
 // Whether the elements of an array show their type, as `typeinfo_implicit` in Julia.
 static bool is_implicit(Printer *printer, int64_t type_place) {
     Type *type = &printer->types[type_place];
-    return type->kind == KIND_INT || type->kind == KIND_FLOAT64 || type->kind == KIND_CHAR || type->kind == KIND_TEXT || (type->kind == KIND_STRUCT && type->field_count == 0) ||
+    return type->kind == KIND_INT || type->kind == KIND_FLOAT64 || type->kind == KIND_CHAR || type->kind == KIND_SYMBOL || type->kind == KIND_TEXT ||
+           (type->kind == KIND_STRUCT && type->field_count == 0) ||
            (type->kind == KIND_ARRAY && is_implicit(printer, type->element));
 }
 
@@ -228,15 +230,25 @@ static uint32_t get_code_point(uint32_t u) {
     return ((u & 0x7f000000) >> 6) | ((u & 0x007f0000) >> 4) | ((u & 0x00007f00) >> 2) | (u & 0x0000007f);
 }
 
-static bool is_printable(uint32_t code_point) {
-    int64_t low = 0, high = sizeof printable_ranges / sizeof printable_ranges[0] - 1;
+// Whether a code point is in one of the ranges of a table, which are in their order.
+static bool is_in_ranges(const uint32_t (*ranges)[2], int64_t count, uint32_t code_point) {
+    int64_t low = 0, high = count - 1;
     while (low <= high) {
         int64_t middle = (low + high) / 2;
-        if (code_point < printable_ranges[middle][0]) high = middle - 1;
-        else if (code_point > printable_ranges[middle][1]) low = middle + 1;
+        if (code_point < ranges[middle][0]) high = middle - 1;
+        else if (code_point > ranges[middle][1]) low = middle + 1;
         else return true;
     }
     return false;
+}
+
+#define IS_IN_RANGES(ranges, code_point) is_in_ranges(ranges, sizeof ranges / sizeof ranges[0], code_point)
+
+static bool is_printable(uint32_t code_point) { return IS_IN_RANGES(printable_ranges, code_point); }
+
+// `isvalid` of a `Char` in Julia, which compares the bits of the characters.
+static bool is_valid_character(uint32_t u) {
+    return !is_malformed(u) && !is_overlong(u) && (u <= 0xed9fbf00 || (u >= 0xee808000 && u <= 0xf48fbfbf));
 }
 
 static bool is_hex_digit(uint32_t u) {
@@ -324,6 +336,103 @@ static void show_text(Printer *printer, const Text *text) {
     put(printer, "\"");
 }
 
+// ----------------------------------------------------------------------------------------------------------------------- symbols
+
+static bool is_text(const Text *text, const char *other) {
+    return text->count == (int64_t)strlen(other) && memcmp(text->bytes, other, text->count) == 0;
+}
+
+// `isidentifier` of Julia: a character that can start a name, then characters that can be in a name, but not `true` and `false`.
+static bool is_identifier(const Text *text) {
+    if (text->count == 0 || is_text(text, "true") || is_text(text, "false")) return false;
+    int64_t place = 0;
+    while (place < text->count) {
+        bool is_first = place == 0;
+        uint32_t u = read_character((const unsigned char *)text->bytes, text->count, &place);
+        if (!is_valid_character(u)) return false;
+        uint32_t code_point = get_code_point(u);
+        if (is_first ? !IS_IN_RANGES(identifier_start_ranges, code_point) : !IS_IN_RANGES(identifier_ranges, code_point)) return false;
+    }
+    return true;
+}
+
+// The next code point of a text with a zero byte after it, as `u8_nextchar` of the parser of Julia reads it: the first byte gives the
+// number of bytes, and the bits of each byte count.
+static uint32_t read_lisp_character(const unsigned char *bytes, int64_t *place) {
+    static const uint32_t offsets[6] = {0x00000000, 0x00003080, 0x000e2080, 0x03c82080, 0xfa082080, 0x82082080};
+    unsigned char first = bytes[*place];
+    int size = first <= 0xbf ? 1 : first <= 0xdf ? 2 : first <= 0xef ? 3 : first <= 0xf7 ? 4 : first <= 0xfb ? 5 : 6;
+    uint32_t code_point = 0;
+    for (int index = 0; index < size; index++) code_point = (code_point << 6) + bytes[(*place)++];
+    return code_point - offsets[size - 1];
+}
+
+// The order of a row of bytes and a text, as the order of their bytes.
+static int compare_bytes(const char *bytes, int64_t count, const char *text) {
+    int64_t size = (int64_t)strlen(text);
+    int order = memcmp(bytes, text, count < size ? count : size);
+    return order != 0 ? order : count < size ? -1 : count > size;
+}
+
+// The operator in the table that has the bytes, or NULL.
+static const Operator *find_operator(const char *bytes, int64_t count) {
+    int64_t low = 0, high = sizeof operators / sizeof operators[0] - 1;
+    while (low <= high) {
+        int64_t middle = (low + high) / 2;
+        int order = compare_bytes(bytes, count, operators[middle].text);
+        if (order < 0) high = middle - 1;
+        else if (order > 0) low = middle + 1;
+        else return &operators[middle];
+    }
+    return NULL;
+}
+
+// `operator?` of the parser of Julia: the text is an operator, or an operator that takes a suffix comes before its first character of a
+// suffix. The record of a symbol has zero bytes after the text, so the reading does not leave the record.
+static bool is_operator(const Text *text) {
+    const unsigned char *bytes = (const unsigned char *)text->bytes;
+    int64_t place = 0;
+    while (bytes[place] != 0) {
+        int64_t next = place;
+        uint32_t code_point = read_lisp_character(bytes, &next);
+        if (code_point >= 0xa1 && code_point <= 0x10ffff && IS_IN_RANGES(operator_suffix_ranges, code_point)) break;
+        place = next;
+    }
+    if (bytes[place] == 0 || place == 0) return find_operator(text->bytes, text->count) != NULL;
+    // No operator in the table has a character of a suffix, so the text is an operator only through the operator before it.
+    const Operator *operator = find_operator(text->bytes, place);
+    return operator && operator->takes_suffix;
+}
+
+// `show` of a `Symbol` in Julia: `:(==)` for the operators that need parentheses, `:name` for a name and for each other operator but `'`,
+// and `Symbol("…")` with the text for each other symbol.
+static void show_symbol(Printer *printer, const Text *symbol) {
+    static const char *const quoted_operators[] = {":", "::", ":=", "=", "==", "===", "=>"};
+    for (size_t index = 0; index < sizeof quoted_operators / sizeof quoted_operators[0]; index++) {
+        if (is_text(symbol, quoted_operators[index])) {
+            put(printer, ":(");
+            put(printer, quoted_operators[index]);
+            put(printer, ")");
+            return;
+        }
+    }
+    if (is_identifier(symbol) || (!is_text(symbol, "'") && is_operator(symbol))) {
+        put(printer, ":");
+        put_bytes(printer, symbol->bytes, symbol->count);
+    } else {
+        put(printer, "Symbol(");
+        show_text(printer, symbol);
+        put(printer, ")");
+    }
+}
+
+char *make_symbol_text(const Text *symbol, size_t *size) {
+    Printer printer = {0};
+    show_symbol(&printer, symbol);
+    *size = printer.size;
+    return printer.text;
+}
+
 // ----------------------------------------------------------------------------------------------------------------------- the print
 
 static void show(Printer *printer, int64_t type, const char *value, int64_t typeinfo) {
@@ -403,6 +512,7 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
         put_bytes(printer, bytes, write_character_text(bytes, bits));
         break;
     }
+    case KIND_SYMBOL: show_symbol(printer, (const Text *)read_address(value)); break;
     case KIND_TEXT: show_text(printer, (const Text *)read_address(value)); break;
     case KIND_ARRAY: show_array(printer, type, (const Array *)read_address(value), typeinfo); break;
     case KIND_STRUCT: show_struct(printer, type, value, value); break;

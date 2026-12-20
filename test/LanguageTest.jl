@@ -472,6 +472,74 @@ end
            (Giulia.stopped, "the code point 2097152 is too large for a character")]
 end
 
+const SYMBOL_PROGRAM = raw"""
+    const KIND = :size
+    struct Named
+        name::Symbol
+        number::Int
+    end
+    function get_symbol_texts()
+        return ["size", "", "a b", "+", "==", "é", "end", "true", String(copy([UInt8(255)])), "width"]
+    end
+    function get_symbols()
+        symbols = [:size, :width, KIND, :push!, :nothing, :Int, :x]
+        for text in get_symbol_texts()
+            push!(symbols, Symbol(text))
+        end
+        return symbols
+    end
+    function compare_symbols(text::String)
+        bytes = UInt8[]
+        symbols = get_symbols()
+        for left in symbols
+            for right in symbols
+                for flag in [left == right, left != right, left === right, left !== right, objectid(left) == objectid(right)]
+                    append_text!(bytes, describe(flag))
+                end
+            end
+            append_byte!(bytes, 32)
+        end
+        named = Named(:size, 1)
+        append_text!(bytes, describe(named === Named(:size, 1)))
+        append_text!(bytes, describe(named === Named(Symbol("size"), 1)))
+        append_text!(bytes, describe(named === Named(:width, 1)))
+        append_text!(bytes, describe(named.name == KIND))
+        append_text!(bytes, describe(typeof(KIND) === Symbol))
+        append_text!(bytes, describe(KIND isa Symbol))
+        values = Any[]
+        push!(values, :size)
+        push!(values, "size")
+        push!(values, Symbol(get_symbol_texts()[1]))
+        push!(values, named)
+        for value in values
+            append_text!(bytes, describe(value === :size))
+            append_text!(bytes, describe(value isa Symbol))
+        end
+        return make_text(bytes)
+    end
+    function make_symbol(text::String)
+        return describe(Symbol(text) === :a)
+    end
+    """
+
+@testset "symbols" begin
+    calls = ["compare_symbols" => "", "make_symbol" => "a", "make_symbol" => "b", "make_symbol" => "", "make_symbol" => "a\0", "make_symbol" => "\0"]
+    @test find_differences(LANGUAGE_PROGRAM * SYMBOL_PROGRAM, calls) == []
+end
+
+@testset "the message of the fault of a symbol" begin
+    program = compile_program("""
+        function make_symbol(text::String)
+            if Symbol(text) === :a
+                return "a"
+            end
+            return "another symbol"
+        end
+        """)
+    @test [(result.outcome, result.text) for result in run_calls(program, ["make_symbol" => "ab\0c"])] ==
+          [(Giulia.stopped, "the text of a symbol has the byte 0 at 3")]
+end
+
 @testset "the limits of a run" begin
     program = compile_program(TEXT_FUNCTIONS * """
         struct Large

@@ -162,8 +162,8 @@ function listen_to_run(run::ProgramRun, connection::IO)
 end
 
 # The types in a state, and their sizes in memory.
-const STATE_TYPES = ("Int", "Bool", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16", "Float64", "Float32", "Char")
-const STATE_SIZES = (8, 1, 1, 4, 4, 8, 1, 2, 2, 8, 4, 4)
+const STATE_TYPES = ("Int", "Bool", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16", "Float64", "Float32", "Char", "Symbol")
+const STATE_SIZES = (8, 1, 1, 4, 4, 8, 1, 2, 2, 8, 4, 4, 8)
 
 """
 The size and the alignment of a type in memory, and the offset of each field, in bytes. LLVM puts a struct into

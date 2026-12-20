@@ -64,7 +64,7 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 23 addresses. The first two are the room. The others are functions of [Machine.c](../../../runtime/Machine.c)
+The machine of a process holds 24 addresses. The first two are the room. The others are functions of [Machine.c](../../../runtime/Machine.c)
 that the code calls through the machine:
 
 | Entry | What it does |
@@ -81,6 +81,7 @@ that the code calls through the machine:
 | `compute_object_number` | for `objectid` of a value that can change |
 | `select_method`, `is_same_value`, `has_method` | for a call with values of open types, for `===` of two values of open types, and for `hasmethod` with `typeof` of such a value |
 | `compute_float_power`, `compute_single_power`, `compute_whole_power` | for `^` of a `Float64`, of a `Float32` and of a whole number, but for the exponents 0, 1, 2, 3, -1 and -2 written as numbers |
+| `find_symbol` | gives the symbol of a text: the address of its record in the table of symbols of the process ([Symbols](#symbols)) |
 
 The head of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) has the list with the arguments. The reasons of the end of a run have the same
 numbers in `LlvmHelper.gl` and in `Machine.c`.
@@ -115,6 +116,17 @@ of Julia 1.14. They do not call the machine:
 `llvm.ctlz.i32` and `llvm.cttz.i32` count the bits, as `leading_ones` and `trailing_zeros` do in Julia. A character in the code of a
 function is an `i32` constant. The type of LLVM of a whole number and of a character comes from its count of bits. A chain of tests that
 gives a text for each type becomes a table of the addresses of the texts in LLVM, and a block has no section for such a table.
+
+## Symbols
+
+A symbol is an `i64`: the address of its record in the table of symbols of the process. The record holds the text of the symbol, and it is
+never freed. So two symbols are equal when their numbers are equal, and `==`, `!=`, `===` and `!==` compare two `i64`. A process that starts
+as a copy keeps the table, and a traced run holds both programs in one process, so they share it.
+
+`:size` in the code is a constant text in the block, and the function `make_symbol` of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl)
+gives it to the entry `find_symbol` of the machine at each evaluation. The code keeps no symbol for a later evaluation, because a block has
+no section that the code can write. `Symbol(text)` calls the same function. A text with the byte 0 ends the run. `objectid` of a symbol
+is the hash of its text, so it is the same in each process.
 
 ## The code for two machines
 

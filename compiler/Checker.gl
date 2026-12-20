@@ -793,6 +793,8 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
         type = get_float_literal_type(checker.program.names, node.name)
     elseif node.kind == NODE_CHARACTER
         type = NAME_CHAR
+    elseif node.kind == NODE_SYMBOL
+        type = NAME_SYMBOL
     elseif node.kind == NODE_BOOL
         type = NAME_BOOL
     elseif node.kind == NODE_TEXT
@@ -1022,7 +1024,7 @@ function find_equality_type!(checker::FunctionChecker, node::Node)
     elseif right != 0 && is_open_type(checker.program, right)
         add_open_value_error!(checker, node.children[2], right, describe_operator(checker, node))
     elseif left != 0 && right != 0 && !(left == right && is_basic_type(left))
-        add_check_error!(checker, node, combine_texts([describe_operator(checker, node), " needs two numbers, two characters, two Bool or two texts, it gets ",
+        add_check_error!(checker, node, combine_texts([describe_operator(checker, node), " needs two numbers, two characters, two symbols, two Bool or two texts, it gets ",
             get_text(checker.program.names, left), " and ", get_text(checker.program.names, right)]))
     end
     return NAME_BOOL
@@ -1131,7 +1133,7 @@ end
 function find_call_type!(checker::FunctionChecker, node::Node)
     if node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION
         return find_language_call_type!(checker, node)
-    elseif is_number_type(node.name) || node.name == NAME_CHAR || node.name == NAME_STRING
+    elseif is_number_type(node.name) || node.name == NAME_CHAR || node.name == NAME_SYMBOL || node.name == NAME_STRING
         return find_conversion_type!(checker, node)
     end
     program = checker.program
@@ -1333,7 +1335,8 @@ function find_reinterpret_type!(checker::FunctionChecker, node::Node)
     return type
 end
 
-# A type as a function changes a number or a character into this type, as in Julia: a character is its code point here.
+# A type as a function changes a number or a character into this type, as in Julia: a character is its code point here. `String` takes
+# bytes, and `Symbol` a text.
 # `String(copy(bytes))` makes a text.
 function find_conversion_type!(checker::FunctionChecker, node::Node)
     names = checker.program.names
@@ -1341,6 +1344,9 @@ function find_conversion_type!(checker::FunctionChecker, node::Node)
     if node.name == NAME_STRING
         check_type_of!(checker, value, get_vector_type(names, NAME_UINT8), "String")
         return NAME_STRING
+    elseif node.name == NAME_SYMBOL
+        check_type_of!(checker, value, NAME_STRING, "Symbol")
+        return NAME_SYMBOL
     end
     type = find_value_type!(checker, value)
     is_address = type == NAME_POINTER && (node.name == NAME_INT || node.name == NAME_UINT64)

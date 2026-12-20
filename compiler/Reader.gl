@@ -777,7 +777,8 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
         add_code_error!(reader.reading, node, get_text(reader.reading.names, node.name))
     elseif node.kind == NODE_ASSIGNMENT
         add_code_error!(reader.reading, node, "an assignment is a statement and gives no value")
-    elseif node.kind != NODE_INTEGER && node.kind != NODE_FLOAT && node.kind != NODE_CHARACTER && node.kind != NODE_BOOL && node.kind != NODE_TEXT
+    elseif node.kind != NODE_INTEGER && node.kind != NODE_FLOAT && node.kind != NODE_CHARACTER && node.kind != NODE_SYMBOL && node.kind != NODE_BOOL &&
+           node.kind != NODE_TEXT
         add_code_error!(reader.reading, node, NOT_IN_LANGUAGE)
     end
 end
@@ -885,7 +886,7 @@ end
 
 # The number of values that a function or a type of the language needs, or 0 for each other name.
 function get_argument_count(name::Int)
-    if is_number_type(name) || name == NAME_CHAR || name == NAME_STRING || name == NAME_LENGTH || name == NAME_POP || name == NAME_COPY || name == NAME_NCODEUNITS ||
+    if is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_STRING || name == NAME_LENGTH || name == NAME_POP || name == NAME_COPY || name == NAME_NCODEUNITS ||
        name == NAME_TYPEOF || name == NAME_ERROR || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_OBJECTID || name == NAME_SQRT
         return 1
     elseif name >= FIRST_FUNCTION && name < NAME_NEW && name != NAME_ROUND

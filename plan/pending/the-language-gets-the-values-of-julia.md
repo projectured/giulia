@@ -386,7 +386,7 @@ the step stops for a decision of the owner.
 - [x] **Part 2:** floats in the compiler and in the run process. Done on 2026-12-20, in one commit with part 3.
 - [x] **Part 3:** the print of a float, which is the copy from Julia. Done on 2026-12-20.
 - [x] **Part 4:** characters. Done on 2026-12-20.
-- [ ] **Part 5:** symbols.
+- [x] **Part 5:** symbols. Done on 2026-12-20.
 - [ ] **Part 6:** tuples and named tuples.
 - [ ] **Part 7:** 3,000 random programs with all these values, and the decisions.
 
@@ -547,6 +547,63 @@ What the implementation found, and the choices of the assistant in it:
 | print | `:size`, and `Symbol("a b")` for a text that is no name, as `repr` of Julia |
 
 No symbol number goes into the store or into a result. `objectid` of a symbol comes from its text.
+
+What the implementation found, and the choices of the assistant in it:
+
+- **A symbol is the address of its record**, as an `i64`, as `jl_sym_t*` is in Julia. The record is in the memory of C: 8 zero bytes, the
+  text with its count, and 8 zero bytes. It is never freed. So a copy of the process keeps each symbol, and a traced run, which holds both
+  programs in one process, shares the table. `===`, `==` and `!=` compare the two numbers.
+- **The code keeps no symbol.** The table above says that the code gets the number of `:size` at its first use. A block has no section that
+  the code can write, so the code has no place to keep the number. Each evaluation of `:size` gives its constant text to the new entry 24 of
+  the machine, `find_symbol`, which finds the record by the hash of the text. The machine has 24 addresses now.
+- **`objectid` of a symbol** is the hash of its text, mixed with its type. So it is the same in each process, and it is not the number of
+  the text.
+- **A text with the byte 0** ends the run with the new fault 18, `FAULT_SYMBOL`, and the message gives the place of the byte. Julia gives
+  `ArgumentError`. Only the machine knows this fault, so `LlvmHelper.gl` has no number for it.
+- **The print copies `show` of Julia 1.14.** `show_quoted_sym` writes `:(==)` for 7 symbols, `:name` for a name and for an operator, and
+  `Symbol("…")` for each other text. A name follows `isidentifier`, and an operator follows `operator?` of the parser of Julia: a text cut
+  at its first suffix character, such as `′`, is an operator when the rest is one that takes a suffix. `Print.c` copies `u8_nextchar` of
+  the parser, so a byte that is no UTF-8 gives the same result. The 8 zero bytes after the text let `u8_nextchar` read past its end, as it
+  does in Julia.
+- **The tables come from the parser of Julia.** `test/make-symbol-text.jl` asks `jl_id_start_char`, `jl_id_char` and
+  `jl_op_suffix_char` for each code point, and `jl_is_operator` for many candidates, which gives 1,318 operators, 1,240 of them with a
+  suffix. It checks its list against 2 million random texts. The symbols of the parser are a tree that is not balanced, so the script asks
+  in a random order: in the order of the code points, it ran for more than 10 minutes. A probe compared the print of 2.3 million random texts
+  with `repr` of Julia, and found no difference.
+- **The reader takes `:name`** where the name is no keyword. Julia also reads a keyword, an operator, a number and a value in brackets after
+  `:`, such as `:end`, `:+`, `:1` and `:(a)`. The reader rejects them with the message ``a symbol has the form `:name` ...``, and
+  `ReaderComparisonTest` counts it as a form that the language rejects on purpose. `Symbol(text)` takes a `String`.
+- **Not in this part:** `<` of two symbols, `string(symbol)` and `hash`. Julia orders two symbols by their texts. `string` comes with step 4.
+- **The state of a program that runs** writes a symbol as a text of JSON with its `repr`, such as `":size"`.
+- **The random programs** get symbols in variables, fields of structs that can not change, arrays and constants, from literals and from
+  `Symbol(String)`, with `==`, `!=`, `===` and `!==`. Their description is the place of the symbol in a list of known symbols.
+- **The comparison `reader`** found 16 differences in 100 rounds, none with a symbol. They are the gaps of part 2, now also `/` as the name
+  of a field. A first version of the reader took no sign after `:`, and the seed 1075 found `!:.is_known`, which Julia reads as the
+  symbol `.`.
+- **The tests.** All 37 files pass, with 70,464 checks. `SeedTest` needed 59.2 s, against its limit of 60 s. The comparisons `memory` 40,
+  `executables` 10, `questions` 10 and `printer` 100 gave no difference.
+- **The comparison `language` found a fault of LLVM 23**, and not of this part. 400 rounds with 48,000 calls gave one difference, the seed
+  1333: `sqrt((Int16(0) / f2(Int32(7))) * (Int16(0) / f2(Int32(7))))`, where `f2` gives 0, is `+0.0` in Giulia, and `NaN` in Julia. The
+  new types of this part change the random programs of each seed, so the 400 rounds of part 4 did not have this program. InstCombine of
+  LLVM 23 changes `fdiv double 0.0, (sitofp i16 %a)` into `copysign(0.0, ...)` when an `fmul` takes two such results, and then gives the
+  `fmul` the flags `nnan ninf`. For `%a` = 0 the result is `0.0` in place of `NaN`. This text for LLVM shows it with `opt -passes=instcombine`:
+
+  ```llvm
+  define double @h(i16 %a, i16 %b) {
+    %x = sitofp i16 %a to double
+    %d = fdiv double 0.0, %x
+    %y = sitofp i16 %b to double
+    %e = fdiv double 0.0, %y
+    %p = fmul double %d, %e
+    ret double %p
+  }
+  ```
+
+  `opt` of LLVM 20 and 21 keeps the `fdiv`, and `opt` of LLVM 23.0 changes it. Stock Julia has the same fault:
+  `h(a::Int16, b::Int16) = (Int16(0) / a) * (Int16(0) / b)` gives `h(Int16(0), Int16(0))` = `0.0` on 1.14.0-beta2 with LLVM 23.1.4, and
+  `NaN` on 1.12.7 with LLVM 18. The program of the seed gives `NaN` in Julia only because Julia calls `f2` and does not copy it into the
+  caller. A search found no report with `sitofp`. The nearest are the new use of `SimplifyDemandedFPClass` on `fmul` (LLVM PR #177490) and
+  the open issue llvm/llvm-project#241500, which has a wrong mask for `fmul` and `fdiv` too. This waits for a decision of the owner.
 
 ### Part 6: tuples and named tuples
 

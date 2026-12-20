@@ -21,6 +21,10 @@ const INSTANCE_PROGRAM = """
         letter::Char
         code::Int
     end
+    struct Named
+        name::Symbol
+        code::Int
+    end
     struct Wide
         small::Int32
         byte::UInt8
@@ -121,6 +125,30 @@ const INSTANCE_PROGRAM = """
             push!(characters, character)
         end
         return characters
+    end
+    function get_symbol_pieces()
+        return ["a", "Z", "_", "1", "!", "+", "-", "=", "<", ">", ".", ":", "'", "%", "&", "|", "~", "^", "?", "\\\$", "\\"", "\\\\", " ", "\\n",
+                "é", "π", "′", "₁", "∘", "−", "÷", "→", "√", "≔", "end", "true", "in", String(copy([UInt8(255)])), String(copy([UInt8(226), UInt8(136)]))]
+    end
+    function make_symbol_text(seed::Int, count::Int)
+        pieces = get_symbol_pieces()
+        bytes = UInt8[]
+        state = seed
+        for index in 1:count
+            state = rem(state * 1103515245 + 12345, 2147483648)
+            piece = pieces[rem(div(state, 256), length(pieces)) + 1]
+            for place in 1:ncodeunits(piece)
+                push!(bytes, codeunit(piece, place))
+            end
+        end
+        return String(copy(bytes))
+    end
+    function make_symbols(seed::Int, count::Int)
+        symbols = Symbol[]
+        for index in 1:count
+            push!(symbols, Symbol(make_symbol_text(seed * 100 + index, rem(index, 4) + 1)))
+        end
+        return symbols
     end
     function make_values(count::Int)
         values = Int[]
@@ -642,7 +670,9 @@ end
                  "Measure(true, 1.5, 2.5f0)", "[Measure(false, -0.0, 1.0f10)]", "'a'", "'\\n'", "'\\\\'", "'\\''", "'\"'", "'\\\$'", "'é'", "'😀'",
                  "Char(0)", "Char(7)", "Char(27)", "Char(127)", "Char(160)", "Char(173)", "Char(8203)", "Char(55296)", "Char(65535)", "Char(1114111)",
                  "Char(1114112)", "Char(2097151)", "['a', 'b']", "Char[]", "[['a'], Char[]]", "Lettered('x', 2)", "[Lettered('\\t', 9)]",
-                 "make_characters(1114100, 1114200)"]
+                 "make_characters(1114100, 1114200)", ":size", ":push!", ":nothing", "Symbol(\"a b\")", "Symbol(\"\")", "Symbol(\"+\")",
+                 "Symbol(\"==\")", "Symbol(\"'\")", "Symbol(\"end\")", "Symbol(\"true\")", "Symbol(\"é\")", "[:a, :b]", "Symbol[]",
+                 "[[:a], Symbol[]]", "Named(:x, 2)", "[Named(Symbol(\"a b\"), 1)]"]
         for code in codes
             answer = evaluate!(instance, code)
             @test (code, answer isa InstanceAnswer ? answer.text : answer) == (code, repr_in_julia(program_module, code))
@@ -661,6 +691,10 @@ end
         end
         for seed in 1:100
             code = "make_byte_characters($seed, $(rem(seed, 40) + 1))"
+            @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
+        end
+        for seed in 1:300
+            code = "make_symbols($seed, 8)"
             @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
         end
         stop_instance(instance)

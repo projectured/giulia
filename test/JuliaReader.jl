@@ -42,8 +42,8 @@ function describe_definition(expression)
     elseif head === :abstract
         return join_parts("abstract", describe_head(only(args))...)
     elseif head === :const
-        check(Meta.isexpr(args[1], :(=), 2) && args[1].args[2] isa Union{Int,Bool,String,Float64,Float32,Char})
-        return join_parts("const", describe_name(args[1].args[1]), repr(args[1].args[2]))
+        check(Meta.isexpr(args[1], :(=), 2) && (args[1].args[2] isa Union{Int,Bool,String,Float64,Float32,Char} || is_symbol(args[1].args[2])))
+        return join_parts("const", describe_name(args[1].args[1]), describe_value(args[1].args[2]))
     elseif head === :function
         length(args) == 1 && return join_parts("function", describe_name(args[1]))
         check(length(args) == 2)
@@ -145,8 +145,12 @@ end
 
 const OPERATORS = [:+, :-, :*, :/, :^, :<, :>, :<=, :>=, :(==), :!=, :(===), :!==, :isa, :!, :&, :|, :<<, :>>>]
 
+# `:name` is a `QuoteNode` with the symbol.
+is_symbol(value) = value isa QuoteNode && value.value isa Symbol
+
 function describe_value(value)
     value isa Union{Int,Bool,String,Float64,Float32,Char} && return repr(value)
+    is_symbol(value) && return repr(value.value)
     value isa Symbol && return describe_variable(value)
     check(value isa Expr)
     (; head, args) = value
@@ -227,6 +231,7 @@ function describe_node(names, node)
     kind == Compiler.NODE_INTEGER && return repr(node.name)
     kind == Compiler.NODE_FLOAT && return describe_float(name)
     kind == Compiler.NODE_CHARACTER && return repr(reinterpret(Char, UInt32(node.name)))
+    kind == Compiler.NODE_SYMBOL && return ":" * name
     kind == Compiler.NODE_BOOL && return repr(node.name == 1)
     kind == Compiler.NODE_TEXT && return repr(name)
     kind == Compiler.NODE_NAME && return name

@@ -105,6 +105,7 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
         break;
     }
     case FAULT_TEXT_INDEX: set_fault(sprintf(fault_text, "the byte %" PRId64 " of the text is in the middle of a character", first)); break;
+    case FAULT_SYMBOL: set_fault(sprintf(fault_text, "the text of a symbol has the byte 0 at %" PRId64, first)); break;
     case FAULT_EMPTY_ARRAY: set_fault(sprintf(fault_text, "`pop!` of an array without elements")); break;
     case FAULT_REQUIRES: break;
     case FAULT_PROVIDES:
@@ -247,6 +248,57 @@ static void *find_c_function(char **table, int64_t slot, const char *library, co
     }
     c_functions[slot] = (CFunction){library, address};
     return address;
+}
+
+// A symbol is the address of its record: a text that the process keeps until its end, as Julia keeps the name of a symbol. So two symbols
+// with the same text have the same address, and `===` compares the addresses. A copy of the process keeps the records. 8 bytes of 0 come
+// before the text, as the number of a type before a value, and 8 bytes of 0 after it, because the print of a symbol reads up to 6 bytes for
+// a character, as the parser of Julia does, also when the text ends before them.
+enum { SYMBOL_END_SIZE = 8 };
+
+static const Text **symbols;            // a table of the records, with room for twice as many as it holds
+static int64_t symbol_count, symbol_room;
+
+static uint64_t hash_bytes(const char *bytes, int64_t count) {
+    uint64_t hash = 0xcbf29ce484222325;
+    for (int64_t index = 0; index < count; index++) hash = (hash ^ (unsigned char)bytes[index]) * 0x100000001b3;
+    return hash;
+}
+
+// The place of the record of a text in the table, or the free place where it belongs.
+static const Text **find_symbol_place(const char *bytes, int64_t count) {
+    uint64_t place = hash_bytes(bytes, count) & (symbol_room - 1);
+    while (symbols[place] && (symbols[place]->count != count || memcmp(symbols[place]->bytes, bytes, count) != 0)) {
+        place = (place + 1) & (symbol_room - 1);
+    }
+    return &symbols[place];
+}
+
+static const Text *find_symbol(char **table, const Text *text) {
+    const char *zero = memchr(text->bytes, 0, text->count);
+    if (zero) stop(table, FAULT_SYMBOL, zero - text->bytes + 1, 0);
+    if (2 * (symbol_count + 1) > symbol_room) {
+        const Text **old_symbols = symbols;
+        int64_t old_room = symbol_room;
+        symbol_room = old_room ? 2 * old_room : 256;
+        symbols = reallocate(NULL, symbol_room * sizeof *symbols);
+        memset(symbols, 0, symbol_room * sizeof *symbols);
+        for (int64_t index = 0; index < old_room; index++) {
+            if (old_symbols[index]) *find_symbol_place(old_symbols[index]->bytes, old_symbols[index]->count) = old_symbols[index];
+        }
+        free(old_symbols);
+    }
+    const Text **place = find_symbol_place(text->bytes, text->count);
+    if (!*place) {
+        char *record = reallocate(NULL, 8 + sizeof(Text) + text->count + SYMBOL_END_SIZE);
+        memset(record, 0, 8 + sizeof(Text) + text->count + SYMBOL_END_SIZE);
+        Text *symbol = (Text *)(record + 8);
+        symbol->count = text->count;
+        memcpy(symbol->bytes, text->bytes, text->count);
+        *place = symbol;
+        symbol_count++;
+    }
+    return *place;
 }
 
 // The values whose address C keeps, from `fix_address!` until `free_address!`. A value that the program fixes two times needs two frees.
@@ -549,7 +601,8 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .make_text = make_text, .compare = memcmp, .find_c_function = find_c_function, .fix_address = fix_address,
                      .free_address = free_address, .search = search_on_request, .note_c_address = note_c_address,
                      .compute_object_number = compute_object_number, .select_method = select_method, .is_same_value = is_same_value, .has_method = has_method,
-                     .compute_float_power = raise_float, .compute_single_power = raise_single, .compute_whole_power = raise_whole, .region = region,
+                     .compute_float_power = raise_float, .compute_single_power = raise_single, .compute_whole_power = raise_whole, .find_symbol = find_symbol,
+                     .region = region,
                      .leave = leave};
 }
 
