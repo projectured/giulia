@@ -127,6 +127,13 @@ different ways:
 | who can call a block | The server keeps a list of the uses. A test run gives its code free at its end. A program that runs answers each message with one byte after it took the new entries of its table, and then the server gives the code of the old table free. | A request holds a shared lock of the file of its blocks until its end. `collect` deletes an older file only when nobody holds its lock. A program that runs takes a new file with the next program of its branch. |
 | a stop of the server | Its programs stop too, but each one ends its step first. Each process holds a shared lock of the code file (`flock`), and a new server waits up to 5 s until nobody has one. | The lock file `lock` of the folder lets one server at a time open the store. |
 
+## The disk space
+
+[run-measures.jl](../../../test/run-measures.jl) measures a store of the server in the language before each land: the pages of its database and
+its code files, after an edit of 10,000 functions and 20 edits of `wrap`. On 2026-12-20, this store has 47,570,837 bytes. The table `texts`
+holds 28.2 MB of them, and the answers of the compiler in `states`, `records`, `readers` and the index of `records` hold 9.2 MB. Right after
+these edits, the log of SQLite beside the database has 49.9 MB more. The numbers change with each change of the store.
+
 ## The files
 
 | File | What it does |
@@ -143,4 +150,3 @@ different ways:
 - A store has no way from one form to the next one. A new form needs a new folder, and `giulia load` brings the programs from git.
 - Nobody calls `collect` but an agent. In the server in Julia, the code file does not become smaller.
 - `collect` deletes programs, so a report of a fault can find only an older program where the test passed, or none.
-- The disk space of the store of the server in the language is not measured.

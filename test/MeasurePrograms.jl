@@ -97,11 +97,12 @@ const JULIA_RUN_CODE = """
             before, file, start, count = ARGS[position], ARGS[position + 1], ARGS[position + 2], parse(Int, ARGS[position + 3])
             arguments = ARGS[position + 4:position + 3 + count]
             position = position + 4 + count
+            # Each step runs in the newest world: an `include` with a `mapexpr` keeps the function in a constant of `Main` that the next one reads.
             program = Module(:MeasureProgram)
-            isempty(before) || Base.include(add_condition_checks, program, before)
-            Base.include(add_condition_checks, program, joinpath(folder, "Rounds.gl"))
-            Base.include(add_condition_checks, program, joinpath(folder, file))
-            status = Base.invokelatest(getfield(program, Symbol(start)), arguments)
+            for path in (before, joinpath(folder, "Rounds.gl"), joinpath(folder, file))
+                isempty(path) || Base.invokelatest(Base.include, add_condition_checks, program, path)
+            end
+            status = Base.invokelatest(() -> getfield(program, Symbol(start))(arguments))
             status == 0 || exit(status)
         end
     end

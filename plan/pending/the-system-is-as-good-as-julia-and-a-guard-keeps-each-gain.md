@@ -1,7 +1,7 @@
 # The system is as good as Julia, and a guard keeps each gain
 
 > **Status (2026-12-20):** written after a discussion with the owner, who made decisions 1 to 3 of section 2 on 2026-12-20. Approved by the
-> owner on 2026-12-20 ("yes, approved, commit it and start step 1"). Steps 1 and 2 are done (sections 15 and 16). Step 3 waits for its quiet run (section 17). The decisions that section 2 marks as
+> owner on 2026-12-20 ("yes, approved, commit it and start step 1"). Steps 1 and 2 are done (sections 15 and 16). Step 3 waits for its quiet run (section 17). Step 4 waits for the word of the owner about the pauses of the search (section 18). The decisions that section 2 marks as
 > proposals are the assistant's, and the owner approved them with the plan.
 
 ## 1. The goal
@@ -75,9 +75,9 @@ Four limits do not hold in the plans today. They are the first work of the round
 | the processor time of a run of the compiler, after the memory work against before | 5 % more | 22 % more: 118.8 ms against 97.7 ms, 21 runs. The owner accepted it on 2026-12-19. | [the plan of the memory](the-program-gets-its-memory-back.md#16-the-design-of-step-2) |
 | the size of the seed in git | 1 MB | 1,745,467 bytes on 2026-12-20 | [the plan of the system without Julia](the-system-needs-no-julia.md#6-the-proof-and-the-measures) |
 
-Nobody measured the two request numbers after the holders landed. Nobody measured the disk space of a store
-([store.md](../../documentation/package/server/store.md)), or the use of the cores by a compile. The pauses of the search for free memory have
-numbers only from a C probe.
+When this plan started, nobody had measured the two request numbers after the holders landed, the disk space of a store
+([store.md](../../documentation/package/server/store.md)), or the use of the cores by a compile. Steps 2 and 4 give them rows (sections 16 and 18).
+The pauses of the search for free memory have numbers only from a C probe.
 
 ## 4. The things
 
@@ -238,6 +238,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - [ ] **Step 4: the other measures of section 5:** the compiler, the disk, the start, the pauses of the search, the server without a request,
   the use of the cores, and the work on Giulia itself.
   *Done when* each cell of the table in section 5 has its rows, and no document says "nobody measured" about one of them.
+  Each cell has its rows but the longest pause of a search, which needs a new report of the run process and waits for the word of the owner
+  (section 18).
 - [ ] **Step 5: the guard before each land.** The rule in `CLAUDE.md` and in the testing guide, and the proof of section 11.
   *Done when* measures 1 to 3 hold.
 - [ ] **Step 6: the guard of each day.** The timer, the wait for a quiet machine, the finding and the report.
@@ -552,3 +554,84 @@ memory of the work, Giulia against Julia:
 - **A call that selects its method when the program runs** costs about 900 or 4,800 instructions more in about one run of five with random
   addresses, likely from a table whose keys are addresses.
 - **`GrownArray.gl` needs 3.1 times the processor time of Julia,** and `Shapes.gl` 1.9 times.
+- **The first run of the times at night was not quiet.** It started at 21:38, when the load fell below 2, but the jobs of step 4 ran beside it,
+  and the load was 14 at its end. Its ratios of the processor time moved much against those of 17.2: `CompilerRounds.gl` 1.025, `Shapes.gl`
+  3.11, `GrownArray.gl` 1.65, `Fannkuch.gl` 1.73. So a ratio of the processor time is true only from a quiet run, and the wait for it starts
+  only after 02:00.
+
+## 18. What step 4 gave
+
+The table has 205 rows. Each cell of section 5 has its rows, but for the longest pause of a search for free memory (18.4).
+
+### 18.1 Decisions of the implementation
+
+| Cell of section 5 | Rows | Group | Kind |
+|---|---|---|---|
+| a program: the bytes of its executable | `<program>: the size of its file`, 11 rows | `programs` | exact |
+| the compiler: the bytes of its machine code | `the machine code of the compiler as a file`: the seventh number of the list behind the end of the file | `executables` | exact |
+| the compiler: the use of the cores by the first build | `cores that the first build of the compiler leaves unused` | `executables` | time |
+| a request: the server without a request | `processor time of a server without a request in 60 s, 10000 functions` | `idle-server` | time |
+| the disk | `the seed in git`, limit 1 MB; `the size of `giulia``; `the small run process that `giulia` carries`; `a store after an edit of 10000 functions and 20 edits of `wrap`` | `disk` | exact |
+| the start: the first start of a clone | `the first start of a clone from the seed`, limit 20 s | `clone` | time |
+| the work on Giulia itself | `all test files in 8 processes`, limit 60 s; `a build of the server into an empty folder` | `work` | time |
+
+- **A smaller value is better in each row.** So the row of the cores has the cores of the process that the build leaves unused:
+  `Sys.EFFECTIVE_CPU_THREADS`, which are the cores of the job, less the processor time of the server and its processes divided by the time.
+- **The bytes of a store are the pages of its database and its code files.** The database gives its pages with `PRAGMA page_count`, also when
+  some of them are still in the log of SQLite. The log stays out, because its size depends on when the keeper writes it into the database,
+  10 s after a change. Two runs gave the same 47,570,837 bytes.
+- **The bytes of the small run process** are the space between the names `executable_run_process` and `executable_run_process_end` of `giulia`,
+  as `nm` gives them.
+- **The server without a request** gets the program of 10,000 functions and 5 edits. Its 60 s start 15 s after the last edit, after the keeper
+  wrote the log into the database.
+- **The first start of a clone** uses one clone with the C compile of its run process, and three starts with a new store each. The row has the
+  median, and each start must end in two or three rounds.
+- **The work on Giulia** runs `test/runtests.jl --processes 8` and `server/build.jl` into an empty folder as processes of their own. A command
+  that fails is a fault that the run names. The limit of 60 s of all test files is decision 2 of the plan of the short tests
+  ([the-tests-stay-short-and-github-does-the-heavy-work.md](the-tests-stay-short-and-github-does-the-heavy-work.md)), with the word of the
+  owner of 2026-12-20, and its P3 makes it the limit of this row.
+- **`exact` leaves out the groups of times only,** `idle-server`, `clone` and `work`, so the exact run keeps its time. The group `work` runs the
+  test files, so its job needs 24 GB.
+- **Stock Julia reads each file in the newest world.** Julia 1.14 warned once for each process about the world age: `include` with a
+  `mapexpr` keeps the function in a constant of `Main`, and the next `include` reads it in an older world. Each `include` and the call of the
+  start function now go through `invokelatest`.
+
+### 18.2 The first values
+
+The exact values are from an exact run at a load of 10 to 15, and two runs of the group `disk` gave the same numbers. The times are from one run
+at a load of 1 to 9, on 8 cores.
+
+| Row | Value | Limit |
+|---|---|---|
+| the executable of a program, from `Fibonacci.gl` to `Shapes.gl` | 153,825 to 161,313 bytes | |
+| `CompilerRounds.gl` as an executable | 899,041 bytes | |
+| the machine code of the compiler as a file | 719,889 of 896,033 bytes | |
+| cores that the first build of the compiler leaves unused | 3.3 of 6 | |
+| the seed in git | 1,745,467 bytes | 1 MB, does not hold |
+| `giulia` | 371,688 bytes | |
+| the small run process that `giulia` carries | 150,720 bytes | |
+| a store after an edit of 10,000 functions and 20 edits of `wrap` | 47,570,837 bytes | |
+| processor time of a server without a request in 60 s | 0.09 ms | |
+| the first start of a clone from the seed | 5,226 ms | 20 s |
+| all test files in 8 processes | 85,971 ms | 60 s, does not hold |
+| a build of the server into an empty folder | 3,589 ms | |
+
+### 18.3 Findings for the rounds
+
+- **The small run process grew from 45,280 to 150,720 bytes** with the merge 638df2b, which brought the print of floats and of symbols. The
+  tables of `show` of a `Symbol` in `SymbolText.h` take 37,440 bytes, and the list `operators` alone 21,088. So the file that only gives a number
+  has 151,643 bytes against its limit of 60,000. Before, the selection of a method when the program runs (c7e34be) added 4,464 bytes, and the
+  merge 3d3619c 12,752.
+- **The table `texts` holds 59 % of a store:** 28.2 of 47.6 MB after an edit of 10,000 functions and 20 edits. The answers of the compiler
+  (decision 69) hold 9.2 MB. Right after these edits, the log of SQLite has 49.9 MB more, although `journal_size_limit` is 16 MB, because the
+  limit holds only when the log starts again.
+- **The seed in git has 1,745,467 bytes** against the limit of 1 MB, which the plan of the system without Julia set when the seed had only
+  the compiler.
+- **A server without a request costs nothing:** 0.09 ms of processor time in 60 s.
+- **The first build of the compiler uses 2.7 of 6 cores.**
+
+### 18.4 Open: the longest pause of a search for free memory
+
+The run process tells nobody how long a search took, and no tool outside of it can see a search. A row needs a new report of the run process,
+such as a variable of the environment that makes it write the count of the searches and the longest one at its end. That is a new mechanism,
+so it waits for the word of the owner. The other rows of step 4 are done.

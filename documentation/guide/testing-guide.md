@@ -217,8 +217,12 @@ its kind, its limit, its step and its record.
 `--only <group>` runs one group, such as `cycles`, `git` or `executables`; the help of the command names each group. The group `programs`
 builds each program of [measure/](../../measure/) and gives the cost of a round: that of a run with 2R rounds, less that of a run with R rounds,
 divided by R. A run of the times also runs each program in stock Julia, and compares the processor time and the memory of the two systems.
-[MeasureProgramTest.jl](../../test/MeasureProgramTest.jl) checks that each program writes the same number in both systems. Run the command in a job
-with 8 cores, because the server compiles with each processor that its process can use. Each result goes into the history
+[MeasureProgramTest.jl](../../test/MeasureProgramTest.jl) checks that each program writes the same number in both systems. The group `disk` gives
+the bytes of the seed in git, of `giulia`, of the small run process in it, and of a store after a fixed list of edits: the pages of its database
+and its code files, without the log of SQLite. Three groups give only times, so `exact` leaves them out: `idle-server`, the processor time of a
+server in 60 s without a request; `clone`, the first start of a clone from the seed; and `work`, all test files in 8 processes and a build of the
+server into an empty folder. Run the command in a job with 8 cores, because the server compiles with each processor that its process can use.
+The group `work` runs the test files, so its job needs 24 GB. Each result goes into the history
 `~/.local/state/giulia-measures/history.tsv`, with the commit, the load of the machine and the configuration: the processor and the versions
 of LLVM, the C compiler, the C library and Julia. The variable `GIULIA_MEASURES_HOME` puts the history into another folder. An exact value of
 another configuration is not compared with the record. The exit code is 1 when a rule of the table does not hold, when a result has no row,

@@ -937,7 +937,8 @@ branch uses.
 
 - **Why:** a new server does not check the whole program again, and its memory holds only what it needs now.
 - **Rejected:** only the answers that cost much time. The others are made again after each restart, and somebody must keep the list correct.
-- **Cost:** space on the disk. Nobody measured it.
+- **Cost:** space on the disk. After an edit of 10,000 functions and 20 edits, the answers and their index hold 9.2 MB of a store of 47.6 MB,
+  on 2026-12-20 ([store.md](../package/server/store.md#the-disk-space)).
 - **Shown by:** the random comparison `store`: the compiler makes no answer that its search finds in the store, and a new store gives each
   answer of the kept one.
 
@@ -1509,7 +1510,7 @@ into `giulia`, and `giulia build` copies them to the start of each executable.
 - **Rejected:** a second file beside `giulia`, which each place that copies `giulia` must copy too. **Rejected:** a `Makefile`, because a person then
   needs `make` too. **Rejected:** a compile of the small run process at the build, because then a build needs a C compiler
   ([decision 68](#68-an-executable-is-the-run-process-with-a-program-behind-its-end)).
-- **Cost:** `giulia` carries 45,232 more bytes. The small run process exports no names, so a program that calls a function of the run process by name
+- **Cost:** `giulia` carries the small run process: 150,720 more bytes on 2026-12-20. The small run process exports no names, so a program that calls a function of the run process by name
   stops in an executable with the fault of a missing C function. The old line `cc ... runtime/*.c` does not link any more, because two files have a
   `main`.
 - **Shown by:** [BuildTest.jl](../../test/BuildTest.jl): an executable starts with the bytes that `giulia` carries, has the names of a run and no name of

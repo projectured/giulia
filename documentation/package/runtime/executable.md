@@ -56,7 +56,9 @@ The small run process comes from [compile.sh](../../../runtime/compile.sh), with
 
 1. It compiles each C file of `runtime/` with `-ffunction-sections -fdata-sections`.
 2. It links the small run process from `ExecutableMain.c` and each other file but `Main.c`, with `-Wl,--gc-sections` and without `-rdynamic`. The linker
-   keeps only the code that `run_executable` reaches: 45,232 bytes, against 114,256 bytes for all the code.
+   keeps only the code that `run_executable` reaches: 150,720 bytes on 2026-12-20. The tables of `show` of a `Symbol` in `SymbolText.h` take 37,440
+   bytes of them. The row "the small run process that `giulia` carries" of [run-measures.jl](../../../test/run-measures.jl) has
+   the size.
 3. `ExecutableBytes.S` puts these bytes into `giulia` with `.incbin`, between the names `executable_run_process` and `executable_run_process_end`.
 4. It links `giulia` from `Main.c` and each other file but `ExecutableMain.c`, with `-rdynamic`, because the server calls functions of `giulia` by name.
 

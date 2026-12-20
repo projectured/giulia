@@ -87,7 +87,7 @@ These plans have the approval of the owner, and only their probe or no step is d
 | A field that is found by its name on a value of an open type | [a-field-is-found-by-its-name.md](../../plan/pending/a-field-is-found-by-its-name.md) | 1 step of 6, the probe |
 | Macros, as a program of their own | [the-macros-are-a-program-of-their-own.md](../../plan/pending/the-macros-are-a-program-of-their-own.md) | 1 step of 6, the probe |
 | The summary of a method holds its facts: termination, writes, faults, the same result, effects, allocation, bounds, shared state, invariants and a fresh result | [the-summary-of-a-method-holds-its-facts.md](../../plan/pending/the-summary-of-a-method-holds-its-facts.md) | no step |
-| A table of the measures, programs that stock Julia runs too, a guard before each land and a guard of each day, and rounds until the system is as good as Julia | [the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) | step 2 of 7, the table and the command |
+| A table of the measures, programs that stock Julia runs too, a guard before each land and a guard of each day, and rounds until the system is as good as Julia | [the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) | steps 1 and 2 of 7; step 3 waits for a quiet run, and step 4 for the pauses of the search |
 
 ## The order
 
@@ -109,4 +109,3 @@ is not written yet. Git stays the text form of a program, and a second way betwe
 - Another system than Linux, and another processor than x86-64.
 - A way from one form of a store to the next one.
 - The exchange of programs with the public.
-- The disk space of a store, which nobody measured.

@@ -12,11 +12,12 @@
 #
 # `exact` and `times` add each result to the history, compare it with its row, and end with the exit code 1 when a rule of section 7 of the plan
 # stops a land. The groups are `cycles`, `memory`, `reports`, `renames`, `late-edits`, `git`, `queries`, `whole-texts`, `quiet-edits`,
-# `server-memory`, `executables` and `programs`. Run it in a job with 8 cores, because the server compiles with each processor that its process can use.
-# Other work on the machine makes a time longer, so each result keeps the load of the machine.
+# `server-memory`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `idle-server`, `clone` and `work`.
+# Run it in a job with 8 cores, because the server compiles with each processor that its process can use. The group `work` runs all test files,
+# so its job needs 24 GB. Other work on the machine makes a time longer, so each result keeps the load of the machine.
 
 include("Setup.jl")
-load_helpers("NewServerUse", "LanguageRun", "CompilerExecutable", "Example", "MeasureTable", "MeasurePrograms")
+load_helpers("NewServerUse", "LanguageRun", "CompilerExecutable", "Example", "MeasureTable", "MeasurePrograms", "CloneUse")
 
 using Libdl: Libdl
 using Statistics: median
@@ -75,17 +76,22 @@ function with_counted_server(action)
     end
 end
 
-"The instructions that the server and each process under it ran since the start of the server."
-function read_instructions!(server::CountedServer)
+"The numbers of the server and each process under it since the start of the server: `instructions`, `processor_ns` and `time_ns`."
+function read_counts!(server::CountedServer)
     server.line_count += 1
     ccall(:kill, Cint, (Cint, Cint), getpid(server.counter), SIGNAL_USER)
     for _ in 1:10_000
         lines = isfile(server.counts_path) ? readlines(server.counts_path) : String[]
-        length(lines) >= server.line_count && return parse(Int, split(lines[server.line_count])[2])
+        if length(lines) >= server.line_count
+            words = split(lines[server.line_count])
+            return Dict(words[index] => parse(Int, words[index+1]) for index in 1:2:length(words))
+        end
         sleep(0.001)
     end
     error("the counter wrote no line")
 end
+
+read_instructions!(server::CountedServer) = read_counts!(server)["instructions"]
 
 "The times in ms of the counted runs of one request, and the instructions of the server in each one."
 struct RequestSamples
@@ -523,6 +529,26 @@ function measure_process_times(path, count)
     return times
 end
 
+"""
+The bytes of the machine code in an executable: the seventh of the nine numbers of its list. The last 16 bytes of the file are the place of the list
+and the mark `giulia:1` (`runtime/Executable.c`).
+"""
+function read_code_size(path)
+    open(path) do file
+        seek(file, filesize(path) - 16)
+        place = read(file, Int64)
+        String(read(file, 8)) == "giulia:1" || error("$path has no program")
+        seek(file, place + 6 * 8)
+        return read(file, Int64)
+    end
+end
+
+"The bytes of the small run process that `giulia` carries: from the name `executable_run_process` to `executable_run_process_end`."
+function read_run_process_size(path)
+    places = Dict(String(words[3]) => parse(Int, words[1]; base = 16) for words in split.(eachline(`nm $path`)) if length(words) == 3)
+    return places["executable_run_process_end"] - places["executable_run_process"]
+end
+
 "The highest minor version of the C library 2 that a file needs."
 find_highest_glibc(path) = maximum(VersionNumber(found[1]) for found in eachmatch(r"GLIBC_(\d+\.\d+(?:\.\d+)?)", read(`objdump -T $path`, String))).minor
 
@@ -555,16 +581,22 @@ function measure_executables()
         push!(results, make_median_result("from the start to the end of this file", measure_process_times(zero, PROCESS_RUNS)))
         push!(results, MeasureResult("from the start to the end of this file, instructions", last(count_command(`$zero`))["instructions"]))
 
-        # The first build of the compiler, in a store with no code for it.
+        # The first build of the compiler, in a store with no code for it. The processor time of the server and its processes in this time, divided
+        # by this time, says how many cores the build uses. The row has the cores of this process that it leaves unused, so a smaller value is better.
         first_set, first_build = RequestSamples(), RequestSamples()
         from = read_branch_program(folder, "main")
+        before = read_counts!(server)
         program = read_program(measure_request!(() -> send_checked(folder, "set", "main", "--from", from; input = make_store_text()), first_set, server))
         compiler = joinpath(folder, "compile")
         answer = measure_request!(() -> send_checked(folder, "build", "main", START, compiler), first_build, server)
+        after = read_counts!(server)
         both = RequestSamples(first_set.times .+ first_build.times, first_set.instructions .+ first_build.instructions)
         append!(results, make_request_results("the first build of the compiler, `set` and `build`", both))
+        cores = (after["processor_ns"] - before["processor_ns"]) / (after["time_ns"] - before["time_ns"])
+        push!(results, MeasureResult("cores that the first build of the compiler leaves unused", round(Sys.EFFECTIVE_CPU_THREADS - cores; digits = 2)))
         push!(results, MeasureResult("functions that the first build of the compiler compiles", read_compiled(answer)))
         push!(results, MeasureResult("the size of the compiler as a file", filesize(compiler)))
+        push!(results, MeasureResult("the machine code of the compiler as a file", read_code_size(compiler)))
 
         # A build after an edit of one function that the start function reaches, and a build without an edit.
         kept, edits, builds, compiled = RequestSamples(), RequestSamples(), RequestSamples(), Float64[]
@@ -651,6 +683,7 @@ function measure_programs()
             all(runs -> allequal(runs.outputs), giulia) || push!(CHECK_FAILURES, "$name: two runs of one count write two numbers")
             giulia_instructions = round(compute_round_cost(giulia[2], giulia[3], :instructions, rounds))
             giulia_memory = max(0, giulia[2].largest_kB - giulia[1].largest_kB)
+            push!(results, MeasureResult("$name: the size of its file", filesize(paths[program.file])))
             push!(results, MeasureResult("$name: instructions of a round in Giulia", giulia_instructions))
             push!(results, MeasureResult("$name: memory of the work in Giulia", giulia_memory))
             IS_EXACT && continue
@@ -681,10 +714,102 @@ function measure_programs()
     end
 end
 
+"""
+The bytes of a store: the pages of its database and its code files. The log of SQLite stays out, because its size depends on when the keeper wrote
+it into the database.
+"""
+function read_store_size(folder)
+    database = Giulia.open_database(joinpath(folder, "store.sqlite"))
+    pages = try
+        read_number(name) = only(only(Giulia.run_query!(database, "PRAGMA $name")))
+        read_number("page_count") * read_number("page_size")
+    finally
+        Giulia.close_database!(database)
+    end
+    return pages + sum(name -> filesize(joinpath(folder, name)), filter(startswith("code"), readdir(folder)))
+end
+
+"The bytes on the disk: the seed in git, `giulia`, the small run process in it, and a store after a fixed list of edits."
+function measure_disk()
+    program = get_server_program()
+    results = [MeasureResult("the seed in git", sum(name -> filesize(joinpath(PROJECT, "seed", name)), SEED_FILES)),
+               MeasureResult("the size of `giulia`", filesize(program)),
+               MeasureResult("the small run process that `giulia` carries", read_run_process_size(program))]
+    with_counted_server() do server
+        send_edit(server.folder, "set"; input = REACHING_PROGRAM)
+        foreach(index -> send_edit(server.folder, "set"; input = make_edit(1000 + index)), 1:20)
+        push!(results, MeasureResult("a store after an edit of $FUNCTION_COUNT functions and 20 edits of `wrap`", read_store_size(server.folder)))
+    end
+    return results
+end
+
+"""
+The processor time in ms of the server and its processes in 60 s without a request, with `FUNCTION_COUNT` functions. The 60 s start 15 s after the
+last edit, when the keeper wrote the log of SQLite into the store.
+"""
+function measure_idle_server()
+    with_counted_server() do server
+        send_edit(server.folder, "set"; input = REACHING_PROGRAM)
+        foreach(index -> send_edit(server.folder, "set"; input = make_edit(1000 + index)), 1:5)
+        sleep(15)
+        before = read_counts!(server)
+        sleep(60)
+        after = read_counts!(server)
+        time = (after["processor_ns"] - before["processor_ns"]) / 1e6
+        return [MeasureResult("processor time of a server without a request in 60 s, $FUNCTION_COUNT functions", round(time; digits = 2))]
+    end
+end
+
+"The first start of a clone from the seed in git, three times, each one with a new store. Each start must end after two or three rounds."
+function measure_clone_starts()
+    folder = mktempdir()
+    try
+        clone = dirname(make_clone(joinpath(folder, "clone"), joinpath(PROJECT, "seed")))
+        times = Float64[]
+        for _ in 1:3
+            rm(joinpath(clone, "store"); recursive = true, force = true)
+            start = time_ns()
+            failure = with_clone_server(clone) do _, round
+                push!(times, (time_ns() - start) / 1e6)
+                round <= 3 || push!(CHECK_FAILURES, "the first start of a clone needs $round rounds")
+            end
+            isempty(failure) || error("a clone did not start: $(first(failure, 2000))")
+        end
+        return [make_median_result("the first start of a clone from the seed", times)]
+    finally
+        rm(folder; recursive = true, force = true)
+    end
+end
+
+"Run a command of Julia in the project, and return its time in ms. A command that fails is a fault of the checkout, so its output is shown."
+function measure_julia_command(arguments...)
+    output = IOBuffer()
+    command = Cmd(`$(Base.julia_cmd()) --startup-file=no --project=$PROJECT $(collect(String, arguments))`; dir = PROJECT)
+    time = @elapsed process = run(pipeline(ignorestatus(command); stdout = output, stderr = output))
+    success(process) || push!(CHECK_FAILURES, "`$(join(arguments, ' '))` failed:\n$(String(take!(output)))")
+    return 1000time
+end
+
+"The work on Giulia itself: all test files in 8 processes, and a build of the server into an empty folder, which compiles each function."
+function measure_work()
+    folder = mktempdir()
+    try
+        tests = measure_julia_command(joinpath("test", "runtests.jl"), "--processes", "8")
+        build = measure_julia_command("--threads", "auto", joinpath("server", "build.jl"), folder)
+        return [MeasureResult("all test files in 8 processes", tests), MeasureResult("a build of the server into an empty folder", build)]
+    finally
+        rm(folder; recursive = true, force = true)
+    end
+end
+
 const GROUPS = ["cycles" => measure_all_cycles, "memory" => measure_all_memory, "reports" => measure_all_reports, "renames" => measure_renames,
                 "late-edits" => measure_all_late_edits, "git" => measure_git, "queries" => measure_queries, "whole-texts" => measure_whole_texts,
                 "quiet-edits" => measure_quiet_edits, "server-memory" => measure_server_memory, "executables" => measure_executables,
-                "programs" => measure_programs]
+                "programs" => measure_programs, "disk" => measure_disk, "idle-server" => measure_idle_server, "clone" => measure_clone_starts,
+                "work" => measure_work]
+
+"The groups that give only times. An exact run leaves them out."
+const TIME_GROUPS = ["idle-server", "clone", "work"]
 
 # The commands of this file.
 
@@ -729,6 +854,7 @@ function run_measures(mode, groups)
     problem_count, missing_rows = 0, String[]
     for (group, measure) in GROUPS
         isempty(groups) || group in groups || continue
+        mode == "exact" && group in TIME_GROUPS && continue
         time = @elapsed results = measure()
         load = Sys.loadavg()[1]
         add_history_lines!(get_history_path(), [HistoryLine(now(), commit, branch, mode, result.name, result.value, result.run_count, result.least,
