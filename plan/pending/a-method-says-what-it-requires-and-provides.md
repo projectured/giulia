@@ -254,7 +254,7 @@ exceptions. The program is useful after step 3.
   compiler, and the build that runs the tests at its level.
   *Done when* the rows of the example for the levels 1 and 0 come from the real server, a method without conditions has one key for the three levels,
   and an executable at level 1 has the texts of its conditions.
-- [ ] **Step 6: the proof and the measures.** Section 11, with a report in this plan. The conditions of step 1 that this plan can say go into the
+- [ ] **Step 6: the proof and the measures.** The design is in [section 24](#24-step-6-the-design-in-the-work). Section 11, with a report in this plan. The conditions of step 1 that this plan can say go into the
   source of the compiler, for measure 6 and for the count of the faults.
 
 ## 11. The proof and the measures
@@ -818,3 +818,55 @@ the checks of the threads. The owner then said yes to the land and the push of s
     gives a fault of the same part, a struct with its methods, in 32 rounds of `servers` and 2 differences in 32 rounds of `store`.
 - **Facts found:** `load_question!` now searches the name of a question in the store only for a kind with readers in the store, and not for each
   part of the compiler.
+
+## 24. Step 6: the design in the work
+
+The design below is **a proposal** of the assistant, inside the approved step 6. Step 6 has four parts, each with a commit of its own.
+
+**Part 1: the conditions in the source of the compiler.**
+
+- [probe/conditions-of-50-methods.jl](../../probe/conditions-of-50-methods.jl) gets a third form, `--source <checkout>`. It writes each
+  condition of the class `said` into the source of the checkout, as the first lines of the body of its method: `requires(text)`, or
+  `provides(result -> text)`, with the level when it is not the default. It finds a method by the text of its first line at `a180eb9`, the
+  source of step 1, and it puts the helpers of the probe at the end of their files.
+- The compiler checks each condition by rule 2, in the compiler program and in the server program, because a file of `compiler/` belongs to
+  both. A condition that it refuses in one of them goes out of the source. This plan names it, with the message.
+- The compiler in Julia runs its source with the checks of the conditions. `CompilerInJulia` includes each file through
+  `add_condition_checks`, which moves from [StockJulia.jl](../../test/StockJulia.jl) into the package. So at level 2 a broken condition stops
+  the compiler in Julia, its machine code, the server in Julia, and the server in the language, which compiles the files of `compiler/` too.
+- The machine code of the compiler keeps the reason of the machine, with the number of the slot. The fault run of part 3 finds the function of
+  the slot. A reason with names in the server in Julia is not a part of this plan.
+
+**Part 2: the proof.** A new kind `conditions` of [run-comparisons.jl](../../test/run-comparisons.jl) makes 100 edits in a round, so 100
+rounds make the 10,000 edits of [section 11](#11-the-proof-and-the-measures). A round runs the server in the language, because only this
+server takes `--safety`.
+
+- `make_random_program` of [RandomProgram.jl](../../test/RandomProgram.jl) gets the keyword `condition_chance`, 0 by default, so the other
+  comparisons draw the programs that they draw now. With it, a function gets a random `requires` and `provides`, which read its arguments and its
+  result and call only the functions before it, sometimes with a level, also the default one.
+- The edits: a new body that keeps the conditions, a new condition, a condition less, a new level, a new function as in the kind `proof`, a new
+  name, a deletion and a merge.
+- After each edit, the round asks `test --safety 2`, `--safety 1` and `--safety 0`, and checks the five things of section 11:
+  1. At each level, the outcomes are those of the server in Julia with an empty store and `GIULIA_SETTINGS` at this level.
+  2. At level 2, stock Julia gives each outcome, through `add_condition_checks`, and a run that a condition ends ends there at the same condition.
+  3. A test that no condition ends at level 2 has the same outcome at the levels 1 and 0.
+  4. The text that `show` gives, sent back with `set --whole`, changes no part.
+  5. One edit in ten is a pair: one branch changes the body of a method with a condition, another branch changes a condition of the same method,
+     and the merge of the two has no conflict and has both changes.
+
+**Part 3: the faults.** `run-faults.jl random 2000` puts the faults into the compiler with its conditions. For each fault that a test finds, the
+run reads the output of the test process: a broken condition there names a slot of the compiler. The report counts the faults that end at a
+condition, and how many of these name the function with the fault, a function that calls it, or one that it calls, by the calls of the compiler
+program. The count has no limit.
+
+**Part 4: the measures** of section 11, in a new probe [condition-measures.jl](../../probe/condition-measures.jl):
+
+1. **Measure 1:** the other plans also changed the compiler since step 1, so the measure takes each land of this plan alone: `bee758b` for
+   steps 1 to 3, `3c1515b` for step 4 and `932e76e` for step 5. The machine code of the compiler before and after each land compiles the same
+   source, 7 times each in turns, as count 3 of step 1 did. The sum of the three differences is the cost of this plan.
+2. **Measures 2 and 3:** a method with `requires(0 <= a && a <= b)`, called in a loop by an executable, at level 2, against the same method with
+   the comparisons as `if` and `error`; and the machine code of the method at level 0 against the method without the condition.
+3. **Measure 4:** a program with 10,000 functions, of which 1,000 have a condition: `test`, then `test --safety 1`, so the code of both levels
+   exists, and then the time of `test --safety 1` after one more `test`.
+4. **Measure 5:** the executable of a program without conditions, before and after each land of this plan, as in measure 1.
+5. **Measure 6:** the compile of the same source by the machine code of the compiler with its conditions, built at level 2 and at level 0.
