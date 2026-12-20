@@ -281,7 +281,7 @@ function compute_cycle_facts(program::Program, slot::Int)
     for index in 1:length(members)
         facts = read_local_facts(program, texts[index])
         push!(all_facts, facts)
-        push!(summaries, Summary(facts.is_known, 0, 0, 0, false))
+        push!(summaries, make_first_summary(facts.is_known))
         set_slot_place!(places, members[index], index)
     end
     called = Int[]                           # the methods outside of the cycle that its methods call

@@ -2173,6 +2173,41 @@ finds each of them, one after the other, and then starts the computation again.
 - **Shown by:** the tests of [decision 118](#118-the-cycles-of-calls-are-data-and-a-summary-reads-the-summaries-of-the-methods-that-its-method-calls),
   whose questions use it, and the random comparison `questions`, where each kept answer is equal to a new one.
 
+## 120. A fact of a method is yes, no or unknown, and its summary names the step of the method that is the cause
+
+**Built in [Summary.gl](../../compiler/Summary.gl), [Question.gl](../../compiler/Question.gl) and [FactsAnswer.gl](../../server/FactsAnswer.gl)** by
+step 1 of [the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **A proposal.** The summary of a
+method has a value and a cause for each fact. The two facts are those that the rule of the conditions reads
+([decision 105](#105-a-condition-only-reads-and-the-summary-of-a-method-says-what-the-method-can-change)): "reads only", which is no when the method can change an object of an
+argument, and "no effect outside of the program".
+
+- **Three values:** yes, no and unknown. Nothing is known about a method with an error, about a method that the compiler can not check, and about
+  a method that calls one of them. A no is a claim that a step of the code shows, and an unknown is not. A rule that needs a yes refuses both, and
+  its message can say which one it found.
+- **The cause is a step of the method itself:** the first step of its local facts that made the fact no or unknown. It is a write, an effect
+  outside, or a call of a method whose summary has this value. The cause 0 says that the method itself is the cause, as for a method with an error.
+- **`giulia explain <branch> <method> --facts`** shows the facts. For a cause, the server reads the step in the summary of the method, then the
+  summary of the method that the step calls, down to the method whose own write or effect is the cause. Each step has its line in the text that an
+  agent reads ([server.md](../package/server/server.md#the-facts-of-a-method)).
+- **One question for each fact:** `ASK_READS_ONLY` gives the value and the objects that the method can change, and `ASK_NO_OUTSIDE_EFFECT` gives
+  the value. Their answers have no cause. So a reader of one fact is not computed again when a step moves, or when only the other fact changes.
+- **Why not the whole way in each summary:** the summary of each method above then changes when a step moves in a method far below. With the own
+  step, an edit that moves a step changes the summary of its method only. The summary of each caller is computed again one time and stays.
+- **In a cycle of calls** the solution of the cycle keeps the first step that it finds. The methods of a cycle have the order of their names, so the
+  same program gives the same cause. Another order can give another step, which is a cause as well: the probe solves the methods of the compiler
+  in an order of its own and gets another step for 81 of 1,155 methods, each of them in a cycle.
+- **Rejected:** a question of its own for the cause. The solution of the summary finds the cause with no more work, and a second question for each
+  fact needs a record more for each method. *Also rejected:* the line of the step in the summary. A line changes with each line above it, and the
+  number of a step changes only when the code before it gets a step more or less.
+- **A limit:** a step in code that the compiler makes has no line: the code of a method with keywords for a call without them, and a method of
+  default values. The entry names the method and what the step does.
+- **Cost:** two numbers for each fact in a summary. The summaries of the 1,155 methods of the compiler need 0.027 s with the causes, as before,
+  and 25.8 MB in place of 24 MB.
+- **Shown by:** "a fact of a method is yes, no or unknown, and the question about a fact does not hold its cause" in
+  [QuestionTest.jl](../../test/QuestionTest.jl), where an edit that moves a step computes the facts of no caller again, and "explain gives the facts
+  of a method, each with its cause" in [NewServerTest.jl](../../test/NewServerTest.jl), with a way through calls, a cycle of calls, an error, and a
+  method with keywords.
+
 ## Open decisions
 
 | Question | Used now |

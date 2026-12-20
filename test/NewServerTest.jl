@@ -557,6 +557,128 @@ end
         end
     end
 
+    @testset "explain gives the facts of a method, each with its cause" begin
+        program = """
+            function get_size(values::Vector{Int})
+                return length(values)
+            end
+            function add(values::Vector{Int}, value::Int)
+                total = get_size(values)
+                push!(values, value)
+                return total
+            end
+            function add_two(others::Vector{Int}, values::Vector{Int})
+                total = get_size(others)
+                add(values, 1)
+                return total + add(values, 2)
+            end
+            function clean(values::Vector{Int})
+                total = get_size(values)
+                GC.gc()
+                return total
+            end
+            function set_first(values::Vector{Int})
+                values[1] = 0
+                return clean(values)
+            end
+            function broken(values::Vector{Int})
+                return missing_function(values)
+            end
+            function uses_broken(values::Vector{Int})
+                return get_size(values) + broken(values)
+            end
+            function broken_typed(values::Vector{Int})::Int
+                return missing_function(values)
+            end
+            function uses_typed(values::Vector{Int})
+                total = get_size(values)
+                return total + broken_typed(values)
+            end
+            function walk(values::Vector{Int}, count::Int)::Int
+                if count == 0
+                    return 0
+                end
+                return step(values, count - 1)
+            end
+            function step(values::Vector{Int}, count::Int)::Int
+                push!(values, count)
+                return walk(values, count)
+            end
+            function walk(values::Vector{Int})
+                return walk(values, 3)
+            end
+            struct Bundle
+                left::Vector{Int}
+                right::Int
+            end
+            function Bundle(left::Vector{Int})
+                return Bundle(left, add(left, 1))
+            end
+            function keep(values::Vector{Int}; size::Int = 1)
+                return add(values, size)
+            end
+            """
+        write_cause(steps) = string("\"cause\": [", join((string("{\"method\": \"", method, "\", ", line == 0 ? "" : "\"line\": $line, ", "\"step\": \"", step, "\"}")
+                                                         for (method, line, step) in steps), ", "), "]")
+        yes = "\"value\": \"yes\""
+        changes(argument, steps...) = string("\"value\": \"no\", \"changes\": [\"", argument, "\"], ", write_cause(steps))
+        has_effect(steps...) = string("\"value\": \"no\", ", write_cause(steps))
+        unknown(steps...) = string("\"value\": \"unknown\", ", write_cause(steps))
+        write_facts(method, reads_only, no_outside_effect) =
+            string("{\"method\": \"", method, "\", \"facts\": {\"reads_only\": {", reads_only, "}, \"no_outside_effect\": {", no_outside_effect, "}}}")
+        write_answer(methods...) = (0, string("{\"methods\": [", join(methods, ", "), "]}\n"))
+        mktempdir() do folder
+            with_new_server(folder) do send
+                explain(method) = send("explain", "main", method, "--facts")
+                send("set", "main"; input = program)
+                push_step = ("add(Vector{Int}, Int)", 3, "`push!` changes a value")
+                call_of_add(method, line) = (method, line, "calls add(Vector{Int}, Int)")
+                @test explain("get_size") == write_answer(write_facts("get_size(Vector{Int})", yes, yes))
+                @test explain("add") == write_answer(write_facts("add(Vector{Int}, Int)", changes("values", push_step), yes))
+                # A cause goes through the calls, down to the method whose own step it is. Only the second argument of `add_two` changes.
+                add_two = "add_two(Vector{Int}, Vector{Int})"
+                @test explain(add_two) == write_answer(write_facts(add_two, changes("values", call_of_add(add_two, 3), push_step), yes))
+                gc_step = ("clean(Vector{Int})", 3, "`GC.gc` has an effect outside of the program")
+                @test explain("clean") == write_answer(write_facts("clean(Vector{Int})", yes, has_effect(gc_step)))
+                # Each fact has its own cause.
+                @test explain("set_first") ==
+                      write_answer(write_facts("set_first(Vector{Int})", changes("values", ("set_first(Vector{Int})", 2, "an assignment changes a value")),
+                                               has_effect(("set_first(Vector{Int})", 3, "calls clean(Vector{Int})"), gc_step)))
+                # Nothing is known about a method with an error, about a method that the compiler can not check, and about a method that calls one of them.
+                has_error = unknown(("broken(Vector{Int})", 0, "has an error"))
+                @test explain("broken") == write_answer(write_facts("broken(Vector{Int})", has_error, has_error))
+                no_check = unknown(("uses_broken(Vector{Int})", 0, "the compiler can not check it, because broken(Vector{Int}) has an error"))
+                @test explain("uses_broken") == write_answer(write_facts("uses_broken(Vector{Int})", no_check, no_check))
+                through_call = unknown(("uses_typed(Vector{Int})", 3, "calls broken_typed(Vector{Int})"), ("broken_typed(Vector{Int})", 0, "has an error"))
+                @test explain("uses_typed") == write_answer(write_facts("uses_typed(Vector{Int})", through_call, through_call))
+                # The two methods of a cycle of calls: the cause of each one ends at the step of `step`. A name gives each of its methods.
+                step_cause = ("step(Vector{Int}, Int)", 2, "`push!` changes a value")
+                walk_cause = ("walk(Vector{Int}, Int)", 5, "calls step(Vector{Int}, Int)")
+                walk_facts = write_facts("walk(Vector{Int}, Int)", changes("values", walk_cause, step_cause), yes)
+                @test explain("step") == write_answer(write_facts("step(Vector{Int}, Int)", changes("values", step_cause), yes))
+                @test explain("walk(Vector{Int}, Int)") == write_answer(walk_facts)
+                @test explain("walk") == write_answer(walk_facts, write_facts("walk(Vector{Int})", changes("values", ("walk(Vector{Int})", 2, "calls walk(Vector{Int}, Int)"),
+                                                                                                           walk_cause, step_cause), yes))
+                # A struct gives the methods that make it. The code for a call without keywords has no line, and the body of the method has its lines.
+                @test explain("Bundle") == write_answer(write_facts("Bundle(Vector{Int})", changes("left", call_of_add("Bundle(Vector{Int})", 2), push_step), yes))
+                @test explain("keep") == write_answer(write_facts("keep(Vector{Int})", changes("values", ("keep(Vector{Int})", 0, "calls keep(Vector{Int}; size::Int)"),
+                                                                                               call_of_add("keep(Vector{Int}; size::Int)", 2), push_step), yes))
+                @test explain("nothing_here") == (1, "{\"error\": \"the branch main has no method nothing_here\"}\n")
+                @test explain("Bundle.left") == (1, "{\"error\": \"the branch main has no method Bundle.left\"}\n")
+                @test send("explain", "main", "--facts") == send("explain", "main", "add", "--facts", "more") == (1, Giulia.USAGE)
+                # An edit moves the step of `add`: the cause has the new line. Then `add` writes no more, and each method that changed its argument
+                # through `add` only reads it.
+                send("set", "main"; input = "function add(values::Vector{Int}, value::Int)\n total = get_size(values)\n total = total + 1\n push!(values, value)\n return total\nend\n")
+                @test explain(add_two) == write_answer(write_facts(add_two, changes("values", call_of_add(add_two, 3), ("add(Vector{Int}, Int)", 4, "`push!` changes a value")), yes))
+                send("set", "main"; input = "function add(values::Vector{Int}, value::Int)\n return get_size(values) + value\nend\n")
+                @test explain("add") == write_answer(write_facts("add(Vector{Int}, Int)", yes, yes))
+                @test explain(add_two) == write_answer(write_facts(add_two, yes, yes))
+                @test explain("keep") == write_answer(write_facts("keep(Vector{Int})", yes, yes))
+            end
+        end
+        @test chomp(with_server(server -> ask_server(server, "explain", "main", "add", "--facts").text)) == "{\"error\": \"only the server in the language takes --facts\"}"
+    end
+
     @testset "a test that calls a slot with keywords or of default values is blocked by the definition of its method" begin
         program = """
             function bad()

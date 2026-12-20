@@ -87,8 +87,8 @@ is yes by the declaration. At level 2 a run that breaks the measure ends with a 
   runs". A fact with data has it: the arguments and the fields of fact 2, the kinds of faults of fact 3, the bounds of fact 7.
 - **The objects of step 4 stay.** An argument and its parts are two objects, and the objects that a method made are one object. Step 8 decides if
   fact 11 needs an object for each place that makes a value.
-- **The facts are in the store** as answers, as the summary of step 4 is. `explain` shows the facts of a method, with the cause of each `no` and
-  `unknown`.
+- **The facts are in the store** as answers, as the summary of step 4 is. `explain <branch> <method> --facts` shows the facts of a method, with
+  the cause of each `no` and `unknown`. The summary names the step of the method itself, and `explain` follows the calls from there.
 
 ## 5. A declaration
 
@@ -273,7 +273,7 @@ the cycles of calls as data it holds: 0.35 times the time and 0.28 times the mem
   condition.
 - **The store** gets the part `declares` and a new form. The seed is made again.
 - **The run process** gets the faults of a broken declaration, and the checks of facts 1, 2, 4, 5, 6 and 7 at level 2.
-- **The commands:** `explain` shows the facts. `list` and `compare` show the part `declares`.
+- **The commands:** `explain <branch> <method> --facts` shows the facts. `list` and `compare` show the part `declares`.
 - **The documents** get a decision for each proposal of section 2 and for each fact, and the questions of the facts in
   [questions.md](../../documentation/package/compiler/questions.md).
 
@@ -498,9 +498,11 @@ and [119](../../documentation/design/architecture-decisions.md#119-a-computation
   at the seed 1003, which is the known difference of `main`. The probe on the last code of the part, with 1,144 functions: no summary and no
   cycle differs from its own solution.
 
-**Part 4: the facts in the summary.** A fact has the values yes, no and unknown, with the cause of a no and of an unknown; one question for each
-fact gives its part of the summary; `explain` shows the facts of a method. The only facts are those of step 4 of the conditions: the writes and
-the effect outside. The design, as a proposal:
+**Part 4: the facts in the summary.** Done 2026-12-20, with
+[decision 120](../../documentation/design/architecture-decisions.md#120-a-fact-of-a-method-is-yes-no-or-unknown-and-its-summary-names-the-step-of-the-method-that-is-the-cause),
+which is a proposal. A fact has the values yes, no and unknown, with the cause of a no and of an unknown; one question for each fact gives its
+part of the summary; `explain` shows the facts of a method. The only facts are those of step 4 of the conditions: the writes and the effect
+outside.
 
 - **Two facts:** "reads only", which is no when the method can change an object of an argument, and "no effect outside of the program". The
   summary keeps the objects that step 4 of the conditions gave it, because a caller needs them for its own solution.
@@ -508,13 +510,31 @@ the effect outside. The design, as a proposal:
   write, an effect, or a call of a method whose summary has this value. `explain` follows the calls to the method whose own step is the cause,
   and shows the whole way with the line of each step. *Why not the last method of the way in each summary:* each summary above then changes when
   the cause moves in a method far below, and the way between is lost.
-- **An unknown without a step** is about the method itself: it has an error, it has no definition, or its questions wait for each other.
-  `explain` finds which one.
+- **An unknown without a step** is about the method itself: it has an error, or the compiler can not check it because another definition has an
+  error. `explain` finds which one, and names the definition with the error.
 - **One question for each fact** gives the value and the data of the fact, without the cause: `ASK_READS_ONLY` with the objects that change,
   and `ASK_NO_OUTSIDE_EFFECT`. So a reader of a fact computes again only when the value or the data changes, and not when a step moves.
-- **`explain <branch> <method>`** gives the facts of a method. For a test, it gives the facts and the reason why the test does not pass.
+- **The command is `explain <branch> <method> --facts`.** The name of a test is the name of a method, and `explain <branch> <test>` says why the
+  test does not pass. So the facts have an option of their own, and the two answers do not mix. The name can be a method, a function, which gives
+  each of its methods, or a struct, which gives the methods that make it. Only the server in the language has the command.
+- **The line of a step** is the line in the text that an agent reads, as the line of an error is. The compiler gives the node of the step and the
+  definition whose text has the node (`find_code_definition`), and the server finds the line.
 - **The room of the kinds:** the store has room for 31 kinds of questions, and these two are the kinds 28 and 29. Part 5 makes the room larger
   with the new form of the store, because the eleven facts need more.
+- **What the work changed:** `Summary` has the lists `values` and `causes` in place of the flag of the effect. A solution keeps the first step
+  that changes an object of an argument, the first step with an effect, and the first call of a method about which nothing is known.
+  `make_body_facts` gives the local facts with the node of each step, and `find_cause_step` reads one step of them for a person.
+  [FactsAnswer.gl](../../server/FactsAnswer.gl) is the command. The probe compares the values of the summaries between its orders, and counts
+  the causes that differ.
+- **A limit:** a step in code that the compiler makes has no line: the code of a method with keywords for a call without them, and a method of
+  default values. The entry names the method and what the step does.
+- **Not tested:** the text of an unknown from a circle of questions, "the questions about it wait for each other". No program that I tried gives
+  such a circle for a summary, because the cycles of calls are data.
+- **The cost:** the summaries of the 1,155 methods of the compiler need 0.027 s with the causes, as in part 3, and 25.8 MB in place of 24 MB. The
+  probe gets another step as the cause for 81 methods, each of them in a cycle of calls, and the same values for each method.
+- **Checked:** the 39 test files pass (70,711 checks). 8 rounds of each of 19 random comparisons give no difference, except `servers` and `store`
+  at the seed 1003, which is the known difference of `main`. The probe on the code of the part, with 1,155 functions: no value of a summary and
+  no cycle differs from its own solution.
 
 **Part 5: the part `declares`.** The part in the store with its merge, the new form of the store and a new seed; the local facts hold the
 declarations. No fact has a declaration yet, so the part is empty in each program, and the text form comes with the first fact that has one.

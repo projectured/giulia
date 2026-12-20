@@ -31,7 +31,9 @@ const ASK_CALLS = 24                         # the methods that the function in 
 const ASK_CYCLES = 25                        # the cycles of calls of the program; its name is `NAME_MODULE`
 const ASK_CYCLE = 26                         # the methods of the cycle of calls of the method in a slot, one in each line, or "" for a method in no cycle
 const ASK_CYCLE_FACTS = 27                   # the summary of each method of the cycle of calls whose first method is in a slot
-const KIND_COUNT = 27
+const ASK_READS_ONLY = 28                    # the fact that the method in a slot changes no object of its arguments, and the objects that it can change
+const ASK_NO_OUTSIDE_EFFECT = 29             # the fact that the method in a slot has no effect outside of the program
+const KIND_COUNT = 29
 
 const STATE_NEW = 1                          # no answer for this program is known
 const STATE_MARKED = 2                       # the answer is from before an edit that the question can reach
@@ -85,7 +87,7 @@ end
 # A function can wait for the result type of another one through a long chain of calls. So these questions do not call each
 # other: the computation stops, and `find_answer!` continues with the question that it needs.
 function is_in_chain(kind::Int)
-    return kind >= ASK_RESULT_TYPE && kind <= ASK_CODE || kind >= ASK_LOCAL_FACTS && kind <= ASK_BODY || kind >= ASK_CALLS && kind <= ASK_CYCLE_FACTS
+    return kind >= ASK_RESULT_TYPE && kind <= ASK_CODE || kind >= ASK_LOCAL_FACTS && kind <= ASK_BODY || kind >= ASK_CALLS && kind <= ASK_NO_OUTSIDE_EFFECT
 end
 
 function is_input(kind::Int)
@@ -700,6 +702,10 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_local_facts(program, name)
     elseif kind == ASK_SUMMARY
         return compute_summary(program, name)
+    elseif kind == ASK_READS_ONLY
+        return compute_fact(program, FACT_READS_ONLY, name)
+    elseif kind == ASK_NO_OUTSIDE_EFFECT
+        return compute_fact(program, FACT_NO_OUTSIDE_EFFECT, name)
     end
     error("there is no such question")
 end

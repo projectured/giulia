@@ -42,6 +42,7 @@ ASK_BODY ──> ASK_CALLS ──┐
 ASK_ALL_METHODS ─────────┴──> ASK_CYCLES ──> ASK_CYCLE ──┐
 ASK_TREE, ASK_LAYOUT, ASK_SELECTION ──> ASK_LOCAL_FACTS ─┴──> ASK_SUMMARY <──> ASK_CYCLE_FACTS
                                                                    │
+                                                                   ├──> ASK_READS_ONLY, ASK_NO_OUTSIDE_EFFECT
                                                                    v
                                                ASK_FUNCTION of a method with a condition
 ```
@@ -69,7 +70,9 @@ layer. `ASK_FUNCTION` adds the errors of the rules that need facts, and each rea
 | `ASK_CYCLES` | the cycles of calls of the program: each set of methods that reach each other through calls, and each method that calls itself. Its name is the fixed name `module`. It reads the calls of each method of `ASK_ALL_METHODS`, and of each slot without a definition that a method reaches, such as a method of default values. A method in no cycle is not in the answer, so the answer changes only when a cycle comes, goes, grows or gets smaller. |
 | `ASK_CYCLE` | the methods of the cycle of calls of one method, or an empty text. The answer of a method stays when a cycle of other methods changes. |
 | `ASK_CYCLE_FACTS` | the summary of each method of one cycle of calls, and its name is the first method of the cycle. It solves the local facts of the methods of the cycle together, with the summary of each method that they call outside of the cycle, until no summary changes. |
-| `ASK_SUMMARY` | which objects of its arguments a method can change, which ones its result can be, which ones a new result can hold, and whether it has an effect outside of the program. A method in no cycle of calls solves its local facts one time, with the summary of each method that it calls. A method in a cycle has its part of `ASK_CYCLE_FACTS`. So a summary reads only summaries of methods that can not reach its own method ([decision 118](../../design/architecture-decisions.md#118-the-cycles-of-calls-are-data-and-a-summary-reads-the-summaries-of-the-methods-that-its-method-calls)). |
+| `ASK_SUMMARY` | which objects of its arguments a method can change, which ones its result can be, which ones a new result can hold, and its facts. A fact is yes, no or unknown, and a no and an unknown name the first step of the method itself that made the fact so: a write, an effect, or a call ([decision 120](../../design/architecture-decisions.md#120-a-fact-of-a-method-is-yes-no-or-unknown-and-its-summary-names-the-step-of-the-method-that-is-the-cause)). A method in no cycle of calls solves its local facts one time, with the summary of each method that it calls. A method in a cycle has its part of `ASK_CYCLE_FACTS`. So a summary reads only summaries of methods that can not reach its own method ([decision 118](../../design/architecture-decisions.md#118-the-cycles-of-calls-are-data-and-a-summary-reads-the-summaries-of-the-methods-that-its-method-calls)). |
+| `ASK_READS_ONLY` | the fact that a method changes no object of its arguments: yes, no or unknown, and the objects that it can change. It comes from `ASK_SUMMARY` and has no cause, so it stays when only a step moves or when only the other fact changes. |
+| `ASK_NO_OUTSIDE_EFFECT` | the fact that a method has no effect outside of the program: yes, no or unknown, from `ASK_SUMMARY`, without the cause |
 | `ASK_COPY` | for a small function the answer of `ASK_FUNCTION`, and for each other function an empty text |
 | `ASK_CODE` | the slots whose numbers the code needs, and the whole text for LLVM of a function, with the copies of the small functions that it calls. For the definition of a method with keywords, the small code for a call without keywords. For the slot of a C function, the text of the block that gives its address. For the slot of a type, the description of the type. For the four slots behind a call with values of open types and the block `has f(T)` of a `hasmethod`, their code or their block ([decision 106](../../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). |
 | `ASK_TRACED_CODE` | the text of a function for the report of a fault, which tells each call and each write |
@@ -92,7 +95,7 @@ The slot of a method has the name of its function and the types of its arguments
 4. **A computation** makes a new answer with a new record (`compute_record!`).
 
 The type of a function can depend on the next function, and so on. So the questions from `ASK_RESULT_TYPE` to `ASK_CODE`, `ASK_LOCAL_FACTS`,
-`ASK_SUMMARY`, `ASK_BODY` and those from `ASK_CALLS` to `ASK_CYCLE_FACTS` do not call each other. When such an answer is missing, the computation stops. A loop, `find_answer!`, computes the missing answer and then starts the computation
+`ASK_SUMMARY`, `ASK_BODY` and those from `ASK_CALLS` to `ASK_NO_OUTSIDE_EFFECT` do not call each other. When such an answer is missing, the computation stops. A loop, `find_answer!`, computes the missing answer and then starts the computation
 again ([decision 27](../../design/architecture-decisions.md#27-a-question-that-waits-stops-and-a-loop-continues)). The loop also sees a circle: the
 missing question waits already. An answer from a circle of functions that call each other has no record, so the compiler computes it again each
 time that an edit can reach it. Each answer from a circle is a text that its readers can read: the answer about a method is that of the check of
@@ -170,7 +173,7 @@ input finds each stored answer that read it, and the request writes no answer of
 | [Layout.gl](../../../compiler/Layout.gl) | `ASK_LAYOUT`: the fields of a struct |
 | [Selection.gl](../../../compiler/Selection.gl) | `ASK_SELECTION`: the methods that fit a call best |
 | [Checker.gl](../../../compiler/Checker.gl) | `ASK_BODY`, `ASK_FUNCTION` and `ASK_RESULT_TYPE`: the types and the errors of a function |
-| [Summary.gl](../../../compiler/Summary.gl) | `ASK_LOCAL_FACTS` and `ASK_SUMMARY`, and the rule that a condition only reads |
+| [Summary.gl](../../../compiler/Summary.gl) | `ASK_LOCAL_FACTS`, `ASK_SUMMARY`, the question of each fact and the step that is the cause of a fact, and the rule that a condition only reads |
 | [Cycle.gl](../../../compiler/Cycle.gl) | `ASK_CALLS`, `ASK_CYCLES`, `ASK_CYCLE` and `ASK_CYCLE_FACTS`: the cycles of calls as data |
 | [CodeText.gl](../../../compiler/CodeText.gl) | `ASK_COPY`, `ASK_CODE` and `ASK_TRACED_CODE` |
 | [Request.gl](../../../compiler/Request.gl) | `ASK_REQUEST` |

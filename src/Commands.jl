@@ -43,6 +43,8 @@ const USAGE = """
       giulia test <branch>                      give the result of each test
       giulia explain <branch> <test>            say why a test does not pass: the first call that gives another
                                                 result than in the last program where the test passed
+      giulia explain <branch> <method> --facts  give the facts of a method: whether it only reads its arguments, and
+                                                whether it has no effect outside of the program, each with its cause
       giulia run <branch> [<milliseconds>]      run the program until this command ends, and print each state and
                                                 each edit that it takes; the time is the pause between two steps
       giulia start <branch> <name> [--no-backup]
@@ -109,6 +111,8 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
     # This server runs at the safety level of `GIULIA_SETTINGS`.
     command in ("test", "explain", "run", "start", "build") && "--safety" in parameters &&
         throw(RequestException("only the server in the language takes --safety"))
+    command == "explain" && "--facts" in parameters &&
+        throw(RequestException("only the server in the language takes --facts"))
     if command == "branch" && length(parameters) == 2
         return answer_branch!(server, parameters...)
     elseif command == "delete-branch" && length(parameters) == 1

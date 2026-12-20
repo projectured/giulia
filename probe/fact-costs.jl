@@ -9,8 +9,9 @@
 #                time, and a cycle until no summary of it changes;
 #   one time     the cycles of calls of the whole program are solved one time, the called ones first, as the compiler does.
 #
-# Each order must give the same summary for each method, and so must the answer of the compiler. The probe checks this, and that the cycles of
-# calls of the compiler are those of the local facts.
+# Each order must give the same values of the summary of each method, and so must the answer of the compiler. The probe checks this, and that
+# the cycles of calls of the compiler are those of the local facts. The step that a summary names as the cause of a fact can differ between two
+# orders in a cycle of calls, so the probe only counts the answers of the compiler with another cause than the order "one time", and each of them must be in a cycle.
 #
 #   julia --project probe/fact-costs.jl [<rounds of part 1>]
 using Giulia
@@ -133,7 +134,11 @@ function find_components(calls)
 end
 
 const C = CompilerInJulia
-start_summary(facts) = C.Summary(facts.is_known, 0, 0, 0, false)
+start_summary(facts) = C.make_first_summary(facts.is_known)
+
+"Whether two summaries say the same about their method. The causes of their facts can differ."
+has_same_values(summary, other) = summary.is_known == other.is_known && summary.changed == other.changed && summary.given == other.given && summary.held == other.held &&
+                                  summary.values == other.values
 
 "Solve some methods in rounds, in an order, until no summary changes. Return the count of solutions."
 function solve_in_rounds!(summaries, solutions, all_facts, methods)
@@ -194,13 +199,18 @@ function count_work()
     one_time_solved = sum(component_solved)
     final = copy(summaries)
     # the answers of the compiler
-    answers_differ = cycles_differ = 0
+    answers_differ = causes_differ = cycles_differ = 0
+    is_cycle(component) = length(component) > 1 || component[1] in calls[component[1]]
     for method in 1:count
         number = C.get_number!(program.names, names[method])
         C.find_answer!(program, C.get_question!(program, C.ASK_SUMMARY, number))
-        C.is_same_summary(C.read_summary(C.ask(program, C.ASK_SUMMARY, number)), final[method]) || (answers_differ += 1)
+        answer = C.read_summary(C.ask(program, C.ASK_SUMMARY, number))
+        has_same_values(answer, final[method]) || (answers_differ += 1)
+        if answer.causes != final[method].causes
+            is_cycle(components[component_of[method]]) || error("$(names[method]): another cause than one time, outside of a cycle of calls")
+            causes_differ += 1
+        end
     end
-    is_cycle(component) = length(component) > 1 || component[1] in calls[component[1]]
     found_cycles = Set(Set(names[component]) for component in components if is_cycle(component))
     compiler_cycles = Set(Set(String.(split(block, '\n'))) for block in split(C.ask(program, C.ASK_CYCLES, C.NAME_MODULE), "\n\n"; keepempty = false))
     cycles_differ = length(symdiff(found_cycles, compiler_cycles))
@@ -212,7 +222,7 @@ function count_work()
         reach = find_reach(calls, method)
         reset!(summaries, solutions, all_facts, reach)
         solved = solve_in_rounds!(summaries, solutions, all_facts, reverse(reach))
-        C.is_same_summary(summaries[method], final[method]) || error("$(names[method]): another summary by the whole reach than one time")
+        has_same_values(summaries[method], final[method]) || error("$(names[method]): another summary by the whole reach than one time")
         read_reach += length(reach)
         solved_reach += solved
         push!(reach_sizes, length(reach))
@@ -225,7 +235,7 @@ function count_work()
         reset!(summaries, solutions, all_facts, reach)
         reached_components = sort!(unique(component_of[reach]))
         solve_components!(summaries, solutions, all_facts, calls, components[reached_components])
-        C.is_same_summary(summaries[method], final[method]) || error("$(names[method]): another summary by components than one time")
+        has_same_values(summaries[method], final[method]) || error("$(names[method]): another summary by components than one time")
     end
     cycles = filter(is_cycle, components)
     return (; methods = count, components = length(components), cycles = length(cycles), largest_cycle = maximum(length, components),
@@ -233,7 +243,7 @@ function count_work()
             reach_sum = sum(reach_sizes), rounds_median = median(rounds), rounds_largest = maximum(rounds), read_reach, solved_reach, solved_components,
             edit_solved_median = median(edit_solved), edit_solved_largest = maximum(edit_solved), edit_read_median = median(edit_read),
             edit_read_largest = maximum(edit_read),
-            one_time_solved, answers_differ, cycles_differ, local_facts_time, reach_time, components_time, one_time)
+            one_time_solved, answers_differ, causes_differ, cycles_differ, local_facts_time, reach_time, components_time, one_time)
 end
 
 function main()

@@ -188,6 +188,92 @@ end
     @test get_answer(program, Compiler.ASK_CYCLE_FACTS, "f(Vector{Int}, Int)") == ""
 end
 
+@testset "a fact of a method is yes, no or unknown, and the question about a fact does not hold its cause" begin
+    source = """
+        function get_size(values::Vector{Int})
+            return length(values)
+        end
+        function add(values::Vector{Int}, value::Int)
+            total = get_size(values)
+            push!(values, value)
+            return total
+        end
+        function add_two(others::Vector{Int}, values::Vector{Int})
+            add(values, 1)
+            return get_size(others)
+        end
+        function show_two(others::Vector{Int}, values::Vector{Int})
+            return add_two(others, values) > 0
+        end
+        function clean(values::Vector{Int})
+            GC.gc()
+            return get_size(values)
+        end
+        function broken(values::Vector{Int})::Int
+            return missing_function(values)
+        end
+        function uses_broken(values::Vector{Int})
+            return get_size(values) + broken(values)
+        end
+        """
+    program = ask_about(source)
+    slots = sort!(get_slots(program))
+    @test slots == ["add(Vector{Int}, Int)", "add_two(Vector{Int}, Vector{Int})", "broken(Vector{Int})", "clean(Vector{Int})", "get_size(Vector{Int})",
+                    "show_two(Vector{Int}, Vector{Int})", "uses_broken(Vector{Int})"]
+    yes, no, unknown = Compiler.FACT_YES, Compiler.FACT_NO, Compiler.FACT_UNKNOWN
+    read_fact(kind, slot) = Compiler.read_fact_value(get_answer(program, kind, slot))
+    "For each method: whether it only reads, the objects of its arguments that it can change, and whether it has no effect outside of the program."
+    read_facts() = [(read_fact(Compiler.ASK_READS_ONLY, slot), Compiler.read_fact_changes(get_answer(program, Compiler.ASK_READS_ONLY, slot)),
+                     read_fact(Compiler.ASK_NO_OUTSIDE_EFFECT, slot)) for slot in slots]
+    # The object of the first argument has the bit 1, and the object of the second one the bit 2.
+    @test read_facts() == [(no, 1, yes), (no, 2, yes), (unknown, 0, unknown), (yes, 0, no), (yes, 0, yes), (no, 2, yes), (unknown, 0, unknown)]
+    "The step that is the cause of a fact of a method: its kind and its name, or `nothing` when the method itself is the cause."
+    function find_cause(slot, fact)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        summary.causes[fact] == 0 && return nothing
+        cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, slot), summary.causes[fact])
+        return (cause.kind, program.names.texts[cause.name])
+    end
+    reads_only, no_outside_effect = Compiler.FACT_READS_ONLY, Compiler.FACT_NO_OUTSIDE_EFFECT
+    @test find_cause("add(Vector{Int}, Int)", reads_only) == (Compiler.STEP_STORE, "push!")
+    @test find_cause("add_two(Vector{Int}, Vector{Int})", reads_only) == (Compiler.STEP_CALL, "add(Vector{Int}, Int)")
+    @test find_cause("show_two(Vector{Int}, Vector{Int})", reads_only) == (Compiler.STEP_CALL, "add_two(Vector{Int}, Vector{Int})")
+    @test find_cause("clean(Vector{Int})", no_outside_effect) == (Compiler.STEP_EFFECT, "GC.gc")
+    @test find_cause("uses_broken(Vector{Int})", reads_only) == find_cause("uses_broken(Vector{Int})", no_outside_effect) == (Compiler.STEP_CALL, "broken(Vector{Int})")
+    # A fact that is yes has no cause, and the cause of an unknown of a method with an error is the method itself.
+    @test [find_cause(slot, fact) for slot in ("get_size(Vector{Int})", "broken(Vector{Int})") for fact in (reads_only, no_outside_effect)] == fill(nothing, 4)
+    @test find_cause("add(Vector{Int}, Int)", no_outside_effect) === find_cause("clean(Vector{Int})", reads_only) === nothing
+
+    "Give a method another text, and return the facts, and the questions of some kinds that the compiler computed again."
+    function edit(slot, text)
+        empty!(program.computed)
+        Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), text)
+        Compiler.update_program!(program)
+        facts = read_facts()
+        list_computed(kind) = sort!([program.names.texts[question.name] for question in program.questions[program.computed] if question.kind == kind])
+        return (; facts, summaries = list_computed(Compiler.ASK_SUMMARY), reads_only = list_computed(Compiler.ASK_READS_ONLY),
+                no_outside_effect = list_computed(Compiler.ASK_NO_OUTSIDE_EFFECT))
+    end
+    first_facts = read_facts()
+    read_summary_text(slot) = get_answer(program, Compiler.ASK_SUMMARY, slot)
+    first_summary = read_summary_text("add(Vector{Int}, Int)")
+    # One call more before the `push!` moves the step that is the cause. The summary of `add` changes, so the summary of its caller and the
+    # facts of `add` are computed again, and they stay. So the summary of `show_two` and the facts of `add_two` have no new computation.
+    moved = "function add(values::Vector{Int}, value::Int)\n total = get_size(values) + get_size(values)\n push!(values, value)\n return total\nend"
+    @test edit("add(Vector{Int}, Int)", moved) == (; facts = first_facts, summaries = ["add(Vector{Int}, Int)", "add_two(Vector{Int}, Vector{Int})"],
+                                                   reads_only = ["add(Vector{Int}, Int)"], no_outside_effect = ["add(Vector{Int}, Int)"])
+    @test read_summary_text("add(Vector{Int}, Int)") != first_summary
+    @test find_cause("add(Vector{Int}, Int)", reads_only) == (Compiler.STEP_STORE, "push!")
+    # `add` writes no more: each method that reaches it only reads.
+    reaching = ["add(Vector{Int}, Int)", "add_two(Vector{Int}, Vector{Int})", "show_two(Vector{Int}, Vector{Int})"]
+    @test edit("add(Vector{Int}, Int)", "function add(values::Vector{Int}, value::Int)\n return get_size(values) + value\nend") ==
+          (; facts = [(yes, 0, yes), (yes, 0, yes), (unknown, 0, unknown), (yes, 0, no), (yes, 0, yes), (yes, 0, yes), (unknown, 0, unknown)], summaries = reaching,
+             reads_only = reaching, no_outside_effect = reaching)
+    # The error of `broken` goes away, and `broken` has an effect outside: the other fact of its caller is yes now.
+    @test edit("broken(Vector{Int})", "function broken(values::Vector{Int})::Int\n return clean(values)\nend").facts[[3, 7]] == [(yes, 0, no), (yes, 0, no)]
+    @test find_cause("uses_broken(Vector{Int})", no_outside_effect) == (Compiler.STEP_CALL, "broken(Vector{Int})")
+end
+
 @testset "a long list of texts has the order of its bytes" begin
     random = MersenneTwister(5)
     for count in (0, 1, 16, 17, 100, 1000)
