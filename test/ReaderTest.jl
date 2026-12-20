@@ -173,7 +173,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("x = x\nreturn x"), 2, "before it has a value")
         @test is_rejected(in_function("if b\nx = 1\nelse\nreturn x\nend\nreturn x"), 5, "before it has a value")
         @test isempty(find_read_errors(in_function("if b\nx = 1\nelse\nreturn 0\nend\nreturn x")))
-        # Julia has a new variable in each pass of a loop.
+        # Julia has a new variable in each pass of a loop, when only the loop assigns it.
         @test is_rejected(in_function("while b\nx = 1\nend\nreturn x"), 5, "before it has a value")
         @test is_rejected(in_function("for i in 1:3\nx = 1\nend\nreturn x"), 5, "before it has a value")
         @test is_rejected(in_function("for i in 1:3\nif i > 1\na = x\nend\nx = 1\nend\nreturn 1"), 4, "before it has a value")

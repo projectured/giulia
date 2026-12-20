@@ -71,7 +71,7 @@ differences come from the rules of the language:
 | Case | The REPL of Julia | An instance |
 | --- | --- | --- |
 | the last statement is a call that gives no value, as `push!(a, 1)` or a call of a function without `return` | shows the value of the call | gives no value |
-| a variable gets its first value in a branch of an `if` that did not run, and then a value in a loop | makes the variable of the loop local to the loop, so the variable does not stay | keeps the variable, because the request is a function and the variable belongs to it |
+| the request assigns a variable in a loop, and at its top level only in a branch of an `if` that did not run, before or after the loop | makes the variable of the loop local to the loop, because no global of the name exists when the loop starts, so the variable does not stay | keeps the variable, because the request is a function and the variable belongs to it, as in a function of Julia |
 | the text of an error has bytes that start no UTF-8 character | keeps the bytes | writes U+FFFD for each such byte, because the answer is JSON |
 
 The first difference changes no program: the checker refuses each use of a value of a call that gives no value. For a vector `a` of `Int`,

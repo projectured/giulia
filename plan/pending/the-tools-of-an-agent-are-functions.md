@@ -325,9 +325,10 @@ agreed that the table leaves this plan, because it needs functions as values (10
   branch never lose an edit.
   *Done 2026-12-19* on the branch `program-by-code`, see 10.6. The three conditions hold, and each read gives in code what its command gives.
 - [ ] **Step 7: the proof, the measures and the comparison.** Section 11, with a report in this plan.
-  *Parts 1 to 3 done 2026-12-19* on the branch `proof-of-the-tools`, see 10.8. They wait for three decisions of the owner: the fix of the rule of a
-  variable of a loop, which the proof found; the limits of `list` in measure 1 and of measure 5, which do not hold; and the word for part 4, the
-  comparison with agents. The 38 test files pass on the branch with 69,642 checks.
+  *Parts 1 to 3 done 2026-12-19* on the branch `proof-of-the-tools`, see 10.8. The proof found a fault of the rule of a variable of a loop. The
+  owner chose the rule of Julia, and the fix is done, see 10.9. Three decisions of the owner are open: the limit of memory of ExplanationTest,
+  which the fix passes (10.9); the limits of `list` in measure 1 and of measure 5, which do not hold; and the word for part 4, the comparison
+  with agents.
 
 ### 10.1 What step 1 gave
 
@@ -1087,6 +1088,83 @@ In measures 2 and 3, the field `memory` of `instances` gives 233 MB and 1,110 MB
   comparison with agents (part 4).
 
 The scripts and the rows of this report are not in the repository, because the records hold private text.
+
+### 10.9 The fix of the rule of a variable of a loop
+
+**The decision.** The owner chose on 2026-12-19 that the checker follows the rule of Julia ("agreed", to the proposal against a refusal of such code
+in a request). A variable that a scope assigns outside its loops belongs to this scope, wherever the loop is in the text. The scopes are the
+function and each loop.
+
+**What changes, with the code of 10.8:**
+
+| | Before | After |
+|---|---|---|
+| a request | passes, and the instance has no `y` | passes, and the instance has `y = 5`, as the REPL |
+| a function with `return y` | refused: "a path reads y before it has a value" | refused in the same way, because the loop can end before its first pass |
+
+The reader keeps its rule: a read needs a value on each path, and the values of a loop do not count after it. Julia finds such a read only when the
+program runs, so the language stays stricter there.
+
+**The design.** Only [Checker.gl](../../compiler/Checker.gl) changes. The code generator gives each variable of the checker its own place, and a request
+gives back each variable that the checker does not hide, so both follow.
+
+1. For each open scope, the checker keeps the names that the scope assigns outside its loops. An `if` is no scope, so its branches count.
+2. An assignment uses the visible variable of its name, as before. When none is visible, the new variable belongs to the outermost open scope that
+   assigns the name outside its loops, or else to the innermost loop.
+3. At the end of a loop, the checker hides only the variables that belong to this loop.
+4. The variable of a `for` stays a new variable of its loop in each pass, as in Julia.
+
+A name that holds values of two types, one in a loop and one outside it, is one variable now, so it can get the error of two types. The random programs
+of the comparisons give each name one type.
+
+**The tests.** A case in CheckerTest and in RequestTest, the comparisons `language` and `instances`, and the 38 test files.
+
+**Done 2026-12-19, with two facts that changed the design:**
+
+- The first form walked the names of each loop in each pass of the check. The form that stays builds the table of the names of the scopes only at
+  the first new variable in a loop, with one walk of the function. A function without such a variable pays nothing.
+- The table knows a loop by the number of its node. The seed makes the server of a clone, and its language has no `===`: SeedTest found this.
+
+| Test | Result |
+|---|---|
+| CheckerTest, RequestTest, ReaderTest | 3 cases in CheckerTest in place of 1, and 1 more in RequestTest; the three files pass, 48,390 checks |
+| comparison `language`, 20 rounds | no difference, 2,400 calls |
+| comparison `instances`, seed 1025 | no difference |
+| comparison `instances`, 200 rounds | 1 round with a difference, seed 1108; 9,950 requests, 1,530.3 s. The cause is older than the fix, below |
+| the 38 files | 37 pass, 69,586 checks; ExplanationTest is over its limit of 3,000 MB, below |
+
+**ExplanationTest and its limit of memory.** The owner decides.
+
+- The test needs 2,943 to 2,971 MB without the change, in 6 runs, and 3,050 to 3,082 MB with it, in 8 runs. Its time does not change: 12 to 14 s.
+- The memory is in the Julia process of the test, which runs the server with the whole compiler as a program. The live data of Julia in it is only
+  22 to 58 MB, and `--heap-size-hint` in the processes of the tests changes nothing. So the peak is not garbage of Julia, and its cause is open.
+- About 30 MB of the difference come from the larger compiler: 2,657 MB against 2,628 MB after the tests of main. The rest comes from other faults:
+  the seed of the test takes the functions with a fault from the list of the functions that the tests use, and this list has three functions more. So
+  the test now changes `is_sign` and not `is_signed`, for example.
+- So the test had only about 50 MB of room before the change.
+
+SeedTest is near its limit of 60 s in both versions: 52.5 to 63.4 s without the change, and 56.4 to 59.6 s with
+the form that stays, as the load changes.
+
+**The count `scope_differences` is 10, against 5 before the fix.** This is the rule that the owner chose. The REPL makes the variable of a loop
+local to the loop when no global of the name exists when the loop starts. An instance keeps the variable when the request also assigns it at its
+top level, in a branch that did not run. Before the fix this held only when the `if` came first, and now it holds in both orders.
+[instance.md](../../documentation/package/runtime/instance.md) says so.
+
+**The difference at seed 1108.** The command `evaluate work3 v2_S01` of the comparison gets no answer in 30 s. The owner decides the fix.
+
+- The fix of the rule of a loop does not cause it. Seed 1108 fails in 2 of 8 runs with the fix, and in 5 of 8 runs without it. The kills come at
+  other times in each run, so the requests take other paths. The proof before the fix passed this seed by chance.
+- The value of `v2_S01` holds the same values many times, and a cycle. The instance prints it as 207,793,397 bytes with 5,845,850 thing numbers,
+  and the answer has 155,180,920 bytes after the names. Julia gives the same text: with a limit of 600 s for a command, the comparison finds no
+  difference.
+- The server needs about 130 s for this answer. The comparison runs it with the settings of the tests from `Setup.jl`: a search for free memory
+  after each 100 values, a check after each call, and moves of all pages. Without them, an answer of 155 MB took 5 s.
+- `perf` shows 73 % of the time of the copy of the holder in `search_pages`, from `allocate_in_pages`. The copy has about 500 MB.
+  `write_stored_names` handles each thing number of the text alone: a new text, `get_number!`, `find_known_thing!` and `load_thing!`.
+
+**Another fact.** `find_request_arguments` counts the name of a `for` as a use. So `for total in 1:2` gets the variable `total` of the instance as an
+argument that the code does not read. The variable of the loop hides it, so no value changes.
 
 ## 11. The proof and the measures
 

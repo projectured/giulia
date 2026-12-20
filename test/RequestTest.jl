@@ -113,6 +113,12 @@ const REQUEST_CODES = ["sum_rows(table)", "total = sum_rows(table)", "total = to
         @test !isempty(compile_request_code(program, answer.code))
     end
 
+    @testset "a variable that the request assigns outside its loops belongs to the request, as in the REPL of Julia" begin
+        answer = ask_request(program, "if total > 0\n    for index in 1:1\n        y = 5\n    end\nelse\n    y = 7\nend")
+        @test (answer.arguments, answer.value, answer.results) == (["total"], nothing, ["y" => "Int"])
+        @test !isempty(compile_request_code(program, answer.code))
+    end
+
     @testset "a return ends the request with its value" begin
         answer = ask_request(program, "if total > 0\n    return 1\nend\n2")
         @test (answer.arguments, answer.value) == (["total"], "Int")
