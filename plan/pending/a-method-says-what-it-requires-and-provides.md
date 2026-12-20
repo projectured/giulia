@@ -837,7 +837,7 @@ The design below is **a proposal** of the assistant, inside the approved step 6.
 - The machine code of the compiler keeps the reason of the machine, with the number of the slot. The fault run of part 3 finds the function of
   the slot. A reason with names in the server in Julia is not a part of this plan.
 
-**Part 2: the proof.** A new kind `conditions` of [run-comparisons.jl](../../test/run-comparisons.jl) makes 100 edits in a round, so 100
+**Part 2: the proof.** Done: see [section 25](#25-the-results-of-step-6). A new kind `conditions` of [run-comparisons.jl](../../test/run-comparisons.jl) makes 100 edits in a round, so 100
 rounds make the 10,000 edits of [section 11](#11-the-proof-and-the-measures). A round runs the server in the language, because only this
 server takes `--safety`.
 
@@ -847,7 +847,8 @@ server takes `--safety`.
 - The edits: a new body that keeps the conditions, a new condition, a condition less, a new level, a new function as in the kind `proof`, a new
   name, a deletion and a merge.
 - After each edit, the round asks `test --safety 2`, `--safety 1` and `--safety 0`, and checks the five things of section 11:
-  1. At each level, the outcomes are those of the server in Julia with an empty store and `GIULIA_SETTINGS` at this level.
+  1. At each level, the outcomes are those of a second server in the language with an empty store, at this level. **In the work:** the server in
+     Julia takes no `--safety`, and it reads `GIULIA_SETTINGS` only when it makes its questions, so the empty store is a server in the language.
   2. At level 2, stock Julia gives each outcome, through `add_condition_checks`, and a run that a condition ends ends there at the same condition.
   3. A test that no condition ends at level 2 has the same outcome at the levels 1 and 0.
   4. The text that `show` gives, sent back with `set --whole`, changes no part.
@@ -909,3 +910,27 @@ program. The count has no limit.
   difference, except `reader` at the seeds 1004, 1005 and 1007, and `servers` and `store` at the seed 1003. The code of `main` at `d8cb361` gives
   the same difference at the seed 1003: the server in the language checks `f₂₃(k₂₇)` in a `provides` as the call of a struct with 3 fields, and
   the server in Julia as the call of a method. It is the known fault of `main` of a struct with methods.
+
+### Part 2: the proof
+
+- **In the work:**
+  - A random condition has two to four parts joined by `||`. With one or two parts, all tests of a program stopped at a condition after about 50
+    edits, so the proof tested little.
+  - Property 2 compares the text of a condition after Julia parses it: stock Julia prints `100 * a2` as `100a2`, and the language prints
+    `100 * a2`.
+  - `add_condition_checks` prints the value of a broken `provides` in the module of its method, so stock Julia shows `S1(-102, false)` as the
+    language does, and not `Main.Program.S1(-102, false)`.
+  - The pair of property 5 starts from the branch whose program the round read, because the two branches can have other conditions.
+  - The checker adds the type `String` of the reason of a condition to its checks. The helpers that take the functions of a program skip it.
+  - An edit makes no new test of a function that calls a deleted or renamed one, because stock Julia can not give its result.
+- **The result:** `run-comparisons.jl conditions 100 --processes 3 --limit 600 --memory 7000` gave no difference in 100 rounds, 1,112 s:
+
+  | Count | Value |
+  |---|---|
+  | edits | 10,000, of which the server refused 430 |
+  | outcomes of tests, each at the three levels | 221,189 |
+  | at level 2: passed, failed, stopped at a condition, no end | 69,940, 32,251, 118,998, 0 |
+  | outcomes at level 0 that differ from level 2 | 118,998: exactly the tests that a condition stopped at level 2 |
+  | pairs of a new body and a new condition, merged without a conflict | 778 |
+
+  So the five things of section 11 hold in each of the 10,000 edits.

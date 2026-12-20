@@ -17,8 +17,11 @@ end
 choose_type(generator) = rand(generator.random) < 0.7 || isempty(generator.structs) ?
                          rand(generator.random, ("Int", "Int", "Bool")) : first(rand(generator.random, generator.structs))
 
-"A random program as a text. Functions with one name differ in the types of their arguments."
-function make_random_program(random; struct_count = rand(random, 0:4), function_count = rand(random, 2:10))
+"""
+A random program as a text. Functions with one name differ in the types of their arguments. `condition_chance` is the chance that a function gets
+a condition, and then a condition more.
+"""
+function make_random_program(random; struct_count = rand(random, 0:4), function_count = rand(random, 2:10), condition_chance = 0.0)
     generator = ProgramGenerator(random, [], [], 0)
     parts = String[]
     for index in 1:struct_count
@@ -30,7 +33,7 @@ function make_random_program(random; struct_count = rand(random, 0:4), function_
         name, argument_types = "f$(rand(random, 1:5))", [choose_type(generator) for _ in 1:rand(random, 0:4)]
         any(other -> other.name == name && other.argument_types == argument_types, generator.functions) && continue
         result_type = choose_type(generator)
-        push!(parts, make_function(generator, name, argument_types, result_type))
+        push!(parts, make_function(generator, name, argument_types, result_type; condition_chance))
         push!(generator.functions, RandomFunction(name, argument_types, result_type))
     end
     return join(shuffle(random, parts), "\n")
@@ -39,13 +42,34 @@ end
 write_struct(name, fields) = "struct $name\n$(join("    $field::$type\n" for (field, type) in fields))end\n"
 
 "The text of a random function with a name, with the types of its arguments and with a result type."
-function make_function(generator, name, argument_types, result_type)
+function make_function(generator, name, argument_types, result_type; condition_chance = 0.0)
     generator.call_count = 3
     variables = Dict("a$index" => type for (index, type) in enumerate(argument_types))
+    conditions = make_conditions(generator, variables, result_type, condition_chance)
     body, _ = make_block(generator, variables, result_type, 1, true)
     written = rand(generator.random) < 0.2 ? "::$result_type" : ""
     arguments = join(("a$index::$type" for (index, type) in enumerate(argument_types)), ", ")
-    return "function $name($arguments)$written\n$(body)end\n"
+    return "function $name($arguments)$written\n$(conditions)$(body)end\n"
+end
+
+"""
+The conditions of a random function, as its first lines: each `requires` reads the arguments, and each `provides` reads them and the result, which it
+calls `r`. A condition calls only the functions before it, and sometimes has a level, also the default one.
+"""
+function make_conditions(generator, variables, result_type, chance)
+    random = generator.random
+    lines = String[]
+    # Without a chance, the generator draws no number, so the programs of the other comparisons stay the same.
+    while chance > 0 && rand(random) < chance && length(lines) < 3
+        kind = rand(random, ("requires", "provides"))
+        known = kind == "provides" ? merge(variables, Dict("r" => result_type)) : variables
+        # A condition has two to four parts, so it is true in most calls, and a program keeps tests that a condition does not end.
+        condition = join((make_expression(generator, known, "Bool", 2) for _ in 1:rand(random, 2:4)), " || ")
+        level = rand(random) < 0.3 ? ", $(rand(random, 1:2))" : ""
+        push!(lines, kind == "requires" ? "    requires($condition$level)\n" : "    provides(r -> $condition$level)\n")
+    end
+    # The `requires` come first, as the printer writes them.
+    return join(sort(lines; by = line -> !contains(line, "requires(")))
 end
 
 """
