@@ -1296,6 +1296,7 @@ files (d8cb361). The merge of `origin/main` at 95e583e had conflicts in 10 files
 - [x] The merge of `origin/main` at 95e583e.
 - [x] The merge of `origin/main` at 20596cc, which came during the first merge. Its decision 115 comes before 116.
 - [x] The merge of `origin/main` at 2b3d62c, with step 6 of the conditions. Its decision 116 comes first, so the decision of this plan is 117.
+- [x] The merge of `origin/main` at 41347e7, with the fix of the made slot by the session of the library plan.
 - [ ] The 40 files, with the memory limit of 3,500 MB. The run of 2026-12-20 with 6 processes: 39 pass with 71,968 checks. ExplanationTest
   stays below 3,500 MB, and SeedTest and the clone tests pass. Two faults of `main` came up:
   - The runner crashed with `EPIPE` in a run with 2 processes on 2 cores: after a file went over its time, [Workers.jl](../../test/Workers.jl)

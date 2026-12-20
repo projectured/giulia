@@ -207,8 +207,10 @@ end
 function describe_faults(bound::BoundProgram, head::String, faults::Vector{Fault})
     texts = [head]
     for fault in faults
-        for shown in list_errors(bound, fault.slot, fault.is_function)
-            push!(texts, combine_texts(["\n", shown.slot, ", line ", make_number_text(shown.line), ": ", shown.message]))
+        if fault.has_errors
+            for shown in list_errors(bound, fault.slot, fault.is_function)
+                push!(texts, combine_texts(["\n", shown.slot, ", line ", make_number_text(shown.line), ": ", shown.message]))
+            end
         end
     end
     return combine_texts(texts)

@@ -778,3 +778,32 @@ with keywords or default values is no test, also when it has no positional argum
   - **The tests.** All 39 files pass, with 70,528 checks. The comparisons `language` 100, `memory` 10, `printer` 4, `reader` 4 and
     `executables` 2 gave no difference. The reader pieces had default values and keywords since part 1.
   - Decision 57 says "Built" since part 3, and now names these tests.
+- [x] **A fault after the land: a made slot ended the walk to an error.** The session of the branch `proof-of-the-tools` found it on
+  2026-12-20 with `InstanceComparisonTest`, after an edit that gave a default value of a keyword a call that does not exist. Fixed on
+  2026-12-20 on the branch `made-slot-obstacle`.
+  - **The fault.** A function that calls a slot with keywords, the body, or `default f(Int)` named that slot as its obstacle when the slot
+    had no result type. Both servers walk from a function to the definition with the error, and the walk ended at the made slot: the server
+    in Julia with "TypeError: in typeassert, expected String, got a value of type Nothing" in `find_error_slot`, the server in the language
+    with "the index 0 is outside". The positional default values of part 2 had the fault too.
+  - **Three more faults of the same cause.** With a written result type, a caller has a type, so it looked as if it could run, but the slot
+    that it calls had no code: the server in the language stopped at the build with "the machine code has no function". The server in Julia
+    asked `is_test` of a made slot among the obstacles, and a made slot has no definition. The server in the language showed the errors of
+    a made slot, which has no text.
+  - **The model.** A slot with keywords or a method of default values has no error of its own. When it is not valid, it is blocked by the
+    definition of its method, which `find_made_method` gives. The check of the definition covers each default value and the body, so the
+    definition is not valid then. The compiler names the definition as the obstacle, as the field `obstacle` says: "the first definition".
+    The made check of the server in Julia is blocked by it. The server in the language goes to it in `find_error_slot`, and shows no error of
+    a made slot. Before it writes a check, it answers the function of each such slot whose result type a function asked
+    (`answer_made_slots!`), as the server in Julia does in `add_made_checks!`, so its walk sees the slots that a caller with a written
+    result type calls. Both servers count only definitions as blocked functions.
+  - **Only in a check whose answer stays.** While a function waits for an answer, the compiler checks it again later, so `set_obstacle!`
+    keeps the slot then, as `find_select_obstacle` does. With the mapping in each check, the peak of `CheckerTest` alone was 3,424 to
+    3,436 MB against 3,387 to 3,395 MB of main; now it is 3,408 to 3,417 MB. The long chain of calls alone is the same in both.
+  - **The tests.** `CheckedProgramTest` has the test "a slot with keywords or of default values that is not valid is blocked by the
+    definition of its method" with eight programs, and `NewServerTest` the test "a test that calls a slot with keywords or of default values
+    is blocked by the definition of its method". The two servers give the same answer for the eight programs and for the edit of the fault.
+    All 39 files pass, with 70,641 checks. `WorkersTest` once failed with "opening file /proc/…/oom_score_adj: Permission denied", the
+    known race of `Workers.jl`, and passed three times alone. With a cap of 24 GB for 8 processes, `CheckerTest` once went over its limit
+    of 3,000 MB; alone it passes with this cap in the branch and in main. The comparisons `proof` 10, `language` 100, `questions` 20,
+    `memory` 10, `printer` 4, `reader` 4 and `executables` 2 gave no difference. `servers` 20 differs in the seeds 1003, 1009, 1015 and
+    1016, and `store` 10 in 1003 and 1009, with the same texts in main 2b3d62c: faults of main, not of this branch.
