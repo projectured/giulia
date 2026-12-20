@@ -6,14 +6,17 @@ const SLOWNESS = 20                          # a traced run is slower than a nor
 const KIND_ARRAY = 17                        # the kinds of types in `runtime/TracedRun.h` after those of `get_type_kind`
 const KIND_STRUCT = 18
 const KIND_MUTABLE_STRUCT = 19
+const KIND_OPEN = 20                         # `Any`, an abstract type and a union
+const KIND_DATA_TYPE = 21
 const ELLIPSIS = 8230                        # the character at the end of a text that is too long
 
-# One of the two programs, with the functions that ran in the test, as texts in their order, and the slots `type X` that their code reaches.
+# One of the two programs, with the functions that ran in the test, as texts in their order, and the data that their code reads: the slots `type X`,
+# `methods f(T)` and `has f(T)` that it reaches. Data marks no slot.
 struct TracedProgram
     bound::BoundProgram
     slots::Vector{String}
     is_used::NumberMap                       # 1 for the name of each of them
-    types::Vector{String}
+    data::Vector{String}
 end
 
 # The last program before another one where a test passed, or one with the number 0.
@@ -146,24 +149,37 @@ function make_traced_program(bound::BoundProgram, used::Vector{Int})
         push!(texts, get_text(bound.program.names, slot))
         set_value!(is_used, slot, 1)
     end
-    # The descriptions that the code of the functions that ran can read.
-    types = String[]
+    # The descriptions and the blocks of methods that the code of the functions that ran can read.
+    data = String[]
     for slot in find_reached_slots(bound.program, used)
-        if is_type_slot(bound.program.names, slot)
-            push!(types, get_text(bound.program.names, slot))
+        if is_data_slot(bound.program.names, slot)
+            push!(data, get_text(bound.program.names, slot))
         end
     end
-    return TracedProgram(bound, sort_shown_texts(texts), is_used, types)
+    return TracedProgram(bound, sort_shown_texts(texts), is_used, data)
+end
+
+function is_data_slot(names::TextTable, slot::Int)
+    return is_type_slot(names, slot) || has_slot_start(names, slot, METHODS_SLOT_START) || has_slot_start(names, slot, HAS_SLOT_START)
 end
 
 function get_slot_name(program::TracedProgram, slot::String)
     return get_number!(program.bound.program.names, slot)
 end
 
-# The slots of the functions that the function in a slot calls.
+# The slots of the functions that the function in a slot calls. A slot of a selection or of a default constructor calls those of its code.
 function list_called_slots(bound::BoundProgram, slot::Int)
-    if is_made_slot(bound.program.names, slot)
+    names = bound.program.names
+    if is_c_slot(names, slot) || is_type_slot(names, slot)
         return Int[]
+    elseif has_made_code(names, slot)
+        called = Int[]
+        for code_slot in read_code(bound.program, find_question_text!(bound.program, ASK_CODE, slot)).slots
+            if code_slot != slot
+                push!(called, code_slot)
+            end
+        end
+        return called
     end
     return ask_function_answer(bound, slot).called_slots
 end
@@ -267,14 +283,17 @@ end
 function compare_runs(store::Store, test::String, result::TestResult, programs::Vector{TracedProgram})
     new_program = programs[length(programs)]
     start_writing!(store)
-    # A function that did not change can hold a copy of one that did. Then its normal code is another one, but not its traced code.
+    # A function that did not change can hold a copy of one that did. Then its normal code is another one, but not its traced code. A call that
+    # selects its method changes with its block of methods, and a function that asks `hasmethod` in the run changes with its block `has f(T)`.
+    # Then it needs its traced code in both tables.
     normal = String[]
     changed = String[]
     for slot in programs[1].slots
         if is_used_in_each(programs, slot)
-            if has_same_code(programs, ASK_CODE, slot)
+            is_same_selection = has_same_selection(programs, slot)
+            if has_same_code(programs, ASK_CODE, slot) && is_same_selection
                 push!(normal, slot)
-            elseif !has_same_code(programs, ASK_TRACED_CODE, slot)
+            elseif !has_same_code(programs, ASK_TRACED_CODE, slot) || !is_same_selection
                 push!(changed, slot)
             end
         end
@@ -290,17 +309,23 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
         files = Int[]
         for index in 1:length(programs)
             program = programs[index]
-            # A run that gives no result can end in each function.
-            traced = program.slots
+            # A run that gives no result can end in each function. A call that selects needs its traced code only when it changed.
+            reached = program.slots
             if result.outcome == OUTCOME_FAILED
-                traced = find_traced_slots(program, changed, test)
+                reached = find_traced_slots(program, changed, test)
             end
-            # A type has only normal code: its description.
+            traced = String[]
+            for slot in reached
+                if !starts_with(slot, SELECT_SLOT_START) || has_text(changed, slot)
+                    push!(traced, slot)
+                end
+            end
+            # Data has only normal code.
             normal_slots = String[]
             for slot in normal
                 push!(normal_slots, slot)
             end
-            for slot in program.types
+            for slot in program.data
                 push!(normal_slots, slot)
             end
             normal_use = use_code!(program.bound.program, list_slot_names(program, normal_slots), [TEST_SIGNATURE])
@@ -367,6 +392,23 @@ function has_one_value(values::Vector{Int})
     return true
 end
 
+# Whether a slot reads the same blocks of a selection in each program: the block of methods of a slot `select f(T)`, and each block `has f(T)` of a
+# function that asks `hasmethod` in the run. Only a request that writes can call this.
+function has_same_selection(programs::Vector{TracedProgram}, slot::String)
+    if starts_with(slot, SELECT_SLOT_START)
+        return has_same_code(programs, ASK_CODE, combine_texts([METHODS_SLOT_START, get_text_part(slot, ncodeunits(SELECT_SLOT_START) + 1, ncodeunits(slot))]))
+    end
+    for program in programs
+        names = program.bound.program.names
+        for called in list_called_slots(program.bound, get_slot_name(program, slot))
+            if has_slot_start(names, called, HAS_SLOT_START) && !has_same_code(programs, ASK_CODE, get_text(names, called))
+                return false
+            end
+        end
+    end
+    return true
+end
+
 function is_used_in_each(programs::Vector{TracedProgram}, slot::String)
     for program in programs
         if find_value(program.is_used, get_slot_name(program, slot)) == 0
@@ -422,7 +464,7 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
     bound = traced_program.bound
     program = bound.program
     names = program.names
-    append_word!(bytes, length(traced_program.slots) + length(traced_program.types))
+    append_word!(bytes, length(traced_program.slots) + length(traced_program.data))
     for slot in traced_program.slots
         name = get_slot_name(traced_program, slot)
         append_word!(bytes, get_slot_number!(program, name))
@@ -435,34 +477,46 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
         end
     end
     type_names = TypeNames(Int[], String[])
-    for slot in traced_program.types
+    functions = Int[]
+    types = Int[]
+    is_listed = make_number_map()
+    # A value of an open type can have each type whose number the code that ran writes.
+    for slot in traced_program.data
         name = get_slot_name(traced_program, slot)
         number = get_slot_number!(program, name)
         for word in [number, find_code_place_of(normal_places, normal_use, name), 0 - 1, 0]
             append_word!(bytes, word)
         end
-        push!(type_names.numbers, number)
-        push!(type_names.texts, get_julia_type_name(program, get_slot_type(names, name)))
+        if is_type_slot(names, name)
+            push!(type_names.numbers, number)
+            push!(type_names.texts, get_julia_type_name(program, get_slot_type(names, name)))
+            add_type!(types, is_listed, program, get_slot_type(names, name))
+        end
     end
-    functions = Int[]
-    types = Int[]
-    is_listed = make_number_map()
     for slot in traced
         name = get_slot_name(traced_program, slot)
-        if !is_made_slot(names, name)
+        if !has_made_code(names, name)
             push!(functions, name)
             add_type!(types, is_listed, program, ask_function_answer(bound, name).result_type)
-            for argument in ask_tree(program, name).children[1].children
+            for argument in list_code_arguments(program, name)
                 add_type!(types, is_listed, program, argument.children[1].name)
             end
+        elseif has_slot_start(names, name, SELECT_SLOT_START)
+            push!(functions, name)
+            add_type!(types, is_listed, program, get_select_result_type(program, name))
+            add_type!(types, is_listed, program, NAME_ANY)
         end
     end
     append_word!(bytes, length(types))
     for type in types
         text = get_text(names, type)
-        append_word!(bytes, get_slot_number!(program, type))
+        append_word!(bytes, get_type_slot_number!(program, type))
         append_sized_text!(bytes, write_plain_names(programs, text))
-        if has_layout(program, type)
+        if is_open_type(program, type)
+            append_word!(bytes, KIND_OPEN)
+            append_word!(bytes, 0)
+            append_word!(bytes, 0)
+        elseif has_layout(program, type)
             layout = ask_layout(program, type)
             if layout.is_mutable
                 append_word!(bytes, KIND_MUTABLE_STRUCT)
@@ -473,12 +527,12 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
             append_word!(bytes, length(layout.field_names))
             for index in 1:length(layout.field_names)
                 append_sized_text!(bytes, write_plain_names(programs, get_text(names, layout.field_names[index])))
-                append_word!(bytes, get_slot_number!(program, layout.field_types[index]))
+                append_word!(bytes, get_type_slot_number!(program, layout.field_types[index]))
             end
         else
             append_word!(bytes, get_type_kind(text))
             if starts_with(text, "Vector{")
-                append_word!(bytes, get_slot_number!(program, get_number!(names, get_element_type(text))))
+                append_word!(bytes, get_type_slot_number!(program, get_number!(names, get_element_type(text))))
             else
                 append_word!(bytes, 0)
             end
@@ -488,15 +542,49 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
     append_word!(bytes, length(functions))
     for name in functions
         append_word!(bytes, get_slot_number!(program, name))
-        append_word!(bytes, get_slot_number!(program, ask_function_answer(bound, name).result_type))
-        arguments = ask_tree(program, name).children[1].children
-        append_word!(bytes, length(arguments))
-        for argument in arguments
-            append_sized_text!(bytes, write_plain_names(programs, get_text(names, argument.name)))
-            append_word!(bytes, get_slot_number!(program, argument.children[1].name))
+        if has_slot_start(names, name, SELECT_SLOT_START)
+            # A call of `select f(T)` gets each argument as a pointer, and its arguments have no names.
+            append_word!(bytes, get_type_slot_number!(program, get_select_result_type(program, name)))
+            count = length(get_slot_types(names, name))
+            append_word!(bytes, count)
+            for index in 1:count
+                append_sized_text!(bytes, combine_texts(["argument ", make_number_text(index)]))
+                append_word!(bytes, get_type_slot_number!(program, NAME_ANY))
+            end
+        else
+            append_word!(bytes, get_type_slot_number!(program, ask_function_answer(bound, name).result_type))
+            arguments = list_code_arguments(program, name)
+            append_word!(bytes, length(arguments))
+            for argument in arguments
+                append_sized_text!(bytes, write_plain_names(programs, get_text(names, argument.name)))
+                append_word!(bytes, get_type_slot_number!(program, argument.children[1].name))
+            end
         end
     end
     append_type_names!(bytes, type_names)
+end
+
+# The number of the slot `type X` of a type. The 8 bytes before a value of an open type hold it.
+function get_type_slot_number!(program::Program, type::Int)
+    return get_slot_number!(program, get_type_slot(program.names, type))
+end
+
+# The result type of a call with values of open types, which the compiler gives for its slot `select f(T)`.
+function get_select_result_type(program::Program, slot::Int)
+    return get_number!(program.names, find_question_text!(program, ASK_RESULT_TYPE, slot))
+end
+
+# The arguments of the code of a function, as typed names. The code of the definition of a method with keywords is the small code for a call
+# without keywords, and the body takes the keywords after the other arguments.
+function list_code_arguments(program::Program, slot::Int)
+    arguments = Node[]
+    tree = get_code_tree(program, slot, ask_tree(program, slot))
+    if tree.kind == NODE_FUNCTION
+        for argument in tree.children[1].children
+            push!(arguments, get_argument(argument))
+        end
+    end
+    return arguments
 end
 
 # Add a type, and each type that a value of it can hold.
@@ -522,6 +610,11 @@ end
 
 # The kind of a type without a definition in `runtime/TracedRun.h`. Another such type is an array.
 function get_type_kind(type::String)
+    if type == "Nothing"
+        return 1
+    elseif type == "DataType"
+        return KIND_DATA_TYPE
+    end
     kinds = ["nothing", "Int", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16", "Float64", "Float32", "Char", "Symbol", "Bool",
              "String", "Ptr{UInt8}"]
     for kind in 1:length(kinds)
@@ -631,15 +724,20 @@ end
 
 # -------------------------------------------------------------------------------------------------------------------------- the answer
 
+# A call with the values of its arguments. A call of `select f(T)` is a call of `f`.
 function describe_call(bound::BoundProgram, call::TracedCall)
     slot = get_text(bound.program.names, call.slot)
-    return combine_texts([get_text_part(slot, 1, find_byte(slot, 40) - 1), call.arguments])
+    start = 1
+    if starts_with(slot, SELECT_SLOT_START)
+        start = ncodeunits(SELECT_SLOT_START) + 1
+    end
+    return combine_texts([get_text_part(slot, start, find_byte(slot, 40) - 1), call.arguments])
 end
 
 # The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is "" when the function ended before its first
 # call and before its first operation that can end the run.
 function get_expression(bound::BoundProgram, call::TracedCall)
-    if call.node == 0
+    if call.node <= 0
         return ""
     end
     text = make_one_line(find_shown_expression(bound, find_slot_thing(bound, call.slot), call.node))
@@ -750,7 +848,7 @@ end
 # The reason of the end of a run at a call. A fault in a condition names this condition.
 function describe_end_of_run(bound::BoundProgram, fault::RunFault, call::TracedCall)
     reason = describe_run_fault(bound, fault)
-    if is_condition_fault(fault.kind) || call.node == 0
+    if is_condition_fault(fault.kind) || call.node <= 0
         return reason
     end
     definition = show_definition(bound, find_slot_thing(bound, call.slot))

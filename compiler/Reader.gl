@@ -278,7 +278,9 @@ function find_slot(names::TextTable, tree::Node)
     end
     types = Int[]
     for argument in tree.children[1].children
-        push!(types, argument.children[1].name)
+        if argument.kind != NODE_KEYWORD
+            push!(types, argument.children[1].name)
+        end
     end
     return get_slot!(names, tree.name, types)
 end
@@ -297,7 +299,8 @@ function get_slot!(names::TextTable, name::Int, types::Vector{Int})
     return get_number!(names, make_text(bytes))
 end
 
-# The types of the arguments in a slot such as `width(Label, Vector{Int})`. A comma in braces belongs to a type.
+# The types of the arguments in a slot such as `width(Label, Vector{Int})`. A comma in braces belongs to a type. A slot with keywords, such as
+# `draw(String; size::Int)`, gives the types of the keywords after the others.
 function get_slot_types(names::TextTable, slot::Int)
     text = get_text(names, slot)
     types = Int[]
@@ -305,9 +308,9 @@ function get_slot_types(names::TextTable, slot::Int)
     depth = 0
     for index in first:ncodeunits(text)
         byte = get_byte(text, index)
-        if depth == 0 && (byte == 44 || byte == 41)
+        if depth == 0 && (byte == 44 || byte == 59 || byte == 41)
             if index > first
-                push!(types, get_number!(names, get_text_part(text, first, index - 1)))
+                push!(types, get_number!(names, get_text_part(text, find_type_start(text, first, index - 1), index - 1)))
             end
             first = index + 2
         elseif byte == 123
@@ -317,6 +320,16 @@ function get_slot_types(names::TextTable, slot::Int)
         end
     end
     return types
+end
+
+# The place of the type in a part of the text of a slot: after the `::` of a keyword, or the first place. No type has a `:`.
+function find_type_start(text::String, first::Int, last::Int)
+    for index in first:last
+        if get_byte(text, index) == 58
+            return index + 2
+        end
+    end
+    return first
 end
 
 function check_definition!(reading::Reading, node::Node)
@@ -441,32 +454,67 @@ function check_variable_name!(reading::Reading, name::Int, line::Int)
     end
 end
 
-# A name without a type is one with the type `Any`. An argument can be without a name.
+# A name without a type is one with the type `Any`. An argument can be without a name. An argument of a function can have a default value, and
+# the arguments after the `;` are keywords.
 function check_typed_names!(reading::Reading, nodes::Vector{Node}, role::String)
+    has_default = false
     for index in 1:length(nodes)
         node = nodes[index]
-        if node.kind == NODE_NAME
-            type = Node(NODE_NAME, NAME_ANY, Node[], node.first, node.last, node.line, 0, 0, 0)
-            node = Node(NODE_TYPED_NAME, node.name, [type], node.first, node.last, node.line, 0, 0, 0)
+        if role == "argument"
+            node = read_argument(node)
             nodes[index] = node
         end
-        if node.kind == NODE_TYPED_NAME && node.name == 0 && role == "argument"
-            check_type!(reading, node.children[1])
-        elseif node.kind != NODE_TYPED_NAME || node.name == 0
+        if node.kind == NODE_NAME
+            node = make_any_name(node)
+            nodes[index] = node
+        end
+        typed = get_argument(node)
+        if typed.kind == NODE_TYPED_NAME && typed.name == 0 && role == "argument" && node.kind != NODE_KEYWORD && length(typed.children) == 1
+            check_type!(reading, typed.children[1])
+        elseif typed.kind != NODE_TYPED_NAME || typed.name == 0
             add_code_error!(reading, node, combine_texts(["write each ", role, " as `name` or as `name::Type`"]))
             # The other checks then see a name with a type.
             nodes[index] = Node(NODE_TYPED_NAME, 0, [make_node(NODE_NAME, NAME_INT, Node[])], node.first, node.last, node.line, 0, 0, 0)
         else
-            check_name!(reading, node.name, node.line)
+            check_name!(reading, typed.name, typed.line)
             for other in 1:(index - 1)
-                if nodes[other].name == node.name
-                    name = get_text(reading.names, node.name)
-                    add_error!(reading, node.line, combine_texts(["there are two ", role, "s with the name ", name]))
+                if get_argument(nodes[other]).name == typed.name
+                    name = get_text(reading.names, typed.name)
+                    add_error!(reading, typed.line, combine_texts(["there are two ", role, "s with the name ", name]))
                 end
             end
-            check_type!(reading, node.children[1])
+            check_type!(reading, typed.children[1])
+            if node.kind != NODE_KEYWORD && length(typed.children) == 2
+                has_default = true
+            elseif node.kind != NODE_KEYWORD && has_default
+                add_code_error!(reading, node, "write the arguments with a default value after the others")
+            end
         end
     end
+end
+
+# An argument of a definition as a typed name: `b = 2` is `b::Any` with the default value 2, and a keyword holds its typed name.
+function read_argument(node::Node)::Node
+    if node.kind == NODE_ASSIGNMENT && (node.children[1].kind == NODE_NAME || node.children[1].kind == NODE_TYPED_NAME && node.children[1].name != 0)
+        typed = node.children[1]
+        if typed.kind == NODE_NAME
+            typed = make_any_name(typed)
+        end
+        return Node(NODE_TYPED_NAME, typed.name, [typed.children[1], node.children[2]], node.first, node.last, node.line, 0, 0, 0)
+    elseif node.kind == NODE_KEYWORD && node.name != 0
+        typed = make_any_name(node)
+        if length(node.children) == 1
+            typed.children = [typed.children[1], node.children[1]]
+        end
+        return Node(NODE_KEYWORD, 0, [typed], node.first, node.last, node.line, 0, 0, 0)
+    end
+    return node
+end
+
+# A name with the type `Any`, at the place of a node.
+function make_any_name(node::Node)::Node
+    type = Node(NODE_NAME, NAME_ANY, Node[], node.first, node.last, node.line, 0, 0, 0)
+    return Node(NODE_TYPED_NAME, node.name, [type], node.first, node.last, node.line, 0, 0, 0)
 end
 
 function check_type!(reading::Reading, node::Node)
@@ -521,11 +569,16 @@ function check_function_definition!(reading::Reading, node::Node)
     reader = PathReader(reading, Int[], has_result(node.children[3]), 0)
     assigned = Bool[]
     for argument in arguments
-        # An argument can be without a name.
-        if argument.name != 0
-            check_variable_name!(reading, argument.name, argument.line)
+        typed = get_argument(argument)
+        # A default value sees the arguments before it.
+        if length(typed.children) == 2
+            check_expression!(reader, typed.children[2], assigned)
         end
-        push!(reader.variables, argument.name)
+        # An argument can be without a name.
+        if typed.name != 0
+            check_variable_name!(reading, typed.name, typed.line)
+        end
+        push!(reader.variables, typed.name)
         push!(assigned, true)
     end
     block = node.children[3]
@@ -786,18 +839,59 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
     end
 end
 
+# The keywords of a call: `size = 14` and `; size = 14` are the keyword `size` with the value 14, and `; size` has the value `size`. They
+# come after the other values, and only a function of the program takes them.
+function read_call_keywords!(reading::Reading, node::Node)
+    has_keyword = false
+    for index in 1:length(node.children)
+        child = node.children[index]
+        if child.kind == NODE_ASSIGNMENT && child.children[1].kind == NODE_NAME
+            child = Node(NODE_KEYWORD, child.children[1].name, [child.children[2]], child.first, child.last, child.line, 0, 0, 0)
+        elseif child.kind == NODE_KEYWORD && child.name != 0 && length(child.children) == 0
+            child.children = [Node(NODE_NAME, child.name, Node[], child.first, child.last, child.line, 0, 0, 0)]
+        end
+        node.children[index] = child
+        if child.kind == NODE_KEYWORD
+            if child.name == 0
+                add_code_error!(reading, child, "write a keyword of a call as `name = value`")
+            elseif is_language_name(node.name)
+                add_code_error!(reading, child, combine_texts(["`", get_text(reading.names, node.name), "` takes no keyword"]))
+            end
+            for other in 1:(index - 1)
+                if node.children[other].kind == NODE_KEYWORD && node.children[other].name == child.name && child.name != 0
+                    add_code_error!(reading, child, combine_texts(["the call gives the keyword ", get_text(reading.names, child.name), " two times"]))
+                end
+            end
+            has_keyword = true
+        elseif has_keyword && child.kind != NODE_OTHER
+            add_code_error!(reading, child, "write the keywords of a call after its other values")
+        end
+    end
+end
+
 function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
     if node.name == NAME_HASMETHOD
         check_question!(reader, node, assigned)
         return
     end
+    error_count = length(reader.reading.error_lines)
+    read_call_keywords!(reader.reading, node)
+    has_wrong_keyword = length(reader.reading.error_lines) > error_count
     count = length(node.children)
     for index in 1:count
+        child = node.children[index]
         if node.name == NAME_ISA && index == 2
-            check_inner_type!(reader, node.children[2])
+            check_inner_type!(reader, child)
+        elseif child.kind == NODE_KEYWORD
+            if child.name != 0
+                check_expression!(reader, child.children[1], assigned)
+            end
         else
-            check_expression!(reader, node.children[index], assigned)
+            check_expression!(reader, child, assigned)
         end
+    end
+    if has_wrong_keyword
+        return
     end
     name = get_text(reader.reading.names, node.name)
     if node.name == NAME_PLUS || node.name == NAME_TIMES

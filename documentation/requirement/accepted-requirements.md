@@ -188,7 +188,7 @@ a condition is data of the store, a field of a thing, and that a method has it.
   `--safety <level>`, and an executable has the texts of its conditions
   ([decision 113](../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)).
 - The compiler checks 79 conditions of its own source
-  ([decision 115](../design/architecture-decisions.md#115-the-compiler-checks-the-conditions-of-its-own-source)). The proof of stage 1 holds in
+  ([decision 116](../design/architecture-decisions.md#116-the-compiler-checks-the-conditions-of-its-own-source)). The proof of stage 1 holds in
   10,000 random edits, and its measures are in
   [a method says what it requires and provides](../../plan/done/a-method-says-what-it-requires-and-provides.md). Speed, the reach of an edit, and
   proved programs are three more stages, without a plan yet.

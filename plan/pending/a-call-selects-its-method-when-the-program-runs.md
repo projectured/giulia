@@ -4,7 +4,7 @@
 > done. Parts 1 to 3 of step 2 are done: abstract types, unions, `nothing`, the boxes, the selection of a method in the compiler, and the calls
 > that select their method when the program runs, with the record of a test and `===` of two values of open types. Part 4 is done: the methods of a type, the default
 > constructor as a method, and a method inside its struct. Part 5.1, `hasmethod`, and part 5.2, the warning for two methods without a
-> winner, are done, and main is merged in (2026-12-20). Part 5.3, an instance with open values, is done with option B, which the owner chose on 2026-12-20, and each run process has the names of the types beside its table. Main is merged in again after 5.3. Next is 5.4: the report of a fault with open values. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
+> winner, are done, and main is merged in (2026-12-20). Part 5.3, an instance with open values, is done with option B, which the owner chose on 2026-12-20, and each run process has the names of the types beside its table. Main is merged in again after 5.3. Part 5.4, the report of a fault with open values, is done (decision 115), so part 5 is done. Next is part 6: random programs and the comparisons with stock Julia. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
 > after the server is a Giulia program. [Section 16](#16-the-order-of-the-language-plans) has the reason and the order of all language plans.
 
 ## 1. The goal
@@ -592,8 +592,8 @@ Step 2 gives the same to five other things. So the record of a test, the code fi
     `main` (Pss_Anon, the count of the runner) and 3081 MB on this branch. The runner passes `main` because its samples miss the end. With 8 files at the
     same time, the branch goes over the limit in each run. The number of test copies does not change it: 12 copies in place of 32 give the same memory.
 - [x] **Part 4:** methods of a type, and `new`. The design is below, in "The design of part 4". Done on 2026-12-19 (decisions 109 and 110).
-- [ ] **Part 5:** `hasmethod`, the message for two methods without a winner, a program that runs, and the report of a fault with open values.
-  The design is below, in "The design of part 5".
+- [x] **Part 5:** `hasmethod`, the message for two methods without a winner, a program that runs, and the report of a fault with open values.
+  The design is below, in "The design of part 5". Done on 2026-12-20 (decisions 111, 112, 114 and 115).
 - [ ] **Part 6:** random programs and the comparisons with stock Julia, the rows of section 10 from the real server, and the limits of section 13 that step 2 can reach.
 
 ### The design of part 2
@@ -979,7 +979,69 @@ So `hasmethod(f, Tuple{T...})` is true when the methods whose types are above `T
           has the names of the program, so the test of the executable takes that form.
         - The start of an instance has the level of `main` as its eighth word, and then the count of the names.
         - A new seed from a clone of the merged build: 2,000 functions.
-- [ ] **5.4: the report of a fault with open values.**
+- [x] **5.4: the report of a fault with open values.** Done on 2026-12-20 (decision 115).
   - The traced code of `select`, `open` and `boxed`, and the comparison and the description of a value of an open type: two values are the same
     when they have one type and the same value of this type. The server gives the comparison the type of each slot `type X` of the program,
     because a value of an open type can have each of them. The details come before the code of 5.4.
+  - **What the report does now** (a probe on 2026-12-20 with `abstract type Shape`, `area(::Box)`, `area(::Ring)`, and a call `area(shape)` in a
+    loop): the server in Julia stops with "type AbstractTypeDefinition has no field `fields`", and the server in the language gives a segmentation
+    fault in the traced run. Three gaps cause it:
+    - The code of `open f(M)` and of `boxed f(M)` holds a copy of a small method. A traced run uses this code, so a changed method that a call
+      selects runs without its trace, and the comparison does not see its call.
+    - A call that selects is no changed call. So a new method that wins, or a method that is gone, changes the run, and the report says only
+      "the two runs differ, and no changed function did it".
+    - The comparison has no kind for a value of an open type, and the servers send no type for it.
+  - **The details** (proposals of the assistant, written on 2026-12-20 before the code):
+    - **The traced code of `open f(M)` and of `boxed f(M)`** calls the method through the table, with no copy. So the traced code of the method
+      runs in the traced table, and it tells the machine the start and the end of its call.
+    - **The traced code of `select f(T)`** tells the machine the start and the end of the call, as a function does: its arguments are the
+      pointers that it gets, and its result is the result of the entry. It notes no expression.
+    - **A changed block makes its call a changed call.** When the block of `methods f(T)` is not the same in both programs, the server marks
+      `select f(T)` as changed. Only then does `select f(T)` get its traced code. Else its normal code serves both tables, because it holds no
+      copy. So the report names a call `area(Circle(1))` that selects another method than before, with both results.
+    - **A call of `select f(T)` is a call of `f`.** The report names it with the name of the function and the values of its arguments. When a
+      list of calls has the call of the method right after the call of `select f(T)` that called it, with the same arguments, it is one call of
+      the program, so the list shows it once. The arguments of `select f(T)` have no names, so a place in them starts with `argument 1`.
+    - **The kind `TYPE_OPEN`** in the comparison is the kind of `Any`, of an abstract type and of a union, with no fields and a size of 8
+      bytes. **`TYPE_DATA_TYPE`** is the kind of `DataType`.
+    - **Two values of an open type are the same** when the 8 bytes before each value have the same type number and the values are the same as
+      values of this type. The comparison reads a value as the print does (`read_open_value` of `runtime/Print.c`): a text, an array and a
+      struct that can change are the address in the place, and each other value is in a box at this address. Two values of other types are a
+      difference, and the description of each value uses its own type. Two values of `DataType` are the same when their descriptions have the
+      same own type number.
+    - **The way to a place** goes through a value of an open type with the type of the value.
+    - **The types that the server sends** are the types that the functions that ran reach, with each type that they hold, and not each slot
+      `type X` of the program. A value can only have a type whose number the code that ran writes, when it makes the value or puts it in a box,
+      so these are all the types that a value can have. The server knows them already for the descriptions in the tables of the traced run.
+    - **The walk of the callers** goes through `select`, `methods`, `open` and `boxed` in both servers, so a function that calls a changed method
+      through a selection gets its traced code, and the report lists it among the callers.
+    - **Tests** with both servers: a changed method that a call selects; a result of an open type with another type and with another value
+      of the same type; a field of an open type that the call writes; a new method that wins; a method that is gone; the callers of a call that
+      selects. The answers of the two servers must be the same.
+  - **What the code showed** (2026-12-20):
+    - The block `methods f(T)` is no used slot, because its call marks no slot. A traced run gave it no code, and `select f(T)` read
+      nothing: a segmentation fault. So the slots of types and the blocks `methods f(T)` and `has f(T)` that the code that ran reaches are the
+      data of a traced run, and they get their normal code in both tables.
+    - The server in the language numbered a type by the slot of its name, but the 8 bytes before a value hold the number of the slot `type X`.
+      The descriptions of the comparison now have the numbers of the slots `type X`.
+    - A fault of C: a call `compare_value(type, read_open_value(..., &other), value, other)` read `other` before the call to
+      `read_open_value` set it, because C does not fix the order of the arguments. The comparison now reads both values before it compares them.
+    - `runtime/Comparison.c` has a `read_open_value` of its own, with the rule of `runtime/Print.c`. It reads the kind of a type in the list of
+      types of the request, and the print reads it in the description in the table.
+    - `set` without `--whole` keeps a method that the text does not name, so the test of a method that is gone uses `delete area(Ring)`.
+    - A probe showed one more gap, which the details did not name: a new method that changes the answer of `hasmethod` in the run changed no
+      function, and the report said "the two runs differ, and no changed function did it". The same rule as for `select f(T)` closes it
+      (proposal of the assistant): a function whose block `has f(T)` is not the same in both programs is a changed call.
+    - A test for a place in an argument of a call that selects: a new method that wins writes another value into its argument, and the
+      report gives `argument 1.item`.
+    - The tests: "a value of an open type, and a call that selects its method" of `ExplanationTest.jl` with 12 cases, and the same 12 cases in
+      both servers in `NewServerTest.jl`, whose answers are the same. The cases are in the helper `test/OpenValueProgram.jl`.
+    - The checks before the commit: all 39 test files (70,568 checks) and the documents pass, and 18 of the 20 comparisons. Of 12 random faults
+      in `SelectionCode.gl`, `LlvmText.gl` and `CodeText.gl`, the tests missed 2, in lines that 5.4 does not change (`make_value_name!` and
+      `write_request_code`).
+    - The comparisons `servers` and `store` give a difference with seed 1003, also on `main` 638df2b and on d8cb361, the `main` before the
+      merge of 5.3. So the fault came to `main` before 5.4. After `set main --from 107`, the server in the language checks a call `f(m, l)` of a
+      struct `f` with 3 fields as a call of the default constructor ("f has 3 fields, it gets 2 values"). The server in Julia knows the methods
+      `f(Int)` and `f(C)` of the struct and says "there is no f(Int, Int); f exists as f(Int), f(C), f(Int, Int, C)". So the question
+      `ASK_METHODS` of `f` gives "" in the server in the language. Two things have the name `f` in this program, because the answer names one of
+      them `f₂₃`. The cause is not found yet.

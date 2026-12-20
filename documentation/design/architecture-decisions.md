@@ -771,12 +771,25 @@ Julia with many random arguments.
 
 ## 57. A small code fills in the keywords that a caller does not give
 
-**Planned** in the same plan. **A proposal.** A call goes to a slot that is named by the function and the set of keywords that the call gives. The code of this slot computes the default values and calls the body.
+**Built** in [Keyword.gl](../../compiler/Keyword.gl) and [Selection.gl](../../compiler/Selection.gl). **A proposal.** A call goes to a slot that is named by the function and the set of keywords that the call gives. The code of this slot computes the default values and calls the body.
 
 - **Why:** a new default value or a new keyword compiles no caller.
 - **Rejected:** the caller fills in the values, because each caller then depends on them. **Rejected:** a list of names and values for each call, because each call must then look for names.
 - **Cost:** one small code for each set. In projectured, 1,016 functions have 1,620 sets in 4,950 calls.
-- **Shown by:** [count-keywords.jl](../../probe/count-keywords.jl) for the number of sets.
+- **A default value of an argument before the `;`** gives the made slot `default f(Int)` for each count of values that a call can give. Its code
+  computes the default values and calls the function with all values, so the call selects its method as in Julia. It is never copied into a
+  caller. [Selection.gl](../../compiler/Selection.gl) makes its tree, and `list_call_methods` adds it to the methods of a call.
+- **The keywords** go to a slot such as `draw(String; size::Int)`, with the type of each value and the keywords in the order of the call, so
+  a small code calls the body with a call of the same form. The definition stays in `draw(String)`, whose code is the small code for a call
+  without keywords. The body is the slot with all keywords in the order of the definition and their declared types. Its check finds the
+  errors of the definition, so the definition is checked once. The result type of the slot of a call gives the error of a keyword, such as ``error: draw(String) has no keyword weight``, so the caller reads no list of keywords.
+- **Shown by:** [count-keywords.jl](../../probe/count-keywords.jl) for the number of sets, the tests "a default value gives a method of default
+  values" and "a call with keywords calls the slot of the keywords that it gives" of [CheckerTest.jl](../../test/CheckerTest.jl), and
+  `run_default_values` and `run_keywords` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which `LanguageTest` compares with stock
+  Julia. The test "an edit of a keyword compiles the body and the small codes, and no caller" of
+  [LanguageServerTest.jl](../../test/LanguageServerTest.jl) shows what each edit of the table compiles. The random programs of
+  [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl) have default values and keywords, and the comparisons `language`, `memory`,
+  `printer` and `executables` run them.
 
 ## 58. A float has the bits that it has in Julia
 
@@ -1951,7 +1964,52 @@ plan.
   which compares the code of one program in two stores; and [CloneTest.jl](../../test/CloneTest.jl), which starts a clone from the seed in git,
   which has the names.
 
-## 115. The compiler checks the conditions of its own source
+## 115. The report compares a value of an open type by its type and its value, and a call that selects its method is a call of the report
+
+**Built** in part 5.4 of step 2 of the plan
+[a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md). The plan, which the
+owner approved, gives the report of a fault with open values to part 5. The points below are **proposals** of the assistant in "The details" of
+part 5.4 of the plan, written on 2026-12-20 before the code.
+
+- **Two values of an open type are the same** when they have one type and the same value of this type. The comparison reads the number of the
+  type in the 8 bytes before the value, as the print does. A text, an array and a struct that can change are the address in the place, and each
+  other value is in a box at this address. Two values of `DataType` are the same when they name the same type. A value of another type than
+  before is a difference, and the report describes each value with its own type.
+- **The kinds of the comparison** get `TYPE_OPEN`, the kind of `Any`, of an abstract type and of a union, and `TYPE_DATA_TYPE`, the kind of
+  `DataType`.
+- **The way to a place** goes through a value of an open type with the type of the value, such as `result[2].size` in a `Vector{Shape}`.
+- **The traced code of `open f(M)` and of `boxed f(M)`** calls the method through the table, with no copy. So a changed method that a call
+  selects runs its traced code, and the report sees its call.
+- **A changed block makes its call a changed call.** When the block `methods f(T)` is not the same in both programs, the server marks
+  `select f(T)` as changed, and only then does `select f(T)` get traced code. This code tells the machine the start and the end of the call,
+  with the pointers that it gets as its arguments and the result of the method. So a new method that wins and a method that is gone give a
+  difference in the call that selects, such as `area(Ring(1))` with `3` before and `5` now. In the same way, a function that asks `hasmethod`
+  in the run is a changed call when its block `has f(T)` is not the same in both programs.
+- **A call of `select f(T)` is a call of `f`.** The report names it with the name of the function. Its record in the stack has the expression
+  `SELECTION_NODE`, because it computes none. The list of callers skips it when the method that it selected waits in the list, because they are
+  one call of the program. The arguments of `select f(T)` have no names, so a place in them starts with `argument 1`.
+- **The data of a traced run:** the slots of types and the blocks `methods f(T)` and `has f(T)` that the code that ran reaches have their
+  normal code in both tables, because a call that selects reads them. The server sends the types that this code reaches, with each type that
+  they hold. A value can only have a type whose number the code that ran writes, so these are all the types that a value can have. Each type has
+  the number of its slot `type X`, because the 8 bytes before a value hold this number.
+- **The walk of the callers** goes through the slots of a selection in both servers. So a function that calls a changed method through
+  `select f(T)` gets traced code, and the report lists it among the callers.
+- **Why:** without the traced code of the entries, a changed method that a call selects ran without its trace, and the comparison did not see
+  its call. Without a changed `select f(T)`, a new method that wins changed the run, and the report said only "the two runs differ, and no
+  changed function did it". A value of an open type carries only the number of its type, so the comparison needs the type of each value that
+  it can meet.
+- **Rejected:** each slot `type X` of the program in each request, because the types that the code that ran reaches are enough. Also rejected:
+  traced code for each `select f(T)`. A call whose block did not change selects the same method in both runs, so its normal code serves both
+  tables.
+- **Cost:** a call that selects with a changed block has a record in the stack in a traced run. Each traced run gets the blocks and the types
+  that its code reaches.
+- **Shown by:** the test "a value of an open type, and a call that selects its method" of [ExplanationTest.jl](../../test/ExplanationTest.jl),
+  with a changed method that a call selects, a result of an open type with another type, an element and a field of an open type with another
+  value, a number and a text in a box of `Any`, a type as a value, a method that is gone, a new method that wins, a place in an argument of a
+  call that selects, a new method that changes the answer of `hasmethod`, and the callers of a call that selects; and the test "a report with values of open types and calls that select their
+  method is the same as that of the server in Julia" of [NewServerTest.jl](../../test/NewServerTest.jl).
+
+## 116. The compiler checks the conditions of its own source
 
 **Built** in part 1 of step 6 of [a method says what it requires and provides](../../plan/done/a-method-says-what-it-requires-and-provides.md).
 **That the conditions of step 1 go into the source of the compiler: the plan, which the owner approved. Which ones stay out, and the way the

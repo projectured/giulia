@@ -155,7 +155,8 @@ const BROKEN_TEXT = """
     """
 
 # The printer gives these back as they are, or in the form after the `=>`.
-const EXPRESSIONS = ["(a + b) * c", "a + b * c", "a - (b - c)", "a - b - c", "a + b - c", "(a || b) || c", "a || b || c", "a || (b || c)" => "a || b || c", "a || (b || c) || d", "a || ((b || c) || d)" => "a || (b || c) || d",
+const EXPRESSIONS = ["f(a; b = 1)", "f(a, b = 1)" => "f(a; b = 1)", "f(a; b)", "f(a; b = b)" => "f(a; b)", "f(; b = 1, c = d)",
+    "(a + b) * c", "a + b * c", "a - (b - c)", "a - b - c", "a + b - c", "(a || b) || c", "a || b || c", "a || (b || c)" => "a || b || c", "a || (b || c) || d", "a || ((b || c) || d)" => "a || (b || c) || d",
     "a && b || c && d", "a && (b || c)", "(a == b) == c", "a == (b == c)", "a + 1 == b * 2", "a == b && !c", "!(a && b)", "!(a == b)", "!a.b", "(!a).b", "!!a", "!f(a)", "(a + b).c",
     "(a + b)[c]", "f(a).b[c].d", "A(1).b", "(-1).a", "(5).a", "(true).a", "(\"a\").b", "-1 + -2", "a - -1", "(a & 1) == 0", "a & b & c", "a & (b & c)", "(a | b) & c", "a | (b & c)", "(a << 1) + b",
     "a << (b + 1)", "(a >>> 1) * 2", "xor(a, b) & 1", "[a, b][1]", "Int[][1]", "a[b[1] + 1]", "ccall((:f, L), Int, ()).a", "ccall((:f, L), Int, (Int,), a)", "ccall((:f, L), Int, (Int, Ptr{UInt8}), a, b)",
@@ -192,6 +193,7 @@ end
     @test print_text("function f(a::Int)\n if a == 1 # one\n else return 2 # two\n end # three\n return 0\nend") ==
           "function f(a::Int)\n    if a == 1                                # one\n    else\n        return 2                             # two\n        # three\n    end\n    return 0\nend\n"
     @test print_text("# only\nconst A = 1\n# two\nconst B = 2") == "# only\nconst A = 1\n\n# two\nconst B = 2\n"
+    @test print_text("function g(a::Int, b = 2;c::Int=3, d)\n return a\nend") == "function g(a::Int, b = 2; c::Int = 3, d)\n    return a\nend\n"
     # A condition is a statement at the start of the body, with its comments.
     conditions = "function f(a::Int)::Int\n    # what the caller gives\n    requires(a > 0)\n    provides(r -> r > a)\n    return a + 1\nend\n"
     @test print_text(conditions) == conditions

@@ -27,6 +27,7 @@ typedef struct {
 enum { STEP_LIMIT = 100, VISIT_LIMIT = 1 << 20, ELEMENT_LIMIT = 8 };
 
 static const Side *before, *now;        // the runs that are compared
+static int64_t type_limit;              // the largest number of a type
 static Pair *pairs;
 static int64_t pair_count, pair_room;
 
@@ -47,7 +48,7 @@ static void compute_size(SideInput *input, Type *type) {
     static const int64_t SIZES[] = {[TYPE_NOTHING] = 0, [TYPE_INT] = 8, [TYPE_UINT8] = 1, [TYPE_INT32] = 4, [TYPE_UINT32] = 4, [TYPE_UINT64] = 8,
                                     [TYPE_INT8] = 1, [TYPE_INT16] = 2, [TYPE_UINT16] = 2, [TYPE_FLOAT64] = 8, [TYPE_FLOAT32] = 4, [TYPE_CHAR] = 4, [TYPE_SYMBOL] = 8,
                                     [TYPE_BOOL] = 1,
-                                    [TYPE_TEXT] = 8, [TYPE_POINTER] = 8, [TYPE_ARRAY] = 8, [TYPE_MUTABLE_STRUCT] = 8};
+                                    [TYPE_TEXT] = 8, [TYPE_POINTER] = 8, [TYPE_ARRAY] = 8, [TYPE_MUTABLE_STRUCT] = 8, [TYPE_OPEN] = 8, [TYPE_DATA_TYPE] = 8};
     if (type->alignment != 0) return;
     type->alignment = 1;
     int64_t offset = 0;
@@ -71,6 +72,7 @@ static void compute_size(SideInput *input, Type *type) {
 
 // Finds the size of each type and the place of each field, as LLVM does it.
 void prepare_types(SideInput *input, int64_t slot_count) {
+    type_limit = slot_count;
     for (int64_t number = 1; number <= slot_count; number++)
         if (input->types[number].kind) compute_size(input, &input->types[number]);
     for (int64_t slot = 1; slot <= slot_count; slot++) {
@@ -96,6 +98,21 @@ void connect_types(SideInput *input, SideInput *other, int64_t slot_count) {
         for (int64_t index = 0; index < arguments->field_count; index++) arguments->fields[index].other = index;
     }
 }
+
+// The type of the value in a place of an open type, and the place of the value as one of its type, as `runtime/Print.c` reads them: the place
+// holds the address of the value, and the 8 bytes before the value start with the number of its type. A text, an array and a struct that can
+// change are this address, and the value of another type is in a box at it.
+static int64_t read_open_value(const SideInput *input, const char *place, const char **value) {
+    const char *address = *(char *const *)place;
+    int64_t type = *(const int32_t *)(address - HEADER_SIZE);
+    if (type < 1 || type > type_limit || !input->types[type].kind) fail("a value has a type that the request does not name");
+    enum TypeKind kind = input->types[type].kind;
+    *value = kind == TYPE_TEXT || kind == TYPE_ARRAY || kind == TYPE_MUTABLE_STRUCT ? place : address;
+    return type;
+}
+
+// The number of the type that a value of `DataType` is, which its description holds.
+static int64_t read_data_type(const char *value) { return find_julia_part(*(const TypeDescription *const *)value)->type; }
 
 // ----------------------------------------------------------------------------------------------------------------------- comparison
 
@@ -178,6 +195,14 @@ static bool compare_value(int64_t type_number, int64_t other_number, const char 
         case TYPE_STRUCT: return compare_fields(type, other_type, value, other);
         case TYPE_ARRAY: is_same = match_objects(type_number, *(char **)value, *(char **)other); break;
         case TYPE_MUTABLE_STRUCT: is_same = type->field_count == 0 || match_objects(type_number, *(char **)value, *(char **)other); break;
+        // Two values of an open type are the same when they have one type and the same value of this type.
+        case TYPE_OPEN: {
+            const char *open_value, *open_other;
+            int64_t value_type = read_open_value(before->input, value, &open_value);
+            int64_t other_value_type = read_open_value(now->input, other, &open_other);
+            return compare_value(value_type, other_value_type, open_value, open_other);
+        }
+        case TYPE_DATA_TYPE: is_same = read_data_type(value) == read_data_type(other); break;
         default: is_same = memcmp(value, other, type->size) == 0;
         }
     }
@@ -422,6 +447,18 @@ static void add_value(Description *description, const SideInput *input, int64_t 
         add_name(description, type->name);
         add_fields(description, input, type, type->kind == TYPE_STRUCT ? value : *(char **)value, room - type->name->count);
         break;
+    case TYPE_OPEN: {
+        const char *open_value;
+        int64_t open_type = read_open_value(input, value, &open_value);
+        add_value(description, input, open_type, open_value, room);
+        break;
+    }
+    case TYPE_DATA_TYPE: {
+        int64_t described = read_data_type(value);
+        if (described < 1 || described > type_limit || !input->types[described].kind) fail("a value has a type that the request does not name");
+        add_name(description, input->types[described].name);
+        break;
+    }
     }
 }
 
@@ -443,7 +480,20 @@ typedef struct {
     Step step;
 } Visit;
 
-static bool is_holder(const SideInput *input, int64_t type) { return input->types[type].kind >= TYPE_ARRAY; }
+static bool is_holder(const SideInput *input, int64_t type) {
+    enum TypeKind kind = input->types[type].kind;
+    return kind == TYPE_ARRAY || kind == TYPE_STRUCT || kind == TYPE_MUTABLE_STRUCT || kind == TYPE_OPEN;
+}
+
+// Add a value to the search, when it can hold an object. The search goes through a value of an open type with the type of the value.
+static void add_visit(Visit *visits, int64_t *count, const SideInput *input, int64_t type, const char *value, int64_t parent, Step step) {
+    if (!is_holder(input, type) || *count == VISIT_LIMIT) return;
+    if (input->types[type].kind == TYPE_OPEN) {
+        type = read_open_value(input, value, &value);
+        if (!is_holder(input, type)) return;
+    }
+    visits[(*count)++] = (Visit){type, value, parent, step};
+}
 
 static void add_steps(Description *description, const Visit *visits, int64_t visit) {
     if (visits[visit].parent >= 0) add_steps(description, visits, visits[visit].parent);
@@ -465,9 +515,9 @@ static bool add_path(Description *description, const Side *side, const Call *cal
     int64_t count = 0, visit = 0;
     for (int64_t index = 0; index < signature->arguments.field_count; index++) {
         const Field *field = &signature->arguments.fields[index];
-        if (is_holder(input, field->type)) visits[count++] = (Visit){field->type, call->arguments + field->offset, -1, {field->name, 0}};
+        add_visit(visits, &count, input, field->type, call->arguments + field->offset, -1, (Step){field->name, 0});
     }
-    if (is_holder(input, signature->result)) visits[count++] = (Visit){signature->result, call->result, -1, {(const Text *)&RESULT, 0}};
+    add_visit(visits, &count, input, signature->result, call->result, -1, (Step){(const Text *)&RESULT, 0});
     bool is_found = false;
     for (; visit < count; visit++) {
         const Type *type = &input->types[visits[visit].type];
@@ -483,11 +533,11 @@ static bool add_path(Description *description, const Side *side, const Call *cal
         if (type->kind == TYPE_ARRAY && is_holder(input, type->element)) {
             const Array *array = (const Array *)value;
             for (int64_t index = 0; index < array->count && count < VISIT_LIMIT; index++)
-                visits[count++] = (Visit){type->element, array->elements + index * input->types[type->element].size, visit, {NULL, index + 1}};
+                add_visit(visits, &count, input, type->element, array->elements + index * input->types[type->element].size, visit, (Step){NULL, index + 1});
         }
         for (int64_t index = 0; index < type->field_count && count < VISIT_LIMIT; index++) {
             const Field *field = &type->fields[index];
-            if (is_holder(input, field->type)) visits[count++] = (Visit){field->type, value + field->offset, visit, {field->name, 0}};
+            add_visit(visits, &count, input, field->type, value + field->offset, visit, (Step){field->name, 0});
         }
     }
     if (is_found) add_steps(description, visits, visit);

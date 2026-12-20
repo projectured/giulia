@@ -4,8 +4,11 @@
 #include "Runtime.h"
 #include <setjmp.h>
 
+// `TYPE_OPEN` is the kind of `Any`, of an abstract type and of a union: a value of it is an address, and the 8 bytes before the address hold
+// the number of the type of the value. `TYPE_DATA_TYPE` is the kind of `DataType`: a value of it is the address of a description.
 enum TypeKind { TYPE_NOTHING = 1, TYPE_INT, TYPE_UINT8, TYPE_INT32, TYPE_UINT32, TYPE_UINT64, TYPE_INT8, TYPE_INT16, TYPE_UINT16, TYPE_FLOAT64,
-                TYPE_FLOAT32, TYPE_CHAR, TYPE_SYMBOL, TYPE_BOOL, TYPE_TEXT, TYPE_POINTER, TYPE_ARRAY, TYPE_STRUCT, TYPE_MUTABLE_STRUCT };
+                TYPE_FLOAT32, TYPE_CHAR, TYPE_SYMBOL, TYPE_BOOL, TYPE_TEXT, TYPE_POINTER, TYPE_ARRAY, TYPE_STRUCT, TYPE_MUTABLE_STRUCT, TYPE_OPEN,
+                TYPE_DATA_TYPE };
 
 // A field of a struct or an argument of a function. `other` is its place in the program of the other run, or -1.
 typedef struct {

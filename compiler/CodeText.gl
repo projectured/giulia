@@ -9,9 +9,16 @@
 # does not run at the safety level of the run do not count.
 const COPY_LIMIT = 20
 
-# The answer about a small function, or "".
+# The answer about a small function, or "". A method of default values, a slot with keywords and the definition of a method with keywords are
+# never copied, so that a new default value or a new keyword reaches no caller.
 function compute_copy(program::Program, slot::Int)
+    if has_slot_start(program.names, slot, DEFAULT_SLOT_START) || has_keyword_part(program.names, slot)
+        return ""
+    end
     tree = ask_tree(program, slot)
+    if has_keywords(tree)
+        return ""
+    end
     limit = COPY_LIMIT
     setting = ask(program, ASK_SETTING, get_number!(program.names, "copy limit"))
     if setting != ""
@@ -109,7 +116,10 @@ end
 
 # The code of a function for a traced run. It calls each function through the table.
 function compute_traced_code(program::Program, slot::Int)
-    if is_made_slot(program.names, slot)
+    names = program.names
+    if has_slot_start(names, slot, SELECT_SLOT_START) || has_slot_start(names, slot, OPEN_SLOT_START) || has_slot_start(names, slot, BOXED_SLOT_START)
+        return compute_traced_selection_code(program, slot)
+    elseif has_made_code(names, slot)
         return ask(program, ASK_CODE, slot)
     end
     text = ask(program, ASK_FUNCTION, slot)
@@ -120,16 +130,28 @@ function compute_traced_code(program::Program, slot::Int)
     if !is_function_valid(answer)
         return ""
     end
-    checker = check_function(program, slot, ask_tree(program, slot))
+    tree = get_code_tree(program, slot, ask_tree(program, slot))
+    if tree.kind != NODE_FUNCTION
+        return ""
+    end
+    checker = check_function(program, slot, tree)
+    if program.needed != 0
+        return ""
+    end
     answer.code = write_function_code(checker, true)
     answer.called_slots = checker.called_slots
     writer = ModuleWriter(program, [slot], [""], Int[], UInt8[], UInt8[])
     add_function!(writer, answer, 1, "define ", " #0 ")
-    for place in 1:length(writer.callers)
+    return write_code(program, writer.slots, finish_traced_module!(writer))
+end
+
+# Add a caller of each function that the first function calls, and the helpers. Return the text for LLVM.
+function finish_traced_module!(writer::ModuleWriter)
+    for place in 2:length(writer.callers)
         add_caller!(writer, place)
     end
     add_helpers!(writer)
-    return write_code(program, writer.slots, combine_texts([make_text(writer.constants), make_text(writer.bytes)]))
+    return combine_texts([make_text(writer.constants), make_text(writer.bytes)])
 end
 
 # Add a function to the module. Its slots get the numbers that they have there.

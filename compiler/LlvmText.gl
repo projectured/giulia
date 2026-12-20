@@ -227,6 +227,10 @@ const SAFETY_LEVEL = "safety level"         # the setting that says which checks
 const CALL_SIZE = 6
 const CALL_NODE_PLACE = 2
 
+# The number of the expression in the record of a call of `select f(T)`. It has none of its own, because it is the same call of the program as
+# the call of the method that it selects. `SELECTION_NODE` in `runtime/Runtime.h` has the same.
+const SELECTION_NODE = -1
+
 # Tell the machine the start of a call. It gives the table for the calls in it.
 function write_call_start!(writer::LlvmWriter)
     checker = writer.checker
@@ -234,6 +238,16 @@ function write_call_start!(writer::LlvmWriter)
     for index in 1:length(checker.tree.children[1].children)
         push!(types, get_llvm_type!(checker, checker.variable_types[index]))
     end
+    result = "void"
+    if has_data(checker, checker.result_type)
+        result = get_llvm_type!(checker, checker.result_type)
+    end
+    write_call_record!(writer, types, result)
+end
+
+# Make the record of a call whose arguments have some types for LLVM, and whose result has a type, or "void", and tell the machine the start of
+# the call. The arguments are `%a1`, `%a2`, …
+function write_call_record!(writer::LlvmWriter, types::Vector{String}, result_type::String)
     structure = combine_texts(["{ ", join_texts(types, ", "), " }"])
     add_line!(writer, ["%call = alloca [", make_number_text(CALL_SIZE), " x i64]"])
     add_line!(writer, ["%node = getelementptr i64, ptr %call, i64 ", make_number_text(CALL_NODE_PLACE)])
@@ -244,9 +258,9 @@ function write_call_start!(writer::LlvmWriter)
         add_line!(writer, ["store ", types[index], " %a", number, ", ptr %p", number])
     end
     result = "null"
-    if has_data(checker, checker.result_type)
+    if result_type != "void"
         result = "%result"
-        add_line!(writer, ["%result = alloca ", get_llvm_type!(checker, checker.result_type)])
+        add_line!(writer, ["%result = alloca ", result_type])
     end
     add_line!(writer, ["%table = call ptr ", use_helper!(writer, HELPER_START_CALL), "(ptr %caller_table, ptr %call, i64 \$0, ptr %arguments, ptr ",
         result, ")"])
@@ -1034,7 +1048,7 @@ function write_call!(writer::LlvmWriter, node::Node)
     end
     arguments = String[]
     for index in 1:length(node.children)
-        argument = node.children[index]
+        argument = get_argument(node.children[index])
         value = write_converted!(writer, write_value!(writer, argument), argument.type, types[index])
         push!(arguments, combine_texts([get_llvm_type!(checker, types[index]), " ", value]))
     end

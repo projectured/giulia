@@ -63,9 +63,10 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------- the local facts
 
-# The local facts of the method in a slot. They run the checker again, so that each value has its type and each call its method.
+# The local facts of the method in a slot. They run the checker again, so that each value has its type and each call its method. The facts of
+# the definition of a method with keywords are those of its code, the small code for a call without keywords.
 function compute_local_facts(program::Program, slot::Int)
-    tree = ask_tree(program, slot)
+    tree = get_code_tree(program, slot, ask_tree(program, slot))
     facts = make_local_facts(0, 0)
     if tree.kind != NODE_FUNCTION
         facts.is_known = false
@@ -307,20 +308,20 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
     elseif has_layout(program, name)
         if !can_hold_object(program, node.type)
             for child in node.children
-                add_value_steps!(facts, checker, child)
+                add_value_steps!(facts, checker, get_argument(child))
             end
             return 0
         end
         value = make_value!(facts)
         add_step!(facts, STEP_NEW, value, 0, node)
         for child in node.children
-            add_held_value!(facts, checker, child, node)
+            add_held_value!(facts, checker, get_argument(child), node)
         end
         return value
     end
     arguments = Int[]
     for child in node.children
-        push!(arguments, add_value_steps!(facts, checker, child))
+        push!(arguments, add_value_steps!(facts, checker, get_argument(child)))
     end
     if node.target == 0
         return 0

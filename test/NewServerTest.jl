@@ -1,4 +1,4 @@
-load_helpers("Example", "GitUse", "NewServerUse")
+load_helpers("Example", "GitUse", "NewServerUse", "OpenValueProgram")
 
 "The text of an answer of a server in the language."
 ask_text(send, arguments...; input = "") = last(send(arguments...; input))
@@ -609,6 +609,22 @@ end
             with_new_server(folder) do send
                 @test ask_all((arguments...; input = "") -> last(send(arguments...; input))) == julia_answers
             end
+        end
+    end
+
+    @testset "a report with values of open types and calls that select their method is the same as that of the server in Julia" begin
+        # Each case has a server of its own, because the cases differ in their programs.
+        function explain_case(ask, test, programs)
+            for program in programs
+                program isa Pair ? ask(first(program), "main", last(program)) : ask("set", "main"; input = program)
+                ask("test", "main")
+            end
+            return ask("explain", "main", test)
+        end
+        for (test, programs, _) in OPEN_VALUE_CASES
+            julia_answer = with_server(server -> explain_case((arguments...; input = "") -> ask_server(server, arguments...; input).text, test, programs))
+            answer = mktempdir(folder -> with_new_server(send -> explain_case((arguments...; input = "") -> last(send(arguments...; input)), test, programs), folder))
+            @test answer == julia_answer
         end
     end
 

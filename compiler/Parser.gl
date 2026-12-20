@@ -875,10 +875,16 @@ function parse_arguments!(parser::Parser)::Vector{Node}
     parser.is_in_brackets = false
     parser.parentheses = parser.parentheses + 1
     arguments = Node[]
+    has_keywords = false
     while !is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS) && !parser.has_fault
         start = get_token(parser)
         if is_sign(start, NAME_SEMICOLON)
-            return finish_arguments!(parser, start, arguments, was_in_question, was_in_brackets)
+            take_token!(parser)
+            if has_keywords || is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS)
+                return finish_arguments!(parser, start, arguments, was_in_question, was_in_brackets)
+            end
+            has_keywords = true
+            start = get_token(parser)
         end
         argument = parse_expression!(parser, false)
         if is_sign(get_token(parser), NAME_DOTS)
@@ -886,6 +892,8 @@ function parse_arguments!(parser::Parser)::Vector{Node}
             argument = finish_other(parser, start, NOT_IN_LANGUAGE)
         elseif is_keyword(get_token(parser), NAME_FOR)
             return finish_arguments!(parser, start, arguments, was_in_question, was_in_brackets)
+        elseif has_keywords
+            argument = make_keyword(parser, start, argument)
         end
         push!(arguments, argument)
         if is_sign(get_token(parser), NAME_COMMA)
@@ -899,6 +907,23 @@ function parse_arguments!(parser::Parser)::Vector{Node}
     parser.is_in_question = was_in_question
     parser.is_in_brackets = was_in_brackets
     return arguments
+end
+
+# An argument after the `;` of a call or of a definition. `size = 14` and `size` have the name `size`, and the reader gives `size` the value
+# `size` in a call. `size::Int` and `size::Int = 12` are a typed name, which only a definition takes.
+function make_keyword(parser::Parser, start::Token, argument::Node)::Node
+    if argument.kind == NODE_ASSIGNMENT && argument.children[1].kind == NODE_NAME
+        return finish_node(parser, start, NODE_KEYWORD, argument.children[1].name, [argument.children[2]])
+    elseif argument.kind == NODE_NAME
+        return finish_node(parser, start, NODE_KEYWORD, argument.name, Node[])
+    elseif argument.kind == NODE_ASSIGNMENT && argument.children[1].kind == NODE_TYPED_NAME
+        typed = argument.children[1]
+        typed.children = [typed.children[1], argument.children[2]]
+        return finish_node(parser, start, NODE_KEYWORD, 0, [typed])
+    elseif argument.kind == NODE_TYPED_NAME || argument.kind == NODE_OTHER
+        return finish_node(parser, start, NODE_KEYWORD, 0, [argument])
+    end
+    return finish_other(parser, start, NOT_IN_LANGUAGE)
 end
 
 # The rest of the arguments is one value that is not in the language.
