@@ -355,3 +355,67 @@ The answer of the assistant was way 2 made complete, and the owner approved it (
   the design of the fault "the stop misses a new cycle" and does not give the cycles as data.
 - **The cost:** the question of the cycles is about the whole program, so it needs a new input that lists the methods. Decision 105 gets a new
   decision in its place, and sections 4 and 7 of this plan change with the design of step 1.
+
+### The circle of the questions, and the decision of the owner
+
+The cycles of the whole program need the checked body of each method. A checked body needs the result type of each method that it calls, and for a
+method without a written result type this is the answer `ASK_FUNCTION` of that method. This answer also holds the errors of the rule "a condition
+only reads", which needs facts, and the facts need the cycles. So the questions waited for each other for each program in which a method without a
+written result type has a condition that calls a method. Before, this circle needed a real cycle of calls through a condition.
+
+**The decision of the owner, 2026-12-20 ("yes" to way A):** two layers. A new answer for the body of a method holds its types, its calls, the errors
+of its body and its code, with no rule that needs facts. A result type comes from this answer. The answer about a method stays the one place for all
+its errors: it takes the answer of the body and adds the errors of the rules that need facts. **Rejected:** a rule of the language that a method with
+a condition or a declaration needs a written result type, which limits programs, and which each later rule that needs facts must keep.
+
+## 15. Step 1: the design in the work
+
+The design below is **a proposal** of the assistant, inside the decisions of section 14. Step 1 has six parts, each with a commit of its own.
+
+**Part 1: the measure.** Done: see [section 14](#14-the-results-of-step-1).
+
+**Part 2: the layer of the body.**
+
+- `ASK_BODY` is a new question: the answer that `ASK_FUNCTION` gave before the rule of the conditions, from the check of the body and the code.
+- `ASK_FUNCTION` of a method without a condition is the text of `ASK_BODY`. For a method with a condition, it checks the body again with the
+  checker, runs the rules that need facts, and gives the answer of the body, or an answer with the errors of these rules and without code.
+- The result type of a method without a written result type reads `ASK_BODY`. So do the questions that wait for each other when functions call
+  each other without a result type: their circle is one of `ASK_BODY` and `ASK_RESULT_TYPE`.
+- **What changes for a program:** a method whose only error comes from a rule that needs facts has a known result type. So its callers get their
+  whole check, and are no more only blocked.
+
+**Part 3: the cycles of calls, and the facts of a cycle.**
+
+- **The input `ASK_ALL_METHODS`** has the slots of the methods of the program, one in each line, in the order of their texts. Its name is the fixed
+  name `module`, as that of each question about the whole program. `set_definition!` writes down a slot that came or went, and `update_program!`
+  gives the input its new text one time, so the load of a program does not write the list again for each method.
+- **`ASK_CALLS`** gives the calls of a method from its `ASK_BODY`: its called slots, and for each slot among them that the compiler makes, such as
+  a method of default values, the called slots of that one too. So the calls of the made slots come with the method that reaches them. Its answer
+  changes only when a call comes or goes. `update_program!` finds it for each changed slot, as it finds `ASK_FUNCTION`, so the question of the
+  cycles finds each of its answers. The calls come from the check of the body and not from the local facts, so a program pays the local facts only
+  for the methods whose facts something asks. They hold the calls in a condition too, which are calls of a run at level 1 or 2.
+- **`ASK_CYCLES`** reads `ASK_ALL_METHODS` and the calls of each method, and gives the cycles of calls: each set of methods that reach each other,
+  and each method that calls itself. A search without recursion finds them, so a long chain of calls needs no deep stack. A method that is in no
+  cycle is not in the answer, so the answer changes only when a cycle comes, grows, gets smaller or goes.
+- **`ASK_CYCLE`** gives the cycle of one method from `ASK_CYCLES`: its members, or nothing. An equal answer stops the way, so a new cycle reaches
+  only its own methods.
+- **`ASK_CYCLE_FACTS`** has the name of the first member of a cycle. It reads the local facts of each member and the summary of each method that a
+  member calls outside of the cycle, solves the members in rounds until no summary changes, and gives the summary of each member.
+- **`ASK_SUMMARY`** of a method in no cycle reads its local facts and the summary of each method that it calls, and solves one time. For a method
+  in a cycle, it is its part of `ASK_CYCLE_FACTS`.
+- **No question waits for itself:** a summary reads only summaries of methods outside of its cycle, and these can not reach it. The local facts and
+  the calls read no fact. When the data of the cycles is wrong, the question system finds the circle, and the summary is `unknown`.
+- **A limit:** `ASK_CYCLES` reads one answer for each method, and the question system looks through the reads of a computation for each new read.
+  So one computation of the cycles costs the square of the number of methods in small steps: 627,000 for the compiler. A program of 100,000 methods
+  needs the methods in groups, each with the cycles inside it, and a question for the cycles between the groups. The answers `ASK_CYCLE` and all
+  above them stay as they are then.
+
+**Part 4: the facts in the summary.** A fact has the values yes, no and unknown, with the cause of a no and of an unknown; one question for each
+fact gives its part of the summary; `explain` shows the facts of a method. The only facts are those of step 4 of the conditions: the writes and
+the effect outside.
+
+**Part 5: the part `declares`.** The part in the store with its merge, the new form of the store and a new seed; the local facts hold the
+declarations. No fact has a declaration yet, so the part is empty in each program, and the text form comes with the first fact that has one.
+
+**Part 6: the proof of step 1.** The random comparison of the questions compares each new question, with 500 edits that make and break cycles; the
+test of the reach of an edit; and measure 1 and measure 2 again.
