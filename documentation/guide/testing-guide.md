@@ -40,7 +40,7 @@ BinderTest           over the limit of 60 s  62.1 s
 functions an edit compiles, so they hold only when no function is copied into another. The command gives them the setting in the variable
 `GIULIA_SETTINGS`. [runtests.jl](../../test/runtests.jl) gives each file a
 process of its own. At most 8 run at the same time, and fewer on a machine with fewer free cores or less free memory. A file has limits: 60 s and
-3,000 MB. The options `--processes`, `--limit` and `--memory` change these numbers. The memory of a process is `Pss_Anon` of
+3,500 MB. The options `--processes`, `--limit` and `--memory` change these numbers. The memory of a process is `Pss_Anon` of
 `/proc/<pid>/smaps_rollup`. A page that many processes share counts in each one only for its part, so a fork that only reads the memory of its parent
 adds little. The runner reads this file only for the processes of the test files, because one read takes about 0.4 ms. [Workers.jl](../../test/Workers.jl) starts the processes. When one reaches
 its limit, the answer says which test ran and in which lines. When the memory of the machine is

@@ -1164,6 +1164,8 @@ of the comparisons give each name one type.
 - The cause: `get_branch_state!` checks the program of a branch from the state of a known branch, and a call of the compiler puts all that it makes
   into the region of its arguments. So the values of each branch go into the region of the first program. A region becomes free only as a whole,
   so the delete of a branch frees nothing, and only the end of the server frees the memory. `runtests.jl` has one limit for all files.
+- The decision of the owner on 2026-12-20 ("yes, raise the limit to 3,500 MB"): the limit of each test file is 3,500 MB. The test stays as it is.
+  The server in Julia goes away when Giulia moves away from Julia, and the server in the language has its own collector.
 
 SeedTest is near its limit of 60 s in both versions: 52.5 to 63.4 s without the change, and 56.4 to 59.6 s with
 the form that stays, as the load changes.
