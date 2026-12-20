@@ -2039,6 +2039,52 @@ compiler in Julia runs them: a proposal.**
 - **Shown by:** "the compiler compiles itself" in [SelfCompileTest.jl](../../test/SelfCompileTest.jl), which compiles the source with its
   conditions, and each test file, which runs the machine code of the compiler with its checks.
 
+## 117. The answer about a method has two layers: the check of its body, and the rules that need facts
+
+**Built in [Question.gl](../../compiler/Question.gl), [Checker.gl](../../compiler/Checker.gl) and [Keyword.gl](../../compiler/Keyword.gl)** by step 1
+of [the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **That the body of a method has an
+answer of its own, and that the answer about a method adds the errors of the rules that need facts: the owner, 2026-12-20. The form of the two
+answers: a proposal.** Two questions give the answer about a method:
+
+- `ASK_BODY` checks the body. Its answer has the result type, the called slots, the warnings and the parts of the code, or the errors of the check.
+  It reads no fact about a method. `ASK_RESULT_TYPE` reads the type of a method without a written result type from it.
+- `ASK_FUNCTION` reads the answer of `ASK_BODY` and runs each rule that needs facts. When no rule finds an error, its answer is the answer of the
+  body. Else its answer has the errors of the body and of the rules, and no code. The one rule now is that a condition only reads
+  ([decision 105](#105-the-summary-of-a-method-comes-from-the-local-facts-of-each-method-that-it-reaches)). The code of a method, the list of the
+  faults of a program and each server ask `ASK_FUNCTION`, so one answer has all errors of a method.
+
+```julia
+function a(values::Vector{Int})::Bool
+    push!(values, 0)
+    return b(values) > 0
+end
+function b(values::Vector{Int})
+    requires(a(values))          # error: a `requires` only reads, a(Vector{Int}) can change values
+    return 1
+end
+```
+
+The type of `b` comes from its body, which reads only the written type of `a`. The rule of the condition then asks the summary of `a`, which asks
+the type of `b`, and this answer is there.
+
+- **Why two layers:** a fact about a method needs the types and the calls of each method that the method reaches. With the rule in the answer that
+  gives the type, the type of `b` waits for the summary of `a`, and the summary of `a` waits for the type of `b`. The questions then see a circle
+  that the types do not have, and `b` gets the error of a method that calls itself and has no written result type. The facts of a cycle of calls
+  need the calls of all methods, so each method with a condition would stand in such a circle.
+- **The reach of an edit:** an edit that changes a fact of a method computes again only `ASK_FUNCTION` of each method whose condition reads the
+  fact. `ASK_BODY` of that method keeps its answer, so its result type and the answers of its callers stay.
+- **A circle of types stays an error:** when no method of a cycle of calls has a written result type, `ASK_BODY` gives each one the error. A
+  rule that needs facts adds no error to an answer from such a circle.
+- **Rejected:** a rule of the language that a method with a condition needs a written result type. It also ends the circle, but the agent then
+  writes a type that the compiler can find, and each later rule that needs facts needs such a rule of the language again.
+- **Cost:** one more question for each function. Its answer is the text of `ASK_BODY` when no rule finds an error, and equal texts have one
+  number ([decision 26](#26-an-answer-is-a-text-and-equal-answers-have-one-number)), so a store keeps the text one time. A method with a condition
+  is checked two times: one time for its body, and one time for the rule, which needs the types of the nodes of its conditions. The source of the
+  compiler has 46 such methods of 1,123.
+- **Shown by:** "a condition only reads" in [CheckerTest.jl](../../test/CheckerTest.jl), with a condition that reaches its own method, and "an edit
+  that lets a function write reaches only the conditions that can call it" in [QuestionTest.jl](../../test/QuestionTest.jl), which names the bodies
+  that the compiler checked again apart from the functions whose rules it ran again.
+
 ## Open decisions
 
 | Question | Used now |

@@ -374,7 +374,7 @@ The design below is **a proposal** of the assistant, inside the decisions of sec
 
 **Part 1: the measure.** Done: see [section 14](#14-the-results-of-step-1).
 
-**Part 2: the layer of the body.**
+**Part 2: the layer of the body.** Done 2026-12-20, with [decision 117](../../documentation/design/architecture-decisions.md#117-the-answer-about-a-method-has-two-layers-the-check-of-its-body-and-the-rules-that-need-facts).
 
 - `ASK_BODY` is a new question: the answer that `ASK_FUNCTION` gave before the rule of the conditions, from the check of the body and the code.
 - `ASK_FUNCTION` of a method without a condition is the text of `ASK_BODY`. For a method with a condition, it checks the body again with the
@@ -383,6 +383,22 @@ The design below is **a proposal** of the assistant, inside the decisions of sec
   each other without a result type: their circle is one of `ASK_BODY` and `ASK_RESULT_TYPE`.
 - **What changes for a program:** a method whose only error comes from a rule that needs facts has a known result type. So its callers get their
   whole check, and are no more only blocked.
+- **What the work found:**
+  - A condition that reaches its own method through a method with a written result type gets the error of the rule. Before, the questions saw a
+    circle there, and the method got the error "calls itself and has no written result type". A circle of types without a written result type
+    stays that error. The test "a condition only reads" in `CheckerTest.jl` has the three cases.
+  - The definition of a method with keywords has two answers too: its `ASK_BODY` asks `ASK_BODY` of the slot of its body, and its `ASK_FUNCTION`
+    has the answer of `ASK_FUNCTION` of that slot when a rule finds an error there.
+  - The questions that wait for each other in a circle of types are of the kind `ASK_BODY`, so `answer_circle!` takes the slots of these.
+  - The callers of a method are the readers of the kind `ASK_BODY` (`list_callers` in `server/ShowAnswer.gl`).
+  - The tests that count the functions that the compiler checked again count `ASK_BODY`. A change of a function of the compiler that gives each
+    body the same answer computes no `ASK_FUNCTION` again.
+  - `ASK_FUNCTION` of a method with a condition checks the body one more time, because the rule needs the types of the nodes of a condition. The
+    source of the compiler has 46 such methods of 1,123. The local facts of all functions, which check each body one time, take 0.10 s, so the
+    cost is small. The time of a check of the compiler is measured again with measure 1 in part 3.
+  - `main` moved to `84cadab` in the work, with the fix of the made slots, and is merged into the branch.
+- **Checked:** the 39 test files pass (70,657 checks). 8 rounds of each of 19 random comparisons give no difference, except `servers` and `store` at
+  the seed 1003, which is the known difference of `main`. `reader` and `printer` did not run, because they read no answer of the compiler.
 
 **Part 3: the cycles of calls, and the facts of a cycle.**
 

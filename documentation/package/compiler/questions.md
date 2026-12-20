@@ -26,15 +26,19 @@ The graph shows the main reads. The table says what each answer is.
 
 ```
 ASK_SOURCE ──> ASK_TREE ──> ASK_LAYOUT ──┐
-                   │                     ├──> ASK_FUNCTION <──> ASK_RESULT_TYPE
-                   ├─────────────────────┘      │      │
-                   v                            │      │
-ASK_METHODS ──> ASK_SELECTION ──────────────────┘      ├──> ASK_COPY ──> ASK_CODE
-ASK_SETTING ───────────────────────────────────────────┘                    │
-ASK_LIBRARY ────────────────────────────────────────────────────────────────┘
+                   │                     ├──> ASK_BODY <──> ASK_RESULT_TYPE
+                   ├─────────────────────┘      │   │
+                   v                            │   v
+ASK_METHODS ──> ASK_SELECTION ──────────────────┘  ASK_FUNCTION ──┐
+ASK_SETTING ──────────────────────────────────────────────────────┴──> ASK_COPY ──> ASK_CODE
+ASK_LIBRARY ───────────────────────────────────────────────────────────────────────────┘
 
 ASK_TREE, ASK_LAYOUT, ASK_SELECTION ──> ASK_LOCAL_FACTS ──> ASK_SUMMARY ──> ASK_FUNCTION of a method with a condition
 ```
+
+The answer about a method has two layers ([decision 117](../../design/architecture-decisions.md#117-the-answer-about-a-method-has-two-layers-the-check-of-its-body-and-the-rules-that-need-facts)).
+`ASK_BODY` is the check of the body, and it reads no fact about a method. The result type, the local facts and the summary of a method read this
+layer. `ASK_FUNCTION` adds the errors of the rules that need facts, and each reader of the errors or of the code of a method asks it.
 
 | Kind | Answer |
 | --- | --- |
@@ -45,8 +49,9 @@ ASK_TREE, ASK_LAYOUT, ASK_SELECTION ──> ASK_LOCAL_FACTS ──> ASK_SUMMARY 
 | `ASK_SETTING`, `ASK_LIBRARY` | a setting of the compiler; the version of a library of C. Both are inputs. |
 | `ASK_TREE` | the definition in a slot, without comments and places. The compiler makes the tree of a default constructor `new Row(String, Int)` from the fields of its struct, and the tree of a method of default values `default f(Int)` and of a slot with keywords `draw(String; size::Int)` from the definition of its method. The tree of the body of a method with keywords is the definition. |
 | `ASK_LAYOUT` | the fields of a struct and its type in LLVM, or its errors |
-| `ASK_FUNCTION` | the result type, the called slots and the parts of the code of a function, or its errors; and its warnings, which block nothing: a call that can stop the run for two methods without a winner ([decision 112](../../design/architecture-decisions.md#112-a-call-that-can-stop-the-run-for-two-methods-without-a-winner-gets-a-warning)). The definition of a method with keywords, such as `draw(String)`, asks the answer of its body `draw(String; color::Int, size::Int)`, whose check finds the errors of the definition, so it is checked once. When the body is valid, the answer of the definition has the code of the small code for a call without keywords, and the warnings of the body. |
-| `ASK_RESULT_TYPE` | only the type that a function gives. The answer is `-` for a slot without a function, and empty when an error hides the type. An answer that starts with `error: ` is the error of each call of the slot, such as `error: draw(String) has no keyword weight`, and the caller gives it at its call. For a slot with keywords whose values have other types that fit, the answer is `-`, and the caller asks `ASK_SELECTION`. |
+| `ASK_BODY` | the result type, the called slots and the parts of the code of a function, or the errors of the check of its body; and its warnings, which block nothing: a call that can stop the run for two methods without a winner ([decision 112](../../design/architecture-decisions.md#112-a-call-that-can-stop-the-run-for-two-methods-without-a-winner-gets-a-warning)). The definition of a method with keywords, such as `draw(String)`, asks the answer of its body `draw(String; color::Int, size::Int)`, whose check finds the errors of the definition, so it is checked once. When the body is valid, the answer of the definition has the code of the small code for a call without keywords, and the warnings of the body. |
+| `ASK_FUNCTION` | the answer of `ASK_BODY`, or, when a rule that needs facts finds an error, an answer with the errors of the body and of the rule, and without code. A method with a condition has such a rule: a condition only reads. The definition of a method with keywords has the answer of the slot of its body when a rule finds an error there. |
+| `ASK_RESULT_TYPE` | only the type that a function gives, from the written type or from `ASK_BODY`. The answer is `-` for a slot without a function, and empty when an error hides the type. An answer that starts with `error: ` is the error of each call of the slot, such as `error: draw(String) has no keyword weight`, and the caller gives it at its call. For a slot with keywords whose values have other types that fit, the answer is `-`, and the caller asks `ASK_SELECTION`. |
 | `ASK_SELECTION` | the methods that fit the slot of a call best, such as `width(Label)`: one method that wins, none when no method fits, or two and more without a winner. A call asks it only when no method has its exact types, so a new method changes only the calls where it wins ([decision 101](../../design/architecture-decisions.md#101-a-call-with-exact-types-gets-its-method-from-the-compiler)). A `hasmethod` asks it when the compiler knows each type, and the search for a warning asks it for the meets of a call with two methods. For a slot with keywords, the values before the `;` select the method, and the answer is the slot of this method with the declared type of each keyword whose value fits it. Its answer is also the key of a name `selected width(Label)` in the record of a test ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)). |
 | `ASK_LOCAL_FACTS` | the steps of the body of a method over its values, without the methods that it calls: what a value can be and hold, the changes, the calls, the result and the effects outside of the program |
 | `ASK_SUMMARY` | which objects of its arguments a method can change, which ones its result can be, which ones a new result can hold, and whether it has an effect outside of the program. It solves the local facts of each method that the method reaches, and reads no other summary ([decision 105](../../design/architecture-decisions.md#105-the-summary-of-a-method-comes-from-the-local-facts-of-each-method-that-it-reaches)). A condition that can change a value that existed before it gets an error. |
@@ -71,8 +76,8 @@ The slot of a method has the name of its function and the types of its arguments
    [StoredQuestion.gl](../../../server/StoredQuestion.gl)).
 4. **A computation** makes a new answer with a new record (`compute_record!`).
 
-The type of a function can depend on the next function, and so on. So the questions from `ASK_RESULT_TYPE` to `ASK_CODE`, `ASK_LOCAL_FACTS`
-and `ASK_SUMMARY` do not call each other. When such an answer is missing, the computation stops. A loop, `find_answer!`, computes the missing answer and then starts the computation
+The type of a function can depend on the next function, and so on. So the questions from `ASK_RESULT_TYPE` to `ASK_CODE`, `ASK_LOCAL_FACTS`,
+`ASK_SUMMARY` and `ASK_BODY` do not call each other. When such an answer is missing, the computation stops. A loop, `find_answer!`, computes the missing answer and then starts the computation
 again ([decision 27](../../design/architecture-decisions.md#27-a-question-that-waits-stops-and-a-loop-continues)). The loop also sees a circle: the
 missing question waits already. An answer from a circle of functions that call each other has no record, so the compiler computes it again each
 time that an edit can reach it.
@@ -140,7 +145,7 @@ input finds each stored answer that read it, and the request writes no answer of
 | [Field.gl](../../../compiler/Field.gl) | the parts of an answer, each as its size and its bytes |
 | [Layout.gl](../../../compiler/Layout.gl) | `ASK_LAYOUT`: the fields of a struct |
 | [Selection.gl](../../../compiler/Selection.gl) | `ASK_SELECTION`: the methods that fit a call best |
-| [Checker.gl](../../../compiler/Checker.gl) | `ASK_FUNCTION` and `ASK_RESULT_TYPE`: the types and the errors of a function |
+| [Checker.gl](../../../compiler/Checker.gl) | `ASK_BODY`, `ASK_FUNCTION` and `ASK_RESULT_TYPE`: the types and the errors of a function |
 | [Summary.gl](../../../compiler/Summary.gl) | `ASK_LOCAL_FACTS` and `ASK_SUMMARY`, and the rule that a condition only reads |
 | [CodeText.gl](../../../compiler/CodeText.gl) | `ASK_COPY`, `ASK_CODE` and `ASK_TRACED_CODE` |
 | [Request.gl](../../../compiler/Request.gl) | `ASK_REQUEST` |

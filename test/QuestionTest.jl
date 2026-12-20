@@ -86,29 +86,32 @@ end
              "function is_full(values::Vector{Int})\n return get_count(values) > 10\nend\n" *
              "function k(values::Vector{Int})\n requires(is_full(values))\n return 1\nend\n"
     questions = Giulia.Questions()
-    "Check a program after the one before, and return the functions that the compiler analysed again, and the errors."
+    "Check a program after the one before, and return the bodies that the compiler checked again, the functions whose rules it ran again, and the errors."
     function check_edit(text)
         program = make_program(text * others)
         return @lock Giulia.COMPILER_LOCK begin
             empty!(questions.program.computed)
             Giulia.use_program!(questions, program)
             checks = Dict(slot => Giulia.make_check(questions, slot) for slot in keys(program.definitions))
-            (; names) = questions.program
-            analysed = Set(names.texts[question.name] for question in questions.program.questions[questions.program.computed]
-                           if question.kind == Compiler.ASK_FUNCTION)
-            (; analysed, errors = Dict(slot => [(error.line, error.message) for error in check.errors] for (slot, check) in checks if !is_valid(check)))
+            (; names, computed) = questions.program
+            list_computed(kind) = Set(names.texts[question.name] for question in questions.program.questions[computed] if question.kind == kind)
+            (; bodies = list_computed(Compiler.ASK_BODY), analysed = list_computed(Compiler.ASK_FUNCTION),
+             errors = Dict(slot => [(error.line, error.message) for error in check.errors] for (slot, check) in checks if !is_valid(check)))
         end
     end
     vector_slots(names...) = Set("$name(Vector{Int})" for name in names)
-    @test check_edit(reader) == (; analysed = vector_slots("get_count", "f", "g", "h", "is_full", "k"), errors = Dict())
+    all_slots = vector_slots("get_count", "f", "g", "h", "is_full", "k")
+    @test check_edit(reader) == (; bodies = all_slots, analysed = all_slots, errors = Dict())
     writer = replace(reader, " return length" => " push!(values, 0)\n return length")
-    @test check_edit(writer) == (; analysed = vector_slots("get_count", "f", "k"),
+    # The body of a method with a condition keeps its answer, and only the rule of its condition runs again.
+    @test check_edit(writer) == (; bodies = vector_slots("get_count"), analysed = vector_slots("get_count", "f", "k"),
                                  errors = Dict("f(Vector{Int})" => [(2, "a `requires` only reads, get_count(Vector{Int}) can change values")],
                                                "k(Vector{Int})" => [(2, "a `requires` only reads, is_full(Vector{Int}) can change values")]))
     # The answers about the first program are known again.
-    @test check_edit(reader) == (; analysed = Set{String}(), errors = Dict())
+    @test check_edit(reader) == (; bodies = Set{String}(), analysed = Set{String}(), errors = Dict())
     # A new body that writes no more than the one before reaches no condition.
-    @test check_edit(replace(reader, "length(values)" => "length(values) + 1")) == (; analysed = vector_slots("get_count"), errors = Dict())
+    @test check_edit(replace(reader, "length(values)" => "length(values) + 1")) ==
+          (; bodies = vector_slots("get_count"), analysed = vector_slots("get_count"), errors = Dict())
 end
 
 @testset "a kept answer is the one of a new computation" begin
