@@ -119,11 +119,15 @@ function calls_new(node::Node)::Bool
     return false
 end
 
-# The tree of the default constructor in a slot `new Row(String, Int)`. The arguments have the names of the fields.
+# The tree of the default constructor in a slot `new Row(String, Int)`. The arguments have the names of the fields. A kept program can still ask
+# about the slot after an edit took the struct away, and the slot then has no tree.
 function make_constructor_tree(program::Program, slot::Int)
     names = program.names
     call = get_inner_slot(names, slot)
     name = find_function_name(program, call)
+    if !has_layout(program, name)
+        return make_node(NODE_NONE, 0, Node[])
+    end
     layout = ask_layout(program, name)
     arguments = Node[]
     values = Node[]

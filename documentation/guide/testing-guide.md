@@ -145,7 +145,7 @@ what it printed. The second line has the sum of what the rounds counted, so it a
 | `exchange` | 60 steps: two servers edit one program in two copies of a git repository, and have the same program after each exchange | `save`, `load`, the merge |
 | `reader` | 11,000 texts: the reader agrees with the parser of Julia | the reader |
 | `printer` | 60 programs and 1,260 other layouts: the printed text gives the same tree again | the printer |
-| `language` | 20 programs give the results of stock Julia | the checker, the machine code |
+| `language` | 20 programs give the results of stock Julia, and the compiler selects for the functions with more than one method the method that `which` of stock Julia gives. A call that stops for two methods without a winner where Julia finds one counts as a `no_winner`, not as a difference | the checker, the machine code, the selection of a method |
 | `memory` | 20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value, with a search at each check of the code, and with the normal start, and the result of stock Julia | the search, the moves, the checks, the run process |
 | `questions` | 500 edits: each kept answer is equal to a new one | the questions of the compiler, what an answer reads |
 | `binder` | 1,500 edits: each name keeps its thing | the binder, the commands |

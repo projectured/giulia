@@ -115,6 +115,26 @@ end
     @test compare_questions(MersenneTwister(3), 500).different == 0
 end
 
+# A call with a value of an open type selects among the methods of `Point` and its default constructor when the program runs. The kept program
+# still has the questions about the default constructor, and the next program has no `Point`.
+@testset "a kept program asks about the default constructor of a struct that an edit took away" begin
+    with_point = """
+        struct Mark
+        end
+        struct Point
+            x::Union{Nothing,Mark}
+        end
+        function make_point(x::Union{Nothing,Mark})
+            return Point(x)
+        end
+        """
+    questions = Giulia.Questions()
+    Giulia.set_program!(questions, Giulia.make_program(read_definitions(with_point)))
+    @test compare_answers(questions, "").different == 0
+    Giulia.set_program!(questions, Giulia.make_program(read_definitions("struct Mark\nend\n")))
+    @test compare_answers(questions, "").different == 0
+end
+
 "The access that the system gives to the page at an address of this process, as `/proc/self/maps` writes it, or `nothing` without a mapping."
 function get_access(address::Ptr{UInt8})
     for line in eachline("/proc/self/maps")

@@ -45,7 +45,9 @@ _Noreturn static void run_copy(int64_t slot, const Text *argument) {
     prctl(PR_SET_PDEATHSIG, SIGKILL);   // the copy ends with the run process
     prctl(PR_SET_DUMPABLE, 0);          // a crash is an answer, so the system writes no report of it
     const Text *result = NULL;
-    enum Outcome outcome = call_function(&program, header.caller_offset, slot, &result, &argument, header.time_limit);
+    // The argument has the number of the type `String` before it, as a text of the program has, so a value of an open type knows its type.
+    const Text *value = make_outside_text(&program, argument->bytes, argument->count);
+    enum Outcome outcome = call_function(&program, header.caller_offset, slot, &result, &value, header.time_limit);
     const Fault *fault = get_fault();
     if (outcome == COMPLETE) write_answer(outcome, 0, NULL, result->bytes, result->count);
     else write_answer(outcome, 0, fault, fault->text, fault->size);

@@ -13,7 +13,8 @@ const LANGUAGE_ARGUMENTS = Dict(
     "fail_open_call" => ["0", "1", "2"],
     "fail_type_method" => ["0", "1"],
     "fail_inner_method" => ["0", "1"],
-    "fail_hasmethod" => ["0", "1"])
+    "fail_hasmethod" => ["0", "1"],
+    "run_open_argument" => ["", "héllo"])
 
 "The calls of the functions of the language program that get a text."
 function make_language_calls()

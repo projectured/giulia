@@ -181,6 +181,9 @@ void grow_table(Program *program, int64_t slot_count);
 void read_entries(Program *program, int file, int64_t entry_count);
 void set_name(Program *program, int64_t slot, Text *name);
 void read_names(Program *program, int file);
+int32_t find_type_number(const Program *program, const char *name);
+void *make_outside_value(int32_t type, size_t size);
+Text *make_outside_text(const Program *program, const char *bytes, int64_t count);
 bool has_code(Program *program, int64_t offset);
 const char *get_code(Program *program, int64_t offset);
 

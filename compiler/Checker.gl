@@ -638,8 +638,9 @@ function set_test_types!(checker::FunctionChecker, node::Node, is_true::Bool)
     end
 end
 
+# A type that does not exist narrows nothing: the check of `isa` gives its error.
 function set_tested_type!(checker::FunctionChecker, value::Node, test::Int, is_true::Bool)
-    if value.kind != NODE_NAME || value.target == 0 || value.type == 0
+    if value.kind != NODE_NAME || value.target == 0 || value.type == 0 || !has_type(checker.program, test)
         return
     end
     if is_true

@@ -56,16 +56,16 @@ static int64_t find_list(int file) {
     return place;
 }
 
-// The arguments of the command line as a `Vector{String}`. They lie outside of the region, because a call starts with an empty region.
-static Array *make_arguments(int count, char **texts) {
-    Array *array = allocate(1, sizeof *array);
-    Text **elements = allocate(count, sizeof *elements);
-    for (int index = 0; index < count; index++) {
-        size_t size = strlen(texts[index]);
-        elements[index] = allocate(1, sizeof(Text) + size + 1);
-        elements[index]->count = size;
-        memcpy(elements[index]->bytes, texts[index], size);
-    }
+// The arguments of the command line as a `Vector{String}`. They lie outside of the region, because a call starts with an empty region. The array,
+// its block of elements and each text have the numbers of their types, as the values that the program makes.
+static Array *make_arguments(const Program *program, int count, char **texts) {
+    int32_t array_type = find_type_number(program, "Vector{String}");
+    Array *array = make_outside_value(array_type, sizeof *array);
+    int64_t *block = allocate(2 + (size_t)count, sizeof *block);
+    block[0] = -(int64_t)array_type;
+    block[1] = count;
+    Text **elements = (Text **)(block + 2);
+    for (int index = 0; index < count; index++) elements[index] = make_outside_text(program, texts[index], (int64_t)strlen(texts[index]));
     *array = (Array){(char *)elements, count, count};
     return array;
 }
@@ -168,7 +168,7 @@ void run_executable(int argument_count, char **arguments) {
     prepare_calls(find_region_size());
 
     const char *name = strrchr(arguments[0], '/') ? strrchr(arguments[0], '/') + 1 : arguments[0];
-    Array *values = make_arguments(argument_count - 1, arguments + 1);
+    Array *values = make_arguments(&program, argument_count - 1, arguments + 1);
     int64_t result = 0;
     enum Outcome outcome = call_function(&program, header.start_caller, header.start_slot, &result,
                                          header.form & TAKES_ARGUMENTS ? &values : NULL, 0);

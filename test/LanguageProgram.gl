@@ -743,6 +743,21 @@ function run_open_values(text::String)
     return join_texts(texts, "; ")
 end
 
+# The argument of a run comes from the run process, and a value of an open type with it knows its type as with a text of the program.
+function run_open_argument(text::String)
+    holder = Holder(text, Box(1, 2))
+    texts = [describe_open(text), describe_open(holder.first)]
+    kind = get_kind(holder.first)
+    if kind isa String
+        push!(texts, kind)
+    end
+    first = holder.first
+    if first isa String
+        push!(texts, combine_texts(["the text ", first]))
+    end
+    return join_texts(texts, "; ")
+end
+
 function run_nothing(text::String)
     labels = [Label("a"), Label("b")]
     texts = String[]
@@ -1288,6 +1303,25 @@ function run_default_values(text::String)
     flags = [hasmethod(scale_value, Tuple{Int}), hasmethod(scale_value, Tuple{}), hasmethod(weigh, Tuple{Circle}), hasmethod(count_parts, Tuple{Label}),
              hasmethod(count_parts, Tuple{Box})]
     return join_texts([describe(numbers), join_texts(texts, ","), describe_flags(flags)], " / ")
+end
+
+# The method with all values names the function of its default value and does not call it. A copy of a small function that calls the same
+# function comes later into the code of a caller, which then calls the function through the table: after a copy of such a method, and in such a
+# method itself.
+function first_part(parts::Vector{Int} = [parts_default(), 1])
+    return parts[1]
+end
+
+function add_parts_default(count::Int)
+    return parts_default() + count
+end
+
+function count_with_default(count::Int = parts_default())
+    return add_parts_default(count)
+end
+
+function run_default_and_copy(text::String)
+    return describe([first_part([ncodeunits(text)]), add_parts_default(1), count_with_default(2), count_with_default(), first_part()])
 end
 
 # A keyword does not select the method. A call that gives some keywords calls a small code, which computes the default values of the others in

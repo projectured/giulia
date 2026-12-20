@@ -160,6 +160,8 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
             "function f()\n return Union{Box,Circle}\nend" => ("f()", 2, "a union is no value in the language; write each of its types"),
             "function f(flag::Bool)\n x = nothing\n if flag\n  x = Box(1)\n end\n return x.size\nend" =>
                 ("f(Bool)", 6, "the field size needs a value of an exact type, x gives Union{Nothing,Box}; test it with `isa` first"),
+            "function f(x::Union{Nothing,Box}, y::Union{Nothing,Box})\n if x !== y\n  return x.size\n end\n return 0\nend" =>
+                ("f(Union{Nothing,Box}, Union{Nothing,Box})", 3, "the field size needs a value of an exact type, x gives Union{Nothing,Box}; test it with `isa` first"),
             "struct Wrong <: Box\n size::Int\nend" => ("Wrong", 1, "Box is a struct, so it can not be a supertype"),
             "abstract type Loop <: Loop end" => ("Loop", 1, "Loop is above itself in its supertypes"),
             "function f()\n items = Shape[]\n push!(items, 1)\n return 0\nend" => ("f()", 3, "this array needs Shape, the value gives Int"),
@@ -421,6 +423,9 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
 
     @testset "a type exists, and a struct does not hold itself" begin
         @test find_check_errors("function f(x::A)::B\n return x\nend") == Dict("f(A)" => [(1, "there is no type A"), (1, "there is no type B")])
+        # A test with a type that does not exist narrows nothing.
+        @test find_check_errors("function f(x)\n x isa A || return 0\n return x.size\nend") == Dict("f(Any)" => [(2, "there is no type A"),
+              (3, "the field size needs a value of an exact type, x gives Any; test it with `isa` first")])
         @test find_check_errors("struct A\n x::Int\n b::B\nend") == Dict("A" => [(3, "there is no type B")])
         @test find_check_errors("struct A\n a::A\nend") == Dict("A" => [(1, "A holds itself")])
         @test find_check_errors("struct A\n b::B\nend\nstruct B\n a::A\nend\nstruct C\n a::A\nend\nstruct D\n x::Int\nend\nfunction f(c::C)\n return 1\nend") ==

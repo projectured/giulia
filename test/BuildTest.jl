@@ -196,6 +196,38 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
+    @testset "the arguments of an executable know their types as values of an open type" begin
+        program = """
+            function get_kind(value::String)::Int
+                return 1
+            end
+            function get_kind(value::Vector{String})::Int
+                return 10
+            end
+            function get_kind(value)::Int
+                return 100
+            end
+            function count_kinds(arguments::Vector{String})::Int
+                values = Any[]
+                push!(values, arguments)
+                push!(values, arguments[1])
+                count = 0
+                for value in values
+                    count = count + get_kind(value)
+                end
+                return count
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                path = joinpath(folder, "count-kinds")
+                @test first(send("build", "main", "count_kinds(Vector{String})", path)) == 0
+                @test run(ignorestatus(`$path one`)).exitcode == 11
+            end
+        end
+    end
+
     @testset "an executable checks the conditions of its safety level, with their texts from the build" begin
         share = """
             function get_share(part::Int, whole::Int)

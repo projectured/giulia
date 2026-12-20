@@ -34,7 +34,7 @@ and an edit gives new types, new circles of calls, and names that are missing.
 """
 function make_random_definition(random, program)
     definitions = [program.definitions[slot] for slot in sort!(collect(keys(program.definitions)))]
-    structs, functions = filter(is_struct, definitions), filter(!is_struct, definitions)
+    structs, functions = filter(is_struct, definitions), filter(definition -> definition isa Giulia.FunctionDefinition, definitions)
     type() = isempty(structs) || rand(random) < 0.7 ? rand(random, ("Int", "Int", "Int", "Bool")) : rand(random, ("A", "B", "C"))
     if rand(random) < 0.2
         # In some programs a struct and a function have the same name, which is an error.

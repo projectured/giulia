@@ -66,7 +66,8 @@ The small run process comes from [compile.sh](../../../runtime/compile.sh), with
 
 The start is in [Executable.c](../../../runtime/Executable.c). The function `main` of the small run process, in `runtime/ExecutableMain.c`, looks at the end of its own file.
 Without the mark, it writes `this file has no program` and ends with exit code 1. With the mark, it maps the code, fills the program table, and calls the start function with the arguments of the command line, without the name
-of the file. The texts of the arguments lie outside of the region of memory. The region has the size of the memory of the machine, the stack has 8 MB,
+of the file. The texts of the arguments lie outside of the region of memory. Each text, the array and its block of elements have the number of their
+type before them, as the values that the program makes, so a value of the type `Any` that holds an argument knows its type. The region has the size of the memory of the machine, the stack has 8 MB,
 and there is no time limit. When the system gives fewer addresses, because of `ulimit -v` or of `vm.overcommit_memory = 2`, the region gets the half of
 the largest size that the system gives. The other half is for the stack, the C libraries and the memory of C.
 

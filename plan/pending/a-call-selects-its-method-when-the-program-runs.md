@@ -1088,6 +1088,62 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
   Julia finds none. Where Julia finds a winner and the language finds two methods without one, the comparison counts a `no_winner`, which is
   the limit of section 4, and no difference. The same holds for a run that stops with the names of two methods. This is point 4 of the proof
   of section 13 for the random programs.
+
+  **What 6.1 made and found (2026-12-20).** The choices are proposals of the assistant. One gap is open, so 6.1 is not done: the names in a
+  selection stop of an executable and of the run of a program, below.
+  - **The rules of the checker that the generator follows.** The first programs of the generator showed each of them:
+    - A variable gets a value of an open type only through a function `as_<type>(value::T)::T`, which the generator writes for each open type.
+      The checker narrows a variable behind a test, so a test of `nothing` with a variable of an exact type narrows it to `Nothing`.
+    - An array of an open type starts as `T[]` and gets its values with `push!`, because an array literal takes the type of its values.
+    - A function with keywords takes only exact types, because a call with keywords needs values of exact types.
+    - A call of a function with more than one method gives each argument of an open type through `as_<type>`. An exact call with two
+      methods and no winner is an error of the checker.
+    - `hasmethod` asks with the types of a method of the function, or with another count of types. With known types and two methods without
+      a winner, it is an error of the checker (decision 111), where Julia gives `false`.
+    - A test of a type reads a variable, because the checker narrows a variable and not a field.
+  - **The comparison of the selection** is `compare_selections` of `LanguageComparison.jl`. A fact of stock Julia 1.14: `methods(f, Tuple{…})`
+    gives no method when the call fits two methods without a winner, and `which` throws an `ErrorException` with "is ambiguous". So
+    `find_julia_selection` finds the methods that fit with the subtype test of their signatures. A stop without a winner counts as the limit
+    of section 4 when a list of exact types fits the types of the call and the two methods that the stop names, and `which` of Julia finds a
+    winner for this list. The winner can be a third method. Two first rules were wrong: the outcome of Julia tells nothing, because Julia can
+    select a method and stop at a later call with "no method fits" (seed 1217), and a winner between the two named methods misses a third
+    method that wins in Julia (seeds 1078, 1091 and 1296).
+  - **Four faults, each corrected, with a test that fails without its correction:**
+    1. *A fault of part 3 in the run process.* A text that the run process makes outside of the pages, the argument of `giulia run-functions`
+       and each text of the command line of an executable, had no number of its type before it. A value of the type `Any` that held it read a
+       wrong type. `make_outside_text` and `make_outside_value` of `Program.c` now write the number, which `find_type_number` finds by the
+       name of the type. Tests: `run_open_argument` of `LanguageProgram.gl`, and "the arguments of an executable know their types as values of
+       an open type" of `BuildTest.jl`.
+    2. *A fault of the default values of step 3 of the plan of the values, in the code of a function.* The method with all values names the
+       slot of a call in a default value, and its code does not call it. The module of `CodeText.gl` gave a slot the caller of the first
+       function that named it, so a later copy that called the slot called a function that the text for LLVM did not define (seed 1171). A
+       slot now gets the caller of the first function that calls it, and the callers come after the copies, because a copy can give a caller to
+       a slot that the loop passed. Only the slots that the first function calls get a copy, as before. Test: `run_default_and_copy`.
+    3. *A fault of part 4 in the tree of a default constructor.* A call with a value of an open type selects among the methods of a struct and
+       its default constructor, and a kept program then still asks for the tree of `new Point(…)` after an edit took `Point` away. The read of
+       the empty layout stopped the compiler (`questions`, seeds 1010 and 1022). The slot now has no tree then, as a method of default values
+       whose method is gone. Test: "a kept program asks about the default constructor of a struct that an edit took away" of `QuestionTest.jl`.
+    4. *A fault of part 2 in the narrowing.* `x isa S` narrowed `x` to `S` also when `S` does not exist, and a field read of `x` then stopped
+       the compiler (`questions`, seeds 1028 and 1029). A type that does not exist now narrows nothing, and the check of `isa` gives its
+       error. Test: in "a type exists, and a struct does not hold itself" of `CheckerTest.jl`.
+
+    `make_random_definition` of `RandomEdit.jl` now calls only functions, because a definition of an abstract type has no arguments.
+  - **A known fault of LLVM 23, in a new form.** In the seed 1051, `1.7976931348623157e308 * (round(Int, C5) / f1())`, where `f1` gives 0, is
+    `+0.0` in Giulia and `NaN` in Julia. InstCombine of LLVM 23 changes `fdiv double 0.0, (sitofp i64 %x)` into `copysign(0.0, …)` and gives
+    the product the flags `nnan ninf`. This is the fault of part 5 of the plan of the values (llvm/llvm-project#246503), there with a product of
+    two such quotients, here with a constant and one quotient. Stock Julia 1.14 gives `0.0` too when it compiles the function; the
+    comparison runs the program of Julia in the interpreter, which gives `NaN`. No marker and no filter: the owner keeps this fault open.
+  - **The open gap: the names in a selection stop.** A test run shows `the call h1(Any) fits h1(Any) and h1(Union{S2,S3})`, because the server
+    changes each stored name with `show_names`. An executable and the run of a program write the reason themselves, from the texts of the
+    block of the selection, so they show `the call ~uq8bt2p1xw(Any) fits ~uq8bt2p1xw(Any) and ~uq8bt2p1xw(Union{~gh0hy4ltps,~rdhc61ws9j})`.
+    Their files have the names of the types only (part 5.3). All 85 differences of `executables` in 20 rounds have this cause.
+  - **The check before the commit of 6.1.** All 39 test files pass with 70,615 checks, and the documents with 167. Of the 20 comparisons with 4
+    rounds, 17 give no difference: `servers` and `store` give the difference of the seed 1003 of `main` (6.2), and `executables` the names
+    above. More rounds with the new generator: `language` 300 rounds with 36,000 calls, 266 stops at the limit of section 4 and 47,472
+    selections compared with `which`, where only the seed 1051 of LLVM differs; `questions` 40 rounds with 23,744,599 answers, `memory` 20 rounds with 2,400 calls and
+    `printer` 20 rounds give no difference. Of 12 random faults in `CodeText.gl`, `Checker.gl`, `Selection.gl` and `Question.gl`, the tests
+    find 9. One missed fault was a gap: `x !== y` with two variables narrowed `x`, and a case of `CheckerTest.jl` now finds it. The other two
+    change no result: `fits_types` gets only lists of one length, and `find_node` never meets a first child with a larger number.
 - [ ] **6.2: the programs with tests and the edits of the servers.** `make_random_program` gets an abstract type, supertypes, and arguments
   and fields of open types. `make_random_definition` sometimes adds a method of a function for a type below the type of a method that it has,
   so the edit changes a selection, and `make_tested_program` calls the functions with open values. `make_random_text` gets `abstract type`,
