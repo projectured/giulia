@@ -1294,7 +1294,7 @@ files (d8cb361). The merge of `origin/main` at 95e583e had conflicts in 10 files
   end. InstanceCommandTest and InstanceTest pass with 2,666 checks.
 
 - [x] The merge of `origin/main` at 95e583e.
-- [ ] The merge of `origin/main` at 20596cc, which came during the first merge.
+- [x] The merge of `origin/main` at 20596cc, which came during the first merge. Its decision 115 comes before 116.
 - [ ] The 40 files, with the memory limit of 3,500 MB.
 - [ ] The proof of 200 rounds of the comparison `instances`, because the print of the instance changed.
 

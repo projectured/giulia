@@ -53,6 +53,31 @@ table and memory of its own.
 - **The second pass** uses all traced code, stops at the call that the first pass found, and writes down the calls that wait there.
 - **A run without an end** stops when it uses much more time or memory than the old run until the same call.
 
+## Values of open types and calls that select their method
+
+A value of `Any`, of an abstract type or of a union can have another type in each run, and a call can select another method in each program
+([decision 115](../../design/architecture-decisions.md#115-the-report-compares-a-value-of-an-open-type-by-its-type-and-its-value-and-a-call-that-selects-its-method-is-a-call-of-the-report)):
+
+```json
+{"call": "area(Ring(1))", "place": "result", "before": "3", "now": "5",
+ "callers": [{"call": "total([Box(2), Ring(1)])", "expression": "area(shape)"},
+             {"call": "test_total()", "expression": "total(make_shapes())"}]}
+```
+
+- **Two values of an open type are the same** when they have one type and the same value of this type. The comparison reads the number of the
+  type in the 8 bytes before the value. A value of another type than before is a difference, and the report describes each value with its own
+  type, such as `Ring(1)` before and `Box(2)` now. Two values of `DataType` are the same when they name the same type.
+- **The way to a place** goes through a value of an open type with the type of the value, such as `result[2].size` in a `Vector{Shape}`.
+- **A changed method that a call selects** runs its traced code, because the traced code of `open f(M)` and `boxed f(M)` holds no copy of it.
+- **A new method that wins, or a method that is gone,** changes the block `methods f(T)`. The server then marks `select f(T)` as changed, so the
+  call that selects gets traced code, and the report names it with the name of the function and the results of both methods. A place in its
+  arguments starts with `argument 1`, such as `argument 1.item`, because the arguments of a call that selects have no names.
+- **A new method that changes the answer of `hasmethod`** changes the block `has f(T)`. A function that asks `hasmethod` in the run and reads
+  this block is then a changed call.
+- **The callers** list a call that selects only once: its record and the record of the method that it selected are one call of the program.
+- **The types that the server sends** are those that the code that ran reaches, with each type that they hold. A value can only have a type
+  whose number this code writes.
+
 ## The bounds of a traced run
 
 | Bound | Value |
@@ -72,6 +97,7 @@ table and memory of its own.
 | [TracedRun.c](../../../runtime/TracedRun.c), [TracedRun.h](../../../runtime/TracedRun.h) | the two runs, each with a stack, a program table and memory of its own, the switch between them at the start and at the end of a changed call, and the fault of a stopped run as data |
 | [Comparison.c](../../../runtime/Comparison.c) | compares the arguments, the result and the written places of a call in both runs, and writes the way to the first place that differs |
 | [LlvmText.gl](../../../compiler/LlvmText.gl) | the traced code |
+| [SelectionCode.gl](../../../compiler/SelectionCode.gl) | the traced code of `select f(T)`, `open f(M)` and `boxed f(M)` |
 | [Explanation.gl](../../../server/Explanation.gl), [Explanation.jl](../../../src/Explanation.jl) | the command `explain` in each server: the search for the last program where the test passed, the request of the comparison, and the JSON |
 
 ## Limits of today

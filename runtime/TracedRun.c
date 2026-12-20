@@ -299,10 +299,13 @@ static void prepare_signals(void) {
 
 // ---------------------------------------------------------------------------------------------------------------------- the report
 
-// Lists a call and those that wait for it, the innermost one first.
+// Lists a call and those that wait for it, the innermost one first. A call of `select f(T)` that waits for the method that it selected is the
+// same call of the program, so the list has only the call of the method.
 static void list_calls(const Side *side, const Call *call, CallList *list) {
     *list = (CallList){0};
-    for (; call; call = call->caller, list->total_count++) {
+    for (const Call *inner = NULL; call; inner = call, call = call->caller) {
+        if (inner && call->node == SELECTION_NODE) continue;
+        list->total_count++;
         if (list->count == CALL_LIMIT) continue;
         list->calls[list->count].slot = call->slot;
         list->calls[list->count].node = call->node;
