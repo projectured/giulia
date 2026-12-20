@@ -247,8 +247,10 @@ function run_in_model(model, text, edit_answer)
     # A loop and an `if` give the request no value in the language. `push!` and a function without `return` give none either, and in Julia they give the
     # array or the value of the last statement. The checker refuses each use of such a value, so only the value of a request shows it. The comparison
     # counts it as `nothing_values`. When the name and the number of arguments do not tell whether the method gives a value, the value is not checked.
+    # A keyword selects no method, so only the other arguments count.
     is_call = last_statement isa Expr && last_statement.head == :call
-    kinds = is_call ? get(model.value_kinds, (last_statement.args[1], length(last_statement.args) - 1), Set([true])) : Set([true])
+    positional_count = is_call ? count(argument -> !(argument isa Expr && argument.head in (:parameters, :kw)), last_statement.args[2:end]) : 0
+    kinds = is_call ? get(model.value_kinds, (last_statement.args[1], positional_count), Set([true])) : Set([true])
     is_no_value = kinds == Set([false])
     has_value = value !== nothing && !is_no_value && !(last_statement isa Expr && last_statement.head in (:if, :for, :while))
     return (outcome = "passed", text = length(kinds) == 2 ? :unchecked : has_value ? show_value(model, value) : nothing, state = after, edits = copy(texts),
@@ -392,8 +394,8 @@ function compare_instances(random, count)
             # The process of the instance changes when its backup takes its place, so each read of the instance gives it again.
             instance_process = started["process"]
             value_kinds = Dict{Tuple{Symbol,Int},Set{Bool}}((:push!, 2) => Set([false]))
-            for callee in generator.functions
-                push!(get!(value_kinds, (Symbol(callee.name), length(callee.argument_types)), Set{Bool}()), callee.result_type != "")
+            for callee in generator.functions, types in list_method_types(callee)
+                push!(get!(value_kinds, (Symbol(callee.name), length(types)), Set{Bool}()), callee.result_type != "")
             end
             model = make_instance_model(julia_text, String[], value_kinds)
             spin_count = 100_000
