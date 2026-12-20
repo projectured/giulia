@@ -1218,7 +1218,8 @@ seed 1108 eight times, the proof of 200 rounds, and the 38 files.
   757.6 s for a fourth), and 3 reach the bound of 15 minutes or the memory of 3 GB. The kills come at other times in each run, so some runs make
   a value whose print has more than 2.4 GB. Its read with `evaluate` ends with `time_over`, and `read_instance_variables` took this for a busy
   instance and asked again, up to 200 times. The model printed the same value in Julia for each variable, before and after each request.
-- The comparison changes, a proposal of the assistant:
+- The comparison changes, a proposal of the assistant. The owner agreed on 2026-12-20 ("yes, I agree") that the comparison checks a print of more
+  than 20 MB only by its start, and accepts `time_over` for it:
   - The model keeps the text of each value by a key of its print: the identity of the type of each part, the bytes of each number and text, and
     the place of each part that can change where the walk first saw it. The key of a value with 2^60 places in the print has 2,606 bytes. The
     model forgets the texts when it applies new texts of `main`, because a new struct changes how Julia names an older one.
