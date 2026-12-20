@@ -1295,7 +1295,17 @@ files (d8cb361). The merge of `origin/main` at 95e583e had conflicts in 10 files
 
 - [x] The merge of `origin/main` at 95e583e.
 - [x] The merge of `origin/main` at 20596cc, which came during the first merge. Its decision 115 comes before 116.
-- [ ] The 40 files, with the memory limit of 3,500 MB.
+- [ ] The 40 files, with the memory limit of 3,500 MB. The run of 2026-12-20 with 6 processes: 39 pass with 71,968 checks. ExplanationTest
+  stays below 3,500 MB, and SeedTest and the clone tests pass. Two faults of `main` came up:
+  - The runner crashed with `EPIPE` in a run with 2 processes on 2 cores: after a file went over its time, [Workers.jl](../../test/Workers.jl)
+    wrote its question for the tasks that wait to a job that had ended. The runner now takes a closed input as an answer
+    (`ask_for_waiting_tasks`).
+  - InstanceComparisonTest: the edit of the agent got "a fault in the server: the index 0 is outside, the number of elements is 97". The same
+    two texts give the fault on `origin/main` 20596cc, in the server in Julia as `TypeError` in `find_error_slot`. The cause: `run_2` calls
+    `f1(b1, b2; k3)`, and the compiler makes the slot `f1(UInt8, Symbol; k3::UInt32)` for the default values. After the edit, the default value
+    `k2 = f5(...)` has an error, so the compiler names this made slot as the obstacle of `run_2`. Both servers give a made slot a check without
+    errors and without an obstacle (`make_made_check` in `src/Questions.jl`), so the walk from `run_2` to the error finds none. The keywords
+    are part 3 of step 3 of the plan of the library (94b1e66). The random programs meet it on this branch because its requests differ.
 - [ ] The proof of 200 rounds of the comparison `instances`, because the print of the instance changed.
 
 ## 11. The proof and the measures

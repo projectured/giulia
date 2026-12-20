@@ -89,7 +89,7 @@ function try_job(job; time_limit, memory_limit)
             send_signal(group, SIGNAL_SHOW)
             has_ended(WAIT_FOR_PLACE / 2)
             # The signal shows only what runs. The input asks the job for the tasks that wait, and the job can answer when a thread is free.
-            isempty(find_places(get_output())) && (println(process); has_ended(WAIT_FOR_PLACE / 2))
+            isempty(find_places(get_output())) && (ask_for_waiting_tasks(process); has_ended(WAIT_FOR_PLACE / 2))
         elseif memory > memory_limit
             fault = "over the limit of $(memory_limit ÷ 2^20) MB of memory"
         elseif position(output) > OUTPUT_LIMIT
@@ -107,6 +107,15 @@ function try_job(job; time_limit, memory_limit)
     timedwait(() -> istaskdone(reading), WAIT_FOR_PLACE; pollint = INTERVAL)
     close(pipe)
     return JobResult(job, fault, isempty(fault) ? String[] : find_places(get_output()), get_output(), time() - start, memory)
+end
+
+"Ask a job for its tasks that wait. A job that ended in the meantime closed its input, and its output already has what it said."
+function ask_for_waiting_tasks(process)
+    try
+        println(process)
+    catch error
+        error isa Base.IOError || rethrow()
+    end
 end
 
 """
