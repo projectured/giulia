@@ -27,7 +27,7 @@ decision, with the way that was rejected.
 | a run, the memory, a limit | `runtime/` | [runtime.md](../package/runtime/runtime.md), [memory.md](../package/runtime/memory.md) | `TestRunTest`, `LanguageTest`, `ProgramRunTest` |
 | a command, the store, a process of the server | `server/`, and `src/` for the server in Julia | [server.md](../package/server/server.md), [store.md](../package/server/store.md) | `NewServerTest`, `ServerTest`, `StoreTest` |
 | an instance | `runtime/InstanceRun.c`, `server/Instance.gl`, `compiler/Request.gl` | [instance.md](../package/runtime/instance.md) | `InstanceTest`, `InstanceCommandTest`, `RequestTest` |
-| an executable, the seed | `server/Build.gl`, `server/Seed.gl`, `runtime/Executable.c` | [executable.md](../package/runtime/executable.md), [seed.md](../package/server/seed.md) | `BuildTest`, `SeedTest` |
+| an executable, the seed | `server/Build.gl`, `server/Seed.gl`, `runtime/Executable.c` | [executable.md](../package/runtime/executable.md), [seed.md](../package/server/seed.md) | `BuildTest`, `SeedTest`, `CloneTest` |
 
 [architecture-rules.md](../rule/architecture-rules.md) says into which part a new piece of code goes.
 
