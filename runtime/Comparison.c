@@ -45,7 +45,7 @@ static struct {
 
 static void compute_size(SideInput *input, Type *type) {
     static const int64_t SIZES[] = {[TYPE_NOTHING] = 0, [TYPE_INT] = 8, [TYPE_UINT8] = 1, [TYPE_INT32] = 4, [TYPE_UINT32] = 4, [TYPE_UINT64] = 8,
-                                    [TYPE_INT8] = 1, [TYPE_INT16] = 2, [TYPE_UINT16] = 2, [TYPE_FLOAT64] = 8, [TYPE_FLOAT32] = 4, [TYPE_BOOL] = 1,
+                                    [TYPE_INT8] = 1, [TYPE_INT16] = 2, [TYPE_UINT16] = 2, [TYPE_FLOAT64] = 8, [TYPE_FLOAT32] = 4, [TYPE_CHAR] = 4, [TYPE_BOOL] = 1,
                                     [TYPE_TEXT] = 8, [TYPE_POINTER] = 8, [TYPE_ARRAY] = 8, [TYPE_MUTABLE_STRUCT] = 8};
     if (type->alignment != 0) return;
     type->alignment = 1;
@@ -396,6 +396,14 @@ static void add_value(Description *description, const SideInput *input, int64_t 
         double float_value = type->kind == TYPE_FLOAT64 ? *(double *)value : *(float *)value;
         number[write_float_text(number, float_value, type->kind == TYPE_FLOAT32, true, type->kind == TYPE_FLOAT32 ? 'f' : 'e')] = 0;
         add_format(description, "%s", number);
+        break;
+    }
+    case TYPE_CHAR: {
+        char character[24];
+        uint32_t bits;
+        memcpy(&bits, value, sizeof bits);
+        character[write_character_text(character, bits)] = 0;
+        add_format(description, "%s", character);
         break;
     }
     case TYPE_BOOL: add_format(description, *value ? "true" : "false"); break;

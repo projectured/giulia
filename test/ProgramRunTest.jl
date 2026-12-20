@@ -205,6 +205,33 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
         end
     end
 
+    @testset "a character in the state is a text of JSON with its repr" begin
+        with_open_server() do server, send
+            send("set", "main"; input = """
+                struct State
+                    letter::Char
+                    count::Int8
+                end
+                function make_state()
+                    return State('"', Int8(0))
+                end
+                function advance(state::State)
+                    letters = ['\\\\', 'é', Char(0), Char(8203), String(copy([UInt8(192), UInt8(128)]))[1]]
+                    return State(letters[Int(state.count) + 1], state.count + Int8(1))
+                end
+                """)
+            with_run(server, "main") do process
+                @test startswith(readline(process), """{"program": 2""")
+                @test [readline(process) for _ in 1:6] == ["""{"step": 0, "state": {"letter": "'\\"'", "count": 0}}""",
+                                                           """{"step": 1, "state": {"letter": "'\\\\\\\\'", "count": 1}}""",
+                                                           """{"step": 2, "state": {"letter": "'é'", "count": 2}}""",
+                                                           """{"step": 3, "state": {"letter": "'\\\\0'", "count": 3}}""",
+                                                           """{"step": 4, "state": {"letter": "'\\\\u200b'", "count": 4}}""",
+                                                           """{"step": 5, "state": {"letter": "'\\\\xc0\\\\x80'", "count": 5}}"""]
+            end
+        end
+    end
+
     @testset "a struct has the same form in memory as in Julia" begin
         random = MersenneTwister(21)
         for _ in 1:10

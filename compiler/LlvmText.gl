@@ -628,6 +628,8 @@ function write_for!(writer::LlvmWriter, node::Node)
     values = node.children[1]
     if values.kind == NODE_CALL && values.name == NAME_COLON
         write_range_loop!(writer, node)
+    elseif values.type == NAME_STRING
+        write_text_loop!(writer, node)
     else
         write_array_loop!(writer, node)
     end
@@ -653,6 +655,29 @@ function write_range_loop!(writer::LlvmWriter, node::Node)
     next = add_value!(writer, ["add i64 ", value, ", 1"])
     add_line!(writer, ["store i64 ", next, ", ptr ", counter])
     add_line!(writer, ["br i1 ", is_last, ", label %end", number, ", label %body", number])
+    add_label!(writer, "end", number)
+end
+
+# The counter of the loop over a text is the index of the next character. A text does not change, so the loop reads its length once.
+function write_text_loop!(writer::LlvmWriter, node::Node)
+    text = write_value!(writer, node.children[1])
+    number = make_label_number!(writer)
+    counter = get_variable(node.target + 1)
+    count = add_value!(writer, ["load i64, ptr ", text])
+    add_line!(writer, ["store i64 1, ptr ", counter])
+    add_line!(writer, ["br label %loop", number])
+    add_label!(writer, "loop", number)
+    index = add_value!(writer, ["load i64, ptr ", counter])
+    has_pass = add_value!(writer, ["icmp sle i64 ", index, ", ", count])
+    add_line!(writer, ["br i1 ", has_pass, ", label %body", number, ", label %end", number])
+    add_label!(writer, "body", number)
+    result = add_value!(writer, ["call {i32, i64} ", use_helper!(writer, HELPER_NEXT_CHARACTER), "(ptr ", text, ", i64 ", index, ")"])
+    character = add_value!(writer, ["extractvalue {i32, i64} ", result, ", 0"])
+    size = add_value!(writer, ["extractvalue {i32, i64} ", result, ", 1"])
+    add_line!(writer, ["store i32 ", character, ", ptr ", get_variable(node.target)])
+    next = add_value!(writer, ["add i64 ", index, ", ", size])
+    add_line!(writer, ["store i64 ", next, ", ptr ", counter])
+    write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["loop", number]))
     add_label!(writer, "end", number)
 end
 
@@ -689,6 +714,12 @@ function write_value!(writer::LlvmWriter, node::Node)::String
         return make_number_text(node.name)
     elseif node.kind == NODE_FLOAT
         return write_float!(writer, node)
+    elseif node.kind == NODE_CHARACTER
+        # LLVM reads a constant of 32 bits from 0x80000000 on as the number below 0 with the same bits.
+        if node.name >= 2147483648
+            return make_number_text(node.name - 4294967296)
+        end
+        return make_number_text(node.name)
     elseif node.kind == NODE_BOOL
         if node.name == 1
             return "true"
@@ -703,6 +734,10 @@ function write_value!(writer::LlvmWriter, node::Node)::String
     elseif node.kind == NODE_INDEX
         array = write_value!(writer, node.children[1])
         index = write_value!(writer, node.children[2])
+        if node.children[1].type == NAME_STRING
+            note_node!(writer, node)
+            return add_value!(writer, ["call i32 ", use_helper!(writer, HELPER_READ_CHARACTER), "(ptr %table, ptr ", array, ", i64 ", index, ")"])
+        end
         address = write_element_address!(writer, node, array, index)
         return add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address])
     elseif node.kind == NODE_ARRAY
@@ -717,7 +752,7 @@ function write_value!(writer::LlvmWriter, node::Node)::String
         return write_call!(writer, node)
     elseif node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION
         return write_language_call!(writer, node)
-    elseif is_number_type(node.name)
+    elseif is_number_type(node.name) || node.name == NAME_CHAR
         return write_conversion!(writer, node)
     elseif node.name == NAME_STRING
         return write_new_text!(writer, node)

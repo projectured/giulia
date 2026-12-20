@@ -5,7 +5,7 @@
 #include <setjmp.h>
 
 enum TypeKind { TYPE_NOTHING = 1, TYPE_INT, TYPE_UINT8, TYPE_INT32, TYPE_UINT32, TYPE_UINT64, TYPE_INT8, TYPE_INT16, TYPE_UINT16, TYPE_FLOAT64,
-                TYPE_FLOAT32, TYPE_BOOL, TYPE_TEXT, TYPE_POINTER, TYPE_ARRAY, TYPE_STRUCT, TYPE_MUTABLE_STRUCT };
+                TYPE_FLOAT32, TYPE_CHAR, TYPE_BOOL, TYPE_TEXT, TYPE_POINTER, TYPE_ARRAY, TYPE_STRUCT, TYPE_MUTABLE_STRUCT };
 
 // A field of a struct or an argument of a function. `other` is its place in the program of the other run, or -1.
 typedef struct {

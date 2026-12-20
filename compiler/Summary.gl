@@ -299,7 +299,7 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
     name = node.name
     if name >= FIRST_FUNCTION && name <= LAST_FUNCTION
         return add_language_call_steps!(facts, checker, node)
-    elseif (name >= FIRST_SIGN && name <= LAST_SIGN) || is_number_type(name) || name == NAME_STRING
+    elseif (name >= FIRST_SIGN && name <= LAST_SIGN) || is_number_type(name) || name == NAME_CHAR || name == NAME_STRING
         for child in node.children
             add_value_steps!(facts, checker, child)
         end

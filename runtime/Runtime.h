@@ -102,10 +102,13 @@ typedef struct {
     uint32_t object_count;              // the last number of `objectid` that the run gave, or 0
 } Machine;
 
-// `compiler/LlvmHelper.gl` has the same numbers for the first seven, and for `FAULT_FLOAT` and `FAULT_SQRT`. The first number of these two is
-// the bits of a float as a `Float64`, and the second is 1 for a `Float32`. `FAULT_EXPONENT` has the exponent, and 1 for a float.
+// `compiler/LlvmHelper.gl` has the same numbers for the first seven, for `FAULT_FLOAT` and `FAULT_SQRT`, and for the last three. The first
+// number of `FAULT_FLOAT` and `FAULT_SQRT` is the bits of a float as a `Float64`, and the second is 1 for a `Float32`. `FAULT_EXPONENT` has the
+// exponent, and 1 for a float. `FAULT_CODE_POINT` has the code point, `FAULT_CHARACTER` the bits of the character, and `FAULT_TEXT_INDEX` the
+// index.
 enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_REQUIRES, FAULT_PROVIDES, FAULT_MEMORY,
-             FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT };
+             FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT, FAULT_CODE_POINT, FAULT_CHARACTER,
+             FAULT_TEXT_INDEX };
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number.
 #define CONDITION_PLACE_UNIT ((int64_t)1 << 32)
@@ -172,6 +175,9 @@ void print_value(const char *description, const char *value, char **text, size_t
 size_t write_float_text(char *bytes, double value, bool is_single, bool is_typed, char exponent_mark);
 // `rem(x, y)` of Julia for two floats, as `fmod` of C: `x - n * y`, where `n` is `x / y` without its fraction. The result is exact.
 double compute_remainder(double x, double y);
+// The text of a character with the 32 bits of `Char` in Julia, as `show` writes it, such as `'a'`, `'\n'`, `'\u200b'` and `'\xc0\x80'`. The
+// text has at most 18 bytes.
+size_t write_character_text(char *bytes, uint32_t bits);
 double compute_float_power(double x, int64_t n);
 float compute_single_power(float x, int64_t n);
 int64_t compute_whole_power(int64_t x, int64_t p);

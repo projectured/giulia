@@ -433,6 +433,8 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         end
     elseif node.kind == NODE_FLOAT
         print!(printer, get_text(printer.names, node.name))
+    elseif node.kind == NODE_CHARACTER
+        print_quoted_character!(printer, node.name)
     elseif node.kind == NODE_BOOL
         if node.name == 1
             print!(printer, "true")
@@ -588,6 +590,39 @@ function print_quoted_text!(printer::Printer, text::String)
         end
     end
     append_byte!(printer.bytes, 34)
+end
+
+# Print a character in quotes, with the signs that `read_quoted_character` reads. Its bytes are those of its bits, from the highest one,
+# without the bytes 0 at the end.
+function print_quoted_character!(printer::Printer, bits::Int)
+    append_byte!(printer.bytes, 39)
+    letter = find_escape_letter(bits >>> 24)
+    if letter != 0
+        append_byte!(printer.bytes, 92)
+        append_byte!(printer.bytes, letter)
+    else
+        for index in 1:4
+            byte = (bits >>> (32 - 8 * index)) & 255
+            if index == 1 || byte != 0
+                append_byte!(printer.bytes, byte)
+            end
+        end
+    end
+    append_byte!(printer.bytes, 39)
+end
+
+# The letter after the `\` that a character in quotes has for its first byte, or 0.
+function find_escape_letter(byte::Int)
+    if byte == 10
+        return 110
+    elseif byte == 9
+        return 116
+    elseif byte == 13
+        return 114
+    elseif byte == 92 || byte == 39
+        return byte
+    end
+    return 0
 end
 
 # Whether a node has an operator between two values.

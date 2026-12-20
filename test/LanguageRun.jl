@@ -138,6 +138,9 @@ function run_in_julia(program_module::Module, name, argument)
     catch exception
         exception isa ErrorException && return Giulia.stopped, exception.msg
         exception isa BoundsError && return Giulia.stopped, "the index "
+        exception isa StringIndexError && return Giulia.stopped, "the byte "
+        exception isa Base.CodePointError && return Giulia.stopped, "the code point "
+        exception isa Base.InvalidCharError && return Giulia.stopped, "the character "
         exception isa DivideError && return Giulia.stopped, "a division by zero"
         exception isa InexactError && return Giulia.stopped, "the number "
         exception isa DomainError && return Giulia.stopped, occursin("sqrt", string(exception.msg)) ? "`sqrt` of the negative number " : "the negative exponent "

@@ -328,6 +328,150 @@ end
            (Giulia.stopped, "the number 1.27f12 does not fit into the type")]
 end
 
+# Texts with characters of one to four bytes, and with bytes that are no UTF-8: a byte that continues no character, a character without its
+# end, overlong forms, a surrogate, and bytes from 0xf8 on.
+const CHARACTER_PROGRAM = raw"""
+    const LETTER = 'é'
+    struct Lettered
+        letter::Char
+        number::Int
+    end
+    function get_texts()
+        return ["", "a", "héllo", "aé€😀\n\t", String(copy([UInt8(128), UInt8(65), UInt8(195)])), String(copy([UInt8(226), UInt8(130)])),
+                String(copy([UInt8(240), UInt8(159), UInt8(152), UInt8(128), UInt8(192), UInt8(128), UInt8(237), UInt8(160), UInt8(128)])),
+                String(copy([UInt8(248), UInt8(255), UInt8(193), UInt8(191), UInt8(65), UInt8(244), UInt8(144), UInt8(128), UInt8(128), UInt8(226), UInt8(130),
+                             UInt8(65)]))]
+    end
+    function get_letters()
+        return ['a', 'b', 'A', '\n', '\t', '\r', '\\', '\'', ''', '"', '$', '\$', 'é', '€', '😀', LETTER, Char(0), Char(127), Char(128), Char(2047),
+                Char(2048), Char(55296), Char(65535), Char(65536), Char(1114111), Char(1114112), Char(2097151)]
+    end
+    function get_numbers()
+        return [0, 65, 127, 128, 2047, 2048, 55296, 65535, 65536, 1114111, 1114112, 2097151, 2097152, -1, 4294967296]
+    end
+    function get_characters(text::String)
+        characters = Char[]
+        for character in text
+            push!(characters, character)
+        end
+        return characters
+    end
+    function append_order!(bytes::Vector{UInt8}, left::Char, right::Char)
+        for flag in [left < right, left <= right, left > right, left >= right, left == right, left != right, left === right]
+            append_text!(bytes, describe(flag))
+        end
+        append_byte!(bytes, 32)
+    end
+    function compare_characters(text::String)
+        bytes = UInt8[]
+        letters = get_letters()
+        for values in get_texts()
+            characters = get_characters(values)
+            append_text!(bytes, describe(length(characters)))
+            append_byte!(bytes, 32)
+            for left in characters
+                for right in characters
+                    append_order!(bytes, left, right)
+                end
+                for right in letters
+                    append_order!(bytes, left, right)
+                end
+            end
+        end
+        for left in letters
+            for right in letters
+                append_order!(bytes, left, right)
+            end
+            append_text!(bytes, describe(Int(left)))
+            append_byte!(bytes, 32)
+        end
+        lettered = Lettered('x', 1)
+        append_text!(bytes, describe(lettered === Lettered('x', 1)))
+        append_text!(bytes, describe(lettered === Lettered('y', 1)))
+        append_text!(bytes, describe(lettered.letter == 'x'))
+        append_text!(bytes, describe(typeof(LETTER) === Char))
+        append_text!(bytes, describe(LETTER isa Char))
+        values = Any[]
+        push!(values, 'a')
+        push!(values, 97)
+        push!(values, LETTER)
+        for value in values
+            append_text!(bytes, describe(value === 'a'))
+            append_text!(bytes, describe(value isa Char))
+        end
+        return make_text(bytes)
+    end
+    function get_character(text::String)
+        return get_characters(get_texts()[Int(codeunit(text, 1))])[Int(codeunit(text, 2))]
+    end
+    function code_of(text::String)
+        character = get_character(text)
+        return join_texts([describe(Int(character)), describe(UInt32(character)), describe(Int32(character)), describe(Float64(character)),
+                           describe(Float32(character)), describe(Char(UInt32(character)) == character)], " ")
+    end
+    function small_code_of(text::String)
+        character = get_character(text)
+        if codeunit(text, 3) == UInt8(1)
+            return describe(UInt8(character))
+        elseif codeunit(text, 3) == UInt8(2)
+            return describe(Int8(character))
+        elseif codeunit(text, 3) == UInt8(3)
+            return describe(Int16(character))
+        end
+        return describe(UInt16(character))
+    end
+    function index_of(text::String)
+        return describe(Int(get_texts()[Int(codeunit(text, 1))][Int(codeunit(text, 2)) - 1]))
+    end
+    function make_character(text::String)
+        number = get_numbers()[Int(codeunit(text, 1))]
+        if codeunit(text, 2) == UInt8(1)
+            return describe(Int(Char(number)))
+        elseif codeunit(text, 2) == UInt8(2)
+            return describe(Int(Char(UInt8(number & 255))))
+        elseif codeunit(text, 2) == UInt8(3)
+            return describe(Int(Char(Float64(number) + 0.5)))
+        end
+        return describe(Int(Char(Float64(number))))
+    end
+    """
+
+"A program that gives the results of characters, and its calls."
+function make_character_program()
+    character_counts = [0, 1, 5, 6, 3, 1, 3, 7]
+    calls = ["compare_characters" => ""]
+    append!(calls, ["code_of" => String(UInt8[text, index]) for text in eachindex(character_counts) for index in 1:character_counts[text]])
+    append!(calls, ["small_code_of" => String(UInt8[text, index, kind]) for text in (3, 4, 5, 8) for index in 1:2 for kind in 1:4])
+    append!(calls, ["index_of" => String(UInt8[text, index]) for text in eachindex(character_counts) for index in 0:14])
+    append!(calls, ["make_character" => String(UInt8[number, kind]) for number in 1:15 for kind in 1:4])
+    return LANGUAGE_PROGRAM * CHARACTER_PROGRAM, calls
+end
+
+@testset "characters" begin
+    program, calls = make_character_program()
+    @test find_differences(program, calls) == []
+end
+
+@testset "the messages of the faults of characters" begin
+    program = compile_program(TEXT_FUNCTIONS * """
+        function get_text()
+            return String(copy([UInt8(104), UInt8(195), UInt8(169), UInt8(128)]))
+        end
+        function read_letter(text::String)
+            return make_number_text(Int(get_text()[Int(codeunit(text, 1))]))
+        end
+        function make_letter(text::String)
+            return make_number_text(Int(Char(Int(codeunit(text, 1)) << 16)))
+        end
+        """)
+    calls = ["read_letter" => "\x05", "read_letter" => "\x03", "read_letter" => "\x04", "make_letter" => "\x20"]
+    @test [(result.outcome, result.text) for result in run_calls(program, calls)] ==
+          [(Giulia.stopped, "the index 5 is outside, the number of elements is 4"),
+           (Giulia.stopped, "the byte 3 of the text is in the middle of a character"),
+           (Giulia.stopped, "the character '\\x80' has no code point, because its bytes are no UTF-8"),
+           (Giulia.stopped, "the code point 2097152 is too large for a character")]
+end
+
 @testset "the limits of a run" begin
     program = compile_program(TEXT_FUNCTIONS * """
         struct Large

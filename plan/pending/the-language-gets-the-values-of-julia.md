@@ -385,7 +385,7 @@ the step stops for a decision of the owner.
 - [x] **Part 1:** whole numbers of 8 and 16 bits, and `-x`. Done on 2026-12-20.
 - [x] **Part 2:** floats in the compiler and in the run process. Done on 2026-12-20, in one commit with part 3.
 - [x] **Part 3:** the print of a float, which is the copy from Julia. Done on 2026-12-20.
-- [ ] **Part 4:** characters.
+- [x] **Part 4:** characters. Done on 2026-12-20.
 - [ ] **Part 5:** symbols.
 - [ ] **Part 6:** tuples and named tuples.
 - [ ] **Part 7:** 3,000 random programs with all these values, and the decisions.
@@ -501,6 +501,40 @@ the library its branch, and the print of a test result is in C already.
 | operations | `==`, `!=`, `<`, `<=`, `>`, `>=`, `===`, `Char(n)`, `UInt32(c)` and `Int(c)` |
 | a text | `text[index]` gives the character that starts at the byte `index`. An index in the middle of a character ends the run, as `StringIndexError` of Julia, and an index outside, as `BoundsError`. `for character in text` goes over the characters. |
 | print | `'a'` and its escapes, as `repr` of Julia. `Print.c` has the rules of the escapes of a text already. |
+
+What the implementation found, and the choices of the assistant in it:
+
+- **The rules come from Julia 1.14.** `Base/char.jl` and `Base/strings/string.jl` give `Char(::UInt32)`, `UInt32(::Char)`, `show` of a
+  character, `getindex`, `iterate` and `thisind` of a text. `UInt32(c)` of Julia 1.14 checks only that the bytes are a form of UTF-8, and
+  not that the form is the shortest one. So `Int('\xc0\x80')` is 0 there, and in the run process too. Only a character whose bytes are no
+  form of UTF-8 ends the run.
+- **The node.** `NODE_CHARACTER` holds the 32 bits in `name`, as a number. The printer writes the character from them, with the escapes of
+  a text, as it writes a text. So `'''` prints as `'\''`, and `'\"'` as `'"'`.
+- **The forms of a character are the forms of a text**, and `\'`. `'\x41'`, `'\u41'`, `'\0'` and `'\e'` are errors with the message
+  ``a character has the form `'a'` ...``, as are a control byte other than a tab, the byte 127, and the letters that change the direction
+  of a text. A text of the language has the same rules.
+- **The work of a character is in functions of LLVM, not in the machine.** Six helpers of `LlvmHelper.gl` are copies of the code of
+  Julia, with `llvm.ctlz.i32` and `llvm.cttz.i32` for `leading_ones` and `trailing_zeros`. The machine keeps its 23 addresses, and the run
+  process gets no new function for the code.
+- **New faults** come after the faults of part 2, as 15 to 17: a code point from 0x200000 on (`CodePointError`), a character with no code
+  point (`InvalidCharError`), and an index in the middle of a character (`StringIndexError`). An index outside of the text is the fault of
+  an index of an array. `run_in_julia` maps the three errors of Julia to the messages of the run process.
+- **The type of LLVM comes from the count of bits.** With `Char` in the chain of `get_plain_llvm_type`, LLVM made a table of the
+  addresses of the texts, and the build of the compiler stopped with ``CodeBlockException: the code needs the section .data.rel.ro``. A
+  block has only sections that the code can not write. Now a whole number and a character get their type from `get_whole_llvm_type` with
+  their bits.
+- **`<` of two characters** compares the bits without a sign, as Julia does. `Char` is no number, so `'a' + 1` and `'a' < 1` stay errors.
+- **`text[index] = character` is an error** with its own message, because a `String` of Julia can not change.
+- **The state of a program that runs** writes a character as a text of JSON with its `repr` of Julia, such as `"'a'"`.
+- **The random programs** get characters in variables, fields of structs that can not change, arrays and constants, from literals,
+  `Char(UInt8)`, `Char(n)`, a text index and a loop over a text, with `Int(c)` and the comparisons. 400 rounds of the comparison `language`,
+  with 48,000 calls, `memory` 40, `executables` 10, `questions` 10 and `printer` 100 gave no difference.
+- **The comparison `reader`** found 15 differences in 100 rounds, none with a character. They are the gaps of part 2: a text right after a
+  field, `::` before a line end, `1false`, and a sign as the name of a field, now also `$` and `..`.
+- **`ReaderComparisonTest`** counts the message ``a character has the form `'a'` ...`` as a form that the language rejects on purpose,
+  as it counts the message of a text.
+- **The tests.** All 37 files pass, with 70,115 checks. `SeedTest` needed 59.1 s in the full run and 51.9 s alone, against its limit of
+  60 s. With a comparison beside it, it needed 60.4 s.
 
 ### Part 5: symbols
 

@@ -56,7 +56,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
     end
 
     @testset "the top level holds only struct and function" begin
-        for text in ("x = 1", "f(1)", "macro m() end", "@show 1", "import A", "module A end", "if true\nend")
+        for text in ("x = 1", "f(1)", "macro m() end", "@show 1", "import A", "module A end", "if true\nend", "'a'")
             @test is_rejected(text, 1, "the top level holds only")
         end
         @test is_rejected("f(x::Int) = 1", 1, "write the function with")
@@ -171,7 +171,10 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                 "1e1_0" => "write `*`", "1.5e" => "write `*`", "1.5F0" => "write `*`", "2.0a" => "write `*`", "1.+a" => "a digit after the point", "1.5.a" => "no point right after",
                 "1e5.a" => "no point right after", "-1.5f0.a" => "no point right after", "1.5." => "no point right after", "round()" => "`round` needs 1 or 2 values",
                 "round(Int, a, a)" => "`round` needs 1 or 2 values", "sqrt(a, a)" => "`sqrt` needs 1 value", "reinterpret(a)" => "`reinterpret` needs 2 values",
-                "'c'" => "", "2a" => "", "(a, a)" => "", "f(a...)" => "", "f(a; b)" => "", "f(a = 1)" => "gives no value", "a .+ a" => "", "x -> x" => "",
+                "''" => "a character has the form", "'ab'" => "a character has the form", "'\\x41'" => "a character has the form",
+                "'\\0'" => "a character has the form", "'\\u41'" => "a character has the form", "'\x01'" => "a character has the form",
+                "'\u202e'" => "a character has the form", "'\xff'" => "a character has the form", "2a" => "",
+                "(a, a)" => "", "f(a...)" => "", "f(a; b)" => "", "f(a = 1)" => "gives no value", "a .+ a" => "", "x -> x" => "",
                 ":a" => "", "Base.f(a)" => "", "f{Int}(a)" => "", "[a b]" => "", "[x for x in a]" => "", "a[1, 2]" => "", "a[1:2]" => "", "a[]" => "",
                 "\"\$a\"" => "", "String(a)" => "empties the array", "1:3" => "", "div(a)" => "`div` needs 2 values", "length()" => "`length` needs 1 value",
                 "ccall(:strlen, Int, (Ptr{UInt8},), a)" => "", "ccall((:f, LIBC), Int, (Int,), a, a)" => "number of values",
@@ -189,6 +192,9 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test isempty(find_read_errors(in_function("return round(Int, sqrt(1e-400)) + reinterpret(Int, 1.0)")))
         @test isempty(find_read_errors(in_function("x = [1., 2.]\nreturn f(1.) + (1.) + 1.#c\n")))
         @test isempty(find_read_errors(in_function("return -2 ^ 2 + -x ^ -2 + 2 ^ 3 ^ 2 + (-2) ^ 2")))
+        @test isempty(find_read_errors(in_function("return 'a' < 'b' && '\\n' != '\\'' && ''' == '\\'' && '\"' == '\\\"' && '\$' == '\\\$' && " *
+                                                   "'é' > '\\t' && '\t' == '\\t' && '😀' === Char(128512) && '\\\\' != '\\r' && \"é\"[1] == 'é'")))
+        @test isempty(find_read_errors("const E = 'é'\nfunction f(text::String)\n for c in text\n  c == E && return Int(c)\n end\n return 0\nend"))
         @test is_rejected(in_function("Inf = 1.0\nreturn 1"), 2, "`Inf` is a value of the language")
         @test isempty(find_read_errors(in_function("GC.gc()\nGC.gc(false)\nreturn 1")))
     end

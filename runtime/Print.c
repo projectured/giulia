@@ -12,7 +12,7 @@
 
 enum Kind {
     KIND_INT = 1, KIND_BOOL, KIND_UINT8, KIND_INT32, KIND_UINT32, KIND_UINT64, KIND_TEXT, KIND_POINTER, KIND_INT8, KIND_INT16, KIND_UINT16,
-    KIND_FLOAT64, KIND_FLOAT32, KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT
+    KIND_FLOAT64, KIND_FLOAT32, KIND_CHAR, KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT
 };
 
 typedef struct {
@@ -146,7 +146,7 @@ static void push_shown(Printer *printer, int64_t type, const char *value) {
 // Whether the elements of an array show their type, as `typeinfo_implicit` in Julia.
 static bool is_implicit(Printer *printer, int64_t type_place) {
     Type *type = &printer->types[type_place];
-    return type->kind == KIND_INT || type->kind == KIND_FLOAT64 || type->kind == KIND_TEXT || (type->kind == KIND_STRUCT && type->field_count == 0) ||
+    return type->kind == KIND_INT || type->kind == KIND_FLOAT64 || type->kind == KIND_CHAR || type->kind == KIND_TEXT || (type->kind == KIND_STRUCT && type->field_count == 0) ||
            (type->kind == KIND_ARRAY && is_implicit(printer, type->element));
 }
 
@@ -243,6 +243,50 @@ static bool is_hex_digit(uint32_t u) {
     if (u >= 0x80000000) return false;
     char letter = u >> 24;
     return (letter >= '0' && letter <= '9') || (letter >= 'a' && letter <= 'f') || (letter >= 'A' && letter <= 'F');
+}
+
+// The letter after the `\` of a character that `show` writes in this form, or 0.
+static char find_character_escape(uint32_t u) {
+    if ((u & 0xffffff) != 0) return 0;
+    uint32_t letter = u >> 24;
+    if (letter == 0) return '0';
+    if (letter >= 7 && letter <= 13) return "abtnvfr"[letter - 7];
+    if (letter == 0x1b) return 'e';
+    if (letter == '\'' || letter == '\\') return (char)letter;
+    return 0;
+}
+
+size_t write_character_text(char *bytes, uint32_t u) {
+    static const char hex[] = "0123456789abcdef";
+    size_t size = 0;
+    bytes[size++] = '\'';
+    char escape = find_character_escape(u);
+    if (escape) {
+        bytes[size++] = '\\';
+        bytes[size++] = escape;
+    } else if (is_overlong(u) || is_malformed(u)) {
+        do {
+            bytes[size++] = '\\';
+            bytes[size++] = 'x';
+            bytes[size++] = hex[u >> 28];
+            bytes[size++] = hex[(u >> 24) & 0xf];
+            u <<= 8;
+        } while (u != 0);
+    } else {
+        uint32_t code_point = get_code_point(u);
+        if ((code_point >= 0x20 && code_point < 0x7f) || (code_point >= 0x80 && is_printable(code_point))) {
+            for (int shift = 24; shift >= 0; shift -= 8)
+                if (shift == 24 || ((u >> shift) & 0xff) != 0) bytes[size++] = (char)(u >> shift);
+        } else {
+            bytes[size++] = '\\';
+            bytes[size++] = code_point <= 0x7f ? 'x' : code_point <= 0xffff ? 'u' : 'U';
+            int digits = 8 - __builtin_clz(code_point) / 4;
+            if (digits < 2) digits = 2;
+            while (digits > 0) bytes[size++] = hex[(code_point >> (4 * --digits)) & 0xf];
+        }
+    }
+    bytes[size++] = '\'';
+    return size;
 }
 
 static void show_text(Printer *printer, const Text *text) {
@@ -352,6 +396,13 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
         put_format(printer, "Ptr{UInt8}(0x%0*" PRIx64, (uint64_t)read_address(value), 16);
         put(printer, ")");
         break;
+    case KIND_CHAR: {
+        uint32_t bits;
+        memcpy(&bits, value, sizeof bits);
+        char bytes[24];
+        put_bytes(printer, bytes, write_character_text(bytes, bits));
+        break;
+    }
     case KIND_TEXT: show_text(printer, (const Text *)read_address(value)); break;
     case KIND_ARRAY: show_array(printer, type, (const Array *)read_address(value), typeinfo); break;
     case KIND_STRUCT: show_struct(printer, type, value, value); break;

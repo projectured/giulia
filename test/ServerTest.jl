@@ -231,7 +231,7 @@ load_helpers("Example", "JuliaComparison", "NamedProgram", "RandomProgram", "Ser
                 (true, """{"program": 3, "changes": [{"slot": "wrap(Int)", "change": "changed", "result": {"old": "Int", "new": "Bool"}, """ *
                        """"callers": ["advance(State)", "test_wrap()"]}], """ *
                        """"errors": [{"slot": "advance(State)", "line": 2, "message": "field position needs Int, wrap(Int) gives Bool"}, """ *
-                       """{"slot": "test_wrap()", "line": 2, "message": "`==` needs two numbers, two Bool or two texts, it gets Bool and Int"}], "blocked_count": 2, """ *
+                       """{"slot": "test_wrap()", "line": 2, "message": "`==` needs two numbers, two characters, two Bool or two texts, it gets Bool and Int"}], "blocked_count": 2, """ *
                        """"tests": {$test_results, "compiled_count": 0, "ran_count": 0}}""")
             @test ask("test", "agent-a") == (false, """{$test_results, "compiled": [], "ran": []}""")
             @test ask("show", "agent-a", "advance(State)") ==

@@ -42,7 +42,7 @@ function describe_definition(expression)
     elseif head === :abstract
         return join_parts("abstract", describe_head(only(args))...)
     elseif head === :const
-        check(Meta.isexpr(args[1], :(=), 2) && args[1].args[2] isa Union{Int,Bool,String,Float64,Float32})
+        check(Meta.isexpr(args[1], :(=), 2) && args[1].args[2] isa Union{Int,Bool,String,Float64,Float32,Char})
         return join_parts("const", describe_name(args[1].args[1]), repr(args[1].args[2]))
     elseif head === :function
         length(args) == 1 && return join_parts("function", describe_name(args[1]))
@@ -146,7 +146,7 @@ end
 const OPERATORS = [:+, :-, :*, :/, :^, :<, :>, :<=, :>=, :(==), :!=, :(===), :!==, :isa, :!, :&, :|, :<<, :>>>]
 
 function describe_value(value)
-    value isa Union{Int,Bool,String,Float64,Float32} && return repr(value)
+    value isa Union{Int,Bool,String,Float64,Float32,Char} && return repr(value)
     value isa Symbol && return describe_variable(value)
     check(value isa Expr)
     (; head, args) = value
@@ -207,7 +207,7 @@ end
 
 function describe_node(names, node)
     (; kind, children) = node
-    name = kind in (Compiler.NODE_INTEGER, Compiler.NODE_BOOL) || node.name == 0 ? "" : names.texts[node.name]
+    name = kind in (Compiler.NODE_INTEGER, Compiler.NODE_BOOL, Compiler.NODE_CHARACTER) || node.name == 0 ? "" : names.texts[node.name]
     parts = [describe_node(names, child) for child in children]
     join_parts = JuliaReader.join_parts
     kind == Compiler.NODE_STRUCT && return join_parts("struct", name, parts...)
@@ -226,6 +226,7 @@ function describe_node(names, node)
     kind == Compiler.NODE_RETURN && return join_parts("return", parts...)
     kind == Compiler.NODE_INTEGER && return repr(node.name)
     kind == Compiler.NODE_FLOAT && return describe_float(name)
+    kind == Compiler.NODE_CHARACTER && return repr(reinterpret(Char, UInt32(node.name)))
     kind == Compiler.NODE_BOOL && return repr(node.name == 1)
     kind == Compiler.NODE_TEXT && return repr(name)
     kind == Compiler.NODE_NAME && return name

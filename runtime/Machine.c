@@ -97,6 +97,14 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
         else
             set_fault(sprintf(fault_text, "the negative exponent %" PRId64 " of a whole number that is not 1 or -1", first));
         break;
+    case FAULT_CODE_POINT: set_fault(sprintf(fault_text, "the code point %" PRId64 " is too large for a character", first)); break;
+    case FAULT_CHARACTER: {
+        char character[24];
+        character[write_character_text(character, (uint32_t)first)] = 0;
+        set_fault(sprintf(fault_text, "the character %s has no code point, because its bytes are no UTF-8", character));
+        break;
+    }
+    case FAULT_TEXT_INDEX: set_fault(sprintf(fault_text, "the byte %" PRId64 " of the text is in the middle of a character", first)); break;
     case FAULT_EMPTY_ARRAY: set_fault(sprintf(fault_text, "`pop!` of an array without elements")); break;
     case FAULT_REQUIRES: break;
     case FAULT_PROVIDES:

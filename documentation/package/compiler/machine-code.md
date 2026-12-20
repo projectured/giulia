@@ -97,6 +97,25 @@ float gets the bits that Julia gives it ([decision 58](../../design/architecture
 does. The C compiler of the run process joins no two operations on floats either. That file has its own `fma` and remainder, which are exact,
 because the executable of `giulia build` loads only `libc`.
 
+## Characters
+
+A character is an `i32` with the 32 bits of `Char` in Julia: the bytes of its UTF-8 from the highest byte on. Functions in LLVM of
+[LlvmHelper.gl](../../../compiler/LlvmHelper.gl) do the work of characters, with the rules of `Base/char.jl` and `Base/strings/string.jl`
+of Julia 1.14. They do not call the machine:
+
+| Function | What it does |
+| --- | --- |
+| `make_character` | `Char(n)`: the bits of a code point, or the end of the run for a code point from 2,097,152 on |
+| `read_code_point` | `UInt32(c)`: the code point, or the end of the run for a character whose bytes are no UTF-8. An overlong form has a code point, as in Julia 1.14 |
+| `read_character` | `text[index]`: the check of the index, the end of the run for an index in the middle of a character, and the character at the index |
+| `next_character` | one step of `for character in text`: the character at a byte and its count of bytes |
+| `read_continued` | the bytes that continue a character, as `iterate_continued` of Julia reads them |
+| `is_character_start` | whether a byte starts a character, as `thisind` of Julia says |
+
+`llvm.ctlz.i32` and `llvm.cttz.i32` count the bits, as `leading_ones` and `trailing_zeros` do in Julia. A character in the code of a
+function is an `i32` constant. The type of LLVM of a whole number and of a character comes from its count of bits. A chain of tests that
+gives a text for each type becomes a table of the addresses of the texts in LLVM, and a block has no section for such a table.
+
 ## The code for two machines
 
 The store keeps the code for two machines. The tests and the programs that run use the code of the processor of this machine. The server in the
@@ -118,7 +137,7 @@ A test that needs the exact calls of a program sets the limit to 0. [testing-gui
 
 | File | What it does |
 | --- | --- |
-| [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) | the functions in LLVM that the code of a function can call: the stop, the checks, the memory of a new value, the powers and `llvm.sqrt` |
+| [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) | the functions in LLVM that the code of a function can call: the stop, the checks, the memory of a new value, the powers, `llvm.sqrt` and the characters |
 | [LlvmText.gl](../../../compiler/LlvmText.gl) | the code of statements and calls, and the code for a traced run |
 | [LlvmOperation.gl](../../../compiler/LlvmOperation.gl) | the code of the operators and of the functions of the language |
 | [CFunction.gl](../../../compiler/CFunction.gl) | the slot and the block of a C function, and the code of a `ccall` |

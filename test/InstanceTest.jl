@@ -17,6 +17,10 @@ const INSTANCE_PROGRAM = """
         size::Float64
         part::Float32
     end
+    struct Lettered
+        letter::Char
+        code::Int
+    end
     struct Wide
         small::Int32
         byte::UInt8
@@ -103,6 +107,20 @@ const INSTANCE_PROGRAM = """
             push!(bytes, UInt8(rem(div(state, 256), 256)))
         end
         return String(copy(bytes))
+    end
+    function make_characters(first::Int, last::Int)
+        characters = Char[]
+        for code in first:last
+            push!(characters, Char(code))
+        end
+        return characters
+    end
+    function make_byte_characters(seed::Int, count::Int)
+        characters = Char[]
+        for character in make_bytes(seed, count)
+            push!(characters, character)
+        end
+        return characters
     end
     function make_values(count::Int)
         values = Int[]
@@ -621,7 +639,10 @@ end
                  "[make_code_points(1, 2), \"\"]", "String[]", "[[\"a\"]]", "1.5", "-0.0", "0.1 + 0.2", "1.0e16", "1.0e15", "123456.0", "1234567.0",
                  "0.0001", "0.00001", "-1.5e-7", "5.0e-324", "1.7976931348623157e308", "NaN", "-Inf", "[1.5, 2.0]", "[[1.5], Float64[]]", "Float64[]",
                  "1.5f0", "Float32(0.1)", "1.0f10", "-1.0f-45", "Inf32", "NaN32", "[1.5f0, 2.0f0]", "[NaN32, -Inf32, 3.0f7]", "Float32[]",
-                 "Measure(true, 1.5, 2.5f0)", "[Measure(false, -0.0, 1.0f10)]"]
+                 "Measure(true, 1.5, 2.5f0)", "[Measure(false, -0.0, 1.0f10)]", "'a'", "'\\n'", "'\\\\'", "'\\''", "'\"'", "'\\\$'", "'é'", "'😀'",
+                 "Char(0)", "Char(7)", "Char(27)", "Char(127)", "Char(160)", "Char(173)", "Char(8203)", "Char(55296)", "Char(65535)", "Char(1114111)",
+                 "Char(1114112)", "Char(2097151)", "['a', 'b']", "Char[]", "[['a'], Char[]]", "Lettered('x', 2)", "[Lettered('\\t', 9)]",
+                 "make_characters(1114100, 1114200)"]
         for code in codes
             answer = evaluate!(instance, code)
             @test (code, answer isa InstanceAnswer ? answer.text : answer) == (code, repr_in_julia(program_module, code))
@@ -632,6 +653,14 @@ end
         end
         for seed in 1:200
             code = "make_bytes($seed, $(rem(seed, 40) + 1))"
+            @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
+        end
+        for first in 0:16384:0x10ffff
+            code = "make_characters($first, $(first + 1023))"
+            @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
+        end
+        for seed in 1:100
+            code = "make_byte_characters($seed, $(rem(seed, 40) + 1))"
             @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
         end
         stop_instance(instance)

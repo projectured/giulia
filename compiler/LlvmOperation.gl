@@ -290,28 +290,40 @@ function write_narrow!(writer::LlvmWriter, type::Int, value::String)
     return add_value!(writer, ["trunc i64 ", value, " to ", get_plain_llvm_type(type)])
 end
 
-# Change a number into another type. A number that does not fit ends the run.
 function write_conversion!(writer::LlvmWriter, node::Node)
     from = node.children[1].type
     value = write_value!(writer, node.children[1])
     note_node!(writer, node)
-    if is_float_type(node.name)
-        return write_float_conversion!(writer, value, from, node.name)
+    return write_number_conversion!(writer, value, from, node.name)
+end
+
+# Change a number into another type. A character is its code point as a `UInt32` here, as in Julia. A number that does not fit ends the run.
+function write_number_conversion!(writer::LlvmWriter, value::String, from::Int, to::Int)::String
+    if to == NAME_CHAR && from == NAME_CHAR
+        return value
+    elseif to == NAME_CHAR
+        code_point = write_number_conversion!(writer, value, from, NAME_UINT32)
+        return add_value!(writer, ["call i32 ", use_helper!(writer, HELPER_MAKE_CHARACTER), "(ptr %table, i32 ", code_point, ")"])
+    elseif from == NAME_CHAR
+        code_point = add_value!(writer, ["call i32 ", use_helper!(writer, HELPER_READ_CODE_POINT), "(ptr %table, i32 ", value, ")"])
+        return write_number_conversion!(writer, code_point, NAME_UINT32, to)
+    elseif is_float_type(to)
+        return write_float_conversion!(writer, value, from, to)
     elseif is_float_type(from)
-        return write_whole_conversion!(writer, value, from, node.name)
+        return write_whole_conversion!(writer, value, from, to)
     end
     wide = write_wide!(writer, from, value, is_signed(from))
-    if from == NAME_BOOL || holds_each_number(node.name, from)
-        return write_narrow!(writer, node.name, wide)
-    elseif is_signed(from) && is_signed(node.name)
+    if from == NAME_BOOL || holds_each_number(to, from)
+        return write_narrow!(writer, to, wide)
+    elseif is_signed(from) && is_signed(to)
         # The numbers from -2^(n-1) to 2^(n-1) - 1 are those from 0 to 2^n - 1 after this addition.
-        half = make_number_text(1 << (count_number_bits(node.name) - 1))
+        half = make_number_text(1 << (count_number_bits(to) - 1))
         moved = add_value!(writer, ["add i64 ", wide, ", ", half])
-        write_check!(writer, ["icmp ult i64 ", moved, ", ", make_number_text(1 << count_number_bits(node.name))], FAULT_NUMBER, wide, "0")
+        write_check!(writer, ["icmp ult i64 ", moved, ", ", make_number_text(1 << count_number_bits(to))], FAULT_NUMBER, wide, "0")
     else
-        write_check!(writer, ["icmp ult i64 ", wide, ", ", get_limit(node.name)], FAULT_NUMBER, wide, "0")
+        write_check!(writer, ["icmp ult i64 ", wide, ", ", get_limit(to)], FAULT_NUMBER, wide, "0")
     end
-    return write_narrow!(writer, node.name, wide)
+    return write_narrow!(writer, to, wide)
 end
 
 # A number, or a `Bool`, as a float of the type `to`: the float nearest to its value, as in Julia.

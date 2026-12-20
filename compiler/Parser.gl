@@ -8,7 +8,8 @@ const OPERATORS_ARE = "the operators are `+`, `-`, `*`, `/`, `^`, `<`, `>`, `<=`
 const TOP_LEVEL_HOLDS = "the top level holds only `struct`, `abstract type`, `function` and `const`"
 const STRUCT_FORM = "write a struct as `struct Name` or `struct Name <: Supertype`, with one field in each line"
 const ABSTRACT_TYPE_FORM = "write an abstract type as `abstract type Name end` or `abstract type Name <: Supertype end`"
-const CONSTANT_FORM = "write a constant as `const NAME = value`, where the value is a number, `true`, `false` or a text"
+const CONSTANT_FORM = "write a constant as `const NAME = value`, where the value is a number, `true`, `false`, a character or a text"
+const CHARACTER_FORM = "a character has the form `'a'`, with one letter, or with one of `\\n`, `\\t`, `\\r`, `\\\\`, `\\'`, `\\\"` and `\\\$`"
 const LOOP_FORM = "write a loop as `for name in first:last`, as `for name in values`, or with `while`"
 const C_CALL_FORM = "write a call of C as `ccall((:name, LIBRARY), Result, (Type,), value)`, where LIBRARY is a constant"
 const TEXT_FORM = "a text has the form `\"…\"`, with `\\n`, `\\t`, `\\r`, `\\\\`, `\\\"` and `\\\$` as the only signs that start with `\\`"
@@ -894,6 +895,8 @@ function parse_value!(parser::Parser)::Node
         take_token!(parser)
         if is_adjacent(parser) && get_token(parser).kind == TOKEN_KEYWORD
             return fail!(parser, "a space is missing after this text")
+        elseif get_byte(parser.text, start.first) == 39
+            return parse_product!(parser, start, make_character_node(parser, start))
         end
         return parse_product!(parser, start, make_text_node(parser, start))
     elseif start.kind == TOKEN_KEYWORD
@@ -1066,6 +1069,52 @@ function read_quoted_text!(text::String, first::Int, last::Int, bytes::Vector{UI
     return true
 end
 
+# The character in quotes that a token holds. Its name is its 32 bits: the bytes of the letter in UTF-8, from the highest byte.
+function make_character_node(parser::Parser, token::Token)
+    bits = read_quoted_character(parser.text, token.first, token.last)
+    if bits < 0
+        return finish_other(parser, token, CHARACTER_FORM)
+    end
+    return finish_node(parser, token, NODE_CHARACTER, bits, Node[])
+end
+
+# The bits of the character in the quotes from `first` to `last`, or -1 when it has no form of the language. `'''` is the quote itself, as
+# in Julia.
+function read_quoted_character(text::String, first::Int, last::Int)
+    place = first + 1
+    byte = get_byte(text, place)
+    if last < first + 2
+        return -1
+    elseif byte == 92
+        letter = get_byte(text, place + 1)
+        byte = find_escaped_byte(letter)
+        if letter == 39
+            byte = 39
+        end
+        if byte == 0 || place + 2 != last
+            return -1
+        end
+        return byte << 24
+    elseif byte < 32 && byte != 9 || byte == 127
+        return -1
+    end
+    size = 1
+    if byte >= 128
+        size = get_letter_size(text, place, last - 1)
+    end
+    if size == 0 || place + size != last
+        return -1
+    end
+    bits = 0
+    for index in 1:4
+        bits = bits << 8
+        if index <= size
+            bits = bits | get_byte(text, place + index - 1)
+        end
+    end
+    return bits
+end
+
 # The byte that a letter after a `\` means, or 0.
 function find_escaped_byte(letter::Int)
     if letter == 110
@@ -1143,7 +1192,7 @@ function parse_definition!(parser::Parser)::Node
     elseif is_block_start(parser)
         skip_block!(parser)
         return finish_other(parser, start, TOP_LEVEL_HOLDS)
-    elseif start.kind == TOKEN_TEXT
+    elseif start.kind == TOKEN_TEXT && get_byte(parser.text, start.first) == 34
         return parse_documented!(parser)
     end
     node = parse_statement!(parser)
@@ -1276,7 +1325,8 @@ function parse_constant!(parser::Parser)::Node
     node = parse_expression!(parser, true)
     if node.kind == NODE_ASSIGNMENT
         value = node.children[2]
-        if node.children[1].kind == NODE_NAME && (value.kind == NODE_INTEGER || value.kind == NODE_FLOAT || value.kind == NODE_BOOL || value.kind == NODE_TEXT)
+        if node.children[1].kind == NODE_NAME && (value.kind == NODE_INTEGER || value.kind == NODE_FLOAT || value.kind == NODE_CHARACTER || value.kind == NODE_BOOL ||
+            value.kind == NODE_TEXT)
             return finish_node(parser, start, NODE_CONSTANT, node.children[1].name, [value])
         end
     end
