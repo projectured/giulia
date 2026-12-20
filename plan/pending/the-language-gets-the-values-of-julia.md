@@ -713,5 +713,30 @@ with keywords or default values is no test, also when it has no positional argum
     keywords, as `draw(String; size::Int)` (decision 19). The result type of this slot is a type, or the text of the error for the call, such
     as "draw(String) has no keyword weight". The four readers of `ASK_RESULT_TYPE` handle this text. Other ways: a new question with the
     keywords of a method, which each call must read, or a stop of the run, as in Julia.
+  - **The answer of the owner, 2026-12-20:** "yes, the error in the result type of the slot".
+  - **The design of part 3.** These points are proposals of the assistant, written on 2026-12-20 after a read of the code and before the code:
+    - **The slot of a call** with keywords is `draw(String; size::Int)`: the types of the values before the `;`, then each keyword with the
+      type of its value, in the order of the call. A change of the design above: not in the order of the names. A small code calls the body
+      with a call of the same form, and with the order of the names, the small code of all keywords in another order than the definition
+      would call itself. Two calls that give the same keywords in two orders now have two small codes.
+    - **The three kinds of slots of a method with keywords.** The definition stays in `draw(String)`, and `ASK_TREE` and `ASK_FUNCTION` of
+      this slot are those of the whole definition, so its errors stay where the server and the tests read them. The code of `draw(String)` is
+      the small code for a call without keywords. The body is the slot with all keywords in the order of the definition and with their
+      declared types, `draw(String; color::Int, size::Int)`: its tree is that of the definition, and its `ASK_FUNCTION` is the answer of
+      `draw(String)`, so the body is checked once. Each other slot with the declared types of some keywords is a small code.
+    - **The result type of a slot with keywords** is the result type of the body, or `error: ` and the message, or `NO_FUNCTION` when the
+      call gives a value of another type that fits. Then the caller selects as for a call without keywords: `ASK_SELECTION` gives the slot
+      with the declared types, and the code makes a box where a keyword has an open type, as each other call does. So a caller reads two
+      answers, the result type of its slot and the selection, and none of them changes after an edit that keeps the result type and the
+      declared types.
+    - **The messages at the call:** "draw(String) has no keyword weight", "the keyword size of draw(String) needs Int, the call gives
+      Float64", and "draw(String) needs the keyword size". The last one is also the result type of `draw(String)` itself, so a call without
+      keywords gets it too.
+    - **A small code** has the arguments before the `;` and the keywords that the call gives as arguments, computes each other default value in
+      the order of the definition, and calls the body. No slot of a small code or of a body is copied into a caller.
+    - **Default values and keywords in one method,** such as `f(a, b = 1; k = 2)`: the slot `default f(Int; k::Int)` gives the keywords of the
+      call to `f(a, b; k = k)`, as in Julia, so the small code of `f(Int, Int)` computes the default values of the other keywords.
+    - **The limits of part 3:** a call with keywords takes values of exact types before the `;`, and a method with keywords has no conditions.
+      Each one is an error with a message. A method with keywords is no test, also when it has no argument before the `;`.
 - [ ] **Part 4:** the proof. A test of the server shows each row of the table of section 6: what compiles after each edit. The random programs
   get default values and keywords, and the comparisons `language`, `printer` and `reader` run. Decision 57 becomes "built".
