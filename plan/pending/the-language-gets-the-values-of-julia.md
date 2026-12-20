@@ -2,7 +2,7 @@
 
 > **Status (2026-12-19):** approved by the owner, who decided where the library comes from in a discussion on 2026-12-17. Step 1, the probe, is done: ten functions in our own code give
 > the results of Julia for 220,000 random arguments, in at most 1.22 times its time. The probe found two limits, and the owner decided both on 2026-12-20: two `NaN`s are equal in the comparisons, and `sum`
-> of floats has one order on each processor. [Section 3](#what-the-probe-of-step-1-showed) has both. It is the first of five language plans for the port of the projectured editor. Symbols, tuples and keyword
+> of floats has one order on each processor. [Section 3](#what-the-probe-of-step-1-showed) has both. Step 2 started on 2026-12-20, and [section 13](#13-the-design-of-step-2) has its design. It is the first of five language plans for the port of the projectured editor. Symbols, tuples and keyword
 > arguments come after steps 2 to 4 of plan B and step 3 of plan C, because the cells of the editor need them in this order: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 
 ## 1. The goal
@@ -315,7 +315,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   Each one runs beside that of Julia.
   *Done when* this plan has their lines and their times, and 10,000 random arguments for each function give equal results. **If a function can not be equal, or needs more than 1.5 times the time of Julia, the plan stops for a
   decision of the owner.**
-- [ ] **Step 2: the values.** Floats, characters, symbols, tuples, named tuples, and the copies for floats.
+- [ ] **Step 2: the values.** Floats, characters, symbols, tuples, named tuples, and the copies for floats. Started on 2026-12-20 on the branch
+  `values-step-2`. [Section 13](#13-the-design-of-step-2) has its design and its parts.
   *Done when* 3,000 random programs with these values give the result of stock Julia, with equal bits for floats.
 - [ ] **Step 3: the arguments.** Section 6.
   *Done when* each row of the table of section 6 comes from the real server, and each rule has a test that compares with stock Julia.
@@ -367,3 +368,104 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **The library grows without an end.** The editor calls 1,394 methods. If our own functions need much more code than expected, a copy of the Julia function can be better. The report of step 5 has the lines of both.
 - **A new version of Julia** can change a result, for example the print of a type. The tests name the version that they compare with.
 - **Two programs with different versions of one function of the library.** Each one is correct for itself. A `merge` brings the fix, and `compare` shows the difference.
+
+## 13. The design of step 2
+
+These points are proposals of the assistant, written on 2026-12-20 before the code. The sections above do not decide them.
+
+**The base.** Step 2 starts from `main` at 3d3619c, the merge of the branch `runtime-selection` of plan B on 2026-12-20. So floats, characters and
+symbols in a place of an open type have the boxes of plan B.
+
+**The order of the parts.** The parts that need no later step of plan B come first. Tuples and named tuples come last, because their types have
+parameters, such as `Tuple{Int,String}`, and step 4 of plan B gives the parameters of a type. If step 4 of plan B is not on `main` when part 6 starts,
+the step stops for a decision of the owner.
+
+**The parts.** Each one ends with its tests green, the documents up to date, and one commit.
+
+- [ ] **Part 1:** whole numbers of 8 and 16 bits, and `-x`.
+- [ ] **Part 2:** floats in the compiler and in the run process.
+- [ ] **Part 3:** the print of a float, which is the copy from Julia.
+- [ ] **Part 4:** characters.
+- [ ] **Part 5:** symbols.
+- [ ] **Part 6:** tuples and named tuples.
+- [ ] **Part 7:** 3,000 random programs with all these values, and the decisions.
+
+### Part 1: whole numbers of 8 and 16 bits, and `-x`
+
+| What | Rule |
+|---|---|
+| types | `Int8`, `Int16` and `UInt16` are new types of numbers, as the five of today. The names `Int64` and `UInt` stay outside the language, because a type has one name. |
+| `-x` | The minus before a value is in the language for each number. It is `0 - x` for a whole number, and the instruction `fneg` for a float of part 2. So `-0.0` keeps its sign, as in Julia. |
+| print | `Print.c` writes `Int8` and `Int16` as numbers, and `UInt16` as `0x0005`, as `repr` of Julia. |
+
+The new fixed names change the numbers of the names after them. The store does not change, as with `hasmethod` of plan B.
+
+### Part 2: floats in the compiler and in the run process
+
+| What | Rule | Why |
+|---|---|---|
+| types | `Float64` and `Float32`. A float has no pointer, so the search for free memory does not read it. | |
+| values | `Inf`, `NaN`, `Inf32` and `NaN32` are names of the language. | the editor uses `Inf` |
+| a literal | `1.5`, `.5`, `1.`, `1e3`, `1_000.5`, `1.5f0`, also with a sign before it. Hexadecimal floats are not in the language. | |
+| the tree | The node `NODE_FLOAT` holds the number of its written text in the table of names. The printer writes this text back. | the tree holds the file exactly |
+| the bits of a literal | The compiler computes the exact value of the decimal text with whole numbers of any size, and rounds it to the nearest float, ties to even. A literal that is too large is an error, as in Julia. A literal that is too small is zero, as in Julia. | The compiler uses the old language until the end of this plan, so it has no floats and can not call `strtod`. Each correct read gives the same bits. Before the code, 1,050,105 texts with three seeds gave the bits of the parser of Julia, also at the exact middle between two floats. |
+| operations | `+`, `-`, `*`, `/`, `-x`, `<`, `<=`, `>`, `>=`, `==`, `!=`, `===` for two floats of one type. `/` of two whole numbers of one type gives a `Float64`, as in Julia. | The language changes no type by itself, so `1.5 + 1` stays an error. |
+| `===` and `objectid` | by the bits | as in Julia |
+| the order | The LLVM text has no flag of fast math, so LLVM never joins two operations and never changes their order. | section 5 |
+| conversions | `Float64(x)` and `Float32(x)` of each number. `Int(x)` and each other whole type of a float: the run ends when the float is not whole or does not fit, with a message that starts as the one of today. | as `InexactError` of Julia |
+| `reinterpret` | `reinterpret(UInt64, x)` and back, for two types of one size. | the tests compare bits with it |
+| `sqrt` | the instruction of the processor. A negative number ends the run, as `DomainError` of Julia. | |
+| `round` | `round(x)` to the nearest whole float, ties to even, and `round(Int, x)` with the check of `Int(x)` | the editor uses both |
+| `^` with a whole exponent | The rules of `literal_pow` of Julia for a literal exponent, then the compensated squaring of `pow_body`, as a function of the run process in C. An exponent outside of -4,096 to 24,576 ends the run, because Julia uses its `log` and `exp` there, which are not in this plan. `Int ^ Int` is the squaring of Julia, and a negative exponent ends the run, as `DomainError`. | A literal `2` or `3` is the most frequent exponent in the editor. |
+| `muladd` in a copy | a multiplication and then an addition. `fma` stays `fma`. | Stock Julia does not join them here: 6,000,000 random powers in C give its bits with this rule, and 11 % of them differ with `fma`. The C code joins nothing, so its result is one on each processor. |
+| `^` of two floats | not in the language. The compiler says so. | It needs the `log` and `exp` of Julia. A program that needs it brings it in, as decision 1 says. |
+| a call of C | takes and gives floats | `strtod` for the library later |
+| the C code | `runtime/compile.sh` gives `-ffp-contract=off`, so the C compiler joins no two operations either. | |
+
+The random programs of the language get floats in variables, fields and arrays. A run gives a float as the text of its bits through
+`reinterpret`, and a `NaN` as the text `NaN`, because two `NaN`s are equal (decision 9). `run_in_julia` maps a `DomainError` to the message of
+the run process.
+
+### Part 3: the print of a float
+
+The print of a value in `Print.c` is a copy of the rules of `show` in Julia. A float gets the same: the shortest digits of Ryū and the form of
+`writeshortest` from `base/ryu/` of Julia, written in C, with their notice in `THIRD-PARTY.md`. So a test that gives a float shows `1.0e16`,
+`0.0001`, `1.5f0` and `Float32[1.5, 2.0]`, as `repr` of Julia. The tables of the powers of five come from exact whole numbers at the first use, so
+the repository holds no generated table and no script that makes one. Before the code, the C copy gave the texts of `repr`, `string` and an element
+of an array for 12,307,891 floats, with 0 differences: 4,000,000 random ones of each type with two seeds, and each 997th bit pattern of `Float32`.
+`string(x)` in a program uses the same C code in step 4.
+
+**Rejected:** the print of a float in the language itself, as a function of the library. A program can not define `string` before step 5 gives
+the library its branch, and the print of a test result is in C already.
+
+### Part 4: characters
+
+| What | Rule |
+|---|---|
+| the type | `Char` has the 32 bits of Julia: the bytes of the character in UTF-8, from the highest byte. So a character can hold bytes that are not UTF-8, as in Julia. |
+| values | `'a'`, `'\n'`, `'é'`, and the other forms of `\` that a text has |
+| operations | `==`, `!=`, `<`, `<=`, `>`, `>=`, `===`, `Char(n)`, `UInt32(c)` and `Int(c)` |
+| a text | `text[index]` gives the character that starts at the byte `index`. An index in the middle of a character ends the run, as `StringIndexError` of Julia, and an index outside, as `BoundsError`. `for character in text` goes over the characters. |
+| print | `'a'` and its escapes, as `repr` of Julia. `Print.c` has the rules of the escapes of a text already. |
+
+### Part 5: symbols
+
+| What | Rule |
+|---|---|
+| the type | `Symbol`. A value is a number for its text in each process (decision 5). |
+| values | `:size`, and `Symbol(text)` |
+| the table | The run process keeps a table from a text to its number. The machine code holds the text of a `:size`, and it gets its number at its first use. A process that starts as a copy keeps the table. |
+| operations | `===`, `==`, `!=`, and `string(symbol)` in step 4 |
+| print | `:size`, and `Symbol("a b")` for a text that is no name, as `repr` of Julia |
+
+No symbol number goes into the store or into a result. `objectid` of a symbol comes from its text.
+
+### Part 6: tuples and named tuples
+
+The design of this part comes after step 4 of plan B, which gives the parameters of a type. Section 5 has the rules that stay: a tuple of known
+types is a struct without a name, and a named tuple has its names in its type.
+
+### Part 7: the proof of the step
+
+3,000 random programs with all values of this step give the result of stock Julia, with equal bits for floats. The decisions of the parts go into
+`architecture-decisions.md`, and the language document and the anatomy get the new values.
