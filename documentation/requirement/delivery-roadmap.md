@@ -86,7 +86,10 @@ These plans have the approval of the owner, and only their probe or no step is d
 | --- | --- | --- |
 | A field that is found by its name on a value of an open type | [a-field-is-found-by-its-name.md](../../plan/pending/a-field-is-found-by-its-name.md) | 1 step of 6, the probe |
 | Macros, as a program of their own | [the-macros-are-a-program-of-their-own.md](../../plan/pending/the-macros-are-a-program-of-their-own.md) | 1 step of 6, the probe |
-| The summary of a method holds its facts: termination, writes, faults, the same result, effects, allocation, bounds, shared state, invariants and a fresh result | [the-summary-of-a-method-holds-its-facts.md](../../plan/pending/the-summary-of-a-method-holds-its-facts.md) | no step |
+| The summary of a method holds its facts: termination, writes, faults, the same result, effects, allocation, bounds, shared state, invariants and a fresh result | [the-summary-of-a-method-holds-its-facts.md](../../plan/pending/the-summary-of-a-method-holds-its-facts.md) | step 1 of 12 in work, on a branch |
+| Two stores copy the versions of a program directly: a name of a version that is equal in each store, an identifier of a store in the small number of a thing, and a copy that only adds | [a-store-copies-the-versions-of-another-store.md](../../plan/pending/a-store-copies-the-versions-of-another-store.md) | no step. Steps 2 to 6 wait for step 6 of the plan of the compiler. |
+| A table of the measures, programs that stock Julia runs too, a guard before each land and a guard of each day, and rounds until the system is as good as Julia | [the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) | step 1 of 7 in work, the probe |
+| A budget for the time of all test files, a short comparison before a land, and GitHub runs all test files after each push and the heavy random work each night | [the-tests-stay-short-and-github-does-the-heavy-work.md](../../plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md) | step 1 of 6 in work, the probe |
 
 ## The order
 
@@ -100,8 +103,9 @@ a program of Giulia, the conversion of the values of an old struct in an update,
 
 [The roadmap of two stores that share their programs](../../plan/pending/two-stores-share-their-programs.md), which the owner approved on
 2026-12-20, has four stages for two persons with a store each. Two stores copy the versions of a program directly, a team has a common program,
-an agent takes a part of another program, and the results of tests go with a version. No copy changes what it copies. Each stage is a plan that
-is not written yet. Git stays the text form of a program, and a second way between two stores.
+an agent takes a part of another program, and the results of tests go with a version. No copy changes what it copies. The plan of stage 1 is
+approved, and the table above has it. The other stages are plans that are not written yet. Git stays the text form of a program, and a second
+way between two stores.
 
 ## What no plan covers yet
 

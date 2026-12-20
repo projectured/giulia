@@ -2,8 +2,8 @@
 
 > **Status (2026-12-20):** written on the owner's direction of 2026-12-19, after step 4 of
 > [a method says what it requires and provides](../done/a-method-says-what-it-requires-and-provides.md). Approved by the owner on 2026-12-20
-> ("approve the facts plan"). No step started. It adds no fact to the list of the owner. The decisions that section 2 marks as proposals are the
-> assistant's, and the owner approved them with the plan.
+> ("approve the facts plan"). Step 1 started on 2026-12-20, on the branch `facts`. It adds no fact to the list of the owner. The decisions
+> that section 2 marks as proposals are the assistant's, and the owner approved them with the plan.
 
 ## 1. The goal
 
