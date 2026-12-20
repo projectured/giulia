@@ -954,6 +954,27 @@ new seed. The checks of the merged code:
 - 8 rounds of each of the 20 other comparisons: no difference, except `reader` at the seeds 1004 and 1007, and `servers` and `store` at the seed
   1003. `main` at `638df2b` gives the same difference at the seed 1003 in both.
 
+### The second merge of `main`
+
+`main` at `20596cc` merged into the branch as `df939f7`, with part 5.4 of the plan
+[a call selects its method when the program runs](../pending/a-call-selects-its-method-when-the-program-runs.md) and step 3 of the plan of the
+values: default values and keywords. `main` took decision 115, so the decision of this plan is 116. The checks of the merged code found one
+fault:
+
+- **The lexer went past the end of the text.** A text or a letter in quotes that ends with `\` as the last byte moved the place of the lexer two
+  bytes past the end. The `provides` of `skip_quoted!` stopped the reader there, in `reader` at the seed 1006: the random texts come from the
+  source of the compiler, which the merge changed. `main` has the same fault without a stop. Now the lexer steps over the byte after a `\` only
+  when it exists, and the test "a `\` as the last byte of the text leaves a text or a letter in quotes without an end" of
+  [ReaderTest.jl](../../test/ReaderTest.jl) shows it.
+
+The checks after the fix, with a new seed:
+
+- the 39 test files pass, with 70,618 checks. The count changes from one run to the next: a second run gave 70,625, with other counts in
+  `InstanceTest` and `NewServerTest`;
+- the proof of part 2: 100 rounds, no difference, 1,182 s, with the same counts as before;
+- 8 rounds of each of the 20 other comparisons: no difference, except `reader` at the seed 1007, and `servers` and `store` at the seed 1003.
+  `main` at `20596cc` gives the same difference at the seed 1003 in both.
+
 ### Part 3: the faults
 
 `run-faults.jl random 2000 --processes 8 -- LanguageTest CheckerTest CodeTest ReaderTest PrinterTest BinderTest MergeTest` ran on the merged code
