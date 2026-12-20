@@ -152,10 +152,20 @@ Each row says what a user of Giulia gets, and its state on 2026-12-20. The plans
 | ➖ | The copy of a live program: an agent tries an edit on a copy, and goes back after a wrong result | [the roadmap](plan/pending/the-system-and-its-programs-are-developed-from-within.md), stage 5 |
 | ⬜ | The projectured editor runs in Giulia, and an agent develops it from within while it runs | [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md); [the roadmap](plan/pending/the-system-and-its-programs-are-developed-from-within.md), stage 6 |
 
+### Two persons with two stores
+
+| | Feature | Plan |
+| --- | --- | --- |
+| ➖ | Two stores copy the versions of a program directly. A version has a name that is equal in each store, and a copy changes nothing that it copies | [two stores](plan/pending/two-stores-share-their-programs.md), stage 1 |
+| ➖ | A team has a common program: a branch that its store moves on the request of a member, after the tests pass in this store | [two stores](plan/pending/two-stores-share-their-programs.md), stage 2 |
+| ➖ | A take brings one function or one library from another program, without the rest of that program | [two stores](plan/pending/two-stores-share-their-programs.md), stage 3 |
+| ➖ | Machine code and the results of tests go with a version, between stores that trust each other | [two stores](plan/pending/two-stores-share-their-programs.md), stage 4 |
+
 No plan covers these yet:
 
 - Another system than Linux, and another processor than x86-64.
 - A way from one form of a store to the next one.
+- The exchange of programs with the public: a place where a person finds a library, a proof of who made a version, and protection.
 
 ## The folders
 

@@ -98,8 +98,14 @@ the owner approved on 2026-12-19, puts these plans into six stages. At its end, 
 through the server, and the live program keeps its state. It names three plans that are not written yet: the plain parts of the run process as
 a program of Giulia, the conversion of the values of an old struct in an update, and the copy of a live program as a tool of an agent.
 
+[The roadmap of two stores that share their programs](../../plan/pending/two-stores-share-their-programs.md), which the owner approved on
+2026-12-20, has four stages for two persons with a store each. Two stores copy the versions of a program directly, a team has a common program,
+an agent takes a part of another program, and the results of tests go with a version. No copy changes what it copies. Each stage is a plan that
+is not written yet. Git stays the text form of a program, and a second way between two stores.
+
 ## What no plan covers yet
 
 - Another system than Linux, and another processor than x86-64.
 - A way from one form of a store to the next one.
+- The exchange of programs with the public.
 - The disk space of a store, which nobody measured.
