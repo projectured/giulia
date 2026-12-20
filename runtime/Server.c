@@ -78,6 +78,7 @@ static void open_code(void) {
     snprintf(path, sizeof path, "%scode", code_folder);
     program = open_program(path, header.slot_count);
     read_entries(&program, table, header.entry_count);
+    read_names(&program, table);
     close(table);
 }
 

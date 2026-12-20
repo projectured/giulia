@@ -18,6 +18,7 @@ The file is the small run process with a program behind its end:
 | --- | --- |
 | the run process | the bytes of the small run process that `giulia` carries: only the code of a run |
 | the list | nine 64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function, the form, the place and the size of the code, the size of the source, and the size of the conditions. Then a slot and a place for each block. |
+| the names | the count of the names of the types, and for each its slot, its size and its bytes, as the program shows the name |
 | the source | the lines `branch main`, `program 12` and `function count_words(Vector{String})`, the line `llvm` with the version of LLVM, and the line `safety` with the safety level |
 | the conditions | each condition that the code checks: the kind of its fault, its first number, the sizes of its reason and of the name of the result, and the two texts. The reason has the names of the program of the build, as the server writes it. |
 | the code | from the next full page: the blocks in the order of their slots, and then the code that calls the start function |
@@ -39,7 +40,8 @@ the file also when a test does not pass, as an edit is stored then. The tests th
 
 The file has the code of each x86-64 processor, and the calls go through the program table, as in a test
 ([decision 67](../../design/architecture-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests)). The store keeps this code, also after `collect`, so a second build compiles
-only the functions that changed. The blocks keep the numbers of their slots, and the table has empty places for the other slots. The file holds no time and no
+only the functions that changed. The blocks keep the numbers of their slots, and the table has empty places for the other slots. After the entries of the
+table, the file holds the name of each type that the code reaches, for the print of a value. The file holds no time and no
 path, so one program gives the same bytes. The answer gives the program, the count of the functions and of those that the build compiled, the size, and
 the C libraries, and the safety level:
 

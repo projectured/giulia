@@ -1242,10 +1242,7 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
     end
     first = node.children[1]
     if node.name == NAME_OBJECTID
-        type = find_value_type!(checker, first)
-        if type != 0 && is_open_type(checker.program, type)
-            add_open_value_error!(checker, first, type, user)
-        end
+        find_value_type!(checker, first)
         return NAME_UINT64
     elseif node.name == NAME_TYPEOF
         find_value_type!(checker, first)

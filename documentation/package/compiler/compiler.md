@@ -24,7 +24,7 @@ on one compiler ([server.md](../server/server.md), [julia-package.md](../julia/j
 ## The conditions in its source
 
 Some methods of the compiler say what they require from their caller and what they provide, as each program of the language can
-([decision 114](../../design/architecture-decisions.md#114-the-compiler-checks-the-conditions-of-its-own-source)). The checks run at level 2
+([decision 115](../../design/architecture-decisions.md#115-the-compiler-checks-the-conditions-of-its-own-source)). The checks run at level 2
 in each place where the compiler runs: in its machine code, in the compiler in Julia, and in the server in the language, which compiles the files
 of `compiler/` too. A file of `compiler/` belongs to the compiler program and to the server program, so a condition there must only read in both.
 
@@ -78,9 +78,9 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [SelectionCode.gl](../../../compiler/SelectionCode.gl) | the code of the slots behind a call with values of open types: `select`, the block `methods`, and the entries `open` and `boxed`; the block `has` of a `hasmethod` that the run process answers |
 | [Checker.gl](../../../compiler/Checker.gl) | the answer about the types of a function |
 | [LlvmHelper.gl](../../../compiler/LlvmHelper.gl), [LlvmText.gl](../../../compiler/LlvmText.gl), [LlvmOperation.gl](../../../compiler/LlvmOperation.gl), [CFunction.gl](../../../compiler/CFunction.gl) | the code that each function can use, such as the check of an index; the code of statements and calls; of operators and functions of the language; of C functions |
-| [Description.gl](../../../compiler/Description.gl) | the description of a type: its kind, its size, the place of each pointer in it, the abstract types above it, and how `===` compares two of its values |
+| [Description.gl](../../../compiler/Description.gl) | the description of a type: its kind, its size, the place of each pointer in it, the abstract types above it, how `===` compares two of its values, and the kind, the name and the fields that the print and `objectid` read |
 | [CodeText.gl](../../../compiler/CodeText.gl) | the whole text of a function, with its copies |
-| [Request.gl](../../../compiler/Request.gl) | a request of an instance as a function: its reader, its check, its blocks in memory, and the description of a type for the print |
+| [Request.gl](../../../compiler/Request.gl) | a request of an instance as a function: its reader, its check, its blocks in memory, and the slot of the type of its value |
 | [Place.gl](../../../compiler/Place.gl), [Use.gl](../../../compiler/Use.gl), [Thing.gl](../../../compiler/Thing.gl) | the keys of the places; the uses in a tree; the things of a program with their parts, and which thing uses which other one |
 | [Binder.gl](../../../compiler/Binder.gl), [Edit.gl](../../../compiler/Edit.gl) | puts a text into a program; the edits without a text, such as another name |
 | [ShownText.gl](../../../compiler/ShownText.gl) | the names that an agent sees, and the inner methods in the text of a struct |

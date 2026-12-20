@@ -106,9 +106,12 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     source = combine_texts(["branch ", branch, "\nprogram ", make_number_text(number), "\nfunction ", shown, "\nllvm ", check_llvm_version(0), "\nsafety ", level,
                             "\n"])
     conditions = make_condition_table(bound, reached, image.slot_numbers)
+    # An executable prints for the person itself, so it gets the names that the program shows.
+    type_names = UInt8[]
+    append_type_names!(type_names, show_type_names(bound, make_type_names(program, reached, image.slot_numbers)))
     bytes = read_run_process()
     list_place = length(bytes)
-    code_place = round_to_page(list_place + 9 * 8 + 16 * length(image.numbers) + ncodeunits(source) + length(conditions))
+    code_place = round_to_page(list_place + 9 * 8 + 16 * length(image.numbers) + length(type_names) + ncodeunits(source) + length(conditions))
     for word in [image.largest, length(image.numbers), image.slot_numbers[1], image.callers[1], form, code_place, length(image.code), ncodeunits(source),
                  length(conditions)]
         append_word!(bytes, word)
@@ -117,6 +120,7 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
         append_word!(bytes, image.numbers[index])
         append_word!(bytes, image.offsets[index])
     end
+    append_bytes!(bytes, type_names)
     append_text!(bytes, source)
     append_bytes!(bytes, conditions)
     while length(bytes) < code_place

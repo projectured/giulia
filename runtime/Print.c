@@ -1,4 +1,6 @@
-// Prints a value as `repr(value; context = :limit => true)` in Julia, from the description of its type that `compiler/Request.gl` gives.
+// Prints a value as `repr(value; context = :limit => true)` in Julia. It reads the type of the value in its description in the program table: the
+// part for Julia of a description gives the kind of the value, and the fields of a struct or the elements of an array. The name that Julia prints
+// of a type is in the names of the program, which the machine in the table reaches.
 // The rules are those of `show` in `base/show.jl`, `base/arrayshow.jl` and `base/strings/io.jl` of Julia: the type before an array whose
 // elements do not show it, the first ten and the last ten elements of a longer array than 20, `Bool` as `1` and `0` where the type is
 // known, the escapes of a text, and the mark of a value that holds itself.
@@ -11,27 +13,15 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum Kind {
-    KIND_INT = 1, KIND_BOOL, KIND_UINT8, KIND_INT32, KIND_UINT32, KIND_UINT64, KIND_TEXT, KIND_POINTER, KIND_INT8, KIND_INT16, KIND_UINT16,
-    KIND_FLOAT64, KIND_FLOAT32, KIND_CHAR, KIND_SYMBOL, KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT
-};
-
-typedef struct {
-    int64_t kind, size, element;        // `element` is the place of the type of the elements of an array
-    char *name;
-    int64_t field_count;
-    int64_t *offsets, *types;
-} Type;
-
 // A value that the print shows now, from the outermost one. A value is in it when it holds others.
 typedef struct {
     int64_t type;
     const char *value;                  // the address of an array or a struct that can change, or the bytes of one that can not
 } Shown;
 
+// A type is the number of its slot, whose entry in `table` is its description. A `typeinfo` of 0 is `Any`.
 typedef struct {
-    Type *types;                        // the first one has the place 1
-    int64_t type_count;
+    char **table;
     char *text;
     size_t size, room;
     Shown *shown;
@@ -54,51 +44,27 @@ static void put_format(Printer *printer, const char *format, uint64_t number, in
     put_bytes(printer, bytes, snprintf(bytes, sizeof bytes, format, width, number));
 }
 
-// ------------------------------------------------------------------------------------------------------------------- the description
+// ------------------------------------------------------------------------------------------------------------------------- the types
 
-// Not `strtoll`: with `_GNU_SOURCE`, the headers of the C library 2.38 make it `__isoc23_strtoll`, and an executable then does not start with an
-// older C library.
-static int64_t read_description_number(const char **place) {
-    while (**place == ' ' || **place == '\n') ++*place;
-    bool is_negative = **place == '-';
-    if (is_negative) ++*place;
-    if (**place < '0' || **place > '9') fail("the description of a type is not complete");
-    int64_t number = 0;
-    for (; **place >= '0' && **place <= '9'; ++*place) number = 10 * number + (**place - '0');
-    return is_negative ? -number : number;
+static const TypeDescription *get_description(Printer *printer, int64_t type) {
+    if (type <= 0 || !printer->table[type]) fail("the print meets a type that has no description in the table");
+    return (const TypeDescription *)printer->table[type];
 }
 
-static char *read_description_name(const char **place) {
-    while (**place == ' ') ++*place;
-    const char *end = strchr(*place, '\n');
-    if (!end) fail("the description of a type is not complete");
-    char *name = allocate(end - *place + 1, 1);
-    memcpy(name, *place, end - *place);
-    *place = end + 1;
-    return name;
+static const JuliaPart *get_part(Printer *printer, int64_t type) { return find_julia_part(get_description(printer, type)); }
+
+static int64_t get_kind(Printer *printer, int64_t type) { return get_part(printer, type)->kind; }
+
+static void put_name(Printer *printer, int64_t type) {
+    Text *const *names = ((const Machine *)printer->table[0])->names;
+    const Text *name = names ? names[type] : NULL;
+    if (!name) fail("the print meets a type that has no name in the program");
+    put_bytes(printer, name->bytes, name->count);
 }
 
-static void read_description(Printer *printer, const char *description) {
-    const char *place = description;
-    printer->type_count = read_description_number(&place);
-    printer->types = allocate(printer->type_count + 1, sizeof(Type));
-    for (int64_t index = 1; index <= printer->type_count; index++) {
-        Type *type = &printer->types[index];
-        type->kind = read_description_number(&place);
-        type->size = read_description_number(&place);
-        type->name = read_description_name(&place);
-        if (type->kind == KIND_ARRAY) type->element = read_description_number(&place);
-        else if (type->kind == KIND_STRUCT || type->kind == KIND_MUTABLE_STRUCT) {
-            type->field_count = read_description_number(&place);
-            type->offsets = allocate(type->field_count, sizeof(int64_t));
-            type->types = allocate(type->field_count, sizeof(int64_t));
-            for (int64_t field = 0; field < type->field_count; field++) {
-                type->offsets[field] = read_description_number(&place);
-                type->types[field] = read_description_number(&place);
-            }
-        }
-    }
-}
+static int64_t get_field_offset(const JuliaPart *part, int64_t field) { return part->fields[2 * field]; }
+
+static int64_t get_field_type(const JuliaPart *part, int64_t field) { return part->fields[2 * field + 1]; }
 
 // ------------------------------------------------------------------------------------------------------------------------- the values
 
@@ -110,16 +76,36 @@ static const char *read_address(const char *value) {
     return address;
 }
 
-static bool is_identity(const Type *type) { return type->kind == KIND_ARRAY || type->kind == KIND_MUTABLE_STRUCT; }
+// The type of the value in a place of an open type, and the place of the value as one of its type: the place holds the address of the value, and
+// the 8 bytes before the value start with the number of its type. A text, an array and a struct that can change are this address, and the
+// value of another type is in a box at it.
+static int64_t read_open_value(Printer *printer, const char *place, const char **value) {
+    const char *address = read_address(place);
+    int64_t type = *(const int32_t *)(address - HEADER_SIZE);
+    int64_t kind = get_kind(printer, type);
+    *value = kind == VALUE_TEXT || kind == VALUE_ARRAY || kind == VALUE_MUTABLE_STRUCT ? place : address;
+    return type;
+}
+
+static bool is_identity(int64_t kind) { return kind == VALUE_ARRAY || kind == VALUE_MUTABLE_STRUCT; }
 
 // Whether two values of a type are the same object, as `===` in Julia.
-static bool is_same(Printer *printer, int64_t type_place, const char *value, const char *other) {
-    Type *type = &printer->types[type_place];
-    if (is_identity(type) || type->kind == KIND_TEXT || type->kind == KIND_POINTER) return read_address(value) == read_address(other);
-    if (type->kind == KIND_BOOL) return (*value & 1) == (*other & 1);
-    if (type->kind != KIND_STRUCT) return memcmp(value, other, type->size) == 0;
-    for (int64_t field = 0; field < type->field_count; field++)
-        if (!is_same(printer, type->types[field], value + type->offsets[field], other + type->offsets[field])) return false;
+static bool is_same(Printer *printer, int64_t type, const char *value, const char *other) {
+    const JuliaPart *part = get_part(printer, type);
+    if (part->kind == VALUE_OPEN) {
+        const char *open_value, *open_other;
+        int64_t value_type = read_open_value(printer, value, &open_value);
+        return value_type == read_open_value(printer, other, &open_other) && is_same(printer, value_type, open_value, open_other);
+    }
+    if (is_identity(part->kind) || part->kind == VALUE_TEXT || part->kind == VALUE_POINTER || part->kind == VALUE_DATA_TYPE)
+        return read_address(value) == read_address(other);
+    if (part->kind == VALUE_NOTHING) return true;
+    if (part->kind == VALUE_BOOL) return (*value & 1) == (*other & 1);
+    if (part->kind != VALUE_STRUCT) return memcmp(value, other, get_description(printer, type)->size) == 0;
+    for (int64_t field = 0; field < part->count; field++) {
+        int64_t offset = get_field_offset(part, field);
+        if (!is_same(printer, get_field_type(part, field), value + offset, other + offset)) return false;
+    }
     return true;
 }
 
@@ -128,7 +114,7 @@ static bool show_circular(Printer *printer, int64_t type, const char *value) {
     for (int64_t index = printer->shown_count - 1; index >= 0; index--) {
         Shown *shown = &printer->shown[index];
         if (shown->type == type &&
-            (is_identity(&printer->types[type]) ? shown->value == value : is_same(printer, type, shown->value, value))) {
+            (is_identity(get_kind(printer, type)) ? shown->value == value : is_same(printer, type, shown->value, value))) {
             put_format(printer, "#= circular reference @-%*" PRIu64 " =#", printer->shown_count - index, 0);
             return true;
         }
@@ -145,11 +131,10 @@ static void push_shown(Printer *printer, int64_t type, const char *value) {
 }
 
 // Whether the elements of an array show their type, as `typeinfo_implicit` in Julia.
-static bool is_implicit(Printer *printer, int64_t type_place) {
-    Type *type = &printer->types[type_place];
-    return type->kind == KIND_INT || type->kind == KIND_FLOAT64 || type->kind == KIND_CHAR || type->kind == KIND_SYMBOL || type->kind == KIND_TEXT ||
-           (type->kind == KIND_STRUCT && type->field_count == 0) ||
-           (type->kind == KIND_ARRAY && is_implicit(printer, type->element));
+static bool is_implicit(Printer *printer, int64_t type) {
+    const JuliaPart *part = get_part(printer, type);
+    return part->kind == VALUE_INT || part->kind == VALUE_FLOAT64 || part->kind == VALUE_CHAR || part->kind == VALUE_SYMBOL || part->kind == VALUE_TEXT ||
+           part->kind == VALUE_NOTHING || (part->kind == VALUE_STRUCT && part->count == 0) || (part->kind == VALUE_ARRAY && is_implicit(printer, part->count));
 }
 
 static void show_elements(Printer *printer, int64_t type, const Array *array, const char *open, const char *close, int64_t first,
@@ -157,7 +142,7 @@ static void show_elements(Printer *printer, int64_t type, const Array *array, co
     put(printer, open);
     if (!show_circular(printer, type, (const char *)array)) {
         push_shown(printer, type, (const char *)array);
-        int64_t element = printer->types[type].element, size = printer->types[element].size;
+        int64_t element = get_part(printer, type)->count, size = get_description(printer, type)->size;
         for (int64_t index = first; index <= last; index++) {
             show(printer, element, array->elements + index * size, typeinfo);
             if (index < last) put(printer, ", ");
@@ -168,12 +153,12 @@ static void show_elements(Printer *printer, int64_t type, const Array *array, co
 }
 
 static void show_array(Printer *printer, int64_t type, const Array *array, int64_t typeinfo) {
-    int64_t element = printer->types[type].element;
+    int64_t element = get_part(printer, type)->count;
     int64_t known_element = typeinfo == type ? element : 0;
     int64_t element_typeinfo = element;
     if (element == known_element) {
     } else if (array->count > 0 && is_implicit(printer, element)) element_typeinfo = typeinfo;
-    else put(printer, printer->types[element].name);
+    else put_name(printer, element);
     if (array->count > 20) {
         show_elements(printer, type, array, "[", "", 0, 9, element_typeinfo);
         put(printer, "  …  ");
@@ -181,15 +166,15 @@ static void show_array(Printer *printer, int64_t type, const Array *array, int64
     } else show_elements(printer, type, array, "[", "]", 0, array->count - 1, element_typeinfo);
 }
 
-static void show_struct(Printer *printer, int64_t type_place, const char *bytes, const char *identity) {
-    Type *type = &printer->types[type_place];
-    put(printer, type->name);
+static void show_struct(Printer *printer, int64_t type, const char *bytes, const char *identity) {
+    const JuliaPart *part = get_part(printer, type);
+    put_name(printer, type);
     put(printer, "(");
-    if (!show_circular(printer, type_place, identity)) {
-        push_shown(printer, type_place, identity);
-        for (int64_t field = 0; field < type->field_count; field++) {
-            show(printer, type->types[field], bytes + type->offsets[field], 0);
-            if (field + 1 < type->field_count) put(printer, ", ");
+    if (!show_circular(printer, type, identity)) {
+        push_shown(printer, type, identity);
+        for (int64_t field = 0; field < part->count; field++) {
+            show(printer, get_field_type(part, field), bytes + get_field_offset(part, field), 0);
+            if (field + 1 < part->count) put(printer, ", ");
         }
         printer->shown_count--;
     }
@@ -436,64 +421,64 @@ char *make_symbol_text(const Text *symbol, size_t *size) {
 // ----------------------------------------------------------------------------------------------------------------------- the print
 
 static void show(Printer *printer, int64_t type, const char *value, int64_t typeinfo) {
-    switch ((enum Kind)printer->types[type].kind) {
-    case KIND_INT: {
+    switch ((enum ValueKind)get_kind(printer, type)) {
+    case VALUE_INT: {
         int64_t number;
         memcpy(&number, value, sizeof number);
         char bytes[24];
         put_bytes(printer, bytes, snprintf(bytes, sizeof bytes, "%" PRId64, number));
         break;
     }
-    case KIND_INT32: {
+    case VALUE_INT32: {
         int32_t number;
         memcpy(&number, value, sizeof number);
         char bytes[16];
         put_bytes(printer, bytes, snprintf(bytes, sizeof bytes, "%" PRId32, number));
         break;
     }
-    case KIND_INT16: {
+    case VALUE_INT16: {
         int16_t number;
         memcpy(&number, value, sizeof number);
         char bytes[8];
         put_bytes(printer, bytes, snprintf(bytes, sizeof bytes, "%d", number));
         break;
     }
-    case KIND_INT8: {
+    case VALUE_INT8: {
         char bytes[8];
         put_bytes(printer, bytes, snprintf(bytes, sizeof bytes, "%d", *(const int8_t *)value));
         break;
     }
-    case KIND_UINT16: {
+    case VALUE_UINT16: {
         uint16_t number;
         memcpy(&number, value, sizeof number);
         put_format(printer, "0x%0*" PRIx64, number, 4);
         break;
     }
-    case KIND_BOOL:
+    case VALUE_BOOL:
         if (typeinfo == type) put(printer, *value & 1 ? "1" : "0");
         else put(printer, *value & 1 ? "true" : "false");
         break;
-    case KIND_UINT8: put_format(printer, "0x%0*" PRIx64, *(const uint8_t *)value, 2); break;
-    case KIND_UINT32: {
+    case VALUE_UINT8: put_format(printer, "0x%0*" PRIx64, *(const uint8_t *)value, 2); break;
+    case VALUE_UINT32: {
         uint32_t number;
         memcpy(&number, value, sizeof number);
         put_format(printer, "0x%0*" PRIx64, number, 8);
         break;
     }
-    case KIND_UINT64: {
+    case VALUE_UINT64: {
         uint64_t number;
         memcpy(&number, value, sizeof number);
         put_format(printer, "0x%0*" PRIx64, number, 16);
         break;
     }
-    case KIND_FLOAT64: {
+    case VALUE_FLOAT64: {
         double number;
         memcpy(&number, value, sizeof number);
         char bytes[40];
         put_bytes(printer, bytes, write_float_text(bytes, number, false, true, 'e'));
         break;
     }
-    case KIND_FLOAT32: {
+    case VALUE_FLOAT32: {
         // A `Float32` shows its type with `f`, but where the type is known, as in the elements of `Float32[1.5, 2.0]`.
         float number;
         memcpy(&number, value, sizeof number);
@@ -501,36 +486,37 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
         put_bytes(printer, bytes, write_float_text(bytes, number, true, typeinfo != type, 'f'));
         break;
     }
-    case KIND_POINTER:
+    case VALUE_POINTER:
         put_format(printer, "Ptr{UInt8}(0x%0*" PRIx64, (uint64_t)read_address(value), 16);
         put(printer, ")");
         break;
-    case KIND_CHAR: {
+    case VALUE_CHAR: {
         uint32_t bits;
         memcpy(&bits, value, sizeof bits);
         char bytes[24];
         put_bytes(printer, bytes, write_character_text(bytes, bits));
         break;
     }
-    case KIND_SYMBOL: show_symbol(printer, (const Text *)read_address(value)); break;
-    case KIND_TEXT: show_text(printer, (const Text *)read_address(value)); break;
-    case KIND_ARRAY: show_array(printer, type, (const Array *)read_address(value), typeinfo); break;
-    case KIND_STRUCT: show_struct(printer, type, value, value); break;
-    case KIND_MUTABLE_STRUCT: show_struct(printer, type, read_address(value), read_address(value)); break;
+    case VALUE_SYMBOL: show_symbol(printer, (const Text *)read_address(value)); break;
+    case VALUE_TEXT: show_text(printer, (const Text *)read_address(value)); break;
+    case VALUE_ARRAY: show_array(printer, type, (const Array *)read_address(value), typeinfo); break;
+    case VALUE_STRUCT: show_struct(printer, type, value, value); break;
+    case VALUE_MUTABLE_STRUCT: show_struct(printer, type, read_address(value), read_address(value)); break;
+    case VALUE_NOTHING: put(printer, "nothing"); break;
+    case VALUE_DATA_TYPE: put_name(printer, find_julia_part((const TypeDescription *)read_address(value))->type); break;
+    case VALUE_OPEN: {
+        const char *open_value;
+        int64_t open_type = read_open_value(printer, value, &open_value);
+        show(printer, open_type, open_value, typeinfo);
+        break;
+    }
     default: fail("the description has a type of an unknown kind");
     }
 }
 
-void print_value(const char *description, const char *value, char **text, size_t *size) {
-    Printer printer = {0};
-    read_description(&printer, description);
-    show(&printer, 1, value, 0);
-    for (int64_t index = 1; index <= printer.type_count; index++) {
-        free(printer.types[index].name);
-        free(printer.types[index].offsets);
-        free(printer.types[index].types);
-    }
-    free(printer.types);
+void print_value(char **table, int64_t type, const char *value, char **text, size_t *size) {
+    Printer printer = {.table = table};
+    show(&printer, type, value, 0);
     free(printer.shown);
     *text = printer.text;
     *size = printer.size;

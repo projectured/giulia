@@ -31,9 +31,9 @@
 //   evaluate:  1; the count of the slots, which can grow; the count of the new entries, and a slot and an offset for each, such as the
 //              description of a type that the program did not make before; the offset of the code of the request; the time limit;
 //              the size of the block of the arguments; the count of the arguments, and for each its name, its type, its offset and its
-//              size; the size of the value and the description of its type, which is empty when the request gives no value; the size of
-//              the result block; the count of the variables that the request gives back, and for each its name, its type, the offset of
-//              its flag, its offset and its size
+//              size; the size of the value and the slot of its type, whose description the print reads, or 0 when the request gives no
+//              value; the size of the result block; the count of the variables that the request gives back, and for each its name, its
+//              type, the offset of its flag, its offset and its size
 //   forget:    2; the count of the names, and the names
 //   state:     3
 //   stop:      4
@@ -88,7 +88,7 @@ typedef struct {
     int64_t argument_count, argument_size;
     Place *arguments;                   // the flag offset of an argument is not used
     int64_t value_size;
-    Text *description;
+    int64_t value_type;                 // the slot of the type of the value, or 0
     int64_t result_count, result_size;
     Place *results;
 } Evaluation;
@@ -361,30 +361,74 @@ static void free_evaluation(Evaluation *evaluation) {
     }
     free(evaluation->arguments);
     free(evaluation->results);
-    free(evaluation->description);
 }
 
-// Read the new slots and entries of a request into the table. Return why they do not fit the code file, or NULL.
-static const char *take_entries(Reader *reader) {
-    int64_t slot_count = take_number(reader);
-    int64_t entry_count = take_count(reader, 2 * 8);
-    const char *entries = reader->bytes + reader->place;
-    reader->place += entry_count * 2 * 8;
-    if (reader->is_short) return NULL;
-    if (slot_count > SLOT_LIMIT) return "the request has too many slots";
-    if (slot_count < program.slot_count) slot_count = program.slot_count;
+// The names of the types in a request: the slot and the text of each one.
+typedef struct {
+    int64_t count;
+    int64_t *slots;
+    Text **texts;
+} Names;
+
+static Names take_names(Reader *reader) {
+    Names names = {.count = take_count(reader, 2 * 8)};
+    names.slots = allocate(names.count + 1, sizeof *names.slots);
+    names.texts = allocate(names.count + 1, sizeof *names.texts);
+    for (int64_t index = 0; index < names.count; index++) {
+        names.slots[index] = take_number(reader);
+        names.texts[index] = take_text(reader);
+    }
+    return names;
+}
+
+// Give each slot its name. The slots are in the table.
+static void set_names(Names *names) {
+    for (int64_t index = 0; index < names->count; index++) {
+        set_name(&program, names->slots[index], names->texts[index]);
+        names->texts[index] = NULL;
+    }
+}
+
+static void free_names(Names *names) {
+    for (int64_t index = 0; index < names->count; index++) free(names->texts[index]);
+    free(names->slots);
+    free(names->texts);
+}
+
+// Why the entries and the names of a request do not fit a table with `slot_count` slots and the code file, or NULL.
+static const char *find_entries_refusal(const char *entries, int64_t entry_count, const Names *names, int64_t slot_count) {
     for (int64_t index = 0; index < entry_count; index++) {
         int64_t entry[2];
         memcpy(entry, entries + index * sizeof entry, sizeof entry);
         if (entry[0] < 1 || entry[0] > slot_count || !has_code(&program, entry[1])) return "an entry of the request is outside the table or the code";
     }
-    grow_table(&program, slot_count);
-    for (int64_t index = 0; index < entry_count; index++) {
-        int64_t entry[2];
-        memcpy(entry, entries + index * sizeof entry, sizeof entry);
-        program.table[entry[0]] = (char *)get_code(&program, entry[1]);
-    }
+    for (int64_t index = 0; index < names->count; index++)
+        if (names->slots[index] < 1 || names->slots[index] > slot_count) return "a name of the request is outside the table";
     return NULL;
+}
+
+// Read the new slots, entries and names of a request into the table. Return why they do not fit the code file, or NULL.
+static const char *take_entries(Reader *reader) {
+    int64_t slot_count = take_number(reader);
+    int64_t entry_count = take_count(reader, 2 * 8);
+    const char *entries = reader->bytes + reader->place;
+    reader->place += entry_count * 2 * 8;
+    Names names = take_names(reader);
+    const char *refusal = NULL;
+    if (!reader->is_short && slot_count > SLOT_LIMIT) refusal = "the request has too many slots";
+    if (slot_count < program.slot_count) slot_count = program.slot_count;
+    if (!reader->is_short && !refusal) refusal = find_entries_refusal(entries, entry_count, &names, slot_count);
+    if (!reader->is_short && !refusal) {
+        grow_table(&program, slot_count);
+        for (int64_t index = 0; index < entry_count; index++) {
+            int64_t entry[2];
+            memcpy(entry, entries + index * sizeof entry, sizeof entry);
+            program.table[entry[0]] = (char *)get_code(&program, entry[1]);
+        }
+        set_names(&names);
+    }
+    free_names(&names);
+    return refusal;
 }
 
 static bool is_place_in_block(const Place *place, int64_t block_size, bool has_flag) {
@@ -400,7 +444,7 @@ static const char *take_evaluation(Reader *reader, Evaluation *evaluation) {
     evaluation->argument_size = take_number(reader);
     evaluation->arguments = take_places(reader, &evaluation->argument_count, false);
     evaluation->value_size = take_number(reader);
-    evaluation->description = take_text(reader);
+    evaluation->value_type = take_number(reader);
     evaluation->result_size = take_number(reader);
     evaluation->results = take_places(reader, &evaluation->result_count, true);
     if (refusal || reader->is_short) return refusal;
@@ -408,6 +452,9 @@ static const char *take_evaluation(Reader *reader, Evaluation *evaluation) {
     if (evaluation->argument_size < 0 || evaluation->argument_size > REQUEST_LIMIT || evaluation->result_size < 0 ||
         evaluation->result_size > REQUEST_LIMIT || evaluation->value_size < 0 || evaluation->value_size > evaluation->result_size)
         return "a block of the request has a wrong size";
+    if (evaluation->value_type < 0 || evaluation->value_type > program.slot_count ||
+        (evaluation->value_type > 0 && !program.table[evaluation->value_type]))
+        return "the type of the value has no description in the table";
     for (int64_t index = 0; index < evaluation->argument_count; index++) {
         Place *argument = &evaluation->arguments[index];
         Variable *variable = find_variable(argument->name);
@@ -576,7 +623,7 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
         // The print reads what the code made, so it comes before the first byte of the answer.
         char *text = NULL;
         size_t size = 0;
-        if (evaluation->description->count > 0) print_value(evaluation->description->bytes, result, &text, &size);
+        if (evaluation->value_type > 0) print_value(program.table, evaluation->value_type, result, &text, &size);
         stop_at_test_point(4);
         // The copy ends before the first byte of the answer: after it, a death of the instance loses the instance, and no answer says that
         // the request took effect when it did not. With an edit, the copy waits for the word of the copy of the holder.
@@ -753,6 +800,7 @@ void run_instance(const char *code_path) {
     read_request(header, sizeof header);
     program = open_program(code_path, header[0]);
     read_entries(&program, STDIN_FILENO, header[1]);
+    read_names(&program, STDIN_FILENO);
     prepare_calls(header[2]);
     has_backup = header[3] != 0;
     control = (int)header[4];

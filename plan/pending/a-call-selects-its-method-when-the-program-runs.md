@@ -4,7 +4,7 @@
 > done. Parts 1 to 3 of step 2 are done: abstract types, unions, `nothing`, the boxes, the selection of a method in the compiler, and the calls
 > that select their method when the program runs, with the record of a test and `===` of two values of open types. Part 4 is done: the methods of a type, the default
 > constructor as a method, and a method inside its struct. Part 5.1, `hasmethod`, and part 5.2, the warning for two methods without a
-> winner, are done, and main is merged in (2026-12-20). Next is 5.3: an instance with open values, which waits for a choice of the owner; then the report of a fault with open values. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
+> winner, are done, and main is merged in (2026-12-20). Part 5.3, an instance with open values, is done with option B, which the owner chose on 2026-12-20, and each run process has the names of the types beside its table. Main is merged in again after 5.3. Next is 5.4: the report of a fault with open values. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
 > after the server is a Giulia program. [Section 16](#16-the-order-of-the-language-plans) has the reason and the order of all language plans.
 
 ## 1. The goal
@@ -877,7 +877,7 @@ So `hasmethod(f, Tuple{T...})` is true when the methods whose types are above `T
       that a use names without its number, as `ASK_FUNCTION` does. The test of `BinderTest.jl` now lets both questions do it.
     - The parser of Julia reads `global` as the type of a field. The reader comparison counts this text as one where the reader is stricter,
       as it counts `break` and the other keywords.
-- [ ] **5.3: a program that runs,** which is an instance.
+- [x] **5.3: a program that runs,** which is an instance. Done on 2026-12-20 (decision 114).
   - A request can give back a value of an open type, `nothing` and a value of `DataType`, and `objectid` takes a value of an open type. The
     print reads the type in the 8 bytes before the value. The details of the print come before the code of 5.3.
   - A variable of an open type can hold each struct below its type, so `update` is refused when one of these structs changed.
@@ -886,7 +886,7 @@ So `hasmethod(f, Tuple{T...})` is true when the methods whose types are above `T
     it: a new method that wins changes the answer of the next request.
   - **The details of the print.** **The owner** chose on 2026-12-19 that the description of each type in the run process holds what the
     print needs (option A). The other option was a list of all the types of the program in the description of each request, from a new
-    question. The points below are proposals of the assistant.
+    question. The points below are proposals of the assistant. Option B of 2026-12-20, below, takes the names out of the part for Julia.
     - **The part for Julia** comes after the parts of `===` in the description that `Description.gl` writes: the kind of the value for the
       print, with three new kinds (`nothing`, a type, an open type); the number with which `objectid` starts for the type; the place and the
       size of the name that Julia prints; for an array the type number of its elements; for a struct the count of its fields, and for each
@@ -905,12 +905,80 @@ So `hasmethod(f, Tuple{T...})` is true when the methods whose types are above `T
       struct that can change, and for each other value the mix of its parts with the number of its type. A field of an open type in a struct
       that can not change uses it too.
     - **`update`** goes into each struct of the program of the instance that is below the type of a variable, or of a field, of an open type.
-    - **Open, a question to the owner:** the code of 5.3 is built, and it waits outside of the branch. `SeedTest.jl` fails with it: the names
-      in a description are the long numbers of the things, and `objectid` starts from the hash of such a name. So two stores give one
-      program other bytes, against decision 81. The choices: (A) the print writes a mark of the slot, and the server writes the name there;
-      (B) the server sends the name of each type with its entry, and the instance keeps the names beside its table; (C) the descriptions keep
-      the long numbers, and decision 81 changes. In A and B, a description holds no name, and `objectid` starts from the slot number of the
-      type. The assistant proposes B.
+    - **The owner chose option B on 2026-12-20** ("I agree with your option B suggestion"). The first code of 5.3 put the names of the types
+      into the descriptions. These names are the long numbers of the things, and `objectid` started from the hash of such a name. So two
+      stores gave one program other bytes, against decision 81, and `SeedTest.jl` failed. The other choices were: (A) the print writes a mark
+      of the slot, and the server writes the name there; (C) the descriptions keep the long numbers, and decision 81 changes.
+    - The design of option B (proposals of the assistant):
+      - The part for Julia of a description holds the kind of the value, its own type number, the seed of `objectid`, and then the type number of
+        the elements of an array, or the count of the fields of a struct and the offset and the type number of each field. It holds no name.
+      - The seed is the number of the name of a plain type, the own type number of a struct that can not change, or 0. So `objectid` of a struct
+        starts from the number of its slot, in the code (`write_object_id!`) and in the machine (`compute_open_object_id`) alike. The number of
+        a slot can be other in another store, and the bytes of the code stay the same, because the link writes the numbers of the slots.
+      - The program of a run process has a name for each slot of a type, beside its table. The machine reaches them, so the print reads the
+        name of a type by its slot. A name is the one that Julia prints.
+      - The server writes the names after the table entries: a count, then the slot, the size and the bytes of each name. The instance gets
+        them with each request, for the types that the code of the request reaches.
+      - The server shows the answer of the instance with `show_names`, which changes each long number of a thing into its name of now. So
+        the instance gets the names with the long numbers. A rename changes no long number, so `update` gives no names.
+      - `update` goes from each variable through the fields and below each open type, and refuses an update when a struct changed that a value
+        can be.
+      - The record of a broken `provides` holds the type number of the type of the value, so the machine prints the value from the table.
+    - Facts of the work so far:
+      - The layout of a request in memory gave `Nothing` 8 bytes and asked for the layout of an open type, which has none. LLVM gives `Nothing`
+        no bytes and a value of an open type 8 bytes. So a request whose value was a struct with a field of an open type stopped the compiler.
+        `compute_memory_layout` now follows LLVM.
+      - `objectid` of a type and of `nothing` wrote a text that LLVM refuses (`zext` of `ptr` and of `{}`). A type now gives the address of its
+        description as its bits, and `nothing` gives no bits, as `compute_open_object_id` does.
+      - The descriptions name the slots of the types of their fields and of their elements, so a program reaches more slots of types. The
+        checker test of the types of arrays now reaches `type UInt32` through `Vector{UInt32}`.
+      - The machine has 21 addresses, and the code has 28 helpers. The table of the machine in `machine-code.md` lacked the rows of
+        `select_method`, `is_same_value` and `has_method`; it has them now.
+      - The walk of `update` loads all things of the program of the instance when it meets `Any` or an abstract type, because a struct below it
+        can be in each group.
+      - The language has no array literal with a type and values, such as `Shape[Box(1)]`. The tests make such arrays with `push!`.
+      - Option B was built for the instance first, and its tests passed. Then a fact: each other run process prints the value of a broken
+        `provides` too, and it had no names of the types. These are the run of tests, of a program, of functions, the server in the language,
+        an executable, the machine of the compiler in Julia, and the traced run of an explanation. The traced run also had no entries for the
+        slots of the types, because the server gives it only the functions that ran. So `ExplanationTest.jl` failed: the record of a broken
+        `provides` holds a type number now, and the traced run stopped with a segmentation fault when it read the description.
+      - **The owner chose on 2026-12-20** that each run process gets the names beside its table ("yes, give each run process the names
+        beside its table"). The other way was the names only in the instance, and a mark of the slot in the print of the other processes,
+        which the server changes into the name. Each sender writes the names of the types among its entries after the entries, in the same
+        form as for the instance. The traced run also gets the entries of the types that the code of its functions reaches.
+      - Which names each run process gets (a proposal of the assistant): the server shows the output of the instance, of a run of tests and
+        of a traced run with `show_names`, so these get the names with the long numbers, which `get_julia_type_name` gives. A kept test result
+        then stays right after a rename. The run of a program, an executable and the seed of the server print for the person, so they get the
+        names that the person sees (`show_type_names` in `Code.gl`, `show_type_names` in `ProgramRun.jl`).
+      - A fact: the first code of this way gave the instance new names at `update`. The test "the print of an instance names each type as the
+        program names it now" passed with it and failed without it. Then the server showed the answer with `show_names`, and the test passed
+        without the names at `update`, so they are not in the code.
+      - The Julia server gives the names with `find_type_names` and `write_type_names` of `Questions.jl`. Its program names are the long numbers
+        too, so its test run and its traced run send the names as `get_julia_type_name` gives them, and its run of a program shows them first.
+        The build of the server for the tests writes the names of the source into the seed table.
+      - A fact: the table of the seed has a new form, so the run process of this commit can not read the old seed in git, and `SeedTest.jl`
+        failed. A clone started from the seed of the build, and its `write-seed server` gave the new seed, the same in two writes. The seed
+        and the build guide now describe this case: one commit has the change and the new seed.
+      - A fact: a walk that follows only the slots of types misses a description that a block of a selection reads. So the traced program of
+        the server in the language takes the types among all the slots that the functions that ran reach, as the server in Julia does.
+      - Tests of a broken `provides` with a struct value: the run of functions against stock Julia without its module names, `test` and
+        `explain` of both servers before and after a rename, the run of a program of both servers, an executable, and a request of an
+        instance before and after a rename.
+      - The checks before the commit: all 37 test files, the documents and the 20 comparisons pass. Of 60 random faults in `Description.gl`,
+        the tests missed 8. Two are in the code of 5.3, and a program can see neither: a slot that `add_type_slot!` adds again gives the same
+        `$n` slot, and nothing reads the seed of a struct that can change, because its `objectid` is the number of its address.
+      - The merge of main after 5.3 (2026-12-20) brought the values of step 2 of the plan of the values (floats, characters, symbols, and whole
+        numbers of 8 and 16 bits), the safety levels and the checks of the thread. What the merge decided (proposals of the assistant):
+        - The kinds of the part for Julia follow the list of `main`: the plain types 1 to 15 by their place in `get_value_kind`, then an array,
+          a struct and a struct that can change, and the three kinds of 5.3 after them. The print of `main` for the new kinds reads the part.
+        - `objectid` of an open value reads the bits of a new kind as the code for the exact type does: a float by its bits, and a symbol by
+          the hash of its text.
+        - `compute_open_object_id` is entry 27 of the machine and helper 43, after the entries and the helpers of `main`.
+        - `main` has a decision 113 of its own, so the decision of 5.3 is 114.
+        - The executable has the names after its entries, then the source and the conditions of `main`. Its reason of a broken `provides` now
+          has the names of the program, so the test of the executable takes that form.
+        - The start of an instance has the level of `main` as its eighth word, and then the count of the names.
+        - A new seed from a clone of the merged build: 2,000 functions.
 - [ ] **5.4: the report of a fault with open values.**
   - The traced code of `select`, `open` and `boxed`, and the comparison and the description of a value of an open type: two values are the same
     when they have one type and the same value of this type. The server gives the comparison the type of each slot `type X` of the program,

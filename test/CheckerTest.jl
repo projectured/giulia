@@ -93,7 +93,6 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
             "function f(x::Shape)\n return x.size\nend" => ("f(Shape)", 2, "the field size needs a value of an exact type, x gives Shape; test it with `isa` first"),
             "function f(x)\n return [x]\nend" => ("f(Any)", 2, "an array takes the type of its values, x gives the open type Any; write `Any[]` and `push!`"),
             "function f()\n return Union{Box,Circle}\nend" => ("f()", 2, "a union is no value in the language; write each of its types"),
-            "function f(x)\n return objectid(x)\nend" => ("f(Any)", 2, "objectid needs a value of an exact type, x gives Any; test it with `isa` first"),
             "function f(flag::Bool)\n x = nothing\n if flag\n  x = Box(1)\n end\n return x.size\nend" =>
                 ("f(Bool)", 6, "the field size needs a value of an exact type, x gives Union{Nothing,Box}; test it with `isa` first"),
             "struct Wrong <: Box\n size::Int\nend" => ("Wrong", 1, "Box is a struct, so it can not be a supertype"),
@@ -111,7 +110,8 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
             "function f(x::Shape)\n if !(x isa Box)\n  return 0\n end\n return x.size\nend",
             "function f(x::Shape)\n while x isa Box\n  return x.size\n end\n return 0\nend",
             "function f(x::Box)::Shape\n return x\nend",
-            "function f(x, y::Shape)\n return x === y\nend"]
+            "function f(x, y::Shape)\n return x === y\nend",
+            "function f(x)\n return objectid(x)\nend"]
         for text in accepted
             @test find_check_errors(shapes * text) == Dict()
         end
@@ -193,7 +193,8 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test types == Dict("make_tree()" => "Tree", "get_children()" => "Vector{Tree}", "get_child(Int)" => "Tree", "get_byte()" => "UInt8",
                             "find_lists()" => "Vector{Vector{UInt32}}", "take(Vector{Bool})" => "Bool", "join(Vector{UInt8})" => "String",
                             "get_address()" => "Ptr{UInt8}", "get_number()" => "UInt64", "ccall((:malloc, LIBC))" => nothing, "type String" => nothing,
-                            "type Tree" => nothing, "type Vector{Tree}" => nothing, "type Vector{UInt32}" => nothing, "type Vector{Vector{UInt32}}" => nothing)
+                            "type Tree" => nothing, "type UInt32" => nothing, "type Vector{Tree}" => nothing, "type Vector{UInt32}" => nothing,
+                            "type Vector{Vector{UInt32}}" => nothing)
         filter!(((slot, _),) -> !Giulia.is_made_slot(slot), types)
         @test types == find_julia_result_types(program)
     end

@@ -893,16 +893,23 @@ owner decides how to continue.
   1. **The code of a `provides` held the long number of a struct.** The check of a `provides` puts the description of the type of the result into
      the code, and the description named a struct by the long number of its thing. Each store gives other long numbers, so two clones made other
      code for `parse_expression!` and `merge_things!`, and the seed had no fixed point: the seed test failed. An executable also showed the long
-     number: `with share = ~iercpfqb38(500)`. Now `get_julia_type_name` gives the name that a person sees, through `ask_shown_name`. **This
-     changes a rule of the decision about the value of a `provides`: a new name of a struct now compiles again each method whose `provides` gives
-     a value of it. It is a proposal of the assistant, and it waits for the word of the owner.**
+     number: `with share = ~iercpfqb38(500)`. Part 5.3 of the plan
+     [a call selects its method when the program runs](a-call-selects-its-method-when-the-program-runs.md) solved the same fault on `main`
+     ([decision 114](../../documentation/design/architecture-decisions.md#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)):
+     the record holds the type number of the value, and each run process reads the name of the type beside its table. So the code holds no name,
+     and a new name of a struct compiles nothing. The merge of `main` takes this design, in place of a fix of this branch that put the name that a
+     person sees into the description, and which compiled again each method whose `provides` gives a value of a struct after a rename of it.
   2. **A `provides` with a result of a struct without fields gave no value.** The check made a record only for a type with data, so the reason had
-     no `, with r = S2()`, which stock Julia gives. Now the record of such a type has only the description. The proof of part 2 found this.
-  3. The test helper [JuliaReader.jl](../../test/JuliaReader.jl) had no node kinds for `requires` and `provides`, so the printer and the reader
+     no `, with r = S2()`, which stock Julia gives. Now the record of such a type has only the type number. The proof of part 2 found this.
+  3. **A `provides` of a method that gives `nothing` gave no value.** Stock Julia gives `, with result = nothing`. Now the record of such a method
+     has the type number of `Nothing`. The test "a broken `provides` prints `nothing` and a struct without fields as stock Julia prints them" of
+     [LanguageTest.jl](../../test/LanguageTest.jl) shows both. The merge of `main` found this, because the random programs of the proof give no
+     `nothing` to a `provides` with a name.
+  4. The test helper [JuliaReader.jl](../../test/JuliaReader.jl) had no node kinds for `requires` and `provides`, so the printer and the reader
      comparisons stopped at each text of the compiler with a condition.
-  4. The test "a change without an effect in many functions of the compiler" put an array before the conditions of a method, where the compiler
+  5. The test "a change without an effect in many functions of the compiler" put an array before the conditions of a method, where the compiler
      refuses a statement.
-  5. The local Julia 1.14 warns at the precompile when one statement makes two `include` calls with a `mapexpr`: `_record_include_mapexpr!` of
+  6. The local Julia 1.14 warns at the precompile when one statement makes two `include` calls with a `mapexpr`: `_record_include_mapexpr!` of
      `base/loading.jl` reads its table in the world of the statement. `CompilerInJulia` runs each `include` in the newest world. The fault is in
      Julia, and is not a part of this plan.
 - Reader seed 1005 has a difference of the kind of the known seeds 1004 and 1007: the reader refuses `function get_last_number(node::Node)::` with

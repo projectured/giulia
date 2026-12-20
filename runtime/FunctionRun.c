@@ -3,6 +3,7 @@
 // The request holds 64-bit numbers and texts. A text is the number of its bytes and then the bytes.
 //   the header
 //   for each entry: a slot and an offset
+//   the number of the names of the types among the entries, and for each one its slot and its text
 //   for each call: the slot of the function, and the argument as a text
 // The answer for each call: the outcome, the signal, the number of marks, the marked slots, the kind of the fault and its two numbers, and a
 // text. The text is the result, or the text of the fault. A call that ended well has no fault, of the kind 0.
@@ -56,6 +57,7 @@ void run_functions(const char *code_path) {
     read_request(&header, sizeof header);
     program = open_program(code_path, header.slot_count);
     read_entries(&program, STDIN_FILENO, header.entry_count);
+    read_names(&program, STDIN_FILENO);
     prepare_calls(header.memory_limit);
     for (int64_t index = 0; index < header.call_count; index++) {
         int64_t slot = read_number();

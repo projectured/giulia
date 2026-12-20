@@ -8,12 +8,6 @@
 
 const REQUEST_NAME = "request"
 
-# The kinds of a value in the description of a type. `enum Kind` in `runtime/Print.c` has the same numbers. A plain type has its place in the
-# list of `get_value_kind`.
-const VALUE_ARRAY = 16
-const VALUE_STRUCT = 17
-const VALUE_MUTABLE_STRUCT = 18
-
 # The code of a request, read as the body of a function whose arguments are variables of the instance. The reading holds no definition.
 mutable struct RequestReading
     reading::Reading
@@ -28,15 +22,14 @@ mutable struct RequestAnswer
     error_messages::Vector{String}
     arguments::Vector{Int}
     layout::RequestLayout
-    value_type::Int                          # 0 when the request gives no value
+    value_type::Int                          # 0 when the request gives no value; the code reaches the slot of this type for the print
     result_names::Vector{Int}                # the variables that it gives back
     result_types::Vector{Int}
-    description::String                      # of the type of the value, or ""
     code::String                             # the slots and the text for LLVM, as the answer of `ASK_CODE`
 end
 
 function make_request_answer()
-    return RequestAnswer(Int[], String[], Int[], make_request_layout(), 0, Int[], Int[], "", "")
+    return RequestAnswer(Int[], String[], Int[], make_request_layout(), 0, Int[], Int[], "")
 end
 
 # The text of a request, which is the name of its question: the count of the variables of the instance, the name and the type of each, and the code.
@@ -78,6 +71,10 @@ function compute_request(program::Program, name::Int)
         if length(reading.error_lines) == 0
             answer.arguments = request.arguments
             answer.layout = compute_request_layout(program, checker, length(request.arguments))
+            if checker.result_type != NAME_NOTHING
+                answer.value_type = checker.result_type
+                add_slot!(checker, get_type_slot(program.names, checker.result_type))
+            end
             writer = ModuleWriter(program, [request.tree.name], [""], Int[], UInt8[], UInt8[])
             function_answer = FunctionAnswer(0, Int[], String[], 0, checker.called_slots, write_request_code(checker, answer.layout), Int[], Int[],
                                              Int[], String[])
@@ -85,10 +82,6 @@ function compute_request(program::Program, name::Int)
             answer.code = write_code(program, writer.slots, finish_module!(writer))
             if program.needed != 0
                 return ""
-            end
-            if checker.result_type != NAME_NOTHING
-                answer.value_type = checker.result_type
-                answer.description = describe_type(program, checker.result_type)
             end
             for variable in answer.layout.results
                 push!(answer.result_names, checker.variables[variable])
@@ -135,7 +128,6 @@ function write_request_answer(program::Program, answer::RequestAnswer)
         append_number_field!(bytes, layout.result_sizes[index])
     end
     append_number_field!(bytes, layout.result_size)
-    append_field!(bytes, answer.description)
     append_field!(bytes, answer.code)
     return make_text(bytes)
 end
@@ -166,7 +158,6 @@ function read_request_answer(program::Program, text::String)
         push!(layout.result_sizes, read_number_field!(reader))
     end
     layout.result_size = read_number_field!(reader)
-    answer.description = read_field!(reader)
     answer.code = read_field!(reader)
     return answer
 end
@@ -301,27 +292,7 @@ function check_request(program::Program, request::RequestReading)
         checker = check_request_once(program, request, checker.variable_types)
         count = count + 1
     end
-    check_request_types!(checker)
     return checker
-end
-
-# A request gives back no value whose print needs its type from the run: a value of an open type, `nothing` and a type.
-function check_request_types!(checker::FunctionChecker)
-    program = checker.program
-    types = Int[]
-    if checker.value_variable != 0
-        push!(types, checker.variable_types[checker.value_variable])
-    end
-    for variable in find_request_results(checker)
-        push!(types, checker.variable_types[variable])
-    end
-    for type in types
-        if type == NAME_NOTHING_TYPE || type == NAME_DATA_TYPE || type != 0 && is_open_type(program, type)
-            add_check_error!(checker, checker.tree, combine_texts(["a request gives back only values of exact types, and no Nothing or DataType; this one has ",
-                get_text(program.names, type)]))
-            return
-        end
-    end
 end
 
 function check_request_once(program::Program, request::RequestReading, known_types::Vector{Int})
@@ -408,7 +379,7 @@ end
 # ------------------------------------------------------------------------------------------------------------------------------- the memory
 
 # The size and the alignment of a type in memory, with the offset of each field of a struct that can not change. LLVM puts a value into
-# memory in the same way.
+# memory in the same way: `Nothing` has no bytes, and a value of an open type is an address.
 mutable struct MemoryLayout
     size::Int
     alignment::Int
@@ -422,7 +393,9 @@ function compute_memory_layout(program::Program, type::Int)::MemoryLayout
             bytes = div(count_number_bits(type), 8)
         end
         return MemoryLayout(bytes, bytes, Int[])
-    elseif is_plain_type(type) || is_vector_type(program.names, type)
+    elseif type == NAME_NOTHING_TYPE
+        return MemoryLayout(0, 1, Int[])
+    elseif is_plain_type(type) || is_vector_type(program.names, type) || is_open_type(program, type)
         return MemoryLayout(8, 8, Int[])
     end
     layout = ask_layout(program, type)
@@ -477,87 +450,4 @@ function compute_request_layout(program::Program, checker::FunctionChecker, argu
     end
     layout.result_size = size
     return layout
-end
-
-# ------------------------------------------------------------------------------------------------------------------------- the description
-
-# The description of a type for the print of a value: a line with the count of the types that a value of it can reach, and then each type, the
-# first one first. A type has a line with its kind, its size and the name that Julia prints. An array has a line with the place of the type of
-# its elements, and a struct a line with the count of its fields and then a line for each: its offset and the place of its type. The print of
-# Julia shows no name of a field, so a new name of a field changes no description, and no code that holds one.
-function describe_type(program::Program, type::Int)
-    types = [type]
-    bytes = UInt8[]
-    index = 1
-    while index <= length(types)
-        append_type_description!(bytes, program, types, types[index])
-        index = index + 1
-    end
-    return combine_texts([make_number_text(length(types)), "\n", make_text(bytes)])
-end
-
-function append_type_description!(bytes::Vector{UInt8}, program::Program, types::Vector{Int}, type::Int)
-    kind = get_value_kind(program, type)
-    append_text!(bytes, combine_texts([make_number_text(kind), " ", make_number_text(compute_memory_layout(program, type).size), " ",
-                                       get_julia_type_name(program, type), "\n"]))
-    if kind == VALUE_ARRAY
-        append_text!(bytes, combine_texts([make_number_text(find_type_place!(types, get_element_type(program.names, type))), "\n"]))
-    elseif kind == VALUE_STRUCT || kind == VALUE_MUTABLE_STRUCT
-        layout = ask_layout(program, type)
-        offsets = compute_field_offsets(program, type)
-        append_text!(bytes, combine_texts([make_number_text(length(layout.field_types)), "\n"]))
-        for index in 1:length(layout.field_types)
-            place = find_type_place!(types, layout.field_types[index])
-            append_text!(bytes, combine_texts([make_number_text(offsets[index]), " ", make_number_text(place), "\n"]))
-        end
-    end
-end
-
-# The place of a type in the list of the description, which gets it when it is not there.
-function find_type_place!(types::Vector{Int}, type::Int)
-    place = find_number_place(types, type)
-    if place == 0
-        push!(types, type)
-        place = length(types)
-    end
-    return place
-end
-
-# The offsets of the fields of a struct. A struct that can change holds its fields in its own memory, in the same way as one that can not.
-function compute_field_offsets(program::Program, type::Int)
-    offsets = Int[]
-    size = 0
-    for field_type in ask_layout(program, type).field_types
-        field = compute_memory_layout(program, field_type)
-        size = round_up(size, field.alignment)
-        push!(offsets, size)
-        size = size + field.size
-    end
-    return offsets
-end
-
-function get_value_kind(program::Program, type::Int)
-    plain = [NAME_INT, NAME_BOOL, NAME_UINT8, NAME_INT32, NAME_UINT32, NAME_UINT64, NAME_STRING, NAME_POINTER, NAME_INT8, NAME_INT16, NAME_UINT16,
-             NAME_FLOAT64, NAME_FLOAT32, NAME_CHAR, NAME_SYMBOL]
-    place = find_number_place(plain, type)
-    if place != 0
-        return place
-    elseif is_vector_type(program.names, type)
-        return VALUE_ARRAY
-    elseif ask_layout(program, type).is_mutable
-        return VALUE_MUTABLE_STRUCT
-    end
-    return VALUE_STRUCT
-end
-
-# The name of a type as Julia prints it. A program in a store names a struct by the long number of its thing, which each store gives in another
-# way, and an executable has no store that turns it into a name. So the description has the name that a person sees, and two stores give one
-# program the same code.
-function get_julia_type_name(program::Program, type::Int)::String
-    if type == NAME_INT
-        return "Int64"
-    elseif is_vector_type(program.names, type)
-        return combine_texts(["Vector{", get_julia_type_name(program, get_element_type(program.names, type)), "}"])
-    end
-    return ask_shown_name(program, type)
 end

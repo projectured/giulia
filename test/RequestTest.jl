@@ -43,7 +43,7 @@ function ask_request(program, code; variables = REQUEST_VARIABLES)
     return (arguments = [first(variables[index]) for index in answer.arguments],
             value = answer.value_type == 0 ? nothing : names[answer.value_type],
             results = [names[name] => names[type] for (name, type) in zip(answer.result_names, answer.result_types)],
-            layout = answer.layout, description = answer.description, code = answer.code)
+            layout = answer.layout, code = answer.code)
 end
 
 "Compile the code of a request with LLVM, with the number 0 for the request and a number for each other slot."
@@ -74,7 +74,8 @@ const REQUEST_CODES = ["sum_rows(table)", "total = sum_rows(table)", "total = to
                        "if total > 0\n    total = 2\nend", "for index in 1:3\n    last = index\nend", "add_row!(table, 5)", "if total > 0\n    return 1\nend\n2",
                        "total = point.x\npoint = Point(total, 2)\nflag = true\ntotal", "rows = table.rows\nrows[1]", "name = table.name\nname",
                        "total = 0\nfor row in table.rows\n    total = total + row\nend\ntotal", "flag = total > 3 && true\nflag", "table.rows",
-                       "copy(table.rows)", "length(table.rows) + total", "Point(1, 2).y", "[point, point]", "Int[]", "table = make_table(2)\ntable.rows"]
+                       "copy(table.rows)", "length(table.rows) + total", "Point(1, 2).y", "[point, point]", "Int[]", "table = make_table(2)\ntable.rows", "typeof(total)",
+                       "x = nothing\nx"]
 
 @testset "requests" begin
     program = ask_about(REQUEST_PROGRAM)
@@ -126,9 +127,6 @@ const REQUEST_CODES = ["sum_rows(table)", "total = sum_rows(table)", "total = to
         @test ask_request(program, "end") == [(1, "`end` has no start")]
         @test ask_request(program, "") == [(1, "the request holds no code")]
         @test ask_request(program, "total\n1") == [(1, "`total`: nothing uses this value; write `return` before it, or give it to a variable")]
-        # The print of such a value needs its type from the run.
-        @test ask_request(program, "typeof(total)") == [(1, "a request gives back only values of exact types, and no Nothing or DataType; this one has DataType")]
-        @test ask_request(program, "x = nothing\n1") == [(1, "a request gives back only values of exact types, and no Nothing or DataType; this one has Nothing")]
     end
 
     @testset "the layout of the blocks" begin
@@ -141,9 +139,14 @@ const REQUEST_CODES = ["sum_rows(table)", "total = sum_rows(table)", "total = to
               (8, [8, 9, 10], [16, 32, 40], [16, 8, 1], 41)
     end
 
-    @testset "the description of a type" begin
-        @test ask_request(program, "point").description == "2\n17 16 Point\n2\n0 2\n8 2\n1 8 Int64\n"
-        @test ask_request(program, "table").description == "4\n18 8 Table\n2\n0 2\n8 3\n16 8 Vector{Int64}\n4\n7 8 String\n1 8 Int64\n"
+    @testset "the code of a request reaches the slot of the type of its value, whose description the print reads" begin
+        for (code, type) in ("point" => "Point", "table" => "Table", "typeof(total)" => "DataType", "x = nothing\nx" => "Nothing",
+                             "values = Any[]\npush!(values, point)\nvalues[1]" => "Any")
+            answer = ask_request(program, code)
+            @test (code, answer.value) == (code, type)
+            @test (code, "type $type" in [program.names.texts[slot] for slot in Compiler.read_code(program, answer.code).slots]) == (code, true)
+        end
+        @test ask_request(program, "x = nothing\n1").results == ["x" => "Nothing"]
     end
 
     @testset "LLVM compiles the code of each request" begin
