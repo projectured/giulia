@@ -212,7 +212,9 @@ plan comes last.
 
 - [ ] **Step 1: the frame, and fact 10.** The summary holds facts with three values and causes; the questions of the facts; the part `declares` in the
   store, with its merge and the new form of the store; the local facts hold the declarations; `explain` shows the facts; the random comparison of the
-  questions compares each fact. No fact yet but the writes of step 4.
+  questions compares each fact. No fact yet but the writes of step 4. **Started 2026-12-20:** the measure of section 10 comes first, with the results
+  in [section 14](#14-the-results-of-step-1). Measure 1 does not hold, and no change inside the summary of each reach makes it hold, so the plan
+  waits for the owner.
   *Done when* the random comparison gives no difference after 500 edits that make and break cycles, and an edit of a body reaches only the facts of
   the methods that reach it, in a test such as the one of step 4.
 - [ ] **Step 2: fact 5, no effect outside of the program.** Step 4 almost has it. Value: deterministic tests.
@@ -286,3 +288,52 @@ for a decision of the owner.
 - **The rule of fact 1 refuses conditions that pass today.** A condition that calls a method with a `while` needs a declaration. Step 4 counts these
   conditions in the programs of the tests before it lands.
 - **A fact with many `unknown` gives little.** Fact 3 and fact 7 are mostly `unknown` until stage 4. Their steps come late for this reason.
+
+## 14. The results of step 1
+
+### The measure before the frame
+
+The probe [fact-costs.jl](../../probe/fact-costs.jl) measures the summaries of all functions of the compiler, with the machine code of the compiler on
+its own source: 1,597 definitions, of which 1,120 are functions. Each run has 3 rounds, each with a new program. The run with less work on the
+machine gave these medians; a second run with other jobs on the machine gave 0.585 s, 0.153 s and 4.614 s.
+
+| Part | Time, median and range | Memory of the compiler |
+|---|---|---|
+| one check of each definition, which `update_program!` does | 0.383 s, 0.373 to 0.394 s | 1.03 GB |
+| the local facts of each function | 0.099 s, 0.096 to 0.100 s | 0.27 GB |
+| the summary of each function, after its local facts | 2.569 s, 2.457 to 2.575 s | 1.22 GB |
+
+**Measure 1 does not hold.** The facts of each method take 7.0 times the time of one check, and 8.1 times in the second run, against the limit of 3
+times. The memory is 1.45 times that of one check, against the limit of 2 times, so it holds. The facts of the other steps add work to each solution,
+so the time grows from here.
+
+**What makes the cost.** The compiler in Julia counted the work of the same summaries:
+
+| Count | Value |
+|---|---|
+| methods; cycles of calls, of which the largest has 233 methods | 1,120; 45 |
+| methods that a summary reaches: median, largest, sum over all summaries | 12; 991; 233,552 |
+| rounds of a summary: median, largest | 2; 6 |
+| solutions of a method, for all summaries | 1,157,526 |
+| the same, when each summary solves the cycles in its reach one after the other, the called ones first | 532,353 |
+| the same, when the cycles of the whole program are solved one time, the called ones first | 2,245 |
+| for an edit of the local facts of one method: the solutions of the summaries that read them, median and largest | 1,030,000; 1,155,704 |
+
+Each summary solves each method that it reaches, so the cycle of 233 methods is solved again in the summary of each method above it: 233,552
+methods read and 1,157,526 solutions for 1,120 summaries. Each of the three orders gives the same summary for each method, which the probe checks.
+
+**No change inside the summary of each reach makes measure 1 hold.** The order by cycles halves the solutions, but each summary still reads the local
+facts of its whole reach, 233,552 reads in all, and the reads alone are a large part of the 2.6 s. Only a solution that serves many summaries makes
+the work small, and that needs one of two new things:
+
+1. **One solution of the whole program.** A new input lists the methods of the program. One question reads it and the local facts of each method,
+   and solves the cycles of calls one time, the called ones first. The facts of a method are its part of this answer, which a small question for
+   each method gives. No summary reads another summary, so decision 105 holds. The work: 1,120 reads and 2,245 solutions, against 233,552 and
+   1,157,526 now. An edit that changes the local facts of a method solves the whole program again: 2,245 solutions, against a median of 1,030,000
+   now. Measure 2 then reads "only the facts of the methods that reach it change", because each edit solves the whole program. The new things are a
+   question about the whole program and the input with the list of the methods.
+2. **A summary for each cycle of calls, from the summaries of the cycles that it calls.** An edit solves only the cycles that reach it. This breaks
+   "never from another summary" of decision 105, which is a decision of the owner, and the cycle of a method needs either a walk of its whole reach or
+   a question about the whole program, as in way 1.
+
+The assistant proposes way 1. It waits for the word of the owner.
