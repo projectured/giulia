@@ -943,6 +943,16 @@ owner decides how to continue.
 
   So the five things of section 11 hold in each of the 10,000 edits.
 
+### The merge of `main`
+
+`main` at `638df2b` merged into the branch as `a438772`, with the design of decision 114 and the faults 2 and 3 of part 1 in its form, and a
+new seed. The checks of the merged code:
+
+- the 39 test files pass, with 70,579 checks;
+- the proof of part 2 again: 100 rounds, no difference, 1,355 s, with the same counts as before the merge;
+- 8 rounds of each of the 20 other comparisons: no difference, except `reader` at the seeds 1004 and 1007, and `servers` and `store` at the seed
+  1003. `main` at `638df2b` gives the same difference at the seed 1003 in both.
+
 ### Part 4: the measures
 
 The probe [condition-measures.jl](../../probe/condition-measures.jl) runs the measures whose numbers it gets, or all six. Measures 1 and 6 run each
