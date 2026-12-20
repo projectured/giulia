@@ -1247,3 +1247,73 @@ function run_default_values(text::String)
              hasmethod(count_parts, Tuple{Box})]
     return join_texts([describe(numbers), join_texts(texts, ","), describe_flags(flags)], " / ")
 end
+
+# A keyword does not select the method. A call that gives some keywords calls a small code, which computes the default values of the others in
+# the order of the definition and calls the body, so a default value can use each argument before it. The order of the keywords in a call
+# changes nothing, and a value goes into a box where its keyword has an open type.
+function shift_value(value::Int; factor::Int = 2, offset::Int = factor + value)
+    return value * factor + offset
+end
+
+function frame_text(text::String; left::String = "<", right::String)
+    return combine_texts([left, text, right])
+end
+
+function wrap_mark(text::String; mark = "*")
+    return combine_texts([describe_mark(mark), text])
+end
+
+function describe_mark(mark::String)
+    return mark
+end
+
+function describe_mark(mark::Int)
+    return describe(mark)
+end
+
+function grow_box(box::Box, step::Int = 1; times::Int = step + 1)
+    return Box(box.width + step * times, box.height)
+end
+
+function note_size(texts::Vector{String}; size::Int = length(texts), shape::Shape = Box(1, 1))
+    push!(texts, describe(size * paint(shape)))
+end
+
+function tint(box::Box; level::Int = 1)
+    return level
+end
+
+function tint(circle::Circle; level::Int = 2)
+    return level * 10
+end
+
+function sum_down(count::Int; total::Int = 0)::Int
+    if count == 0
+        return total
+    end
+    return sum_down(count - 1; total = total + count)
+end
+
+function run_keywords(text::String)
+    texts = String[]
+    note_size(texts)
+    note_size(texts; shape = Circle(1))
+    note_size(texts, size = 3)
+    size = 4
+    note_size(texts; size)
+    numbers = [shift_value(1), shift_value(1; factor = 3), shift_value(1; offset = 0), shift_value(1; offset = 5, factor = 1),
+               shift_value(1; factor = 1, offset = 5), grow_box(Box(1, 2)).width, grow_box(Box(1, 2), 3).width, grow_box(Box(1, 2); times = 4).width,
+               grow_box(Box(1, 2), 2; times = 0).width, sum_down(4), sum_down(3; total = 10)]
+    shapes = Shape[]
+    push!(shapes, Box(1, 2))
+    push!(shapes, Circle(3))
+    for shape in shapes
+        push!(numbers, tint(shape))
+    end
+    push!(texts, frame_text(text; right = ">"))
+    push!(texts, frame_text(text; right = "]", left = "["))
+    push!(texts, wrap_mark(text))
+    push!(texts, wrap_mark(text; mark = 7))
+    push!(texts, wrap_mark(text; mark = "-"))
+    return join_texts([describe(numbers), join_texts(texts, ",")], " / ")
+end

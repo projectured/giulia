@@ -426,7 +426,7 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
         if !has_made_code(names, name)
             push!(functions, name)
             add_type!(types, is_listed, program, ask_function_answer(bound, name).result_type)
-            for argument in ask_tree(program, name).children[1].children
+            for argument in list_code_arguments(program, name)
                 add_type!(types, is_listed, program, argument.children[1].name)
             end
         end
@@ -463,13 +463,26 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
     for name in functions
         append_word!(bytes, get_slot_number!(program, name))
         append_word!(bytes, get_slot_number!(program, ask_function_answer(bound, name).result_type))
-        arguments = ask_tree(program, name).children[1].children
+        arguments = list_code_arguments(program, name)
         append_word!(bytes, length(arguments))
         for argument in arguments
             append_sized_text!(bytes, write_plain_names(programs, get_text(names, argument.name)))
             append_word!(bytes, get_slot_number!(program, argument.children[1].name))
         end
     end
+end
+
+# The arguments of the code of a function, as typed names. The code of the definition of a method with keywords is the small code for a call
+# without keywords, and the body takes the keywords after the other arguments.
+function list_code_arguments(program::Program, slot::Int)
+    arguments = Node[]
+    tree = get_code_tree(program, slot, ask_tree(program, slot))
+    if tree.kind == NODE_FUNCTION
+        for argument in tree.children[1].children
+            push!(arguments, get_argument(argument))
+        end
+    end
+    return arguments
 end
 
 # Add a type, and each type that a value of it can hold.

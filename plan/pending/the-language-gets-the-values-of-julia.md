@@ -706,7 +706,7 @@ with keywords or default values is no test, also when it has no positional argum
     `LanguageProgram.gl` has `run_default_values`, which gives the result of stock Julia with and without copies, also for a call with a value
     of an open type. The comparisons `language` 100, `questions` 20 and `memory` 10 gave no difference. `servers` 10 found 2 differences,
     with the seeds 1003 and 1009, and `main` d8cb361 has the same two: an error about a `provides` that only the server in Julia gives.
-- [ ] **Part 3:** keywords: the body, the small codes and the checks of the caller.
+- [x] **Part 3:** keywords: the body, the small codes and the checks of the caller. Done on 2026-12-20.
   - **Open question to the owner, 2026-12-20:** how a caller gets a keyword error at its call. The two sentences "a caller reads only the
     result type of the slot that it calls" and "the caller checks the keywords" above can not both hold, because the caller then does not
     know the keywords of the method. The proposal of the assistant: the slot of a call is named by the types of its values, also for the
@@ -738,5 +738,29 @@ with keywords or default values is no test, also when it has no positional argum
       call to `f(a, b; k = k)`, as in Julia, so the small code of `f(Int, Int)` computes the default values of the other keywords.
     - **The limits of part 3:** a call with keywords takes values of exact types before the `;`, and a method with keywords has no conditions.
       Each one is an error with a message. A method with keywords is no test, also when it has no argument before the `;`.
+  - **What the build found.** Built in the new file `Keyword.gl` of the compiler, with changes in `Reader.gl`, `Selection.gl`, `Checker.gl`,
+    `Question.gl`, `CodeText.gl` and `Summary.gl`, in `Explanation.gl` and `TestRun.gl` of the server, and in `Definition.jl`, `Reader.jl`
+    and `Questions.jl` of the package.
+    - **A change of the design: the answer of the definition.** The first build gave the body the answer of the definition. Then `ASK_CODE`
+      read the tree of each slot, to find the definition of a method with keywords and to check its small code. The test "a long chain of
+      calls" of `CheckerTest`, with 10,000 functions, then went over its limit of 3000 MB. `ASK_CODE` had 80,006 reads against 60,004 on
+      main, and the region of the program had 1373 MB against 1267 MB, because the compiler frees no parsed tree during a check. Now
+      `ASK_FUNCTION` of the definition `draw(String)` asks the answer of the body, which is checked in its own slot and finds the errors of
+      the definition. When the body is valid, the answer of the definition has the code of the small code for a call without keywords, and
+      the warnings and the uses of fields of the body, whose nodes are those of the definition. `ASK_CODE` reads only `ASK_FUNCTION`, as
+      before. The region now has 1295 MB, and `ASK_CODE` has 60,004 reads.
+    - **The result type of a slot with keywords** comes from the answer of the body. From the answer of the definition, the small code of a
+      method without a written result type waited for itself, and the check gave "shift_value(Int) calls itself and has no written result
+      type".
+    - **The errors of a check name the definition,** such as "down(Int) calls itself and has no written result type", and not the slot of
+      the body. In a circle the body has no answer yet, so the definition is checked in its own slot to give the error of the circle.
+    - **A keyword without a default value.** The small code of `frame_text(String)` calls `error("frame_text needs the keyword right")`,
+      because each definition must have a code. The first probe gave "there is no function" in the run. The checker gives the error at each
+      call that reaches this code.
+    - **A test.** The small code of `test_size(; size::Int = 1)` has no argument, and it gets no rule of a test.
+    - **The tests.** All 39 files pass, with 70,524 checks. `CheckerTest` has the test "a call with keywords calls the slot of the keywords
+      that it gives". `run_keywords` of `LanguageProgram.gl` gives `[5 7 2 6 6 3 13 5 1 10 16 1 20] / 0,6,3,4,<t>,[t],*t,7t,-t`, the result
+      of stock Julia, with copies and without them, and `run_default_values` too. The comparisons `language` 100, `questions` 20, `memory`
+      10, `reader` 4 and `printer` 4 gave no difference.
 - [ ] **Part 4:** the proof. A test of the server shows each row of the table of section 6: what compiles after each edit. The random programs
   get default values and keywords, and the comparisons `language`, `printer` and `reader` run. Decision 57 becomes "built".

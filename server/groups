@@ -15,6 +15,7 @@ compiler/Question.gl
 compiler/Layout.gl
 compiler/Subtype.gl
 compiler/Selection.gl
+compiler/Keyword.gl
 compiler/Checker.gl
 compiler/LlvmHelper.gl
 compiler/LlvmText.gl

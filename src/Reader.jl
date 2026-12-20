@@ -54,5 +54,8 @@ function convert_definition(names::TextTable, definition::Compiler.Definition, t
     tree.kind == Compiler.NODE_CONSTANT && return ConstantDefinition(get_name(tree), get_line(tree), text)
     tree.kind == Compiler.NODE_FUNCTION_NAME && return FunctionName(get_name(tree), get_line(tree), text)
     result_type = tree.children[2].kind == Compiler.NODE_NONE ? nothing : get_name(tree.children[2])
-    return FunctionDefinition(get_name(tree), convert_names(tree.children[1].children), result_type, get_line(tree), text)
+    arguments = tree.children[1].children
+    positional = filter(argument -> argument.kind != Compiler.NODE_KEYWORD, arguments)
+    keywords = [Compiler.get_argument(argument) for argument in arguments if argument.kind == Compiler.NODE_KEYWORD]
+    return FunctionDefinition(get_name(tree), convert_names(positional), convert_names(keywords), result_type, get_line(tree), text)
 end

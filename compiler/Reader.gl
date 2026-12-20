@@ -299,7 +299,8 @@ function get_slot!(names::TextTable, name::Int, types::Vector{Int})
     return get_number!(names, make_text(bytes))
 end
 
-# The types of the arguments in a slot such as `width(Label, Vector{Int})`. A comma in braces belongs to a type.
+# The types of the arguments in a slot such as `width(Label, Vector{Int})`. A comma in braces belongs to a type. A slot with keywords, such as
+# `draw(String; size::Int)`, gives the types of the keywords after the others.
 function get_slot_types(names::TextTable, slot::Int)
     text = get_text(names, slot)
     types = Int[]
@@ -307,9 +308,9 @@ function get_slot_types(names::TextTable, slot::Int)
     depth = 0
     for index in first:ncodeunits(text)
         byte = get_byte(text, index)
-        if depth == 0 && (byte == 44 || byte == 41)
+        if depth == 0 && (byte == 44 || byte == 59 || byte == 41)
             if index > first
-                push!(types, get_number!(names, get_text_part(text, first, index - 1)))
+                push!(types, get_number!(names, get_text_part(text, find_type_start(text, first, index - 1), index - 1)))
             end
             first = index + 2
         elseif byte == 123
@@ -319,6 +320,16 @@ function get_slot_types(names::TextTable, slot::Int)
         end
     end
     return types
+end
+
+# The place of the type in a part of the text of a slot: after the `::` of a keyword, or the first place. No type has a `:`.
+function find_type_start(text::String, first::Int, last::Int)
+    for index in first:last
+        if get_byte(text, index) == 58
+            return index + 2
+        end
+    end
+    return first
 end
 
 function check_definition!(reading::Reading, node::Node)

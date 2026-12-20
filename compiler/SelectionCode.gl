@@ -32,7 +32,7 @@ end
 # The result type of a call or of a method, or 0 while it is not known.
 function find_known_result_type(program::Program, slot::Int)
     text = ask(program, ASK_RESULT_TYPE, slot)
-    if program.needed != 0 || text == "" || text == NO_FUNCTION
+    if program.needed != 0 || text == "" || text == NO_FUNCTION || is_call_error(text)
         return 0
     end
     return get_number!(program.names, text)

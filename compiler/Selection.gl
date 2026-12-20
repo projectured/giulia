@@ -7,6 +7,19 @@
 # method fits. Two or more lines are methods that fit, where none accepts fewer types than the others.
 function compute_selection(program::Program, slot::Int)
     names = program.names
+    if has_keyword_part(names, slot)
+        return compute_keyword_selection(program, slot)
+    end
+    texts = String[]
+    for method in list_best_methods(program, slot)
+        push!(texts, get_text(names, method))
+    end
+    return join_texts(texts, "\n")
+end
+
+# The methods that fit a slot of a call, where none accepts fewer types than another one.
+function list_best_methods(program::Program, slot::Int)
+    names = program.names
     types = get_slot_types(names, slot)
     fitting = Int[]
     for method in list_call_methods(program, find_function_name(program, slot), length(types))
@@ -14,7 +27,7 @@ function compute_selection(program::Program, slot::Int)
             push!(fitting, method)
         end
     end
-    texts = String[]
+    best = Int[]
     for method in fitting
         is_best = true
         for other in fitting
@@ -23,10 +36,10 @@ function compute_selection(program::Program, slot::Int)
             end
         end
         if is_best
-            push!(texts, get_text(names, method))
+            push!(best, method)
         end
     end
-    return join_texts(texts, "\n")
+    return best
 end
 
 function fits_types(program::Program, types::Vector{Int}, method_types::Vector{Int})
@@ -54,6 +67,11 @@ end
 # `function Row(text::String, count::Int) return new(text, count) end`. An inner method is one that calls `new`, because in Julia only a method
 # inside its struct can call it.
 const NEW_SLOT_START = "new "
+
+# Whether the code of a call makes the value in place: a call of the default constructor without keywords.
+function is_made_in_place(names::TextTable, method::Int)
+    return has_slot_start(names, method, NEW_SLOT_START) && !has_keyword_part(names, method)
+end
 
 # The methods of a name: those of `ASK_METHODS`, and the default constructor of a struct.
 function list_methods(program::Program, name::Int)
@@ -184,24 +202,28 @@ function find_default_method(program::Program, slot::Int)
 end
 
 # The tree of the method in a slot `default f(Int)`: the first arguments of its method, an assignment of each other one with its default value in the
-# order of the definition, and the call with all values. An argument without a name gets the name `argument 1`, with its place, which no text can have.
+# order of the definition, and the call with all values. The slot `default f(Int; k::Int)` also takes the keywords that a call gives, and gives them to
+# the call, so that the method computes the default values of its other keywords, as in Julia.
 function make_default_tree(program::Program, slot::Int)
     names = program.names
-    method = find_default_method(program, slot)
+    call = get_positional_slot(names, slot)
+    method = find_default_method(program, call)
     if method == 0
         return make_node(NODE_NONE, 0, Node[])
     end
     tree = ask_tree(program, method)
-    count = length(get_slot_types(names, slot))
+    keywords = list_keywords(tree)
+    given = list_keyword_names(names, slot)
+    if length(given) > 0 && !has_declared_keywords(program, slot, keywords)
+        return make_node(NODE_NONE, 0, Node[])
+    end
+    count = length(get_slot_types(names, call))
     arguments = Node[]
     statements = Node[]
     values = Node[]
     for argument in tree.children[1].children
         if argument.kind != NODE_KEYWORD
-            name = argument.name
-            if name == 0
-                name = get_number!(names, combine_texts(["argument ", make_number_text(length(values) + 1)]))
-            end
+            name = get_argument_name(names, argument, length(values) + 1)
             if length(values) < count
                 push!(arguments, make_node(NODE_TYPED_NAME, name, [argument.children[1]]))
             else
@@ -210,13 +232,11 @@ function make_default_tree(program::Program, slot::Int)
             push!(values, make_node(NODE_NAME, name, Node[]))
         end
     end
-    call = make_node(NODE_CALL, tree.name, values)
-    if tree.children[2].kind != NODE_NONE || has_result(tree.children[3])
-        push!(statements, make_node(NODE_RETURN, 0, [call]))
-    else
-        push!(statements, call)
+    for name in given
+        push!(arguments, make_node(NODE_TYPED_NAME, name, [find_keyword(keywords, name).children[1]]))
+        push!(values, make_node(NODE_KEYWORD, name, [make_node(NODE_NAME, name, Node[])]))
     end
-    return make_node(NODE_FUNCTION, tree.name, [make_node(NODE_LIST, 0, arguments), make_node(NODE_NONE, 0, Node[]), make_node(NODE_BLOCK, 0, statements)])
+    return make_made_function(tree, arguments, statements, make_node(NODE_CALL, tree.name, values))
 end
 
 # ------------------------------------------------------------------------------------------------------------- a call with open values
@@ -437,6 +457,8 @@ function compute_select_result_type(program::Program, slot::Int)
         text = ask(program, ASK_RESULT_TYPE, method)
         if program.needed != 0 || text == ""
             return ""
+        elseif is_call_error(text)
+            return text
         end
         type = get_number!(names, text)
         if type == NAME_NOTHING

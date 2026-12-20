@@ -1,0 +1,372 @@
+# The keywords of a call and of a method.
+#
+# A call with keywords goes to a slot such as `draw(String; size::Int)`: the types of the values before the `;`, then each keyword with the type
+# of its value, in the order of the call. The definition of a method with keywords stays in the slot of the types before the `;`, `draw(String)`,
+# and the code of that slot is the small code for a call without keywords. The answer about the function of that slot has the errors, the
+# warnings and the uses of fields of the body, and the code of the small code. The body is the slot with all keywords in the order of the definition
+# and with their declared types, `draw(String; color::Int, size::Int)`. Each other slot with the declared types of some keywords is a small code:
+# it computes the default values of the other keywords and calls the body. None of these slots has a definition, and none of them is copied
+# into a caller, so a new default value or a new keyword compiles no caller.
+#
+# The result type of a slot with keywords is the result type of the body, or the error of the call, or `NO_FUNCTION` when a value has another
+# type that fits. The caller then selects as for a call without keywords, and the selection gives the slot with the declared types.
+
+# Whether a slot has keywords. No type has a `;`.
+function has_keyword_part(names::TextTable, slot::Int)
+    return find_byte(get_text(names, slot), 59) != 0
+end
+
+# The slot without its keywords: `draw(String)` for `draw(String; size::Int)`.
+function get_positional_slot(names::TextTable, slot::Int)
+    text = get_text(names, slot)
+    place = find_byte(text, 59)
+    if place == 0
+        return slot
+    end
+    return get_number!(names, combine_texts([get_text_part(text, 1, place - 1), ")"]))
+end
+
+# The names of the keywords of a slot, in the order of its text. `get_slot_types` gives their types after the others.
+function list_keyword_names(names::TextTable, slot::Int)
+    text = get_text(names, slot)
+    keywords = Int[]
+    place = find_byte(text, 59)
+    if place == 0
+        return keywords
+    end
+    first = place + 2
+    depth = 0
+    for index in first:ncodeunits(text)
+        byte = get_byte(text, index)
+        if depth == 0 && (byte == 44 || byte == 41)
+            push!(keywords, get_number!(names, get_text_part(text, first, find_type_start(text, first, index - 1) - 3)))
+            first = index + 2
+        elseif byte == 123
+            depth = depth + 1
+        elseif byte == 125
+            depth = depth - 1
+        end
+    end
+    return keywords
+end
+
+# The types of the keywords of a slot.
+function list_keyword_types(names::TextTable, slot::Int)
+    types = get_slot_types(names, slot)
+    count = length(list_keyword_names(names, slot))
+    keyword_types = Int[]
+    for index in (length(types) - count + 1):length(types)
+        push!(keyword_types, types[index])
+    end
+    return keyword_types
+end
+
+# The slot of a method with some keywords: `draw(String; size::Int)` for the method `draw(String)`.
+function make_keyword_slot(names::TextTable, method::Int, keywords::Vector{Int}, types::Vector{Int})
+    if length(keywords) == 0
+        return method
+    end
+    text = get_text(names, method)
+    bytes = UInt8[]
+    append_text!(bytes, get_text_part(text, 1, ncodeunits(text) - 1))
+    append_text!(bytes, "; ")
+    for index in 1:length(keywords)
+        if index > 1
+            append_text!(bytes, ", ")
+        end
+        append_text!(bytes, combine_texts([get_text(names, keywords[index]), "::", get_text(names, types[index])]))
+    end
+    append_byte!(bytes, 41)
+    return get_number!(names, make_text(bytes))
+end
+
+# The keywords of a method: the typed names after the `;` of its tree, each with its default value as a second child or without one.
+function list_keywords(tree::Node)
+    keywords = Node[]
+    if tree.kind != NODE_FUNCTION
+        return keywords
+    end
+    for argument in tree.children[1].children
+        if argument.kind == NODE_KEYWORD
+            push!(keywords, get_argument(argument))
+        end
+    end
+    return keywords
+end
+
+function has_keywords(tree::Node)
+    if tree.kind != NODE_FUNCTION
+        return false
+    end
+    for argument in tree.children[1].children
+        if argument.kind == NODE_KEYWORD
+            return true
+        end
+    end
+    return false
+end
+
+function find_keyword(keywords::Vector{Node}, name::Int)::Node
+    for keyword in keywords
+        if keyword.name == name
+            return keyword
+        end
+    end
+    return make_node(NODE_NONE, 0, Node[])
+end
+
+# The first keyword without a default value that a call does not give, or a `NODE_NONE`.
+function find_missing_keyword(keywords::Vector{Node}, given::Vector{Int})::Node
+    for keyword in keywords
+        if length(keyword.children) == 1 && !has_number(given, keyword.name)
+            return keyword
+        end
+    end
+    return make_node(NODE_NONE, 0, Node[])
+end
+
+# The method whose keywords a slot takes: the method of `default f(Int)`, and the slot itself for each other one.
+function find_keyword_method(program::Program, slot::Int)
+    if has_slot_start(program.names, slot, DEFAULT_SLOT_START)
+        return find_default_method(program, slot)
+    end
+    return slot
+end
+
+# --------------------------------------------------------------------------------------------------------------------------- the result type
+
+# The start of the result type of a call with an error, such as `error: draw(String) has no keyword weight`. No type has this text.
+const CALL_ERROR_START = "error: "
+
+function make_call_error(texts::Vector{String})
+    return combine_texts([CALL_ERROR_START, combine_texts(texts)])
+end
+
+function is_call_error(text::String)
+    return starts_with(text, CALL_ERROR_START)
+end
+
+function get_call_error(text::String)
+    return get_text_part(text, ncodeunits(CALL_ERROR_START) + 1, ncodeunits(text))
+end
+
+# The result type of a slot with keywords: that of the body, the error of the call, or `NO_FUNCTION` when no method has the types before the
+# `;` or when a value has another type that fits its keyword.
+function compute_keyword_result_type(program::Program, slot::Int)
+    names = program.names
+    call = get_positional_slot(names, slot)
+    if ask_tree(program, call).kind != NODE_FUNCTION
+        return NO_FUNCTION
+    end
+    method = find_keyword_method(program, call)
+    tree = ask_tree(program, method)
+    keywords = list_keywords(tree)
+    given = list_keyword_names(names, slot)
+    types = list_keyword_types(names, slot)
+    shown = get_text(names, get_shown_method(names, call))
+    is_exact = true
+    for index in 1:length(given)
+        keyword = find_keyword(keywords, given[index])
+        name = get_text(names, given[index])
+        if keyword.kind == NODE_NONE
+            return make_call_error([shown, " has no keyword ", name])
+        end
+        declared = keyword.children[1].name
+        if !is_subtype(program, types[index], declared)
+            return make_call_error(["the keyword ", name, " of ", shown, " needs ", get_text(names, declared), ", the call gives ",
+                get_text(names, types[index])])
+        end
+        is_exact = is_exact && types[index] == declared
+    end
+    missing = find_missing_keyword(keywords, given)
+    if missing.kind != NODE_NONE
+        return make_call_error([shown, " needs the keyword ", get_text(names, missing.name)])
+    elseif !is_exact
+        return NO_FUNCTION
+    end
+    return compute_method_result_type(program, get_body_slot(names, method, keywords), tree)
+end
+
+# The error of a call without keywords of a method with a keyword that has no default value, or "". `tree` is the tree in the slot.
+function find_missing_keyword_error(program::Program, slot::Int, tree::Node)
+    method_tree = tree
+    if has_slot_start(program.names, slot, DEFAULT_SLOT_START)
+        method_tree = ask_tree(program, find_default_method(program, slot))
+    end
+    if !has_keywords(method_tree)
+        return ""
+    end
+    keywords = list_keywords(method_tree)
+    missing = find_missing_keyword(keywords, Int[])
+    if missing.kind == NODE_NONE
+        return ""
+    end
+    names = program.names
+    return make_call_error([get_text(names, get_shown_method(names, slot)), " needs the keyword ", get_text(names, missing.name)])
+end
+
+# The selection of a slot with keywords: the method that the values before the `;` select, with the declared type of each keyword whose value
+# fits it. A keyword that the method does not have, or whose value does not fit, keeps the type of its value, and the result type of the slot
+# gives the error. Two methods or none are the answer for the values before the `;`.
+function compute_keyword_selection(program::Program, slot::Int)
+    names = program.names
+    methods = list_best_methods(program, get_positional_slot(names, slot))
+    if length(methods) != 1
+        texts = String[]
+        for method in methods
+            push!(texts, get_text(names, method))
+        end
+        return join_texts(texts, "\n")
+    end
+    keywords = list_keywords(ask_tree(program, find_keyword_method(program, methods[1])))
+    given = list_keyword_names(names, slot)
+    types = list_keyword_types(names, slot)
+    for index in 1:length(given)
+        keyword = find_keyword(keywords, given[index])
+        if keyword.kind != NODE_NONE && is_subtype(program, types[index], keyword.children[1].name)
+            types[index] = keyword.children[1].name
+        end
+    end
+    return get_text(names, make_keyword_slot(names, methods[1], given, types))
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the trees
+
+# Whether a slot with keywords has the declared type of each of its keywords, and each keyword without a default value.
+function has_declared_keywords(program::Program, slot::Int, keywords::Vector{Node})
+    names = program.names
+    given = list_keyword_names(names, slot)
+    types = list_keyword_types(names, slot)
+    for index in 1:length(given)
+        keyword = find_keyword(keywords, given[index])
+        if keyword.kind == NODE_NONE || keyword.children[1].name != types[index]
+            return false
+        end
+    end
+    return find_missing_keyword(keywords, given).kind == NODE_NONE
+end
+
+# The tree in a slot with keywords: the definition for the body, the small code for each other set of keywords, and for `default f(Int; k::Int)`
+# the method of default values that gives the keywords to its method.
+function make_keyword_tree(program::Program, slot::Int)
+    names = program.names
+    call = get_positional_slot(names, slot)
+    if has_slot_start(names, call, DEFAULT_SLOT_START)
+        return make_default_tree(program, slot)
+    end
+    tree = ask_tree(program, call)
+    keywords = list_keywords(tree)
+    if length(keywords) == 0 || !has_declared_keywords(program, slot, keywords)
+        return make_node(NODE_NONE, 0, Node[])
+    end
+    given = list_keyword_names(names, slot)
+    is_body = length(given) == length(keywords)
+    for index in 1:length(given)
+        is_body = is_body && keywords[index].name == given[index]
+    end
+    if is_body
+        return tree
+    end
+    return make_small_code_tree(names, tree, given)
+end
+
+# The tree of a small code: the arguments before the `;` and the keywords that a call gives, an assignment of each other keyword with its default
+# value in the order of the definition, and the call of the body. When a keyword without a default value is missing, the small code ends the run,
+# as Julia does. Only the code of the definition is such a small code, and the checker gives an error at each call that reaches it.
+function make_small_code_tree(names::TextTable, tree::Node, given::Vector{Int})
+    keywords = list_keywords(tree)
+    arguments = Node[]
+    statements = Node[]
+    values = Node[]
+    for argument in tree.children[1].children
+        if argument.kind != NODE_KEYWORD
+            name = get_argument_name(names, argument, length(values) + 1)
+            push!(arguments, make_node(NODE_TYPED_NAME, name, [argument.children[1]]))
+            push!(values, make_node(NODE_NAME, name, Node[]))
+        end
+    end
+    missing = find_missing_keyword(keywords, given)
+    if missing.kind != NODE_NONE
+        text = combine_texts([get_text(names, tree.name), " needs the keyword ", get_text(names, missing.name)])
+        push!(statements, make_node(NODE_CALL, NAME_ERROR, [make_node(NODE_TEXT, get_number!(names, text), Node[])]))
+        return make_node(NODE_FUNCTION, tree.name, [make_node(NODE_LIST, 0, arguments), make_node(NODE_NONE, 0, Node[]), make_node(NODE_BLOCK, 0, statements)])
+    end
+    for name in given
+        push!(arguments, make_node(NODE_TYPED_NAME, name, [find_keyword(keywords, name).children[1]]))
+    end
+    for keyword in keywords
+        if !has_number(given, keyword.name)
+            push!(statements, make_node(NODE_ASSIGNMENT, 0, [make_node(NODE_NAME, keyword.name, Node[]), keyword.children[2]]))
+        end
+        push!(values, make_node(NODE_KEYWORD, keyword.name, [make_node(NODE_NAME, keyword.name, Node[])]))
+    end
+    return make_made_function(tree, arguments, statements, make_node(NODE_CALL, tree.name, values))
+end
+
+# The name of an argument in a made tree. An argument without a name gets the name `argument 1`, with its place, which no text can have.
+function get_argument_name(names::TextTable, argument::Node, place::Int)
+    if argument.name != 0
+        return argument.name
+    end
+    return get_number!(names, combine_texts(["argument ", make_number_text(place)]))
+end
+
+# A made function with the arguments and statements of a made tree, which ends with a call of the method `tree`: `return` when the method gives
+# a value, and the call alone when it gives none.
+function make_made_function(tree::Node, arguments::Vector{Node}, statements::Vector{Node}, call::Node)
+    if tree.children[2].kind != NODE_NONE || has_result(tree.children[3])
+        push!(statements, make_node(NODE_RETURN, 0, [call]))
+    else
+        push!(statements, call)
+    end
+    return make_node(NODE_FUNCTION, tree.name, [make_node(NODE_LIST, 0, arguments), make_node(NODE_NONE, 0, Node[]), make_node(NODE_BLOCK, 0, statements)])
+end
+
+# The slot of the body of a method with keywords: all keywords in the order of the definition, with their declared types.
+function get_body_slot(names::TextTable, method::Int, keywords::Vector{Node})
+    given = Int[]
+    types = Int[]
+    for keyword in keywords
+        push!(given, keyword.name)
+        push!(types, keyword.children[1].name)
+    end
+    return make_keyword_slot(names, method, given, types)
+end
+
+# The answer about the definition of a method with keywords in its slot `draw(String)`. The check of the body finds the errors of the definition,
+# so the definition is checked once. When the body is valid, the answer has the code of the small code for a call without keywords, and the
+# warnings and the uses of fields of the body, whose nodes are those of the definition. The warning of a small code that ends the run is not
+# about a node of the definition, and a call gets the error of the missing keyword. In a circle the body has no answer yet, so
+# the definition is checked in its own slot to give the error of the circle.
+function write_keyword_definition(program::Program, slot::Int, tree::Node)
+    text = ask(program, ASK_FUNCTION, get_body_slot(program.names, slot, list_keywords(tree)))
+    if program.needed != 0 && length(program.circle) == 0
+        return ""
+    elseif program.needed != 0
+        return write_checked_function(program, slot, tree)
+    elseif text == ""
+        return ""
+    end
+    body = read_function_answer(program, text)
+    if !is_function_valid(body)
+        return text
+    end
+    text = write_checked_function(program, slot, make_small_code_tree(program.names, tree, Int[]))
+    if program.needed != 0 || text == ""
+        return text
+    end
+    answer = read_function_answer(program, text)
+    answer.field_nodes = body.field_nodes
+    answer.field_names = body.field_names
+    answer.warning_nodes = body.warning_nodes
+    answer.warning_messages = body.warning_messages
+    return write_function_answer(program, answer)
+end
+
+# The tree whose code is the code of a slot: for the definition of a method with keywords, the small code for a call without keywords.
+function get_code_tree(program::Program, slot::Int, tree::Node)
+    if !has_keyword_part(program.names, slot) && has_keywords(tree)
+        return make_small_code_tree(program.names, tree, Int[])
+    end
+    return tree
+end
