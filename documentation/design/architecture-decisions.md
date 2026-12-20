@@ -780,7 +780,8 @@ Julia with many random arguments.
 
 ## 58. A float has the bits that it has in Julia
 
-**Planned** in the same plan. **A proposal.** The compiler never changes the order of two operations with floats, and never joins them. The tests compare bits. **The owner, 2026-12-20:** two `NaN`s
+**Built** for the operations, `^`, `sqrt`, `round` and the print in [LlvmOperation.gl](../../compiler/LlvmOperation.gl), [FloatArithmetic.c](../../runtime/FloatArithmetic.c) and
+[FloatText.c](../../runtime/FloatText.c); `sum` is **planned** in the same plan. **A proposal.** The compiler never changes the order of two operations with floats, and never joins them. The tests compare bits. **The owner, 2026-12-20:** two `NaN`s
 are equal in a comparison with Julia, and a `NaN` with other bits shows in a count of its own.
 
 - **Why:** an accepted program gives the result of stock Julia, and a result that is nearly equal hides other faults.
@@ -789,14 +790,21 @@ are equal in a comparison with Julia, and a `NaN` with other bits shows in a cou
   [library-against-julia.jl](../../probe/library-against-julia.jl) found 661 such sums in 10,000.
 - **The owner, 2026-12-20:** `sum` of floats has one order on each processor: the order of Julia with rows of 8 floats, as on a processor with AVX-512. So a kept result equals a new one on
   each machine. On a processor with AVX2, Julia has rows of 4 floats, and the result differs from Julia in the last bits.
+- **The C code joins no two operations either.** The run process is compiled with `-ffp-contract=off`, and it has its own exact `fma` and remainder, because
+  the executable of `giulia build` loads only `libc`. [float-arithmetic.c](../../probe/float-arithmetic.c) compares them with the processor for
+  30,000,000 random sums and remainders. [float-copies-against-julia.jl](../../probe/float-copies-against-julia.jl) compares the power and the print with
+  Julia for 6,000,000 random floats each, and the print for each 997th bit pattern of `Float32`.
 - **Rejected:** the width of a row of the processor that runs the program. It gives the bits of Julia on each machine, but a result that Giulia keeps on one machine could differ from a new result
   on another one.
 
 ## 59. A thread stops at a check
 
-**Planned** in [a program has tasks, files and processes](../../plan/pending/a-program-has-tasks-files-and-processes.md). **The owner.** A thread looks for a stop at the start of each function, in each loop, and when it takes memory. A
-short loop without calls looks after each 1,024 passes. The search for free memory, the backup, an update and the stop by a person use the same places. A stop by a person is an `InterruptException`, and
-`disable_sigint` protects a part of the code.
+**Built in part** for [a program has tasks, files and processes](../../plan/pending/a-program-has-tasks-files-and-processes.md): the compiler places the checks, and no stop uses them yet. **The owner.** A thread looks for a
+stop at the start of each function, in each loop, and when it takes memory. A short loop without calls looks after each 1,024 passes. The search for free memory, the backup, an update and the stop by a
+person use the same places. A stop by a person is an `InterruptException`, and `disable_sigint` protects a part of the code. A check counts down a word of the thread, and a stop writes 0 into
+the word (the owner, 2026-12-20, after the probe). The compiler checks at the start of a function only when the function calls a function, because a function that calls
+none can not make the time between two checks long (a proposal of the assistant, which the owner accepted on 2026-12-20). [machine-code.md](../package/compiler/machine-code.md#the-checks)
+has the places.
 
 - **Why:** Julia can not stop code that computes. A thread in a long loop also holds each search for memory.
 - **Rejected:** a signal that stops a thread at any instruction. An exception could then come in the middle of a change of a dictionary.

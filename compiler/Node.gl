@@ -17,7 +17,7 @@ const NODE_CALL = 13                         # the arguments; `name` is a functi
 const NODE_FIELD = 14                        # the object; `name` is the field
 const NODE_OTHER = 15                        # not in the language; `name` is the number of a message
 const NODE_MUTABLE_STRUCT = 16               # as `NODE_STRUCT`
-const NODE_CONSTANT = 17                     # its value, which is an integer, a `Bool` or a text
+const NODE_CONSTANT = 17                     # its value, which is a number, a `Bool`, a character, a symbol or a text
 const NODE_TEXT = 18                         # `name` is the number of the text itself
 const NODE_ARRAY = 19                        # the elements, at least one
 const NODE_EMPTY_ARRAY = 20                  # the type of its elements
@@ -33,6 +33,9 @@ const NODE_ABSTRACT_TYPE = 30                # its supertype, when it is written
 const NODE_SUPERTYPE = 31                    # `name` is the abstract type
 const NODE_REQUIRES = 32                     # the condition, and its level when it is not the default; at the start of the body of a method
 const NODE_PROVIDES = 33                     # the same; `name` is the name that it gives to the result, or 0
+const NODE_FLOAT = 34                        # `name` is the number of its written text, such as `-1.5e3` or `1.5f0`
+const NODE_CHARACTER = 35                    # `name` is the 32 bits of the character, as `Char` of Julia has them
+const NODE_SYMBOL = 36                       # `name` is the name after the `:`, such as `size` of `:size`
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an
@@ -156,7 +159,7 @@ const NODE_END = 127
 
 function append_tree!(bytes::Vector{UInt8}, names::TextTable, node::Node)
     append_byte!(bytes, node.kind)
-    if node.kind == NODE_INTEGER || node.kind == NODE_BOOL
+    if node.kind == NODE_INTEGER || node.kind == NODE_BOOL || node.kind == NODE_CHARACTER
         append_number!(bytes, node.name)
     elseif node.name != 0
         append_text!(bytes, get_text(names, node.name))
@@ -182,7 +185,7 @@ function read_tree!(reader::TextReader, names::TextTable)::Node
         last = last + 1
     end
     name = 0
-    if kind == NODE_INTEGER || kind == NODE_BOOL
+    if kind == NODE_INTEGER || kind == NODE_BOOL || kind == NODE_CHARACTER
         name = read_integer(reader.text, first, last - 1)
     elseif last > first || kind == NODE_TEXT
         name = get_number!(names, get_text_part(reader.text, first, last - 1))

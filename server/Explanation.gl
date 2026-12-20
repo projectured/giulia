@@ -3,9 +3,9 @@
 
 const SEARCH_TIME = 2000                     # milliseconds to look for a program where the test passed; the search runs the test where no result is kept
 const SLOWNESS = 20                          # a traced run is slower than a normal one
-const KIND_ARRAY = 10                        # the kinds of types in `runtime/TracedRun.h` after those of `get_type_kind`
-const KIND_STRUCT = 11
-const KIND_MUTABLE_STRUCT = 12
+const KIND_ARRAY = 17                        # the kinds of types in `runtime/TracedRun.h` after those of `get_type_kind`
+const KIND_STRUCT = 18
+const KIND_MUTABLE_STRUCT = 19
 const ELLIPSIS = 8230                        # the character at the end of a text that is too long
 
 # One of the two programs, with the functions that ran in the test, as texts in their order.
@@ -495,7 +495,8 @@ end
 
 # The kind of a type without a definition in `runtime/TracedRun.h`. Another such type is an array.
 function get_type_kind(type::String)
-    kinds = ["nothing", "Int", "UInt8", "Int32", "UInt32", "UInt64", "Bool", "String", "Ptr{UInt8}"]
+    kinds = ["nothing", "Int", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16", "Float64", "Float32", "Char", "Symbol", "Bool",
+             "String", "Ptr{UInt8}"]
     for kind in 1:length(kinds)
         if kinds[kind] == type
             return kind

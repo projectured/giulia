@@ -43,7 +43,13 @@ const PIECES = [
     "ccall((:f, L), Int, (Int,), x)", "ccall((:f, L), Int, (Int), x)", "ccall((:f, L), Cvoid, ())", "ccall((:f, L), Cvoid, (),)", "ccall((:f, \"L\"), Int, ())",
     "ccall(:f, Int, ())", "ccall((:f, L,), Int, (Ptr{UInt8}, Int,), x, x,)", "ccall((: f, L), Int, ())", "ccall((f, L), Int, ())", "ccall((:f, L), Int)",
     "ccall((:f, L), Int, (Int,), x...)", "ccall((:f, L), (Int,), (Int,), x)", "ccall((:f, L), Int, (Int,), x; y)", "ccall((:f, L), Int, (Int,), x) + 1",
-    "ccall", " push!(x, 1)", "error(\"a\")", "String(copy(x))", "String(x)", "Int(x)", "Vector{Int}(x)", "xor(x, x)", "length(x)", "copy", "@m", "::Int@m", "#c\n", "y", "\$x", "::Int\$x", "::Int!", "!x", "\\x", "'x'", "`a`", "\n(y = 1)", "::Int\n(y = 1)", "::Int\n.x"]
+    "ccall", " push!(x, 1)", "error(\"a\")", "String(copy(x))", "String(x)", "Int(x)", "Vector{Int}(x)", "xor(x, x)", "length(x)", "copy", "@m", "::Int@m", "#c\n", "y", "\$x", "::Int\$x", "::Int!", "!x", "\\x", "'x'", "`a`", "\n(y = 1)", "::Int\n(y = 1)", "::Int\n.x",
+    "^2", " ^ 2", "^-2", " ^ -2", "^ -x", "^2^3", "^-2^2", " -2^2", "-2^2", "-x^2", "- x ^ 2", "-(x)^2", "(-2)^2", "!x^2", "^ 1.5", "-1.5^2", "+2^2",
+    "^(-2)", "^-(2)", "^+2", " ^\n2", "^ x ^ y", "1.5", "-1.5e3", "1.5f0", ".5", "1e", "1.5e", "1e1_0", "0x1p3", "1e309",
+    "'a'", " 'a'", "'\\n'", "'\\''", "'''", "''", "'ab'", "'é'", "'😀'", "'\\x41'", "'\\0'", "'\$'", "'\\\$'", "'\"'", "'\\\"'", "'\t'", "'\\\\'",
+    "'a'x", "'a''", "'a'.x", "'a'[1]", "'a'(1)", " 'a' < 'b'", "== 'a'", "'a'end", "Char(x)", "x[1]", "for c in \"ab\" end", "'\xff'",
+    ":a", " :a", ":push!", ":end", ":true", ":+", ":(a)", ":1", ":\"a\"", ": a", ":a.b", ":a[1]", ":a :b", ":a:b", "::a", ":a == :b", " ? :a : :b",
+    "[:a, :b]", "Symbol(x)", "Symbol(\"a b\")", ":π", ":a'", ":a(1)", ":.", ":.+", ":...", ":&&", ":=", ":-", "[:]", "f(:)"]
 const PLACES = [
     "function f(x::Int)|\n return x\nend", "function f(x::Int)\n if x < 1|\n  return 1\n end\n return x\nend",
     "function f(x::Int)\n if x < 1\n  return 1\n else|\n  return 2\n end\n return x\nend", "function f(x::Int)\n y = x|\n return x\nend",

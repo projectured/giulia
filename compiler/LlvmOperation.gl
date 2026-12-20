@@ -8,6 +8,10 @@ function write_operator!(writer::LlvmWriter, node::Node)
         return write_minus!(writer, node)
     elseif node.name == NAME_TIMES
         return write_times!(writer, node)
+    elseif node.name == NAME_DIVIDE
+        return write_divide!(writer, node)
+    elseif node.name == NAME_POWER
+        return write_power!(writer, node)
     elseif node.name == NAME_LESS
         return write_less!(writer, node)
     elseif node.name == NAME_GREATER
@@ -39,15 +43,31 @@ function write_operator!(writer::LlvmWriter, node::Node)
 end
 
 function write_plus!(writer::LlvmWriter, node::Node)
-    return write_operation!(writer, node, "add ")
+    return write_operation!(writer, node, choose_instruction(node, "add ", "fadd "))
 end
 
+# `-x` of a whole number is `0 - x`, and of a float the change of its sign, so `-0.0` keeps its sign.
 function write_minus!(writer::LlvmWriter, node::Node)
-    return write_operation!(writer, node, "sub ")
+    if length(node.children) == 1
+        value = write_value!(writer, node.children[1])
+        if is_float_type(node.type)
+            return add_value!(writer, ["fneg ", get_value_type(writer, node), " ", value])
+        end
+        return add_value!(writer, ["sub ", get_value_type(writer, node.children[1]), " 0, ", value])
+    end
+    return write_operation!(writer, node, choose_instruction(node, "sub ", "fsub "))
 end
 
 function write_times!(writer::LlvmWriter, node::Node)
-    return write_operation!(writer, node, "mul ")
+    return write_operation!(writer, node, choose_instruction(node, "mul ", "fmul "))
+end
+
+# The instruction of an operation on two whole numbers, or the one on two floats.
+function choose_instruction(node::Node, whole::String, float::String)
+    if is_float_type(node.children[1].type)
+        return float
+    end
+    return whole
 end
 
 function write_less!(writer::LlvmWriter, node::Node)
@@ -66,19 +86,21 @@ function write_greater_equal!(writer::LlvmWriter, node::Node)
     return write_comparison!(writer, node, "ge ")
 end
 
+# A comparison with `NaN` is false, as in Julia.
 function write_comparison!(writer::LlvmWriter, node::Node, comparison::String)
-    if is_signed(node.children[1].type)
+    if is_float_type(node.children[1].type)
+        return write_operation!(writer, node, combine_texts(["fcmp o", comparison]))
+    elseif is_signed(node.children[1].type)
         return write_operation!(writer, node, combine_texts(["icmp s", comparison]))
     end
     return write_operation!(writer, node, combine_texts(["icmp u", comparison]))
 end
 
-function is_signed(type::Int)
-    return type == NAME_INT || type == NAME_INT32
-end
-
+# `==` of two floats is false for `NaN`, and true for `0.0` and `-0.0`, as in Julia.
 function write_equal!(writer::LlvmWriter, node::Node)
-    if node.children[1].type != NAME_STRING
+    if is_float_type(node.children[1].type)
+        return write_operation!(writer, node, "fcmp oeq ")
+    elseif node.children[1].type != NAME_STRING
         return write_operation!(writer, node, "icmp eq ")
     end
     left = write_value!(writer, node.children[1])
@@ -87,7 +109,9 @@ function write_equal!(writer::LlvmWriter, node::Node)
 end
 
 function write_not_equal!(writer::LlvmWriter, node::Node)
-    if node.children[1].type != NAME_STRING
+    if is_float_type(node.children[1].type)
+        return write_operation!(writer, node, "fcmp une ")
+    elseif node.children[1].type != NAME_STRING
         return write_operation!(writer, node, "icmp ne ")
     end
     return add_value!(writer, ["xor i1 ", write_equal!(writer, node), ", true"])
@@ -186,6 +210,11 @@ function write_exact_identity!(writer::LlvmWriter, left::String, right::String, 
         return "true"
     elseif type == NAME_STRING
         return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_EQUAL_TEXTS), "(ptr %table, ptr ", left, ", ptr ", right, ")"])
+    elseif is_float_type(type)
+        # Two floats are the same when they have the same bits, so `NaN === NaN` and not `0.0 === -0.0`.
+        left_bits = write_float_bits!(writer, left, type)
+        right_bits = write_float_bits!(writer, right, type)
+        return add_value!(writer, ["icmp eq i", make_number_text(count_number_bits(type)), " ", left_bits, ", ", right_bits])
     elseif is_plain_type(type) || is_pointer_type(checker.program, type)
         return add_value!(writer, ["icmp eq ", get_llvm_type!(checker, type), " ", left, ", ", right])
     end
@@ -261,35 +290,122 @@ function write_narrow!(writer::LlvmWriter, type::Int, value::String)
     return add_value!(writer, ["trunc i64 ", value, " to ", get_plain_llvm_type(type)])
 end
 
-# Change a number into another type. A number that does not fit ends the run.
 function write_conversion!(writer::LlvmWriter, node::Node)
     from = node.children[1].type
     value = write_value!(writer, node.children[1])
     note_node!(writer, node)
-    wide = write_wide!(writer, from, value, is_signed(from))
-    if from == node.name || from == NAME_BOOL || from == NAME_UINT8 || from == NAME_INT32 && node.name == NAME_INT
-        return write_narrow!(writer, node.name, wide)
-    elseif is_signed(from) && node.name == NAME_INT32
-        # The numbers from -2^31 to 2^31 - 1 are those from 0 to 2^32 - 1 after this addition.
-        moved = add_value!(writer, ["add i64 ", wide, ", 2147483648"])
-        write_check!(writer, ["icmp ult i64 ", moved, ", 4294967296"], FAULT_NUMBER, wide, "0")
-    elseif is_signed(from) || node.name != NAME_UINT64
-        write_check!(writer, ["icmp ult i64 ", wide, ", ", get_limit(node.name)], FAULT_NUMBER, wide, "0")
-    end
-    return write_narrow!(writer, node.name, wide)
+    return write_number_conversion!(writer, value, from, node.name)
 end
 
-# The first number that does not fit into a type. The bits of a negative number mean a number from 2^63 on here, so it fits into no
-# type that this function is asked for. The last limit is 2^63.
-function get_limit(type::Int)
-    if type == NAME_UINT8
-        return "256"
-    elseif type == NAME_INT32
-        return "2147483648"
-    elseif type == NAME_UINT32
-        return "4294967296"
+# Change a number into another type. A character is its code point as a `UInt32` here, as in Julia. A number that does not fit ends the run.
+function write_number_conversion!(writer::LlvmWriter, value::String, from::Int, to::Int)::String
+    if to == NAME_CHAR && from == NAME_CHAR
+        return value
+    elseif to == NAME_CHAR
+        code_point = write_number_conversion!(writer, value, from, NAME_UINT32)
+        return add_value!(writer, ["call i32 ", use_helper!(writer, HELPER_MAKE_CHARACTER), "(ptr %table, i32 ", code_point, ")"])
+    elseif from == NAME_CHAR
+        code_point = add_value!(writer, ["call i32 ", use_helper!(writer, HELPER_READ_CODE_POINT), "(ptr %table, i32 ", value, ")"])
+        return write_number_conversion!(writer, code_point, NAME_UINT32, to)
+    elseif is_float_type(to)
+        return write_float_conversion!(writer, value, from, to)
+    elseif is_float_type(from)
+        return write_whole_conversion!(writer, value, from, to)
     end
-    return "-9223372036854775808"
+    wide = write_wide!(writer, from, value, is_signed(from))
+    if from == NAME_BOOL || holds_each_number(to, from)
+        return write_narrow!(writer, to, wide)
+    elseif is_signed(from) && is_signed(to)
+        # The numbers from -2^(n-1) to 2^(n-1) - 1 are those from 0 to 2^n - 1 after this addition.
+        half = make_number_text(1 << (count_number_bits(to) - 1))
+        moved = add_value!(writer, ["add i64 ", wide, ", ", half])
+        write_check!(writer, ["icmp ult i64 ", moved, ", ", make_number_text(1 << count_number_bits(to))], FAULT_NUMBER, wide, "0")
+    else
+        write_check!(writer, ["icmp ult i64 ", wide, ", ", get_limit(to)], FAULT_NUMBER, wide, "0")
+    end
+    return write_narrow!(writer, to, wide)
+end
+
+# A number, or a `Bool`, as a float of the type `to`: the float nearest to its value, as in Julia.
+function write_float_conversion!(writer::LlvmWriter, value::String, from::Int, to::Int)::String
+    to_type = get_plain_llvm_type(to)
+    if from == to
+        return value
+    elseif from == NAME_FLOAT32
+        return add_value!(writer, ["fpext float ", value, " to double"])
+    elseif from == NAME_FLOAT64
+        return add_value!(writer, ["fptrunc double ", value, " to float"])
+    elseif is_signed(from)
+        return add_value!(writer, ["sitofp ", get_plain_llvm_type(from), " ", value, " to ", to_type])
+    end
+    return add_value!(writer, ["uitofp ", get_plain_llvm_type(from), " ", value, " to ", to_type])
+end
+
+# A float becomes a whole number when it is whole and fits into the type, as in Julia. Else the run ends with the float. The conversion reads
+# 0.0 in the place of a float that does not fit, because LLVM gives no number for such a float.
+function write_whole_conversion!(writer::LlvmWriter, value::String, from::Int, to::Int)::String
+    float_type = get_plain_llvm_type(from)
+    whole_type = get_plain_llvm_type(to)
+    bits = count_number_bits(to)
+    low = make_float_constant_text(0)
+    high = make_float_constant_text((bits + 1023) << 52)
+    conversion = "fptoui "
+    back = "uitofp "
+    if is_signed(to)
+        low = make_float_constant_text((1 << 63) | ((bits - 1 + 1023) << 52))
+        high = make_float_constant_text((bits - 1 + 1023) << 52)
+        conversion = "fptosi "
+        back = "sitofp "
+    end
+    is_above = add_value!(writer, ["fcmp oge ", float_type, " ", value, ", ", low])
+    is_below = add_value!(writer, ["fcmp olt ", float_type, " ", value, ", ", high])
+    fits = add_value!(writer, ["and i1 ", is_above, ", ", is_below])
+    safe = add_value!(writer, ["select i1 ", fits, ", ", float_type, " ", value, ", ", float_type, " 0.0"])
+    whole = add_value!(writer, [conversion, float_type, " ", safe, " to ", whole_type])
+    again = add_value!(writer, [back, whole_type, " ", whole, " to ", float_type])
+    is_same = add_value!(writer, ["fcmp oeq ", float_type, " ", again, ", ", safe])
+    write_float_check!(writer, ["and i1 ", fits, ", ", is_same], FAULT_FLOAT, value, from)
+    return whole
+end
+
+# The bits of a float as a whole number of its size.
+function write_float_bits!(writer::LlvmWriter, value::String, type::Int)::String
+    return add_value!(writer, ["bitcast ", get_plain_llvm_type(type), " ", value, " to i", make_number_text(count_number_bits(type))])
+end
+
+# Write a check whose fault holds a float: its bits as a `Float64`, and 1 for a `Float32`.
+function write_float_check!(writer::LlvmWriter, condition::Vector{String}, fault::Int, value::String, type::Int)
+    wide = value
+    single = "0"
+    if type == NAME_FLOAT32
+        wide = add_value!(writer, ["fpext float ", value, " to double"])
+        single = "1"
+    end
+    write_check!(writer, condition, fault, write_float_bits!(writer, wide, NAME_FLOAT64), single)
+end
+
+# Whether a number type holds each number of another one.
+function holds_each_number(type::Int, other::Int)
+    bits = count_number_bits(type)
+    other_bits = count_number_bits(other)
+    if is_signed(other)
+        return is_signed(type) && bits >= other_bits
+    elseif is_signed(type)
+        return bits > other_bits
+    end
+    return bits >= other_bits
+end
+
+# The first number that does not fit into a type, from a number of the other sign. The bits of a negative number mean a number from 2^63 on
+# here, so it fits into no type that this function is asked for. The last limit is 2^63.
+function get_limit(type::Int)
+    bits = count_number_bits(type)
+    if bits == 64
+        return "-9223372036854775808"
+    elseif is_signed(type)
+        return make_number_text(1 << (bits - 1))
+    end
+    return make_number_text(1 << bits)
 end
 
 # Write a check. The run ends when the condition is false, and the report gets the fault and two numbers.
@@ -340,6 +456,13 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return write_typeof!(writer, node)
     elseif node.name == NAME_HASMETHOD
         return write_question!(writer, node)
+    elseif node.name == NAME_SQRT
+        return write_sqrt!(writer, node)
+    elseif node.name == NAME_ROUND
+        return write_round!(writer, node)
+    elseif node.name == NAME_REINTERPRET
+        value = write_value!(writer, node.children[2])
+        return add_value!(writer, ["bitcast ", get_value_type(writer, node.children[2]), " ", value, " to ", get_value_type(writer, node)])
     end
     text = write_value!(writer, node.children[1])
     return add_value!(writer, ["load i64, ptr ", text])
@@ -385,8 +508,8 @@ function write_typeof!(writer::LlvmWriter, node::Node)::String
 end
 
 # `objectid` as in Julia. A text gets its number from its bytes, an array and a struct that can change get the next number of the run at
-# the first ask, and each other value from its bits and its type. A struct that can not change mixes the numbers of its fields into the hash
-# of its name, so two such structs with the same fields have the same number.
+# the first ask, a symbol from the bytes of its text and its type, and each other value from its bits and its type. A struct that can not
+# change mixes the numbers of its fields into the hash of its name, so two such structs with the same fields have the same number.
 function write_object_id!(writer::LlvmWriter, value::String, type::Int)::String
     checker = writer.checker
     if type == NAME_STRING
@@ -397,6 +520,13 @@ function write_object_id!(writer::LlvmWriter, value::String, type::Int)::String
         bits = value
         if type == NAME_POINTER
             bits = add_value!(writer, ["ptrtoint ptr ", value, " to i64"])
+        elseif type == NAME_SYMBOL
+            text = add_value!(writer, ["inttoptr i64 ", value, " to ptr"])
+            bits = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_COMPUTE_TEXT_HASH), "(ptr ", text, ")"])
+        elseif type == NAME_FLOAT64
+            bits = write_float_bits!(writer, value, type)
+        elseif type == NAME_FLOAT32
+            bits = add_value!(writer, ["zext i32 ", write_float_bits!(writer, value, type), " to i64"])
         elseif get_plain_llvm_type(type) != "i64"
             bits = add_value!(writer, ["zext ", get_plain_llvm_type(type), " ", value, " to i64"])
         end
@@ -410,6 +540,121 @@ function write_object_id!(writer::LlvmWriter, value::String, type::Int)::String
         id = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MIX_OBJECT_ID), "(i64 ", field_id, ", i64 ", id, ")"])
     end
     return id
+end
+
+# `/` of two whole numbers divides their values as `Float64`, as in Julia.
+function write_divide!(writer::LlvmWriter, node::Node)
+    type = node.children[1].type
+    if is_float_type(type)
+        return write_operation!(writer, node, "fdiv ")
+    end
+    left = write_float_conversion!(writer, write_value!(writer, node.children[1]), type, NAME_FLOAT64)
+    right = write_float_conversion!(writer, write_value!(writer, node.children[2]), type, NAME_FLOAT64)
+    return add_value!(writer, ["fdiv double ", left, ", ", right])
+end
+
+# `x ^ n`. An exponent that is written as a number follows the rules of `literal_pow` of Julia: 0, 1, 2 and 3 give `one(x)`, `x`, `x * x` and
+# `x * x * x`, -1 and -2 give `inv(x)` and `inv(x) * inv(x)`, and a whole number with an exponent below 0 is a `Float64` first. The run process
+# computes each other power as Julia does: by the compensated squaring for a float, and by the squaring for a whole number.
+function write_power!(writer::LlvmWriter, node::Node)
+    exponent = node.children[2]
+    type = node.children[1].type
+    value = write_value!(writer, node.children[1])
+    count = write_value!(writer, exponent)
+    note_node!(writer, node)
+    if exponent.kind == NODE_INTEGER && exponent.target == 1
+        if exponent.name < 0 && is_whole_type(type)
+            value = write_float_conversion!(writer, value, type, NAME_FLOAT64)
+            type = NAME_FLOAT64
+        end
+        if exponent.name == 0 && is_float_type(type)
+            return "1.0"
+        elseif exponent.name == 0
+            return "1"
+        elseif exponent.name == 1
+            return value
+        elseif exponent.name == 2
+            return write_product!(writer, type, value, value)
+        elseif exponent.name == 3
+            return write_product!(writer, type, write_product!(writer, type, value, value), value)
+        elseif exponent.name == -1 || exponent.name == -2
+            llvm_type = get_plain_llvm_type(type)
+            inverse = add_value!(writer, ["fdiv ", llvm_type, " 1.0, ", value])
+            if exponent.name == -1
+                return inverse
+            end
+            return write_product!(writer, type, inverse, inverse)
+        end
+    end
+    llvm_type = get_plain_llvm_type(type)
+    if type == NAME_FLOAT64
+        return add_value!(writer, ["call double ", use_helper!(writer, HELPER_FLOAT_POWER), "(ptr %table, double ", value, ", i64 ", count, ")"])
+    elseif type == NAME_FLOAT32
+        return add_value!(writer, ["call float ", use_helper!(writer, HELPER_SINGLE_POWER), "(ptr %table, float ", value, ", i64 ", count, ")"])
+    end
+    wide = write_wide!(writer, type, value, is_signed(type))
+    power = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_WHOLE_POWER), "(ptr %table, i64 ", wide, ", i64 ", count, ", i64 ",
+        make_number_text(count_number_bits(type)), ")"])
+    return write_narrow!(writer, type, power)
+end
+
+function write_product!(writer::LlvmWriter, type::Int, left::String, right::String)::String
+    instruction = "mul "
+    if is_float_type(type)
+        instruction = "fmul "
+    end
+    return add_value!(writer, [instruction, get_plain_llvm_type(type), " ", left, ", ", right])
+end
+
+# `sqrt` is the instruction of the processor, so `sqrt(-0.0)` is `-0.0`. A number below 0 ends the run, as `DomainError` of Julia.
+function write_sqrt!(writer::LlvmWriter, node::Node)
+    type = node.type
+    llvm_type = get_plain_llvm_type(type)
+    value = write_value!(writer, node.children[1])
+    note_node!(writer, node)
+    is_negative = add_value!(writer, ["fcmp olt ", llvm_type, " ", value, ", 0.0"])
+    write_float_check!(writer, ["xor i1 ", is_negative, ", true"], FAULT_SQRT, value, type)
+    helper = HELPER_SQRT
+    if type == NAME_FLOAT32
+        helper = HELPER_SINGLE_SQRT
+    end
+    return add_value!(writer, ["call ", llvm_type, " ", use_helper!(writer, helper), "(", llvm_type, " ", value, ")"])
+end
+
+# `round(x)` gives the nearest whole float, ties to even, as in Julia. Each float from 2^52 on is whole, and below it the sum with 2^52 rounds
+# so, because the floats from 2^52 to 2^53 are the whole numbers; a `Float32` has 2^23. The sign of `x` stays, so `round(-0.4)` is `-0.0`.
+# `round(T, x)` changes this float into the type `T`.
+function write_round!(writer::LlvmWriter, node::Node)
+    value_node = node.children[length(node.children)]
+    type = value_node.type
+    llvm_type = get_plain_llvm_type(type)
+    value = write_value!(writer, value_node)
+    bits_type = "i64"
+    sign = "-9223372036854775808"
+    magnitude_mask = "9223372036854775807"
+    limit = make_float_constant_text((52 + 1023) << 52)
+    if type == NAME_FLOAT32
+        bits_type = "i32"
+        sign = "-2147483648"
+        magnitude_mask = "2147483647"
+        limit = make_float_constant_text((23 + 1023) << 52)
+    end
+    bits = write_float_bits!(writer, value, type)
+    magnitude_bits = add_value!(writer, ["and ", bits_type, " ", bits, ", ", magnitude_mask])
+    magnitude = add_value!(writer, ["bitcast ", bits_type, " ", magnitude_bits, " to ", llvm_type])
+    is_small = add_value!(writer, ["fcmp olt ", llvm_type, " ", magnitude, ", ", limit])
+    sum = add_value!(writer, ["fadd ", llvm_type, " ", magnitude, ", ", limit])
+    whole = add_value!(writer, ["fsub ", llvm_type, " ", sum, ", ", limit])
+    whole_bits = write_float_bits!(writer, whole, type)
+    sign_bits = add_value!(writer, ["and ", bits_type, " ", bits, ", ", sign])
+    signed_bits = add_value!(writer, ["or ", bits_type, " ", whole_bits, ", ", sign_bits])
+    signed = add_value!(writer, ["bitcast ", bits_type, " ", signed_bits, " to ", llvm_type])
+    rounded = add_value!(writer, ["select i1 ", is_small, ", ", llvm_type, " ", signed, ", ", llvm_type, " ", value])
+    if length(node.children) == 1
+        return rounded
+    end
+    note_node!(writer, node)
+    return write_whole_conversion!(writer, rounded, type, node.type)
 end
 
 # The smallest number divided by -1 does not fit, so it ends the run in Julia too. The rest of this division is 0.
@@ -430,10 +675,7 @@ function write_division!(writer::LlvmWriter, node::Node)
         divisor = add_value!(writer, ["select i1 ", is_minus_one, ", ", type, " 1, ", type, " ", right])
         return add_value!(writer, ["srem ", type, " ", left, ", ", divisor])
     end
-    smallest = make_number_text(SMALLEST_INTEGER)
-    if node.type == NAME_INT32
-        smallest = "-2147483648"
-    end
+    smallest = make_number_text(0 - (1 << (count_number_bits(node.type) - 1)))
     is_smallest = add_value!(writer, ["icmp eq ", type, " ", left, ", ", smallest])
     is_too_large = add_value!(writer, ["and i1 ", is_minus_one, ", ", is_smallest])
     write_check!(writer, ["xor i1 ", is_too_large, ", true"], FAULT_DIVISION, "0", "0")
