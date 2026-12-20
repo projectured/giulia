@@ -282,7 +282,7 @@ number shows what stage 1 gives. It has no limit.
 | 2 | a call of a method with one `requires` of two comparisons, at level 2 | the time of the same method with the comparisons as `if` and `error` in its body |
 | 3 | the same call at level 0 | the same machine code as the method without the condition |
 | 4 | `giulia test` at level 1 after one at level 2, when the code of both levels exists, with 10,000 functions of which 1,000 have a condition | 0.2 ms for each method with a condition: 200 ms. The owner changed the limit from 50 ms on 2026-12-20, see section 25 |
-| 5 | the executable of a program without conditions | 300 bytes larger than before this plan |
+| 5 | the executable of a program without conditions | 12,300 bytes larger than before this plan, fixed. The owner changed the limit from 300 bytes on 2026-12-20, see section 25 |
 | 6 | the compile of the compiler by itself, with the conditions in its source, at level 2 against level 0 | 3 % slower |
 
 If a limit does not hold, the report names the cause. The owner then decides how to continue.
@@ -861,7 +861,7 @@ condition, and how many of these name the function with the fault, a function th
 program. The count has no limit.
 
 **Part 4: the measures** of section 11, in a new probe, `probe/condition-measures.jl`. **Done:** see section 25. Two limits did not hold. The owner
-chose way 1 for measure 4, so its new limit holds. Measure 5 waits for the word of the owner.
+chose way 1 for measures 4 and 5, so their new limits hold.
 
 1. **Measure 1:** the other plans also changed the compiler since step 1, so the measure takes each land of this plan alone: `bee758b` for
    steps 1 to 3, `3c1515b` for step 4 and `932e76e` for step 5. The machine code of the compiler before and after each land compiles the same
@@ -965,7 +965,7 @@ turns.
 | 2 | 200,000,000 calls of a method with `requires(0 <= part && part <= whole)` at level 2 | the time with `if` and `error` | 0.285 s against 0.2857 s: -0.2 %. Without a check: 0.2515 s | yes |
 | 3 | the same executable at level 0 | the bytes of the method without the condition | the same 152,225 bytes | yes |
 | 4 | `test --safety 1` after `test`, 10,000 functions of which 1,000 have a condition | 0.2 ms for each method with a condition: 200 ms. It was 50 ms | 149 ms | yes, with the limit that the owner chose |
-| 5 | the executable of a program without conditions | 300 bytes more than before this plan | 12,288 bytes more, all from steps 1 to 3 | **no** |
+| 5 | the executable of a program without conditions | 12,300 bytes more than before this plan, fixed. It was 300 bytes | 12,288 bytes more, all from steps 1 to 3 | yes, with the limit that the owner chose |
 | 6 | the compile of the compiler with its 79 conditions, at level 2 against level 0 | 3 % slower | 0.3 % for the part in the machine code of the compiler, 0.6 % for the whole compile | yes |
 
 - **Measure 1** for each land, the medians of the two rounds before against after:
@@ -1009,4 +1009,4 @@ turns.
   3. `giulia` holds two small run processes, with and without the printer, and a build takes the one without when no check of its level gives a
      value. This is a new mechanism.
 
-  The assistant proposes way 1. It waits for the word of the owner.
+  **Decision of the owner, 2026-12-20: way 1.** The limit of measure 5 in section 11 is now a fixed 12,300 bytes, and 12,288 bytes holds.
