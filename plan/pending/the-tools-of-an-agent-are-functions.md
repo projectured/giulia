@@ -1144,6 +1144,27 @@ of the comparisons give each name one type.
   the test now changes `is_sign` and not `is_signed`, for example.
 - So the test had only about 50 MB of room before the change.
 
+**What holds the memory,** measured on 2026-12-20 on the word of the owner ("yes, measure what holds the memory first"):
+
+- At the peak, the process of the test has 3,097 MB of anonymous memory. Julia's live data is 38 MB, its compiled code 3 MB, and `malloc` has
+  120 MB. Two mappings have 2,740 MB: the regions of [CompilerMemory.jl](../../src/CompilerMemory.jl), 16 GB each, which hold the values of the
+  compiler when its machine code runs in this process. ExplanationTest uses the server in Julia, so this code runs in the process of the test.
+- The steps, each measured after two collections of Julia:
+
+  | Step | Memory of the process |
+  | --- | --- |
+  | start | 207 MB |
+  | `main` has the compiler and its tests, and they pass | 1,310 MB |
+  | 6 edits of one function, each with the tests and the text from before | 1,323 MB |
+  | the branch `harmless`: 72 functions change | 2,484 MB |
+  | `explain` on `harmless` | 2,707 MB |
+  | `delete-branch harmless` and `delete-branch fault` | 2,707 MB |
+  | the end of the server | 277 MB |
+
+- The cause: `get_branch_state!` checks the program of a branch from the state of a known branch, and a call of the compiler puts all that it makes
+  into the region of its arguments. So the values of each branch go into the region of the first program. A region becomes free only as a whole,
+  so the delete of a branch frees nothing, and only the end of the server frees the memory. `runtests.jl` has one limit for all files.
+
 SeedTest is near its limit of 60 s in both versions: 52.5 to 63.4 s without the change, and 56.4 to 59.6 s with
 the form that stays, as the load changes.
 
