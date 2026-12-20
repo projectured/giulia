@@ -36,7 +36,7 @@ BinderTest           over the limit of 60 s  62.1 s
 
 ## How the test command works
 
-[TestFiles.jl](../../test/TestFiles.jl) has the list of the 37 files, and says which 13 need the setting `copy limit=0`. These tests say which
+[TestFiles.jl](../../test/TestFiles.jl) has the list of the 38 files, and says which 13 need the setting `copy limit=0`. These tests say which
 functions an edit compiles, so they hold only when no function is copied into another. The command gives them the setting in the variable
 `GIULIA_SETTINGS`. [runtests.jl](../../test/runtests.jl) gives each file a
 process of its own. At most 8 run at the same time, and fewer on a machine with fewer free cores or less free memory. A file has limits: 60 s and
@@ -61,6 +61,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `StoreUse.jl` | a store for a test, the run process, and the check of the code file |
 | `ServerUse.jl` | a server for a test, its commands, and a program that runs |
 | `NewServerUse.jl` | the server in the language for a test: its build, and its start with a seed and with settings of the compiler |
+| `CloneUse.jl` | a clone of this commit as a person makes it, with a seed, and the start of its server in rounds |
 | `JuliaComparison.jl`, `JuliaReader.jl`, `StockJulia.jl` | the same program in stock Julia; the same text with the parser of Julia; the functions of the language that stock Julia does not have |
 | `GitUse.jl` | a git repository for a test, and the stores that share their programs through it |
 | `LanguageRun.jl`, `MachineCode.jl` | the calls of compiled functions, in the run process and in the test process |
@@ -103,10 +104,10 @@ Some kinds of tests are special:
 - **The memory:** each run process searches for free memory after each 100 values, moves each page that can move, puts a pattern into each free page,
   and checks its values after each call. Two functions of [LanguageTest.jl](../../test/LanguageTest.jl) make 20 MB of short-lived values in a run of 1 MB.
   The first one ends only when the search gives their memory back. The second one keeps each 100th value, so it ends only when the moves empty the pages.
-- **The checks:** a test of the text shows the check at the start of a function, of a copy and of the code for a traced run, and after the blocks of
-  each kind of loop. The language program gives the results of stock Julia with a search at each check ([LanguageTest.jl](../../test/LanguageTest.jl)).
+- **The checks:** a test of the text shows the check at the start of a function that calls a function, of its copy and of the code for a traced
+  run, no check in a function that calls none, and the checks after the blocks of each kind of loop. The language program gives the results of stock Julia with a search at each check ([LanguageTest.jl](../../test/LanguageTest.jl)).
 - **The seed:** the seed in git starts a clone of this commit, and the compiler of the clone compiles itself to the same bytes. A source with an
-  error stops the start with the error ([SeedTest.jl](../../test/SeedTest.jl)).
+  error stops the start with the error ([SeedTest.jl](../../test/SeedTest.jl), [CloneTest.jl](../../test/CloneTest.jl)).
 - **An executable:** [BuildTest.jl](../../test/BuildTest.jl) builds a program and runs the file, also in a container of `bwrap` with only the C library
   and its loader. Two builds of one program give the same bytes, and a build after an edit of one function compiles one function. A machine where
   `bwrap` can not make a container skips this test. It also runs a small round of the comparisons `executables` and `builds`. With the variable

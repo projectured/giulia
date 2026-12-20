@@ -1105,7 +1105,7 @@ the second one.
   shows that the seed can compile the source.
 - **Cost:** the first start of a clone compiles the whole server one time, or two times when the seed has another compiler. The second probe of step 3
   needed 4.4 s on two cores for one time, and 8.6 s for two.
-- **Shown by:** [SeedTest.jl](../../test/SeedTest.jl): "the seed in git starts a clone of this commit", and a source with an error, which stops the start
+- **Shown by:** [CloneTest.jl](../../test/CloneTest.jl): "the seed in git starts a clone of this commit", and a source with an error, which stops the start
   with the error.
 
 ## 83. The server and a seed have the code of each x86-64 processor

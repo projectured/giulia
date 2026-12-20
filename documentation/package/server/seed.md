@@ -35,7 +35,7 @@ language, the old seed can not compile the server. Such a change needs two commi
 1. The compiler learns the new part, and no code uses it. A clone of this commit starts with the old seed, and its `write-seed` gives the new seed.
 2. The server uses the new part, and the commit has the new seed.
 
-The test "the seed in git starts a clone of this commit" in [SeedTest.jl](../../../test/SeedTest.jl) fails for a commit that needs a new seed and has none. A probe
+The test "the seed in git starts a clone of this commit" in [CloneTest.jl](../../../test/CloneTest.jl) fails for a commit that needs a new seed and has none. A probe
 showed both commits with the operator `%`.
 
 ## The seed in git
