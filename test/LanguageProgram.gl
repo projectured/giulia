@@ -56,6 +56,18 @@ function describe(number::UInt32)
     return make_number_text(Int(number))
 end
 
+function describe(number::Int8)
+    return make_number_text(Int(number))
+end
+
+function describe(number::Int16)
+    return make_number_text(Int(number))
+end
+
+function describe(number::UInt16)
+    return make_number_text(Int(number))
+end
+
 function describe(number::UInt64)
     return combine_texts([make_number_text(Int(number >>> 1)), "*2+", make_number_text(Int(number & UInt64(1)))])
 end

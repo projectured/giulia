@@ -870,6 +870,8 @@ function find_operation_type!(checker::FunctionChecker, node::Node)
     elseif node.name == NAME_NOT
         check_type_of!(checker, node.children[1], NAME_BOOL, describe_operator(checker, node))
         return NAME_BOOL
+    elseif node.name == NAME_MINUS && length(node.children) == 1
+        return find_negation_type!(checker, node)
     elseif node.name == NAME_ISA
         find_value_type!(checker, node.children[1])
         find_type!(checker, node.children[2].name, node.children[2])
@@ -894,6 +896,19 @@ function find_operation_type!(checker::FunctionChecker, node::Node)
         return NAME_BOOL
     end
     return find_number_type!(checker, node, node.name == NAME_AMPERSAND || node.name == NAME_BAR)
+end
+
+# `-x` has the type of its number.
+function find_negation_type!(checker::FunctionChecker, node::Node)
+    type = find_value_type!(checker, node.children[1])
+    if type == 0 || is_number_type(type)
+        return type
+    elseif is_open_type(checker.program, type)
+        add_open_value_error!(checker, node.children[1], type, describe_operator(checker, node))
+        return 0
+    end
+    add_check_error!(checker, node, combine_texts(["`-` needs a number, it gets ", get_text(checker.program.names, type)]))
+    return 0
 end
 
 function describe_operator(checker::FunctionChecker, node::Node)

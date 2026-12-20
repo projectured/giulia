@@ -607,7 +607,8 @@ end
 
     @testset "the print is the one of Julia" begin
         instance = start_instance(compiled)
-        codes = ["5", "Int32(-5)", "UInt8(7)", "UInt32(9)", "UInt64(11)", "true", "[true, false]", "UInt8[]", "[UInt8(1), UInt8(255)]", "[[1, 2], Int[]]",
+        codes = ["5", "Int32(-5)", "UInt8(7)", "UInt32(9)", "UInt64(11)", "Int8(-5)", "Int16(-300)", "UInt16(7)", "[Int8(1), Int8(-128)]",
+                 "[UInt16(65535)]", "true", "[true, false]", "UInt8[]", "[UInt8(1), UInt8(255)]", "[[1, 2], Int[]]",
                  "[Int[]]", "Vector{Int}[]", "[[UInt8(1)]]", "[Int32(1)]", "[UInt64(1)]", "make_wide()", "[make_wide(), make_wide()]", "Empty()",
                  "[Empty(), Empty()]", "Empty[]", "Point(1, -2)", "[Point(1, 2)]", "[[Point(1, 2)]]", "make_table(0)", "make_table(25)",
                  "make_table(25).rows", "make_table(21).rows", "make_table(20).rows", "[make_table(2), make_table(1)]", "make_tree()",

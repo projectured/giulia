@@ -162,7 +162,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
     @testset "an expression is in the table of the language" begin
         for (expression, message) in (
                 "a / 2" => "the operators are", "a % 2" => "the operators are", "a in a" => "", "a'" => "the operators are",
-                "-a" => "`0 - value`", "+a" => "two values", "==(a, a, a)" => "two values", "<(a)" => "two values",
+                "+a" => "two values", "==(a, a, a)" => "two values", "<(a)" => "two values",
                 "1 < a < 3" => "two values at a time", "b ? 1 : 2" => "gives no value", "(x = 1)" => "gives no value",
                 "1.5" => "decimal `Int`", "1.5f0" => "decimal `Int`", "0x10" => "decimal `Int`", "0b1" => "decimal `Int`",
                 "'c'" => "", "2a" => "", "(a, a)" => "", "f(a...)" => "", "f(a; b)" => "", "f(a = 1)" => "gives no value", "a .+ a" => "", "x -> x" => "",
@@ -178,6 +178,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
             @test is_rejected(in_function("return $expression"), 2, message)
         end
         @test is_rejected(in_function("GC.gc(true, true)\nreturn 1"), 2, "`GC.gc` needs 0 or 1 values")
+        @test isempty(find_read_errors(in_function("return -a")))
         @test isempty(find_read_errors(in_function("GC.gc()\nGC.gc(false)\nreturn 1")))
     end
 

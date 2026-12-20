@@ -37,7 +37,7 @@ A function whose name starts with `test_` and that has no argument is a test. A 
 
 | Type | What it is |
 | --- | --- |
-| `Int`, `UInt8`, `Int32`, `UInt32`, `UInt64` | the five types of numbers |
+| `Int`, `Int32`, `Int16`, `Int8`, `UInt64`, `UInt32`, `UInt16`, `UInt8` | the eight types of whole numbers. `Int8` and `Int16` print as a number, `UInt8` and `UInt16` as `0x05` and `0x0005`, as in Julia. |
 | `Bool` | `true` or `false` |
 | `String` | a text. Its bytes do not change. |
 | `Ptr{UInt8}` | an address for C |
@@ -84,7 +84,7 @@ place of an open type is an address also, and a number there gets a box
 | Expression | Form |
 | --- | --- |
 | a number, a `Bool`, a text | `12`, `1_000`, `true`, `"text"`. A text has `\n`, `\t`, `\r`, `\\`, `\"` and `\$` as the only signs that start with `\`. |
-| an operator | `+`, `-`, `*`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `&&`, `\|\|`, `!`, `&`, `\|`, `<<`, `>>>` |
+| an operator | `+`, `-`, `-x`, `*`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `&&`, `\|\|`, `!`, `&`, `\|`, `<<`, `>>>` |
 | a function for numbers | `div`, `rem`, `xor` |
 | a change of the type of a number | the type as a function, such as `Int(x)` and `UInt8(x)`. A number that does not fit ends the run. |
 | a new struct | the name of the struct with a value for each field, or with the values of one of its methods; `new(...)` with a value for each field in a method of the struct |
@@ -120,6 +120,7 @@ no error of its own, and it can not run.
 | Message | When |
 | --- | --- |
 | `this is not in the language` | a construct of Julia that the language does not have |
+| ``write `*` between a number or a text and the value after it`` | a value right after a number or a text, which Julia reads as a product, such as `2x` |
 | ``the top level holds only `struct`, `abstract type`, `function` and `const` `` | another construct at the top level |
 | ``write a struct as `struct Name` or `struct Name <: Supertype`, …`` | another form of struct |
 | ``write an abstract type as `abstract type Name end` or …`` | another form of abstract type |

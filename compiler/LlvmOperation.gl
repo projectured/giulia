@@ -42,7 +42,12 @@ function write_plus!(writer::LlvmWriter, node::Node)
     return write_operation!(writer, node, "add ")
 end
 
+# `-x` of a whole number is `0 - x`.
 function write_minus!(writer::LlvmWriter, node::Node)
+    if length(node.children) == 1
+        value = write_value!(writer, node.children[1])
+        return add_value!(writer, ["sub ", get_value_type(writer, node.children[1]), " 0, ", value])
+    end
     return write_operation!(writer, node, "sub ")
 end
 
@@ -71,10 +76,6 @@ function write_comparison!(writer::LlvmWriter, node::Node, comparison::String)
         return write_operation!(writer, node, combine_texts(["icmp s", comparison]))
     end
     return write_operation!(writer, node, combine_texts(["icmp u", comparison]))
-end
-
-function is_signed(type::Int)
-    return type == NAME_INT || type == NAME_INT32
 end
 
 function write_equal!(writer::LlvmWriter, node::Node)
@@ -267,29 +268,41 @@ function write_conversion!(writer::LlvmWriter, node::Node)
     value = write_value!(writer, node.children[1])
     note_node!(writer, node)
     wide = write_wide!(writer, from, value, is_signed(from))
-    if from == node.name || from == NAME_BOOL || from == NAME_UINT8 || from == NAME_INT32 && node.name == NAME_INT
+    if from == NAME_BOOL || holds_each_number(node.name, from)
         return write_narrow!(writer, node.name, wide)
-    elseif is_signed(from) && node.name == NAME_INT32
-        # The numbers from -2^31 to 2^31 - 1 are those from 0 to 2^32 - 1 after this addition.
-        moved = add_value!(writer, ["add i64 ", wide, ", 2147483648"])
-        write_check!(writer, ["icmp ult i64 ", moved, ", 4294967296"], FAULT_NUMBER, wide, "0")
-    elseif is_signed(from) || node.name != NAME_UINT64
+    elseif is_signed(from) && is_signed(node.name)
+        # The numbers from -2^(n-1) to 2^(n-1) - 1 are those from 0 to 2^n - 1 after this addition.
+        half = make_number_text(1 << (count_number_bits(node.name) - 1))
+        moved = add_value!(writer, ["add i64 ", wide, ", ", half])
+        write_check!(writer, ["icmp ult i64 ", moved, ", ", make_number_text(1 << count_number_bits(node.name))], FAULT_NUMBER, wide, "0")
+    else
         write_check!(writer, ["icmp ult i64 ", wide, ", ", get_limit(node.name)], FAULT_NUMBER, wide, "0")
     end
     return write_narrow!(writer, node.name, wide)
 end
 
-# The first number that does not fit into a type. The bits of a negative number mean a number from 2^63 on here, so it fits into no
-# type that this function is asked for. The last limit is 2^63.
-function get_limit(type::Int)
-    if type == NAME_UINT8
-        return "256"
-    elseif type == NAME_INT32
-        return "2147483648"
-    elseif type == NAME_UINT32
-        return "4294967296"
+# Whether a number type holds each number of another one.
+function holds_each_number(type::Int, other::Int)
+    bits = count_number_bits(type)
+    other_bits = count_number_bits(other)
+    if is_signed(other)
+        return is_signed(type) && bits >= other_bits
+    elseif is_signed(type)
+        return bits > other_bits
     end
-    return "-9223372036854775808"
+    return bits >= other_bits
+end
+
+# The first number that does not fit into a type, from a number of the other sign. The bits of a negative number mean a number from 2^63 on
+# here, so it fits into no type that this function is asked for. The last limit is 2^63.
+function get_limit(type::Int)
+    bits = count_number_bits(type)
+    if bits == 64
+        return "-9223372036854775808"
+    elseif is_signed(type)
+        return make_number_text(1 << (bits - 1))
+    end
+    return make_number_text(1 << bits)
 end
 
 # Write a check. The run ends when the condition is false, and the report gets the fault and two numbers.
@@ -430,10 +443,7 @@ function write_division!(writer::LlvmWriter, node::Node)
         divisor = add_value!(writer, ["select i1 ", is_minus_one, ", ", type, " 1, ", type, " ", right])
         return add_value!(writer, ["srem ", type, " ", left, ", ", divisor])
     end
-    smallest = make_number_text(SMALLEST_INTEGER)
-    if node.type == NAME_INT32
-        smallest = "-2147483648"
-    end
+    smallest = make_number_text(0 - (1 << (count_number_bits(node.type) - 1)))
     is_smallest = add_value!(writer, ["icmp eq ", type, " ", left, ", ", smallest])
     is_too_large = add_value!(writer, ["and i1 ", is_minus_one, ", ", is_smallest])
     write_check!(writer, ["xor i1 ", is_too_large, ", true"], FAULT_DIVISION, "0", "0")

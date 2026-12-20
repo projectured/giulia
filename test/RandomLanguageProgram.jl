@@ -1,7 +1,7 @@
 # Makes random programs that use each part of the language. The programs are correct, and most of their runs end without an error.
 # Each function calls only functions before it, and each loop counts its passes, so each run ends.
 
-const NUMBER_TYPES = ["Int", "UInt8", "Int32", "UInt32", "UInt64"]
+const NUMBER_TYPES = ["Int", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16"]
 
 struct LanguageStruct
     name::String
@@ -250,7 +250,7 @@ end
 "The smallest values of a type, for the end of the depth."
 function make_smallest_value(generator, variables, type)
     type in ("Int", "Bool", "String") && return make_literal(generator, type)
-    type in NUMBER_TYPES && return "$type($(choose(generator, (0, 1, 2, 7, 127, 200))))"
+    type in NUMBER_TYPES && return "$type($(choose(generator, type == "Int8" ? (0, 1, 2, 7, 100, 127) : (0, 1, 2, 7, 127, 200))))"
     is_array(type) && return "$(get_element(type))[]"
     return "$type($(join((make_smallest_value(generator, variables, field) for field in find_struct_of(generator, type).field_types), ", ")))"
 end
@@ -275,7 +275,7 @@ function make_value(generator, variables, type, depth)
         append!(choices, fill(() -> "($(part(type)) $(choose(generator, ("+", "-", "*", "&", "|"))) $(part(type)))", 3))
         push!(choices, () -> "xor($(part(type)), $(part(type)))", () -> "($(part(type)) $(choose(generator, ("<<", ">>>"))) $(choose(generator, (0, 1, 3, 8, 40, -2, part("Int")))))",
               () -> "$(choose(generator, ("div", "rem")))($(part(type)), $(type == "Int" ? choose(generator, (2, 3, 10, -1)) : "$type($(choose(generator, (2, 3, 10))))"))",
-              () -> make_conversion(generator, type, part))
+              () -> make_conversion(generator, type, part), () -> "-($(part(type)))")
         has_chance(generator, 0.05) && push!(choices, () -> "$(choose(generator, ("div", "rem")))($(part(type)), $(part(type)))")
     end
     if type == "Int"

@@ -951,8 +951,10 @@ end
 
 # C has small numbers in a whole register.
 function get_c_attribute(type::Int)
-    if type == NAME_BOOL || type == NAME_UINT8
+    if type == NAME_BOOL || type == NAME_UINT8 || type == NAME_UINT16
         return " zeroext"
+    elseif type == NAME_INT8 || type == NAME_INT16
+        return " signext"
     end
     return ""
 end

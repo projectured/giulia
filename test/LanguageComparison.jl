@@ -4,10 +4,11 @@
 load_helpers("Example", "JuliaReader", "LanguageRun", "LanguageText", "RandomEdit", "RandomLanguageProgram", "RandomProgram")
 
 # The new reader knows more rules than the syntax. These are parts of the messages of these rules.
-const LANGUAGE_RULES = r"before it has a value|can never run|two times|ends without|is a variable here|needs (a|one|two|\d) value|`0 - value`|no loop is around|gives no value|no definition|nothing uses this value|can not be a name|Julia uses it|is a (type|function) of the language|there are two|number of values|C takes and gives|empties the array"
+const LANGUAGE_RULES = r"before it has a value|can never run|two times|ends without|is a variable here|needs (a|one|two|\d) value|no loop is around|gives no value|no definition|nothing uses this value|can not be a name|Julia uses it|is a (type|function) of the language|there are two|number of values|C takes and gives|empties the array"
 # It also rejects some forms on purpose: a name with other letters than those of ASCII, a text with other signs after `\\`, `const`
-# before a new line, a name in parentheses after `for`, and a bracket after the head of a construct in the same line.
-const FORM_RULES = r"a name holds only the letters|a text has the form|write a loop as|write a constant as|missing before this bracket|missing after this text"
+# before a new line, a name in parentheses after `for`, a bracket after the head of a construct in the same line, and a value right after a number
+# or a text, which Julia reads as a product.
+const FORM_RULES = r"a name holds only the letters|a text has the form|write a loop as|write a constant as|missing before this bracket|missing after this text|write `\*` between"
 # `in`, `isa` and `where` are no names, a keyword is no type, a name after a `.` has no `:` and stands after one new line at most, a product
 # has its `*`, `!` stands in the line of its value and before no list, and no line in an array starts with an operator.
 const STRICTER_TEXTS = r"\b(in|isa|where)\b|::\s*(break|return|continue|function|global)\b|\.\s*(:|\n\s*\n)|\d[a-zA-Z_(]|([)\]}]|true|false)[\w(]|!\s*\n|!\(.*,\s*\)|\n\s*[-+*<>=!&|]"

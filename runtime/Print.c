@@ -10,7 +10,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum Kind { KIND_INT = 1, KIND_BOOL, KIND_UINT8, KIND_INT32, KIND_UINT32, KIND_UINT64, KIND_TEXT, KIND_POINTER, KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT };
+enum Kind {
+    KIND_INT = 1, KIND_BOOL, KIND_UINT8, KIND_INT32, KIND_UINT32, KIND_UINT64, KIND_TEXT, KIND_POINTER, KIND_INT8, KIND_INT16, KIND_UINT16,
+    KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT
+};
 
 typedef struct {
     int64_t kind, size, element;        // `element` is the place of the type of the elements of an array
@@ -293,6 +296,24 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
         memcpy(&number, value, sizeof number);
         char bytes[16];
         put_bytes(printer, bytes, snprintf(bytes, sizeof bytes, "%" PRId32, number));
+        break;
+    }
+    case KIND_INT16: {
+        int16_t number;
+        memcpy(&number, value, sizeof number);
+        char bytes[8];
+        put_bytes(printer, bytes, snprintf(bytes, sizeof bytes, "%d", number));
+        break;
+    }
+    case KIND_INT8: {
+        char bytes[8];
+        put_bytes(printer, bytes, snprintf(bytes, sizeof bytes, "%d", *(const int8_t *)value));
+        break;
+    }
+    case KIND_UINT16: {
+        uint16_t number;
+        memcpy(&number, value, sizeof number);
+        put_format(printer, "0x%0*" PRIx64, number, 4);
         break;
     }
     case KIND_BOOL:

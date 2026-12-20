@@ -115,8 +115,9 @@ end
 # ------------------------------------------------------------------------------------------------------------------------ the two runs
 
 # The kinds of types in `runtime/TracedRun.h`.
-const TYPE_KINDS = Dict("nothing" => 1, "Int" => 2, "UInt8" => 3, "Int32" => 4, "UInt32" => 5, "UInt64" => 6, "Bool" => 7, "String" => 8, "Ptr{UInt8}" => 9)
-const KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT = 10, 11, 12
+const TYPE_KINDS = Dict("nothing" => 1, "Int" => 2, "UInt8" => 3, "Int32" => 4, "UInt32" => 5, "UInt64" => 6, "Int8" => 7, "Int16" => 8, "UInt16" => 9,
+                        "Bool" => 10, "String" => 11, "Ptr{UInt8}" => 12)
+const KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT = 13, 14, 15
 
 "A call in an answer of the run process. `node` is the number of the expression that the function computes, or 0."
 struct TracedCall

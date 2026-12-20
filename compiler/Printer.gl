@@ -493,7 +493,12 @@ function print_typed_name!(printer::Printer, node::Node)
 end
 
 function print_call!(printer::Printer, node::Node, rest::Int)
-    if is_operation(node)
+    if node.name == NAME_MINUS && length(node.children) == 1
+        # `-1` is a number, and `-(1)` is the minus before a number.
+        value = node.children[1]
+        print!(printer, "-")
+        print_value!(printer, value, is_operation(value) || value.kind == NODE_INTEGER, rest)
+    elseif is_operation(node)
         print_operation!(printer, node, rest)
     elseif node.name == NAME_NOT
         print!(printer, "!")

@@ -16,7 +16,7 @@ A program goes into git as text with its numbers, and comes back as the same thi
 ([the-program-is-a-bound-database.md](../../plan/done/the-program-is-a-bound-database.md)).
 
 **The compiler in its own language.** It compiles itself, and its machine code gives the same bytes as the run of its source in Julia. The
-language has structs, texts, arrays, five types of numbers, loops and calls of C
+language has structs, texts, arrays, eight types of whole numbers, loops and calls of C
 ([the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md), steps 1 to 4).
 
 **Abstract types.** The language has abstract types, `Any`, unions and `nothing`. A call with values of exact types gets the method that

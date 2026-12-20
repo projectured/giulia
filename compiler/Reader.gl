@@ -805,9 +805,7 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
             add_code_error!(reader.reading, node, "`!` needs one value")
         end
     elseif is_operator(node.name)
-        if node.name == NAME_MINUS && count == 1
-            add_code_error!(reader.reading, node, "write `0 - value`")
-        elseif count != 2
+        if count != 2 && !(node.name == NAME_MINUS && count == 1)
             add_code_error!(reader.reading, node, combine_texts(["`", name, "` needs two values"]))
         end
     elseif node.name >= FIRST_SIGN && node.name <= LAST_SIGN

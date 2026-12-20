@@ -382,7 +382,7 @@ the step stops for a decision of the owner.
 
 **The parts.** Each one ends with its tests green, the documents up to date, and one commit.
 
-- [ ] **Part 1:** whole numbers of 8 and 16 bits, and `-x`.
+- [x] **Part 1:** whole numbers of 8 and 16 bits, and `-x`. Done on 2026-12-20.
 - [ ] **Part 2:** floats in the compiler and in the run process.
 - [ ] **Part 3:** the print of a float, which is the copy from Julia.
 - [ ] **Part 4:** characters.
@@ -399,6 +399,20 @@ the step stops for a decision of the owner.
 | print | `Print.c` writes `Int8` and `Int16` as numbers, and `UInt16` as `0x0005`, as `repr` of Julia. |
 
 The new fixed names change the numbers of the names after them. The store does not change, as with `hasmethod` of plan B.
+
+What the implementation found:
+
+- The kinds of a value in the description of a type had a constant for each plain type in `Request.gl`. Now the place of a type in the list of
+  `get_value_kind` gives its kind, and only the kinds of an array and of a struct have a constant. So a new plain type adds one entry to that
+  list, to `enum Kind` of `Print.c`, to `TypeKind` of `TracedRun.h` and to `StateType` of `ProgramRun.c`, with the lists of the server and of
+  the Julia package that read them.
+- A change of type with two signed types adds 2^(bits − 1) to the value and compares it with 2^bits, so one test finds a value that does not
+  fit at both ends.
+- In C, `Bool`, `UInt8` and `UInt16` go with `zeroext`, and `Int8` and `Int16` with `signext`, as the calling convention of C needs.
+- The comparison with Julia found a program where `-x` stands after a text: `-"a"f(1)`. Julia reads it as a product. Before, the message
+  of `-` made the language stricter there. Now the parser gives the message ``write `*` between a number or a text and the value after it``,
+  and the comparison knows it as a form of Julia that the language does not have.
+- `SeedTest` needs 47 to 56 s of its limit of 60 s when all 37 files run together. The part did not measure whether that is new.
 
 ### Part 2: floats in the compiler and in the run process
 

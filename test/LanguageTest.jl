@@ -182,7 +182,10 @@ const LIMIT_VALUES = Dict(
     "Int32" => "Int32(" .* ["0", "1", "-1", "2", "-3", "7", "100", "2147483647", "-2147483648", "255", "256"] .* ")",
     "UInt8" => "UInt8(" .* ["0", "1", "2", "3", "7", "100", "127", "128", "255"] .* ")",
     "UInt32" => "UInt32(" .* ["0", "1", "2", "3", "7", "100", "255", "256", "2147483648", "4294967295"] .* ")",
-    "UInt64" => [("UInt64(" .* ["0", "1", "2", "3", "7", "100", "255", "256", "4294967296", "9223372036854775807"] .* ")"); "(UInt64(0) - UInt64(1))"; "(UInt64(1) << 63)"])
+    "UInt64" => [("UInt64(" .* ["0", "1", "2", "3", "7", "100", "255", "256", "4294967296", "9223372036854775807"] .* ")"); "(UInt64(0) - UInt64(1))"; "(UInt64(1) << 63)"],
+    "Int8" => "Int8(" .* ["0", "1", "-1", "2", "-3", "7", "100", "127", "-128"] .* ")",
+    "Int16" => "Int16(" .* ["0", "1", "-1", "2", "-3", "7", "255", "256", "32767", "-32768"] .* ")",
+    "UInt16" => "UInt16(" .* ["0", "1", "2", "3", "7", "255", "256", "32768", "65535"] .* ")")
 const SHIFT_DISTANCES = [-9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
 const OPERATORS_OF_NUMBERS = ["+", "-", "*", "<", "<=", ">", ">=", "==", "!=", "&", "|"]
 
@@ -191,7 +194,7 @@ function make_number_program()
     parts, calls = String[], Pair{String,String}[]
     for (type, values) in LIMIT_VALUES
         push!(parts, "function get_$type()\nreturn [$(join(values, ", "))]\nend\n")
-        operations = [[operator => "left $operator right" for operator in OPERATORS_OF_NUMBERS]; "xor" => "xor(left, right)"]
+        operations = [[operator => "left $operator right" for operator in OPERATORS_OF_NUMBERS]; "xor" => "xor(left, right)"; "-" => "-left"]
         lines = ["append_text!(bytes, describe($text))\nappend_byte!(bytes, 32)\n" for (_, text) in operations]
         push!(parts, "function run_$type(text::String)\nbytes = UInt8[]\nfor left in get_$type()\nfor right in get_$type()\n$(join(lines))end\nend\nreturn make_text(bytes)\nend\n")
         push!(calls, "run_$type" => "")
