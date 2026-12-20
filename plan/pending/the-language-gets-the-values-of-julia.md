@@ -707,5 +707,11 @@ with keywords or default values is no test, also when it has no positional argum
     of an open type. The comparisons `language` 100, `questions` 20 and `memory` 10 gave no difference. `servers` 10 found 2 differences,
     with the seeds 1003 and 1009, and `main` d8cb361 has the same two: an error about a `provides` that only the server in Julia gives.
 - [ ] **Part 3:** keywords: the body, the small codes and the checks of the caller.
+  - **Open question to the owner, 2026-12-20:** how a caller gets a keyword error at its call. The two sentences "a caller reads only the
+    result type of the slot that it calls" and "the caller checks the keywords" above can not both hold, because the caller then does not
+    know the keywords of the method. The proposal of the assistant: the slot of a call is named by the types of its values, also for the
+    keywords, as `draw(String; size::Int)` (decision 19). The result type of this slot is a type, or the text of the error for the call, such
+    as "draw(String) has no keyword weight". The four readers of `ASK_RESULT_TYPE` handle this text. Other ways: a new question with the
+    keywords of a method, which each call must read, or a stop of the run, as in Julia.
 - [ ] **Part 4:** the proof. A test of the server shows each row of the table of section 6: what compiles after each edit. The random programs
   get default values and keywords, and the comparisons `language`, `printer` and `reader` run. Decision 57 becomes "built".
