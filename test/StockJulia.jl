@@ -29,7 +29,8 @@ end
 """
 Give each method of an expression the checks of its conditions, as the language runs them: each `requires` at the start, in its order, and each
 `provides` when the method gives its value. The rest of the body runs as a function of its own, so that a `return` in it gives its value to the
-checks. A broken condition is an `ErrorException` with the reason of the language.
+checks. A broken condition is an `ErrorException` with the reason of the language. Stock Julia has no safety levels, so it checks each condition
+at its level, the second argument, as the language does at level 2.
 """
 function add_condition_checks(expression)
     expression isa Expr || return expression

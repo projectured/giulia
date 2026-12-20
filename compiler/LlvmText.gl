@@ -43,14 +43,15 @@ mutable struct LlvmWriter
     helpers::Vector{Int}
     is_traced::Bool                          # the code is for a traced run
     request::RequestLayout                   # empty for a function
-    result_conditions::Vector{Node}          # each `provides` of the method, which runs at each end of the function
+    result_conditions::Vector{Node}          # each `provides` of the method whose check runs at its level, which runs at each end of the function
+    result_places::Vector{Int}               # and the place of each one in the part
     result_target::Int                       # while a `provides` runs: the place of the name of the result in the variables, else 0
     result_value::String                     # and the value that the function gives
     has_nothing::Bool                        # the constant `nothing` of the function is in the text
 end
 
 function write_function_code(checker::FunctionChecker, is_traced::Bool)
-    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], is_traced, make_request_layout(), Node[], 0, "", false)
+    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], is_traced, make_request_layout(), Node[], Int[], 0, "", false)
     arguments = checker.tree.children[1].children
     append_text!(writer.bytes, "{\nstart:\n")
     if is_traced
@@ -87,7 +88,7 @@ end
 # The text for LLVM of a request. It has the form of a caller, so the run process calls it as each caller: it reads its arguments from a block,
 # and it writes its value and the variables that it gives back into another block. A request has no slot, so it marks none.
 function write_request_code(checker::FunctionChecker, layout::RequestLayout)
-    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], false, layout, Node[], 0, "", false)
+    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], false, layout, Node[], Int[], 0, "", false)
     append_text!(writer.bytes, "{\nstart:\n")
     for index in 1:length(checker.variables)
         add_line!(writer, [get_variable(index), " = alloca ", get_llvm_type!(checker, checker.variable_types[index])])
@@ -182,6 +183,8 @@ function get_table_name(is_traced::Bool)
     return "%table"
 end
 
+const SAFETY_LEVEL = "safety level"         # the setting that says which checks of conditions run
+
 # The record of a call has this many numbers of 64 bits, and the number of the expression has this place, counted from 0. `Call` in
 # `runtime/Runtime.h` has the same.
 const CALL_SIZE = 6
@@ -234,21 +237,48 @@ function write_end!(writer::LlvmWriter, type::Int, value::String)
 end
 
 # Check each `requires` of a method, in the order of its part, and keep each `provides` for the ends of the function. The conditions stand at the
-# start of the body.
+# start of the body. Only a condition whose level is at most the safety level of the run has a check, and the check has the place of its condition in
+# the part.
 function write_conditions!(writer::LlvmWriter, body::Node)
-    count = 0
+    if length(body.children) == 0 || !is_condition(body.children[1])
+        return
+    end
+    level = get_safety_level(writer.checker.program)
+    requires_count = 0
+    provides_count = 0
     place = 1
     while place <= length(body.children) && is_condition(body.children[place])
         statement = body.children[place]
         if statement.kind == NODE_REQUIRES
-            count = count + 1
-            is_good = write_value!(writer, statement.children[1])
-            write_requires_check!(writer, statement, is_good, count)
+            requires_count = requires_count + 1
+            if get_condition_level(statement) <= level
+                is_good = write_value!(writer, statement.children[1])
+                write_requires_check!(writer, statement, is_good, requires_count)
+            end
         else
-            push!(writer.result_conditions, statement)
+            provides_count = provides_count + 1
+            if get_condition_level(statement) <= level
+                push!(writer.result_conditions, statement)
+                push!(writer.result_places, provides_count)
+            end
         end
         place = place + 1
     end
+end
+
+# The safety level of the run, from the setting `safety level`. Each condition with a level of at most this one runs.
+function get_safety_level(program::Program)
+    return read_safety_level(ask(program, ASK_SETTING, get_number!(program.names, SAFETY_LEVEL)))
+end
+
+# The safety level that the text of the setting gives: 2 unless the text is "1" or "0".
+function read_safety_level(setting::String)
+    if setting == "0"
+        return 0
+    elseif setting == "1"
+        return 1
+    end
+    return 2
 end
 
 # Check each `provides` of the method before the function ends with a value of a type. The name of the result reads this value.
@@ -264,7 +294,7 @@ function write_result_conditions!(writer::LlvmWriter, type::Int, value::String)
         end
         is_good = write_value!(writer, statement.children[1])
         writer.result_target = 0
-        write_result_check!(writer, statement, is_good, place, type, value)
+        write_result_check!(writer, statement, is_good, writer.result_places[place], type, value)
     end
 end
 

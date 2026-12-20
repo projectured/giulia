@@ -193,7 +193,8 @@ function start_instance(compiled::CompiledProgram; has_backup = true, memory_lim
     process = run(command, input, output, stderr, (control === nothing ? () : (RawFD(control),))...; wait = false)
     close(input.out)
     close(output.in)
-    header = Int64[length(compiled.slot_numbers), length(compiled.offsets), memory_limit, has_backup, control === nothing ? -1 : 3, 1, 1]
+    # The program 1 of the code file 1, and the safety level 2, which only the server reads.
+    header = Int64[length(compiled.slot_numbers), length(compiled.offsets), memory_limit, has_backup, control === nothing ? -1 : 3, 1, 1, 2]
     for (slot, offset) in compiled.offsets
         push!(header, compiled.slot_numbers[slot], offset)
     end
@@ -337,10 +338,10 @@ end
 function get_state(instance::TestInstance)
     io = request!(instance, collect(reinterpret(UInt8, Int64[3])))
     io === nothing && return nothing
-    process, memory, program, code_file, age, backup = (read(io, Int64) for _ in 1:6)
+    process, memory, program, code_file, age, backup, safety_level = (read(io, Int64) for _ in 1:7)
     name, branch = read_instance_text(io), read_instance_text(io)
     variables = [read_instance_text(io) => read_instance_text(io) for _ in 1:read(io, Int64)]
-    return (; process, memory, program, code_file, age, has_backup = backup == 1, name, branch, variables)
+    return (; process, memory, program, code_file, age, has_backup = backup == 1, safety_level, name, branch, variables)
 end
 
 "Give an instance the number of a newer program. Return the outcome, 0 or -1, the process and the reason of a refusal, or `nothing` when it is gone."

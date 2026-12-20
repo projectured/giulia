@@ -31,8 +31,8 @@ const NODE_PARAMETERS = 27                   # a name with types in braces, such
 const NODE_FUNCTION_NAME = 28                # a function without a method, as `function wrap end`
 const NODE_ABSTRACT_TYPE = 30                # its supertype, when it is written; the kind 29 is that of a group of things
 const NODE_SUPERTYPE = 31                    # `name` is the abstract type
-const NODE_REQUIRES = 32                     # the condition, at the start of the body of a method
-const NODE_PROVIDES = 33                     # the condition; `name` is the name that it gives to the result, or 0
+const NODE_REQUIRES = 32                     # the condition, and its level when it is not the default; at the start of the body of a method
+const NODE_PROVIDES = 33                     # the same; `name` is the name that it gives to the result, or 0
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an
@@ -51,6 +51,15 @@ end
 
 function make_node(kind::Int, name::Int, children::Vector{Node})
     return Node(kind, name, children, 0, 0, 0, 0, 0, 0)
+end
+
+# The number of the nodes of a tree.
+function count_nodes(node::Node)::Int
+    count = 1
+    for child in node.children
+        count = count + count_nodes(child)
+    end
+    return count
 end
 
 # Number a node and all that is in it, from `number` on. Return the next number.

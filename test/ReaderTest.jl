@@ -185,7 +185,13 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("x = 1\nrequires(a > 0)\nreturn x"), 3, "a `requires` stands only at the start of the body of a method, before each other statement")
         @test is_rejected(in_function("if b\nrequires(a > 0)\nend\nreturn a"), 3, "a `requires` stands only at the start of the body of a method")
         @test is_rejected(in_function("provides(r -> r > 0)\nrequires(a > 0)\nreturn a"), 3, "each `requires` stands before each `provides`")
-        @test is_rejected(in_function("requires(a > 0, b)\nreturn a"), 2, "a `requires` has one condition, and `)` is missing after it")
+        @test is_rejected(in_function("requires(a > 0 b)\nreturn a"), 2, "a `requires` has one condition, and `)` is missing after it")
+        # A condition can have a level, 1 or 2, as a second argument.
+        @test isempty(find_read_errors(in_function("requires(a > 0, 2)\nprovides(r -> r > a, 1)\nprovides(a > 0, 2)\nreturn a")))
+        @test is_rejected(in_function("requires(a > 0, b)\nreturn a"), 2, "the level of a condition is 1 or 2")
+        @test is_rejected(in_function("provides(r -> r > a, 3)\nreturn a"), 2, "the level of a condition is 1 or 2")
+        @test is_rejected(in_function("requires(a > 0, 0)\nreturn a"), 2, "the level of a condition is 1 or 2")
+        @test is_rejected(in_function("requires(a > 0, 2, 1)\nreturn a"), 2, "`)` is missing after the level of a `requires`")
         @test is_rejected(in_function("requires(x > 0)\nx = a\nreturn x"), 2, "a path reads x before it has a value")
         @test is_rejected(in_function("requires (a > 0)\nreturn a"), 2, "a new line or `;` is missing between two statements")
         # The name of the result is new in the method.

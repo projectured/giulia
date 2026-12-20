@@ -229,7 +229,7 @@ function print_simple_statement!(printer::Printer, node::Node)
     end
 end
 
-# Print a condition of a method as a call with one value. The name of the result stands before an arrow.
+# Print a condition of a method as a call with the condition, and the level when it is not the default. The name of the result stands before an arrow.
 function print_condition!(printer::Printer, node::Node)
     if node.kind == NODE_REQUIRES
         print!(printer, "requires(")

@@ -17,7 +17,7 @@ A program is a set of things. A **thing** is a struct, a field, a function, a me
 | place | a group, and a key in it. A field has none. |
 | content | the text of the definition, with the long numbers of things in the place of their names. A field has none. |
 | number | a small one, such as 412, that an agent can write behind the name: `wrap₄₁₂`. A method has none, because its function has it. |
-| requires | the conditions that a method needs from its caller, as the first lines of its body. An argument has its place, as `var"#2"`, in the place of its name. Only a method has it. |
+| requires | the conditions that a method needs from its caller, as the first lines of its body. An argument has its place, as `var"#2"`, in the place of its name. A level that is not the default is a second argument, as in `requires(is_sorted(values), 2)`. Only a method has it. |
 | provides | the conditions that a method gives back, after the lines of `requires`, in the same form. Only a method has it. |
 
 ```julia

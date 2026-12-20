@@ -64,6 +64,8 @@ function write_usage()
         "When the branch has a newer program, the edit is merged into it. When another agent changed the same part of a\n",
         "definition, nothing changes, and the answer has the texts of both under \"conflicts\".\n",
         "The answers of set, delete, bind and merge also have the results of the tests.\n",
+        "With --safety <level>, test, explain, run, start and build run at a safety level: 2 checks each condition of a\n",
+        "method, 1 each one with the level 1, and 0 none. The level is 2 without it. A build below 2 runs the tests first.\n",
         "<thing> is a name, such as wrap, 'wrap(Int)' or State.speed. When more than one thing has the name, the answer\n",
         "lists them with their numbers, such as ", make_example_name(), ". A definition with a number in the input of set is this thing,\n",
         "also when the name before the number is a new one.\n",

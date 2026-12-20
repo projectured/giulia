@@ -22,10 +22,11 @@ struct PassedProgram
     result::TestResult
 end
 
-# Say why a test of a branch does not pass.
-function answer_explanation(store::Store, holder::Holder, branch::String, reference::String)
+# Say why a test of a branch does not pass at a safety level. The program where the test passed last runs at the same level.
+function answer_explanation(store::Store, holder::Holder, branch::String, reference::String, level::Int)
     number = get_branch_program(store, branch)
     bound = open_held_program(holder, store, number)
+    use_safety_level!(bound, level)
     program = bound.program
     names = program.names
     meant = reference
@@ -59,7 +60,7 @@ function answer_explanation(store::Store, holder::Holder, branch::String, refere
         return make_shown_answer(show_names(bound, make_text(writer.bytes)))
     end
     new_program = make_traced_program(bound, result.used)
-    passed = find_passed_program(store, number, bound, test)
+    passed = find_passed_program(store, number, bound, test, level)
     if passed.number == 0
         report = compare_runs(store, get_text(names, test), result, [new_program])
         write_key!(writer, "passed_in")
@@ -107,7 +108,7 @@ function find_test_result(program::Program, test::Int)
     return run_and_keep_tests!(program, [test], Int[])[1]
 end
 
-function find_passed_program(store::Store, number::Int, bound::BoundProgram, test::Int)
+function find_passed_program(store::Store, number::Int, bound::BoundProgram, test::Int, level::Int)
     end_time = get_time() + SEARCH_TIME
     none = PassedProgram(0, bound, TestResult(test, 0 - 1, 0, Int[], make_no_fault()))
     # No program before the first one that got the name of the test has it.
@@ -125,6 +126,7 @@ function find_passed_program(store::Store, number::Int, bound::BoundProgram, tes
             return none
         end
         passed_bound = open_program(store, passed_number)
+        use_safety_level!(passed_bound, level)
         slot = move_name(bound, passed_bound, test)
         if is_test_slot(passed_bound.program, slot) && find_value(find_obstacles(passed_bound, list_faults(passed_bound)).error_slots, slot) == 0
             result = find_test_result(passed_bound.program, slot)

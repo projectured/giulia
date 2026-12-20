@@ -264,6 +264,9 @@ end
 # Write the state of each question that got another record or another input. A check without a parent gets the state of each question.
 function write_states!(program::Program, check::Int, line::Int, has_parent::Bool)
     link = program.store
+    if link.safety_level >= 0
+        error("a program at the safety level of a request writes no answer of a check")
+    end
     link.written_states = Int[]
     written = make_number_map()
     for number in program.answered
@@ -345,7 +348,7 @@ function store_record!(program::Program, place::Int, number::Int, answer::Int)
         end
         push!(reads, read_number)
         push!(reads, read_answer)
-        if is_stored(read.kind)
+        if has_stored_readers(read.kind)
             write_reader!(link.store, read_number, number)
         end
         index = index + 2

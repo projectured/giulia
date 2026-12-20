@@ -252,6 +252,26 @@ function open_held_program(holder::Holder, store::Store, number::Int)::BoundProg
     return open_program(store, number)
 end
 
+# Let a program run at a safety level, or at the level of the process for `PROCESS_LEVEL`. A request runs in a copy of its holder, and writes no answer of the
+# check, so the check of the branch keeps the level of the process. The answers that read the level are those of the methods with a condition.
+function use_safety_level!(bound::BoundProgram, level::Int)
+    program = bound.program
+    if get_request_level(level) == get_request_level(PROCESS_LEVEL)
+        return
+    end
+    program.store.safety_level = level
+    set_input!(program, ASK_SETTING, get_number!(program.names, SAFETY_LEVEL), make_number_text(level))
+    update_program!(program)
+end
+
+# The safety level of a request: the one that it gave, or that of the process for `PROCESS_LEVEL`.
+function get_request_level(level::Int)
+    if level == PROCESS_LEVEL
+        return read_safety_level(find_setting(SAFETY_LEVEL))
+    end
+    return level
+end
+
 # The number of the program of a branch that a read sees. In a request of an instance, the branch of the holder has the program that it had at the start
 # of the request. Otherwise it is the newest one.
 function get_read_program(store::Store, holder::Holder, branch::String)

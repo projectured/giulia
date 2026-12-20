@@ -306,9 +306,9 @@ end
 
 # -------------------------------------------------------------------------------------------------------------------------- the answer
 
-# The result of each test of a branch. The answer is good when each test passed.
-function answer_tests(store::Store, holder::Holder, branch::String)
-    answer = find_test_answer(open_held_program(holder, store, get_branch_program(store, branch)), true)
+# The result of each test of a branch, at a safety level. The answer is good when each test passed.
+function answer_tests(store::Store, holder::Holder, branch::String, level::Int)
+    answer = find_test_answer(open_held_program(holder, store, get_branch_program(store, branch)), true, level)
     return make_answer(answer.is_good, answer.value)
 end
 
@@ -318,9 +318,10 @@ struct TestAnswer
     value::JsonWriter
 end
 
-# The results of the tests of a program. A copy of this request runs them, so a fault in the run ends only the copy, and the answer says why. The program is in
-# the store already. `has_lists` gives the names of the compiled functions and of the tests that ran, and not only their number.
-function find_test_answer(bound::BoundProgram, has_lists::Bool)
+# The results of the tests of a program at a safety level, which is `PROCESS_LEVEL` for that of the process. A copy of this request runs them, so a fault in
+# the run ends only the copy, and the answer says why. The program is in the store already. `has_lists` gives the names of the compiled functions and of the
+# tests that ran, and not only their number.
+function find_test_answer(bound::BoundProgram, has_lists::Bool, level::Int)
     output = make_memory_file()
     fault = make_memory_file()
     process = copy_process()
@@ -329,6 +330,7 @@ function find_test_answer(bound::BoundProgram, has_lists::Bool)
         store = bound.program.store.store
         connect_again!(store)
         start_reading!(store)
+        use_safety_level!(bound, level)
         report = run_program_tests(bound)
         bytes = UInt8[]
         if length(report.blocked) == 0 && count_passed(report) == length(report.results)

@@ -197,6 +197,9 @@ end
     @test print_text(conditions) == conditions
     @test print_text("function f(a::Int) requires(a>0); provides( r->r>a ) ; return a+1 end") ==
           "function f(a::Int)\n    requires(a > 0)\n    provides(r -> r > a)\n    return a + 1\nend\n"
+    # A level that is not the default is a second argument, and the printer writes no default.
+    @test print_text("function f(a::Int) requires(a>0,2); requires(a>1,1); provides(r->r>a,1); provides(a>0,2); return a+1 end") ==
+          "function f(a::Int)\n    requires(a > 0, 2)\n    requires(a > 1)\n    provides(r -> r > a, 1)\n    provides(a > 0)\n    return a + 1\nend\n"
 
     sources = [read(joinpath(CompilerInJulia.FOLDER, file * ".gl"), String) for file in CompilerInJulia.FILES]
     @test compare_printed([WRITTEN_TEXT; LONG_TEXT; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 3, different = 0)

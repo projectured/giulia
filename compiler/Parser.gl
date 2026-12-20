@@ -290,7 +290,8 @@ function is_condition_start(parser::Parser)
            start.last + 1 == next.first
 end
 
-# A condition of a method, as `requires(0 <= part <= whole)`. A `provides` can give the result a name, as in `provides(share -> share <= 100)`.
+# A condition of a method, as `requires(0 <= part <= whole)`. A `provides` can give the result a name, as in `provides(share -> share <= 100)`. A level
+# that is not the default is a second argument, as in `requires(is_sorted(values), 2)`, and the node has it as a second child.
 function parse_condition!(parser::Parser)::Node
     start = take_token!(parser)
     kind = NODE_REQUIRES
@@ -310,15 +311,43 @@ function parse_condition!(parser::Parser)::Node
         take_token!(parser)
         take_token!(parser)
     end
-    condition = parse_expression!(parser, false)
+    children = [parse_expression!(parser, false)]
+    missing = combine_texts(["a `", get_text(parser.names, start.name), "` has one condition, and `)` is missing after it"])
+    if is_sign(get_token(parser), NAME_COMMA)
+        take_token!(parser)
+        level = parse_expression!(parser, false)
+        if level.kind != NODE_INTEGER || (level.name != 1 && level.name != 2)
+            return fail!(parser, "the level of a condition is 1 or 2")
+        end
+        if level.name != get_default_level(kind)
+            push!(children, level)
+        end
+        missing = combine_texts(["`)` is missing after the level of a `", get_text(parser.names, start.name), "`"])
+    end
     if !is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS)
-        return fail!(parser, combine_texts(["a `", get_text(parser.names, start.name), "` has one condition, and `)` is missing after it"]))
+        return fail!(parser, missing)
     end
     take_token!(parser)
     parser.parentheses = parser.parentheses - 1
     parser.is_in_question = was_in_question
     parser.is_in_brackets = was_in_brackets
-    return finish_node(parser, start, kind, name, [condition])
+    return finish_node(parser, start, kind, name, children)
+end
+
+# The level of a condition that its text does not give: 1 for a `requires`, and 2 for a `provides`.
+function get_default_level(kind::Int)
+    if kind == NODE_REQUIRES
+        return 1
+    end
+    return 2
+end
+
+# The level of a condition: the safety level from which on its check runs.
+function get_condition_level(statement::Node)
+    if length(statement.children) > 1
+        return statement.children[2].name
+    end
+    return get_default_level(statement.kind)
 end
 
 # A `break` or a `continue`. Julia takes no `else` behind it in the same line.

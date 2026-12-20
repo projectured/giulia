@@ -60,6 +60,10 @@ So each request gets one answer. A death after `d` loses the instance with no an
 library with threads of its own. After a failure, its variables can be changed in part, and the answer says so in the field `note`. A crash ends
 such an instance with all its variables.
 
+`giulia start <branch> <name> --safety <level>` makes an instance whose code has the checks of the conditions of this safety level
+([decision 106](../../design/architecture-decisions.md#106-a-request-runs-at-its-safety-level)). The instance keeps the level as a number of its start
+message and of its state, so each `evaluate` and `update` compiles at this level, and `instances` shows it in the field `safety`.
+
 ## The memory
 
 The instance keeps its region of memory between its requests ([memory.md](memory.md)). A value lives while a variable reaches it:

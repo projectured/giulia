@@ -183,7 +183,10 @@ a condition is data of the store, a field of a thing, and that a method has it.
   ([decision 104](../design/architecture-decisions.md#104-a-broken-condition-is-data-until-something-shows-it)). A condition only reads: the
   compiler refuses one that can change a value that existed before it, or that can have an effect outside of the program
   ([decision 105](../design/architecture-decisions.md#105-the-summary-of-a-method-comes-from-the-local-facts-of-each-method-that-it-reaches)).
-- The safety levels are planned in
+  A run has a safety level from 0 to 2, and each condition has a level of its own: `test`, `explain`, `run`, `start` and `build` take
+  `--safety <level>`, and an executable has the texts of its conditions
+  ([decision 106](../design/architecture-decisions.md#106-a-request-runs-at-its-safety-level)).
+- The proof and the measures of stage 1 are step 6 of
   [a method says what it requires and provides](../../plan/pending/a-method-says-what-it-requires-and-provides.md). Speed, the reach of an edit, and
   proved programs are three more stages, without a plan yet.
 

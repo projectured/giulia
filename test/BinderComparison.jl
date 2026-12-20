@@ -50,13 +50,14 @@ function make_random_text(random, checked)
     choice == 1 && return "const $(make_name("constant", 0.1)) = $(rand(random, 0:9))"
     choice <= 3 && return "struct $(make_name("struct", 0.1))\n" * join(" $field::$(type())\n" for field in shuffle(random, RANDOM_NAMES["field"])[1:rand(random, 0:3)]) * "end"
     # A condition reads the values of the call. A `provides` gives the result a name, which can be the name of a thing. A comment belongs to the condition
-    # below it.
+    # below it. A condition can have a level, also the default one, which the text that `show` gives does not have.
     function make_condition(kind)
         rand(random) < 0.7 && return ""
         note = rand(random) < 0.2 ? " # Bound $(rand(random, 1:3)).\n" : ""
         result = rand(random) < 0.8 ? "r" : choose_name(random, "constant")
-        kind == "provides" && return "$note provides($result -> $result == $(make_value(1)))\n"
-        return "$note requires($(make_value(1)) == $(make_value(1)))\n"
+        level = rand(random) < 0.3 ? ", $(rand(random, 1:2))" : ""
+        kind == "provides" && return "$note provides($result -> $result == $(make_value(1))$level)\n"
+        return "$note requires($(make_value(1)) == $(make_value(1))$level)\n"
     end
     # An argument or a variable can have the name of a thing.
     argument, variable = rand(random) < 0.7 ? "x" : choose_name(random, "function"), choose_name(random, "constant")

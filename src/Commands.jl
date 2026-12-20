@@ -78,6 +78,8 @@ const USAGE = """
     When the branch has a newer program, the edit is merged into it. When another agent changed the same part of a
     definition, nothing changes, and the answer has the texts of both under "conflicts".
     The answers of set, delete, bind and merge also have the results of the tests.
+    With --safety <level>, test, explain, run, start and build run at a safety level: 2 checks each condition of a
+    method, 1 each one with the level 1, and 0 none. The level is 2 without it. A build below 2 runs the tests first.
     <thing> is a name, such as wrap, 'wrap(Int)' or State.speed. When more than one thing has the name, the answer
     lists them with their numbers, such as wrap₄₁₂. A definition with a number in the input of set is this thing,
     also when the name before the number is a new one.
@@ -104,6 +106,9 @@ end
 
 function answer_command!(server::Server, arguments::Vector{String}, input::String)
     command, parameters = isempty(arguments) ? ("", String[]) : (arguments[1], arguments[2:end])
+    # This server runs at the safety level of `GIULIA_SETTINGS`.
+    command in ("test", "explain", "run", "start", "build") && "--safety" in parameters &&
+        throw(RequestException("only the server in the language takes --safety"))
     if command == "branch" && length(parameters) == 2
         return answer_branch!(server, parameters...)
     elseif command == "delete-branch" && length(parameters) == 1

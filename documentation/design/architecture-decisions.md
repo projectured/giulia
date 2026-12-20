@@ -1595,8 +1595,9 @@ after a rename:           the caller broke `0 <= part && part <= whole` of `comp
 - **Rejected:** a table of the texts of the conditions in each run, which the server writes with the names of the start of the run. Its names go stale
   when the program changes under a running instance, and the server must write it for each version of a program, also when no condition breaks.
   **Rejected:** the text of a condition in the code, because a new name of an argument then compiles the method again.
-- **Cost:** the answers of the test run, the function run, the traced run and the instance have three more numbers. `giulia run`, a server of its own
-  and an executable have no server that shows the fault, so they write the slot and the place of the condition until each gets a table of names.
+- **Cost:** the answers of the test run, the function run, the traced run and the instance have three more numbers. An executable has a table of the
+  texts of its conditions from its build ([decision 106](#106-a-request-runs-at-its-safety-level)). `giulia run` and a server of its own have no server
+  that shows the fault, so they write the slot and the place of the condition.
 - **Shown by:** "a broken condition ends the run, as in stock Julia" in [LanguageTest.jl](../../test/LanguageTest.jl), with and without copies, and
   "a broken condition, with the names of now" in [ExplanationTest.jl](../../test/ExplanationTest.jl).
 
@@ -1639,6 +1640,50 @@ end
   the object of each argument after it, which is less exact, and never wrong.
 - **Shown by:** "a condition only reads" in [CheckerTest.jl](../../test/CheckerTest.jl), with each form of a write and of an effect, and "an edit
   that lets a function write reaches only the conditions that can call it" in [QuestionTest.jl](../../test/QuestionTest.jl).
+
+## 106. A request runs at its safety level
+
+**Built in [LlvmText.gl](../../compiler/LlvmText.gl), [CodeText.gl](../../compiler/CodeText.gl), [OpenProgram.gl](../../server/OpenProgram.gl),
+[Command.gl](../../server/Command.gl) and [Build.gl](../../server/Build.gl)** by step 5 of
+[a method says what it requires and provides](../../plan/pending/a-method-says-what-it-requires-and-provides.md). **That the safety level is a setting
+of a run, with the levels 0 to 2, and that each condition has a level of its own: the owner, 2026-12-19. The way a request gives the level, the
+readers of a setting in the store, and the table of the conditions in an executable: a proposal.** A condition has the level 1 for a `requires` and 2
+for a `provides`, unless its text gives another one. A run at a level has the checks of each condition with this level or a lower one:
+
+```julia
+function search(values::Vector{Int}, value::Int)
+    requires(is_sorted(values), 2)                   # runs at level 2
+    requires(length(values) > 0)                     # runs at the levels 1 and 2
+    ...
+end
+```
+
+```
+giulia test main                 each condition
+giulia test main --safety 1      each condition with the level 1
+giulia test main --safety 0      none; the checks of the language, such as an index outside of an array, run at each level
+```
+
+- **The level is a setting of the compiler,** `safety level`, which only a method with a condition reads. The text for LLVM has only the checks that
+  run, and a copy does not count the nodes of a condition that does not run. So a method at level 0 has the code of the same method without its
+  conditions, and a method without a condition has one key for the three levels. A test result is kept under the keys of the code that ran, so the
+  results of two levels are apart.
+- **A request gives the level to the program of its copy of the holder.** `test`, `explain`, `run`, `start` and `build` take `--safety <level>`. The
+  request sets the input of the setting and updates the program. The copy writes no answer of the check, and a program at the level of a request
+  refuses to write one, so the check of a branch keeps the level of the process.
+- **The store keeps the readers of a setting.** A setting is not stored, because the settings of the process are a part of the hash of the compiler.
+  Without its readers, the input of one request marks no stored answer that read the setting.
+- **An instance keeps its level** in its start message and in its state, so each `evaluate` and `update` compiles at this level.
+- **A build below level 2 runs the tests at its level first,** because the tests must check the form of code that people run
+  ([decision 67](#67-an-executable-has-the-same-form-of-code-as-the-tests)). An executable has the texts of the conditions that its code checks, with
+  the names of the program of its build, because it has no server that puts in the names of now.
+- **Rejected:** a check of its own in the store for each level. Each level then needs a check of each program, also when no condition changed.
+  **Rejected:** a level of the server process only. An agent then needs a server for each level.
+- **The server in Julia refuses `--safety`,** as it refuses `build` and `start`. It runs at the level of `GIULIA_SETTINGS`.
+- **Cost:** a request at another level answers again each question that read the setting, in the copy of the request: the code of each method with a
+  condition and of each caller that holds a copy of it. The store has one more row in `readers` for each record that read a setting.
+- **Shown by:** "a request runs at its safety level" in [NewServerTest.jl](../../test/NewServerTest.jl), and "an executable checks the conditions of
+  its safety level, with their texts from the build" in [BuildTest.jl](../../test/BuildTest.jl).
 
 ## Open decisions
 

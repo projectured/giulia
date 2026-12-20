@@ -418,6 +418,74 @@ end
         end
     end
 
+    @testset "a request runs at its safety level" begin
+        program = """
+            function get_share(part::Int, whole::Int)
+                requires(0 <= part && part <= whole)
+                provides(share -> 0 <= share && share <= 100)
+                if part > 40 && part < 100
+                    return 500
+                end
+                return div(part * 100, whole)
+            end
+            function get_checked(part::Int, whole::Int)
+                requires(whole > 0, 2)
+                return div(part, whole)
+            end
+            function count_up(count::Int)
+                return count + 1
+            end
+            function test_requires()
+                return get_share(500, 100) == 5
+            end
+            function test_provides()
+                return get_share(50, 100) == 50
+            end
+            function test_division()
+                return get_share(5, 0) == 0
+            end
+            function test_checked()
+                return get_checked(5, 0) == 0
+            end
+            function test_count()
+                return count_up(1) == 2
+            end
+            """
+        # The outcome of each test that did not pass, or the reason when it stopped.
+        list_problems(answer) = Dict(found[1] => something(found[3], found[2])
+                                     for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"(\w+)\"(?:, \"reason\": \"([^\"]*)\")?", answer))
+        requires = "the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`"
+        division = "a division by zero, or the smallest number divided by -1"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                send("set", "main"; input = program)
+                @test contains(last(send("show", "main", "get_checked")), "requires(whole > 0, 2)")
+                @test list_problems(last(send("test", "main"))) ==
+                      Dict("test_requires()" => requires, "test_division()" => requires, "test_checked()" => "the caller broke `whole > 0` of `get_checked(Int, Int)`",
+                           "test_provides()" => "`get_share(Int, Int)` broke its `0 <= share && share <= 100`, with share = 500")
+                level_1 = last(send("test", "main", "--safety", "1"))
+                @test list_problems(level_1) == Dict("test_requires()" => requires, "test_division()" => requires, "test_checked()" => division, "test_provides()" => "failed")
+                # Only the methods with a condition compile again, and the test that holds a copy of `get_checked`. A method without a condition has
+                # one code for the three levels.
+                @test contains(level_1, "\"compiled\": [\"get_checked(Int, Int)\", \"get_share(Int, Int)\", \"test_checked()\"]")
+                level_0 = last(send("test", "--safety", "0", "main"))
+                @test list_problems(level_0) == Dict("test_requires()" => "failed", "test_division()" => division, "test_checked()" => division, "test_provides()" => "failed")
+                @test contains(level_0, "\"compiled\": [\"get_share(Int, Int)\"]")
+                @test last(send("test", "main", "--safety", "3")) == "{\"error\": \"the option --safety takes the level 0, 1 or 2\"}\n"
+                # `explain` runs the test again at its level.
+                @test contains(last(send("explain", "main", "test_provides()", "--safety", "1")), "\"outcome\": \"failed\"")
+                @test contains(last(send("explain", "main", "test_division()", "--safety", "0")), "\"expression\": \"div(part * 100, whole)\"")
+                @test contains(last(send("explain", "main", "test_division()")), "\"expression\": \"requires(0 <= part && part <= whole)\"")
+                # An instance keeps its level.
+                @test contains(last(send("start", "main", "first", "--safety", "0")), "\"safety\": 0")
+                @test contains(last(send("evaluate", "first", "get_share(500, 100)")), "\"value\": \"500\"")
+                @test contains(last(send("instances")), "\"safety\": 0")
+                send("stop", "first")
+            end
+        end
+        @test chomp(with_server(server -> ask_server(server, "test", "main", "--safety", "1").text)) == "{\"error\": \"only the server in the language takes --safety\"}"
+    end
+
     @testset "save writes only what changed, and keeps the work of a person" begin
         mktempdir() do folder
             with_new_server(folder) do send

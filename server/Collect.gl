@@ -266,7 +266,7 @@ function collect_readers!(store::Store)
         reads = lists[index]
         place = 1
         while place < length(reads)
-            if is_stored(reads[place] - KIND_ROOM * div(reads[place], KIND_ROOM))
+            if has_stored_readers(reads[place] - KIND_ROOM * div(reads[place], KIND_ROOM))
                 write_reader!(store, reads[place], questions[index])
             end
             place = place + 2
