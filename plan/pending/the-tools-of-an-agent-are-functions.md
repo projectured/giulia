@@ -1323,7 +1323,22 @@ files (d8cb361). The merge of `origin/main` at 95e583e had conflicts in 10 files
     programs of `main` call `sqrt`, and the model of an instance took only 5 kinds of exceptions as a stop. It now also takes `DomainError`,
     `StringIndexError`, `CodePointError` and `InvalidCharError`, as `LanguageRun.jl` does (5ed59c5). The comparison `language` checks the
     reasons of these stops. The round of seed 1002 then passes.
-- [ ] The proof of 200 rounds of the comparison `instances`, because the print of the instance changed.
+- [x] The proof of 200 rounds of the comparison `instances`, because the print of the instance changed.
+  - The first run, 2026-12-20 with 4 processes: 6 of 200 rounds with a difference, 9,790 requests, 2,384.2 s. Seed 1080: "the value is
+    nothing, and Julia gives "-0.0f0"". The request ends with `f5(false, [...])`, and `f5` has 3 arguments, the last 2 with a default value.
+    A branch of `f5` has a `return` with no value, so the language gives no value, and Julia gives the value of the last statement. The
+    comparison counts this case as `nothing_values`, but its table of value kinds had only the full count of arguments, `(f5, 3)`. So it
+    checked the value of the call with 2 arguments. Alone on the commit before the fix, seeds 1106, 1120 and 1161 give the same kind of
+    difference. Seed 1194 gives it in 1 of 3 runs: its request `f3(Char[], copy(v2_VectorS13), f3(); k1 = [S2()])` has 3 positional
+    arguments, and the old count took the keywords as a fourth. Seed 1167 gives no difference in 9 runs on the commit before the fix. Its
+    requests also depend on the answers after kills, so its round in the proof is not the round of a run alone. The runner showed the output
+    only of the first round with a difference, so its cause is not known.
+  - The fix (5fc3f05): the table of value kinds has each count of arguments that a call can give (`list_method_types`), and a call counts
+    only its positional arguments. All 6 seeds then pass alone. The runner now writes the output of each other round with a difference
+    into a file and names it (97ef3cf), so a difference that depends on the times of a round keeps its report.
+  - The second run, 2026-12-20 with 4 processes: 200 rounds, no difference, 10,000 requests, 2,407.4 s. The counts: passed 5,200,
+    stopped 2,180, crashed 941, kills 2,103 (instances 960, backups 198, others 945), gone 830, edits by code 1,218, edits of the agent
+    1,170, updates 1,323, forgotten 2,643, nothing_values 341, unchecked_values 12, scope_differences 3, long_prints 0.
 
 ## 11. The proof and the measures
 
