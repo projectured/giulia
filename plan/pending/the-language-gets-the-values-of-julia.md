@@ -319,7 +319,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   `values-step-2`. [Section 13](#13-the-design-of-step-2) has its design and its parts. Parts 1 to 5 are on `main` since 2026-12-20: the
   owner chose to land them and to let parts 6 and 7 wait for step 4 of plan B.
   *Done when* 3,000 random programs with these values give the result of stock Julia, with equal bits for floats.
-- [ ] **Step 3: the arguments.** Section 6.
+- [ ] **Step 3: the arguments.** Section 6. Started on 2026-12-20 on the branch `values-step-3`, without the rows that need tuples. [Section 14](#14-the-design-of-step-3) has its design and its parts.
   *Done when* each row of the table of section 6 comes from the real server, and each rule has a test that compares with stock Julia.
 - [ ] **Step 4: texts, lists from a rule, and print.** The other rows of section 4, with regular expressions.
   *Done when* each row has a test that compares with stock Julia. *Needs* the closures and the type parameters of plan B.
@@ -616,3 +616,56 @@ types is a struct without a name, and a named tuple has its names in its type.
 
 3,000 random programs with all values of this step give the result of stock Julia, with equal bits for floats. The decisions of the parts go into
 `architecture-decisions.md`, and the language document and the anatomy get the new values.
+
+## 14. The design of step 3
+
+These points are proposals of the assistant, written on 2026-12-20 before the code. The owner chose on 2026-12-20 to start step 3 before step 2
+ends, without the two rows that need tuples: `f(items...)` and `draw(text; options...)`. They come after part 6 of step 2.
+
+**The model is the default constructor.** Its slot `new Row(String, Int)` has no definition, and `ASK_TREE` makes its tree from the struct.
+The small codes of this step are such made slots. The checker and the writer of LLVM then treat them as each other function.
+
+**The text.** Julia reads all these forms, and the printer writes the first form of each:
+
+| Form | Example |
+|---|---|
+| a default value | `function f(a::Int, b::Int = 2)` |
+| a keyword with a default value | `function draw(text::String; color::Int = 0, size::Int = 12)` |
+| a keyword without a default value | `function draw(text::String; size::Int)`. A call must give it. |
+| a call with keywords | `draw("b"; size = 14)`, also `draw("b", size = 14)` and `draw("b"; size)` |
+
+**The slots.** A method keeps its slot from the types of all its positional arguments, such as `draw(String)`. The store and the definition
+do not change.
+
+| Slot | What its code does |
+|---|---|
+| `f(Int, Int)`, the slot of `f(a::Int, b::Int = 2)` | the body, as today |
+| `default f(Int)` | a made method: it computes `b = 2` and calls `f(a, b)`. `list_methods` adds it, as it adds a default constructor, so the selection and `hasmethod` see it. A person sees it as `f(Int)`. |
+| `draw(String)`, the slot of the definition with keywords | the small code for a call without keywords: it computes each default value and calls the body |
+| `draw(String; color::Int, size::Int)` | the body: the positional arguments, then the keywords in the order of their names |
+| `draw(String; size::Int)` | the small code for a call that gives `size`: it computes `color` and calls the body |
+
+- **A call with keywords** first finds its method by the positional values, as a call without them. Then it calls the slot of that method
+  with the names of the keywords that it gives, in the order of the names, and with the types that the method declares. So the order of
+  the keywords in a call changes nothing, and the keywords do not select the method, as in Julia.
+- **The caller checks the keywords**, and an error has its place at the call: a keyword that the method does not have, a value of another
+  type, and a keyword without a default value that the call does not give.
+- **A small code computes the default values in the order of the definition,** so a default value can use each argument before it.
+- **A small code is never copied into its caller.** A copy makes the caller compile again when a default value changes.
+- **The definition is checked as the body.** So an error in the body or in a default value has its place in the definition, as today. The
+  small codes have no errors of their own.
+
+So a new default value changes only the small codes that compute it, and a new keyword changes the body and the small codes. A caller reads
+only the result type of the slot that it calls, so it compiles again only when that type changes.
+
+**Limits of this step.** A call with keywords or with fewer positional values, whose method only the run can select, is an error. A method
+with keywords or default values is no test, also when it has no positional argument. A method with keywords has no conditions yet.
+
+**The parts.** Each one ends with its tests green, the documents up to date, and one commit.
+
+- [ ] **Part 1:** the text. The parser, the reader and the printer take the forms above, and `JuliaReader.jl` compares them with Julia. The
+  checker rejects them with the message that part 2 and part 3 remove.
+- [ ] **Part 2:** default values of positional arguments, with the made methods `default f(…)`.
+- [ ] **Part 3:** keywords: the body, the small codes and the checks of the caller.
+- [ ] **Part 4:** the proof. A test of the server shows each row of the table of section 6: what compiles after each edit. The random programs
+  get default values and keywords, and the comparisons `language`, `printer` and `reader` run. Decision 57 becomes "built".
