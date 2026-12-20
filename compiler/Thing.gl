@@ -385,6 +385,7 @@ function read_content_text(bound::BoundProgram, content::String)
 end
 
 function remove_links!(bound::BoundProgram, index::Int)
+    requires(index >= 1 && index <= length(bound.things))
     thing = load_thing!(bound, index)
     for used in thing.uses
         remove_user!(bound, used, index)
@@ -433,6 +434,7 @@ function remove_links!(bound::BoundProgram, index::Int)
 end
 
 function add_links!(bound::BoundProgram, index::Int, definition::Definition)
+    requires(index >= 1 && index <= length(bound.things))
     thing = load_thing!(bound, index)
     names = bound.program.names
     tree = definition.tree

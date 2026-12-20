@@ -4,6 +4,9 @@
 
 # The slot of a C function, with the names of the function and of its library.
 function get_c_slot!(names::TextTable, name::Int, library::Int)
+    requires(name >= 1 && name <= length(names.texts))
+    requires(library >= 1 && library <= length(names.texts))
+    provides(result -> starts_with(get_text(names, result), C_SLOT_START))
     return get_number!(names, combine_texts(["ccall((:", get_text(names, name), ", ", get_text(names, library), "))"]))
 end
 
@@ -36,6 +39,7 @@ end
 # The text for LLVM of the function that gives the address of a C function. The text has the version of the library and what the program
 # declares about the function. So when one of them changes, the slot gets another key, and no result of a test with the old key holds.
 function write_c_function(program::Program, slot::Int)
+    requires(starts_with(get_text(program.names, slot), C_SLOT_START))
     library = ask_tree(program, get_number!(program.names, get_c_library(program.names, slot)))
     if !is_library_constant(library)
         return ""

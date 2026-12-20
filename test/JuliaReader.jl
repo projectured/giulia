@@ -134,8 +134,34 @@ function split_union(text)
     return members
 end
 
-# `x ? y : z` is an `if` without blocks in the tree of Julia.
-describe_block(block) = (check(Meta.isexpr(block, :block)); join_parts("block", map(describe_statement, get_parts(block))...))
+# `x ? y : z` is an `if` without blocks in the tree of Julia. The conditions of a method are the first statements of its body.
+function describe_block(block)
+    check(Meta.isexpr(block, :block))
+    statements = get_parts(block)
+    count = something(findfirst(!is_condition, statements), length(statements) + 1) - 1
+    return join_parts("block", map(describe_condition, statements[1:count])..., map(describe_statement, statements[count+1:end])...)
+end
+
+is_condition(statement) = Meta.isexpr(statement, :call) && statement.args[1] in (:requires, :provides)
+
+"""
+A `requires` or a `provides`, with the level when it is not the default: 1 for a `requires`, 2 for a `provides`. A `provides` has the name that it
+gives to the result, or `-`.
+"""
+function describe_condition(statement)
+    (; args) = statement
+    check(length(args) in (2, 3))
+    level = length(args) == 3 ? args[3] : nothing
+    check(level === nothing || level in (1, 2))
+    default_level = args[1] === :requires ? 1 : 2
+    levels = level === nothing || level == default_level ? String[] : [string(level)]
+    args[1] === :requires && return join_parts("requires", describe_value(args[2]), levels...)
+    condition = args[2]
+    Meta.isexpr(condition, :->, 2) || return join_parts("provides", "-", describe_value(condition), levels...)
+    name, body = condition.args
+    check(name isa Symbol && Meta.isexpr(body, :block) && length(get_parts(body)) == 1)
+    return join_parts("provides", describe_variable(name), describe_value(only(get_parts(body))), levels...)
+end
 
 function describe_statement(statement)
     check(statement isa Expr)
@@ -296,6 +322,8 @@ function describe_node(names, node)
     kind == Compiler.NODE_CONTINUE && return "(continue)"
     kind == Compiler.NODE_C_CALL && return join_parts("ccall", name, parts...)
     kind == Compiler.NODE_PARAMETERS && return join_parts("curly", name, parts...)
+    kind == Compiler.NODE_REQUIRES && return join_parts("requires", parts...)
+    kind == Compiler.NODE_PROVIDES && return join_parts("provides", name == "" ? "-" : name, parts...)
     error("a tree holds a node of kind $kind")
 end
 

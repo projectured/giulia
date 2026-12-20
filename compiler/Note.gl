@@ -156,6 +156,9 @@ end
 
 # The lines of the comments that start before a place. An empty line between two comments becomes an empty line of the comment.
 function take_comments!(reader::NoteReader, stop::Int)
+    requires(stop >= 1)
+    provides(result -> ncodeunits(result) == 0 || get_byte(result, ncodeunits(result)) != 10)
+    provides(result -> reader.next >= 1 && reader.next <= length(reader.comments) + 1)
     bytes = UInt8[]
     while reader.next <= length(reader.comments) && reader.comments[reader.next].first < stop
         comment = reader.comments[reader.next]

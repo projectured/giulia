@@ -212,6 +212,39 @@ end
     @test endswith(results[2].text, "with share = Share(Part(3), [\"a\", \"b\"], Part(1))")
 end
 
+@testset "a broken `provides` prints `nothing` and a struct without fields as stock Julia prints them" begin
+    text = """
+    struct Mark
+    end
+
+    function make_mark(count::Int)
+        provides(mark -> count < 2)
+        return Mark()
+    end
+
+    function make_nothing(count::Int)
+        provides(result -> count < 2)
+        return nothing
+    end
+
+    function run_mark(text::String)
+        mark = make_mark(ncodeunits(text))
+        return "made"
+    end
+
+    function run_nothing(text::String)
+        make_nothing(ncodeunits(text))
+        return "made"
+    end
+    """
+    calls = ["run_mark" => "abc", "run_nothing" => "abc"]
+    results = run_calls(compile_program(text), calls)
+    program_module = define_in_julia(text)
+    @test all(is_same.([run_in_julia(program_module, call...) for call in calls], results))
+    @test endswith(results[1].text, "with mark = Mark()")
+    @test endswith(results[2].text, "with result = nothing")
+end
+
 # The limits of each type of a number, as texts in the language.
 const LIMIT_VALUES = Dict(
     "Int" => ["0", "1", "-1", "2", "-3", "7", "100", "9223372036854775807", "(-9223372036854775807 - 1)", "2147483648", "-2147483649", "255", "256"],

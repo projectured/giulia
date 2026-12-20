@@ -60,6 +60,8 @@ end
 
 # The type of a slot such as `type State`.
 function get_slot_type(names::TextTable, slot::Int)
+    requires(starts_with(get_text(names, slot), TYPE_SLOT_START))
+    provides(result -> result >= 1 && result <= length(names.texts))
     text = get_text(names, slot)
     return get_number!(names, get_text_part(text, ncodeunits(TYPE_SLOT_START) + 1, ncodeunits(text)))
 end
@@ -237,6 +239,7 @@ end
 
 # Whether a value of a type is the address of a value with a type number before it.
 function is_pointer_type(program::Program, type::Int)
+    requires(type >= 1 && type <= length(program.names.texts))
     if type == NAME_STRING || is_vector_type(program.names, type) || is_open_type(program, type)
         return true
     elseif is_plain_type(type)

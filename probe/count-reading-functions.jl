@@ -1,5 +1,5 @@
 # Counts the functions of `compiler/` and `server/` that only read, by the two rules of section 7 of the plan
-# plan/pending/a-method-says-what-it-requires-and-provides.md: count 1 of its step 1.
+# plan/done/a-method-says-what-it-requires-and-provides.md: count 1 of its step 1.
 #
 #   rule 1   a method only reads when its body has no assignment to a field or to an element, no call of `push!`, `pop!`, `fix_address!`,
 #            `free_address!`, `GC.gc`, `objectid` or `ccall`, and each method that it calls only reads. The source has no declaration of a

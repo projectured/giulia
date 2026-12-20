@@ -254,7 +254,8 @@ exceptions. The program is useful after step 3.
   compiler, and the build that runs the tests at its level.
   *Done when* the rows of the example for the levels 1 and 0 come from the real server, a method without conditions has one key for the three levels,
   and an executable at level 1 has the texts of its conditions.
-- [ ] **Step 6: the proof and the measures.** Section 11, with a report in this plan. The conditions of step 1 that this plan can say go into the
+- [x] **Step 6: the proof and the measures.** Done 2026-12-20, with the design in [section 24](#24-step-6-the-design-in-the-work) and the results in
+  [section 25](#25-the-results-of-step-6). Section 11, with a report in this plan. The conditions of step 1 that this plan can say go into the
   source of the compiler, for measure 6 and for the count of the faults.
 
 ## 11. The proof and the measures
@@ -281,8 +282,8 @@ number shows what stage 1 gives. It has no limit.
 | 1 | the compile of the compiler by itself, before its source has a condition | 2 % slower than before this plan |
 | 2 | a call of a method with one `requires` of two comparisons, at level 2 | the time of the same method with the comparisons as `if` and `error` in its body |
 | 3 | the same call at level 0 | the same machine code as the method without the condition |
-| 4 | `giulia test` at level 1 after one at level 2, when the code of both levels exists, with 10,000 functions of which 1,000 have a condition | 50 ms |
-| 5 | the executable of a program without conditions | 300 bytes larger than before this plan |
+| 4 | `giulia test` at level 1 after one at level 2, when the code of both levels exists, with 10,000 functions of which 1,000 have a condition | 0.2 ms for each method with a condition: 200 ms. The owner changed the limit from 50 ms on 2026-12-20, see section 25 |
+| 5 | the executable of a program without conditions | 12,300 bytes larger than before this plan, fixed. The owner changed the limit from 300 bytes on 2026-12-20, see section 25 |
 | 6 | the compile of the compiler by itself, with the conditions in its source, at level 2 against level 0 | 3 % slower |
 
 If a limit does not hold, the report names the cause. The owner then decides how to continue.
@@ -522,7 +523,7 @@ Built, proposals of the assistant:
   `values[place] > 0` of `get_second(Vector{Int}, Int)` ``. `describe_fault_at_node` of [Condition.gl](../../compiler/Condition.gl) finds the
   condition around the node, and both servers use it.
 - **A call that selects its method when the program runs** has no test yet, because the language has no such call before
-  [the plan of the calls that select their method](a-call-selects-its-method-when-the-program-runs.md). The check is in the code of the method, so the
+  [the plan of the calls that select their method](../pending/a-call-selects-its-method-when-the-program-runs.md). The check is in the code of the method, so the
   method that a call selects brings its checks. That plan adds the test.
 - **The server in the language:** the test of `explain` uses the server in Julia. So "a broken condition gives the reason of the server in Julia" in [NewServerTest.jl](../../test/NewServerTest.jl) sends one program with the three kinds of end to both servers, and compares the answers of
   `test` and `explain`.
@@ -818,3 +819,246 @@ the checks of the threads. The owner then said yes to the land and the push of s
     gives a fault of the same part, a struct with its methods, in 32 rounds of `servers` and 2 differences in 32 rounds of `store`.
 - **Facts found:** `load_question!` now searches the name of a question in the store only for a kind with readers in the store, and not for each
   part of the compiler.
+
+## 24. Step 6: the design in the work
+
+The design below is **a proposal** of the assistant, inside the approved step 6. Step 6 has four parts, each with a commit of its own.
+
+**Part 1: the conditions in the source of the compiler.** Done: see [section 25](#25-the-results-of-step-6).
+
+- [probe/conditions-of-50-methods.jl](../../probe/conditions-of-50-methods.jl) gets a third form, `--source <checkout>`. It writes each
+  condition of the class `said` into the source of the checkout, as the first lines of the body of its method: `requires(text)`, or
+  `provides(result -> text)`, with the level when it is not the default. It finds a method by the text of its first line at `a180eb9`, the
+  source of step 1, and it puts the helpers of the probe at the end of their files.
+- The compiler checks each condition by rule 2, in the compiler program and in the server program, because a file of `compiler/` belongs to
+  both. A condition that it refuses in one of them goes out of the source. This plan names it, with the message.
+- The compiler in Julia runs its source with the checks of the conditions. `CompilerInJulia` includes each file through
+  `add_condition_checks`, which moves from [StockJulia.jl](../../test/StockJulia.jl) into the package. So at level 2 a broken condition stops
+  the compiler in Julia, its machine code, the server in Julia, and the server in the language, which compiles the files of `compiler/` too.
+- The machine code of the compiler keeps the reason of the machine, with the number of the slot. The fault run of part 3 finds the function of
+  the slot. A reason with names in the server in Julia is not a part of this plan.
+
+**Part 2: the proof.** Done: see [section 25](#25-the-results-of-step-6). A new kind `conditions` of [run-comparisons.jl](../../test/run-comparisons.jl) makes 100 edits in a round, so 100
+rounds make the 10,000 edits of [section 11](#11-the-proof-and-the-measures). A round runs the server in the language, because only this
+server takes `--safety`.
+
+- `make_random_program` of [RandomProgram.jl](../../test/RandomProgram.jl) gets the keyword `condition_chance`, 0 by default, so the other
+  comparisons draw the programs that they draw now. With it, a function gets a random `requires` and `provides`, which read its arguments and its
+  result and call only the functions before it, sometimes with a level, also the default one.
+- The edits: a new body that keeps the conditions, a new condition, a condition less, a new level, a new function as in the kind `proof`, a new
+  name, a deletion and a merge.
+- After each edit, the round asks `test --safety 2`, `--safety 1` and `--safety 0`, and checks the five things of section 11:
+  1. At each level, the outcomes are those of a second server in the language with an empty store, at this level. **In the work:** the server in
+     Julia takes no `--safety`, and it reads `GIULIA_SETTINGS` only when it makes its questions, so the empty store is a server in the language.
+  2. At level 2, stock Julia gives each outcome, through `add_condition_checks`, and a run that a condition ends ends there at the same condition.
+  3. A test that no condition ends at level 2 has the same outcome at the levels 1 and 0.
+  4. The text that `show` gives, sent back with `set --whole`, changes no part.
+  5. One edit in ten is a pair: one branch changes the body of a method with a condition, another branch changes a condition of the same method,
+     and the merge of the two has no conflict and has both changes.
+
+**Part 3: the faults.** Done: see [section 25](#25-the-results-of-step-6). `run-faults.jl random 2000` puts the faults into the compiler with its conditions. For each fault that a test finds, the
+run reads the output of the test process: a broken condition there names a slot of the compiler. The report counts the faults that end at a
+condition, and how many of these name the function with the fault, a function that calls it, or one that it calls, by the calls of the compiler
+program. The count has no limit.
+
+**Part 4: the measures** of section 11, in a new probe, `probe/condition-measures.jl`. **Done:** see section 25. Two limits did not hold. The owner
+chose way 1 for measures 4 and 5, so their new limits hold.
+
+1. **Measure 1:** the other plans also changed the compiler since step 1, so the measure takes each land of this plan alone: `bee758b` for
+   steps 1 to 3, `3c1515b` for step 4 and `932e76e` for step 5. The machine code of the compiler before and after each land compiles the same
+   source, 7 times each in turns, as count 3 of step 1 did. The sum of the three differences is the cost of this plan.
+2. **Measures 2 and 3:** a method with `requires(0 <= a && a <= b)`, called in a loop by an executable, at level 2, against the same method with
+   the comparisons as `if` and `error`; and the machine code of the method at level 0 against the method without the condition.
+3. **Measure 4:** a program with 10,000 functions, of which 1,000 have a condition: `test`, then `test --safety 1`, so the code of both levels
+   exists, and then the time of `test --safety 1` after one more `test`.
+4. **Measure 5:** the executable of a program without conditions, before and after each land of this plan, as in measure 1.
+5. **Measure 6:** the compile of the same source by the machine code of the compiler with its conditions, built at level 2 and at level 0.
+
+## 25. The results of step 6
+
+### Part 1: the conditions in the source of the compiler
+
+- The form `--source` of the probe wrote 79 conditions into 45 methods in 21 files of `compiler/`, and 4 helpers. The compiler refused 6 conditions,
+  which the list `LEFT_OUT` of the probe names:
+
+  | Method | Condition | Why the compiler refuses it |
+  |---|---|---|
+  | `ask_layout` | `ask_tree(program, name).kind == NODE_STRUCT \|\| ...` | `ask_tree` can ask the method again, and the compiler then needs a written result type |
+  | `compute_function` | `result != "" \|\| program.needed != 0 \|\| ask_tree(program, slot).kind != NODE_FUNCTION` | the same |
+  | `change_uses!` | `!has_use_of(bound, index, from, is_field)` | `has_use_of` can change `bound` in both programs |
+  | `sort_things` | `is_sorted_things(bound, result)` | `load_thing!` reads the store in the server program, so it can change `bound` there |
+  | `remove_links!` | `length(load_thing!(bound, index).uses) == 0 && ...` | the same |
+  | `add_links!` | `definition.tree.kind == NODE_FUNCTION_NAME \|\| load_thing!(bound, index).slot != 0` | the same |
+
+- **Faults that part 1 found:**
+  1. **The code of a `provides` held the long number of a struct.** The check of a `provides` puts the description of the type of the result into
+     the code, and the description named a struct by the long number of its thing. Each store gives other long numbers, so two clones made other
+     code for `parse_expression!` and `merge_things!`, and the seed had no fixed point: the seed test failed. An executable also showed the long
+     number: `with share = ~iercpfqb38(500)`. Part 5.3 of the plan
+     [a call selects its method when the program runs](../pending/a-call-selects-its-method-when-the-program-runs.md) solved the same fault on `main`
+     ([decision 114](../../documentation/design/architecture-decisions.md#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)):
+     the record holds the type number of the value, and each run process reads the name of the type beside its table. So the code holds no name,
+     and a new name of a struct compiles nothing. The merge of `main` takes this design, in place of a fix of this branch that put the name that a
+     person sees into the description, and which compiled again each method whose `provides` gives a value of a struct after a rename of it.
+  2. **A `provides` with a result of a struct without fields gave no value.** The check made a record only for a type with data, so the reason had
+     no `, with r = S2()`, which stock Julia gives. Now the record of such a type has only the type number. The proof of part 2 found this.
+  3. **A `provides` of a method that gives `nothing` gave no value.** Stock Julia gives `, with result = nothing`. Now the record of such a method
+     has the type number of `Nothing`. The test "a broken `provides` prints `nothing` and a struct without fields as stock Julia prints them" of
+     [LanguageTest.jl](../../test/LanguageTest.jl) shows both. The merge of `main` found this, because the random programs of the proof give no
+     `nothing` to a `provides` with a name.
+  4. The test helper [JuliaReader.jl](../../test/JuliaReader.jl) had no node kinds for `requires` and `provides`, so the printer and the reader
+     comparisons stopped at each text of the compiler with a condition.
+  5. The test "a change without an effect in many functions of the compiler" put an array before the conditions of a method, where the compiler
+     refuses a statement.
+  6. The local Julia 1.14 warns at the precompile when one statement makes two `include` calls with a `mapexpr`: `_record_include_mapexpr!` of
+     `base/loading.jl` reads its table in the world of the statement. `CompilerInJulia` runs each `include` in the newest world. The fault is in
+     Julia, and is not a part of this plan.
+- Reader seed 1005 has a difference of the kind of the known seeds 1004 and 1007: the reader refuses `function get_last_number(node::Node)::` with
+  a type on the next line, which Julia reads. The random text comes from the source of the compiler, which has other bytes now.
+- **The checks of part 1**, with the new seed: the 38 test files pass, with 70,498 checks. 8 rounds of each of the 20 other comparisons give no
+  difference, except `reader` at the seeds 1004, 1005 and 1007, and `servers` and `store` at the seed 1003. The code of `main` at `d8cb361` gives
+  the same difference at the seed 1003: the server in the language checks `f₂₃(k₂₇)` in a `provides` as the call of a struct with 3 fields, and
+  the server in Julia as the call of a method. It is the known fault of `main` of a struct with methods.
+
+### Part 2: the proof
+
+- **In the work:**
+  - A random condition has two to four parts joined by `||`. With one or two parts, all tests of a program stopped at a condition after about 50
+    edits, so the proof tested little.
+  - Property 2 compares the text of a condition after Julia parses it: stock Julia prints `100 * a2` as `100a2`, and the language prints
+    `100 * a2`.
+  - `add_condition_checks` prints the value of a broken `provides` in the module of its method, so stock Julia shows `S1(-102, false)` as the
+    language does, and not `Main.Program.S1(-102, false)`.
+  - The pair of property 5 starts from the branch whose program the round read, because the two branches can have other conditions.
+  - The checker adds the type `String` of the reason of a condition to its checks. The helpers that take the functions of a program skip it.
+  - An edit makes no new test of a function that calls a deleted or renamed one, because stock Julia can not give its result.
+- **The result:** `run-comparisons.jl conditions 100 --processes 3 --limit 600 --memory 7000` gave no difference in 100 rounds, 1,112 s:
+
+  | Count | Value |
+  |---|---|
+  | edits | 10,000, of which the server refused 430 |
+  | outcomes of tests, each at the three levels | 221,189 |
+  | at level 2: passed, failed, stopped at a condition, no end | 69,940, 32,251, 118,998, 0 |
+  | outcomes at level 0 that differ from level 2 | 118,998: exactly the tests that a condition stopped at level 2 |
+  | pairs of a new body and a new condition, merged without a conflict | 778 |
+
+  So the five things of section 11 hold in each of the 10,000 edits.
+
+### The merge of `main`
+
+`main` at `638df2b` merged into the branch as `a438772`, with the design of decision 114 and the faults 2 and 3 of part 1 in its form, and a
+new seed. The checks of the merged code:
+
+- the 39 test files pass, with 70,579 checks;
+- the proof of part 2 again: 100 rounds, no difference, 1,355 s, with the same counts as before the merge;
+- 8 rounds of each of the 20 other comparisons: no difference, except `reader` at the seeds 1004 and 1007, and `servers` and `store` at the seed
+  1003. `main` at `638df2b` gives the same difference at the seed 1003 in both.
+
+### The second merge of `main`
+
+`main` at `20596cc` merged into the branch as `df939f7`, with part 5.4 of the plan
+[a call selects its method when the program runs](../pending/a-call-selects-its-method-when-the-program-runs.md) and step 3 of the plan of the
+values: default values and keywords. `main` took decision 115, so the decision of this plan is 116. The checks of the merged code found one
+fault:
+
+- **The lexer went past the end of the text.** A text or a letter in quotes that ends with `\` as the last byte moved the place of the lexer two
+  bytes past the end. The `provides` of `skip_quoted!` stopped the reader there, in `reader` at the seed 1006: the random texts come from the
+  source of the compiler, which the merge changed. `main` has the same fault without a stop. Now the lexer steps over the byte after a `\` only
+  when it exists, and the test "a `\` as the last byte of the text leaves a text or a letter in quotes without an end" of
+  [ReaderTest.jl](../../test/ReaderTest.jl) shows it.
+
+The checks after the fix, with a new seed:
+
+- the 39 test files pass, with 70,618 checks. The count changes from one run to the next: a second run gave 70,625, with other counts in
+  `InstanceTest` and `NewServerTest`;
+- the proof of part 2: 100 rounds, no difference, 1,182 s, with the same counts as before;
+- 8 rounds of each of the 20 other comparisons: no difference, except `reader` at the seed 1007, and `servers` and `store` at the seed 1003.
+  `main` at `20596cc` gives the same difference at the seed 1003 in both.
+
+### Part 3: the faults
+
+`run-faults.jl random 2000 --processes 8 -- LanguageTest CheckerTest CodeTest ReaderTest PrinterTest BinderTest MergeTest` ran on the merged code
+`a438772`, in 12,694 s. The check of the free memory let 6 processes run at the same time. The exit code is 1, because the run missed faults.
+
+- 1,734 different faults: 1,186 found, 548 missed. With each of the 548 missed faults, the seven test files pass. These faults are not a part of this plan.
+
+  | Test file | Found | Failed | Over the memory limit | Over the time limit | Signal 11 |
+  |---|---|---|---|---|---|
+  | `LanguageTest` | 623 | 597 | 11 | 15 | 0 |
+  | `CheckerTest` | 89 | 79 | 3 | 7 | 0 |
+  | `CodeTest` | 97 | 91 | 3 | 2 | 1 |
+  | `ReaderTest` | 93 | 90 | 0 | 3 | 0 |
+  | `PrinterTest` | 65 | 64 | 1 | 0 | 0 |
+  | `BinderTest` | 165 | 160 | 4 | 1 | 0 |
+  | `MergeTest` | 54 | 54 | 0 | 0 | 0 |
+
+- **39 of the 1,186 found faults end at a condition of the compiler: 3.3 %.** Where the broken condition is, by the calls of the compiler program:
+
+  | Where the broken condition is | Faults |
+  |---|---|
+  | in the function with the fault | 25 |
+  | in a function that calls it | 6 |
+  | in a function that it calls | 1 |
+  | in another function: not the function with the fault, and no direct call between the two | 7 |
+
+  So in 32 of the 39 faults, the reason names the function with the fault or a function next to it. Only 45 methods of the compiler have a
+  condition, so this count shows what a few conditions give, and not what a source with many conditions gives. The run does not show whether
+  a test also finds a fault without its condition: the gain is the place that the reason names, not a fault that only a condition finds.
+
+### Part 4: the measures
+
+The probe [condition-measures.jl](../../probe/condition-measures.jl) runs the measures whose numbers it gets, or all six. Measures 1 and 6 run each
+process on two fixed cores, in turns, two rounds of 7 compiles each, and give the median of each round. Measure 2 runs each executable 7 times in
+turns.
+
+| | Measure | Limit | Result | Holds |
+|---|---|---|---|---|
+| 1 | the compile of the compiler, before and after each land | 2 % slower | -1.1 % for the part in the machine code of the compiler, -1.2 % for the whole compile with LLVM: the sum of the three lands | yes |
+| 2 | 200,000,000 calls of a method with `requires(0 <= part && part <= whole)` at level 2 | the time with `if` and `error` | 0.285 s against 0.2857 s: -0.2 %. Without a check: 0.2515 s | yes |
+| 3 | the same executable at level 0 | the bytes of the method without the condition | the same 152,225 bytes | yes |
+| 4 | `test --safety 1` after `test`, 10,000 functions of which 1,000 have a condition | 0.2 ms for each method with a condition: 200 ms. It was 50 ms | 149 ms | yes, with the limit that the owner chose |
+| 5 | the executable of a program without conditions | 12,300 bytes more than before this plan, fixed. It was 300 bytes | 12,288 bytes more, all from steps 1 to 3 | yes, with the limit that the owner chose |
+| 6 | the compile of the compiler with its 79 conditions, at level 2 against level 0 | 3 % slower | 0.3 % for the part in the machine code of the compiler, 0.6 % for the whole compile | yes |
+
+- **Measure 1** for each land, the medians of the two rounds before against after:
+
+  | Land | Part in the machine code of the compiler | Whole compile |
+  |---|---|---|
+  | steps 1 to 3, `83e1033` against `bee758b` | 0.418 s, 0.4159 s against 0.4163 s, 0.4156 s: -0.2 % | 4.5684 s, 4.5512 s against 4.5623 s, 4.5703 s: 0.1 % |
+  | step 4, `9a8d438` against `3c1515b` | 0.4591 s, 0.4484 s against 0.4555 s, 0.442 s: -1.1 % | 5.1273 s, 4.8526 s against 5.0258 s, 4.8252 s: -1.3 % |
+  | step 5, `bc860a5` against `932e76e` | 0.58 s, 0.5788 s against 0.5795 s, 0.5821 s: 0.2 % | 7.0579 s, 7.0484 s against 7.0459 s, 7.0606 s: 0.0 % |
+
+  The two rounds of one machine code differ by up to 2.4 % in the part of the compiler and by up to 5.7 % in the whole compile, so no land has a
+  cost that the measure can show.
+- **Measure 2:** the loop takes the bounds from the count of its arguments, so LLVM can not prove `part <= whole` and keeps the check. With the
+  bounds as constants, LLVM removed the check in both executables, and the measure showed nothing. The check costs 13 % of this small loop, and
+  `requires` costs the same as `if` and `error`.
+- **Measure 4: the cause.** A request at another level runs in a copy of its holder, which sets the level, updates the program and keeps no answer,
+  as section 22 says. So each `test --safety 1` answers again each question that reads the level: the code of each method with a condition. The
+  machine code exists, so no compile of LLVM runs. The same program without conditions shows it:
+
+  | Program | `test --safety 1` after `test` | `test` after `test` |
+  |---|---|---|
+  | 10,000 functions, 1,000 with a condition | 149 ms, 140 ms to 150 ms | 34 ms, 32 ms to 38 ms |
+  | 10,000 functions, no condition | 37 ms, 33 ms to 38 ms | 35 ms, 32 ms to 38 ms |
+
+  The change of level costs about 112 µs for each method with a condition, in each request at a level other than that of the server. The ways:
+  1. Keep this cost, and give the limit as 0.2 ms for each method with a condition. A request at another level is rare: a build for a user, or a
+     measure of speed.
+  2. The copy writes its answers into the store, under the value of the level that they read. Then only the first request at a level pays. This is
+     a new mechanism: step 5 keeps the setting out of the store, because the settings of the process are a part of the hash of the compiler.
+
+  **Decision of the owner, 2026-12-20: way 1.** The limit of measure 4 in section 11 is now 0.2 ms for each method with a condition, and 149 ms
+  holds.
+- **Measure 5: the cause.** Steps 1 to 3 put the value of a broken `provides` into the reason of the fault. In an executable, `get_fault_reason`
+  calls `print_value` of [Print.c](../../runtime/Print.c). The small run process of an executable is linked one time, when `giulia` is built, and the
+  linker keeps the code that `run_executable` reaches. So each executable has the printer of values, also when its program has no condition. The
+  sections grew by 13,266 bytes: `.text` by 5,280 and `.rodata` by 6,426, of which the table `printable_ranges` has 5,912. The file grew by three
+  pages of 4,096 bytes. Steps 4 and 5 added 0 bytes. The cost is fixed: it does not grow with the program. The ways:
+  1. Keep this cost, and give the limit as 12,300 bytes, fixed. The value in the reason is a part of the design of step 3.
+  2. An executable gives the reason without the value. The server and `giulia run` keep the value. The executable then shows less than the run of
+     the same program in the server, and the test "the reason has the name of the struct" of [BuildTest.jl](../../test/BuildTest.jl) changes.
+  3. `giulia` holds two small run processes, with and without the printer, and a build takes the one without when no check of its level gives a
+     value. This is a new mechanism.
+
+  **Decision of the owner, 2026-12-20: way 1.** The limit of measure 5 in section 11 is now a fixed 12,300 bytes, and 12,288 bytes holds.

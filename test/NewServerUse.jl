@@ -19,9 +19,9 @@ function start_new_server(folder; seed = 0, settings = get(ENV, "GIULIA_SETTINGS
     return process
 end
 
-"Call a function with a function that sends a command to the server of a folder."
-function with_new_server(action, folder)
-    process = start_new_server(folder)
+"Call a function with a function that sends a command to the server of a folder. `seed` is that of `start_new_server`."
+function with_new_server(action, folder; seed = 0)
+    process = start_new_server(folder; seed)
     try
         action((arguments...; options...) -> send_command(folder, arguments...; options...))
     finally

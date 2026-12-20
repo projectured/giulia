@@ -1569,7 +1569,7 @@ it also fits each other one.
 ## 103. The conditions of a method are two parts of its thing
 
 **Built in [Condition.gl](../../compiler/Condition.gl), [Merge.gl](../../compiler/Merge.gl) and [StoreWrite.gl](../../server/StoreWrite.gl)** by step 2 of
-[a method says what it requires and provides](../../plan/pending/a-method-says-what-it-requires-and-provides.md). **That a condition is data of the store,
+[a method says what it requires and provides](../../plan/done/a-method-says-what-it-requires-and-provides.md). **That a condition is data of the store,
 and that a method has it: the owner, 2026-12-19. The form of the parts and the rules of the merge: a proposal.** A method has the parts `requires` and
 `provides` beside its content. A part holds its conditions as the printer writes them at the start of the body, with their comments, and it names an
 argument by its place, as `var"#2"`. The binder takes the conditions out of the tree of a definition, and `read_content` joins the three parts into one
@@ -1606,7 +1606,7 @@ end
 ## 104. A broken condition is data until something shows it
 
 **Built in [LlvmText.gl](../../compiler/LlvmText.gl), [Machine.c](../../runtime/Machine.c), [Condition.gl](../../compiler/Condition.gl) and both
-servers** by step 3 of [a method says what it requires and provides](../../plan/pending/a-method-says-what-it-requires-and-provides.md). **That a fault
+servers** by step 3 of [a method says what it requires and provides](../../plan/done/a-method-says-what-it-requires-and-provides.md). **That a fault
 is data, and that whoever shows it puts in the names: the owner, 2026-12-19. The form of the data: a proposal.** The code of a method checks each
 `requires` at its start and each `provides` before each `return`. A broken condition ends the run with the fault `FAULT_REQUIRES` or `FAULT_PROVIDES`.
 The machine keeps each fault as data: its kind, two numbers and a text. For a condition, the first number is the slot of the method and the place of
@@ -1623,8 +1623,11 @@ after a rename:           the caller broke `0 <= part && part <= whole` of `comp
   compiles nothing, and a running instance gives the new name at its next broken condition. When a fault becomes an exception
   ([decision 50](#50-a-fault-is-an-exception)), the exception holds this data, and its text is made when the program shows it, as `showerror` of Julia
   makes the text of a `BoundsError`.
-- **The value of a `provides`:** the code passes the address of a record in the stack, with the description of the type of the result that
-  `print_value` reads. The description has no name of a field, because the print of Julia shows none, so a new name of a field compiles nothing.
+- **The value of a `provides`:** the code passes the address of a record in the stack: the type number of the type of the result, and the value
+  after it. A struct without fields and `nothing` have no value in memory, so their record has only the type number. `print_value` reads the
+  description and the name of the type through the program table
+  ([decision 114](#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)). So the code holds no name, and a new
+  name of a struct or of a field compiles nothing.
 - **Rejected:** a table of the texts of the conditions in each run, which the server writes with the names of the start of the run. Its names go stale
   when the program changes under a running instance, and the server must write it for each version of a program, also when no condition breaks.
   **Rejected:** the text of a condition in the code, because a new name of an argument then compiles the method again.
@@ -1637,7 +1640,7 @@ after a rename:           the caller broke `0 <= part && part <= whole` of `comp
 ## 105. The summary of a method comes from the local facts of each method that it reaches
 
 **Built in [Summary.gl](../../compiler/Summary.gl), [Question.gl](../../compiler/Question.gl) and [Checker.gl](../../compiler/Checker.gl)** by step 4 of
-[a method says what it requires and provides](../../plan/pending/a-method-says-what-it-requires-and-provides.md). **That a condition only reads, by
+[a method says what it requires and provides](../../plan/done/a-method-says-what-it-requires-and-provides.md). **That a condition only reads, by
 rule 2 with a summary of each method: the owner, 2026-12-19. That the summary comes from the local facts of each method that it reaches, and never
 from another summary: the owner, 2026-12-19. The steps, the objects and the four parts of a summary: a proposal.** A condition can change no value
 that existed before it, and can have no effect outside of the program. Two questions find what a method can change:
@@ -1870,7 +1873,7 @@ assistant in "The design of part 5" of the plan.
 
 **Built in [LlvmText.gl](../../compiler/LlvmText.gl), [CodeText.gl](../../compiler/CodeText.gl), [OpenProgram.gl](../../server/OpenProgram.gl),
 [Command.gl](../../server/Command.gl) and [Build.gl](../../server/Build.gl)** by step 5 of
-[a method says what it requires and provides](../../plan/pending/a-method-says-what-it-requires-and-provides.md). **That the safety level is a setting
+[a method says what it requires and provides](../../plan/done/a-method-says-what-it-requires-and-provides.md). **That the safety level is a setting
 of a run, with the levels 0 to 2, and that each condition has a level of its own: the owner, 2026-12-19. The way a request gives the level, the
 readers of a setting in the store, and the table of the conditions in an executable: a proposal.** A condition has the level 1 for a `requires` and 2
 for a `provides`, unless its text gives another one. A run at a level has the checks of each condition with this level or a lower one:
@@ -1935,8 +1938,9 @@ plan.
   long number of a thing into its name of now. So these run processes get the names with the long numbers of the store. A rename changes no
   long number, so `update` gives no names, and a kept test result stays right. The run of a program, an executable and the seed print for the
   person, so they get the names that the person sees.
-- **A broken `provides`** puts a record in the stack: the type number of the type of the result, and the value after it. The print reads the
-  value through the table, as for the value of a request. The compiler in Julia gives each type the number 0, so its fault has no value.
+- **A broken `provides`** puts a record in the stack: the type number of the type of the result, and the value after it. The record of a struct
+  without fields has only the type number, and that of a method that gives `nothing` the type number of `Nothing`. The print reads the value
+  through the table, as for the value of a request. The compiler in Julia gives each type the number 0, so its fault has no value.
 - **The print** reads the descriptions through the program table, and the names through the machine at the start of the table. It reads the
   type number of a value in a place of an open type in the 8 bytes before the value. The answer of a request names the slot of the type of its
   value, and the request sends its number to the instance. `nothing` prints `nothing`, and a type prints its name, as `repr` of Julia.
@@ -2011,6 +2015,29 @@ part 5.4 of the plan, written on 2026-12-20 before the code.
   value, a number and a text in a box of `Any`, a type as a value, a method that is gone, a new method that wins, a place in an argument of a
   call that selects, a new method that changes the answer of `hasmethod`, and the callers of a call that selects; and the test "a report with values of open types and calls that select their
   method is the same as that of the server in Julia" of [NewServerTest.jl](../../test/NewServerTest.jl).
+
+## 116. The compiler checks the conditions of its own source
+
+**Built** in part 1 of step 6 of [a method says what it requires and provides](../../plan/done/a-method-says-what-it-requires-and-provides.md).
+**That the conditions of step 1 go into the source of the compiler: the plan, which the owner approved. Which ones stay out, and the way the
+compiler in Julia runs them: a proposal.**
+
+- **Which conditions:** those that the assistant wrote for 50 methods in step 1 of the plan, and that the plan can say. The compiler checks each one
+  by rule 2 ([decision 105](#105-the-summary-of-a-method-comes-from-the-local-facts-of-each-method-that-it-reaches)) in the compiler program and in
+  the server program, because a file of `compiler/` belongs to both. A condition that it refuses in one of them stays out. The form `--source` of
+  [conditions-of-50-methods.jl](../../probe/conditions-of-50-methods.jl) writes them, and its list `LEFT_OUT` names those that stay out, with
+  the reason.
+- **Where they run:** at level 2 in each place where the compiler runs: in its machine code in the package, in the compiler in Julia, and in the
+  server in the language, which compiles the files of `compiler/` too. [CompilerInJulia.jl](../../src/CompilerInJulia.jl) includes each file
+  through `add_condition_checks` of [ConditionChecks.jl](../../src/ConditionChecks.jl), which stock Julia uses for a program of the language too.
+  So a broken condition stops the build of the package, and not only a later run.
+- **Why:** the compiler is the largest program of the language, and its tests run each day. Its conditions show what stage 1 gives: the count of
+  the faults of step 6 puts random faults into it, and measure 6 is the cost of its checks.
+- **Rejected:** a `requires` and a `provides` that do nothing in Julia. The machine code of the compiler comes from a run of the compiler in
+  Julia, so a fault there would reach the machine code without a stop.
+- **Cost:** a call of a method with a condition runs its checks at each level of the compiler, which is 2. Measure 6 of the plan has the time.
+- **Shown by:** "the compiler compiles itself" in [SelfCompileTest.jl](../../test/SelfCompileTest.jl), which compiles the source with its
+  conditions, and each test file, which runs the machine code of the compiler with its checks.
 
 ## Open decisions
 

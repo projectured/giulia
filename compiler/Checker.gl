@@ -115,6 +115,7 @@ end
 
 # The answer about the function in a slot, as a text, or "" when there is none.
 function compute_function(program::Program, slot::Int)
+    requires(slot >= 1 && slot <= length(program.names.texts))
     tree = ask_tree(program, slot)
     if tree.kind != NODE_FUNCTION
         return ""
@@ -773,6 +774,8 @@ end
 
 # Check that a place of a type can get a value of the type `found`.
 function check_new_value!(checker::FunctionChecker, node::Node, place::String, type::Int, found::Int)
+    requires(type >= 0 && found >= 0)
+    requires(length(node.children) >= 2)
     if type != 0 && found != 0 && !is_subtype(checker.program, found, type)
         add_check_error!(checker, node, combine_texts([place, " is ", get_text(checker.program.names, type), ", ", describe_value(checker, node.children[2]), " gives ",
             get_text(checker.program.names, found)]))
@@ -1064,6 +1067,8 @@ function find_negation_type!(checker::FunctionChecker, node::Node)
 end
 
 function describe_operator(checker::FunctionChecker, node::Node)
+    requires(node.name >= 1 && node.name <= length(checker.program.names.texts))
+    provides(result -> ncodeunits(result) >= 3)
     return combine_texts(["`", get_text(checker.program.names, node.name), "`"])
 end
 

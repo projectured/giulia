@@ -203,6 +203,7 @@ end
 
 # An assignment sets the flag of a variable that a request gives back.
 function set_request_flag!(writer::LlvmWriter, variable::Int)
+    requires(variable >= 1)
     results = writer.request.results
     for index in 1:length(results)
         if results[index] == variable
@@ -349,20 +350,31 @@ function write_result_conditions!(writer::LlvmWriter, type::Int, value::String)
 end
 
 # End the run when a `provides` of the method is false. When the condition names the result, the second number of the fault is the address of
-# a record in the stack: the type number of the type of the result for `print_value`, and the value after it at the place 8.
+# a record in the stack: the type number of the type of the result for `print_value`, and the value after it at the place 8 when the type has data.
+# A method that gives no value gives `nothing`, so its record has the type number of `Nothing`.
 function write_result_check!(writer::LlvmWriter, statement::Node, is_good::String, place::Int, type::Int, value::String)
     note_node!(writer, statement)
     number = make_label_number!(writer)
     add_line!(writer, ["br i1 ", is_good, ", label %kept", number, ", label %broken", number])
     add_label!(writer, "broken", number)
     second = "0"
-    if statement.name != 0 && has_data(writer.checker, type)
-        value_type = get_llvm_type!(writer.checker, type)
-        record_type = combine_texts(["{ i64, ", value_type, " }"])
+    if statement.name != 0
+        shown_type = type
+        if type == NAME_NOTHING
+            shown_type = NAME_NOTHING_TYPE
+        end
+        record_type = "{ i64 }"
+        value_type = ""
+        if has_data(writer.checker, shown_type)
+            value_type = get_llvm_type!(writer.checker, shown_type)
+            record_type = combine_texts(["{ i64, ", value_type, " }"])
+        end
         record = add_value!(writer, ["alloca ", record_type])
-        add_line!(writer, ["store i64 ", get_type_number!(writer, type), ", ptr ", record])
-        value_place = add_value!(writer, ["getelementptr ", record_type, ", ptr ", record, ", i32 0, i32 1"])
-        add_line!(writer, ["store ", value_type, " ", value, ", ptr ", value_place])
+        add_line!(writer, ["store i64 ", get_type_number!(writer, shown_type), ", ptr ", record])
+        if value_type != ""
+            value_place = add_value!(writer, ["getelementptr ", record_type, ", ptr ", record, ", i32 0, i32 1"])
+            add_line!(writer, ["store ", value_type, " ", value, ", ptr ", value_place])
+        end
         second = add_value!(writer, ["ptrtoint ptr ", record, " to i64"])
     end
     write_condition_stop!(writer, FAULT_PROVIDES, place, second)
@@ -418,6 +430,7 @@ function write_signature(result_type::String, number::String, table::String, typ
 end
 
 function append_arguments!(bytes::Vector{UInt8}, types::Vector{String})
+    requires(has_no_empty_text(types))
     for index in 1:length(types)
         append_text!(bytes, combine_texts([", ", types[index], " %a", make_number_text(index)]))
     end
@@ -1024,6 +1037,8 @@ end
 
 # Each argument gets the type of the method, so a value gets a box where the method has an open type.
 function write_call!(writer::LlvmWriter, node::Node)
+    requires(node.target >= 0)
+    provides(result -> ncodeunits(result) > 0)
     checker = writer.checker
     types = Int[]
     if node.target == 0
@@ -1210,4 +1225,14 @@ function compute_caller(program::Program, signature::Int)
     append_text!(bytes, "  ret void\n}\n")
     append_text!(bytes, LLVM_ATTRIBUTES)
     return make_text(bytes)
+end
+
+# Whether each text of a list has a byte.
+function has_no_empty_text(texts::Vector{String})
+    for text in texts
+        if text == ""
+            return false
+        end
+    end
+    return true
 end
