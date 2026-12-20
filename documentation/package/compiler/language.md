@@ -149,7 +149,8 @@ they only keep the value alive ([decision 93](../../design/architecture-decision
 
 The parser knows the syntax of Julia so far that it finds the end of each construct. So a construct outside the language gives a message at its
 place, and the definitions after it are read. An error belongs to one definition. A definition that needs one with an error is *blocked*: it has
-no error of its own, and it can not run.
+no error of its own, and it can not run. A call of a method with keywords or default values goes to a slot that the compiler makes from the
+definition, and a function that makes such a call is blocked by the definition of the method.
 
 | Message | When |
 | --- | --- |

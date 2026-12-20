@@ -778,3 +778,21 @@ with keywords or default values is no test, also when it has no positional argum
   - **The tests.** All 39 files pass, with 70,528 checks. The comparisons `language` 100, `memory` 10, `printer` 4, `reader` 4 and
     `executables` 2 gave no difference. The reader pieces had default values and keywords since part 1.
   - Decision 57 says "Built" since part 3, and now names these tests.
+- [ ] **A fault after the land: a made slot ended the walk to an error.** The session of the branch `proof-of-the-tools` found it on
+  2026-12-20 with `InstanceComparisonTest`, after an edit that gave a default value of a keyword a call that does not exist. The fix is on the
+  branch `made-slot-obstacle`.
+  - **The fault.** A function that calls a slot with keywords, the body, or `default f(Int)` named that slot as its obstacle when the slot
+    had no result type. Both servers walk from a function to the definition with the error, and the walk ended at the made slot: the server
+    in Julia with "TypeError: in typeassert, expected String, got a value of type Nothing" in `find_error_slot`, the server in the language
+    with "the index 0 is outside". The positional default values of part 2 had the fault too.
+  - **Three more faults of the same cause.** With a written result type, a caller has a type, so it looked as if it could run, but the slot
+    that it calls had no code: the server in the language stopped at the build with "the machine code has no function". The server in Julia
+    asked `is_test` of a made slot among the obstacles, and a made slot has no definition. The server in the language showed the errors of
+    a made slot, which has no text.
+  - **The model.** A slot with keywords or a method of default values has no error of its own. When it is not valid, it is blocked by the
+    definition of its method, which `find_made_method` gives. The check of the definition covers each default value and the body, so the
+    definition is not valid then. The compiler names the definition as the obstacle, as the field `obstacle` says: "the first definition".
+    The made check of the server in Julia is blocked by it. The server in the language goes to it in `find_error_slot`, and shows no error of
+    a made slot. Before it writes a check, it answers the function of each such slot whose result type a function asked
+    (`answer_made_slots!`), as the server in Julia does in `add_made_checks!`, so its walk sees the slots that a caller with a written
+    result type calls. Both servers count only definitions as blocked functions.

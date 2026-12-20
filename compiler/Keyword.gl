@@ -133,6 +133,17 @@ function find_keyword_method(program::Program, slot::Int)
     return slot
 end
 
+# The definition whose text a slot with keywords or a method of default values is made from, or 0 for each other slot. The check of the
+# definition covers each default value and the body, so the definition is not valid when such a slot is not valid. An agent reads and edits
+# only the definition, so an obstacle and a walk to an error name it in place of the slot.
+function find_made_method(program::Program, slot::Int)
+    names = program.names
+    if !has_keyword_part(names, slot) && !has_slot_start(names, slot, DEFAULT_SLOT_START)
+        return 0
+    end
+    return find_keyword_method(program, get_positional_slot(names, slot))
+end
+
 # --------------------------------------------------------------------------------------------------------------------------- the result type
 
 # The start of the result type of a call with an error, such as `error: draw(String) has no keyword weight`. No type has this text.
