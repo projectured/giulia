@@ -12,6 +12,7 @@
 > 1,000 random programs. Measures 1, 9 and 10 hold, and measure 4 takes 22 % more in place of 5 %, as part 5 of section 16 says.
 >
 > **Step 3, the exceptions, starts on 2026-12-20,** as the owner said. [Section 17](#17-the-design-of-step-3) has its design, its parts and three open questions.
+> Part 1, `try`, `catch`, `finally`, `throw` and `rethrow()`, is done on 2026-12-20. Measures 5 and 6 hold.
 
 ## 1. The goal
 
@@ -313,7 +314,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   2026-12-18. [Section 16](#16-the-design-of-step-2) has its parts and the numbers of the proof.
   *Done when* the proof of section 12 holds for 1,000 random programs, and a program that makes 100 GB of short-lived values ends with the right result.
   *Needs* the description of each type, which this step makes itself (section 16).
-- [ ] **Step 3: exceptions.** Section 7, with the report of a fault. **Started on 2026-12-20.** [Section 17](#17-the-design-of-step-3) has its parts.
+- [ ] **Step 3: exceptions.** Section 7, with the report of a fault. **Started on 2026-12-20; part 1 of 6 is done.** [Section 17](#17-the-design-of-step-3) has its parts.
   *Done when* each fault that ends a run today has a test that compares the exception with stock Julia, and a random fault that throws in one of two runs gives
   a report that names the changed function or one that calls it, 100 of 100 times.
   *Needs* step 2 of the plan of the calls.
@@ -752,15 +753,24 @@ it becomes the last again. LLVM keeps no value in a register across the `setjmp`
 **A variable that the `try` changes.** It lives in the frame, and each read and write of it in the `try` is volatile, as in Julia. So the `catch` and the code after it see
 its last value.
 
-**`throw`.** The machine entry `throw` keeps the exception in the machine. It writes the return address of each frame, from its own frame to the frame of the handler, into a
-list in the machine, and it jumps to the handler with `llvm.eh.sjlj.longjmp`. Without a handler, the run ends `stopped`, as now. The search for free memory reads the
-exception in the machine as a root.
+**`throw`.** The machine entry `throw(table, exception)` keeps the exception in the machine and jumps to the last handler, as `llvm.eh.sjlj.longjmp` does. From part 4
+on, it also writes the return address of each frame, from its own frame to the frame of the handler, into a list in the machine. Without a handler, the run ends
+`stopped`, and the type of the exception gives the reason: the text of an `ErrorException`, as for `error(text)` now, and the print of another value, with the fault 19 of
+the run process. `error(text)` makes its `ErrorException` and calls `throw`. So `rethrow()` and `throw(exception)` give the reason of the first throw. From part 2 on,
+the reason of each exception of a fault comes from its type and its fields in the same way. The search for free memory keeps the exception in the machine alive and at its
+place. `stop` stays for the limits of Giulia.
 
 **Frame pointers.** Each function gets `"frame-pointer"="all"`, and the run process is compiled with `-fno-omit-frame-pointer`. So the first word of a frame is the frame
 before it, and the second word is the return address.
 
 **`finally`.** The compiler writes the body of `finally` at each way out of the `try` and of the `catch`: at their end, at each `return`, `break` and `continue` that leaves
-them, and in a handler of its own, which runs the body and throws the exception again. This is the form of Julia.
+them, and in a handler of its own, which runs the body and throws the exception again. This is the form of Julia. A `return`, `break` or `continue` that leaves the body of a
+`finally` is an error, because it would hide the exception. Julia permits it.
+
+**The types.** The compiler makes the trees of `Exception`, an abstract type, and of `ErrorException`, a struct with the field `msg::String`, as it makes the tree of a
+default constructor. Their names are fixed names, so a program can not define them.
+
+**`try` as a statement.** `x = try ... end` is an error, as `x = if ... end` is now.
 
 **The checker.** `catch exception` gives `exception` the type `Any`. `throw(x)` takes a value of each type, and puts it into a box when the value needs one. `rethrow()` is
 only in a `catch`. `error(text)` is `throw(ErrorException(text))`. A program can define its own exception, such as `struct NotFound <: Exception`.
@@ -787,9 +797,8 @@ only in a `catch`. `error(text)` is `throw(ErrorException(text))`. A program can
 **The limits of Giulia end the run, and no `catch` sees them.** Julia has none of these faults: full memory, the time limit, a function that the record of the test does not
 have, a record with too many selections, an exponent of a float that Julia computes with `log` and `exp`, and `free_address!` of a value without a fix.
 
-**The reason without a `catch`.** The text of the reason stays as now, and the answer adds the type of the exception: `BoundsError: the index 4 is outside, the number of
-elements is 3`. So a fault keeps its kind and its numbers beside the exception until a `catch` takes it. For `throw(x)` of another value, the reason is the print of the value,
-as for a broken `provides`.
+**The reason without a `catch`.** The text of the reason stays as now. From part 2, the answer of a run that stopped also names the type of the exception, in a field of
+its own.
 
 **A full stack.** The handler of the signal throws a `StackOverflowError` when the instruction of the fault is in a block of the code file. In a C function, the run ends
 as now. The handler unblocks the signal before its jump. The run keeps a mark that its stack was full, and the store keeps no result of a test with this mark, also when a
@@ -807,12 +816,45 @@ call that it leaves. An exception that only one of the two runs has is a differe
 
 **The parts.** Each one ends with its tests green, the documents up to date, and one commit.
 
-- [ ] **Part 1: `try`, `catch`, `finally`, `throw`, `rethrow()`, and `error` as a throw.** The parser, the reader and the printer; the checker; the handler, `throw` and
+- [x] **Part 1: `try`, `catch`, `finally`, `throw`, `rethrow()`, and `error` as a throw.** The parser, the reader and the printer; the checker; the handler, `throw` and
   the frame pointers; `Exception` and `ErrorException`; the end of a run without a `catch`, in the tests, in `giulia run` and in an executable. *Done when* programs with
-  each form give the result of stock Julia, also with `return`, `break` and `continue` inside a `finally`, and measures 5 and 6 hold. The report names measures 4 and 10
+  each form give the result of stock Julia, also with `return`, `break` and `continue` that leave a `try` with a `finally`, and measures 5 and 6 hold. The report names measures 4 and 10
   for the frame pointers alone, against the commit before step 3.
+  - **Done on 2026-12-20.** What the work found and decided:
+    - **The tests.** The section "exceptions" of [LanguageProgram.gl](../../test/LanguageProgram.gl) has 12 functions, which
+      [LanguageTest.jl](../../test/LanguageTest.jl) calls with 4 texts each and with both copy limits: `catch` with a type test, a variable that the `try` changes,
+      `finally` after a `catch`, `finally` with a `return`, `break` and `continue` in a loop, `rethrow()`, a throw in a `finally`, a throw without a `catch`,
+      `rethrow()` and `throw(exception)` after another throw and `catch`, `throw(ErrorException(text))`, and a `catch` 10 calls up. Each gives the result of
+      stock Julia. [ReaderTest.jl](../../test/ReaderTest.jl) checks the forms that the reader refuses and the scopes, [BuildTest.jl](../../test/BuildTest.jl) an
+      executable that ends with a throw, and [ProgramRunTest.jl](../../test/ProgramRunTest.jl) `giulia run`. [JuliaReader.jl](../../test/JuliaReader.jl) knows
+      `try`, so [PrinterTest.jl](../../test/PrinterTest.jl) compares the print of each `try` with the parser of Julia.
+    - **The type of the exception gives the reason.** The design first kept the data of the fault of the last throw in the machine, and a throw of the
+      same value took this data again. The test `run_rethrow_after_throw` showed the fault of this rule: a second throw and its `catch` between the
+      `catch` and `rethrow()` replace the data, and the reason became `ErrorException("a reason")` in place of `a reason`. `throw(ErrorException(text))`
+      had the same fault. Now the type of the value gives the reason, so `throw` needs no data of a fault: the machine entry is `throw(table, exception)`,
+      and the fault 19 belongs only to the run process. The run process finds an `ErrorException` by the name of its type, which no program can define.
+    - **The parser.** `try` … `catch` … `else` … `end` is syntax of Julia, so it gives a `NODE_OTHER` with its message, as each other form outside the
+      language does. A `try` without `catch` and `finally` is no syntax of Julia, so it is a fault of the parser, at the line of its `end`.
+    - **A new seed.** `error` makes an `ErrorException`, so the code of each `error` needs the slots of `ErrorException` and `Exception`. The old seed
+      makes a store in which these two slots get the last numbers. A store that the new code makes gives them their numbers at the first `error` that it
+      compiles. So a clone from the old seed writes a seed with other slot numbers than a clone from that seed, and
+      [CloneTest.jl](../../test/CloneTest.jl) failed. A chain of three clones showed it: the code of the first two seeds differs only in the slot numbers,
+      with the same length, and the second and the third seed are equal. The seed in git is the second seed of such a chain.
+    - **Measures 5 and 6 hold,** from [exception-measures.jl](../../probe/exception-measures.jl), the least of 7 rounds: a throw that a `catch` 10 calls up
+      takes needs 21.7 ns, and the limit is 1 µs; stock Julia needs 3,364 ns. The entry and the exit of a `try` take 2.6 ns, and the limit is 5 ns; stock
+      Julia needs 6.4 ns.
+    - **Measures 4 and 10 for the frame pointers,** with [memory-before-and-after.jl](../../probe/memory-before-and-after.jl), against 84cadab, with the
+      compiler of 84cadab as the program. Both give the same result bytes. Four rounds of 7 runs each, at a load of about 11 on 32 cores: measure 4 takes
+      +7.5, +4.5, +2.6 and 0.0 % in the medians of the rounds, and +4.0 % in the least of the 28 runs (0.427 s and 0.444 s). Measure 10 takes −2.5, +9.6,
+      +1.4 and +10.0 %, and +2.0 % in the least (8.39 s and 8.56 s).
+    - **The tests and the comparisons.** All 39 test files pass, with 70,662 checks. The comparisons language 100, memory 20, executables 10, printer
+      20 and proof 10 give no difference. Reader 20 gives one of the known gaps, an operator in the place of a field. Servers 10 gives two differences,
+      the seeds 1003 and 1009, where the server in the language ends an edit with `a shown text is not a definition` of
+      [ShownText.gl](../../compiler/ShownText.gl). 84cadab gives the same two, so they are a fault of main and not of this part.
+    - **A limit until part 5.** A throw that a `catch` takes jumps over the end of each traced call between them, so the report of a fault can name a
+      wrong call in a test that catches an exception. [fault-report.md](../../documentation/package/runtime/fault-report.md) names it.
 - [ ] **Part 2: each fault of Julia throws its exception,** as in the table above, also the faults that C functions of the machine find. The limits of Giulia end the
-  run. *Done when* each fault that ends a run today has a test that compares the exception with stock Julia, with its type and its fields.
+  run. The answer of a run that stopped names the type of the exception. *Done when* each fault that ends a run today has a test that compares the exception with stock Julia, with its type and its fields.
 - [ ] **Part 3: a full stack throws a `StackOverflowError`.** *Done when* a test catches it and goes on, a full stack in a C function ends the run, and the store keeps no
   result of either test.
 - [ ] **Part 4: the list of the calls that waited.** The table beside each block, `catch_backtrace()`, and the list in the answer of a run that ended with an exception.

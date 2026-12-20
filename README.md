@@ -101,7 +101,8 @@ Each row says what a user of Giulia gets, and its state on 2026-12-20. The plans
 | ⬜ | A field that is found by its name when the program runs, `getfield`, `hasfield`, `fieldnames` and an own `getproperty`. `rename` lists each use that can mean the field | [fields by name](plan/pending/a-field-is-found-by-its-name.md) |
 | ⬜ | Texts, lists from a rule, regular expressions, and the print of each value as in Julia | [the values](plan/pending/the-language-gets-the-values-of-julia.md), step 4 |
 | ⬜ | A library of our own code, small enough for an agent to read, with a test against stock Julia for each function | [the values](plan/pending/the-language-gets-the-values-of-julia.md), step 5 |
-| ⬜ | Exceptions, with the report of a fault | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 3 |
+| ✅ | `try`, `catch`, `finally`, `throw` and `rethrow()`, and `error` as a throw of an `ErrorException` | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 3, part 1 |
+| ⬜ | An exception for each fault of the language and for a full stack, the list of the calls, and the report of a fault with exceptions | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 3, parts 2 to 6 |
 | ⬜ | Scoped values and dictionaries | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4 |
 | ⬜ | Macros, as a program of their own. An edit of a macro repeats only the work that used it | [the macros](plan/pending/the-macros-are-a-program-of-their-own.md) |
 

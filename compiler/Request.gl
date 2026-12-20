@@ -247,7 +247,7 @@ end
 
 # Check the paths through a request, as for a function. The last statement can be a value. Return whether a path reaches the end.
 function check_request_paths!(reading::Reading, tree::Node)
-    reader = PathReader(reading, Int[], has_result(tree.children[3]), 0)
+    reader = PathReader(reading, Int[], has_result(tree.children[3]), 0, 0, -1)
     assigned = Bool[]
     for argument in tree.children[1].children
         push!(reader.variables, argument.name)

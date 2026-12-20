@@ -38,14 +38,18 @@ language, the old seed can not compile the server. Such a change needs two commi
 The test "the seed in git starts a clone of this commit" in [CloneTest.jl](../../../test/CloneTest.jl) fails for a commit that needs a new seed and has none. A probe
 showed both commits with the operator `%`.
 
+A change that gives a new store other slot numbers needs a new seed too, such as a type that the code of a function of the language uses: then
+a store that the old seed makes numbers the slots in another order. The new seed is the second seed of a chain: a clone starts with the old seed
+and writes a seed, and a second clone starts with this seed and writes the new one.
+
 When a change gives the files of the seed a new form, such as the names of the types after the entries of the table, the run process of the commit can
 not read the old seed. Then a clone starts from the seed of the build of Julia, in `build/seed/`, and its `write-seed` gives the new seed. One commit
 has the change and the new seed.
 
 ## The seed in git
 
-The seed in git has 2,000 blocks, which is the count of the entries of its table, in 1,678,314 bytes: `code` has 1,537,019 bytes, `table`
-36,026 with the names of the types, and `source` 105,269. The numbers are those of the seed of 2026-12-20, and they change with each new seed.
+The seed in git has 2,085 blocks, which is the count of the entries of its table, in 1,792,591 bytes: `code` has 1,642,046 bytes, `table`
+37,441 with the names of the types, and `source` 113,104. The numbers are those of the seed of 2026-12-20, and they change with each new seed.
 
 ## The seed of the tests
 

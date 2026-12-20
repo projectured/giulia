@@ -199,6 +199,21 @@ function add_statement_steps!(facts::LocalFacts, checker::FunctionChecker, state
         end
     elseif kind == NODE_FOR
         add_for_steps!(facts, checker, statement)
+    elseif kind == NODE_TRY
+        # The variable of a `catch` can be each value that a call in the `try` throws. The steps do not follow a thrown value, so such a
+        # variable makes the facts unknown.
+        if statement.target != 0
+            facts.is_known = false
+        end
+        for block in statement.children
+            add_block_steps!(facts, checker, block)
+        end
+    elseif kind == NODE_CALL && statement.name == NAME_THROW
+        # A thrown value leaves the method, as a result does, to the `catch` of a caller.
+        add_value_steps!(facts, checker, statement.children[1])
+        if can_hold_object(checker.program, statement.children[1].type)
+            facts.is_known = false
+        end
     elseif kind == NODE_RETURN
         if length(statement.children) > 0
             value = add_value_steps!(facts, checker, statement.children[1])

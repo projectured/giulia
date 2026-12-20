@@ -2,6 +2,10 @@
 
 load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
 
+# The functions of the exceptions, which get each text that `throw_for_text` knows.
+const EXCEPTION_FUNCTIONS = ["run_catch", "run_changed_in_try", "run_finally", "run_finally_return", "run_finally_loop", "run_rethrow",
+                             "run_throw_in_finally", "run_without_catch", "run_rethrow_after_throw", "run_throw_again", "run_made_error", "run_deep_catch"]
+
 # The functions that get an argument, with the arguments. Each other one gets an empty text.
 const LANGUAGE_ARGUMENTS = Dict(
     "fail_index" => ["1", "3", "4", "0", "-1", "9223372036854775807"],
@@ -13,7 +17,8 @@ const LANGUAGE_ARGUMENTS = Dict(
     "fail_open_call" => ["0", "1", "2"],
     "fail_type_method" => ["0", "1"],
     "fail_inner_method" => ["0", "1"],
-    "fail_hasmethod" => ["0", "1"])
+    "fail_hasmethod" => ["0", "1"],
+    (name => ["", "error", "custom", "number"] for name in EXCEPTION_FUNCTIONS)...)
 
 "The calls of the functions of the language program that get a text."
 function make_language_calls()

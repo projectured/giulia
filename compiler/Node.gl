@@ -38,6 +38,8 @@ const NODE_CHARACTER = 35                    # `name` is the 32 bits of the char
 const NODE_SYMBOL = 36                       # `name` is the name after the `:`, such as `size` of `:size`
 const NODE_KEYWORD = 37                      # a keyword: in a call, `name` is its name and the child its value; in a definition, `name` is 0
                                              # and the child is a typed name, with its default value as a second child or without one
+const NODE_TRY = 38                          # its block, its `catch` block and its `finally` block; a part that is not written is a `NODE_NONE`;
+                                             # `name` is the variable of the `catch`, or 0
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an
@@ -139,6 +141,18 @@ end
 function has_break(node::Node)::Bool
     for child in node.children
         if child.kind == NODE_BREAK || child.kind != NODE_FOR && child.kind != NODE_WHILE && has_break(child)
+            return true
+        end
+    end
+    return false
+end
+
+function has_try(node::Node)::Bool
+    if node.kind == NODE_TRY
+        return true
+    end
+    for child in node.children
+        if has_try(child)
             return true
         end
     end

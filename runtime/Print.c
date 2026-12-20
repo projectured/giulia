@@ -521,3 +521,14 @@ void print_value(char **table, int64_t type, const char *value, char **text, siz
     *text = printer.text;
     *size = printer.size;
 }
+
+// Prints the value whose address is in a place of an open type.
+void print_open_value(char **table, const char *place, char **text, size_t *size) {
+    Printer printer = {.table = table};
+    const char *value;
+    int64_t type = read_open_value(&printer, place, &value);
+    show(&printer, type, value, 0);
+    free(printer.shown);
+    *text = printer.text;
+    *size = printer.size;
+}

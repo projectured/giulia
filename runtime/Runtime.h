@@ -92,6 +92,13 @@ typedef struct Call {
     int64_t number;                     // how many calls of changed functions started until this one, or 0 for a function that did not change
 } Call;
 
+// The handler of a `try` in the frame of its function. The code fills the first three words as `llvm.eh.sjlj.setjmp` needs them: the frame
+// pointer, the place where the code continues, and the stack pointer. The handler before it in the list of the machine follows.
+typedef struct Handler {
+    void *registers[5];
+    struct Handler *before;
+} Handler;
+
 // What the code of a program needs from its process. `Machine.c` and `compiler/LlvmHelper.gl` describe it.
 typedef struct {
     char *next, *end;                   // the free part of the region
@@ -131,6 +138,10 @@ typedef struct {
     void (*arrive_at_check)(char **table);
     // `objectid` of a value of an open type uses this one.
     int64_t (*compute_open_object_id)(char **table, char *value);
+    // `try` and `throw` use these three: the handler of the last `try` that waits, the function that throws, and the exception of the last throw.
+    Handler *handler;
+    void (*throw_exception)(char **table, char *exception);   // it does not return
+    char *exception;
     // Only the process uses the rest.
     Text **names;                       // those of the program that runs, which the print reads
     char *region;
@@ -138,13 +149,14 @@ typedef struct {
     uint32_t object_count;              // the last number of `objectid` that the run gave, or 0
 } Machine;
 
-// `compiler/LlvmHelper.gl` has the same numbers for the first seven, for `FAULT_FLOAT` and `FAULT_SQRT`, and for the three before
+// `compiler/LlvmHelper.gl` has the same numbers for the second to the seventh, for `FAULT_FLOAT` and `FAULT_SQRT`, and for the three before
 // `FAULT_SYMBOL`. The first number of `FAULT_FLOAT` and `FAULT_SQRT` is the bits of a float as a `Float64`, and the second is 1 for a
 // `Float32`. `FAULT_EXPONENT` has the exponent, and 1 for a float. `FAULT_CODE_POINT` has the code point, `FAULT_CHARACTER` the bits of the
-// character, `FAULT_TEXT_INDEX` the index, and `FAULT_SYMBOL` the place of the byte 0 in the text.
+// character, `FAULT_TEXT_INDEX` the index, and `FAULT_SYMBOL` the place of the byte 0 in the text. `FAULT_THROWN` has the address of an exception
+// that no `catch` took, whose print is the reason.
 enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_REQUIRES, FAULT_PROVIDES, FAULT_MEMORY,
              FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT, FAULT_CODE_POINT, FAULT_CHARACTER,
-             FAULT_TEXT_INDEX, FAULT_SYMBOL };
+             FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_THROWN };
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number.
 #define CONDITION_PLACE_UNIT ((int64_t)1 << 32)
@@ -208,6 +220,7 @@ void run_tests(const char *code_path);
 void run_functions(const char *code_path);
 void run_instance(const char *code_path);
 void print_value(char **table, int64_t type, const char *value, char **text, size_t *size);
+void print_open_value(char **table, const char *place, char **text, size_t *size);
 // The shortest text of a float that reads back as the float, as `show` of Julia writes it with `is_typed`, and as `string` without it. A
 // `Float32` has the value of `value`, and its exponent comes after `exponent_mark`. The text has at most 32 bytes.
 size_t write_float_text(char *bytes, double value, bool is_single, bool is_typed, char exponent_mark);

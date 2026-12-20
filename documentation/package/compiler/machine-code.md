@@ -80,7 +80,8 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 27 entries. The first two are the room, and the 25th is the number of the checks. The others are functions of
+The machine of a process holds 30 entries. The first two are the room, the 25th is the number of the checks, the 28th is the handler of the last
+`try` that waits, and the 30th is the exception of the last throw ([Exceptions](#exceptions)). The others are functions of
 [Machine.c](../../../runtime/Machine.c) that the code calls through the machine:
 
 | Entry | What it does |
@@ -100,12 +101,14 @@ The machine of a process holds 27 entries. The first two are the room, and the 2
 | `find_symbol` | gives the symbol of a text: the address of its record in the table of symbols of the process ([Symbols](#symbols)) |
 | `arrive_at_check` | after a check that took the number of the checks below 0 |
 | `compute_open_object_id` | for `objectid` of a value of an open type |
+| `throw` | continues the run at the handler of the last `try` that waits, or ends the run; it never returns |
 
 The head of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) has the list with the arguments. The reasons of the end of a run have the same
 numbers in `LlvmHelper.gl` and in `Machine.c`.
 
 A function with a large frame touches each page of the frame. So a full stack always reaches the pages without access at its end, and the run
-ends as `stack_full`. The code calls no function of the C library by itself, because it can hold no address.
+ends as `stack_full`. Each function keeps its frame pointer (`"frame-pointer"="all"`), and the run process is compiled with
+`-fno-omit-frame-pointer`. So the first word of each frame is the address of the frame before it, and the second word is the return address. The code calls no function of the C library by itself, because it can hold no address.
 
 ## The checks
 
@@ -188,6 +191,24 @@ gives it to the entry `find_symbol` of the machine at each evaluation. The code 
 no section that the code can write. `Symbol(text)` calls the same function. A text with the byte 0 ends the run. `objectid` of a symbol
 is the hash of its text, so it is the same in each process.
 
+## Exceptions
+
+A `try` keeps a handler of 6 words in the frame of its function. The code fills it as `llvm.eh.sjlj.setjmp` needs it: the frame pointer, the
+place where the code continues, and the stack pointer. The sixth word holds the handler that waited before, and the entry `handler` of the
+machine then points to the new one. Each way out of the `try` puts the handler before it back into the machine. The entry `throw` takes the
+last handler from the machine and continues at its place, with its frame pointer and its stack pointer, as `llvm.eh.sjlj.longjmp` does.
+
+LLVM keeps no value in a register across the `setjmp`. A variable that gets a value inside a `try`, or inside the `catch` of a `try` with a
+`finally`, lives in the frame, and each read and write of it is volatile. So the `catch` and the code after the `try` see its last value.
+
+The code of a `finally` stands at each way out: at the end of the `try` and of the `catch`, before each `return`, `break` and `continue` that
+leaves them, and in a handler of its own, which keeps the exception, runs the code, and throws the exception again. `rethrow()` throws the
+exception that its `catch` took, which the code keeps in the frame.
+
+`error(text)` makes an `ErrorException` with the text, and calls `throw`, as `throw(value)` does with its value in a box. Without a handler,
+`throw` ends the run, and the type of the exception gives the reason: the text of an `ErrorException`, and the print of another value. The
+search for free memory keeps the exception of the machine alive.
+
 ## The code for two machines
 
 The store keeps the code for two machines. The tests and the programs that run use the code of the processor of this machine. The server in the
@@ -202,7 +223,8 @@ A function holds a copy of each small function that it calls
 compiler says how small: the default is 20 ([questions.md](questions.md#the-settings-of-the-compiler)). A copy marks the slot of the small
 function, so the marks of a test name each function whose code ran, also as a copy. The text of the copy is a part of the text of the caller,
 so an edit of the small function gives the caller another key. A method of default values, such as `default f(Int)`, a slot with keywords and
-the definition of a method with keywords are never copied, so an edit of a default value or of a keyword gives no caller another key.
+the definition of a method with keywords are never copied, so an edit of a default value or of a keyword gives no caller another key. A function
+with a `try` is never copied either, because its handler belongs to its own frame.
 
 A test that needs the exact calls of a program sets the limit to 0. [testing-guide.md](../../guide/testing-guide.md) names these tests.
 
@@ -210,7 +232,7 @@ A test that needs the exact calls of a program sets the limit to 0. [testing-gui
 
 | File | What it does |
 | --- | --- |
-| [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) | the functions in LLVM that the code of a function can call: the stop, the checks of a condition and the checks of the run process, the memory of a new value, the powers, `llvm.sqrt` and the characters |
+| [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) | the functions in LLVM that the code of a function can call: the stop, the throw, the checks of a condition and the checks of the run process, the memory of a new value, the powers, `llvm.sqrt` and the characters |
 | [LlvmText.gl](../../../compiler/LlvmText.gl) | the code of statements and calls, and the code for a traced run |
 | [LlvmOperation.gl](../../../compiler/LlvmOperation.gl) | the code of the operators and of the functions of the language |
 | [CFunction.gl](../../../compiler/CFunction.gl) | the slot and the block of a C function, and the code of a `ccall` |

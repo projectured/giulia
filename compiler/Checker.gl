@@ -453,6 +453,8 @@ function check_statement_types!(checker::FunctionChecker, statement::Node)
         add_request_value!(checker, statement, NAME_NOTHING)
     elseif statement.kind == NODE_WHILE
         check_while!(checker, statement)
+    elseif statement.kind == NODE_TRY
+        check_try!(checker, statement)
     elseif statement.kind == NODE_FOR
         check_for!(checker, statement)
     elseif statement.kind == NODE_CALL
@@ -577,6 +579,58 @@ function check_if!(checker::FunctionChecker, node::Node)
     end
 end
 
+# A `try`, its `catch` and its `finally` are scopes, as a loop is. The `catch` and the `finally` can start at each place of the blocks before them,
+# so each variable that these blocks assign has its whole type there and after the `try`. The variable of the `catch` gets the exception, whose type
+# is `Any`; when the function has a variable with its name, as in Julia, this variable gets it.
+function check_try!(checker::FunctionChecker, node::Node)
+    before = copy(checker.now_types)
+    check_scope!(checker, node.children[1])
+    restore_types!(checker, before)
+    forget_assigned_types!(checker, node.children[1])
+    catch_block = node.children[2]
+    if catch_block.kind == NODE_BLOCK
+        variable_count = length(checker.variables)
+        if node.name != 0
+            variable = find_checked_variable(checker, node.name)
+            if variable == 0
+                variable = add_variable!(checker, node.name, NAME_ANY)
+            elseif checker.variable_types[variable] == 0
+                checker.variable_types[variable] = NAME_ANY
+            else
+                checker.variable_types[variable] = join_types(checker.program, checker.variable_types[variable], NAME_ANY)
+            end
+            node.target = variable
+            checker.now_types[variable] = NAME_ANY
+        end
+        check_statements!(checker, catch_block)
+        forget_scope_variables!(checker, variable_count)
+    end
+    restore_types!(checker, before)
+    forget_assigned_types!(checker, catch_block)
+    if node.target != 0
+        checker.now_types[node.target] = 0
+    end
+    check_scope!(checker, node.children[3])
+    restore_types!(checker, before)
+    forget_assigned_types!(checker, node)
+    if node.target != 0
+        checker.now_types[node.target] = 0
+    end
+end
+
+# Check a block whose new variables belong to it.
+function check_scope!(checker::FunctionChecker, block::Node)
+    variable_count = length(checker.variables)
+    check_statements!(checker, block)
+    forget_scope_variables!(checker, variable_count)
+end
+
+function forget_scope_variables!(checker::FunctionChecker, variable_count::Int)
+    for index in (variable_count + 1):length(checker.variables)
+        checker.variables[index] = 0
+    end
+end
+
 # At the start of a loop and after it, each variable that the loop assigns has its whole type.
 function check_while!(checker::FunctionChecker, node::Node)
     forget_assigned_types!(checker, node.children[2])
@@ -671,10 +725,15 @@ end
 function leaves_statement(node::Node)::Bool
     if node.kind == NODE_RETURN || node.kind == NODE_BREAK || node.kind == NODE_CONTINUE
         return true
-    elseif node.kind == NODE_CALL && node.name == NAME_ERROR
+    elseif node.kind == NODE_CALL && (node.name == NAME_ERROR || node.name == NAME_THROW || node.name == NAME_RETHROW)
         return true
     elseif node.kind == NODE_IF
         return leaves_block(node.children[2]) && leaves_block(node.children[3])
+    elseif node.kind == NODE_TRY
+        catch_block = node.children[2]
+        finally_block = node.children[3]
+        return leaves_block(node.children[1]) && (catch_block.kind != NODE_BLOCK || leaves_block(catch_block)) ||
+               finally_block.kind == NODE_BLOCK && leaves_block(finally_block)
     elseif node.kind == NODE_WHILE
         return is_endless(node) && !has_break(node.children[2])
     end
@@ -1355,8 +1414,14 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
     end
     if node.name == NAME_HASMETHOD
         return find_question_type!(checker, node)
+    elseif node.name == NAME_RETHROW
+        return NAME_NOTHING
     end
     first = node.children[1]
+    if node.name == NAME_THROW
+        find_value_type!(checker, first)
+        return NAME_NOTHING
+    end
     if node.name == NAME_OBJECTID
         find_value_type!(checker, first)
         return NAME_UINT64

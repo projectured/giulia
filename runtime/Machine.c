@@ -119,12 +119,49 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
     case FAULT_C_FUNCTION: set_fault(snprintf(fault_text, sizeof fault_text, "%s", dlerror())); break;
     case FAULT_UNKNOWN_FUNCTION: set_fault(sprintf(fault_text, "the run called a function that the test did not call before")); break;
     case FAULT_NOT_FIXED: set_fault(sprintf(fault_text, "`free_address!` of a value that is not fixed")); break;
+    case FAULT_THROWN: {
+        size_t size;
+        print_open_value(table, (const char *)&first, &printed_value, &size);
+        fault.text = printed_value;
+        fault.size = (int64_t)size;
+        fault.first = 0;
+        break;
+    }
     }
     machine->leave();
     fail("cannot leave a run");
 }
 
 _Noreturn void stop_unknown_function(char **table) { stop(table, FAULT_UNKNOWN_FUNCTION, 0, 0); }
+
+// Continues the run at a handler, as `llvm.eh.sjlj.longjmp` does: with the frame pointer of its first word, the stack pointer of its third
+// word, and at the place of its second word.
+_Noreturn static void jump_to_handler(Handler *handler) {
+    __asm__ volatile("movq 8(%0), %%rcx\n\tmovq (%0), %%rbp\n\tmovq 16(%0), %%rsp\n\tjmpq *%%rcx" : : "a"(handler) : "rcx", "memory");
+    __builtin_unreachable();
+}
+
+// Whether an exception is an `ErrorException`. A program can not define a type with this name, so the name of the type says it.
+static bool is_error_exception(char **table, const char *exception) {
+    static const char error_exception[] = "ErrorException";
+    const Text *name = get_machine(table)->names[*(const int32_t *)(exception - HEADER_SIZE)];
+    return name && name->count == sizeof error_exception - 1 && memcmp(name->bytes, error_exception, sizeof error_exception - 1) == 0;
+}
+
+// Continues the run at the handler of the last `try` that waits. Without a handler, the run ends, and the type of the exception gives the
+// reason: an `ErrorException` gives its text, as `error` does in Julia, and another value gives its print.
+_Noreturn static void throw_exception(char **table, char *exception) {
+    Machine *machine = get_machine(table);
+    machine->exception = exception;
+    Handler *handler = machine->handler;
+    if (handler) {
+        machine->handler = handler->before;
+        jump_to_handler(handler);
+    }
+    // The text of an `ErrorException` is its first field.
+    if (is_error_exception(table, exception)) stop(table, FAULT_ERROR, (int64_t)*(const Text **)exception, 0);
+    stop(table, FAULT_THROWN, (int64_t)exception, 0);
+}
 
 // The exponents of a float that Julia computes by the squaring.
 static bool is_squared_exponent(int64_t n) { return n >= -4096 && n <= 24576; }
@@ -692,7 +729,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .compute_object_number = compute_object_number, .select_method = select_method, .is_same_value = is_same_value, .has_method = has_method,
                      .compute_float_power = raise_float, .compute_single_power = raise_single, .compute_whole_power = raise_whole, .find_symbol = find_symbol,
                      .checks_left = CHECKS_WITHOUT_STOP, .arrive_at_check = arrive_at_check, .compute_open_object_id = compute_open_object_id,
-                     .region = region, .leave = leave};
+                     .throw_exception = throw_exception, .region = region, .leave = leave};
 }
 
 // ------------------------------------------------------------------------------------------------------- the pages and the search for free memory
@@ -849,14 +886,15 @@ static void add_held_word(char **table, const char *word) {
     add_held_value(find_value(table, (const char *)((uintptr_t)word - 1)));             // a word that points exactly to the end of a value
 }
 
-// Reads each word of the stack from the frame of this function to the start of the run, and each held word of `hold_words`. It runs before the
-// marks of the last search go.
+// Reads each word of the stack from the frame of this function to the start of the run, each held word of `hold_words`, and the exception of
+// the last throw. It runs before the marks of the last search go.
 static __attribute__((noinline)) void find_held_values(char **table) {
     volatile int64_t here = 0;
     memory.held_count = 0;
     for (const char *const *word = (const char *const *)((uintptr_t)&here & -(uintptr_t)8); (const char *)word < memory.stack_end; word++)
         add_held_word(table, *word);
     for (int64_t index = 0; index < memory.held_word_count; index++) add_held_word(table, memory.held_words[index]);
+    add_held_word(table, get_machine(table)->exception);
 }
 
 static void add_work(char *value) {
@@ -1366,6 +1404,8 @@ void keep_region(void) { is_region_kept = true; }
 void start_run(Program *program, const char *stack_end) {
     program->table[0] = (char *)&machine;
     machine.names = program->names;
+    machine.handler = NULL;
+    machine.exception = NULL;
     clear_fault();
     if (is_region_kept && has_kept_run) {
         memory.stack_end = stack_end;

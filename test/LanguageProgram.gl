@@ -1359,3 +1359,176 @@ function run_keywords(text::String)
     push!(texts, wrap_mark(text; mark = "-"))
     return join_texts([describe(numbers), join_texts(texts, ",")], " / ")
 end
+
+# -------------------------------------------------------------------------------------------------------------------- exceptions
+# A `try` keeps a handler in the frame, and a throw jumps to the handler of the last `try` that waits. A variable that gets a value in the `try`
+# keeps its last value in the `catch`. Without a `catch`, the type of the exception gives the reason: the text of an `ErrorException`, and the
+# print of another value.
+
+struct NotFound <: Exception
+    key::String
+end
+
+mutable struct Tally
+    count::Int
+end
+
+function throw_for_text(text::String)
+    if text == "error"
+        error("a reason")
+    elseif text == "custom"
+        throw(NotFound("the key"))
+    elseif text == "number"
+        throw(7)
+    end
+    return text
+end
+
+function run_catch(text::String)
+    try
+        return throw_for_text(text)
+    catch exception
+        if exception isa ErrorException
+            return exception.msg
+        elseif exception isa NotFound
+            return exception.key
+        end
+        return "other"
+    end
+end
+
+function run_changed_in_try(text::String)
+    count = 0
+    try
+        count = 1
+        throw_for_text(text)
+        count = 2
+    catch
+        count = count + 10
+    end
+    return describe(count)
+end
+
+function run_finally(text::String)
+    tally = Tally(0)
+    try
+        tally.count = 1
+        throw_for_text(text)
+    catch
+        tally.count = tally.count + 10
+    finally
+        tally.count = tally.count + 100
+    end
+    return describe(tally.count)
+end
+
+function count_and_return(tally::Tally, text::String)
+    try
+        tally.count = 1
+        return throw_for_text(text)
+    finally
+        tally.count = tally.count + 100
+    end
+end
+
+function run_finally_return(text::String)
+    tally = Tally(0)
+    result = ""
+    try
+        result = count_and_return(tally, text)
+    catch exception
+        result = "caught"
+    end
+    return join_texts([describe(tally.count), result], ",")
+end
+
+function run_finally_loop(text::String)
+    total = 0
+    for number in 1:5
+        try
+            if number == 2
+                continue
+            elseif number == 4
+                break
+            end
+            total = total + number
+        finally
+            total = total + 100
+        end
+    end
+    return describe(total)
+end
+
+function run_rethrow(text::String)
+    try
+        try
+            throw_for_text(text)
+        catch exception
+            exception isa NotFound && return "inner"
+            rethrow()
+        end
+    catch outer
+        outer isa ErrorException || return "outer other"
+        return outer.msg
+    end
+    return "none"
+end
+
+function run_throw_in_finally(text::String)
+    try
+        throw_for_text(text)
+    finally
+        error("in finally")
+    end
+end
+
+function run_without_catch(text::String)
+    return throw_for_text(text)
+end
+
+function run_rethrow_after_throw(text::String)
+    try
+        throw_for_text(text)
+    catch exception
+        try
+            error("second")
+        catch
+        end
+        rethrow()
+    end
+    return "none"
+end
+
+function run_throw_again(text::String)
+    try
+        throw_for_text(text)
+    catch exception
+        try
+            error("second")
+        catch
+        end
+        throw(exception)
+    end
+    return "none"
+end
+
+function run_made_error(text::String)
+    text == "" && return "none"
+    throw(ErrorException(text))
+end
+
+function catch_deep(depth::Int, text::String)::Int
+    if depth == 0
+        throw_for_text(text)
+        return 0
+    end
+    try
+        return catch_deep(depth - 1, text) + 1
+    catch
+        return 100 + depth
+    end
+end
+
+function run_deep_catch(text::String)
+    return describe(catch_deep(10, text))
+end

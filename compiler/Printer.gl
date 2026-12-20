@@ -170,6 +170,8 @@ function print_statement!(printer::Printer, node::Node)
         print!(printer, "while ")
         print_value!(printer, node.children[1], false, 0)
         print_body!(printer, node, node.children[2])
+    elseif node.kind == NODE_TRY
+        print_try!(printer, node)
     elseif node.kind == NODE_FOR
         print!(printer, "for ")
         print_name!(printer, node.name)
@@ -324,6 +326,31 @@ function print_signature!(printer::Printer, node::Node)
 end
 
 # Print an `if` or an `elseif` up to the `end`.
+function print_try!(printer::Printer, node::Node)
+    print!(printer, "try")
+    end_node_line!(printer, node)
+    print_block!(printer, node.children[1])
+    catch_block = node.children[2]
+    if catch_block.kind == NODE_BLOCK
+        print_spaces!(printer, printer.indent)
+        print!(printer, "catch")
+        if node.name != 0
+            print!(printer, " ")
+            print_name!(printer, node.name)
+        end
+        end_node_line!(printer, catch_block)
+        print_block!(printer, catch_block)
+    end
+    finally_block = node.children[3]
+    if finally_block.kind == NODE_BLOCK
+        print_spaces!(printer, printer.indent)
+        print!(printer, "finally")
+        end_node_line!(printer, finally_block)
+        print_block!(printer, finally_block)
+    end
+    print_end!(printer)
+end
+
 function print_branch!(printer::Printer, node::Node, keyword::String)
     print!(printer, keyword)
     print_value!(printer, node.children[1], false, 0)
