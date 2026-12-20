@@ -2,7 +2,8 @@
 
 > **Status (2026-12-20):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1, the probe, is done: measures 1 to 4 hold, and
 > [section 18](#18-the-probe-of-step-1) has the numbers. The owner accepted its proposal on 2026-12-20: a check counts down a word of the thread. Part 1 of step 2, the checks,
-> needs nothing of the other plans and is in work. The other parts of step 2 need the closures of plan B and the exceptions and scoped values of plan C, which are not built
+> is built on the branch `checks` and is not landed. Its land waits for the owner, who must accept one change of point 2 of section 6: a function that
+> calls no function has no check at its start ([section 19](#19-the-checks-part-1-of-step-2)). The other parts of step 2 need the closures of plan B and the exceptions and scoped values of plan C, which are not built
 > yet. It is the last of five language plans for the port of the projectured editor.
 
 ## 1. The goal
@@ -343,8 +344,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - [ ] **Step 2: tasks on one thread.** The checks, `@async`, locks, channels, timers and the stop of a task.
   *Done when* each part has a test that compares with stock Julia, and a loop without calls stops.
   *Needs* the closures of plan B, and the exceptions and scoped values of plan C, except for part 1.
-  - [ ] **Part 1: the checks.** The compiler places them, and the run process gets the word and the function that a check calls. [Section 19](#19-the-checks-part-1-of-step-2)
-    has the design.
+  - [x] **Part 1: the checks.** The compiler places them, and the run process gets the word and the function that a check calls. [Section 19](#19-the-checks-part-1-of-step-2)
+    has the design. **Built on 2026-12-20** on the branch `checks`, with a new seed in a commit of its own. Not landed: the land waits for the word of the owner.
   - [ ] **Part 2:** `@async`, locks, channels, timers and the stop of a task.
 - [ ] **Step 3: the deterministic tests.** Section 9, but for processes and sockets: the order, the clock, the random numbers, files as inputs, the temporary folder and `allow_outside!`.
   *Done when* the first part of the proof holds for tasks on one thread, and the rows of section 12 come from the real server.
@@ -602,6 +603,17 @@ stops the thread with a signal at any instruction.
    and the checks after the blocks of each kind of loop.
 2. All tests pass, and the language program and the random programs of the language give the result of stock Julia with a search at each check.
 3. This section has the time of a small call and of four loops, before and after the change.
+
+### The result
+
+- The test of the checks passes for the code, the code for a traced run and the copy limit 0.
+- 36 of the 37 test files pass. SeedTest goes over its limit of 60 s in a run of all files on 6 processors: 61.2 s. `main` at 5891cab does the same on the same
+  processors: 60.4 s. Alone, SeedTest takes 47 to 50 s on `main` and 51 s on the branch, because each clone compiles the whole server, and the checks give LLVM
+  more text.
+- The random comparisons give no difference: `memory` with a search at each check, 200 rounds and 24,000 calls; `language`, 200 rounds and 24,000 calls;
+  `executables`, 10 rounds and 1,200 calls; `proof`, 10 rounds and 1,000 edits, with no crash.
+- The seed in git has the checks. A clone of the branch gets ready in round 2, and its `write-seed` gives the same bytes. The code of the seed has 1,345,531 bytes
+  in place of 1,033,083.
 
 ### The measures
 
