@@ -3,13 +3,14 @@
 # definition, then for the local facts of each function, then for the summary of each function. Part 2 runs the same source with the compiler in
 # Julia, and counts the work of the summaries: the methods whose local facts each summary reads, and the solutions of a method, in three orders:
 #
-#   now          each summary solves all methods that it reaches together, in rounds from the last reached method to the first one, until no summary
-#                changes, as `compute_summary` does;
+#   whole reach  each summary solves all methods that it reaches together, in rounds from the last reached method to the first one, until no
+#                summary changes;
 #   components   each summary solves the cycles of calls in its reach one after the other, the called ones first: a method without a cycle one
 #                time, and a cycle until no summary of it changes;
-#   one time     the cycles of calls of the whole program are solved one time, the called ones first.
+#   one time     the cycles of calls of the whole program are solved one time, the called ones first, as the compiler does.
 #
-# Each order must give the same summary for each method, and the probe checks this.
+# Each order must give the same summary for each method, and so must the answer of the compiler. The probe checks this, and that the cycles of
+# calls of the compiler are those of the local facts.
 #
 #   julia --project probe/fact-costs.jl [<rounds of part 1>]
 using Giulia
@@ -85,7 +86,7 @@ function read_all_local_facts(program, slots)
     return names, all_facts, calls
 end
 
-"The methods that a method reaches, in the order of the search of `compute_summary`."
+"The methods that a method reaches, in the order in which a search from the method finds them."
 function find_reach(calls, first)
     reached = [first]
     index = 1
@@ -192,17 +193,28 @@ function count_work()
     end
     one_time_solved = sum(component_solved)
     final = copy(summaries)
-    # now, and the components of each reach
-    read_now = solved_now = solved_components = 0
+    # the answers of the compiler
+    answers_differ = cycles_differ = 0
+    for method in 1:count
+        number = C.get_number!(program.names, names[method])
+        C.find_answer!(program, C.get_question!(program, C.ASK_SUMMARY, number))
+        C.is_same_summary(C.read_summary(C.ask(program, C.ASK_SUMMARY, number)), final[method]) || (answers_differ += 1)
+    end
+    is_cycle(component) = length(component) > 1 || component[1] in calls[component[1]]
+    found_cycles = Set(Set(names[component]) for component in components if is_cycle(component))
+    compiler_cycles = Set(Set(String.(split(block, '\n'))) for block in split(C.ask(program, C.ASK_CYCLES, C.NAME_MODULE), "\n\n"; keepempty = false))
+    cycles_differ = length(symdiff(found_cycles, compiler_cycles))
+    # the whole reach, and the components of each reach
+    read_reach = solved_reach = solved_components = 0
     reach_sizes, rounds = Int[], Int[]
     edit_solved, edit_read = zeros(Int, count), zeros(Int, count)          # for an edit of the local facts of a method: the summaries that read them
-    now_time = @elapsed for method in 1:count
+    reach_time = @elapsed for method in 1:count
         reach = find_reach(calls, method)
         reset!(summaries, solutions, all_facts, reach)
         solved = solve_in_rounds!(summaries, solutions, all_facts, reverse(reach))
-        C.is_same_summary(summaries[method], final[method]) || error("$(names[method]): another summary now than one time")
-        read_now += length(reach)
-        solved_now += solved
+        C.is_same_summary(summaries[method], final[method]) || error("$(names[method]): another summary by the whole reach than one time")
+        read_reach += length(reach)
+        solved_reach += solved
         push!(reach_sizes, length(reach))
         push!(rounds, solved ÷ length(reach))
         foreach(reached -> (edit_solved[reached] += solved; edit_read[reached] += length(reach)), reach)
@@ -215,13 +227,13 @@ function count_work()
         solve_components!(summaries, solutions, all_facts, calls, components[reached_components])
         C.is_same_summary(summaries[method], final[method]) || error("$(names[method]): another summary by components than one time")
     end
-    cycles = filter(component -> length(component) > 1 || component[1] in calls[component[1]], components)
+    cycles = filter(is_cycle, components)
     return (; methods = count, components = length(components), cycles = length(cycles), largest_cycle = maximum(length, components),
             steps = sum(facts -> length(facts.kinds), all_facts), reach_median = median(reach_sizes), reach_largest = maximum(reach_sizes),
-            reach_sum = sum(reach_sizes), rounds_median = median(rounds), rounds_largest = maximum(rounds), read_now, solved_now, solved_components,
+            reach_sum = sum(reach_sizes), rounds_median = median(rounds), rounds_largest = maximum(rounds), read_reach, solved_reach, solved_components,
             edit_solved_median = median(edit_solved), edit_solved_largest = maximum(edit_solved), edit_read_median = median(edit_read),
             edit_read_largest = maximum(edit_read),
-            one_time_solved, local_facts_time, now_time, components_time, one_time)
+            one_time_solved, answers_differ, cycles_differ, local_facts_time, reach_time, components_time, one_time)
 end
 
 function main()

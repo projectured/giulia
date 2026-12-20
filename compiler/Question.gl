@@ -26,7 +26,12 @@ const ASK_SELECTION = 19                     # the methods that fit the slot of 
 const ASK_LOCAL_FACTS = 20                   # what the body of a method does with the values that can hold an object, without the methods that it calls
 const ASK_SUMMARY = 21                       # which arguments a method can change, which ones its result can hold, and whether it has an effect outside
 const ASK_BODY = 22                          # the types, the calls, the errors and the text for LLVM of the function in a slot, from the check of its body
-const KIND_COUNT = 22
+const ASK_ALL_METHODS = 23                   # an input: the slots of the methods of the program, one in each line; its name is `NAME_MODULE`
+const ASK_CALLS = 24                         # the methods that the function in a slot calls, one in each line
+const ASK_CYCLES = 25                        # the cycles of calls of the program; its name is `NAME_MODULE`
+const ASK_CYCLE = 26                         # the methods of the cycle of calls of the method in a slot, one in each line, or "" for a method in no cycle
+const ASK_CYCLE_FACTS = 27                   # the summary of each method of the cycle of calls whose first method is in a slot
+const KIND_COUNT = 27
 
 const STATE_NEW = 1                          # no answer for this program is known
 const STATE_MARKED = 2                       # the answer is from before an edit that the question can reach
@@ -62,6 +67,8 @@ mutable struct Program
     circle::Vector{Int}                      # the slots of the functions that call each other, while their answers are computed
     changed_inputs::Vector{Int}
     changed_slots::Vector{Int}
+    changed_methods::Vector{Int}             # the slots where a method came or went, until `update_program!` gives `ASK_ALL_METHODS` its new text
+    also_needed::Vector{Int}                 # the other questions without an answer that a computation with `ask_each` needs
     waiting::Vector{Int}                     # the readers of the answers that changed
     computed::Vector{Int}                    # the questions that were computed since the caller emptied this list
     answered::Vector{Int}                    # the questions that got another record or another input since the caller emptied this list
@@ -71,17 +78,18 @@ mutable struct Program
 end
 
 function make_program()
-    return Program(make_names(), make_text_table(), Int[], Question[], UInt8[], Vector{Int}[], 0, Int[], Int[], Int[], Int[], Int[], Int[], UInt8[], Int[], make_program_store())
+    return Program(make_names(), make_text_table(), Int[], Question[], UInt8[], Vector{Int}[], 0, Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], UInt8[], Int[],
+                   make_program_store())
 end
 
 # A function can wait for the result type of another one through a long chain of calls. So these questions do not call each
 # other: the computation stops, and `find_answer!` continues with the question that it needs.
 function is_in_chain(kind::Int)
-    return kind >= ASK_RESULT_TYPE && kind <= ASK_CODE || kind >= ASK_LOCAL_FACTS && kind <= ASK_BODY
+    return kind >= ASK_RESULT_TYPE && kind <= ASK_CODE || kind >= ASK_LOCAL_FACTS && kind <= ASK_BODY || kind >= ASK_CALLS && kind <= ASK_CYCLE_FACTS
 end
 
 function is_input(kind::Int)
-    return kind <= ASK_CONSTANTS
+    return kind <= ASK_CONSTANTS || kind == ASK_ALL_METHODS
 end
 
 function get_question_state(program::Program, number::Int)
@@ -131,6 +139,21 @@ function ask(program::Program, kind::Int, name::Int)
     return get_answer_text!(program, question.answer)
 end
 
+# Ask some questions of one kind, whose names do not come from the answers. Return the texts. When more than one answer of a chain is missing, the
+# computation needs each of them: `program.needed` has the first one and `program.also_needed` the others. So `find_answer!` finds them all
+# before the computation starts again, and a computation that reads many answers starts a few times, not one time for each answer.
+function ask_each(program::Program, kind::Int, names::Vector{Int})
+    texts = String[]
+    for name in names
+        needed = program.needed
+        push!(texts, ask(program, kind, name))
+        if needed != 0 && !has_known_answer(program, kind, name)
+            push!(program.also_needed, get_question!(program, kind, name))
+        end
+    end
+    return texts
+end
+
 # Whether the text of an answer is in the memory.
 function has_known_answer(program::Program, kind::Int, name::Int)
     place = (name - 1) * KIND_COUNT + kind
@@ -156,24 +179,43 @@ function prepare_answer!(program::Program, number::Int)
     end
 end
 
-# Find the answer to a question and to all that it needs.
+# Find the answer to a question and to all that it needs. `open` has the questions that wait for each other, the last one for nothing. `others` has
+# for each of them the other questions that its computation named with `ask_each`: they get their answers one after the other, and then the
+# question tries again.
 function find_answer!(program::Program, number::Int)
     open = [number]
+    others = Vector{Int}[]
+    push!(others, Int[])
     program.questions[number].is_open = true
     while length(open) > 0
         top = open[length(open)]
+        named = others[length(others)]
         needed = 0
-        if get_question_state(program, top) != STATE_VALID
+        is_answered = false
+        if length(named) > 0
+            needed = pop!(named)
+            if get_question_state(program, needed) == STATE_VALID
+                needed = 0
+            end
+        elseif get_question_state(program, top) != STATE_VALID
+            program.also_needed = Int[]
             needed = try_answer!(program, top)
+            others[length(others)] = program.also_needed
+            program.also_needed = Int[]
+            is_answered = needed == 0
+        else
+            is_answered = true
         end
-        if needed == 0
+        if is_answered
             program.questions[top].is_open = false
             pop!(open)
-        elseif program.questions[needed].is_open
-            answer_circle!(program, open, needed)
-        else
+            pop!(others)
+        elseif needed != 0 && program.questions[needed].is_open
+            answer_circle!(program, open, others, needed)
+        elseif needed != 0
             program.questions[needed].is_open = true
             push!(open, needed)
+            push!(others, Int[])
         end
     end
 end
@@ -218,10 +260,21 @@ end
 const READS_FIT = 0
 const READS_DIFFER = -1
 
-# Whether each question of a record has the same answer in this program. The questions are asked in their order, and only after the
-# same answers to those before them. So the comparison never asks what a new computation would not ask. The result can also be the
-# question of a chain that must have an answer first.
+# Whether each question of a record has the same answer in this program. The functions of the compiler that ran are the last read of a
+# record, and they come first. Then the questions are asked in their order, and only after the same answers to those before them. So the
+# comparison never asks what a new computation would not ask: the same functions with the same answers ask the same questions. A record of
+# another compiler can name a question that this compiler does not ask, and that question can wait for the question of the record. The result
+# can also be the question of a chain that must have an answer first.
 function compare_reads!(program::Program, reads::Vector{Int})::Int
+    last = length(reads) - 1
+    if last >= 1 && program.questions[reads[last]].kind == ASK_COMPILER_PARTS
+        if get_question_state(program, reads[last]) != STATE_VALID
+            try_answer!(program, reads[last])
+        end
+        if program.questions[reads[last]].answer != reads[last + 1]
+            return READS_DIFFER
+        end
+    end
     index = 1
     while index < length(reads)
         question = program.questions[reads[index]]
@@ -318,8 +371,9 @@ function has_read(reads::Vector{Int}, number::Int)
 end
 
 # The open questions from `needed` to the last one wait for each other. Each of them gets an answer that says so. These answers have
-# no record, because they come from all of them together.
-function answer_circle!(program::Program, open::Vector{Int}, needed::Int)
+# no record, because they come from all of them together. A circle of functions has the slots of their bodies. A circle without a body is one of
+# facts, whose answers say that nothing is known: the names of its questions stand for it, so that a computation sees a circle.
+function answer_circle!(program::Program, open::Vector{Int}, others::Vector{Vector{Int}}, needed::Int)
     first = length(open)
     while open[first] != needed
         first = first - 1
@@ -327,6 +381,11 @@ function answer_circle!(program::Program, open::Vector{Int}, needed::Int)
     slots = Int[]
     for index in first:length(open)
         if program.questions[open[index]].kind == ASK_BODY
+            push!(slots, program.questions[open[index]].name)
+        end
+    end
+    if length(slots) == 0
+        for index in first:length(open)
             push!(slots, program.questions[open[index]].name)
         end
     end
@@ -345,8 +404,10 @@ function answer_circle!(program::Program, open::Vector{Int}, needed::Int)
     end
     program.circle = Int[]
     program.needed = 0
+    program.also_needed = Int[]
     while length(open) >= first
         number = pop!(open)
+        pop!(others)
         computation = pop!(computations)
         push!(program.computed, number)
         program.questions[number].is_open = false
@@ -375,6 +436,7 @@ function set_definition!(program::Program, slot::Int, text::String)
     push!(program.changed_slots, slot)
     name = find_function_name(program, slot)
     if name != 0 && had_definition != (text != "")
+        push!(program.changed_methods, slot)
         slots = get_methods(program, name)
         if had_definition
             others = Int[]
@@ -394,6 +456,54 @@ function set_definition!(program::Program, slot::Int, text::String)
         sort_texts!(texts)
         set_input!(program, ASK_METHODS, name, join_texts(texts, "\n"))
     end
+end
+
+# Give the input `ASK_ALL_METHODS` the slots of the methods that the program has now, in the order of their texts, when a method came or went
+# since the last time. One text for many changes: the load of a program writes the list one time.
+function update_all_methods!(program::Program)
+    if length(program.changed_methods) == 0
+        return
+    end
+    names = program.names
+    question = program.questions[get_question!(program, ASK_ALL_METHODS, NAME_MODULE)]
+    slots = Int[]
+    if question.answer != 0
+        slots = read_lines(program, get_answer_text!(program, question.answer))
+    end
+    marks = UInt8[]                          # 1 for a slot where a method came or went, and 2 when the new list has the slot
+    for index in 1:length(names.texts)
+        push!(marks, UInt8(0))
+    end
+    for slot in program.changed_methods
+        marks[slot] = UInt8(1)
+    end
+    texts = String[]
+    for slot in slots
+        if Int(marks[slot]) == 0
+            push!(texts, get_text(names, slot))
+        end
+    end
+    for slot in program.changed_methods
+        source = program.questions[get_question!(program, ASK_SOURCE, slot)]
+        if Int(marks[slot]) == 1 && source.answer > 0 && get_answer_text!(program, source.answer) != ""
+            marks[slot] = UInt8(2)
+            push!(texts, get_text(names, slot))
+        end
+    end
+    program.changed_methods = Int[]
+    set_all_methods!(program, texts)
+end
+
+# Let the input `ASK_ALL_METHODS` be the slots with some texts, each one time, in the order of the texts.
+function set_all_methods!(program::Program, texts::Vector{String})
+    sort_texts!(texts)
+    lines = String[]
+    for index in 1:length(texts)
+        if index == 1 || texts[index] != texts[index - 1]
+            push!(lines, texts[index])
+        end
+    end
+    set_input!(program, ASK_ALL_METHODS, NAME_MODULE, join_texts(lines, "\n"))
 end
 
 # The name of the function in a slot such as `wrap(Int)`, or 0 for the slot of a struct or of a constant.
@@ -480,6 +590,7 @@ end
 # changed look at their record, and an equal answer stops the way. A marked question is compared before its answer is used, because
 # two functions that begin to call each other must not both keep an old answer.
 function update_program!(program::Program)
+    update_all_methods!(program)
     marked = Int[]
     for input in program.changed_inputs
         mark_readers!(program, input, marked)
@@ -561,6 +672,14 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_function(program, name)
     elseif kind == ASK_BODY
         return compute_body(program, name)
+    elseif kind == ASK_CALLS
+        return compute_calls(program, name)
+    elseif kind == ASK_CYCLES
+        return compute_cycles(program)
+    elseif kind == ASK_CYCLE
+        return compute_cycle(program, name)
+    elseif kind == ASK_CYCLE_FACTS
+        return compute_cycle_facts(program, name)
     elseif kind == ASK_COPY
         return compute_copy(program, name)
     elseif kind == ASK_CODE

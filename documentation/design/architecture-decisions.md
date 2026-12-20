@@ -1637,19 +1637,19 @@ after a rename:           the caller broke `0 <= part && part <= whole` of `comp
 - **Shown by:** "a broken condition ends the run, as in stock Julia" in [LanguageTest.jl](../../test/LanguageTest.jl), with and without copies, and
   "a broken condition, with the names of now" in [ExplanationTest.jl](../../test/ExplanationTest.jl).
 
-## 105. The summary of a method comes from the local facts of each method that it reaches
+## 105. A condition only reads, and the summary of a method says what the method can change
 
 **Built in [Summary.gl](../../compiler/Summary.gl), [Question.gl](../../compiler/Question.gl) and [Checker.gl](../../compiler/Checker.gl)** by step 4 of
 [a method says what it requires and provides](../../plan/done/a-method-says-what-it-requires-and-provides.md). **That a condition only reads, by
-rule 2 with a summary of each method: the owner, 2026-12-19. That the summary comes from the local facts of each method that it reaches, and never
-from another summary: the owner, 2026-12-19. The steps, the objects and the four parts of a summary: a proposal.** A condition can change no value
-that existed before it, and can have no effect outside of the program. Two questions find what a method can change:
+rule 2 with a summary of each method: the owner, 2026-12-19. The steps, the objects and the four parts of a summary: a proposal.** A condition can
+change no value that existed before it, and can have no effect outside of the program. Two questions find what a method can change:
 
 - `ASK_LOCAL_FACTS` gives the steps of the body of one method over its values, without the methods that it calls: which values a value can be, what a
   value holds, which values change, which calls there are, what the method gives back, and its effects.
-- `ASK_SUMMARY` asks the local facts of each method that the method reaches, and solves them all together, from summaries that change nothing,
-  until no summary changes. Its answer says which objects of the arguments the method can change, which ones its result can be, which ones a new
-  result can hold, and whether it has an effect outside of the program.
+- `ASK_SUMMARY` says which objects of the arguments the method can change, which ones its result can be, which ones a new result can hold, and
+  whether it has an effect outside of the program. It solves the local facts of the method with the summary of each method that the method
+  calls, and the methods of a cycle of calls together
+  ([decision 118](#118-the-cycles-of-calls-are-data-and-a-summary-reads-the-summaries-of-the-methods-that-its-method-calls)).
 
 ```julia
 function first_part(lists::Vector{Vector{Int}})     # summary: the result can be the parts of argument 1
@@ -1662,17 +1662,12 @@ function f(lists::Vector{Vector{Int}})
 end
 ```
 
-- **Why from the local facts:** a summary that reads the summaries of its callees keeps an old answer when an edit makes a new cycle of calls,
-  because the questions of the cycle then wait for each other. The local facts of a method read no other method, so they make no cycle, and an edit
-  that makes a new cycle gives each summary that reaches it all methods of the cycle.
 - **Why an argument and its parts are two objects:** a method that adds an element to a new array that holds an argument changes the array, not the
   argument. With one object for an argument and its parts, such a call changed each object that the argument reaches.
 - **The reach of an edit:** a new body gives its method new local facts. Each summary that read them solves again, and each condition whose summary
   changed gets its check again. A summary with the same answer stops the way, so a new body that writes nothing more reaches no condition.
-- **Rejected:** a summary from the summaries of the callees, for the reason above. **Rejected:** rule 1 of the plan, which refuses each write, also
-  of a value that the function made.
-- **Cost:** only the check of a method with a condition asks a summary. The summary of a method solves the facts of each method that it reaches, so
-  a condition that calls a method high in the calls solves many methods. A summary knows 31 arguments, and the object of the 31st argument is also
+- **Rejected:** rule 1 of the plan, which refuses each write, also of a value that the function made.
+- **Cost:** only the check of a method with a condition asks a summary. A summary knows 31 arguments, and the object of the 31st argument is also
   the object of each argument after it, which is less exact, and never wrong.
 - **Shown by:** "a condition only reads" in [CheckerTest.jl](../../test/CheckerTest.jl), with each form of a write and of an effect, and "an edit
   that lets a function write reaches only the conditions that can call it" in [QuestionTest.jl](../../test/QuestionTest.jl).
@@ -2023,7 +2018,7 @@ part 5.4 of the plan, written on 2026-12-20 before the code.
 compiler in Julia runs them: a proposal.**
 
 - **Which conditions:** those that the assistant wrote for 50 methods in step 1 of the plan, and that the plan can say. The compiler checks each one
-  by rule 2 ([decision 105](#105-the-summary-of-a-method-comes-from-the-local-facts-of-each-method-that-it-reaches)) in the compiler program and in
+  by rule 2 ([decision 105](#105-a-condition-only-reads-and-the-summary-of-a-method-says-what-the-method-can-change)) in the compiler program and in
   the server program, because a file of `compiler/` belongs to both. A condition that it refuses in one of them stays out. The form `--source` of
   [conditions-of-50-methods.jl](../../probe/conditions-of-50-methods.jl) writes them, and its list `LEFT_OUT` names those that stay out, with
   the reason.
@@ -2050,7 +2045,7 @@ answers: a proposal.** Two questions give the answer about a method:
   It reads no fact about a method. `ASK_RESULT_TYPE` reads the type of a method without a written result type from it.
 - `ASK_FUNCTION` reads the answer of `ASK_BODY` and runs each rule that needs facts. When no rule finds an error, its answer is the answer of the
   body. Else its answer has the errors of the body and of the rules, and no code. The one rule now is that a condition only reads
-  ([decision 105](#105-the-summary-of-a-method-comes-from-the-local-facts-of-each-method-that-it-reaches)). The code of a method, the list of the
+  ([decision 105](#105-a-condition-only-reads-and-the-summary-of-a-method-says-what-the-method-can-change)). The code of a method, the list of the
   faults of a program and each server ask `ASK_FUNCTION`, so one answer has all errors of a method.
 
 ```julia
@@ -2075,6 +2070,11 @@ the type of `b`, and this answer is there.
   fact. `ASK_BODY` of that method keeps its answer, so its result type and the answers of its callers stay.
 - **A circle of types stays an error:** when no method of a cycle of calls has a written result type, `ASK_BODY` gives each one the error. A
   rule that needs facts adds no error to an answer from such a circle.
+- **A record of a compiler before the two layers:** in such a record, a result type read the answer about a method. The comparison of a record
+  asked its questions in their order, and the versions of the functions of the compiler were its last question. So a server that checked a
+  stored program again asked the answer about a method for a result type, this answer asked the facts, and the facts asked the result type: a
+  circle that the program does not have, with answers from a circle for the cycles of the whole program. Now the comparison looks at the
+  versions of the functions first (`compare_reads!`). A record of other functions does not fit, and none of its questions is asked.
 - **Rejected:** a rule of the language that a method with a condition needs a written result type. It also ends the circle, but the agent then
   writes a type that the compiler can find, and each later rule that needs facts needs such a rule of the language again.
 - **Cost:** one more question for each function. Its answer is the text of `ASK_BODY` when no rule finds an error, and equal texts have one
@@ -2083,7 +2083,95 @@ the type of `b`, and this answer is there.
   compiler has 46 such methods of 1,123.
 - **Shown by:** "a condition only reads" in [CheckerTest.jl](../../test/CheckerTest.jl), with a condition that reaches its own method, and "an edit
   that lets a function write reaches only the conditions that can call it" in [QuestionTest.jl](../../test/QuestionTest.jl), which names the bodies
-  that the compiler checked again apart from the functions whose rules it ran again.
+  that the compiler checked again apart from the functions whose rules it ran again. "the comparison of a record looks at the functions of the
+  compiler first" in the same file, and [CloneTest.jl](../../test/CloneTest.jl), where the seed in git is a compiler before the two layers.
+
+## 118. The cycles of calls are data, and a summary reads the summaries of the methods that its method calls
+
+**Built in [Cycle.gl](../../compiler/Cycle.gl), [Summary.gl](../../compiler/Summary.gl) and [Question.gl](../../compiler/Question.gl)** by step 1 of
+[the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **That the cycles of calls are data, from
+one question over the calls of all methods with an input that lists the methods, and that the facts of a cycle come from the local facts of its
+methods and from the facts of the cycles that it calls: the owner, 2026-12-20. The questions and their answers: a proposal.** This replaces the
+rule of step 4 of the conditions, that a summary reads the local facts of each method that its method reaches and never another summary.
+
+- `ASK_ALL_METHODS` is an input: the slots of the methods of the program. `update_program!` gives it one new text for all methods that came or went.
+  It is about the whole program, so no thing holds it. A server that checks a stored program again with another compiler gives it from the
+  things of the program ([OpenProgram.gl](../../server/OpenProgram.gl)), so a check of a compiler without the list gets it too.
+- `ASK_CALLS` gives the methods that a function calls, from the answer about its body.
+- `ASK_CYCLES` gives each set of methods that reach each other through calls, and each method that calls itself. It reads the calls of each
+  method, and of each slot without a definition that a method reaches, such as a method of default values.
+- `ASK_CYCLE` gives the cycle of one method, or nothing.
+- `ASK_CYCLE_FACTS` solves the local facts of the methods of one cycle together, with the summary of each method that they call outside of the
+  cycle, until no summary changes.
+- `ASK_SUMMARY` of a method in no cycle solves its local facts one time, with the summary of each method that it calls. For a method in a cycle,
+  it is its part of the facts of the cycle.
+
+```julia
+function first_step(values::Vector{Int}, count::Int)::Int     # ASK_CYCLE: first_step(Vector{Int}, Int) and second_step(Vector{Int}, Int)
+    if count == 0
+        return 0
+    end
+    return second_step(values, count - 1)
+end
+function second_step(values::Vector{Int}, count::Int)::Int    # the same cycle; the facts of the cycle: each of the two can change argument 1
+    push!(values, count)
+    return first_step(values, count)
+end
+function start(values::Vector{Int})                           # ASK_CYCLE: nothing; its summary reads the summary of first_step
+    return first_step(values, 3)
+end
+```
+
+- **Why:** with the rule of step 4, each summary solved all methods that its method reaches. For the 1,120 methods of the compiler this was
+  233,552 reads of local facts and 1,157,526 solutions of a method, in 2.57 s, which is 7.0 times one check of the compiler. With the cycles as
+  data, each method is solved with its cycle only: 2,305 solutions for 1,143 methods, in 0.026 s. The local facts and the summaries of all
+  methods then take 0.35 times one check.
+- **No summary waits for itself:** a method outside of a cycle that the cycle calls can not reach the cycle, because it would be a method of the
+  cycle then. So a summary reads only summaries of methods that can not reach its own method.
+- **A new cycle keeps no old answer:** an edit that adds a call gives `ASK_CALLS` another answer. `ASK_CYCLES` computes again, `ASK_CYCLE` of
+  each method of the new cycle changes, and each summary of these methods solves again, with all methods of the cycle. The rule of step 4 was there
+  to prevent an old answer in this case.
+- **The reach of an edit:** `ASK_CYCLE` of a method outside of a new cycle keeps its answer, so its summary solves again only when a summary that
+  it reads changed. An edit of a body that adds no call and removes none computes no cycle again.
+- **When the cycles are wrong:** the questions then see a summary that waits for itself, and each summary of that circle says that nothing is
+  known. So a fault in the data of the cycles can make a fact unknown, and can not make it wrong.
+- **Rejected:** one solution of all methods of the program, which each summary reads: an edit of one body then solves the whole program again.
+  **Rejected:** cycles that the questions find while they compute. An answer from such a circle has no record, so each edit that can reach it
+  computes it again.
+- **Cost:** one more question for each function, for its calls. `ASK_CYCLES` reads one answer for each method, and the questions look through the
+  reads of a computation at each new read, so one computation of the cycles takes the square of the count of the methods in small steps: 650,000
+  for the compiler. A program of 100,000 methods needs the methods in groups, each with the cycles inside it, and a question for the cycles
+  between the groups. `ASK_CYCLE` and each answer above it stay as they are then. A summary that reads other summaries is exact only as far as
+  the calls of `ASK_CALLS` hold each call of the local facts.
+- **Shown by:** "the cycles of calls are data, and a summary reads the summaries of the methods that its method calls" in
+  [QuestionTest.jl](../../test/QuestionTest.jl), with a method that calls itself, a cycle through a method of default values, and three edits that
+  make a cycle, change a method outside of it and end it. [fact-costs.jl](../../probe/fact-costs.jl) compares the summary of each method of the
+  compiler and each cycle with a solution of its own from the local facts: no difference. "a check by another compiler keeps the list of all
+  methods of the program" in [NewServerTest.jl](../../test/NewServerTest.jl) has the list after such a check and an edit.
+
+## 119. A computation names each answer that it needs, when the names do not come from the answers
+
+**Built in [Question.gl](../../compiler/Question.gl)** by step 1 of
+[the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **A proposal.** A computation that needs an
+answer of a chain stops, and a loop finds that answer and starts the computation again
+([decision 27](#27-a-question-that-waits-stops-and-a-loop-continues)). `ask_each` asks a list of questions of one kind. When answers are missing,
+the computation gives the loop all of their questions: `program.needed` has the first one, and `program.also_needed` the others. `find_answer!`
+finds each of them, one after the other, and then starts the computation again.
+
+- **Why:** the question of the cycles reads the calls of each method, and the facts of a cycle read the local facts of each of its methods and the
+  summary of each method that they call. With one start for each missing answer, a computation that reads n answers starts n times, and each start
+  reads up to n answers. For the cycles of the compiler this is 1,141 starts with up to 650,000 small steps each. With `ask_each`, a computation
+  starts one time for each round of names.
+- **Only when the names do not come from the answers:** a computation that continues after a missing answer can ask a question that the real
+  computation never asks. So `ask_each` gets its names before it asks, and `ask` alone names one question, as before.
+- **The chain stays:** `open` has the questions that wait for each other, so the loop sees a circle as before. The other questions that a
+  computation named stand in a list beside its question, and are no part of the chain until the loop starts one of them.
+- **Rejected:** `update_program!` finds the calls of each changed slot before a question asks for the cycles. Each place that finds the answers of
+  a program in an order of its own then needs the same step, such as the check of a stored program by another compiler, and the facts of a cycle
+  need one more kind of question for each of its methods.
+- **Cost:** one list of numbers for each open question.
+- **Shown by:** the tests of [decision 118](#118-the-cycles-of-calls-are-data-and-a-summary-reads-the-summaries-of-the-methods-that-its-method-calls),
+  whose questions use it, and the random comparison `questions`, where each kept answer is equal to a new one.
 
 ## Open decisions
 

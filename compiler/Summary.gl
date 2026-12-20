@@ -1,6 +1,6 @@
 # The summary of a method: which arguments or parts of them it can change, which of them its result can be or hold, and whether it has an
-# effect outside of the program. A summary comes from the local facts of each method that the method reaches, and never from another summary. So an
-# edit that makes a new cycle of calls gives each summary that reaches the cycle all methods of the cycle.
+# effect outside of the program. A summary comes from the local facts of its method and from the summary of each method that the method calls.
+# The methods of a cycle of calls are solved together, in `Cycle.gl`, where the cycles are data.
 
 const STEP_COPY = 1                          # the target can be each object that the source can be
 const STEP_LOAD = 2                          # the target can be each object that the objects of the source hold
@@ -383,55 +383,54 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------ the summary
 
-# The summary of the method in a slot. It asks the local facts of each method that the method reaches, and solves them all together, from
-# summaries that change nothing, until no summary changes. A summary only grows, so this ends, and each round continues the solutions of the round
-# before. A method that the search reached later is often a method that an earlier one calls, so a round goes from the last one to the first one.
+# The summary of the method in a slot. A method in no cycle of calls solves its local facts one time, with the summary of each method that it
+# calls. A method in a cycle has its part of the facts of the cycle. When a question that the summary needs waits for the summary, nothing is known.
 function compute_summary(program::Program, slot::Int)
-    reached = Int[]
-    push!(reached, slot)
-    all_facts = LocalFacts[]
-    index = 1
-    while index <= length(reached)
-        text = ask(program, ASK_LOCAL_FACTS, reached[index])
+    cycle = ask(program, ASK_CYCLE, slot)
+    if program.needed != 0 && length(program.circle) == 0
+        return ""
+    elseif program.needed != 0
+        return write_summary(make_unknown_summary())
+    elseif cycle != ""
+        text = ask(program, ASK_CYCLE_FACTS, get_number!(program.names, get_first_member(cycle)))
         if program.needed != 0 && length(program.circle) == 0
             return ""
-        elseif program.needed != 0
+        elseif program.needed != 0 || text == ""
             return write_summary(make_unknown_summary())
         end
-        facts = read_local_facts(program, text)
-        for step in 1:length(facts.kinds)
-            if facts.kinds[step] == STEP_CALL
-                place = find_number_place(reached, facts.slots[step])
-                if place == 0
-                    push!(reached, facts.slots[step])
-                    place = length(reached)
-                end
-                facts.places[step] = place
+        return read_cycle_summary(text, find_member_place(cycle, get_text(program.names, slot)))
+    end
+    text = ask(program, ASK_LOCAL_FACTS, slot)
+    if program.needed != 0 && length(program.circle) == 0
+        return ""
+    elseif program.needed != 0
+        return write_summary(make_unknown_summary())
+    end
+    facts = read_local_facts(program, text)
+    called = Int[]
+    for step in 1:length(facts.kinds)
+        if facts.kinds[step] == STEP_CALL
+            place = find_number_place(called, facts.slots[step])
+            if place == 0
+                push!(called, facts.slots[step])
+                place = length(called)
             end
+            facts.places[step] = place
         end
-        push!(all_facts, facts)
-        index = index + 1
+    end
+    texts = ask_each(program, ASK_SUMMARY, called)
+    if program.needed != 0 && length(program.circle) == 0
+        return ""
+    elseif program.needed != 0
+        return write_summary(make_unknown_summary())
     end
     summaries = Summary[]
-    solutions = FactSolution[]
-    for facts in all_facts
-        push!(summaries, Summary(facts.is_known, 0, 0, 0, false))
-        push!(solutions, make_fact_solution(facts))
+    for called_text in texts
+        push!(summaries, read_summary(called_text))
     end
-    is_changed = true
-    while is_changed
-        is_changed = false
-        for index in 1:length(all_facts)
-            place = length(all_facts) + 1 - index
-            solve_local_facts!(solutions[place], all_facts[place], summaries)
-            summary = make_summary(all_facts[place], solutions[place])
-            if !is_same_summary(summary, summaries[place])
-                summaries[place] = summary
-                is_changed = true
-            end
-        end
-    end
-    return write_summary(summaries[1])
+    solution = make_fact_solution(facts)
+    solve_local_facts!(solution, facts, summaries)
+    return write_summary(make_summary(facts, solution))
 end
 
 function write_summary(summary::Summary)

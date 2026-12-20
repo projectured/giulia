@@ -132,21 +132,25 @@ end
 function compute_function(program::Program, slot::Int)
     requires(slot >= 1 && slot <= length(program.names.texts))
     body = ask(program, ASK_BODY, slot)
-    if program.needed != 0 || body == ""
+    if program.needed != 0 && length(program.circle) > 0
+        # The questions wait for each other, so the answer is that of the check in the circle.
+        return compute_body(program, slot)
+    elseif program.needed != 0 || body == ""
         return ""
     end
-    tree = ask_tree(program, slot)
-    if has_keywords(tree) && !has_keyword_part(program.names, slot)
-        text = ask(program, ASK_FUNCTION, get_body_slot(program.names, slot, list_keywords(tree)))
+    tree_text = ask(program, ASK_TREE, slot)
+    if has_child_of_kind(tree_text, 1, NODE_KEYWORD, NODE_KEYWORD) && !has_keyword_part(program.names, slot)
+        text = ask(program, ASK_FUNCTION, get_body_slot(program.names, slot, list_keywords(ask_tree(program, slot))))
         if program.needed != 0 && length(program.circle) == 0
             return ""
         elseif program.needed == 0 && text != "" && !is_function_valid(read_function_answer(program, text))
             return text
         end
         return body
-    elseif !has_condition(tree)
+    elseif !has_child_of_kind(tree_text, 3, NODE_REQUIRES, NODE_PROVIDES)
         return body
     end
+    tree = ask_tree(program, slot)
     checker = check_function(program, slot, tree)
     count = length(checker.error_nodes)
     if program.needed == 0
@@ -162,13 +166,45 @@ function compute_function(program::Program, slot::Int)
     return write_function_answer(program, answer)
 end
 
-function has_condition(tree::Node)
-    for statement in tree.children[3].children
-        if is_condition(statement)
+# Whether a part of the function whose tree a text is has a node of one of two kinds: an argument for the part 1, a statement of the body for the
+# part 3. The text is read in place, so that the answer about a function without keywords and without a condition makes no tree.
+function has_child_of_kind(text::String, part::Int, kind::Int, other::Int)
+    if text == "" || get_byte(text, 1) != NODE_FUNCTION
+        return false
+    end
+    reader = TextReader(text, 1)
+    skip_node_head!(reader)
+    for index in 1:(part - 1)
+        skip_node!(reader)
+    end
+    skip_node_head!(reader)
+    while get_byte(text, reader.place) != NODE_END
+        found = get_byte(text, reader.place)
+        if found == kind || found == other
             return true
         end
+        skip_node!(reader)
     end
     return false
+end
+
+# Move the reader of the text of a tree from the start of a node to its first child, or to its end.
+function skip_node_head!(reader::TextReader)
+    reader.place = reader.place + 1
+    while get_byte(reader.text, reader.place) != 0
+        reader.place = reader.place + 1
+    end
+    reader.place = reader.place + 1
+end
+
+# Move the reader of the text of a tree after the node at its place.
+function skip_node!(reader::TextReader)::Int
+    skip_node_head!(reader)
+    while get_byte(reader.text, reader.place) != NODE_END
+        skip_node!(reader)
+    end
+    reader.place = reader.place + 1
+    return reader.place
 end
 
 # The answer about the function of a tree in a slot, after a check of the tree.
@@ -246,6 +282,24 @@ function read_function_answer(program::Program, text::String)
     end
     read_errors!(reader, answer.warning_nodes, answer.warning_messages)
     return answer
+end
+
+# The texts of the slots that the function of an answer calls. Only the start of the answer is read, without its code.
+function read_called_texts(text::String)
+    reader = TextReader(text, 1)
+    skip_field!(reader)
+    count = read_number_field!(reader)
+    for index in 1:count
+        skip_field!(reader)
+        skip_field!(reader)
+    end
+    skip_field!(reader)
+    texts = String[]
+    count = read_number_field!(reader)
+    for index in 1:count
+        push!(texts, read_field!(reader))
+    end
+    return texts
 end
 
 # A function is checked again while the whole type of a variable grew after a read of it, so that a read in a loop sees the values of all its

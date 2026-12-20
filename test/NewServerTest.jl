@@ -731,6 +731,51 @@ end
         @test chomp(with_server(server -> ask_server(server, "test", "main", "--safety", "1").text)) == "{\"error\": \"only the server in the language takes --safety\"}"
     end
 
+    # The list of all methods is an input about the whole program, so no thing holds it. A server with other settings is another compiler, which
+    # checks the program again and writes a new set of answers from its things.
+    @testset "a check by another compiler keeps the list of all methods of the program" begin
+        program = """
+            function wrap(value::Int)
+                return value + 1
+            end
+            function test_wrap()
+                return wrap(1) == 2
+            end
+            """
+        "The newest list of all methods in the store of a folder. The number of a question is that of its name, times 32, and its kind."
+        function read_all_methods(folder)
+            database = Giulia.open_database(joinpath(folder, "store.sqlite"))
+            try
+                rows = run_query!(database, """SELECT answers.text FROM states JOIN texts AS names ON names.number = states.question / 32
+                    JOIN texts AS answers ON answers.number = states.answer
+                    WHERE names.text = 'module' AND states.question % 32 = ? ORDER BY states.check_number DESC LIMIT 1""", Giulia.CompilerInJulia.ASK_ALL_METHODS)
+                return isempty(rows) ? String[] : split(only(only(rows)), '\n'; keepempty = false)
+            finally
+                Giulia.close_database!(database)
+            end
+        end
+        function with_settings(action, folder, settings)
+            process = start_new_server(folder; seed = 1, settings)
+            try
+                action((arguments...; options...) -> send_command(folder, arguments...; options...))
+            finally
+                kill(process, Base.SIGKILL)
+                wait(process)
+            end
+        end
+        mktempdir() do folder
+            with_settings(folder, "") do send
+                @test first(send("set", "main"; input = program)) == 0
+                @test length(read_all_methods(folder)) == 2
+            end
+            with_settings(folder, "copy limit=0") do send
+                @test first(send("set", "main"; input = "function other(value::Int)\n    return value * 2\nend\n")) == 0
+                @test length(read_all_methods(folder)) == 3
+                @test length(unique(read_all_methods(folder))) == 3
+            end
+        end
+    end
+
     @testset "save writes only what changed, and keeps the work of a person" begin
         mktempdir() do folder
             with_new_server(folder) do send
