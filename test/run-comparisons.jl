@@ -81,8 +81,8 @@ function run_round(compare, seed)
 end
 
 """
-Run the rounds with some seeds in many processes. Print the seed of each round with a difference, and for the first one also what it
-printed. Return whether there is none.
+Run the rounds with some seeds in many processes. Print the seed of each round with a difference, for the first one also what it printed,
+and for each other one the file with what it printed. Return whether there is none.
 """
 function run_comparison(kind, seeds; process_count, limits...)
     counts, different_seeds = Dict{String,Int}(), String[]
@@ -93,7 +93,13 @@ function run_comparison(kind, seeds; process_count, limits...)
         mergewith!(+, counts, round_counts)
         isempty(fault) && all(name -> get(round_counts, name, 0) == 0, ("different", "faults")) && return
         println("seed $name: ", isempty(fault) ? "a difference" : fault, isempty(places) ? "" : ", at: " * join(places, ", "))
-        isempty(different_seeds) && show_output(output)
+        if isempty(different_seeds)
+            show_output(output)
+        elseif !isempty(output)
+            path = tempname(; cleanup = false)
+            write(path, output)
+            println("  what it printed is in $path")
+        end
         push!(different_seeds, name)
     end
     println(kind, ": ", length(seeds), " rounds, ", isempty(different_seeds) ? "no difference" : "$(length(different_seeds)) with a difference", ", ",

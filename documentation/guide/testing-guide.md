@@ -132,8 +132,8 @@ proof: 100 rounds, 2 with a difference, 124.8 s
   blocked 84200, changed 5610, compiled 19410, different 1, edits 9900, …
 ```
 
-A round has a seed of its own. `proof 1 --seed 1007` runs one round again alone. Only the first round with a difference shows
-what it printed. The second line has the sum of what the rounds counted, so it also shows what the random work reached.
+A round has a seed of its own. `proof 1 --seed 1007` runs one round again alone. The first round with a difference shows
+what it printed, and each other one names the file with what it printed. The second line has the sum of what the rounds counted, so it also shows what the random work reached.
 
 | Kind | One round | Run it after a change of |
 |---|---|---|
