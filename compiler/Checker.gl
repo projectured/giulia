@@ -380,12 +380,15 @@ function add_circle_error!(checker::FunctionChecker)
     checker.error_messages[place] = message
 end
 
-# The obstacle is a definition: for a slot with keywords or a method of default values, the definition of its method.
+# The obstacle is a definition: for a slot with keywords or a method of default values, the definition of its method. While a function waits
+# for an answer, the compiler checks it again later, so the slot stays.
 function set_obstacle!(checker::FunctionChecker, slot::Int, node::Node)
     if checker.obstacle == 0
-        method = find_made_method(checker.program, slot)
-        if method != 0
-            slot = method
+        if checker.program.needed == 0
+            method = find_made_method(checker.program, slot)
+            if method != 0
+                slot = method
+            end
         end
         checker.obstacle = slot
         checker.obstacle_node = node.number
