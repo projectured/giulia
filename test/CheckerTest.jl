@@ -51,6 +51,71 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors("function g()\n return f(true)\nend") == Dict("g()" => [(2, "there is no function or struct f")])
     end
 
+    @testset "a default value gives a method of default values" begin
+        program = make_program("""
+            function f(a::Int, b::Int = a + 1, c::Int = b * 2)
+                return a + b + c
+            end
+            function g()
+                return f(1) + f(1, 2) + f(1, 2, 3)
+            end
+            """)
+        @test all(is_valid, values(check_program(program)))
+        types = filter(((slot, _),) -> !Giulia.is_made_slot(slot), find_result_types(program))
+        @test types == Dict("f(Int, Int, Int)" => "Int", "g()" => "Int")
+        @test types == find_julia_result_types(program)
+        @test sort(collect(values(check_program(program)["g()"].called_slots))) == ["default f(Int)", "default f(Int, Int)", "f(Int, Int, Int)"]
+        @test find_check_errors("function f(a::Int, b::Float64 = a)\n return b\nend") ==
+              Dict("f(Int, Float64)" => [(1, "the argument b needs Float64, a gives Int")])
+        # Julia keeps only the later one of two methods with the same types.
+        @test find_check_errors("function f(a::Int, b::Int = 2)\n return b\nend\nfunction f(a::Int)\n return a\nend") ==
+              Dict("f(Int, Int)" => [(1, "the default value makes a second method f(Int)")])
+        @test find_check_errors("function f(a::Int, b::Int = 2)\n return b\nend\nfunction f(a::Int, b::String = \"b\")\n return a\nend") ==
+              Dict("f(Int, Int)" => [(1, "the default value makes a second method f(Int)")],
+                   "f(Int, String)" => [(1, "the default value makes a second method f(Int)")])
+        @test find_check_errors("function f(a::Int, b::Int = 2)\n return b\nend\nfunction g()\n return f()\nend") ==
+              Dict("g()" => [(2, "there is no f(); f exists as f(Int, Int)")])
+    end
+
+    @testset "a call with keywords calls the slot of the keywords that it gives" begin
+        program = make_program("""
+            function draw(text::String; color::Int = 0, size::Int = color + 12)
+                return size
+            end
+            function g()
+                return draw("a") + draw("a"; size = 1) + draw("a"; color = 1, size = 2) + draw("a"; size = 2, color = 1)
+            end
+            """)
+        @test all(is_valid, values(check_program(program)))
+        types = filter(((slot, _),) -> !Giulia.is_made_slot(slot), find_result_types(program))
+        @test types == Dict("draw(String)" => "Int", "g()" => "Int")
+        @test types == find_julia_result_types(program)
+        @test sort(filter(!startswith("type "), collect(values(check_program(program)["g()"].called_slots)))) ==
+              ["draw(String)", "draw(String; color::Int, size::Int)", "draw(String; size::Int)", "draw(String; size::Int, color::Int)"]
+        # The result type of the slot of a call gives the error of a keyword.
+        draw = "function draw(text::String; size::Int, mark::Any = 1)\n return size\nend\n"
+        @test find_check_errors(draw * "function g()\n return draw(\"a\"; weight = 1)\nend") == Dict("g()" => [(2, "draw(String) has no keyword weight")])
+        @test find_check_errors(draw * "function g()\n return draw(\"a\"; size = 1.5)\nend") ==
+              Dict("g()" => [(2, "the keyword size of draw(String) needs Int, the call gives Float64")])
+        @test find_check_errors(draw * "function g()\n return draw(\"a\"; mark = 2)\nend") == Dict("g()" => [(2, "draw(String) needs the keyword size")])
+        @test find_check_errors(draw * "function g()\n return draw(\"a\")\nend") == Dict("g()" => [(2, "draw(String) needs the keyword size")])
+        @test find_check_errors(draw * "function g()\n return draw(1; size = 1)\nend") == Dict("g()" => [(2, "there is no draw(Int); draw exists as draw(String)")])
+        @test find_check_errors("function f(a::Int; b::Float64 = a)\n return b\nend") == Dict("f(Int)" => [(1, "the keyword b needs Float64, a gives Int")])
+        # The limits: the values before the `;` select the method in the compiler, a method with keywords has no conditions, and it is no test.
+        shapes = "abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\nfunction area(shape::Box; scale::Int = 1)\n return scale\nend\n"
+        @test find_check_errors(shapes * "function g(shape::Shape)\n return area(shape; scale = 2)\nend") ==
+              Dict("g(Shape)" => [(2, "a call with keywords needs a value of an exact type, shape gives Shape; test it with `isa` first")])
+        @test find_check_errors("function f(a::Int; b::Int = 1)\n requires(a > 0)\n return b\nend") ==
+              Dict("f(Int)" => [(2, "a condition of a method with keywords is not in the language yet")])
+        @test find_check_errors("function test_size(; size::Int = 1)\n return size\nend") == Dict()
+        # A method with keywords that calls itself needs a written result type, and the error names the definition.
+        down = "function down(n::Int; total::Int = 0)\n if n == 0\n return total\n end\n return down(n - 1; total = total + n)\nend"
+        @test find_check_errors(down) == Dict("down(Int)" => [(5, "down(Int) calls itself and has no written result type")])
+        @test find_check_errors(replace(down, "down(n - 1; total = total + n)" => "down(n - 1)")) ==
+              Dict("down(Int)" => [(5, "down(Int) calls itself and has no written result type")])
+        @test find_check_errors(replace(down, "total::Int = 0)" => "total::Int = 0)::Int")) == Dict()
+    end
+
     @testset "a call with exact types calls the method that accepts the fewest types" begin
         shapes = "abstract type Shape end\nabstract type Round <: Shape end\nstruct Box <: Shape\n size::Int\nend\nstruct Circle <: Round\n size::Int\nend\n"
         program = make_program(shapes * """

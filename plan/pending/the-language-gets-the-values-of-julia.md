@@ -319,7 +319,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   `values-step-2`. [Section 13](#13-the-design-of-step-2) has its design and its parts. Parts 1 to 5 are on `main` since 2026-12-20: the
   owner chose to land them and to let parts 6 and 7 wait for step 4 of plan B.
   *Done when* 3,000 random programs with these values give the result of stock Julia, with equal bits for floats.
-- [ ] **Step 3: the arguments.** Section 6.
+- [ ] **Step 3: the arguments.** Section 6. Started on 2026-12-20 on the branch `values-step-3`, without the rows that need tuples. [Section 14](#14-the-design-of-step-3) has its design and its parts.
+  Parts 1 to 4 are done on 2026-12-20. The two rows that need tuples, `f(items...)` and `draw(text; options...)`, wait for part 6 of step 2.
   *Done when* each row of the table of section 6 comes from the real server, and each rule has a test that compares with stock Julia.
 - [ ] **Step 4: texts, lists from a rule, and print.** The other rows of section 4, with regular expressions.
   *Done when* each row has a test that compares with stock Julia. *Needs* the closures and the type parameters of plan B.
@@ -616,3 +617,164 @@ types is a struct without a name, and a named tuple has its names in its type.
 
 3,000 random programs with all values of this step give the result of stock Julia, with equal bits for floats. The decisions of the parts go into
 `architecture-decisions.md`, and the language document and the anatomy get the new values.
+
+## 14. The design of step 3
+
+These points are proposals of the assistant, written on 2026-12-20 before the code. The owner chose on 2026-12-20 to start step 3 before step 2
+ends, without the two rows that need tuples: `f(items...)` and `draw(text; options...)`. They come after part 6 of step 2.
+
+**The model is the default constructor.** Its slot `new Row(String, Int)` has no definition, and `ASK_TREE` makes its tree from the struct.
+The small codes of this step are such made slots. The checker and the writer of LLVM then treat them as each other function.
+
+**The text.** Julia reads all these forms, and the printer writes the first form of each:
+
+| Form | Example |
+|---|---|
+| a default value | `function f(a::Int, b::Int = 2)` |
+| a keyword with a default value | `function draw(text::String; color::Int = 0, size::Int = 12)` |
+| a keyword without a default value | `function draw(text::String; size::Int)`. A call must give it. |
+| a call with keywords | `draw("b"; size = 14)`, also `draw("b", size = 14)` and `draw("b"; size)` |
+
+**The slots.** A method keeps its slot from the types of all its positional arguments, such as `draw(String)`. The store and the definition
+do not change.
+
+| Slot | What its code does |
+|---|---|
+| `f(Int, Int)`, the slot of `f(a::Int, b::Int = 2)` | the body, as today |
+| `default f(Int)` | a made method: it computes `b = 2` and calls `f(a, b)`. `list_methods` adds it, as it adds a default constructor, so the selection and `hasmethod` see it. A person sees it as `f(Int)`. |
+| `draw(String)`, the slot of the definition with keywords | the small code for a call without keywords: it computes each default value and calls the body |
+| `draw(String; color::Int, size::Int)` | the body: the positional arguments, then the keywords in the order of their names |
+| `draw(String; size::Int)` | the small code for a call that gives `size`: it computes `color` and calls the body |
+
+- **A call with keywords** first finds its method by the positional values, as a call without them. Then it calls the slot of that method
+  with the names of the keywords that it gives, in the order of the names, and with the types that the method declares. So the order of
+  the keywords in a call changes nothing, and the keywords do not select the method, as in Julia.
+- **The caller checks the keywords**, and an error has its place at the call: a keyword that the method does not have, a value of another
+  type, and a keyword without a default value that the call does not give.
+- **A small code computes the default values in the order of the definition,** so a default value can use each argument before it.
+- **A small code is never copied into its caller.** A copy makes the caller compile again when a default value changes.
+- **The definition is checked as the body.** So an error in the body or in a default value has its place in the definition, as today. The
+  small codes have no errors of their own.
+
+So a new default value changes only the small codes that compute it, and a new keyword changes the body and the small codes. A caller reads
+only the result type of the slot that it calls, so it compiles again only when that type changes.
+
+**Limits of this step.** A call with keywords or with fewer positional values, whose method only the run can select, is an error. A method
+with keywords or default values is no test, also when it has no positional argument. A method with keywords has no conditions yet.
+
+**The parts.** Each one ends with its tests green, the documents up to date, and one commit.
+
+- [x] **Part 1:** the text. The parser, the reader and the printer take the forms above, and `JuliaReader.jl` compares them with Julia. The
+  checker rejects them with the message that part 2 and part 3 remove. Done on 2026-12-20:
+  - **The tree.** A keyword is the new node `NODE_KEYWORD`. In a call, its name is the name of the keyword, and its child is the value. In a
+    definition, its name is 0, and its child is the typed name, with the default value as a second child or without one. A positional
+    argument with a default value is a typed name with the default value as its second child. `get_argument` gives the typed name of both.
+  - **The parser** takes the first `;` of a call or of a definition, and makes a keyword of each argument after it. A second `;`, and a `;`
+    with no keyword after it, are not in the language. Julia reads `f(a;)` as `f(a)`, but the printer can give only one text for a tree, so
+    the language takes one form.
+  - **The reader** makes a keyword of each `name = value` in a call, and gives `; size` the value of the variable `size`. It checks the order
+    of the arguments, the default values with the names of the arguments before them, the names of the keywords of a call, and a keyword of
+    a function of the language. A call with such an error gives one message and no message about its other parts.
+  - **The printer** writes each keyword after the `;`, so `f(a, b = 1)` prints as `f(a; b = 1)`, and `f(a; b = b)` prints as `f(a; b)`.
+  - **`JuliaReader.jl`** describes a keyword as `(kw name value)`. It rejects what Julia rejects later than its parser: a keyword without a
+    name, such as `; ::Int`, and an argument without a default value after one with a default value.
+  - **The tests.** All 39 files pass on the `main` of 2026-12-20 (d8cb361), with 70,518 checks. `LanguageText.jl` has 21 new pieces with
+    `;`, `=` and keywords. The comparison `reader` found 7 differences in 100 rounds, none with a keyword: they are the gaps of part 2 of
+    step 2, a text right after a field, and `..`, `%` and `~` as the name of a field. A first round found `; ::LlvmWriter`, which Julia
+    reads and then rejects, and `JuliaReader.jl` now rejects it too. The comparison `printer` gave no difference in 20 rounds.
+  - **SeedTest** needed 61 s before the rebase onto d8cb361, which splits the tests of a clone into three files. A measure of each step
+    gave the same 47 s for the first test set on `main` and on the branch, so part 1 adds no time to the start of a clone.
+- [x] **Part 2:** default values of positional arguments, with the made methods `default f(…)`. Done on 2026-12-20:
+  - **The methods of a call.** `list_call_methods(program, name, count)` gives the methods that a call with `count` values can call: the
+    methods with as many arguments, the made slot `default f(…)` of each method with more arguments whose other arguments all have a default
+    value, and the default constructor. It reads the trees only of the methods with more arguments, so an edit of another method changes no
+    selection. `compute_selection` and `find_possible_methods` use it. `list_methods` stays for the other questions: whether a function has a
+    method, and the methods that an error names.
+  - **The made tree.** `make_default_tree` finds the method in `ASK_METHODS`: the first one with more arguments whose first types are those of
+    the slot. Its tree has the first arguments, an assignment of each default value in the order of the definition, and the call with all
+    values: `return f(a, b)`, or `f(a, b)` alone when the method gives no value. An argument without a name gets the name `argument 1`, with
+    its place, which no text can have.
+  - **The checks.** The checker of the definition checks each default value with the arguments before it, and its type must fit the type of
+    its argument. A made method can not have the types of another method of the function, because Julia keeps only the later one of the two:
+    the message is ``the default value makes a second method f(Int)``. A made method with no argument is no test.
+  - **Two kinds of made slots.** `is_made_slot` says that a slot has no definition, and now includes `default f(…)`. The new `has_made_code`
+    says that the compiler makes the code from the slot itself, without a checked tree: a C function, a type, a slot of the selection and the
+    default constructor. The code for a traced run and the called slots of an explanation use it, so a method of default values has the code
+    and the calls of each other function there.
+  - **A change of the design.** A call with values of open types and fewer values works: the run selects the made method as each other
+    method, with the entries `open default f(…)` and `boxed default f(…)`. So the limit of this step holds only for keywords.
+  - **The tests.** All 39 files pass, with 70,514 checks. `CheckerTest` has the test "a default value gives a method of default values".
+    `LanguageProgram.gl` has `run_default_values`, which gives the result of stock Julia with and without copies, also for a call with a value
+    of an open type. The comparisons `language` 100, `questions` 20 and `memory` 10 gave no difference. `servers` 10 found 2 differences,
+    with the seeds 1003 and 1009, and `main` d8cb361 has the same two: an error about a `provides` that only the server in Julia gives.
+- [x] **Part 3:** keywords: the body, the small codes and the checks of the caller. Done on 2026-12-20.
+  - **Open question to the owner, 2026-12-20:** how a caller gets a keyword error at its call. The two sentences "a caller reads only the
+    result type of the slot that it calls" and "the caller checks the keywords" above can not both hold, because the caller then does not
+    know the keywords of the method. The proposal of the assistant: the slot of a call is named by the types of its values, also for the
+    keywords, as `draw(String; size::Int)` (decision 19). The result type of this slot is a type, or the text of the error for the call, such
+    as "draw(String) has no keyword weight". The four readers of `ASK_RESULT_TYPE` handle this text. Other ways: a new question with the
+    keywords of a method, which each call must read, or a stop of the run, as in Julia.
+  - **The answer of the owner, 2026-12-20:** "yes, the error in the result type of the slot".
+  - **The design of part 3.** These points are proposals of the assistant, written on 2026-12-20 after a read of the code and before the code:
+    - **The slot of a call** with keywords is `draw(String; size::Int)`: the types of the values before the `;`, then each keyword with the
+      type of its value, in the order of the call. A change of the design above: not in the order of the names. A small code calls the body
+      with a call of the same form, and with the order of the names, the small code of all keywords in another order than the definition
+      would call itself. Two calls that give the same keywords in two orders now have two small codes.
+    - **The three kinds of slots of a method with keywords.** The definition stays in `draw(String)`, and `ASK_TREE` and `ASK_FUNCTION` of
+      this slot are those of the whole definition, so its errors stay where the server and the tests read them. The code of `draw(String)` is
+      the small code for a call without keywords. The body is the slot with all keywords in the order of the definition and with their
+      declared types, `draw(String; color::Int, size::Int)`: its tree is that of the definition, and its `ASK_FUNCTION` is the answer of
+      `draw(String)`, so the body is checked once. Each other slot with the declared types of some keywords is a small code.
+    - **The result type of a slot with keywords** is the result type of the body, or `error: ` and the message, or `NO_FUNCTION` when the
+      call gives a value of another type that fits. Then the caller selects as for a call without keywords: `ASK_SELECTION` gives the slot
+      with the declared types, and the code makes a box where a keyword has an open type, as each other call does. So a caller reads two
+      answers, the result type of its slot and the selection, and none of them changes after an edit that keeps the result type and the
+      declared types.
+    - **The messages at the call:** "draw(String) has no keyword weight", "the keyword size of draw(String) needs Int, the call gives
+      Float64", and "draw(String) needs the keyword size". The last one is also the result type of `draw(String)` itself, so a call without
+      keywords gets it too.
+    - **A small code** has the arguments before the `;` and the keywords that the call gives as arguments, computes each other default value in
+      the order of the definition, and calls the body. No slot of a small code or of a body is copied into a caller.
+    - **Default values and keywords in one method,** such as `f(a, b = 1; k = 2)`: the slot `default f(Int; k::Int)` gives the keywords of the
+      call to `f(a, b; k = k)`, as in Julia, so the small code of `f(Int, Int)` computes the default values of the other keywords.
+    - **The limits of part 3:** a call with keywords takes values of exact types before the `;`, and a method with keywords has no conditions.
+      Each one is an error with a message. A method with keywords is no test, also when it has no argument before the `;`.
+  - **What the build found.** Built in the new file `Keyword.gl` of the compiler, with changes in `Reader.gl`, `Selection.gl`, `Checker.gl`,
+    `Question.gl`, `CodeText.gl` and `Summary.gl`, in `Explanation.gl` and `TestRun.gl` of the server, and in `Definition.jl`, `Reader.jl`
+    and `Questions.jl` of the package.
+    - **A change of the design: the answer of the definition.** The first build gave the body the answer of the definition. Then `ASK_CODE`
+      read the tree of each slot, to find the definition of a method with keywords and to check its small code. The test "a long chain of
+      calls" of `CheckerTest`, with 10,000 functions, then went over its limit of 3000 MB. `ASK_CODE` had 80,006 reads against 60,004 on
+      main, and the region of the program had 1373 MB against 1267 MB, because the compiler frees no parsed tree during a check. Now
+      `ASK_FUNCTION` of the definition `draw(String)` asks the answer of the body, which is checked in its own slot and finds the errors of
+      the definition. When the body is valid, the answer of the definition has the code of the small code for a call without keywords, and
+      the warnings and the uses of fields of the body, whose nodes are those of the definition. `ASK_CODE` reads only `ASK_FUNCTION`, as
+      before. The region now has 1295 MB, and `ASK_CODE` has 60,004 reads.
+    - **The result type of a slot with keywords** comes from the answer of the body. From the answer of the definition, the small code of a
+      method without a written result type waited for itself, and the check gave "shift_value(Int) calls itself and has no written result
+      type".
+    - **The errors of a check name the definition,** such as "down(Int) calls itself and has no written result type", and not the slot of
+      the body. In a circle the body has no answer yet, so the definition is checked in its own slot to give the error of the circle.
+    - **A keyword without a default value.** The small code of `frame_text(String)` calls `error("frame_text needs the keyword right")`,
+      because each definition must have a code. The first probe gave "there is no function" in the run. The checker gives the error at each
+      call that reaches this code.
+    - **A test.** The small code of `test_size(; size::Int = 1)` has no argument, and it gets no rule of a test.
+    - **The tests.** All 39 files pass, with 70,524 checks. `CheckerTest` has the test "a call with keywords calls the slot of the keywords
+      that it gives". `run_keywords` of `LanguageProgram.gl` gives `[5 7 2 6 6 3 13 5 1 10 16 1 20] / 0,6,3,4,<t>,[t],*t,7t,-t`, the result
+      of stock Julia, with copies and without them, and `run_default_values` too. The comparisons `language` 100, `questions` 20, `memory`
+      10, `reader` 4 and `printer` 4 gave no difference.
+- [x] **Part 4:** the proof. A test of the server shows each row of the table of section 6: what compiles after each edit. The random programs
+  get default values and keywords, and the comparisons `language`, `printer` and `reader` run. Decision 57 becomes "built". Done on
+  2026-12-20:
+  - **The test of the server** "an edit of a keyword compiles the body and the small codes, and no caller" of `LanguageServerTest` shows the
+    four rows. Another default value of `color` compiles `draw(String)` and `draw(String; size::Int)`, the two small codes that fill it in.
+    A new keyword compiles the new body and the three small codes. A change of the body compiles the body. A keyword less compiles the new
+    body and the small codes that remain, and the caller that gives the keyword gets "draw(String) has no keyword color". No edit compiles
+    a caller.
+  - **The random programs** of `RandomLanguageProgram.jl` give a quarter of the functions default values of their last arguments, and a
+    quarter of them one to three keywords, of which 30 % have no default value. A default value uses the arguments and the keywords before
+    it. A call gives some of the values with a default value, and the keywords in a random order, after a `;` or after a `,`. A run gives
+    its keywords in the short form `; k1`. A function whose methods have the types of another function gets another name.
+  - **The tests.** All 39 files pass, with 70,528 checks. The comparisons `language` 100, `memory` 10, `printer` 4, `reader` 4 and
+    `executables` 2 gave no difference. The reader pieces had default values and keywords since part 1.
+  - Decision 57 says "Built" since part 3, and now names these tests.

@@ -771,12 +771,25 @@ Julia with many random arguments.
 
 ## 57. A small code fills in the keywords that a caller does not give
 
-**Planned** in the same plan. **A proposal.** A call goes to a slot that is named by the function and the set of keywords that the call gives. The code of this slot computes the default values and calls the body.
+**Built** in [Keyword.gl](../../compiler/Keyword.gl) and [Selection.gl](../../compiler/Selection.gl). **A proposal.** A call goes to a slot that is named by the function and the set of keywords that the call gives. The code of this slot computes the default values and calls the body.
 
 - **Why:** a new default value or a new keyword compiles no caller.
 - **Rejected:** the caller fills in the values, because each caller then depends on them. **Rejected:** a list of names and values for each call, because each call must then look for names.
 - **Cost:** one small code for each set. In projectured, 1,016 functions have 1,620 sets in 4,950 calls.
-- **Shown by:** [count-keywords.jl](../../probe/count-keywords.jl) for the number of sets.
+- **A default value of an argument before the `;`** gives the made slot `default f(Int)` for each count of values that a call can give. Its code
+  computes the default values and calls the function with all values, so the call selects its method as in Julia. It is never copied into a
+  caller. [Selection.gl](../../compiler/Selection.gl) makes its tree, and `list_call_methods` adds it to the methods of a call.
+- **The keywords** go to a slot such as `draw(String; size::Int)`, with the type of each value and the keywords in the order of the call, so
+  a small code calls the body with a call of the same form. The definition stays in `draw(String)`, whose code is the small code for a call
+  without keywords. The body is the slot with all keywords in the order of the definition and their declared types. Its check finds the
+  errors of the definition, so the definition is checked once. The result type of the slot of a call gives the error of a keyword, such as ``error: draw(String) has no keyword weight``, so the caller reads no list of keywords.
+- **Shown by:** [count-keywords.jl](../../probe/count-keywords.jl) for the number of sets, the tests "a default value gives a method of default
+  values" and "a call with keywords calls the slot of the keywords that it gives" of [CheckerTest.jl](../../test/CheckerTest.jl), and
+  `run_default_values` and `run_keywords` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which `LanguageTest` compares with stock
+  Julia. The test "an edit of a keyword compiles the body and the small codes, and no caller" of
+  [LanguageServerTest.jl](../../test/LanguageServerTest.jl) shows what each edit of the table compiles. The random programs of
+  [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl) have default values and keywords, and the comparisons `language`, `memory`,
+  `printer` and `executables` run them.
 
 ## 58. A float has the bits that it has in Julia
 

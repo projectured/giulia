@@ -71,14 +71,14 @@ struct TestReport
     ran::Vector{Int}
 end
 
-# The slots of the tests of a program.
+# The slots of the tests of a program. A test has no argument, also no keyword.
 function list_tests(program::Program)
     tests = Int[]
     for number in read_list(program.store.store, LIST_TESTS)
         slot = load_name!(program, number)
         if ask(program, ASK_SOURCE, slot) != ""
             tree = ask_tree(program, slot)
-            if tree.kind == NODE_FUNCTION && ask(program, ASK_NAME_ROLE, tree.name) == ROLE_TEST
+            if tree.kind == NODE_FUNCTION && length(tree.children[1].children) == 0 && ask(program, ASK_NAME_ROLE, tree.name) == ROLE_TEST
                 push!(tests, slot)
             end
         end

@@ -53,6 +53,19 @@ machine. So a block has the same bytes in each process, and its key can be the h
 - **The default constructor.** The slot `new Row(String, Int)` has the code of `function Row(text::String, count::Int) return new(text, count) end`,
   which the compiler makes from the fields of `Row`. When the compiler selects it for a call, the code of the caller makes the value in place
   ([decision 109](../../design/architecture-decisions.md#109-a-method-of-a-type-is-a-method-of-its-struct-and-the-default-constructor-is-one-of-them)).
+- **The methods of default values.** `function f(a::Int, b::Int = 2)` has the slot `f(Int, Int)`, and the made slot `default f(Int)` has the
+  code of `function f(a::Int) b = 2; return f(a, b) end`, which the compiler makes from the definition. The call in it selects its method as
+  each other call does, so the method with the fewest types wins, as in Julia. No caller holds a copy of it, so a new default value changes
+  only this code.
+- **The keywords.** A call with keywords goes to a slot such as `draw(String; size::Int)`, with the type of each value and the keywords in the
+  order of the call. The definition `function draw(text::String; color::Int = 0, size::Int)` stays in the slot `draw(String)`, whose code is
+  the small code for a call without keywords. The body has the slot `draw(String; color::Int, size::Int)`, with all keywords in the order
+  of the definition, and the code takes them after the other arguments. Each other slot with the declared types of some keywords has a small
+  code, such as `function draw(text::String, size::Int) color = 0; return draw(text; color = color, size = size) end`, which the compiler
+  makes from the definition. When a value has another type than its keyword, the caller selects the slot with the declared types, and its
+  code makes a box as for each other call. A keyword without a default value that a call does not give is an error at the call, and the
+  small code of `draw(String)` then calls `error`. No caller holds a copy of a small code or of a body, so a new default value or a new
+  keyword changes only these codes ([decision 57](../../design/architecture-decisions.md#57-a-small-code-fills-in-the-keywords-that-a-caller-does-not-give)).
 - **C functions.** A C function has a slot, such as `ccall((:strlen, LIBC))`. Its block gives the address of the function.
   The text of this block has the version of the library, so a new library gives it another key.
 - **Fixed values.** A `ccall` that gives C the address of a text or of the elements of an array sets the bit of C in the value, so the value does not
@@ -188,7 +201,8 @@ A function holds a copy of each small function that it calls
 ([decision 18](../../design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers)). The setting `copy limit` of the
 compiler says how small: the default is 20 ([questions.md](questions.md#the-settings-of-the-compiler)). A copy marks the slot of the small
 function, so the marks of a test name each function whose code ran, also as a copy. The text of the copy is a part of the text of the caller,
-so an edit of the small function gives the caller another key.
+so an edit of the small function gives the caller another key. A method of default values, such as `default f(Int)`, a slot with keywords and
+the definition of a method with keywords are never copied, so an edit of a default value or of a keyword gives no caller another key.
 
 A test that needs the exact calls of a program sets the limit to 0. [testing-guide.md](../../guide/testing-guide.md) names these tests.
 

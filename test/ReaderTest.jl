@@ -117,7 +117,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
     end
 
     @testset "a function has typed arguments" begin
-        for signature in ("f(x::Int = 1)", "f(x::Int...)", "f(; x::Int)")
+        for signature in ("f(x::Int...)",)
             @test is_rejected("function $signature\n return 1\nend", 1, "`name::Type`")
         end
         for signature in ("(x::Int)", "Base.f()", "f(x::Int) where T")
@@ -174,7 +174,8 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                 "''" => "a character has the form", "'ab'" => "a character has the form", "'\\x41'" => "a character has the form",
                 "'\\0'" => "a character has the form", "'\\u41'" => "a character has the form", "'\x01'" => "a character has the form",
                 "'\u202e'" => "a character has the form", "'\xff'" => "a character has the form", "2a" => "",
-                "(a, a)" => "", "f(a...)" => "", "f(a; b)" => "", "f(a = 1)" => "gives no value", "a .+ a" => "", "x -> x" => "",
+                "(a, a)" => "", "f(a...)" => "", "f(a; b::Int = 1)" => "write a keyword of a call as", "f(b = 1, a)" => "write the keywords of a call after",
+                "f(a; b = 1, b = 2)" => "the keyword b two times", "length(a; b = 1)" => "`length` takes no keyword", "f(a; b; c)" => "", "f(a;)" => "", "f(a, ;)" => "", "a .+ a" => "", "x -> x" => "",
                 ":end" => "a symbol has the form", ":+" => "a symbol has the form", ":(a)" => "a symbol has the form",
                 "Base.f(a)" => "", "f{Int}(a)" => "", "[a b]" => "", "[x for x in a]" => "", "a[1, 2]" => "", "a[1:2]" => "", "a[]" => "",
                 "\"\$a\"" => "", "String(a)" => "empties the array", "1:3" => "", "div(a)" => "`div` needs 2 values", "length()" => "`length` needs 1 value",
@@ -198,6 +199,10 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test isempty(find_read_errors("const E = 'é'\nfunction f(text::String)\n for c in text\n  c == E && return Int(c)\n end\n return 0\nend"))
         @test isempty(find_read_errors(in_function("x = [:a, :push!, :nothing, Symbol(\"b c\")]\nreturn x[1] === :a || x[2] != :b")))
         @test isempty(find_read_errors("const K = :size\nfunction f(s::Symbol)\n return s === K\nend"))
+        @test isempty(find_read_errors(in_function("return f(a; b) + f(a, b = 1) + f(a; b = a, c = 2) + f(; b = 1)")))
+        @test isempty(find_read_errors("function g(a::Int, b = 2, c::Int = b; d::Int = c, e, f = d)\n return a\nend"))
+        @test is_rejected("function g(a::Int = 1, b::Int)\n return a\nend", 1, "write the arguments with a default value after the others")
+        @test is_rejected("function g(a::Int; a::Int = 1)\n return a\nend", 1, "two arguments with the name a")
         @test is_rejected(in_function("Inf = 1.0\nreturn 1"), 2, "`Inf` is a value of the language")
         @test isempty(find_read_errors(in_function("GC.gc()\nGC.gc(false)\nreturn 1")))
     end

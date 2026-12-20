@@ -1033,7 +1033,7 @@ function write_call!(writer::LlvmWriter, node::Node)
     end
     arguments = String[]
     for index in 1:length(node.children)
-        argument = node.children[index]
+        argument = get_argument(node.children[index])
         value = write_converted!(writer, write_value!(writer, argument), argument.type, types[index])
         push!(arguments, combine_texts([get_llvm_type!(checker, types[index]), " ", value]))
     end
