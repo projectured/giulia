@@ -59,9 +59,11 @@ function load_question!(program::Program, number::Int)
     end
     if !is_stored(question.kind)
         # The number of a setting in the store finds only its readers.
-        name = find_name_number!(program, question.name)
-        if has_stored_readers(question.kind) && name != 0
-            link.questions[number].number = name * KIND_ROOM + question.kind
+        if has_stored_readers(question.kind)
+            name = find_name_number!(program, question.name)
+            if name != 0
+                link.questions[number].number = name * KIND_ROOM + question.kind
+            end
         end
         return
     end
