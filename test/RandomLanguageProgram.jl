@@ -10,9 +10,17 @@ struct LanguageStruct
     field_types::Vector{String}
 end
 
+struct LanguageKeyword
+    name::String
+    type::String
+    has_default::Bool
+end
+
 struct LanguageFunction
     name::String
     argument_types::Vector{String}
+    default_count::Int                       # the last arguments, which have a default value
+    keywords::Vector{LanguageKeyword}
     result_type::String                      # "" for a function that gives no value
 end
 
@@ -59,18 +67,43 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     return join(parts, "\n") * join(make_description(generator, type) for type in unique(types)), runs
 end
 
+"The types of the methods of a function: one for each count of the arguments with a default value that a call gives."
+list_method_types(callee) = [callee.argument_types[1:end-count] for count in 0:callee.default_count]
+
+"""
+A function, whose last arguments can have a default value, and which can have keywords. A default value uses the arguments and the keywords
+before it. Julia keeps only the later one of two methods with the same types, so a function with the types of another one gets another name.
+"""
 function make_function(generator, name, index)
     argument_types = [choose(generator, generator.types) for _ in 1:choose(generator, 0:3)]
-    any(other -> other.name == name && other.argument_types == argument_types, generator.functions) && (name = "g$index")
+    default_count = !isempty(argument_types) && has_chance(generator, 0.25) ? choose(generator, 1:length(argument_types)) : 0
+    keywords = LanguageKeyword[]
+    if has_chance(generator, 0.25)
+        keywords = [LanguageKeyword("k$place", choose(generator, generator.types), has_chance(generator, 0.7)) for place in 1:choose(generator, 1:3)]
+    end
+    callee = LanguageFunction(name, argument_types, default_count, keywords, "")
+    any(other -> other.name == name && !isempty(intersect(list_method_types(other), list_method_types(callee))), generator.functions) && (name = "g$index")
     result_type = has_chance(generator, 0.15) ? "" : choose(generator, generator.types)
     generator.call_count = 3
-    variables = Dict("a$place" => type for (place, type) in enumerate(argument_types))
+    variables = Dict{String,String}()
+    arguments = String[]
+    for (place, type) in enumerate(argument_types)
+        default = place > length(argument_types) - default_count ? " = $(make_value(generator, variables, type, 2))" : ""
+        push!(arguments, "a$place::$type$default")
+        variables["a$place"] = type
+    end
+    keyword_texts = String[]
+    for keyword in keywords
+        default = keyword.has_default ? " = $(make_value(generator, variables, keyword.type, 2))" : ""
+        push!(keyword_texts, "$(keyword.name)::$(keyword.type)$default")
+        variables[keyword.name] = keyword.type
+    end
+    text = join(arguments, ", ") * (isempty(keywords) ? "" : "; " * join(keyword_texts, ", "))
     body, _ = make_statements(generator, variables, result_type, 1, true, false)
     # A function that always ends with an error has no result, except a written one.
     written = result_type != "" && (has_chance(generator, 0.3) || !occursin("return ", body)) ? "::$result_type" : ""
-    arguments = join(("a$place::$type" for (place, type) in enumerate(argument_types)), ", ")
-    push!(generator.functions, LanguageFunction(name, argument_types, result_type))
-    return "function $name($arguments)$written\n$(body)end\n"
+    push!(generator.functions, LanguageFunction(name, argument_types, default_count, keywords, result_type))
+    return "function $name($text)$written\n$(body)end\n"
 end
 
 "A function that calls another one and describes its result, and also its arguments, because the call can change them."
@@ -78,12 +111,21 @@ function make_run(generator, name)
     callee = choose(generator, generator.functions)
     lines, parts, variables = String[], String[], Dict{String,String}("text" => "String")
     generator.call_count = 3
-    for (place, type) in enumerate(callee.argument_types)
+    count = length(callee.argument_types) - choose(generator, 0:callee.default_count)
+    for (place, type) in enumerate(callee.argument_types[1:count])
         push!(lines, "b$place = $(make_value(generator, variables, type, 3))")
         variables["b$place"] = type
         push!(parts, "describe(b$place, 4)")
     end
-    call = "$(callee.name)($(join(("b$place" for place in eachindex(callee.argument_types)), ", ")))"
+    # The keywords are variables of the same names, which `; k1` gives.
+    keywords = [keyword for keyword in callee.keywords if !keyword.has_default || has_chance(generator, 0.5)]
+    for keyword in keywords
+        push!(lines, "$(keyword.name) = $(make_value(generator, variables, keyword.type, 3))")
+        variables[keyword.name] = keyword.type
+        push!(parts, "describe($(keyword.name), 4)")
+    end
+    given = isempty(keywords) ? "" : "; " * join((keyword.name for keyword in keywords), ", ")
+    call = "$(callee.name)($(join(("b$place" for place in 1:count), ", "))$given)"
     push!(lines, callee.result_type == "" ? call : "result = $call")
     callee.result_type == "" || pushfirst!(parts, "describe(result, 4)")
     return "function $name(text::String)\n    $(join(lines, "\n    "))\n    return join_texts([$(join([parts; "text"], ", "))], \"; \")\nend\n"
@@ -258,9 +300,19 @@ function make_index(generator, variables, array, depth)
     return "rem(($(make_value(generator, variables, "Int", depth))) & 65535, length($array)) + 1"
 end
 
+"""
+A call that gives the arguments without a default value and some of the others, each keyword without a default value and some of the others,
+in a random order. The keywords come after a `;` or after a `,`.
+"""
 function make_call(generator, variables, callee, depth)
     generator.call_count -= 1
-    return "$(callee.name)($(join((make_value(generator, variables, argument, depth - 1) for argument in callee.argument_types), ", ")))"
+    count = length(callee.argument_types) - choose(generator, 0:callee.default_count)
+    values = [make_value(generator, variables, argument, depth - 1) for argument in callee.argument_types[1:count]]
+    keywords = shuffle(generator.random, [keyword for keyword in callee.keywords if !keyword.has_default || has_chance(generator, 0.5)])
+    isempty(keywords) && return "$(callee.name)($(join(values, ", ")))"
+    given = join(("$(keyword.name) = $(make_value(generator, variables, keyword.type, depth - 1))" for keyword in keywords), ", ")
+    separator = has_chance(generator, 0.7) ? "; " : isempty(values) ? "" : ", "
+    return "$(callee.name)($(join(values, ", "))$separator$given)"
 end
 
 function make_literal(generator, type)

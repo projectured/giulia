@@ -320,6 +320,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   owner chose to land them and to let parts 6 and 7 wait for step 4 of plan B.
   *Done when* 3,000 random programs with these values give the result of stock Julia, with equal bits for floats.
 - [ ] **Step 3: the arguments.** Section 6. Started on 2026-12-20 on the branch `values-step-3`, without the rows that need tuples. [Section 14](#14-the-design-of-step-3) has its design and its parts.
+  Parts 1 to 4 are done on 2026-12-20. The two rows that need tuples, `f(items...)` and `draw(text; options...)`, wait for part 6 of step 2.
   *Done when* each row of the table of section 6 comes from the real server, and each rule has a test that compares with stock Julia.
 - [ ] **Step 4: texts, lists from a rule, and print.** The other rows of section 4, with regular expressions.
   *Done when* each row has a test that compares with stock Julia. *Needs* the closures and the type parameters of plan B.
@@ -762,5 +763,18 @@ with keywords or default values is no test, also when it has no positional argum
       that it gives". `run_keywords` of `LanguageProgram.gl` gives `[5 7 2 6 6 3 13 5 1 10 16 1 20] / 0,6,3,4,<t>,[t],*t,7t,-t`, the result
       of stock Julia, with copies and without them, and `run_default_values` too. The comparisons `language` 100, `questions` 20, `memory`
       10, `reader` 4 and `printer` 4 gave no difference.
-- [ ] **Part 4:** the proof. A test of the server shows each row of the table of section 6: what compiles after each edit. The random programs
-  get default values and keywords, and the comparisons `language`, `printer` and `reader` run. Decision 57 becomes "built".
+- [x] **Part 4:** the proof. A test of the server shows each row of the table of section 6: what compiles after each edit. The random programs
+  get default values and keywords, and the comparisons `language`, `printer` and `reader` run. Decision 57 becomes "built". Done on
+  2026-12-20:
+  - **The test of the server** "an edit of a keyword compiles the body and the small codes, and no caller" of `LanguageServerTest` shows the
+    four rows. Another default value of `color` compiles `draw(String)` and `draw(String; size::Int)`, the two small codes that fill it in.
+    A new keyword compiles the new body and the three small codes. A change of the body compiles the body. A keyword less compiles the new
+    body and the small codes that remain, and the caller that gives the keyword gets "draw(String) has no keyword color". No edit compiles
+    a caller.
+  - **The random programs** of `RandomLanguageProgram.jl` give a quarter of the functions default values of their last arguments, and a
+    quarter of them one to three keywords, of which 30 % have no default value. A default value uses the arguments and the keywords before
+    it. A call gives some of the values with a default value, and the keywords in a random order, after a `;` or after a `,`. A run gives
+    its keywords in the short form `; k1`. A function whose methods have the types of another function gets another name.
+  - **The tests.** All 39 files pass, with 70,528 checks. The comparisons `language` 100, `memory` 10, `printer` 4, `reader` 4 and
+    `executables` 2 gave no difference. The reader pieces had default values and keywords since part 1.
+  - Decision 57 says "Built" since part 3, and now names these tests.

@@ -781,12 +781,15 @@ Julia with many random arguments.
   caller. [Selection.gl](../../compiler/Selection.gl) makes its tree, and `list_call_methods` adds it to the methods of a call.
 - **The keywords** go to a slot such as `draw(String; size::Int)`, with the type of each value and the keywords in the order of the call, so
   a small code calls the body with a call of the same form. The definition stays in `draw(String)`, whose code is the small code for a call
-  without keywords. The body is the slot with all keywords in the order of the definition and their declared types. The result type of the
-  slot of a call gives the error of a keyword, such as ``error: draw(String) has no keyword weight``, so the caller reads no list of keywords.
+  without keywords. The body is the slot with all keywords in the order of the definition and their declared types. Its check finds the
+  errors of the definition, so the definition is checked once. The result type of the slot of a call gives the error of a keyword, such as ``error: draw(String) has no keyword weight``, so the caller reads no list of keywords.
 - **Shown by:** [count-keywords.jl](../../probe/count-keywords.jl) for the number of sets, the tests "a default value gives a method of default
   values" and "a call with keywords calls the slot of the keywords that it gives" of [CheckerTest.jl](../../test/CheckerTest.jl), and
   `run_default_values` and `run_keywords` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which `LanguageTest` compares with stock
-  Julia.
+  Julia. The test "an edit of a keyword compiles the body and the small codes, and no caller" of
+  [LanguageServerTest.jl](../../test/LanguageServerTest.jl) shows what each edit of the table compiles. The random programs of
+  [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl) have default values and keywords, and the comparisons `language`, `memory`,
+  `printer` and `executables` run them.
 
 ## 58. A float has the bits that it has in Julia
 

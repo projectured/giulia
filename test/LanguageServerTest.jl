@@ -50,6 +50,48 @@ end
         end
     end
 
+    @testset "an edit of a keyword compiles the body and the small codes, and no caller" begin
+        with_server() do server
+            ask(arguments...; input = "") = ask_server(server, arguments...; input).text
+            callers = """
+                function test_plain()
+                    return draw("a") == 12
+                end
+                function test_size()
+                    return draw("b"; size = 14) == 14
+                end
+                function test_color()
+                    return draw("c"; color = 2) == 14
+                end
+                """
+            draw(keywords, body) = "function draw(text::String; $keywords)\n    return $body\nend\n"
+            set_without_tests(server, "main", draw("color::Int = 0, size::Int = 12", "color + size") * callers)
+            answer = read_tests(ask("test", "main"))
+            @test answer.compiled == Set(["draw(String)", "draw(String; size::Int)", "draw(String; color::Int)", "draw(String; color::Int, size::Int)",
+                                          "test_plain()", "test_size()", "test_color()", "type String"])
+            @test answer.problems == "[]"
+            # Another default value compiles the small codes that fill it in.
+            set_without_tests(server, "main", draw("color::Int = 1, size::Int = 12", "color + size"))
+            answer = read_tests(ask("test", "main"))
+            @test (answer.compiled, answer.ran) == (Set(["draw(String)", "draw(String; size::Int)"]), Set(["test_plain()", "test_size()"]))
+            # A new keyword with a default value compiles the body and the small codes.
+            set_without_tests(server, "main", draw("color::Int = 0, size::Int = 12, weight::Int = 0", "color + size"))
+            answer = read_tests(ask("test", "main"))
+            @test answer.compiled == Set(["draw(String)", "draw(String; size::Int)", "draw(String; color::Int)", "draw(String; color::Int, size::Int, weight::Int)"])
+            @test answer.problems == "[]"
+            # A change of the body compiles the body.
+            set_without_tests(server, "main", draw("color::Int = 0, size::Int = 12, weight::Int = 0", "size + weight + color"))
+            answer = read_tests(ask("test", "main"))
+            @test (answer.compiled, answer.ran) == (Set(["draw(String; color::Int, size::Int, weight::Int)"]), Set(["test_plain()", "test_size()", "test_color()"]))
+            # A keyword less compiles the body and the small codes, and each caller that gives it gets an error.
+            set_without_tests(server, "main", draw("size::Int = 12, weight::Int = 0", "size + weight"))
+            text = ask("test", "main")
+            @test read_tests(text).compiled == Set(["draw(String)", "draw(String; size::Int)", "draw(String; size::Int, weight::Int)"])
+            @test contains(text, "\"blocked\": [{\"test\": \"test_color()\", \"error_in\": \"test_color()\"}]")
+            @test contains(ask("show", "main", "test_color()"), "\"errors\": [{\"line\": 2, \"message\": \"draw(String) has no keyword color\"}]")
+        end
+    end
+
     @testset "a result stays only when each C function that ran is declared to depend on its arguments" begin
         with_server() do server
             ask(arguments...; input = "") = ask_server(server, arguments...; input).text
