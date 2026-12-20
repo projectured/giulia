@@ -4,7 +4,7 @@
 > done. Parts 1 to 3 of step 2 are done: abstract types, unions, `nothing`, the boxes, the selection of a method in the compiler, and the calls
 > that select their method when the program runs, with the record of a test and `===` of two values of open types. Part 4 is done: the methods of a type, the default
 > constructor as a method, and a method inside its struct. Part 5.1, `hasmethod`, and part 5.2, the warning for two methods without a
-> winner, are done, and main is merged in (2026-12-20). Part 5.3, an instance with open values, is done with option B, which the owner chose on 2026-12-20, and each run process has the names of the types beside its table. Next is 5.4: the report of a fault with open values. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
+> winner, are done, and main is merged in (2026-12-20). Part 5.3, an instance with open values, is done with option B, which the owner chose on 2026-12-20, and each run process has the names of the types beside its table. Main is merged in again after 5.3. Next is 5.4: the report of a fault with open values. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
 > after the server is a Giulia program. [Section 16](#16-the-order-of-the-language-plans) has the reason and the order of all language plans.
 
 ## 1. The goal
@@ -877,7 +877,7 @@ So `hasmethod(f, Tuple{T...})` is true when the methods whose types are above `T
       that a use names without its number, as `ASK_FUNCTION` does. The test of `BinderTest.jl` now lets both questions do it.
     - The parser of Julia reads `global` as the type of a field. The reader comparison counts this text as one where the reader is stricter,
       as it counts `break` and the other keywords.
-- [x] **5.3: a program that runs,** which is an instance. Done on 2026-12-20 (decision 113).
+- [x] **5.3: a program that runs,** which is an instance. Done on 2026-12-20 (decision 114).
   - A request can give back a value of an open type, `nothing` and a value of `DataType`, and `objectid` takes a value of an open type. The
     print reads the type in the 8 bytes before the value. The details of the print come before the code of 5.3.
   - A variable of an open type can hold each struct below its type, so `update` is refused when one of these structs changed.
@@ -967,6 +967,18 @@ So `hasmethod(f, Tuple{T...})` is true when the methods whose types are above `T
       - The checks before the commit: all 37 test files, the documents and the 20 comparisons pass. Of 60 random faults in `Description.gl`,
         the tests missed 8. Two are in the code of 5.3, and a program can see neither: a slot that `add_type_slot!` adds again gives the same
         `$n` slot, and nothing reads the seed of a struct that can change, because its `objectid` is the number of its address.
+      - The merge of main after 5.3 (2026-12-20) brought the values of step 2 of the plan of the values (floats, characters, symbols, and whole
+        numbers of 8 and 16 bits), the safety levels and the checks of the thread. What the merge decided (proposals of the assistant):
+        - The kinds of the part for Julia follow the list of `main`: the plain types 1 to 15 by their place in `get_value_kind`, then an array,
+          a struct and a struct that can change, and the three kinds of 5.3 after them. The print of `main` for the new kinds reads the part.
+        - `objectid` of an open value reads the bits of a new kind as the code for the exact type does: a float by its bits, and a symbol by
+          the hash of its text.
+        - `compute_open_object_id` is entry 27 of the machine and helper 43, after the entries and the helpers of `main`.
+        - `main` has a decision 113 of its own, so the decision of 5.3 is 114.
+        - The executable has the names after its entries, then the source and the conditions of `main`. Its reason of a broken `provides` now
+          has the names of the program, so the test of the executable takes that form.
+        - The start of an instance has the level of `main` as its eighth word, and then the count of the names.
+        - A new seed from a clone of the merged build: 2,000 functions.
 - [ ] **5.4: the report of a fault with open values.**
   - The traced code of `select`, `open` and `boxed`, and the comparison and the description of a value of an open type: two values are the same
     when they have one type and the same value of this type. The server gives the comparison the type of each slot `type X` of the program,

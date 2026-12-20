@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 21 addresses:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 27 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -25,8 +25,17 @@
 #   18     select_method(table, select, methods, types, count)   gives the entry of the method that wins for the types, or ends the run
 #   19     is_same_value(table, value, other)            whether two values are the same, as `===` says
 #   20     has_method(table, select, methods, types, count)      whether a method wins for the types, or ends the run when two fit and none wins
+# `^` with an exponent that is not written as a number uses the last three:
+#   21     compute_float_power(table, x, n)              the power of a `Float64`, or ends the run for an exponent outside of -4,096 to 24,576
+#   22     compute_single_power(table, x, n)             the same for a `Float32`
+#   23     compute_whole_power(table, x, n, bits)        the power of a whole number with `bits` bits, or ends the run for a negative exponent
+# A symbol uses the next one:
+#   24     find_symbol(table, text)                      the address of the record of the text in the process, or ends the run for a byte 0
+# The checks use the next two:
+#   25     checks_left                                   a number that each check counts down
+#   26     arrive_at_check(table)                        after a check that took the number below 0
 # `objectid` of a value of an open type uses the last one:
-#   21     compute_open_object_id(table, value)          gives the number that the code for the type of the value gives
+#   27     compute_open_object_id(table, value)          gives the number that the code for the type of the value gives
 # `runtime/Machine.c` has these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -45,6 +54,11 @@ const FAULT_NUMBER = 4                       # the number that does not fit
 const FAULT_EMPTY_ARRAY = 5                  # `pop!` of an array without elements
 const FAULT_REQUIRES = 6                     # a `requires` that is false; the first number is the slot of the method and the place of the condition
 const FAULT_PROVIDES = 7                     # a `provides` that is false; the same, and the second number is the value that the method gives
+const FAULT_FLOAT = 12                       # a float that is not whole or does not fit: its bits as a `Float64`, and 1 for a `Float32`
+const FAULT_SQRT = 13                        # `sqrt` of a negative number: the same two numbers
+const FAULT_CODE_POINT = 15                  # `Char(n)` of a number that is no code point
+const FAULT_CHARACTER = 16                   # the code point of a character whose bytes are not UTF-8: its bits
+const FAULT_TEXT_INDEX = 17                  # an index in the middle of a character of a text: the index
 
 # The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number.
 const CONDITION_PLACE_UNIT = 4294967296
@@ -76,14 +90,32 @@ const HELPER_HAS_SUPERTYPE = 24
 const HELPER_SELECT_METHOD = 25
 const HELPER_IS_SAME_VALUE = 26
 const HELPER_HAS_METHOD = 27
-const HELPER_COMPUTE_OPEN_OBJECT_ID = 28
-const HELPER_COUNT = 28
+const HELPER_FLOAT_POWER = 28
+const HELPER_SINGLE_POWER = 29
+const HELPER_WHOLE_POWER = 30
+const HELPER_SQRT = 31                       # the instruction of the processor, which LLVM declares
+const HELPER_SINGLE_SQRT = 32
+const HELPER_MAKE_CHARACTER = 33
+const HELPER_READ_CODE_POINT = 34
+const HELPER_READ_CHARACTER = 35
+const HELPER_NEXT_CHARACTER = 36
+const HELPER_READ_CONTINUED = 37
+const HELPER_IS_CHARACTER_START = 38
+const HELPER_COUNT_LEADING_ZEROS = 39         # instructions of the processor, which LLVM declares
+const HELPER_COUNT_TRAILING_ZEROS = 40
+const HELPER_MAKE_SYMBOL = 41
+const HELPER_COUNT_DOWN = 42
+const HELPER_COMPUTE_OPEN_OBJECT_ID = 43
+const HELPER_COUNT = 43
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@remove_element", "@copy_array", "@make_text",
              "@equal_texts", "@shift_left", "@shift_right", "@start_call", "@end_call", "@note_write", "@fix_address", "@free_address", "@search",
              "@note_c_address", "@compute_object_number", "@compute_text_hash", "@mix_object_id", "@has_supertype", "@select_method",
-             "@is_same_value", "@has_method", "@compute_open_object_id"]
+             "@is_same_value", "@has_method", "@compute_float_power", "@compute_single_power", "@compute_whole_power", "@llvm.sqrt.f64", "@llvm.sqrt.f32",
+             "@make_character", "@read_code_point", "@read_character", "@next_character", "@read_continued", "@is_character_start", "@llvm.ctlz.i32",
+             "@llvm.cttz.i32", "@make_symbol", "@count_down",
+             "@compute_open_object_id"]
     return names[helper]
 end
 
@@ -97,6 +129,14 @@ function get_needed_helpers(helper::Int)
         return [HELPER_ALLOCATE]
     elseif helper == HELPER_MAKE_ARRAY
         return [HELPER_ALLOCATE, HELPER_MAKE_OBJECT]
+    elseif helper == HELPER_MAKE_CHARACTER
+        return [HELPER_CHECK, HELPER_STOP]
+    elseif helper == HELPER_READ_CODE_POINT
+        return [HELPER_CHECK, HELPER_STOP, HELPER_COUNT_LEADING_ZEROS, HELPER_COUNT_TRAILING_ZEROS]
+    elseif helper == HELPER_READ_CHARACTER
+        return [HELPER_CHECK_INDEX, HELPER_CHECK, HELPER_STOP, HELPER_IS_CHARACTER_START, HELPER_READ_CONTINUED]
+    elseif helper == HELPER_NEXT_CHARACTER
+        return [HELPER_READ_CONTINUED]
     end
     return Int[]
 end
@@ -154,8 +194,42 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_HAS_METHOD
         return combine_texts(["define internal i1 @has_method(ptr %table, i64 %select, i64 %methods, ptr %types, i64 %count) alwaysinline #0 {\n",
             read_machine(20), "  %has = call i1 %f(ptr %table, i64 %select, i64 %methods, ptr %types, i64 %count)\n  ret i1 %has\n}\n"])
+    elseif helper == HELPER_FLOAT_POWER
+        return combine_texts(["define internal double @compute_float_power(ptr %table, double %x, i64 %n) alwaysinline #0 {\n", read_machine(21),
+            "  %power = call double %f(ptr %table, double %x, i64 %n)\n  ret double %power\n}\n"])
+    elseif helper == HELPER_SINGLE_POWER
+        return combine_texts(["define internal float @compute_single_power(ptr %table, float %x, i64 %n) alwaysinline #0 {\n", read_machine(22),
+            "  %power = call float %f(ptr %table, float %x, i64 %n)\n  ret float %power\n}\n"])
+    elseif helper == HELPER_WHOLE_POWER
+        return combine_texts(["define internal i64 @compute_whole_power(ptr %table, i64 %x, i64 %n, i64 %bits) alwaysinline #0 {\n", read_machine(23),
+            "  %power = call i64 %f(ptr %table, i64 %x, i64 %n, i64 %bits)\n  ret i64 %power\n}\n"])
+    elseif helper == HELPER_SQRT
+        return "declare double @llvm.sqrt.f64(double)\n"
+    elseif helper == HELPER_SINGLE_SQRT
+        return "declare float @llvm.sqrt.f32(float)\n"
+    elseif helper == HELPER_MAKE_CHARACTER
+        return write_make_character_helper()
+    elseif helper == HELPER_READ_CODE_POINT
+        return write_read_code_point_helper()
+    elseif helper == HELPER_READ_CHARACTER
+        return write_read_character_helper()
+    elseif helper == HELPER_NEXT_CHARACTER
+        return write_next_character_helper()
+    elseif helper == HELPER_READ_CONTINUED
+        return write_read_continued_helper()
+    elseif helper == HELPER_IS_CHARACTER_START
+        return write_character_start_helper()
+    elseif helper == HELPER_COUNT_LEADING_ZEROS
+        return "declare i32 @llvm.ctlz.i32(i32, i1)\n"
+    elseif helper == HELPER_COUNT_TRAILING_ZEROS
+        return "declare i32 @llvm.cttz.i32(i32, i1)\n"
+    elseif helper == HELPER_MAKE_SYMBOL
+        return combine_texts(["define internal i64 @make_symbol(ptr %table, ptr %text) alwaysinline #0 {\n", read_machine(24),
+            "  %symbol = call ptr %f(ptr %table, ptr %text)\n  %number = ptrtoint ptr %symbol to i64\n  ret i64 %number\n}\n"])
+    elseif helper == HELPER_COUNT_DOWN
+        return write_count_down_helper()
     elseif helper == HELPER_COMPUTE_OPEN_OBJECT_ID
-        return combine_texts(["define internal i64 @compute_open_object_id(ptr %table, ptr %value) alwaysinline #0 {\n", read_machine(21),
+        return combine_texts(["define internal i64 @compute_open_object_id(ptr %table, ptr %value) alwaysinline #0 {\n", read_machine(27),
             "  %number = call i64 %f(ptr %table, ptr %value)\n  ret i64 %number\n}\n"])
     end
     return write_trace_helper(helper)
@@ -195,6 +269,29 @@ end
 function read_machine(place::Int)
     return combine_texts(["  %m = load ptr, ptr %table\n  %e = getelementptr ptr, ptr %m, i64 ", make_number_text(place - 1), "\n  %f = load ptr, ptr %e\n"])
 end
+
+# A check. It counts down the number `checks_left` of the machine, and calls the run process when the number goes below 0. The atomic forms keep
+# LLVM from holding the number in a register, so a 0 that the run process writes reaches the next check.
+function write_count_down_helper()
+    return combine_texts(["define internal void @count_down(ptr %table) alwaysinline #0 {
+  %machine = load ptr, ptr %table
+  %word = getelementptr i64, ptr %machine, i64 24
+  %count = load atomic i64, ptr %word monotonic, align 8
+  %rest = sub i64 %count, 1
+  store atomic i64 %rest, ptr %word monotonic, align 8
+  %is_over = icmp slt i64 %rest, 0
+  br i1 %is_over, label %arrive, label %go
+arrive:
+", read_machine(26), "  call void %f(ptr %table) cold
+  br label %go
+go:
+  ret void
+}
+"])
+end
+
+# A loop checks after each block of this many passes, so the passes of a block hold no call, and LLVM can join them.
+const CHECK_PASSES = 1024
 
 function write_stop_helper()
     return combine_texts(["define internal void @stop(ptr %table, i64 %fault, i64 %first, i64 %second) cold noinline noreturn #0 {\n", read_machine(3),
@@ -388,6 +485,265 @@ different:
   ret i1 false
 }
 "])
+end
+
+# ----------------------------------------------------------------------------------------------------------------------- characters
+#
+# A character has the 32 bits of `Char` in Julia: the bytes of its UTF-8 from the highest byte on, and 0 in the bytes after them. The helpers
+# compute as `Char(::UInt32)`, `UInt32(::Char)`, `getindex` and `iterate` of a `String` in Julia 1.14. The constants below 0 are those of
+# 32 bits from 0x80000000 on, such as -1065353216 for 0xc0800000.
+
+# `Char(code_point)`, or the end of the run for a number from 0x200000 on.
+function write_make_character_helper()
+    return combine_texts(["define internal i32 @make_character(ptr %table, i32 %code_point) alwaysinline #0 {
+start:
+  %is_code_point = icmp ult i32 %code_point, 2097152
+  %wide = zext i32 %code_point to i64
+  call void @check(ptr %table, i1 %is_code_point, i64 ", make_number_text(FAULT_CODE_POINT), ", i64 %wide, i64 0)
+  %is_one = icmp ult i32 %code_point, 128
+  br i1 %is_one, label %one, label %more
+one:
+  %one_bits = shl i32 %code_point, 24
+  ret i32 %one_bits
+more:
+  %part_0 = and i32 %code_point, 63
+  %moved_1 = shl i32 %code_point, 2
+  %part_1 = and i32 %moved_1, 16128
+  %moved_2 = shl i32 %code_point, 4
+  %part_2 = and i32 %moved_2, 4128768
+  %moved_3 = shl i32 %code_point, 6
+  %part_3 = and i32 %moved_3, 1056964608
+  %parts_1 = or i32 %part_0, %part_1
+  %parts_2 = or i32 %parts_1, %part_2
+  %parts = or i32 %parts_2, %part_3
+  %is_two = icmp ult i32 %code_point, 2048
+  br i1 %is_two, label %two, label %three_or_four
+two:
+  %two_moved = shl i32 %parts, 16
+  %two_bits = or i32 %two_moved, -1065353216
+  ret i32 %two_bits
+three_or_four:
+  %is_three = icmp ult i32 %code_point, 65536
+  br i1 %is_three, label %three, label %four
+three:
+  %three_moved = shl i32 %parts, 8
+  %three_bits = or i32 %three_moved, -528449536
+  ret i32 %three_bits
+four:
+  %four_bits = or i32 %parts, -260013952
+  ret i32 %four_bits
+}
+"])
+end
+
+# `UInt32(character)`, or the end of the run for a character whose bytes are no UTF-8. An overlong form has a code point, as in Julia 1.14.
+function write_read_code_point_helper()
+    return combine_texts(["define internal i32 @read_code_point(ptr %table, i32 %character) alwaysinline #0 {
+start:
+  %is_one = icmp ult i32 %character, -2147483648
+  br i1 %is_one, label %one, label %more
+one:
+  %one_code_point = lshr i32 %character, 24
+  ret i32 %one_code_point
+more:
+  %inverse = xor i32 %character, -1
+  %ones = call i32 @llvm.ctlz.i32(i32 %inverse, i1 false)
+  %zeros = call i32 @llvm.cttz.i32(i32 %character, i1 false)
+  %empty_bits = and i32 %zeros, 56
+  %is_single = icmp eq i32 %ones, 1
+  %one_bits = shl i32 %ones, 3
+  %size = add i32 %one_bits, %empty_bits
+  %is_long = icmp ugt i32 %size, 32
+  %marks = and i32 %character, 12632256
+  %wrong = xor i32 %marks, 8421504
+  %wrong_kept = lshr i32 %wrong, %empty_bits
+  %has_wrong = icmp ne i32 %wrong_kept, 0
+  %is_bad_size = or i1 %is_single, %is_long
+  %is_bad = or i1 %is_bad_size, %has_wrong
+  %is_good = xor i1 %is_bad, true
+  %wide = zext i32 %character to i64
+  call void @check(ptr %table, i1 %is_good, i64 ", make_number_text(FAULT_CHARACTER), ", i64 %wide, i64 0)
+  %mask = lshr i32 -1, %ones
+  %kept = and i32 %character, %mask
+  %bits = lshr i32 %kept, %empty_bits
+  %part_0 = and i32 %bits, 127
+  %masked_1 = and i32 %bits, 32512
+  %part_1 = lshr i32 %masked_1, 2
+  %masked_2 = and i32 %bits, 8323072
+  %part_2 = lshr i32 %masked_2, 4
+  %masked_3 = and i32 %bits, 2130706432
+  %part_3 = lshr i32 %masked_3, 6
+  %parts_1 = or i32 %part_0, %part_1
+  %parts_2 = or i32 %parts_1, %part_2
+  %code_point = or i32 %parts_2, %part_3
+  ret i32 %code_point
+}
+"])
+end
+
+# `text[index]`: the character that starts at the byte `index`. An index outside ends the run as an index of an array, and an index in the
+# middle of a character ends it with its own fault. A byte that continues no character is a character of its own.
+function write_read_character_helper()
+    return combine_texts(["define internal i32 @read_character(ptr %table, ptr %text, i64 %index) alwaysinline #0 {
+start:
+  %count = load i64, ptr %text
+  call void @check_index(ptr %table, i64 %index, i64 %count)
+  %bytes = getelementptr i8, ptr %text, i64 8
+  %place = sub i64 %index, 1
+  %address = getelementptr i8, ptr %bytes, i64 %place
+  %byte = load i8, ptr %address
+  %wide = zext i8 %byte to i32
+  %lead = shl i32 %wide, 24
+  %moved = sub i8 %byte, -128
+  %is_long = icmp ult i8 %moved, 120
+  br i1 %is_long, label %long, label %short
+short:
+  ret i32 %lead
+long:
+  %is_inner = icmp ult i32 %lead, -1073741824
+  br i1 %is_inner, label %inner, label %continued
+inner:
+  %is_start = call i1 @is_character_start(ptr %bytes, i64 %place)
+  call void @check(ptr %table, i1 %is_start, i64 ", make_number_text(FAULT_TEXT_INDEX), ", i64 %index, i64 %count)
+  ret i32 %lead
+continued:
+  %result = call {i32, i64} @read_continued(ptr %bytes, i64 %count, i64 %place, i32 %lead)
+  %character = extractvalue {i32, i64} %result, 0
+  ret i32 %character
+}
+"])
+end
+
+# The character that starts at the byte `index` of a text, from 1 to the number of bytes, and the number of its bytes, as `iterate` of a
+# text in Julia.
+function write_next_character_helper()
+    return "define internal {i32, i64} @next_character(ptr %text, i64 %index) alwaysinline #0 {
+start:
+  %count = load i64, ptr %text
+  %bytes = getelementptr i8, ptr %text, i64 8
+  %place = sub i64 %index, 1
+  %address = getelementptr i8, ptr %bytes, i64 %place
+  %byte = load i8, ptr %address
+  %wide = zext i8 %byte to i32
+  %lead = shl i32 %wide, 24
+  %moved = sub i8 %byte, -64
+  %is_long = icmp ult i8 %moved, 56
+  br i1 %is_long, label %long, label %short
+short:
+  %short_character = insertvalue {i32, i64} undef, i32 %lead, 0
+  %short_result = insertvalue {i32, i64} %short_character, i64 1, 1
+  ret {i32, i64} %short_result
+long:
+  %result = call {i32, i64} @read_continued(ptr %bytes, i64 %count, i64 %place, i32 %lead)
+  ret {i32, i64} %result
+}
+"
+end
+
+# The character whose first byte is from 0xc0 to 0xf7 and at `place`, from 0, and the number of its bytes. It takes the bytes that continue
+# it, at most as many as the first byte says.
+function write_read_continued_helper()
+    return "define internal {i32, i64} @read_continued(ptr %bytes, i64 %count, i64 %place, i32 %lead) alwaysinline #0 {
+start:
+  %place_1 = add i64 %place, 1
+  %has_1 = icmp ult i64 %place_1, %count
+  br i1 %has_1, label %read_1, label %end
+read_1:
+  %address_1 = getelementptr i8, ptr %bytes, i64 %place_1
+  %byte_1 = load i8, ptr %address_1
+  %top_1 = and i8 %byte_1, -64
+  %is_inner_1 = icmp eq i8 %top_1, -128
+  br i1 %is_inner_1, label %take_1, label %end
+take_1:
+  %wide_1 = zext i8 %byte_1 to i32
+  %moved_1 = shl i32 %wide_1, 16
+  %bits_1 = or i32 %lead, %moved_1
+  %place_2 = add i64 %place, 2
+  %has_2 = icmp ult i64 %place_2, %count
+  %needs_2 = icmp uge i32 %bits_1, -536870912
+  %goes_2 = and i1 %has_2, %needs_2
+  br i1 %goes_2, label %read_2, label %end
+read_2:
+  %address_2 = getelementptr i8, ptr %bytes, i64 %place_2
+  %byte_2 = load i8, ptr %address_2
+  %top_2 = and i8 %byte_2, -64
+  %is_inner_2 = icmp eq i8 %top_2, -128
+  br i1 %is_inner_2, label %take_2, label %end
+take_2:
+  %wide_2 = zext i8 %byte_2 to i32
+  %moved_2 = shl i32 %wide_2, 8
+  %bits_2 = or i32 %bits_1, %moved_2
+  %place_3 = add i64 %place, 3
+  %has_3 = icmp ult i64 %place_3, %count
+  %needs_3 = icmp uge i32 %bits_2, -268435456
+  %goes_3 = and i1 %has_3, %needs_3
+  br i1 %goes_3, label %read_3, label %end
+read_3:
+  %address_3 = getelementptr i8, ptr %bytes, i64 %place_3
+  %byte_3 = load i8, ptr %address_3
+  %top_3 = and i8 %byte_3, -64
+  %is_inner_3 = icmp eq i8 %top_3, -128
+  br i1 %is_inner_3, label %take_3, label %end
+take_3:
+  %wide_3 = zext i8 %byte_3 to i32
+  %bits_3 = or i32 %bits_2, %wide_3
+  br label %end
+end:
+  %bits = phi i32 [ %lead, %start ], [ %lead, %read_1 ], [ %bits_1, %take_1 ], [ %bits_1, %read_2 ], [ %bits_2, %take_2 ], [ %bits_2, %read_3 ], [ %bits_3, %take_3 ]
+  %size = phi i64 [ 1, %start ], [ 1, %read_1 ], [ 2, %take_1 ], [ 2, %read_2 ], [ 3, %take_2 ], [ 3, %read_3 ], [ 4, %take_3 ]
+  %character = insertvalue {i32, i64} undef, i32 %bits, 0
+  %result = insertvalue {i32, i64} %character, i64 %size, 1
+  ret {i32, i64} %result
+}
+"
+end
+
+# Whether the byte at `place`, from 0, which continues a character, starts a character, as `thisind` of Julia says: no byte before it
+# starts a character that reaches it.
+function write_character_start_helper()
+    return "define internal i1 @is_character_start(ptr %bytes, i64 %place) alwaysinline #0 {
+start:
+  %has_1 = icmp ugt i64 %place, 0
+  br i1 %has_1, label %check_1, label %yes
+check_1:
+  %place_1 = sub i64 %place, 1
+  %address_1 = getelementptr i8, ptr %bytes, i64 %place_1
+  %byte_1 = load i8, ptr %address_1
+  %moved_1 = sub i8 %byte_1, -64
+  %is_lead_1 = icmp ult i8 %moved_1, 56
+  br i1 %is_lead_1, label %no, label %more_1
+more_1:
+  %top_1 = and i8 %byte_1, -64
+  %is_inner_1 = icmp eq i8 %top_1, -128
+  %has_2 = icmp ugt i64 %place, 1
+  %goes_2 = and i1 %is_inner_1, %has_2
+  br i1 %goes_2, label %check_2, label %yes
+check_2:
+  %place_2 = sub i64 %place, 2
+  %address_2 = getelementptr i8, ptr %bytes, i64 %place_2
+  %byte_2 = load i8, ptr %address_2
+  %moved_2 = sub i8 %byte_2, -32
+  %is_lead_2 = icmp ult i8 %moved_2, 24
+  br i1 %is_lead_2, label %no, label %more_2
+more_2:
+  %top_2 = and i8 %byte_2, -64
+  %is_inner_2 = icmp eq i8 %top_2, -128
+  %has_3 = icmp ugt i64 %place, 2
+  %goes_3 = and i1 %is_inner_2, %has_3
+  br i1 %goes_3, label %check_3, label %yes
+check_3:
+  %place_3 = sub i64 %place, 3
+  %address_3 = getelementptr i8, ptr %bytes, i64 %place_3
+  %byte_3 = load i8, ptr %address_3
+  %moved_3 = sub i8 %byte_3, -16
+  %is_lead_3 = icmp ult i8 %moved_3, 8
+  br i1 %is_lead_3, label %no, label %yes
+yes:
+  ret i1 true
+no:
+  ret i1 false
+}
+"
 end
 
 # A shift to the left. For a negative distance, it is a shift to the right, where the highest bit of a signed number fills the new bits.

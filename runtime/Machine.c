@@ -41,6 +41,13 @@ static void clear_fault(void) {
 
 static Machine *get_machine(char **table) { return (Machine *)table[0]; }
 
+// The float with the bits `bits`.
+static double read_float(int64_t bits) {
+    double value;
+    memcpy(&value, &bits, sizeof value);
+    return value;
+}
+
 static size_t get_memory_size(const Machine *run);
 static char *allocate_in_pages(char **table, int64_t size);
 
@@ -74,6 +81,34 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
         break;
     case FAULT_DIVISION: set_fault(sprintf(fault_text, "a division by zero, or the smallest number divided by -1")); break;
     case FAULT_NUMBER: set_fault(sprintf(fault_text, "the number %" PRId64 " does not fit into the type", first)); break;
+    case FAULT_FLOAT: {
+        char number[40];
+        number[write_float_text(number, read_float(first), second, true, second ? 'f' : 'e')] = 0;
+        set_fault(sprintf(fault_text, "the number %s does not fit into the type", number));
+        break;
+    }
+    case FAULT_SQRT: {
+        char number[40];
+        number[write_float_text(number, read_float(first), second, true, second ? 'f' : 'e')] = 0;
+        set_fault(sprintf(fault_text, "`sqrt` of the negative number %s", number));
+        break;
+    }
+    case FAULT_EXPONENT:
+        if (second)
+            set_fault(sprintf(fault_text, "the exponent %" PRId64 " of a float is outside of -4096 to 24576, where Julia computes the power with "
+                              "`log` and `exp`, which the language does not have", first));
+        else
+            set_fault(sprintf(fault_text, "the negative exponent %" PRId64 " of a whole number that is not 1 or -1", first));
+        break;
+    case FAULT_CODE_POINT: set_fault(sprintf(fault_text, "the code point %" PRId64 " is too large for a character", first)); break;
+    case FAULT_CHARACTER: {
+        char character[24];
+        character[write_character_text(character, (uint32_t)first)] = 0;
+        set_fault(sprintf(fault_text, "the character %s has no code point, because its bytes are no UTF-8", character));
+        break;
+    }
+    case FAULT_TEXT_INDEX: set_fault(sprintf(fault_text, "the byte %" PRId64 " of the text is in the middle of a character", first)); break;
+    case FAULT_SYMBOL: set_fault(sprintf(fault_text, "the text of a symbol has the byte 0 at %" PRId64, first)); break;
     case FAULT_EMPTY_ARRAY: set_fault(sprintf(fault_text, "`pop!` of an array without elements")); break;
     case FAULT_REQUIRES: break;
     case FAULT_PROVIDES:
@@ -90,6 +125,28 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
 }
 
 _Noreturn void stop_unknown_function(char **table) { stop(table, FAULT_UNKNOWN_FUNCTION, 0, 0); }
+
+// The exponents of a float that Julia computes by the squaring.
+static bool is_squared_exponent(int64_t n) { return n >= -4096 && n <= 24576; }
+
+static double raise_float(char **table, double x, int64_t n) {
+    if (n != 0 && !is_squared_exponent(n)) stop(table, FAULT_EXPONENT, n, 1);
+    return compute_float_power(x, n);
+}
+
+static float raise_single(char **table, float x, int64_t n) {
+    if (n != 0 && !is_squared_exponent(n)) stop(table, FAULT_EXPONENT, n, 1);
+    return compute_single_power(x, n);
+}
+
+// A whole number with `bits` bits. Julia gives 1 and -1 to a negative exponent too, and ends the run for each other number.
+static int64_t raise_whole(char **table, int64_t x, int64_t n, int64_t bits) {
+    if (n >= 0) return compute_whole_power(x, n);
+    uint64_t mask = bits == 64 ? UINT64_MAX : ((uint64_t)1 << bits) - 1;
+    if (((uint64_t)x & mask) == 1) return x;
+    if (((uint64_t)-x & mask) == 1) return n % 2 == 0 ? 1 : x;
+    stop(table, FAULT_EXPONENT, n, 0);
+}
 
 static int64_t round_size(int64_t size) { return (size + 7) & -8; }
 
@@ -196,6 +253,57 @@ static void *find_c_function(char **table, int64_t slot, const char *library, co
     return address;
 }
 
+// A symbol is the address of its record: a text that the process keeps until its end, as Julia keeps the name of a symbol. So two symbols
+// with the same text have the same address, and `===` compares the addresses. A copy of the process keeps the records. 8 bytes of 0 come
+// before the text, as the number of a type before a value, and 8 bytes of 0 after it, because the print of a symbol reads up to 6 bytes for
+// a character, as the parser of Julia does, also when the text ends before them.
+enum { SYMBOL_END_SIZE = 8 };
+
+static const Text **symbols;            // a table of the records, with room for twice as many as it holds
+static int64_t symbol_count, symbol_room;
+
+static uint64_t hash_bytes(const char *bytes, int64_t count) {
+    uint64_t hash = 0xcbf29ce484222325;
+    for (int64_t index = 0; index < count; index++) hash = (hash ^ (unsigned char)bytes[index]) * 0x100000001b3;
+    return hash;
+}
+
+// The place of the record of a text in the table, or the free place where it belongs.
+static const Text **find_symbol_place(const char *bytes, int64_t count) {
+    uint64_t place = hash_bytes(bytes, count) & (symbol_room - 1);
+    while (symbols[place] && (symbols[place]->count != count || memcmp(symbols[place]->bytes, bytes, count) != 0)) {
+        place = (place + 1) & (symbol_room - 1);
+    }
+    return &symbols[place];
+}
+
+static const Text *find_symbol(char **table, const Text *text) {
+    const char *zero = memchr(text->bytes, 0, text->count);
+    if (zero) stop(table, FAULT_SYMBOL, zero - text->bytes + 1, 0);
+    if (2 * (symbol_count + 1) > symbol_room) {
+        const Text **old_symbols = symbols;
+        int64_t old_room = symbol_room;
+        symbol_room = old_room ? 2 * old_room : 256;
+        symbols = reallocate(NULL, symbol_room * sizeof *symbols);
+        memset(symbols, 0, symbol_room * sizeof *symbols);
+        for (int64_t index = 0; index < old_room; index++) {
+            if (old_symbols[index]) *find_symbol_place(old_symbols[index]->bytes, old_symbols[index]->count) = old_symbols[index];
+        }
+        free(old_symbols);
+    }
+    const Text **place = find_symbol_place(text->bytes, text->count);
+    if (!*place) {
+        char *record = reallocate(NULL, 8 + sizeof(Text) + text->count + SYMBOL_END_SIZE);
+        memset(record, 0, 8 + sizeof(Text) + text->count + SYMBOL_END_SIZE);
+        Text *symbol = (Text *)(record + 8);
+        symbol->count = text->count;
+        memcpy(symbol->bytes, text->bytes, text->count);
+        *place = symbol;
+        symbol_count++;
+    }
+    return *place;
+}
+
 // The values whose address C keeps, from `fix_address!` until `free_address!`. A value that the program fixes two times needs two frees.
 // A program fixes few values, so a list is enough. A search keeps each one alive and at its place.
 typedef struct {
@@ -265,6 +373,10 @@ static int64_t compute_object_number(char **table, char *value) {
 
 static void search_on_request(char **table);
 static void note_c_address(char **table, char *value);
+static void arrive_at_check(char **table);
+
+// The value of `checks_left` when no stop and no setting waits for a check. A run does not count it down in a hundred years.
+static const int64_t CHECKS_WITHOUT_STOP = (int64_t)1 << 62;
 
 // ---------------------------------------------------------------------------------------------------------------- the table of selections
 //
@@ -482,17 +594,34 @@ static uint64_t compute_value_id(char **table, int64_t type, char *value) {
             id = mix_object_id(compute_value_id(table, part->fields[2 * field + 1], value + part->fields[2 * field]), id);
         return id;
     }
+    case VALUE_SYMBOL: {
+        const Text *symbol;
+        memcpy(&symbol, value, sizeof symbol);
+        bits = compute_text_hash(symbol);
+        break;
+    }
     case VALUE_INT:
     case VALUE_UINT64:
+    case VALUE_FLOAT64:
     case VALUE_POINTER:
     case VALUE_DATA_TYPE: memcpy(&bits, value, sizeof bits); break;
     case VALUE_INT32:
-    case VALUE_UINT32: {
+    case VALUE_UINT32:
+    case VALUE_FLOAT32:
+    case VALUE_CHAR: {
         uint32_t number;
         memcpy(&number, value, sizeof number);
         bits = number;
         break;
     }
+    case VALUE_INT16:
+    case VALUE_UINT16: {
+        uint16_t number;
+        memcpy(&number, value, sizeof number);
+        bits = number;
+        break;
+    }
+    case VALUE_INT8:
     case VALUE_UINT8: bits = *(const uint8_t *)value; break;
     case VALUE_BOOL: bits = *value & 1; break;
     case VALUE_NOTHING: break;
@@ -561,7 +690,8 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .make_text = make_text, .compare = memcmp, .find_c_function = find_c_function, .fix_address = fix_address,
                      .free_address = free_address, .search = search_on_request, .note_c_address = note_c_address,
                      .compute_object_number = compute_object_number, .select_method = select_method, .is_same_value = is_same_value, .has_method = has_method,
-                     .compute_open_object_id = compute_open_object_id,
+                     .compute_float_power = raise_float, .compute_single_power = raise_single, .compute_whole_power = raise_whole, .find_symbol = find_symbol,
+                     .checks_left = CHECKS_WITHOUT_STOP, .arrive_at_check = arrive_at_check, .compute_open_object_id = compute_open_object_id,
                      .region = region, .leave = leave};
 }
 
@@ -599,6 +729,7 @@ typedef struct {
     bool is_used;                       // the runs of `call_function` keep their values in pages
     bool is_checked;                    // the setting `GIULIA_CHECK_MEMORY`: a check after each call, and a pattern in each free page
     int64_t values_between_searches;    // the setting `GIULIA_SEARCH_EACH`, or 0
+    int64_t checks_between_searches;    // the setting `GIULIA_SEARCH_EACH_CHECKS`, or 0
     int64_t move_below;                 // a page with fewer live bytes is nearly empty; all pages with the setting `GIULIA_MOVE_ALL`
     char *region;
     size_t size;                        // of the region
@@ -1060,6 +1191,22 @@ static void search_on_request(char **table) {
     if (get_machine(table)->allocate == allocate_in_pages) search_memory(table);
 }
 
+// The first value of `checks_left` in a run.
+static int64_t get_first_checks(void) { return memory.checks_between_searches ? memory.checks_between_searches - 1 : CHECKS_WITHOUT_STOP; }
+
+// A check of the code calls this when `checks_left` goes below 0. With the setting `GIULIA_SEARCH_EACH_CHECKS`, a search starts at each n-th check
+// of a run with pages, or after as many checks as values were alive after the last search when this is more. The code keeps its values on the
+// stack or in the registers that the search reads, as at a call of `allocate`.
+static void arrive_at_check(char **table) {
+    Machine *run = get_machine(table);
+    if (run->allocate == allocate_in_pages && memory.checks_between_searches) {
+        search_memory(table);
+        run->checks_left = (memory.live_values > memory.checks_between_searches ? memory.live_values : memory.checks_between_searches) - 1;
+    } else {
+        run->checks_left = CHECKS_WITHOUT_STOP;
+    }
+}
+
 // The first of `count` free pages in a row, or -1.
 static int64_t find_free_pages(int64_t count) {
     int64_t first = memory.free_page;
@@ -1200,6 +1347,7 @@ void prepare_pages(size_t size, void (*leave)(void)) {
     prepare_memory(size, leave);
     const char *checked = getenv("GIULIA_CHECK_MEMORY"), *each = getenv("GIULIA_SEARCH_EACH");
     memory = (Memory){.is_used = true, .is_checked = checked != NULL, .values_between_searches = read_count(each),
+                      .checks_between_searches = read_count(getenv("GIULIA_SEARCH_EACH_CHECKS")),
                       .move_below = getenv("GIULIA_MOVE_ALL") ? PAGE_SIZE + 1 : PAGE_SIZE / 2, .region = machine.region,
                               .size = size, .page_room = size / PAGE_SIZE};
     memory.pages = map_memory(memory.page_room * sizeof *memory.pages + 1, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
@@ -1224,6 +1372,7 @@ void start_run(Program *program, const char *stack_end) {
         return;
     }
     has_kept_run = is_region_kept;
+    machine.checks_left = get_first_checks();
     if (!memory.is_used) {
         char *kept_end = machine.region + KEPT_SIZE;
         if (machine.next > kept_end) madvise(kept_end, machine.next - kept_end, MADV_DONTNEED);

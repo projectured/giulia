@@ -56,8 +56,35 @@ function describe(number::UInt32)
     return make_number_text(Int(number))
 end
 
+function describe(number::Int8)
+    return make_number_text(Int(number))
+end
+
+function describe(number::Int16)
+    return make_number_text(Int(number))
+end
+
+function describe(number::UInt16)
+    return make_number_text(Int(number))
+end
+
 function describe(number::UInt64)
     return combine_texts([make_number_text(Int(number >>> 1)), "*2+", make_number_text(Int(number & UInt64(1)))])
+end
+
+# A float as the text of its bits. Each `NaN` gives the text `NaN`, because two `NaN`s are equal in a comparison with Julia.
+function describe(number::Float64)
+    if number != number
+        return "NaN"
+    end
+    return describe(reinterpret(UInt64, number))
+end
+
+function describe(number::Float32)
+    if number != number
+        return "NaN32"
+    end
+    return describe(reinterpret(UInt32, number))
 end
 
 function describe(flag::Bool)

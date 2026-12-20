@@ -35,7 +35,7 @@ language, the old seed can not compile the server. Such a change needs two commi
 1. The compiler learns the new part, and no code uses it. A clone of this commit starts with the old seed, and its `write-seed` gives the new seed.
 2. The server uses the new part, and the commit has the new seed.
 
-The test "the seed in git starts a clone of this commit" in [SeedTest.jl](../../../test/SeedTest.jl) fails for a commit that needs a new seed and has none. A probe
+The test "the seed in git starts a clone of this commit" in [CloneTest.jl](../../../test/CloneTest.jl) fails for a commit that needs a new seed and has none. A probe
 showed both commits with the operator `%`.
 
 When a change gives the files of the seed a new form, such as the names of the types after the entries of the table, the run process of the commit can
@@ -44,8 +44,8 @@ has the change and the new seed.
 
 ## The seed in git
 
-The seed in git has 1,928 blocks, which is the count of the entries of its table, in 1,257,104 bytes: `code` has 1,123,515 bytes, `table`
-34,874 with the names of the types, and `source` 98,715. The numbers are those of the seed of 2026-12-20, and they change with each new seed.
+The seed in git has 2,000 blocks, which is the count of the entries of its table, in 1,678,314 bytes: `code` has 1,537,019 bytes, `table`
+36,026 with the names of the types, and `source` 105,269. The numbers are those of the seed of 2026-12-20, and they change with each new seed.
 
 ## The seed of the tests
 

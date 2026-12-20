@@ -39,7 +39,7 @@ checks each other function, before the code runs, and a request with an error ch
 The answer of the compiler names the slot of the type of the value, and the code of the request reaches this slot. The instance prints the
 value from the description of the type in its table, and from the name of the type beside the table. The request gives the names of the types
 that its code reaches, with the long numbers of the things. The server shows the answer with the names of now, so a rename needs no new names
-in the instance. A value in a place of an open type has the number of its type before it, so the print reads its description there ([decision 113](../../design/architecture-decisions.md#113-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)).
+in the instance. A value in a place of an open type has the number of its type before it, so the print reads its description there ([decision 114](../../design/architecture-decisions.md#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)).
 
 The instance keeps the bytes of each variable with the text of its type. The copy of the holder first asks the instance for these types, and then
 sends the request, on one connection. The instance takes one connection at a time. So no other request changes a variable between the question
@@ -64,6 +64,10 @@ So each request gets one answer. A death after `d` loses the instance with no an
 `giulia start <branch> <name> --no-backup` makes an instance without the copy. It is for many short requests in a large instance, and for a C
 library with threads of its own. After a failure, its variables can be changed in part, and the answer says so in the field `note`. A crash ends
 such an instance with all its variables.
+
+`giulia start <branch> <name> --safety <level>` makes an instance whose code has the checks of the conditions of this safety level
+([decision 113](../../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)). The instance keeps the level as a number of its start
+message and of its state, so each `evaluate` and `update` compiles at this level, and `instances` shows it in the field `safety`.
 
 ## The memory
 

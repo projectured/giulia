@@ -17,7 +17,8 @@ const DESCRIPTION_ABSTRACT = 4               # an abstract type, `Any` or a unio
 const IDENTITY_ADDRESS = 0                   # `===` compares two values by their addresses: a struct that can change, an array, or no value
 const IDENTITY_CONTENTS = 1                  # by their parts and by the values at their pointers: a number, `Nothing` and a struct that can not change
 
-# The kinds of a value for the print and for `objectid`. `runtime/Runtime.h` has the same numbers.
+# The kinds of a value for the print and for `objectid`. `runtime/Runtime.h` has the same numbers. A plain type has its place in the list of
+# `get_value_kind`.
 const VALUE_INT = 1
 const VALUE_BOOL = 2
 const VALUE_UINT8 = 3
@@ -26,12 +27,19 @@ const VALUE_UINT32 = 5
 const VALUE_UINT64 = 6
 const VALUE_TEXT = 7
 const VALUE_POINTER = 8
-const VALUE_ARRAY = 9
-const VALUE_STRUCT = 10
-const VALUE_MUTABLE_STRUCT = 11
-const VALUE_NOTHING = 12
-const VALUE_DATA_TYPE = 13                   # the address of a description
-const VALUE_OPEN = 14                        # an abstract type, `Any` or a union: an address with the number of the type of the value before it
+const VALUE_INT8 = 9
+const VALUE_INT16 = 10
+const VALUE_UINT16 = 11
+const VALUE_FLOAT64 = 12
+const VALUE_FLOAT32 = 13
+const VALUE_CHAR = 14
+const VALUE_SYMBOL = 15
+const VALUE_ARRAY = 16
+const VALUE_STRUCT = 17
+const VALUE_MUTABLE_STRUCT = 18
+const VALUE_NOTHING = 19
+const VALUE_DATA_TYPE = 20                   # the address of a description
+const VALUE_OPEN = 21                        # an abstract type, `Any` or a union: an address with the number of the type of the value before it
 
 # Whether a slot is that of a type, such as `type State`.
 function is_type_slot(names::TextTable, slot::Int)
@@ -168,7 +176,8 @@ function compute_object_seed(program::Program, type::Int)
 end
 
 function get_value_kind(program::Program, type::Int)
-    plain = [NAME_INT, NAME_BOOL, NAME_UINT8, NAME_INT32, NAME_UINT32, NAME_UINT64, NAME_STRING, NAME_POINTER]
+    plain = [NAME_INT, NAME_BOOL, NAME_UINT8, NAME_INT32, NAME_UINT32, NAME_UINT64, NAME_STRING, NAME_POINTER, NAME_INT8, NAME_INT16, NAME_UINT16,
+             NAME_FLOAT64, NAME_FLOAT32, NAME_CHAR, NAME_SYMBOL]
     place = find_number_place(plain, type)
     if place != 0
         return place

@@ -780,7 +780,8 @@ Julia with many random arguments.
 
 ## 58. A float has the bits that it has in Julia
 
-**Planned** in the same plan. **A proposal.** The compiler never changes the order of two operations with floats, and never joins them. The tests compare bits. **The owner, 2026-12-20:** two `NaN`s
+**Built** for the operations, `^`, `sqrt`, `round` and the print in [LlvmOperation.gl](../../compiler/LlvmOperation.gl), [FloatArithmetic.c](../../runtime/FloatArithmetic.c) and
+[FloatText.c](../../runtime/FloatText.c); `sum` is **planned** in the same plan. **A proposal.** The compiler never changes the order of two operations with floats, and never joins them. The tests compare bits. **The owner, 2026-12-20:** two `NaN`s
 are equal in a comparison with Julia, and a `NaN` with other bits shows in a count of its own.
 
 - **Why:** an accepted program gives the result of stock Julia, and a result that is nearly equal hides other faults.
@@ -789,14 +790,21 @@ are equal in a comparison with Julia, and a `NaN` with other bits shows in a cou
   [library-against-julia.jl](../../probe/library-against-julia.jl) found 661 such sums in 10,000.
 - **The owner, 2026-12-20:** `sum` of floats has one order on each processor: the order of Julia with rows of 8 floats, as on a processor with AVX-512. So a kept result equals a new one on
   each machine. On a processor with AVX2, Julia has rows of 4 floats, and the result differs from Julia in the last bits.
+- **The C code joins no two operations either.** The run process is compiled with `-ffp-contract=off`, and it has its own exact `fma` and remainder, because
+  the executable of `giulia build` loads only `libc`. [float-arithmetic.c](../../probe/float-arithmetic.c) compares them with the processor for
+  30,000,000 random sums and remainders. [float-copies-against-julia.jl](../../probe/float-copies-against-julia.jl) compares the power and the print with
+  Julia for 6,000,000 random floats each, and the print for each 997th bit pattern of `Float32`.
 - **Rejected:** the width of a row of the processor that runs the program. It gives the bits of Julia on each machine, but a result that Giulia keeps on one machine could differ from a new result
   on another one.
 
 ## 59. A thread stops at a check
 
-**Planned** in [a program has tasks, files and processes](../../plan/pending/a-program-has-tasks-files-and-processes.md). **The owner.** A thread looks for a stop at the start of each function, in each loop, and when it takes memory. A
-short loop without calls looks after each 1,024 passes. The search for free memory, the backup, an update and the stop by a person use the same places. A stop by a person is an `InterruptException`, and
-`disable_sigint` protects a part of the code.
+**Built in part** for [a program has tasks, files and processes](../../plan/pending/a-program-has-tasks-files-and-processes.md): the compiler places the checks, and no stop uses them yet. **The owner.** A thread looks for a
+stop at the start of each function, in each loop, and when it takes memory. A short loop without calls looks after each 1,024 passes. The search for free memory, the backup, an update and the stop by a
+person use the same places. A stop by a person is an `InterruptException`, and `disable_sigint` protects a part of the code. A check counts down a word of the thread, and a stop writes 0 into
+the word (the owner, 2026-12-20, after the probe). The compiler checks at the start of a function only when the function calls a function, because a function that calls
+none can not make the time between two checks long (a proposal of the assistant, which the owner accepted on 2026-12-20). [machine-code.md](../package/compiler/machine-code.md#the-checks)
+has the places.
 
 - **Why:** Julia can not stop code that computes. A thread in a long loop also holds each search for memory.
 - **Rejected:** a signal that stops a thread at any instruction. An exception could then come in the middle of a change of a dictionary.
@@ -1097,8 +1105,8 @@ the second one.
   shows that the seed can compile the source.
 - **Cost:** the first start of a clone compiles the whole server one time, or two times when the seed has another compiler. The second probe of step 3
   needed 4.4 s on two cores for one time, and 8.6 s for two.
-- **Shown by:** [SeedTest.jl](../../test/SeedTest.jl): "the seed in git starts a clone of this commit", and a source with an error, which stops the start
-  with the error.
+- **Shown by:** [CloneTest.jl](../../test/CloneTest.jl): "the seed in git starts a clone of this commit", and
+  [CloneErrorTest.jl](../../test/CloneErrorTest.jl): a source with an error, which stops the start with the error.
 
 ## 83. The server and a seed have the code of each x86-64 processor
 
@@ -1452,7 +1460,7 @@ this type:
 | text | the hash of its bytes, as the text table of the compiler computes it, so two texts with the same bytes have the same number |
 | array, struct that can change | the next number of the run at the first ask, in the 31 low bits of the 4 bytes after the number of the type |
 | number, `Bool`, `Ptr{UInt8}` | a mix of its bits and its type with the last step of SplitMix64, so `1` and `UInt64(1)` differ |
-| struct that can not change | its type number ([decision 113](#113-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)), mixed with the number of each field, so two such structs with the same fields have the same number |
+| struct that can not change | its type number ([decision 114](#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)), mixed with the number of each field, so two such structs with the same fields have the same number |
 
 - **Why:** Julia promises the same. A value that can change has a number of its own, and each other value gets its number from its contents. Julia
   takes the number of a value that can change from its address, but in Giulia a search can move the value.
@@ -1600,8 +1608,9 @@ after a rename:           the caller broke `0 <= part && part <= whole` of `comp
 - **Rejected:** a table of the texts of the conditions in each run, which the server writes with the names of the start of the run. Its names go stale
   when the program changes under a running instance, and the server must write it for each version of a program, also when no condition breaks.
   **Rejected:** the text of a condition in the code, because a new name of an argument then compiles the method again.
-- **Cost:** the answers of the test run, the function run, the traced run and the instance have three more numbers. `giulia run`, a server of its own
-  and an executable have no server that shows the fault, so they write the slot and the place of the condition until each gets a table of names.
+- **Cost:** the answers of the test run, the function run, the traced run and the instance have three more numbers. An executable has a table of the
+  texts of its conditions from its build ([decision 113](#113-a-request-runs-at-its-safety-level)). `giulia run` and a server of its own have no server
+  that shows the fault, so they write the slot and the place of the condition.
 - **Shown by:** "a broken condition ends the run, as in stock Julia" in [LanguageTest.jl](../../test/LanguageTest.jl), with and without copies, and
   "a broken condition, with the names of now" in [ExplanationTest.jl](../../test/ExplanationTest.jl).
 
@@ -1837,7 +1846,51 @@ assistant in "The design of part 5" of the plan.
   [CheckerTest.jl](../../test/CheckerTest.jl), and the test "an edit gives a warning for a call that fits two methods without a winner, and the
   program runs" of [ServerTest.jl](../../test/ServerTest.jl) and of [NewServerTest.jl](../../test/NewServerTest.jl).
 
-## 113. The print reads a type in its description, and the name of the type beside the table
+## 113. A request runs at its safety level
+
+**Built in [LlvmText.gl](../../compiler/LlvmText.gl), [CodeText.gl](../../compiler/CodeText.gl), [OpenProgram.gl](../../server/OpenProgram.gl),
+[Command.gl](../../server/Command.gl) and [Build.gl](../../server/Build.gl)** by step 5 of
+[a method says what it requires and provides](../../plan/pending/a-method-says-what-it-requires-and-provides.md). **That the safety level is a setting
+of a run, with the levels 0 to 2, and that each condition has a level of its own: the owner, 2026-12-19. The way a request gives the level, the
+readers of a setting in the store, and the table of the conditions in an executable: a proposal.** A condition has the level 1 for a `requires` and 2
+for a `provides`, unless its text gives another one. A run at a level has the checks of each condition with this level or a lower one:
+
+```julia
+function search(values::Vector{Int}, value::Int)
+    requires(is_sorted(values), 2)                   # runs at level 2
+    requires(length(values) > 0)                     # runs at the levels 1 and 2
+    ...
+end
+```
+
+```
+giulia test main                 each condition
+giulia test main --safety 1      each condition with the level 1
+giulia test main --safety 0      none; the checks of the language, such as an index outside of an array, run at each level
+```
+
+- **The level is a setting of the compiler,** `safety level`, which only a method with a condition reads. The text for LLVM has only the checks that
+  run, and a copy does not count the nodes of a condition that does not run. So a method at level 0 has the code of the same method without its
+  conditions, and a method without a condition has one key for the three levels. A test result is kept under the keys of the code that ran, so the
+  results of two levels are apart.
+- **A request gives the level to the program of its copy of the holder.** `test`, `explain`, `run`, `start` and `build` take `--safety <level>`. The
+  request sets the input of the setting and updates the program. The copy writes no answer of the check, and a program at the level of a request
+  refuses to write one, so the check of a branch keeps the level of the process.
+- **The store keeps the readers of a setting.** A setting is not stored, because the settings of the process are a part of the hash of the compiler.
+  Without its readers, the input of one request marks no stored answer that read the setting.
+- **An instance keeps its level** in its start message and in its state, so each `evaluate` and `update` compiles at this level.
+- **A build below level 2 runs the tests at its level first,** because the tests must check the form of code that people run
+  ([decision 67](#67-an-executable-has-the-same-form-of-code-as-the-tests)). An executable has the texts of the conditions that its code checks, with
+  the names of the program of its build, because it has no server that puts in the names of now.
+- **Rejected:** a check of its own in the store for each level. Each level then needs a check of each program, also when no condition changed.
+  **Rejected:** a level of the server process only. An agent then needs a server for each level.
+- **The server in Julia refuses `--safety`,** as it refuses `build` and `start`. It runs at the level of `GIULIA_SETTINGS`.
+- **Cost:** a request at another level answers again each question that read the setting, in the copy of the request: the code of each method with a
+  condition and of each caller that holds a copy of it. The store has one more row in `readers` for each record that read a setting.
+- **Shown by:** "a request runs at its safety level" in [NewServerTest.jl](../../test/NewServerTest.jl), and "an executable checks the conditions of
+  its safety level, with their texts from the build" in [BuildTest.jl](../../test/BuildTest.jl).
+
+## 114. The print reads a type in its description, and the name of the type beside the table
 
 **Built** in part 5.3 of step 2 of the plan
 [a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md). **The owner** chose
@@ -1890,8 +1943,9 @@ plan.
   value as stock Julia prints it" of [LanguageTest.jl](../../test/LanguageTest.jl), in `test` and `explain` of both servers before and after a
   rename and in a run of a program in [NewServerTest.jl](../../test/NewServerTest.jl), in a run of a program of the server in Julia in
   [ProgramRunTest.jl](../../test/ProgramRunTest.jl), and in an executable in [BuildTest.jl](../../test/BuildTest.jl); a name outside the table
-  in "a wrong request is an error, and not a result" of [TestRunTest.jl](../../test/TestRunTest.jl); and [SeedTest.jl](../../test/SeedTest.jl),
-  which compares the code of one program in two stores, and starts a clone from the seed in git, which has the names.
+  in "a wrong request is an error, and not a result" of [TestRunTest.jl](../../test/TestRunTest.jl); [SeedTest.jl](../../test/SeedTest.jl),
+  which compares the code of one program in two stores; and [CloneTest.jl](../../test/CloneTest.jl), which starts a clone from the seed in git,
+  which has the names.
 
 ## Open decisions
 

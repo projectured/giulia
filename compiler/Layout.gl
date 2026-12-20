@@ -127,19 +127,34 @@ function add_layout_error!(layout::Layout, node::Node, message::String)
     push!(layout.error_messages, message)
 end
 
+# A whole number, a character and a symbol choose by their bits. A symbol is the address of its record in the process, as a number. A
+# chain of many types that each give a text becomes a table of the addresses of the texts in LLVM, and such a table needs a section that the
+# block of a function does not have.
 function get_plain_llvm_type(type::Int)
-    if type == NAME_INT || type == NAME_UINT64
-        return "i64"
-    elseif type == NAME_INT32 || type == NAME_UINT32
-        return "i32"
-    elseif type == NAME_UINT8
-        return "i8"
+    if is_whole_type(type) || type == NAME_CHAR || type == NAME_SYMBOL
+        return get_whole_llvm_type(count_number_bits(type))
+    elseif type == NAME_FLOAT64
+        return "double"
+    elseif type == NAME_FLOAT32
+        return "float"
     elseif type == NAME_BOOL
         return "i1"
     elseif type == NAME_NOTHING_TYPE
         return "{}"
     end
     return "ptr"
+end
+
+# The type of LLVM of a whole number with `bits` bits.
+function get_whole_llvm_type(bits::Int)
+    if bits == 8
+        return "i8"
+    elseif bits == 16
+        return "i16"
+    elseif bits == 32
+        return "i32"
+    end
+    return "i64"
 end
 
 # Whether no value of a struct can exist in Julia. A struct can hold an array of itself, because this array can be empty. It can not

@@ -22,10 +22,10 @@ of the edits by text. Both servers answer the same commands in the same way, but
 | `giulia delete <branch> --from <program> <thing>` | removes a thing; a function goes with its methods |
 | `giulia bind <branch> --from <program> <thing> <thing>` | lets each use of the first thing mean the second one |
 | `giulia delete-branch <branch>` | removes a branch, when no program runs with it and it is not the only branch, and stops its instances |
-| `giulia test <branch>` | gives the result of each test, and says what compiled and what ran |
-| `giulia explain <branch> <test>` | says why a test does not pass |
-| `giulia run <branch> [<milliseconds>]` | runs the program until the command ends, and prints each state and each edit that it takes |
-| `giulia start <branch> <name> [--no-backup]` | starts an instance: a process with the program of the branch that keeps variables between requests; only the server in the language |
+| `giulia test <branch> [--safety <level>]` | gives the result of each test, and says what compiled and what ran |
+| `giulia explain <branch> <test> [--safety <level>]` | says why a test does not pass |
+| `giulia run <branch> [<milliseconds>] [--safety <level>]` | runs the program until the command ends, and prints each state and each edit that it takes |
+| `giulia start <branch> <name> [--no-backup] [--safety <level>]` | starts an instance: a process with the program of the branch that keeps variables between requests; only the server in the language |
 | `giulia evaluate <name> <code> [--time <seconds>]` | runs code in an instance, with `-` for the input as the code; the code stops after 10 s of processor time, or after the seconds of `--time` |
 | `giulia update <name>` | gives an instance the newest program of its branch |
 | `giulia forget <name> <variable>...` | removes variables from an instance |
@@ -36,7 +36,32 @@ of the edits by text. Both servers answer the same commands in the same way, but
 | `giulia load <folder> <branch> [<commit>]` | lets a branch have the program of a commit, which is `HEAD` when the command names none |
 | `giulia collect` | deletes what no branch, no file in git and no process needs |
 | `giulia write-seed <branch> <folder>` | writes the seed of a branch into a folder; only the server in the language |
-| `giulia build <branch> <function> <file>` | writes a file that runs a function with the arguments of its command line; only the server in the language |
+| `giulia build <branch> <function> <file> [--safety <level>]` | writes a file that runs a function with the arguments of its command line; only the server in the language |
+
+## The safety level
+
+`--safety <level>` says which checks of the conditions run ([decision 113](../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)).
+The option can stand at each place after the command. Without it, the level is 2. Only the server in the language takes it; the server in Julia
+runs at the level of the setting `safety level` in `GIULIA_SETTINGS`.
+
+| Level | The conditions that run | Use |
+|---|---|---|
+| 2 | each condition | the default of each run |
+| 1 | each condition with the level 1 | a program for a user |
+| 0 | none | a measure of speed |
+
+A condition has the level 1 for a `requires` and 2 for a `provides`, unless the text gives another one: `requires(is_sorted(values), 2)`. The checks
+of the language, such as an index outside of an array or a division by zero, run at each level. A test result is kept under the keys of the code that
+ran, so the results of two levels are apart. An instance keeps the level of its start, and `instances` shows it. A build below level 2 runs the tests
+at its level first, and its answer has their results under `tests`. An executable has the texts of the conditions that its code checks, with the names
+of the program of its build:
+
+```
+$ giulia build main 'show_share(Vector{String})' share --safety 1
+$ ./share x
+share: the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`
+share: made from program 2 of main
+```
 
 ## An edit names the program that it was made from
 

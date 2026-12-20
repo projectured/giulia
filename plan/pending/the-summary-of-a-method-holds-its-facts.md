@@ -1,8 +1,9 @@
 # The summary of a method holds its facts
 
-> **Status (2026-12-19):** written on the owner's direction of 2026-12-19, after step 4 of
-> [a method says what it requires and provides](a-method-says-what-it-requires-and-provides.md). Not approved. No step started. It adds no fact
-> to the list of the owner. The decisions that section 2 marks as proposals are the assistant's, and the owner approves them with the plan.
+> **Status (2026-12-20):** written on the owner's direction of 2026-12-19, after step 4 of
+> [a method says what it requires and provides](a-method-says-what-it-requires-and-provides.md). Approved by the owner on 2026-12-20
+> ("approve the facts plan"). No step started. It adds no fact to the list of the owner. The decisions that section 2 marks as proposals are the
+> assistant's, and the owner approved them with the plan.
 
 ## 1. The goal
 

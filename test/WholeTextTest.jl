@@ -295,6 +295,6 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
 end
 
 @testset "a whole text gives the program of this text" begin
-    counts = compare_whole_texts(MersenneTwister(60), 80)
+    counts = compare_whole_texts(MersenneTwister(60), 120)
     @test counts[:same] > 150 && counts[:changed] > 50 && counts[:from_empty] > 5 && counts[:groups] > 25 && counts[:refused] > 10
 end

@@ -192,6 +192,83 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
         end
     end
 
+    @testset "a float in the state is a number of JSON, and NaN and Inf are texts" begin
+        with_open_server() do server, send
+            send("set", "main"; input = """
+                struct State
+                    size::Float64
+                    part::Float32
+                    flag::Bool
+                end
+                function make_state()
+                    return State(1.0e16, 1.5f0, true)
+                end
+                function advance(state::State)
+                    return State(state.size * -1.0e300, state.part - state.part / 0.0f0, !state.flag)
+                end
+                """)
+            with_run(server, "main") do process
+                @test startswith(readline(process), """{"program": 2""")
+                @test [readline(process) for _ in 1:3] == ["""{"step": 0, "state": {"size": 1.0e16, "part": 1.5, "flag": true}}""",
+                                                           """{"step": 1, "state": {"size": "-Inf", "part": "-Inf", "flag": false}}""",
+                                                           """{"step": 2, "state": {"size": "Inf", "part": "NaN", "flag": true}}"""]
+            end
+        end
+    end
+
+    @testset "a character in the state is a text of JSON with its repr" begin
+        with_open_server() do server, send
+            send("set", "main"; input = """
+                struct State
+                    letter::Char
+                    count::Int8
+                end
+                function make_state()
+                    return State('"', Int8(0))
+                end
+                function advance(state::State)
+                    letters = ['\\\\', 'é', Char(0), Char(8203), String(copy([UInt8(192), UInt8(128)]))[1]]
+                    return State(letters[Int(state.count) + 1], state.count + Int8(1))
+                end
+                """)
+            with_run(server, "main") do process
+                @test startswith(readline(process), """{"program": 2""")
+                @test [readline(process) for _ in 1:6] == ["""{"step": 0, "state": {"letter": "'\\"'", "count": 0}}""",
+                                                           """{"step": 1, "state": {"letter": "'\\\\\\\\'", "count": 1}}""",
+                                                           """{"step": 2, "state": {"letter": "'é'", "count": 2}}""",
+                                                           """{"step": 3, "state": {"letter": "'\\\\0'", "count": 3}}""",
+                                                           """{"step": 4, "state": {"letter": "'\\\\u200b'", "count": 4}}""",
+                                                           """{"step": 5, "state": {"letter": "'\\\\xc0\\\\x80'", "count": 5}}"""]
+            end
+        end
+    end
+
+    @testset "a symbol in the state is a text of JSON with its repr" begin
+        with_open_server() do server, send
+            send("set", "main"; input = """
+                struct State
+                    name::Symbol
+                    count::Int8
+                end
+                function make_state()
+                    return State(:size, Int8(0))
+                end
+                function advance(state::State)
+                    names = [Symbol("a b"), Symbol("=="), :push!, Symbol("é")]
+                    return State(names[Int(state.count) + 1], state.count + Int8(1))
+                end
+                """)
+            with_run(server, "main") do process
+                @test startswith(readline(process), """{"program": 2""")
+                @test [readline(process) for _ in 1:5] == ["""{"step": 0, "state": {"name": ":size", "count": 0}}""",
+                                                           """{"step": 1, "state": {"name": "Symbol(\\"a b\\")", "count": 1}}""",
+                                                           """{"step": 2, "state": {"name": ":(==)", "count": 2}}""",
+                                                           """{"step": 3, "state": {"name": ":push!", "count": 3}}""",
+                                                           """{"step": 4, "state": {"name": ":é", "count": 4}}"""]
+            end
+        end
+    end
+
     @testset "a struct has the same form in memory as in Julia" begin
         random = MersenneTwister(21)
         for _ in 1:10

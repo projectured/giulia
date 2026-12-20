@@ -196,6 +196,49 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
+    @testset "an executable checks the conditions of its safety level, with their texts from the build" begin
+        share = """
+            function get_share(part::Int, whole::Int)
+                requires(0 <= part && part <= whole)
+                provides(share -> 0 <= share && share <= 100)
+                if part > 40 && part < 100
+                    return 500
+                end
+                return div(part * 100, whole)
+            end
+            function show_share(arguments::Vector{String})::Int
+                if length(arguments) == 1
+                    return get_share(500, 100)
+                end
+                return get_share(50, 100)
+            end
+            function test_share()
+                return get_share(50, 100) == 50
+            end
+            """
+        requires = "the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`"
+        provides = "`get_share(Int, Int)` broke its `0 <= share && share <= 100`, with share = 500"
+        too_large = "the exit code 500 is not from 0 to 255"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                send("set", "main"; input = share)
+                for (level, broken_requires, broken_provides) in (("2", requires, provides), ("1", requires, too_large), ("0", too_large, too_large))
+                    path = joinpath(folder, "share-$level")
+                    code, answer = send("build", "main", "show_share(Vector{String})", path, "--safety", level)
+                    @test code == 0 && contains(answer, "\"safety\": $level")
+                    # A build below level 2 runs the tests at its level first, and writes the file also when a test does not pass.
+                    @test contains(answer, "\"tests\": ") == (level != "2")
+                    made = "share-$level: made from program 2 of main\n"
+                    @test run_file(`$path x`) == (1, "", "share-$level: $broken_requires\n$made")
+                    @test run_file(`$path`) == (1, "", "share-$level: $broken_provides\n$made")
+                end
+                # The file has the names of the program of its build.
+                send("rename", "main", "--from", "2", "get_share", "compute_share")
+                @test run_file(`$(joinpath(folder, "share-1")) x`)[3] == "share-1: $requires\nshare-1: made from program 2 of main\n"
+            end
+        end
+    end
+
     @testset "an executable runs in a container that has only the C library" begin
         if !can_make_container()
             @test_skip "bwrap can not make a container here"
@@ -318,9 +361,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 path, origin = build("read_outside(Vector{String})")
                 @test run_file(`$path notes`) == (1, "", "read_outside: the index 5 is outside, the number of elements is 1\n" * origin)
                 path, origin = build("break_provides()")
-                code, output, errors = run_file(`$path`)
-                reason = match(r"^break_provides: the function in the slot \d+ broke its `provides` \d+, with the value ([^\n]*)\n(.*)$"s, errors)
-                @test (code, output) == (1, "") && !isnothing(reason) && (reason[1], reason[2]) == ("Mark(5, [\"far\"])", origin)
+                @test run_file(`$path`) == (1, "", "break_provides: `make_mark(Int)` broke its `mark.place < 3`, with mark = Mark(5, [\"far\"])\n" * origin)
                 path, origin = build("fill_stack()")
                 @test run_file(`$path`) == (1, "", "fill_stack: the stack is full\n" * origin)
                 # The region gets the half of the largest size that the limit gives: more than a quarter of the limit, and at most its half.

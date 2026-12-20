@@ -67,6 +67,17 @@ names the call and the methods. A new code file empties the table, because it ca
 `hasmethod` with `typeof` of a value of an open type asks `has_method`, which reads the block `has f(T)` and the same table. When no method fits, it
 gives `false`, and the row gets the entry 0, so a call with these types stops as on a miss ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)).
 
+## The table of symbols
+
+A symbol is the address of its record in the table of symbols of the process: `find_symbol` in [Machine.c](../../../runtime/Machine.c). The
+record holds the text of the symbol, with 8 zero bytes before and after it, in the memory of C. It is never freed, and a new code file keeps
+it. So a copy of the process keeps each symbol, and the number of a symbol never leaves the process. The table finds a record by the hash of
+its text, and it doubles its room when it is half full.
+
+[Print.c](../../../runtime/Print.c) prints a symbol as `repr` of Julia does: `:size` for a name, `:(==)` and `:+` for an operator, and
+`Symbol("a b")` for each other text. The rules of a name and the list of the operators are the tables of
+[SymbolText.h](../../../runtime/SymbolText.h), which [make-symbol-text.jl](../../../test/make-symbol-text.jl) makes from the parser of Julia.
+
 ## The run of a test
 
 The run process makes a copy of itself for each test, and some copies run at the same time. A test has six
@@ -108,7 +119,9 @@ of JSON for each of these events:
 {"step": 2, "fault": "stopped", "reason": "…"}               the same, for a program that ended its run
 ```
 
-The state holds numbers, `Bool` values and structs of them that can not change. The memory of a step is free after it.
+The state holds numbers, characters, symbols, `Bool` values and structs of them that can not change. The memory of a step is free after it.
+A float in the state is a number of JSON in the form of `string` of Julia. JSON has no number for `NaN`, `Inf` and `-Inf`, so they
+are the texts `"NaN"`, `"Inf"` and `"-Inf"`. A character in the state is a text of JSON with its `repr` of Julia, such as `"'a'"`, and so is a symbol, such as `":size"`.
 
 After an edit, the server compares the newest program of the branch with the one that the program that runs
 has. When they differ, it compiles what `advance` reaches and sends the entries of the table that changed, with the
@@ -127,7 +140,7 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
 
 | Variable | Form | What it does |
 | --- | --- | --- |
-| `GIULIA_SEARCH_EACH`, `GIULIA_MOVE_ALL`, `GIULIA_CHECK_MEMORY` | each run of a function | the settings of the search for free memory for the tests ([memory.md](memory.md#the-settings-of-the-tests)) |
+| `GIULIA_SEARCH_EACH`, `GIULIA_SEARCH_EACH_CHECKS`, `GIULIA_MOVE_ALL`, `GIULIA_CHECK_MEMORY` | each run of a function | the settings of the search for free memory for the tests ([memory.md](memory.md#the-settings-of-the-tests)) |
 | `GIULIA_TEST_POINTS` | `run-instance`, only in a build with `-DTEST_POINTS` | stops the instance at the points that it names, as a kill from outside does |
 
 The variables of the server in the language are in [server.md](../server/server.md#the-variables-of-the-environment).
@@ -156,7 +169,10 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [TracedRun.c](../../../runtime/TracedRun.c), [TracedRun.h](../../../runtime/TracedRun.h), [Comparison.c](../../../runtime/Comparison.c) | `giulia compare-test-runs`: runs a test in two programs side by side, and finds the first call that gives something else |
 | [ProgramRun.c](../../../runtime/ProgramRun.c) | runs a program, and takes its edits between two steps |
 | [InstanceRun.c](../../../runtime/InstanceRun.c) | `giulia run-instance`: an instance; `giulia_send_question` and `giulia_read_answer`, which the tools of an agent call to ask the server, and the word that keeps or drops the edit of a request |
-| [Print.c](../../../runtime/Print.c), [Printable.h](../../../runtime/Printable.h) | prints the value of a request, and the value of a broken `provides`, as `repr` of Julia does, from the descriptions in the program table and the names of the types beside it, with the characters that `isprint` of Julia accepts |
+| [FloatText.c](../../../runtime/FloatText.c) | the shortest text of a float that reads back as the same float, as `show` and `string` of Julia write it |
+| [FloatArithmetic.c](../../../runtime/FloatArithmetic.c) | `^` of floats and of whole numbers as Julia computes it, and an exact `fma` and remainder, so that the run process needs no `libm` |
+| [Print.c](../../../runtime/Print.c), [Printable.h](../../../runtime/Printable.h) | prints the value of a request, and the value of a broken `provides`, as `repr` of Julia does, from the descriptions in the program table and the names of the types beside it, with the characters that `isprint` of Julia accepts; `write_character_text` writes a character as `show` of Julia does, and `make_symbol_text` a symbol |
+| [SymbolText.h](../../../runtime/SymbolText.h) | the characters that start a name and that continue it, the characters that end an operator, and the operators of the parser of Julia, for the print of a symbol |
 | [Server.c](../../../runtime/Server.c) | `giulia start`: loads the code of the server in the language from the store or from a seed, and runs it |
 | [Executable.c](../../../runtime/Executable.c) | finds a program behind the end of its own file, and runs it with the arguments of the command line |
 | [ExecutableMain.c](../../../runtime/ExecutableMain.c), [ExecutableBytes.S](../../../runtime/ExecutableBytes.S) | the start of the small run process, and its bytes inside `giulia` |

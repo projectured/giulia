@@ -31,6 +31,7 @@ struct InstanceState
     code_file::Int
     age::Int                                 # seconds
     has_backup::Bool
+    safety_level::Int                        # the level of each check that its code has
     name::String
     branch::String
     names::Vector{String}
@@ -45,9 +46,9 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------- the commands
 
-# Start an instance with the program of a branch. The copy of the holder gives the server its process and the end of a pair of sockets, so the server ends it
-# after the pause and at its own end.
-function answer_start(store::Store, holder::Holder, branch::String, name::String, has_backup::Bool)
+# Start an instance with the program of a branch, at a safety level or at that of the process. The copy of the holder gives the server its process and the end
+# of a pair of sockets, so the server ends it after the pause and at its own end.
+function answer_start(store::Store, holder::Holder, branch::String, name::String, has_backup::Bool, level::Int)
     reason = check_instance_name(name)
     if reason != ""
         refuse_request(store, reason)
@@ -73,7 +74,8 @@ function answer_start(store::Store, holder::Holder, branch::String, name::String
     started = start_instance_process(make_code_path(file), pair[2])
     close_file(pair[2])
     bytes = UInt8[]
-    for word in [0, 0, INSTANCE_MEMORY_LIMIT, make_flag(has_backup), INSTANCE_CONTROL, program, file, 0]
+    level = get_request_level(level)
+    for word in [0, 0, INSTANCE_MEMORY_LIMIT, make_flag(has_backup), INSTANCE_CONTROL, program, file, level, 0]
         append_word!(bytes, word)
     end
     append_instance_text!(bytes, make_instance_path(name))
@@ -107,6 +109,7 @@ function answer_start(store::Store, holder::Holder, branch::String, name::String
     write_number_field!(writer, "process", started.process)
     write_key!(writer, "backup")
     append_text!(writer.bytes, show_flag(has_backup))
+    write_number_field!(writer, "safety", level)
     close_object!(writer)
     return make_answer(true, writer)
 end
@@ -119,6 +122,7 @@ function answer_evaluate(store::Store, holder::Holder, name::String, code::Strin
         holder.edit.base = find_branch(store, state.branch)
     end
     bound = open_held_program(holder, store, state.program)
+    use_safety_level!(bound, state.safety_level)
     program = bound.program
     bound_code = bind_request_code!(bound, state, code)
     if bound.fault != ""
@@ -296,6 +300,7 @@ function answer_update(store::Store, holder::Holder, name::String)
     end
     merged = find_instance_program!(store, number, find_tools_program(store))
     bound = open_program(store, state.program)
+    use_safety_level!(bound, state.safety_level)
     newest = open_program(store, merged)
     old_values = OldValue[]
     for index in 1:length(state.names)
@@ -611,6 +616,7 @@ function write_instance_state!(writer::JsonWriter, store::Store, programs::Vecto
     write_number_field!(writer, "memory", state.memory)
     write_key!(writer, "backup")
     append_text!(writer.bytes, show_flag(state.has_backup))
+    write_number_field!(writer, "safety", state.safety_level)
     write_key!(writer, "variables")
     open_list!(writer)
     for index in 1:length(state.names)
@@ -848,6 +854,7 @@ function read_instance_state(answer::Vector{UInt8})
     code_file = take_instance_number!(reader)
     age = take_instance_number!(reader)
     has_backup = take_instance_number!(reader) == 1
+    safety_level = take_instance_number!(reader)
     name = take_instance_text!(reader)
     branch = take_instance_text!(reader)
     names = String[]
@@ -856,7 +863,7 @@ function read_instance_state(answer::Vector{UInt8})
         push!(names, take_instance_text!(reader))
         push!(types, take_instance_text!(reader))
     end
-    return InstanceState(process, memory, program, code_file, age, has_backup, name, branch, names, types)
+    return InstanceState(process, memory, program, code_file, age, has_backup, safety_level, name, branch, names, types)
 end
 
 # Send a request to an instance and read its answer. Return no bytes when the instance ended before its whole answer.

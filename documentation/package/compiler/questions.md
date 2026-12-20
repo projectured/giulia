@@ -122,11 +122,15 @@ for a program without a store.
 ## The settings of the compiler
 
 A setting is an input, `ASK_SETTING`, so an answer that read it has it in its record. Both servers take the settings from the environment
-variable `GIULIA_SETTINGS`, as `name=value`, with a `,` between two settings.
+variable `GIULIA_SETTINGS`, as `name=value`, with a `,` between two settings. A request of the server in the language can give the setting
+`safety level` another value with `--safety`, in the program of its own copy of the holder. The store keeps the readers of a setting, so that the
+input finds each stored answer that read it, and the request writes no answer of the check
+([decision 113](../../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)).
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `copy limit` | 20 | A function is small when its tree has at most this many nodes. A caller holds a copy of each small function that it calls ([decision 18](../../design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers)). With `copy limit=0`, no function holds a copy of another one, so a test can see which functions an edit alone compiles. |
+| `safety level` | 2 | The checks of the conditions that the code has: at 2 each one, at 1 each one with the level 1, and at 0 none. Only a method with a condition reads it: `write_conditions!` for its checks, and `compute_copy`, which does not count the nodes of a condition that does not run. So a method at level 0 has the code of the same method without its conditions. |
 
 ## The files
 

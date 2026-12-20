@@ -5,8 +5,8 @@
 > No rule passed 90 % of the functions with `is_` or `has_`, so the plan stopped, and the owner chose rule 2 with a summary for each method
 > (decision 6 of [section 2](#2-what-is-decided)). Step 2 is done ([section 17](#17-the-results-of-step-2)). Step 3 is done ([section 19](#19-the-results-of-step-3)), with the owner's decision
 > that a broken condition is data until something shows it ([section 18](#18-step-3-the-design-in-the-work)). Steps 1 to 3 are landed on `main` and pushed
-> on 2026-12-19 (bee758b), with the owner's approval. Step 4 is done on the same branch ([section 21](#21-the-results-of-step-4)), and
-> waits for the owner's approval of its land. Step 5 is next.
+> on 2026-12-19 (bee758b), with the owner's approval. Step 4 is done ([section 21](#21-the-results-of-step-4)), and is landed on `main` and
+> pushed on 2026-12-20 (3c1515b), with the owner's approval. Step 5 is next, on the same branch.
 
 ## 1. The goal
 
@@ -249,8 +249,9 @@ exceptions. The program is useful after step 3.
   [section 21](#21-the-results-of-step-4). Section 7: rule 2, with the summary of each method.
   *Done when* each form of a write in the language has a test with a condition that the compiler refuses, and an edit that lets a function write gives
   an error only to the methods whose condition can reach it.
-- [ ] **Step 5: the levels.** Section 6: the level of a condition in its part and in the text, the option `--safety`, the setting of the compiler, and the
-  build that runs the tests at its level.
+- [x] **Step 5: the levels.** Done 2026-12-20, with the design in [section 22](#22-step-5-the-design-in-the-work) and the results in
+  [section 23](#23-the-results-of-step-5). Section 6: the level of a condition in its part and in the text, the option `--safety`, the setting of the
+  compiler, and the build that runs the tests at its level.
   *Done when* the rows of the example for the levels 1 and 0 come from the real server, a method without conditions has one key for the three levels,
   and an executable at level 1 has the texts of its conditions.
 - [ ] **Step 6: the proof and the measures.** Section 11, with a report in this plan. The conditions of step 1 that this plan can say go into the
@@ -718,3 +719,102 @@ Built, proposals of the assistant:
     that it calls itself ([section 20](#20-step-4-the-design-in-the-work)).
   - A test of [ExplanationTest.jl](../../test/ExplanationTest.jl) put a line after the first line of functions of the compiler. This breaks a signature
     of two lines, and the new functions moved such a function into its sample. The line now comes after the signature.
+
+## 22. Step 5: the design in the work
+
+These are proposals of the assistant, made when step 5 started. They follow sections 5, 6 and 8.
+
+**The level in the text and in the tree.**
+
+- **The form** is `requires(condition, level)` and `provides(condition, level)`, with the level 1 or 2 as a number. Another value is an error:
+  "the level of a condition is 1 or 2".
+- **The reader drops a level that is the default,** 1 for a `requires` and 2 for a `provides`. So `requires(x, 1)` is `requires(x)`, the printer never
+  writes a default, and a part keeps one text for one meaning.
+- **The level is a second child of the node,** a `NODE_INTEGER`, only when it is not the default. Each place that reads a condition reads the first
+  child, so the binder, the checker, the uses, the summary and the reasons stay as they are. The part has the level in its text, so the store needs no
+  new column and no new form.
+
+**The level in the code.**
+
+- **The compiler reads the level with `get_safety_level`:** the setting `safety level` through `ASK_SETTING`, with "0" for 0, "1" for 1, and each
+  other text for 2. Only two places read it, and only for a method with a condition: `write_conditions!`, which writes only the checks that run, and
+  `compute_copy`, which does not count the nodes of a condition that does not run. So a method at level 0 has the code and the copies of the same
+  method without its conditions.
+- **A check keeps the place of its condition in the part,** also when a condition before it does not run. So the reason names the right condition.
+
+**The level of a request.**
+
+- **The server in the language:** `test`, `run`, `start`, `build` and `explain` take `--safety <level>`. The request runs in a copy of its holder, and
+  a level other than that of the process sets the input of the setting in the program of the copy, and updates the program. The copy writes no answer
+  of the check, so the check of the branch stays at the level of the server.
+- **The store keeps the readers of a setting.** Today it keeps the readers of each stored question, and a setting is not stored, because the
+  settings of the process are a part of the hash of the compiler. Without its readers, an input of a setting in one request marks no stored answer. The
+  setting itself stays out of the store.
+- **`explain` takes the level too,** because traced code has the checks of its level, and a test that ended at level 1 must end at the same place when
+  `explain` runs it again. Section 6 does not name `explain`.
+- **The option can stand at each place after the command.** The server takes it out before it reads the other words. The client makes the path of
+  the file of `build` whole as the third word that is not a part of the option.
+- **An instance keeps its level:** one more word in the message that starts it and in its state. Each `evaluate` and `update` compiles at the level of
+  the instance, and `instances` shows it.
+- **The server in Julia refuses `--safety`,** as it refuses `build` and `start`: "only the server in the language takes `--safety`". It runs at the
+  level of `GIULIA_SETTINGS`, so the comparisons of the two servers can compare the levels through the environment.
+
+**The build.**
+
+- **A build below level 2 runs the tests at its level first,** in a copy of the request, and its answer has their results in the field `tests`, in the
+  form of the answer of `test`. The build writes its file also when a test does not pass.
+- **An executable has a table of the conditions that its code checks,** at each level: for each one, the kind of its fault, its first number (the
+  number of the slot in the table of the executable, with the place in the part), the reason with the names of the program of the build, and the name of
+  the result. The list gets one more word, the size of the table, which stands after the source. A broken condition prints the reason, and for a
+  `provides` with a value ", with share = 500", as the server does.
+- **`giulia run` and a server of its own keep the numbers** in the reason of a broken condition. The run prints the fault in the client, which has no
+  names, and section 6 does not ask for it. A later plan can let the request of the run put the names in.
+
+**Stock Julia** takes the level as a second argument, and runs each condition, as section 8 says.
+
+## 23. The results of step 5
+
+- **The tests:** 37 files pass with 69,759 checks. New tests: "a request runs at its safety level" in [NewServerTest.jl](../../test/NewServerTest.jl),
+  "an executable checks the conditions of its safety level, with their texts from the build" in [BuildTest.jl](../../test/BuildTest.jl), and rows for
+  the level in [ReaderTest.jl](../../test/ReaderTest.jl) and [PrinterTest.jl](../../test/PrinterTest.jl).
+- **The rows of [section 3](#3-an-example) for the levels 1 and 0** come from the real server. At level 1, `get_share(500, 100)` stops at the
+  `requires`, and the wrong body gives 500, so the test fails. At level 0, `get_share(500, 100)` gives 500, and `get_share(5, 0)` stops with the
+  division by zero. `explain` at level 0 ends at `div(part * 100, whole)`, and at level 2 at the `requires`.
+- **A method without conditions has one key for the three levels.** `test --safety 1` after `test` compiles only `get_share`, `get_checked`, and the
+  test that holds a copy of `get_checked`. `count_up` and its test compile at no level. In the compiler in Julia, a method at level 0 has the code of
+  the same method without its conditions, also a caller that holds a copy of it.
+- **An executable at level 1 has the texts of its conditions:** ``share-1: the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)` ``,
+  also after a rename of `get_share`. The `provides` of level 2 does not run, so the run ends with "the exit code 500 is not from 0 to 255". The
+  executable of the example has 66,017 bytes at level 2, 65,825 at level 1 and 65,761 at level 0.
+- **The random comparisons:** 20 kinds, 8 rounds each, give no difference, except the known difference of the readers with the seed 1007, which
+  `main` has too ([section 19](#19-the-results-of-step-3)). The random texts of the binder give a level to 30 % of their conditions, also the
+  default one. The comparison of the questions has 3,231,287 answers.
+- **The seed** is made again: its code has 1,041,403 bytes, against 1,033,083 before.
+- **Facts found:**
+  - The store kept the readers only of stored questions. A request that gave a setting another value then marked no stored answer, so it used the
+    answers of level 2. The store now keeps the readers of a setting too, and a program at the level of a request refuses to write a check.
+  - A stopped result is not kept ([section 5](#5-a-check)), so a second `test --safety 1` runs the stopped tests again, as at level 2.
+  - A build at level 2 has one more function than at the levels 1 and 0: the description of the type of the result, which a broken `provides`
+    with a name prints.
+  - [InstanceTest.jl](../../test/InstanceTest.jl) starts the run process of an instance without the server, so its start message and its state
+    got the word of the level.
+  - The level of a random condition changed the random texts of [WholeTextTest.jl](../../test/WholeTextTest.jl). With 80 rounds of the seed 60,
+    21 edits moved a definition to another group, and the test needs more than 25. The test now makes 120 rounds, which give 31, in 1.7 s.
+
+### The merge of `main` after step 5
+
+On 2026-12-20 the branch took `main` twice, up to `77e07f2`: the calls that select their method when the program runs, the values of step 2, and
+the checks of the threads. The owner then said yes to the land and the push of step 5.
+
+- **Decision 106 of the branch is now decision 113,** after the decisions 106 to 112 of `main`. The links in the documents name 113.
+- **The writer of [SelectionCode.gl](../../compiler/SelectionCode.gl)** got the field of the places of the result conditions.
+- **The tests:** 36 of 37 files pass, with 70,502 checks. `SeedTest` passes, but it ends after its limit of 60 s, as on `main`: alone it takes
+  67.3 s on the branch and 68.2 s on `main`, because the seed of `main` grew. The seed of the branch has 1,511,291 bytes of code.
+- **The random comparisons:** 17 of 20 kinds give no difference. The three others give the faults that `main` at `77e07f2` gives too:
+  - `reader`: the known gap of seed 1007, and the same gap with seed 1004, because the random texts come from the source files: an operator that
+    stands alone as a field of a struct.
+  - `servers` and `store`: one round each. A new method `g(A)` calls the struct `f`, which also has the methods `f(Int)` and `f(C)`, and the
+    server in the language checks it as if `f` had no method. Without the readers of a setting, the round gives the same difference. `main`
+    gives a fault of the same part, a struct with its methods, in 32 rounds of `servers` and 2 differences in 32 rounds of `store`.
+- **Facts found:** `load_question!` now searches the name of a question in the store only for a kind with readers in the store, and not for each
+  part of the compiler.

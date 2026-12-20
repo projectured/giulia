@@ -44,11 +44,27 @@ function is_stored(kind::Int)
     return kind != ASK_COMPILER_PARTS && kind != ASK_COMPILER_PART && kind != ASK_SETTING
 end
 
+# The store keeps the readers of each stored question, and of a setting. A request can give a setting another value than its process has, as
+# `--safety` does, and the readers then find the answers that read the setting.
+function has_stored_readers(kind::Int)
+    return is_stored(kind) || kind == ASK_SETTING
+end
+
 function load_question!(program::Program, number::Int)
     link = program.store
     question = program.questions[number]
     push!(link.questions, StoredQuestion(0, 0, 0, false, Int[], false, 0))
-    if link.check == 0 || !is_stored(question.kind)
+    if link.check == 0
+        return
+    end
+    if !is_stored(question.kind)
+        # The number of a setting in the store finds only its readers.
+        if has_stored_readers(question.kind)
+            name = find_name_number!(program, question.name)
+            if name != 0
+                link.questions[number].number = name * KIND_ROOM + question.kind
+            end
+        end
         return
     end
     name = find_name_number!(program, question.name)

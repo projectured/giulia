@@ -18,6 +18,7 @@ mutable struct ProgramRun
     numbers::Vector{Int}
     keys::Vector{Int}
     code_file::Int
+    safety_level::Int                        # as the request gave it, or `PROCESS_LEVEL`
 end
 
 # The functions that a run calls, or the reason why the program can not run. The texts have the long numbers of things.
@@ -28,8 +29,8 @@ struct RunEntries
     state_type::String
 end
 
-# Run the program of a branch in the process of the client. `pause` is the time between two calls of `advance`, in milliseconds.
-function answer_run(store::Store, branch::String, pause_text::String)
+# Run the program of a branch in the process of the client at a safety level. `pause` is the time between two calls of `advance`, in milliseconds.
+function answer_run(store::Store, branch::String, pause_text::String, level::Int)
     pause = read_pause(pause_text)
     if pause < 0
         refuse_request(store, combine_texts(["the pause is a number of milliseconds from 0 to ", make_number_text(MAXIMUM_PAUSE)]))
@@ -39,6 +40,7 @@ function answer_run(store::Store, branch::String, pause_text::String)
     run_commands!(store.database, "COMMIT; BEGIN")
     number = get_branch_program(store, branch)
     bound = open_program(store, number)
+    use_safety_level!(bound, level)
     program = bound.program
     entries = find_run_entries(bound, "")
     if entries.reason != ""
@@ -67,7 +69,7 @@ function answer_run(store::Store, branch::String, pause_text::String)
     append_text!(bytes, name)
     names = show_type_names(bound, make_type_names(program, reached, use.numbers))
     append_bytes!(bytes, make_run_message(use.numbers, use.places, names, make_changed_line(bound, number, reached), "", 0))
-    run = ProgramRun(branch, number, state_type, compute_state_key(program, state_type), use.numbers, use.keys, use.file)
+    run = ProgramRun(branch, number, state_type, compute_state_key(program, state_type), use.numbers, use.keys, use.file, level)
     serve_run!(store, run, bytes)
     close_file(lock)
     end_process(0)
@@ -201,9 +203,9 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------ the state
 
-# The types in a state are the bytes 1 to 6 of `runtime/ProgramRun.c`, or 0 for a struct.
+# The types in a state are the bytes 1 to 13 of `runtime/ProgramRun.c`, or 0 for a struct.
 function get_state_kind(type::String)
-    kinds = ["Int", "Bool", "UInt8", "Int32", "UInt32", "UInt64"]
+    kinds = ["Int", "Bool", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16", "Float64", "Float32", "Char", "Symbol"]
     for kind in 1:length(kinds)
         if kinds[kind] == type
             return kind
@@ -222,7 +224,7 @@ end
 function compute_state_layout(program::Program, type::String)::StateLayout
     kind = get_state_kind(type)
     if kind != 0
-        size = [8, 1, 1, 4, 4, 8][kind]
+        size = [8, 1, 1, 4, 4, 8, 1, 2, 2, 8, 4, 4][kind]
         return StateLayout(size, size, Int[])
     end
     size = 0
@@ -413,7 +415,9 @@ function try_to_find_run_update(store::Store, run::ProgramRun, number::Int)
         replace_file(2, fault)
         connect_again!(store)
         start_reading!(store)
-        write_bytes(output, make_run_update(open_program(store, number), run))
+        bound = open_program(store, number)
+        use_safety_level!(bound, run.safety_level)
+        write_bytes(output, make_run_update(bound, run))
         end_process(0)
     end
     code = wait_for_process(process)

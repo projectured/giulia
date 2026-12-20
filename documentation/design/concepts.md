@@ -91,7 +91,7 @@ depends only on the code.
 ## The language is a part of Julia
 
 A program of Giulia is also a program of stock Julia, and it gives the same result there. The compiler accepts a part of Julia, and it rejects
-each other text with a message. The part grows with the plans. Today it has structs, texts, arrays, five types of numbers, loops and calls of C.
+each other text with a message. The part grows with the plans. Today it has structs, texts, arrays, eight types of whole numbers, loops and calls of C.
 
 The compiler is a program in this language. It compiles itself, and an agent changes it with the same commands as each other program.
 

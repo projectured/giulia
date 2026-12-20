@@ -1,0 +1,50 @@
+# A clone of this commit, as a person makes it, and the start of its server.
+
+load_helpers("NewServerUse")
+
+const ROOT_FOLDER = dirname(@__DIR__)
+const SEED_FILES = ["code", "table", "source"]
+
+# A clone compiles the whole server, one time or two times, so its start can take much longer than a request.
+const CLONE_START_LIMIT = 600
+
+"""
+Make a clone in a folder as a person does: the folders of the source, and a seed. Compile its run process without a version, with the command that the
+documents give. Return the path of the program `giulia`.
+"""
+function make_clone(folder, seed)
+    mkpath(folder)
+    foreach(name -> cp(joinpath(ROOT_FOLDER, name), joinpath(folder, name)), ("compiler", "server", "runtime"))
+    mkpath(joinpath(folder, "seed"))
+    foreach(name -> cp(joinpath(seed, name), joinpath(folder, "seed", name)), SEED_FILES)
+    run(Cmd(`sh runtime/compile.sh giulia`; dir = folder))
+    return joinpath(folder, "giulia")
+end
+
+"""
+Start the server of a clone on the store `store` of the clone. Call a function with the folder of the store and the round in which the server got ready, or
+return the error of a server that did not start.
+"""
+function with_clone_server(action, clone)
+    store = joinpath(clone, "store")
+    errors = joinpath(clone, "errors")
+    process = open(pipeline(`$(joinpath(clone, "giulia")) start $store`; stderr = errors))
+    limit = Timer(_ -> kill(process, Base.SIGKILL), CLONE_START_LIMIT)
+    line = try
+        readline(process)
+    finally
+        close(limit)
+    end
+    try
+        startswith(line, "The server is ready.") || return read(errors, String)
+        variables = split(read("/proc/$(getpid(process))/environ", String), '\0')
+        round = something(findfirst(startswith("GIULIA_START_ROUND="), variables), 0)
+        action(store, round == 0 ? 1 : parse(Int, chopprefix(variables[round], "GIULIA_START_ROUND=")))
+        return ""
+    finally
+        kill(process, Base.SIGKILL)
+        wait(process)
+    end
+end
+
+read_seed_files(folder) = [read(joinpath(folder, name)) for name in SEED_FILES]

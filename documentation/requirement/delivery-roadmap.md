@@ -16,7 +16,7 @@ A program goes into git as text with its numbers, and comes back as the same thi
 ([the-program-is-a-bound-database.md](../../plan/done/the-program-is-a-bound-database.md)).
 
 **The compiler in its own language.** It compiles itself, and its machine code gives the same bytes as the run of its source in Julia. The
-language has structs, texts, arrays, five types of numbers, loops and calls of C
+language has structs, texts, arrays, eight types of whole numbers, loops and calls of C
 ([the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md), steps 1 to 4).
 
 **Abstract types.** The language has abstract types, `Any`, unions and `nothing`. A call with values of exact types gets the method that
@@ -64,7 +64,7 @@ Each line names the plan that carries it, and how far the plan is.
 | Exceptions, scoped values, dictionaries, the check before an update | [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md) | 2 steps of 6 |
 | A call that selects its method in the run, closures, type parameters | [a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) | step 1 of 6, the probe, and parts 1 to 3 of the six parts of step 2: abstract types, unions, `nothing`, the boxes, the selection of a method in the compiler, the calls that select when the program runs, and the methods of a type, also inside their struct (part 4), `hasmethod` (part 5.1), the warning for two methods without a winner (part 5.2), and an instance with open values (part 5.3). The rest of part 5 is next: the report of a fault with open values. |
 | The editor as an executable | [a-program-becomes-an-executable.md](../../plan/pending/a-program-becomes-an-executable.md) | 4 steps of 5. The last one waits for the plans of the language. |
-| A method says what it requires and provides, and a condition only reads | [a-method-says-what-it-requires-and-provides.md](../../plan/pending/a-method-says-what-it-requires-and-provides.md) | 4 steps of 6. Step 5, the safety levels, is next. |
+| A method says what it requires and provides, and a condition only reads | [a-method-says-what-it-requires-and-provides.md](../../plan/pending/a-method-says-what-it-requires-and-provides.md) | 5 steps of 6. Step 6, the proof and the measures, is next. |
 
 ## Next
 
@@ -74,14 +74,9 @@ These plans have the approval of the owner, and only their probe or no step is d
 | --- | --- | --- |
 | A field that is found by its name on a value of an open type | [a-field-is-found-by-its-name.md](../../plan/pending/a-field-is-found-by-its-name.md) | 1 step of 6, the probe |
 | Macros, as a program of their own | [the-macros-are-a-program-of-their-own.md](../../plan/pending/the-macros-are-a-program-of-their-own.md) | 1 step of 6, the probe |
-| Floats, characters, symbols, tuples, keywords, and a library in our own code | [the-language-gets-the-values-of-julia.md](../../plan/pending/the-language-gets-the-values-of-julia.md) | 1 step of 6, the probe |
+| Floats, characters, symbols, tuples, keywords, and a library in our own code | [the-language-gets-the-values-of-julia.md](../../plan/pending/the-language-gets-the-values-of-julia.md) | 1 step of 6, the probe, and parts 1 to 5 of 7 of step 2: whole numbers of 8 and 16 bits, floats, characters and symbols |
 | Tasks, files, processes and threads, with deterministic tests | [a-program-has-tasks-files-and-processes.md](../../plan/pending/a-program-has-tasks-files-and-processes.md) | 1 step of 7, the probe |
-
-One plan is written, and the owner did not approve it for implementation yet:
-
-| What | Plan |
-| --- | --- |
-| The summary of a method holds its facts: termination, writes, faults, the same result, effects, allocation, bounds, shared state, invariants and a fresh result | [the-summary-of-a-method-holds-its-facts.md](../../plan/pending/the-summary-of-a-method-holds-its-facts.md) |
+| The summary of a method holds its facts: termination, writes, faults, the same result, effects, allocation, bounds, shared state, invariants and a fresh result | [the-summary-of-a-method-holds-its-facts.md](../../plan/pending/the-summary-of-a-method-holds-its-facts.md) | no step |
 
 ## The order
 

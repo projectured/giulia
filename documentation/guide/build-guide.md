@@ -42,7 +42,7 @@ not compile the server. Such a change needs two commits:
 When a change gives the files of the seed a new form, the run process of the commit can not read the old seed. Then start a clone with the seed of
 the build, in `build/seed/`, and run `giulia write-seed server seed` with its command. Put the new seed into the commit of the change.
 
-The test "the seed in git starts a clone of this commit" in [SeedTest.jl](../../test/SeedTest.jl) fails for a commit that needs a new seed and has
+The test "the seed in git starts a clone of this commit" in [CloneTest.jl](../../test/CloneTest.jl) fails for a commit that needs a new seed and has
 none. [seed.md](../package/server/seed.md) describes the seed and the rounds of a first start.
 
 ## An executable

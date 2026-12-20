@@ -64,9 +64,22 @@ static char *make_whole_path(char *path) {
     return result;
 }
 
+// The file of `build` is its third word that is not a part of the option `--safety <level>`, which can stand at each place after the command.
+static void make_build_path_whole(int argument_count, char **arguments) {
+    int count = 0;
+    for (int index = 1; index < argument_count; index++) {
+        if (strcmp(arguments[index], "--safety") == 0) {
+            index++;
+        } else if (++count == 3) {
+            arguments[index] = make_whole_path(arguments[index]);
+            return;
+        }
+    }
+}
+
 int run_client(int argument_count, char **arguments) {
     if (argument_count == 3 && (strcmp(arguments[0], "save") == 0 || strcmp(arguments[0], "write-seed") == 0)) arguments[2] = make_whole_path(arguments[2]);
-    if (argument_count == 4 && strcmp(arguments[0], "build") == 0) arguments[3] = make_whole_path(arguments[3]);
+    if (argument_count >= 4 && strcmp(arguments[0], "build") == 0) make_build_path_whole(argument_count, arguments);
     if (argument_count > 1 && strcmp(arguments[0], "load") == 0) arguments[1] = make_whole_path(arguments[1]);
     // The input is read only when the command says that there is one. An agent can have an input that never ends.
     bool has_input = argument_count > 0 && (strcmp(arguments[0], "set") == 0 || strcmp(arguments[argument_count - 1], "-") == 0);

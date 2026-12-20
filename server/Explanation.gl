@@ -3,9 +3,9 @@
 
 const SEARCH_TIME = 2000                     # milliseconds to look for a program where the test passed; the search runs the test where no result is kept
 const SLOWNESS = 20                          # a traced run is slower than a normal one
-const KIND_ARRAY = 10                        # the kinds of types in `runtime/TracedRun.h` after those of `get_type_kind`
-const KIND_STRUCT = 11
-const KIND_MUTABLE_STRUCT = 12
+const KIND_ARRAY = 17                        # the kinds of types in `runtime/TracedRun.h` after those of `get_type_kind`
+const KIND_STRUCT = 18
+const KIND_MUTABLE_STRUCT = 19
 const ELLIPSIS = 8230                        # the character at the end of a text that is too long
 
 # One of the two programs, with the functions that ran in the test, as texts in their order, and the slots `type X` that their code reaches.
@@ -23,10 +23,11 @@ struct PassedProgram
     result::TestResult
 end
 
-# Say why a test of a branch does not pass.
-function answer_explanation(store::Store, holder::Holder, branch::String, reference::String)
+# Say why a test of a branch does not pass at a safety level. The program where the test passed last runs at the same level.
+function answer_explanation(store::Store, holder::Holder, branch::String, reference::String, level::Int)
     number = get_branch_program(store, branch)
     bound = open_held_program(holder, store, number)
+    use_safety_level!(bound, level)
     program = bound.program
     names = program.names
     meant = reference
@@ -60,7 +61,7 @@ function answer_explanation(store::Store, holder::Holder, branch::String, refere
         return make_shown_answer(show_names(bound, make_text(writer.bytes)))
     end
     new_program = make_traced_program(bound, result.used)
-    passed = find_passed_program(store, number, bound, test)
+    passed = find_passed_program(store, number, bound, test, level)
     if passed.number == 0
         report = compare_runs(store, get_text(names, test), result, [new_program])
         write_key!(writer, "passed_in")
@@ -108,7 +109,7 @@ function find_test_result(program::Program, test::Int)
     return run_and_keep_tests!(program, [test], Int[])[1]
 end
 
-function find_passed_program(store::Store, number::Int, bound::BoundProgram, test::Int)
+function find_passed_program(store::Store, number::Int, bound::BoundProgram, test::Int, level::Int)
     end_time = get_time() + SEARCH_TIME
     none = PassedProgram(0, bound, TestResult(test, 0 - 1, 0, Int[], Int[], make_no_fault()))
     # No program before the first one that got the name of the test has it.
@@ -126,6 +127,7 @@ function find_passed_program(store::Store, number::Int, bound::BoundProgram, tes
             return none
         end
         passed_bound = open_program(store, passed_number)
+        use_safety_level!(passed_bound, level)
         slot = move_name(bound, passed_bound, test)
         if is_test_slot(passed_bound.program, slot) && find_value(find_obstacles(passed_bound, list_faults(passed_bound)).error_slots, slot) == 0
             result = find_test_result(passed_bound.program, slot)
@@ -520,7 +522,8 @@ end
 
 # The kind of a type without a definition in `runtime/TracedRun.h`. Another such type is an array.
 function get_type_kind(type::String)
-    kinds = ["nothing", "Int", "UInt8", "Int32", "UInt32", "UInt64", "Bool", "String", "Ptr{UInt8}"]
+    kinds = ["nothing", "Int", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16", "Float64", "Float32", "Char", "Symbol", "Bool",
+             "String", "Ptr{UInt8}"]
     for kind in 1:length(kinds)
         if kinds[kind] == type
             return kind

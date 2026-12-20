@@ -24,8 +24,9 @@
 //
 // The numbers are 64 bits. A text is the number of its bytes and then the bytes.
 //   the start, on the input: the count of the slots and of the entries; the memory limit; 1 when the instance makes a copy; the file of the
-//              control socket, or -1; the number of the program and of its code file; a slot and an offset for each entry; the texts of the
-//              path of the socket, of the name of the instance and of its branch. The instance writes one byte to its output when it listens.
+//              control socket, or -1; the number of the program and of its code file; the safety level of its code; a slot and an offset
+//              for each entry; the texts of the path of the socket, of the name of the instance and of its branch. The instance writes one
+//              byte to its output when it listens.
 // A request is the number of its bytes and then the bytes:
 //   evaluate:  1; the count of the slots, which can grow; the count of the new entries, and a slot and an offset for each, such as the
 //              description of a type that the program did not make before; the offset of the code of the request; the time limit;
@@ -43,8 +44,8 @@
 //              the value, the text of the fault, or why the request does not fit
 //   forget:    the process, the count of the variables that it forgot, and their names
 //   state:     the process; the bytes of the region that the instance uses; the number of the program and of its code file; the seconds
-//              since the start; 1 when the instance makes a copy; the name and the branch; the count of the variables, and the name and the
-//              type of each
+//              since the start; 1 when the instance makes a copy; the safety level; the name and the branch; the count of the variables, and the
+//              name and the type of each
 //   stop:      the process
 //   update:    0, or -1 when the instance refuses the update; the process; a text: why the instance refuses, or nothing
 // During the code of an evaluate, the instance can send a question: -2 in the place of the outcome, and a text. Its answer is 1 when the command was
@@ -109,6 +110,7 @@ static Program program;
 static Variable *variables;
 static int64_t variable_count;
 static bool has_backup;
+static int64_t safety_level;           // the level of the checks of the code, which only the server reads
 static int control = -1;
 static int64_t program_number, code_file_number;
 static Text *instance_name, *branch;
@@ -724,6 +726,7 @@ static void answer_state(int connection) {
     add_number(&answer, code_file_number);
     add_number(&answer, measure_microseconds(&start_time) / 1000000);
     add_number(&answer, has_backup);
+    add_number(&answer, safety_level);
     add_text(&answer, instance_name->bytes, instance_name->count);
     add_text(&answer, branch->bytes, branch->count);
     add_number(&answer, variable_count);
@@ -793,7 +796,7 @@ static void close_standard_files(void) {
 void run_instance(const char *code_path) {
     signal(SIGCHLD, SIG_DFL);
     signal(SIGPIPE, SIG_IGN);           // a client or a copy that is gone is no fault of the instance
-    int64_t header[7];
+    int64_t header[8];
     read_request(header, sizeof header);
     program = open_program(code_path, header[0]);
     read_entries(&program, STDIN_FILENO, header[1]);
@@ -803,6 +806,7 @@ void run_instance(const char *code_path) {
     control = (int)header[4];
     program_number = header[5];
     code_file_number = header[6];
+    safety_level = header[7];
     Text *path = read_text();
     instance_name = read_text();
     branch = read_text();
