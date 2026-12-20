@@ -2,7 +2,8 @@
 
 > **Status (2026-12-20):** a roadmap, approved by the owner on 2026-12-20. It is written after a discussion with the owner, who made its
 > decisions 1 to 6 on the same day (section 2). It starts no work: each stage is a plan of its own, which this roadmap names. The owner decides
-> when a stage starts.
+> when a stage starts. The plan of stage 1 is [a store copies the versions of another store](a-store-copies-the-versions-of-another-store.md),
+> which the owner approved on 2026-12-20. It changed one rule of section 5.2, and the form of the name of a branch of another store.
 
 ## 1. The goal
 
@@ -148,7 +149,9 @@ A copy brings the versions that a store does not have from another store.
 - **A store gives only the branches that its person shares.** One person with two computers shares all of them.
 - **The way** is the command `giulia` of the other store, which `ssh` starts on another computer (proposal 14). The answer is a stream of bytes
   with a form of its own, which has a number. So a file can carry it, and two stores of different forms can copy.
-- **`collect` keeps** the version that each record of a branch of another store names, and each version from which a merge with it can start.
+- **`collect` keeps** each version that another store also has, as it keeps the program of each commit of git. The version of each record
+  alone is not enough: [the plan of stage 1](a-store-copies-the-versions-of-another-store.md#34-what-a-store-keeps) shows a merge that then
+  starts from a wrong version.
 
 ### 5.3 The branch of another store, and the common program
 
@@ -166,8 +169,8 @@ copy changes this record.
 A take is an edit of my program (proposal 13). The names of the commands are a question of the plan.
 
 ```
-Bob:    take wrap clamp from alice/main      # two definitions, without the rest of her program
-Alice:  take from bob/main into library      # only the things that the branch `library` already has
+Bob:    take wrap clamp from alice:main      # two definitions, without the rest of her program
+Alice:  take from bob:main into library      # only the things that the branch `library` already has
 ```
 
 - **It takes effect completely, or not at all,** and it runs the tests that it reaches, as each edit does.
@@ -230,7 +233,8 @@ one in a family of stores.
 The number of stages is fixed. A stage is done when its sentence *Done when* holds. Each stage is a new plan.
 
 - [ ] **Stage 1: the copy of versions.** Sections 5.1, 5.2 and 5.6, and the record of section 5.3. It serves one person with two computers.
-  *Plans:* a new plan. It starts with a probe of the name of a version, and of two stores that both merge the same two versions.
+  *Plans:* [a store copies the versions of another store](a-store-copies-the-versions-of-another-store.md), approved by the owner on
+  2026-12-20. It starts with a probe of the name of a version, and of two stores that both merge the same two versions.
   *Done when* two stores in two containers start from one program, make 100 random edits each, copy in both directions, and each one merges in
   its own way. Then each version has the same name and the same data in both stores, no copy changed what a store had, no merge gave a thing a
   new small number, each store runs a version of the other one with the same outcomes of the tests, the time of a copy follows what is new, and
