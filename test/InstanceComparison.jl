@@ -238,7 +238,9 @@ function run_in_model(model, text, edit_answer)
     catch exception
         exception isa CrashException && return (outcome = "crashed", text = "", state = before, edits = String[], is_no_value = false)
         exception isa ErrorException && return (outcome = "stopped", text = replace_invalid_bytes(exception.msg), state = before, edits = String[], is_no_value = false)
-        exception isa Union{BoundsError,DivideError,InexactError,ArgumentError,OverflowError} && return (outcome = "stopped", text = "", state = before, edits = String[], is_no_value = false)
+        # The comparison `language` checks the reasons of these stops.
+        exception isa Union{BoundsError,StringIndexError,Base.CodePointError,Base.InvalidCharError,DivideError,InexactError,DomainError,ArgumentError,
+                            OverflowError} && return (outcome = "stopped", text = "", state = before, edits = String[], is_no_value = false)
         rethrow()
     end
     after = Dict{Symbol,Any}(name => Base.invokelatest(getglobal, request, name) for name in Base.invokelatest(list_global_names, request, model.names))
