@@ -32,6 +32,8 @@ ASK_SOURCE ──> ASK_TREE ──> ASK_LAYOUT ──┐
 ASK_METHODS ──> ASK_SELECTION ──────────────────┘      ├──> ASK_COPY ──> ASK_CODE
 ASK_SETTING ───────────────────────────────────────────┘                    │
 ASK_LIBRARY ────────────────────────────────────────────────────────────────┘
+
+ASK_TREE, ASK_LAYOUT, ASK_SELECTION ──> ASK_LOCAL_FACTS ──> ASK_SUMMARY ──> ASK_FUNCTION of a method with a condition
 ```
 
 | Kind | Answer |
@@ -43,11 +45,13 @@ ASK_LIBRARY ──────────────────────�
 | `ASK_SETTING`, `ASK_LIBRARY` | a setting of the compiler; the version of a library of C. Both are inputs. |
 | `ASK_TREE` | the definition in a slot, without comments and places. The compiler makes the tree of a default constructor `new Row(String, Int)` from the fields of its struct. |
 | `ASK_LAYOUT` | the fields of a struct and its type in LLVM, or its errors |
-| `ASK_FUNCTION` | the result type, the called slots and the parts of the code of a function, or its errors; and its warnings, which block nothing: a call that can stop the run for two methods without a winner ([decision 109](../../design/architecture-decisions.md#109-a-call-that-can-stop-the-run-for-two-methods-without-a-winner-gets-a-warning)) |
+| `ASK_FUNCTION` | the result type, the called slots and the parts of the code of a function, or its errors; and its warnings, which block nothing: a call that can stop the run for two methods without a winner ([decision 112](../../design/architecture-decisions.md#112-a-call-that-can-stop-the-run-for-two-methods-without-a-winner-gets-a-warning)) |
 | `ASK_RESULT_TYPE` | only the type that a function gives. The answer is `-` for a slot without a function, and empty when an error hides the type. |
-| `ASK_SELECTION` | the methods that fit the slot of a call best, such as `width(Label)`: one method that wins, none when no method fits, or two and more without a winner. A call asks it only when no method has its exact types, so a new method changes only the calls where it wins ([decision 101](../../design/architecture-decisions.md#101-a-call-with-exact-types-gets-its-method-from-the-compiler)). A `hasmethod` asks it when the compiler knows each type, and the search for a warning asks it for the meets of a call with two methods. Its answer is also the key of a name `selected width(Label)` in the record of a test ([decision 104](../../design/architecture-decisions.md#104-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)). |
+| `ASK_SELECTION` | the methods that fit the slot of a call best, such as `width(Label)`: one method that wins, none when no method fits, or two and more without a winner. A call asks it only when no method has its exact types, so a new method changes only the calls where it wins ([decision 101](../../design/architecture-decisions.md#101-a-call-with-exact-types-gets-its-method-from-the-compiler)). A `hasmethod` asks it when the compiler knows each type, and the search for a warning asks it for the meets of a call with two methods. Its answer is also the key of a name `selected width(Label)` in the record of a test ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)). |
+| `ASK_LOCAL_FACTS` | the steps of the body of a method over its values, without the methods that it calls: what a value can be and hold, the changes, the calls, the result and the effects outside of the program |
+| `ASK_SUMMARY` | which objects of its arguments a method can change, which ones its result can be, which ones a new result can hold, and whether it has an effect outside of the program. It solves the local facts of each method that the method reaches, and reads no other summary ([decision 105](../../design/architecture-decisions.md#105-the-summary-of-a-method-comes-from-the-local-facts-of-each-method-that-it-reaches)). A condition that can change a value that existed before it gets an error. |
 | `ASK_COPY` | for a small function the answer of `ASK_FUNCTION`, and for each other function an empty text |
-| `ASK_CODE` | the slots whose numbers the code needs, and the whole text for LLVM of a function, with the copies of the small functions that it calls. For the slot of a C function, the text of the block that gives its address. For the slot of a type, the description of the type. For the four slots behind a call with values of open types and the block `has f(T)` of a `hasmethod`, their code or their block ([decision 103](../../design/architecture-decisions.md#103-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). |
+| `ASK_CODE` | the slots whose numbers the code needs, and the whole text for LLVM of a function, with the copies of the small functions that it calls. For the slot of a C function, the text of the block that gives its address. For the slot of a type, the description of the type. For the four slots behind a call with values of open types and the block `has f(T)` of a `hasmethod`, their code or their block ([decision 106](../../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). |
 | `ASK_TRACED_CODE` | the text of a function for the report of a fault, which tells each call and each write |
 | `ASK_CALLER` | the text for LLVM of the code that calls a function of a signature from outside |
 | `ASK_REQUEST` | the answer about the code of a request of an instance: the variables that it gets and gives back, its value with the description of its type for the print, the offsets in its blocks, and its text for LLVM, or its errors |
@@ -67,8 +71,8 @@ The slot of a method has the name of its function and the types of its arguments
    [StoredQuestion.gl](../../../server/StoredQuestion.gl)).
 4. **A computation** makes a new answer with a new record (`compute_record!`).
 
-The type of a function can depend on the next function, and so on. So the questions from `ASK_RESULT_TYPE` to `ASK_CODE` do not call each
-other. When such an answer is missing, the computation stops. A loop, `find_answer!`, computes the missing answer and then starts the computation
+The type of a function can depend on the next function, and so on. So the questions from `ASK_RESULT_TYPE` to `ASK_CODE`, `ASK_LOCAL_FACTS`
+and `ASK_SUMMARY` do not call each other. When such an answer is missing, the computation stops. A loop, `find_answer!`, computes the missing answer and then starts the computation
 again ([decision 27](../../design/architecture-decisions.md#27-a-question-that-waits-stops-and-a-loop-continues)). The loop also sees a circle: the
 missing question waits already. An answer from a circle of functions that call each other has no record, so the compiler computes it again each
 time that an edit can reach it.
@@ -133,6 +137,7 @@ variable `GIULIA_SETTINGS`, as `name=value`, with a `,` between two settings.
 | [Layout.gl](../../../compiler/Layout.gl) | `ASK_LAYOUT`: the fields of a struct |
 | [Selection.gl](../../../compiler/Selection.gl) | `ASK_SELECTION`: the methods that fit a call best |
 | [Checker.gl](../../../compiler/Checker.gl) | `ASK_FUNCTION` and `ASK_RESULT_TYPE`: the types and the errors of a function |
+| [Summary.gl](../../../compiler/Summary.gl) | `ASK_LOCAL_FACTS` and `ASK_SUMMARY`, and the rule that a condition only reads |
 | [CodeText.gl](../../../compiler/CodeText.gl) | `ASK_COPY`, `ASK_CODE` and `ASK_TRACED_CODE` |
 | [Request.gl](../../../compiler/Request.gl) | `ASK_REQUEST` |
 

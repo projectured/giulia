@@ -540,6 +540,44 @@ end
         end
     end
 
+    @testset "a broken condition gives the reason of the server in Julia" begin
+        program = """
+            function get_share(part::Int, whole::Int)
+                requires(0 <= part && part <= whole)
+                provides(share -> 0 <= share && share <= 100)
+                if part > 40 && part < 100
+                    return 500
+                end
+                return div(part * 100, whole)
+            end
+            function get_second(values::Vector{Int}, place::Int)
+                requires(place >= 1)
+                requires(values[place] > 0)
+                return values[place]
+            end
+            function test_requires()
+                return get_share(500, 100) == 5
+            end
+            function test_provides()
+                return get_share(50, 100) == 50
+            end
+            function test_second()
+                return get_second([50], 2) == 50
+            end
+            """
+        function ask_all(ask)
+            ask("set", "main"; input = program)
+            return chomp.([ask("test", "main"); [ask("explain", "main", test) for test in ("test_requires()", "test_provides()", "test_second()")]])
+        end
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        @test all(contains.(julia_answers[2:4], ("the caller broke", "broke its", "in the `requires`")))
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test ask_all((arguments...; input = "") -> last(send(arguments...; input))) == julia_answers
+            end
+        end
+    end
+
     @testset "save writes only what changed, and keeps the work of a person" begin
         mktempdir() do folder
             with_new_server(folder) do send

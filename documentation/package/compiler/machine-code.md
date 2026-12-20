@@ -33,7 +33,7 @@ machine. So a block has the same bytes in each process, and its key can be the h
   block of their own. The 8 bytes before the block hold the number of the type of the array as a negative number, and the next 8 bytes how many elements have room.
 - **Descriptions.** The entry of the slot of a type is its description: the kind, the size of a value or of one element, the place of each pointer in it,
   the abstract types above it, how `===` compares two values of the type, and the place and the size of each part of a value that is no pointer
-  ([decision 105](../../design/architecture-decisions.md#105--with-two-values-of-open-types-compares-them-by-the-descriptions-of-their-types)). A struct that can not change lies inside another value, so it adds its places and its parts to those of the value. Its own description is that
+  ([decision 108](../../design/architecture-decisions.md#108--with-two-values-of-open-types-compares-them-by-the-descriptions-of-their-types)). A struct that can not change lies inside another value, so it adds its places and its parts to those of the value. Its own description is that
   of its box. An abstract type and `Any` have the kind 4, and no value has it. The compiler writes a description as a constant in a text for
   LLVM, so its block is made in the same way as the block of a C function. The search for free memory reads the descriptions up to the places. `isa` and a
   call with values of open types read the abstract types, and `===` with two values of open types reads the parts ([decision 90](../../design/architecture-decisions.md#90-the-slot-of-a-type-holds-the-description-of-the-type)).
@@ -44,12 +44,12 @@ machine. So a block has the same bytes in each process, and its key can be the h
 - **Calls with values of open types.** `width(item)` with `item::Item` calls the slot `select width(Item)`. Its code gives the run process the type
   at each place, and calls the entry `open width(M)` or `boxed width(M)` that the run process gives, with each argument as one pointer. The block
   `methods width(Item)` lists the methods that can fit, the types that each accepts, and which one accepts fewer types than which other one
-  ([decision 103](../../design/architecture-decisions.md#103-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)).
+  ([decision 106](../../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)).
   `hasmethod(width, Tuple{typeof(item)})` gives the run process the type at each place in memory at the start of the function, and the block
-  `has width(Item)`. This block has the form of `methods width(Item)`, with the place of each method in place of its entry ([decision 108](../../design/architecture-decisions.md#108-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)).
+  `has width(Item)`. This block has the form of `methods width(Item)`, with the place of each method in place of its entry ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)).
 - **The default constructor.** The slot `new Row(String, Int)` has the code of `function Row(text::String, count::Int) return new(text, count) end`,
   which the compiler makes from the fields of `Row`. When the compiler selects it for a call, the code of the caller makes the value in place
-  ([decision 106](../../design/architecture-decisions.md#106-a-method-of-a-type-is-a-method-of-its-struct-and-the-default-constructor-is-one-of-them)).
+  ([decision 109](../../design/architecture-decisions.md#109-a-method-of-a-type-is-a-method-of-its-struct-and-the-default-constructor-is-one-of-them)).
 - **C functions.** A C function has a slot, such as `ccall((:strlen, LIBC))`. Its block gives the address of the function.
   The text of this block has the version of the library, so a new library gives it another key.
 - **Fixed values.** A `ccall` that gives C the address of a text or of the elements of an array sets the bit of C in the value, so the value does not

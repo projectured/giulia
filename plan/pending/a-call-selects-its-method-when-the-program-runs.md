@@ -1,10 +1,10 @@
 # A call selects its method when the program runs
 
-> **Status (2026-12-19):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1, the probe, is
+> **Status (2026-12-20):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1, the probe, is
 > done. Parts 1 to 3 of step 2 are done: abstract types, unions, `nothing`, the boxes, the selection of a method in the compiler, and the calls
 > that select their method when the program runs, with the record of a test and `===` of two values of open types. Part 4 is done: the methods of a type, the default
 > constructor as a method, and a method inside its struct. Part 5.1, `hasmethod`, and part 5.2, the warning for two methods without a
-> winner, are done. Next is 5.3: an instance with open values; then the report of a fault with open values. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
+> winner, are done, and main is merged in (2026-12-20). Next is 5.3: an instance with open values, which waits for a choice of the owner; then the report of a fault with open values. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
 > after the server is a Giulia program. [Section 16](#16-the-order-of-the-language-plans) has the reason and the order of all language plans.
 
 ## 1. The goal
@@ -585,13 +585,13 @@ Step 2 gives the same to five other things. So the record of a test, the code fi
       a check with the called slots of its code, so the slots behind `select` get keys and code. The collect of the server in the language keeps the
       code of these slots, and the results whose runs name them.
   - [x] Tests that compare with stock Julia, a test that a new method runs again only the tests whose selection it changes, and the documents. Done on
-    2026-12-19: decisions 103 to 105, and the documents of the parts in the structure that `main` has now.
+    2026-12-19: decisions 106 to 108, and the documents of the parts in the structure that `main` has now.
     - The key of a row by the address of its block also covers an edit of a program that runs: its new block has a new address. Part 5 keeps the
       other half of that point: the program that runs takes the new entries.
   - A fact found on 2026-12-19: `ExplanationTest` is at the memory limit of the runner, 3000 MB, on `main` too. At its end its process holds 3026 MB on
     `main` (Pss_Anon, the count of the runner) and 3081 MB on this branch. The runner passes `main` because its samples miss the end. With 8 files at the
     same time, the branch goes over the limit in each run. The number of test copies does not change it: 12 copies in place of 32 give the same memory.
-- [x] **Part 4:** methods of a type, and `new`. The design is below, in "The design of part 4". Done on 2026-12-19 (decisions 106 and 107).
+- [x] **Part 4:** methods of a type, and `new`. The design is below, in "The design of part 4". Done on 2026-12-19 (decisions 109 and 110).
 - [ ] **Part 5:** `hasmethod`, the message for two methods without a winner, a program that runs, and the report of a fault with open values.
   The design is below, in "The design of part 5".
 - [ ] **Part 6:** random programs and the comparisons with stock Julia, the rows of section 10 from the real server, and the limits of section 13 that step 2 can reach.
@@ -727,7 +727,7 @@ goes after the struct, where Julia gives it the same meaning.
 
 - [x] **4.1:** a method of a type outside of its struct, the default constructor as a method, `new` in the checker and the code, and the
   method of a struct in the store. Julia already reads this text, so the parser and the printer do not change. Done on 2026-12-19
-  (decision 106). Facts of the work:
+  (decision 109). Facts of the work:
     - `new` is a fixed name before `ccall`, so the numbers of the names after it grew by one. A program can not have a function `new`. Julia
       allows one outside of a struct, so this is a limit in [language.md](../../documentation/package/compiler/language.md). The program of the
       test "how two programs differ" of `QueryTest.jl` had a function `new()`, which is `other()` now.
@@ -750,7 +750,7 @@ goes after the struct, where Julia gives it the same meaning.
       that of its function; but a struct has a text of its own, so it is in the answer now. And `uses` of a method of a struct counted the name of
       the struct as a type and each call of the default constructor; now only a call that selects the method counts.
 - [x] **4.2:** the text: a method inside a struct in the parser, the reader, the comments and the printer. The points below are proposals
-  of the assistant, written on 2026-12-19 before the code. The store does not change. Done on 2026-12-19 (decision 107).
+  of the assistant, written on 2026-12-19 before the code. The store does not change. Done on 2026-12-19 (decision 110).
     - **The parser** reads `function ... end` in the body of a struct as a method. Each other statement stays a field or an error. A function
       inside a function stays "not in the language".
     - **The reader** keeps the methods in the tree of the struct while it reads the comments, so each comment goes to its node in the order of the
@@ -765,7 +765,7 @@ goes after the struct, where Julia gives it the same meaning.
       makes such a method.
     - **A method inside a struct that does not call `new`** is read as each other method of the struct. The printer writes it after the struct.
     - Facts of the work: the code of the tests, the build of the compiler and the build of the server took the text of a definition as a part of
-      the text, which holds the methods of a struct. The new function `get_definition_text` of the reader gives the print for such a definition,
+      the text, which holds the methods of a struct. The new function `get_read_definition_text` of the reader gives the print for such a definition,
       and the seven places use it. A function of the compiler that calls itself needs a written result type, so `make_shown_definition` and
       `keep_thing_text!` have one now. Julia gives a struct with any method inside it no default constructor; the language keeps it for a
       struct whose methods inside do not call `new`. This is a limit in [language.md](../../documentation/package/compiler/language.md).
@@ -791,7 +791,7 @@ green, the documents up to date, and one commit.
 So `hasmethod(f, Tuple{T...})` is true when the methods whose types are above `T` at each place have one that wins. This is the answer of
 `ASK_SELECTION` for the slot `f(T...)`: one line.
 
-- [x] **5.1: `hasmethod`.** Done on 2026-12-19 (decision 108).
+- [x] **5.1: `hasmethod`.** Done on 2026-12-19 (decision 111).
   - **The form** is `hasmethod(f, Tuple{T1, ..., Tn})`. `f` is the name of a function, or of a struct with an inner method. Each `Ti` is a written
     type or `typeof(x)` of a variable. The reader refuses each other form with a message. A function as a value comes with step 3, and a type as a
     value with step 4. `hasmethod` is a function of the language; `Tuple` is a name only in this place, as `GC` is in `GC.gc()`.
@@ -824,7 +824,7 @@ So `hasmethod(f, Tuple{T...})` is true when the methods whose types are above `T
     - The test of the language found that the message of a `MethodError` of stock Julia read the functions of the program in the world of the
       test set, which is older than them. Julia 1.12 warns about this, so the test helper reads the message in the newest world.
 - [x] **5.2: the message for two methods without a winner,** the second row of the table in section 6, in the answer to an edit. Done on
-  2026-12-19 (decision 109).
+  2026-12-19 (decision 112).
   - **Where:** at a call that selects when the program runs. A list of exact types that the caller can have can fit two methods, and none of
     the methods that fit accepts fewer types than each other one. The run stops for such values, so the agent gets the message before a test
     runs into it.
@@ -861,6 +861,22 @@ So `hasmethod(f, Tuple{T...})` is true when the methods whose types are above `T
       of part 2 have the same order. The tests of the servers take both orders.
     - The random programs of the comparisons have no abstract type yet, so the comparison of the two servers does not reach a warning. Part 6
       adds random programs with open types.
+- [x] **The merge of main, after part 5.2** (2026-12-20). **The owner** said yes to the merge. Main brought the conditions of a method and the
+  summary of a method. Facts of the work:
+  - Main has decisions 103 to 105, so the decisions of this plan are now 106 to 112. `requires` and `provides` are the fixed names 68 and 69.
+  - Main and this plan each made a function `get_definition_text` of two arguments, with two meanings. The compiler in Julia makes one function
+    for each name and count of arguments, so the function of the reader is now `get_read_definition_text`.
+  - The random programs of main have conditions, so the random comparisons made other programs. They found gaps that are older than the
+    merge:
+    - A whole text that drops a struct and keeps a method with the number of the struct kept the struct, and a load of such files kept it too.
+      A whole text that keeps the method without the number made a new function, so the method lost its number. Now the thing of the struct
+      is a function in each of these cases, with its name, its number and the methods (decision 109).
+    - A method without a number in a whole text that defines a struct with its name belongs to the struct, also when another thing is a
+      function with this name. The check of numbers of `WholeTextComparison.jl` was older than decision 109, and it knows this rule now.
+    - A condition asks the summary of the methods that it calls, so `ASK_LOCAL_FACTS` runs the checker again. It reads the name of a field
+      that a use names without its number, as `ASK_FUNCTION` does. The test of `BinderTest.jl` now lets both questions do it.
+    - The parser of Julia reads `global` as the type of a field. The reader comparison counts this text as one where the reader is stricter,
+      as it counts `break` and the other keywords.
 - [ ] **5.3: a program that runs,** which is an instance.
   - A request can give back a value of an open type, `nothing` and a value of `DataType`, and `objectid` takes a value of an open type. The
     print reads the type in the 8 bytes before the value. The details of the print come before the code of 5.3.
@@ -889,6 +905,12 @@ So `hasmethod(f, Tuple{T...})` is true when the methods whose types are above `T
       struct that can change, and for each other value the mix of its parts with the number of its type. A field of an open type in a struct
       that can not change uses it too.
     - **`update`** goes into each struct of the program of the instance that is below the type of a variable, or of a field, of an open type.
+    - **Open, a question to the owner:** the code of 5.3 is built, and it waits outside of the branch. `SeedTest.jl` fails with it: the names
+      in a description are the long numbers of the things, and `objectid` starts from the hash of such a name. So two stores give one
+      program other bytes, against decision 81. The choices: (A) the print writes a mark of the slot, and the server writes the name there;
+      (B) the server sends the name of each type with its entry, and the instance keeps the names beside its table; (C) the descriptions keep
+      the long numbers, and decision 81 changes. In A and B, a description holds no name, and `objectid` starts from the slot number of the
+      type. The assistant proposes B.
 - [ ] **5.4: the report of a fault with open values.**
   - The traced code of `select`, `open` and `boxed`, and the comparison and the description of a value of an open type: two values are the same
     when they have one type and the same value of this type. The server gives the comparison the type of each slot `type X` of the program,

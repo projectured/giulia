@@ -6,7 +6,8 @@ function run_branch_tests(store, text; tests = nothing, runtime_path = get_runti
     checked = get_checked_program(store, "main")
     names = make_shown_slots(checked, keys(checked.checks))
     chosen = filter(slot -> tests === nothing ? is_test(checked.program, slot) : names[slot] in tests, collect(keys(names)))
-    return Dict(names[result.test] => (; result.outcome, result.signal, result.reason, used_slots = Set(names[slot] for slot in result.used_slots))
+    return Dict(names[result.test] => (; result.outcome, result.signal, reason = Giulia.describe_run_fault(checked, result.fault),
+                                         used_slots = Set(names[slot] for slot in result.used_slots))
                 for result in compile_and_run_tests(runtime_path, store, checked, chosen; options...))
 end
 

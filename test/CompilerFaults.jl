@@ -23,14 +23,14 @@ const FAULT_TESTS = """
         reading = read_definitions(text, program.names)
         sum = [length(reading.error_lines)]
         for index in 1:length(reading.definitions)
-            set_definition!(program, reading.definitions[index].slot, get_definition_text(reading, index))
+            set_definition!(program, reading.definitions[index].slot, get_read_definition_text(reading, index))
         end
         update_program!(program)
         add_answers!(sum, program, reading.definitions)
         if change != ""
             other = read_definitions(change, program.names)
             for index in 1:length(other.definitions)
-                set_definition!(program, other.definitions[index].slot, get_definition_text(other, index))
+                set_definition!(program, other.definitions[index].slot, get_read_definition_text(other, index))
             end
             update_program!(program)
             add_answers!(sum, program, reading.definitions)

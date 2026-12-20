@@ -80,6 +80,7 @@ typedef struct Side {
     int64_t tick_count;                 // the time that the run used
     int64_t tick_limit;                 // when the run must stop, or 0 for the limits of the request
     unsigned char result;               // of the test
+    int64_t fault_numbers[3];           // the kind of the fault of the run and its two numbers, as in `Fault`, or 0
     char fault[FAULT_LIMIT];
 } Side;
 

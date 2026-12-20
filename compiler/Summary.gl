@@ -1,0 +1,779 @@
+# The summary of a method: which arguments or parts of them it can change, which of them its result can be or hold, and whether it has an
+# effect outside of the program. A summary comes from the local facts of each method that the method reaches, and never from another summary. So an
+# edit that makes a new cycle of calls gives each summary that reaches the cycle all methods of the cycle.
+
+const STEP_COPY = 1                          # the target can be each object that the source can be
+const STEP_LOAD = 2                          # the target can be each object that the objects of the source hold
+const STEP_STORE = 3                         # the objects of the target change, and they can hold the objects of the source, which can be 0
+const STEP_NEW = 4                           # the target is an object that the method made
+const STEP_HOLD = 5                          # the objects that the method made can hold the objects of the source
+const STEP_CALL = 6                          # the target, which can be 0, is the result of a call of a method with some values
+const STEP_RETURN = 7                        # the result can be the objects of the source
+const STEP_EFFECT = 8                        # an effect outside of the program; the source is the name of the function of the language
+
+# An object of the solution is an argument, the parts of an argument, or the objects that the method made. The object `n` is the bit `n - 1` of a
+# number: the argument `n` is the object `n`, its parts are the object `n + ARGUMENT_LIMIT`, and the objects that the method made are the last
+# object. The object of the last argument is also the object of each argument after it, which is less exact, and never wrong.
+const ARGUMENT_LIMIT = 31
+const OBJECT_COUNT = 63
+const MADE_OBJECT = 63
+const MADE_BIT = 4611686018427387904         # `1 << 62`
+
+# What the body of a method does with the values that can hold an object, without the methods that it calls. A value is an argument, a
+# variable or a part of an expression, and the arguments come first.
+mutable struct LocalFacts
+    is_known::Bool                           # false when the method has an error, or when it is no method
+    argument_count::Int
+    value_count::Int
+    kinds::Vector{Int}
+    targets::Vector{Int}
+    sources::Vector{Int}
+    slots::Vector{Int}                       # the method of a call, or 0
+    call_values::Vector{Int}                 # the values of the arguments of the calls, one step after the other; 0 for a value that can hold no object
+    call_starts::Vector{Int}                 # for each step, the place of its first argument in `call_values`
+    nodes::Vector{Int}                       # the node of each step, when the steps belong to a condition; 0 in an answer
+    places::Vector{Int}                      # for a call, the place of the summary of its method in the list that the solution reads
+end
+
+mutable struct Summary
+    is_known::Bool                           # false when a method that it reaches has an error, or when a cycle of questions has no answer
+    changed::Int                             # the objects of the arguments that the method can change
+    given::Int                               # the objects of the arguments that the result can be
+    held::Int                                # the objects of the arguments that a new result can hold
+    has_effect::Bool                         # an effect outside of the program
+end
+
+# The objects of each value and the objects that each object can hold, as bits, and what the steps do to the arguments.
+mutable struct FactSolution
+    values::Vector{Int}
+    contents::Vector{Int}
+    changed::Int
+    result::Int
+    has_effect::Bool
+    is_known::Bool
+end
+
+function make_local_facts(argument_count::Int, value_count::Int)
+    return LocalFacts(true, argument_count, value_count, Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[])
+end
+
+function make_unknown_summary()
+    return Summary(false, 0, 0, 0, false)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- the local facts
+
+# The local facts of the method in a slot. They run the checker again, so that each value has its type and each call its method.
+function compute_local_facts(program::Program, slot::Int)
+    tree = ask_tree(program, slot)
+    facts = make_local_facts(0, 0)
+    if tree.kind != NODE_FUNCTION
+        facts.is_known = false
+        return write_local_facts(program, facts)
+    end
+    checker = check_function(program, slot, tree)
+    if program.needed != 0 && length(program.circle) == 0
+        return ""
+    end
+    facts = make_local_facts(length(tree.children[1].children), length(checker.variables))
+    if program.needed != 0 || length(checker.error_nodes) > 0 || checker.obstacle != 0
+        facts.is_known = false
+        return write_local_facts(program, facts)
+    end
+    add_block_steps!(facts, checker, tree.children[3])
+    return write_local_facts(program, facts)
+end
+
+function write_local_facts(program::Program, facts::LocalFacts)
+    bytes = UInt8[]
+    append_flag!(bytes, facts.is_known)
+    append_number_field!(bytes, facts.argument_count)
+    append_number_field!(bytes, facts.value_count)
+    append_number_field!(bytes, length(facts.kinds))
+    for step in 1:length(facts.kinds)
+        append_number_field!(bytes, facts.kinds[step])
+        append_number_field!(bytes, facts.targets[step])
+        append_number_field!(bytes, facts.sources[step])
+        append_name_field!(bytes, program, facts.slots[step])
+        stop = get_call_end(facts, step)
+        append_number_field!(bytes, stop + 1 - facts.call_starts[step])
+        for place in facts.call_starts[step]:stop
+            append_number_field!(bytes, facts.call_values[place])
+        end
+    end
+    return make_text(bytes)
+end
+
+function read_local_facts(program::Program, text::String)
+    reader = TextReader(text, 1)
+    is_known = read_number_field!(reader) == 1
+    facts = make_local_facts(read_number_field!(reader), read_number_field!(reader))
+    facts.is_known = is_known
+    count = read_number_field!(reader)
+    for step in 1:count
+        kind = read_number_field!(reader)
+        target = read_number_field!(reader)
+        source = read_number_field!(reader)
+        start_step!(facts, kind, target, source, read_name_field!(reader, program), 0)
+        argument_count = read_number_field!(reader)
+        for index in 1:argument_count
+            push!(facts.call_values, read_number_field!(reader))
+        end
+    end
+    return facts
+end
+
+function add_step!(facts::LocalFacts, kind::Int, target::Int, source::Int, node::Node)
+    start_step!(facts, kind, target, source, 0, node.number)
+end
+
+function add_call_step!(facts::LocalFacts, target::Int, slot::Int, arguments::Vector{Int}, node::Int)
+    start_step!(facts, STEP_CALL, target, 0, slot, node)
+    for value in arguments
+        push!(facts.call_values, value)
+    end
+end
+
+# Add a step, whose arguments come next in `call_values`.
+function start_step!(facts::LocalFacts, kind::Int, target::Int, source::Int, slot::Int, node::Int)
+    push!(facts.kinds, kind)
+    push!(facts.targets, target)
+    push!(facts.sources, source)
+    push!(facts.slots, slot)
+    push!(facts.call_starts, length(facts.call_values) + 1)
+    push!(facts.nodes, node)
+    push!(facts.places, 0)
+end
+
+# The place of the last argument of a step in `call_values`.
+function get_call_end(facts::LocalFacts, step::Int)
+    if step < length(facts.kinds)
+        return facts.call_starts[step + 1] - 1
+    end
+    return length(facts.call_values)
+end
+
+function make_value!(facts::LocalFacts)
+    facts.value_count = facts.value_count + 1
+    return facts.value_count
+end
+
+# Whether a value of a type can be or hold an object that a write can change: an array, a struct that can change, a struct with such a field, and
+# a value of an open type. A number, a `Bool`, a text, an address of C, `nothing` and a type hold none.
+function can_hold_object(program::Program, type::Int)::Bool
+    if type == NAME_ANY
+        return true
+    elseif type == 0 || type == NAME_NOTHING || is_plain_type(type)
+        return false
+    elseif is_vector_type(program.names, type) || is_open_type(program, type)
+        return true
+    end
+    layout = ask_layout(program, type)
+    if layout.is_mutable
+        return true
+    end
+    for field_type in layout.field_types
+        if can_hold_object(program, field_type)
+            return true
+        end
+    end
+    return false
+end
+
+function add_block_steps!(facts::LocalFacts, checker::FunctionChecker, block::Node)
+    for statement in block.children
+        add_statement_steps!(facts, checker, statement)
+    end
+end
+
+# The conditions of a method only read, which their own check makes sure of, so they add no step.
+function add_statement_steps!(facts::LocalFacts, checker::FunctionChecker, statement::Node)
+    kind = statement.kind
+    if kind == NODE_ASSIGNMENT
+        add_assignment_steps!(facts, checker, statement)
+    elseif kind == NODE_IF || kind == NODE_WHILE
+        add_value_steps!(facts, checker, statement.children[1])
+        for index in 2:length(statement.children)
+            add_block_steps!(facts, checker, statement.children[index])
+        end
+    elseif kind == NODE_FOR
+        add_for_steps!(facts, checker, statement)
+    elseif kind == NODE_RETURN
+        if length(statement.children) > 0
+            value = add_value_steps!(facts, checker, statement.children[1])
+            if value != 0
+                add_step!(facts, STEP_RETURN, 0, value, statement)
+            end
+        end
+    elseif kind != NODE_BREAK && kind != NODE_CONTINUE && !is_condition(statement)
+        add_value_steps!(facts, checker, statement)
+    end
+end
+
+function add_assignment_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
+    target = node.children[1]
+    value = add_value_steps!(facts, checker, node.children[2])
+    if target.kind == NODE_NAME
+        if value != 0 && node.target != 0
+            add_step!(facts, STEP_COPY, node.target, value, node)
+        end
+        return
+    end
+    object = add_value_steps!(facts, checker, target.children[1])
+    if target.kind == NODE_INDEX
+        add_value_steps!(facts, checker, target.children[2])
+    end
+    if object != 0
+        add_step!(facts, STEP_STORE, object, value, node)
+    end
+end
+
+function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
+    values = node.children[1]
+    if values.kind == NODE_CALL && values.name == NAME_COLON
+        add_value_steps!(facts, checker, values.children[1])
+        add_value_steps!(facts, checker, values.children[2])
+    else
+        array = add_value_steps!(facts, checker, values)
+        if array != 0 && can_hold_object(checker.program, checker.variable_types[node.target])
+            add_step!(facts, STEP_LOAD, node.target, array, node)
+        end
+    end
+    add_block_steps!(facts, checker, node.children[2])
+end
+
+# Add the steps of a value, and return the value, or 0 when it can hold no object.
+function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    program = checker.program
+    kind = node.kind
+    if kind == NODE_NAME
+        if node.target != 0 && can_hold_object(program, node.type)
+            return node.target
+        end
+        return 0
+    elseif kind == NODE_FIELD || kind == NODE_INDEX
+        object = add_value_steps!(facts, checker, node.children[1])
+        if kind == NODE_INDEX
+            add_value_steps!(facts, checker, node.children[2])
+        end
+        if object == 0 || !can_hold_object(program, node.type)
+            return 0
+        end
+        value = make_value!(facts)
+        add_step!(facts, STEP_LOAD, value, object, node)
+        return value
+    elseif kind == NODE_ARRAY || kind == NODE_EMPTY_ARRAY
+        value = make_value!(facts)
+        add_step!(facts, STEP_NEW, value, 0, node)
+        if kind == NODE_ARRAY
+            for child in node.children
+                add_held_value!(facts, checker, child, node)
+            end
+        end
+        return value
+    elseif kind == NODE_C_CALL
+        for index in 4:length(node.children)
+            add_value_steps!(facts, checker, node.children[index])
+        end
+        # A C function that the program declares pure changes nothing.
+        if node.target == 0 || !is_c_function_pure(program, checker.called_slots[node.target])
+            add_step!(facts, STEP_EFFECT, 0, NAME_CCALL, node)
+        end
+        return 0
+    elseif kind == NODE_CALL
+        return add_call_steps!(facts, checker, node)
+    end
+    return 0
+end
+
+# A new value holds the objects of a value.
+function add_held_value!(facts::LocalFacts, checker::FunctionChecker, node::Node, owner::Node)
+    value = add_value_steps!(facts, checker, node)
+    if value != 0
+        add_step!(facts, STEP_HOLD, 0, value, owner)
+    end
+end
+
+function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    program = checker.program
+    name = node.name
+    if name >= FIRST_FUNCTION && name <= LAST_FUNCTION
+        return add_language_call_steps!(facts, checker, node)
+    elseif (name >= FIRST_SIGN && name <= LAST_SIGN) || is_number_type(name) || name == NAME_STRING
+        for child in node.children
+            add_value_steps!(facts, checker, child)
+        end
+        return 0
+    elseif has_layout(program, name)
+        if !can_hold_object(program, node.type)
+            for child in node.children
+                add_value_steps!(facts, checker, child)
+            end
+            return 0
+        end
+        value = make_value!(facts)
+        add_step!(facts, STEP_NEW, value, 0, node)
+        for child in node.children
+            add_held_value!(facts, checker, child, node)
+        end
+        return value
+    end
+    arguments = Int[]
+    for child in node.children
+        push!(arguments, add_value_steps!(facts, checker, child))
+    end
+    if node.target == 0
+        return 0
+    end
+    value = 0
+    if can_hold_object(program, node.type)
+        value = make_value!(facts)
+    end
+    add_call_step!(facts, value, checker.called_slots[node.target], arguments, node.number)
+    return value
+end
+
+function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    program = checker.program
+    name = node.name
+    if name == NAME_PUSH || name == NAME_POP
+        array = add_value_steps!(facts, checker, node.children[1])
+        element = 0
+        if name == NAME_PUSH
+            element = add_value_steps!(facts, checker, node.children[2])
+        end
+        if array == 0
+            return 0
+        end
+        add_step!(facts, STEP_STORE, array, element, node)
+        if name == NAME_PUSH || !can_hold_object(program, node.type)
+            return 0
+        end
+        value = make_value!(facts)
+        add_step!(facts, STEP_LOAD, value, array, node)
+        return value
+    elseif name == NAME_COPY
+        array = add_value_steps!(facts, checker, node.children[1])
+        if array == 0
+            return 0
+        end
+        value = make_value!(facts)
+        add_step!(facts, STEP_NEW, value, 0, node)
+        if can_hold_object(program, get_element_type(program.names, node.type))
+            element = make_value!(facts)
+            add_step!(facts, STEP_LOAD, element, array, node)
+            add_step!(facts, STEP_HOLD, 0, element, node)
+        end
+        return value
+    end
+    for child in node.children
+        add_value_steps!(facts, checker, child)
+    end
+    is_effect = name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_GC || name == NAME_CCALL
+    # The number of an object that can change comes from the run at the first ask.
+    if name == NAME_OBJECTID && can_hold_object(program, node.children[1].type)
+        is_effect = true
+    end
+    if is_effect
+        add_step!(facts, STEP_EFFECT, 0, name, node)
+    end
+    return 0
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the summary
+
+# The summary of the method in a slot. It asks the local facts of each method that the method reaches, and solves them all together, from
+# summaries that change nothing, until no summary changes. A summary only grows, so this ends, and each round continues the solutions of the round
+# before. A method that the search reached later is often a method that an earlier one calls, so a round goes from the last one to the first one.
+function compute_summary(program::Program, slot::Int)
+    reached = Int[]
+    push!(reached, slot)
+    all_facts = LocalFacts[]
+    index = 1
+    while index <= length(reached)
+        text = ask(program, ASK_LOCAL_FACTS, reached[index])
+        if program.needed != 0 && length(program.circle) == 0
+            return ""
+        elseif program.needed != 0
+            return write_summary(make_unknown_summary())
+        end
+        facts = read_local_facts(program, text)
+        for step in 1:length(facts.kinds)
+            if facts.kinds[step] == STEP_CALL
+                place = find_number_place(reached, facts.slots[step])
+                if place == 0
+                    push!(reached, facts.slots[step])
+                    place = length(reached)
+                end
+                facts.places[step] = place
+            end
+        end
+        push!(all_facts, facts)
+        index = index + 1
+    end
+    summaries = Summary[]
+    solutions = FactSolution[]
+    for facts in all_facts
+        push!(summaries, Summary(facts.is_known, 0, 0, 0, false))
+        push!(solutions, make_fact_solution(facts))
+    end
+    is_changed = true
+    while is_changed
+        is_changed = false
+        for index in 1:length(all_facts)
+            place = length(all_facts) + 1 - index
+            solve_local_facts!(solutions[place], all_facts[place], summaries)
+            summary = make_summary(all_facts[place], solutions[place])
+            if !is_same_summary(summary, summaries[place])
+                summaries[place] = summary
+                is_changed = true
+            end
+        end
+    end
+    return write_summary(summaries[1])
+end
+
+function write_summary(summary::Summary)
+    bytes = UInt8[]
+    append_flag!(bytes, summary.is_known)
+    append_number_field!(bytes, summary.changed)
+    append_number_field!(bytes, summary.given)
+    append_number_field!(bytes, summary.held)
+    append_flag!(bytes, summary.has_effect)
+    return make_text(bytes)
+end
+
+function read_summary(text::String)
+    reader = TextReader(text, 1)
+    is_known = read_number_field!(reader) == 1
+    changed = read_number_field!(reader)
+    given = read_number_field!(reader)
+    held = read_number_field!(reader)
+    return Summary(is_known, changed, given, held, read_number_field!(reader) == 1)
+end
+
+function is_same_summary(summary::Summary, other::Summary)
+    return summary.is_known == other.is_known && summary.changed == other.changed && summary.given == other.given && summary.held == other.held &&
+           summary.has_effect == other.has_effect
+end
+
+function make_summary(facts::LocalFacts, solution::FactSolution)
+    if !solution.is_known
+        return make_unknown_summary()
+    end
+    arguments = compute_argument_bits(facts.argument_count)
+    held = 0
+    if has_object(solution.result, MADE_OBJECT)
+        held = compute_reach(solution, solution.contents[MADE_OBJECT]) & arguments
+    end
+    return Summary(true, solution.changed & arguments, solution.result & arguments, held, solution.has_effect)
+end
+
+# The objects of the arguments and of their parts.
+function compute_argument_bits(argument_count::Int)
+    bits = 0
+    for argument in 1:argument_count
+        bits = bits | get_bits_of_argument(argument)
+    end
+    return bits
+end
+
+# The object of an argument and the object of its parts.
+function get_bits_of_argument(argument::Int)
+    object = get_argument_object(argument)
+    return get_object_bit(object) | get_object_bit(object + ARGUMENT_LIMIT)
+end
+
+function get_argument_object(argument::Int)
+    if argument > ARGUMENT_LIMIT
+        return ARGUMENT_LIMIT
+    end
+    return argument
+end
+
+function get_object_bit(object::Int)
+    return 1 << (object - 1)
+end
+
+function has_object(bits::Int, object::Int)
+    return ((bits >>> (object - 1)) & 1) == 1
+end
+
+# ----------------------------------------------------------------------------------------------------------------------------- the solution
+
+# The start of a solution: each argument is its own object, which holds the object of its parts, and the parts hold their own object.
+function make_fact_solution(facts::LocalFacts)
+    solution = FactSolution(Int[], Int[], 0, 0, false, facts.is_known)
+    for value in 1:facts.value_count
+        bits = 0
+        if value <= facts.argument_count
+            bits = get_object_bit(get_argument_object(value))
+        end
+        push!(solution.values, bits)
+    end
+    for object in 1:OBJECT_COUNT
+        push!(solution.contents, 0)
+    end
+    for argument in 1:facts.argument_count
+        object = get_argument_object(argument)
+        solution.contents[object] = get_object_bit(object + ARGUMENT_LIMIT)
+        solution.contents[object + ARGUMENT_LIMIT] = get_object_bit(object + ARGUMENT_LIMIT)
+    end
+    return solution
+end
+
+# The objects of each value, with the summaries of the called methods, until no step adds more. A solution of smaller summaries is a start that
+# gives the same end.
+function solve_local_facts!(solution::FactSolution, facts::LocalFacts, summaries::Vector{Summary})
+    is_changed = true
+    while is_changed && solution.is_known
+        is_changed = false
+        for step in 1:length(facts.kinds)
+            if apply_step!(solution, facts, step, summaries)
+                is_changed = true
+            end
+        end
+    end
+end
+
+# Do what a step says. Return whether it added an object.
+function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summaries::Vector{Summary})::Bool
+    kind = facts.kinds[step]
+    target = facts.targets[step]
+    source = facts.sources[step]
+    if kind == STEP_COPY
+        return add_value_bits!(solution, target, solution.values[source])
+    elseif kind == STEP_LOAD
+        return add_value_bits!(solution, target, compute_contents(solution, solution.values[source]))
+    elseif kind == STEP_STORE
+        objects = solution.values[target]
+        is_changed = add_changed!(solution, objects)
+        if source != 0
+            is_changed = add_contents!(solution, objects, solution.values[source]) || is_changed
+        end
+        return is_changed
+    elseif kind == STEP_NEW
+        return add_value_bits!(solution, target, MADE_BIT)
+    elseif kind == STEP_HOLD
+        return add_contents!(solution, MADE_BIT, solution.values[source])
+    elseif kind == STEP_CALL
+        return apply_call!(solution, facts, step, summaries[facts.places[step]])
+    elseif kind == STEP_RETURN
+        result = solution.result | solution.values[source]
+        is_changed = result != solution.result
+        solution.result = result
+        return is_changed
+    end
+    is_changed = !solution.has_effect
+    solution.has_effect = true
+    return is_changed
+end
+
+# A call changes the objects of the caller that the summary names, and these can then hold each object that the arguments reach, and new objects.
+# Its result is a new object, or one of the objects that the summary names.
+function apply_call!(solution::FactSolution, facts::LocalFacts, step::Int, summary::Summary)::Bool
+    if !summary.is_known
+        solution.is_known = false
+        return true
+    end
+    changed = compute_called_objects(solution, facts, step, summary.changed)
+    reached = compute_called_objects(solution, facts, step, 0 - 1) | MADE_BIT
+    is_changed = add_changed!(solution, changed)
+    is_changed = add_contents!(solution, changed, reached) || is_changed
+    is_changed = add_contents!(solution, MADE_BIT, compute_called_objects(solution, facts, step, summary.held)) || is_changed
+    result = MADE_BIT | compute_called_objects(solution, facts, step, summary.given)
+    if summary.has_effect && !solution.has_effect
+        solution.has_effect = true
+        is_changed = true
+    end
+    if facts.targets[step] != 0
+        is_changed = add_value_bits!(solution, facts.targets[step], result) || is_changed
+    end
+    return is_changed
+end
+
+# The objects of a caller that the objects of a summary name: an argument is the objects of the value of the argument in the call, and the parts of
+# an argument are each object that these objects reach.
+function compute_called_objects(solution::FactSolution, facts::LocalFacts, step::Int, bits::Int)
+    objects = 0
+    start = facts.call_starts[step]
+    for place in start:get_call_end(facts, step)
+        value = facts.call_values[place]
+        object = get_argument_object(place + 1 - start)
+        if value != 0 && has_object(bits, object)
+            objects = objects | solution.values[value]
+        end
+        if value != 0 && has_object(bits, object + ARGUMENT_LIMIT)
+            objects = objects | compute_reach(solution, compute_contents(solution, solution.values[value]))
+        end
+    end
+    return objects
+end
+
+function add_value_bits!(solution::FactSolution, value::Int, bits::Int)
+    old = solution.values[value]
+    solution.values[value] = old | bits
+    return solution.values[value] != old
+end
+
+function add_changed!(solution::FactSolution, objects::Int)
+    old = solution.changed
+    solution.changed = old | objects
+    return solution.changed != old
+end
+
+# The objects that some objects hold.
+function compute_contents(solution::FactSolution, objects::Int)
+    found = 0
+    for object in 1:OBJECT_COUNT
+        if has_object(objects, object)
+            found = found | solution.contents[object]
+        end
+    end
+    return found
+end
+
+# Some objects and each object that they hold, also through others.
+function compute_reach(solution::FactSolution, objects::Int)
+    reach = objects
+    previous = 0 - 1
+    while reach != previous
+        previous = reach
+        reach = reach | compute_contents(solution, reach)
+    end
+    return reach
+end
+
+# Some objects can hold other objects now.
+function add_contents!(solution::FactSolution, objects::Int, bits::Int)
+    is_changed = false
+    for object in 1:OBJECT_COUNT
+        if has_object(objects, object) && (solution.contents[object] | bits) != solution.contents[object]
+            solution.contents[object] = solution.contents[object] | bits
+            is_changed = true
+        end
+    end
+    return is_changed
+end
+
+# ----------------------------------------------------------------------------------------------------------------- the rule of a condition
+
+# A condition only reads: it changes no value that existed before it, and has no effect outside of the program. Each step of a condition that
+# breaks this gets an error at its node. A condition with an error of its own is not checked.
+function check_conditions_only_read!(checker::FunctionChecker)
+    for statement in checker.tree.children[3].children
+        if is_condition(statement) && !has_error_inside(checker, statement)
+            check_condition_reads!(checker, statement)
+        end
+    end
+end
+
+function has_error_inside(checker::FunctionChecker, node::Node)
+    for number in checker.error_nodes
+        if has_node(node, number)
+            return true
+        end
+    end
+    return false
+end
+
+# The arguments of the method, and the name of the result of a `provides`, are the arguments of the local facts of a condition.
+function check_condition_reads!(checker::FunctionChecker, statement::Node)
+    program = checker.program
+    argument_count = length(checker.tree.children[1].children)
+    if statement.kind == NODE_PROVIDES && statement.name != 0
+        argument_count = argument_count + 1
+    end
+    facts = make_local_facts(argument_count, argument_count)
+    add_value_steps!(facts, checker, statement.children[1])
+    summaries = Summary[]
+    for step in 1:length(facts.kinds)
+        if facts.kinds[step] == STEP_CALL
+            text = ask(program, ASK_SUMMARY, facts.slots[step])
+            if program.needed != 0
+                return
+            end
+            push!(summaries, read_summary(text))
+            facts.places[step] = length(summaries)
+        end
+    end
+    solution = make_fact_solution(facts)
+    solve_local_facts!(solution, facts, summaries)
+    if !solution.is_known
+        return
+    end
+    user = "`requires`"
+    if statement.kind == NODE_PROVIDES
+        user = "`provides`"
+    end
+    arguments = compute_argument_bits(argument_count)
+    for step in 1:length(facts.kinds)
+        kind = facts.kinds[step]
+        node = find_node(statement, facts.nodes[step])
+        if kind == STEP_STORE && (solution.values[facts.targets[step]] & arguments) != 0
+            names = describe_objects(checker, statement, solution.values[facts.targets[step]] & arguments)
+            insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, ", describe_write(checker, node), " changes ", names]))
+        elseif kind == STEP_CALL
+            check_called_summary!(checker, statement, user, facts, step, solution, summaries[facts.places[step]])
+        elseif kind == STEP_EFFECT
+            insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, `", get_text(program.names, facts.sources[step]),
+                "` has an effect outside of the program"]))
+        end
+    end
+end
+
+function check_called_summary!(checker::FunctionChecker, statement::Node, user::String, facts::LocalFacts, step::Int, solution::FactSolution,
+                               summary::Summary)
+    program = checker.program
+    if !summary.is_known
+        return
+    end
+    node = find_node(statement, facts.nodes[step])
+    method = get_text(program.names, facts.slots[step])
+    changed = compute_called_objects(solution, facts, step, summary.changed) & compute_argument_bits(facts.argument_count)
+    if changed != 0
+        insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, ", method, " can change ", describe_objects(checker, statement, changed)]))
+    elseif summary.has_effect
+        insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, ", method, " can have an effect outside of the program"]))
+    end
+end
+
+function describe_write(checker::FunctionChecker, node::Node)
+    if node.kind == NODE_CALL
+        return combine_texts(["`", get_text(checker.program.names, node.name), "`"])
+    end
+    return "this assignment"
+end
+
+# The names of the arguments of a condition of which some objects are the object or the parts, and the name of the result last.
+function describe_objects(checker::FunctionChecker, statement::Node, bits::Int)
+    texts = String[]
+    arguments = checker.tree.children[1].children
+    for index in 1:length(arguments)
+        if (bits & get_bits_of_argument(index)) != 0 && arguments[index].name != 0
+            push!(texts, get_text(checker.program.names, arguments[index].name))
+        end
+    end
+    result = length(arguments) + 1
+    if statement.kind == NODE_PROVIDES && statement.name != 0 && (bits & get_bits_of_argument(result)) != 0
+        push!(texts, get_text(checker.program.names, statement.name))
+    end
+    if length(texts) == 0
+        return "an argument"
+    end
+    return join_texts(texts, " and ")
+end
+
+# Add an error at its place among the others, which are in the order of their nodes.
+function insert_check_error!(checker::FunctionChecker, node::Node, message::String)
+    push!(checker.error_nodes, node.number)
+    push!(checker.error_messages, message)
+    place = length(checker.error_nodes)
+    while place > 1 && checker.error_nodes[place - 1] > node.number
+        checker.error_nodes[place] = checker.error_nodes[place - 1]
+        checker.error_messages[place] = checker.error_messages[place - 1]
+        place = place - 1
+    end
+    checker.error_nodes[place] = node.number
+    checker.error_messages[place] = message
+end

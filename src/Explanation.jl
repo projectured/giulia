@@ -66,16 +66,16 @@ function answer_explanation!(server::Server, branch::String, reference::String)
     found = find_passed_program(server, number, checked, test)
     if found === nothing
         report = compare_runs(server, test, result, new_program)
-        return make_answer(true, show_names(checked, (; test, describe_outcome(result)..., passed_in = nothing, describe_run(report)...)))
+        return make_answer(true, show_names(checked, (; test, describe_outcome(checked, result)..., passed_in = nothing, describe_run(report)...)))
     end
     passed_number, passed_checked, passed_result = found
     report = compare_runs(server, test, result, new_program, make_traced_program(passed_checked, passed_result.used_slots))
-    answer = (; test, describe_outcome(result)..., passed_in = passed_number, describe_difference(report, new_program)..., describe_run(report)...)
+    answer = (; test, describe_outcome(checked, result)..., passed_in = passed_number, describe_difference(report, new_program)..., describe_run(report)...)
     return make_answer(true, show_names(checked, answer, passed_checked.program))
 end
 
-function describe_outcome(result::TestResult)
-    result.outcome == stopped && return (; outcome = string(stopped), result.reason)
+function describe_outcome(checked::CheckedProgram, result::TestResult)
+    result.outcome == stopped && return (; outcome = string(stopped), reason = describe_run_fault(checked, result.fault))
     result.outcome == crashed && return (; outcome = string(crashed), result.signal)
     return (; outcome = string(result.outcome))
 end
@@ -134,7 +134,7 @@ end
 "The answer of the run process. `state` is 1 when a call differs, and 2 when the runs differ and no changed function did it."
 struct RunReport
     state::Int
-    fault::String
+    fault::RunFault
     place::String
     old_value::String
     new_value::String
@@ -182,9 +182,10 @@ function compare_runs(server::Server, test::String, result::TestResult, new_prog
             take!(header), Dict(number => slot for (slot, number) in store.slot_numbers)
         end
         answer = IOBuffer(run_process(`$(server.runtime_path) compare-test-runs $(store.code_path)`, request))
-        state = read(answer, Int)
-        texts = [read_text(answer) for _ in 1:4]
-        return RunReport(state, texts..., (read_calls(answer, names) for _ in 1:3)..., new_program)
+        state, kind, first_number, _ = (read(answer, Int) for _ in 1:4)
+        fault = read_run_fault(names, kind, first_number, read_text(answer))
+        texts = [read_text(answer) for _ in 1:3]
+        return RunReport(state, fault, texts..., (read_calls(answer, names) for _ in 1:3)..., new_program)
     finally
         foreach(use -> release_code!(store, use), uses)
     end
@@ -284,7 +285,7 @@ function describe_difference(report::RunReport, program::TracedProgram)
     if report.state == 1
         call = first(report.difference_calls.calls)
         return (; first_difference = (; call = describe_call(call), (isempty(report.place) ? (;) : (; report.place))...,
-                                        before = report.old_value, now = report.new_value, describe_callers(program, report.difference_calls)...))
+                                        before = report.old_value, now = describe_new_value(report), describe_callers(program, report.difference_calls)...))
     end
     c_slots = filter(slot -> is_c_slot(slot) && !depends_only_on_arguments(program.checked, slot), program.slots)
     reason = isempty(c_slots) ? "" : "; these functions of C can give something else each time: $(join(c_slots, ", "))"
@@ -292,15 +293,30 @@ function describe_difference(report::RunReport, program::TracedProgram)
     return (; first_difference = nothing, note = note * reason)
 end
 
+"What the call that differs gave in the new program. It is empty when the run ended there at a broken condition."
+describe_new_value(report::RunReport) = isempty(report.new_value) ? describe_run_fault(report.new_program.checked, report.fault) : report.new_value
+
+"The reason of the end of a run at a call. A fault in a condition names this condition."
+function describe_end_of_run(program::TracedProgram, fault::RunFault, call::TracedCall)
+    reason = describe_run_fault(program.checked, fault)
+    (Compiler.is_condition_fault(fault.kind) || call.node == 0) && return reason
+    return @lock COMPILER_LOCK begin
+        questions = use_questions!(program.checked)
+        (; bound) = questions
+        definition = Compiler.show_definition(bound, Compiler.find_slot_thing(bound, Compiler.get_number!(questions.program.names, call.slot)))
+        Compiler.describe_fault_at_node(Compiler.read_shown_tree(bound, definition), definition, call.slot, call.node, reason)
+    end
+end
+
 "Where the run ended, when it gave no result, and the last calls of the test, when it ran alone."
 function describe_run(report::RunReport)
     program = report.new_program
     parts = (;)
-    if !isempty(report.fault)
+    if !is_no_fault(report.fault)
         call = first(report.fault_calls.calls)
         # The report has the callers of the call that differs already.
         common = report.state == 1 ? find_common_call(report) : nothing
-        ended = (; reason = report.fault, call = describe_call(call), expression = get_expression(program, call),
+        ended = (; reason = describe_end_of_run(program, report.fault, call), call = describe_call(call), expression = get_expression(program, call),
                    describe_callers(program, report.fault_calls, something(common, length(report.fault_calls.calls)))...)
         parts = (; parts..., ended)
     end

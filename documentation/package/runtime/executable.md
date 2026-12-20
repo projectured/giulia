@@ -69,6 +69,7 @@ the largest size that the system gives. The other half is for the stack, the C l
 | the function gives `nothing` | 0 |
 | the function gives another number | 1, `count-words: the exit code 256 is not from 0 to 255` |
 | a fault, such as `error` or an index outside of an array | 1, `count-words: the index 5 is outside, the number of elements is 1` |
+| a broken condition | 1, ``count-words: the caller broke the `requires` 1 of the function in the slot 5``: the executable has no names of the program yet |
 | a full stack, or the end of the region | 1, `count-words: the stack is full`, or `count-words: the run used 268435456 bytes of memory` |
 | a missing C library, at the first call that needs it | 1, `count-words: libSDL2-2.0.so.0: cannot open shared object file: No such file or directory` |
 | a crash in a C library | the signal, such as `SIGSEGV`; the process has no control after it |

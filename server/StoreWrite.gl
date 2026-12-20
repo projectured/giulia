@@ -101,6 +101,12 @@ function list_changes(bound::BoundProgram)
         if thing.short_number != stored.short_number
             push!(changes, PartChange(index, PART_SHORT_NUMBER))
         end
+        if thing.requires != stored.requires
+            push!(changes, PartChange(index, PART_REQUIRES))
+        end
+        if thing.provides != stored.provides
+            push!(changes, PartChange(index, PART_PROVIDES))
+        end
     end
     return changes
 end
@@ -130,6 +136,7 @@ end
 function write_changes!(bound::BoundProgram, changes::Vector{PartChange}, program_number::Int, line::Int)
     program = bound.program
     link = program.store
+    written = Int[]
     for change in changes
         thing = load_thing!(bound, change.index)
         number = store_name!(program, thing.number)
@@ -141,9 +148,17 @@ function write_changes!(bound::BoundProgram, changes::Vector{PartChange}, progra
             write_place!(bound, number, thing)
         elseif change.part == PART_CONTENT && thing.content != ""
             version = store_text!(link.store, thing.content)
-            write_content!(bound, thing, number, version)
         elseif change.part == PART_SHORT_NUMBER
             version = thing.short_number
+        elseif change.part == PART_REQUIRES && thing.requires != ""
+            version = store_text!(link.store, thing.requires)
+        elseif change.part == PART_PROVIDES && thing.provides != ""
+            version = store_text!(link.store, thing.provides)
+        end
+        is_definition_part = change.part == PART_CONTENT || change.part == PART_REQUIRES || change.part == PART_PROVIDES
+        if is_definition_part && thing.content != "" && !has_number(written, change.index)
+            push!(written, change.index)
+            write_content!(bound, thing, number)
         end
         statement = prepare_query!(link.store, QUERY_ADD_CHANGE, "INSERT INTO changes VALUES (?, ?, ?, ?, ?)")
         bind_number!(statement, 1, number)
@@ -176,10 +191,18 @@ function store_things!(bound::BoundProgram, indices::Vector{Int})
     return numbers
 end
 
-# Write what a content says, and that the thing uses what it names.
-function write_content!(bound::BoundProgram, thing::Thing, number::Int, content::Int)
+# Write what a content with its conditions says, and that the thing uses what it names.
+function write_content!(bound::BoundProgram, thing::Thing, number::Int)
     program = bound.program
     link = program.store
+    requires_version = 0
+    if thing.requires != ""
+        requires_version = store_text!(link.store, thing.requires)
+    end
+    provides_version = 0
+    if thing.provides != ""
+        provides_version = store_text!(link.store, thing.provides)
+    end
     uses = store_things!(bound, thing.uses)
     members = Int[]
     owner = 0
@@ -213,15 +236,17 @@ function write_content!(bound::BoundProgram, thing::Thing, number::Int, content:
         has_open_field = 1
         add_to_list!(link.store, LIST_OPEN_FIELDS, number)
     end
-    statement = prepare_query!(link.store, QUERY_ADD_CONTENT, "INSERT OR IGNORE INTO contents VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-    bind_number!(statement, 1, content)
-    bind_number!(statement, 2, thing.kind)
-    bind_number!(statement, 3, slot)
-    bind_number!(statement, 4, owner)
-    bind_numbers!(statement, 5, uses)
-    bind_numbers!(statement, 6, members)
-    bind_numbers!(statement, 7, open_names)
-    bind_number!(statement, 8, has_open_field)
+    statement = prepare_query!(link.store, QUERY_ADD_CONTENT, "INSERT OR IGNORE INTO contents VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    bind_number!(statement, 1, store_text!(link.store, thing.content))
+    bind_number!(statement, 2, requires_version)
+    bind_number!(statement, 3, provides_version)
+    bind_number!(statement, 4, thing.kind)
+    bind_number!(statement, 5, slot)
+    bind_number!(statement, 6, owner)
+    bind_numbers!(statement, 7, uses)
+    bind_numbers!(statement, 8, members)
+    bind_numbers!(statement, 9, open_names)
+    bind_number!(statement, 10, has_open_field)
     run_statement!(statement)
 end
 
@@ -414,6 +439,8 @@ function keep_written_parts!(bound::BoundProgram, number::Int)
         stored.group = thing.group
         stored.key = thing.key
         stored.content = thing.content
+        stored.requires = thing.requires
+        stored.provides = thing.provides
         stored.kind = thing.kind
         stored.owner = thing.owner
         stored.slot = thing.slot

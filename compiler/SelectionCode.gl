@@ -26,7 +26,7 @@ function make_slot_checker(program::Program, slot::Int)
 end
 
 function make_slot_writer(checker::FunctionChecker)
-    return LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], false, make_request_layout(), false)
+    return LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], false, make_request_layout(), Node[], 0, "", false)
 end
 
 # The result type of a call or of a method, or 0 while it is not known.

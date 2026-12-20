@@ -64,6 +64,7 @@ Each line names the plan that carries it, and how far the plan is.
 | Exceptions, scoped values, dictionaries, the check before an update | [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md) | 2 steps of 6 |
 | A call that selects its method in the run, closures, type parameters | [a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) | step 1 of 6, the probe, and parts 1 to 3 of the six parts of step 2: abstract types, unions, `nothing`, the boxes, the selection of a method in the compiler, the calls that select when the program runs, and the methods of a type, also inside their struct (part 4), `hasmethod` (part 5.1), and the warning for two methods without a winner (part 5.2). The rest of part 5 is next: an instance with open values, and the report of a fault with open values. |
 | The editor as an executable | [a-program-becomes-an-executable.md](../../plan/pending/a-program-becomes-an-executable.md) | 4 steps of 5. The last one waits for the plans of the language. |
+| A method says what it requires and provides, and a condition only reads | [a-method-says-what-it-requires-and-provides.md](../../plan/pending/a-method-says-what-it-requires-and-provides.md) | 4 steps of 6. Step 5, the safety levels, is next. |
 
 ## Next
 
@@ -73,19 +74,24 @@ These plans have the approval of the owner, and only their probe or no step is d
 | --- | --- | --- |
 | A field that is found by its name on a value of an open type | [a-field-is-found-by-its-name.md](../../plan/pending/a-field-is-found-by-its-name.md) | 1 step of 6, the probe |
 | Macros, as a program of their own | [the-macros-are-a-program-of-their-own.md](../../plan/pending/the-macros-are-a-program-of-their-own.md) | 1 step of 6, the probe |
-| Floats, characters, symbols, tuples, keywords, and a library in our own code | [the-language-gets-the-values-of-julia.md](../../plan/pending/the-language-gets-the-values-of-julia.md) | no step |
-| Tasks, files, processes and threads, with deterministic tests | [a-program-has-tasks-files-and-processes.md](../../plan/pending/a-program-has-tasks-files-and-processes.md) | no step |
+| Floats, characters, symbols, tuples, keywords, and a library in our own code | [the-language-gets-the-values-of-julia.md](../../plan/pending/the-language-gets-the-values-of-julia.md) | 1 step of 6, the probe |
+| Tasks, files, processes and threads, with deterministic tests | [a-program-has-tasks-files-and-processes.md](../../plan/pending/a-program-has-tasks-files-and-processes.md) | 1 step of 7, the probe |
 
 One plan is written, and the owner did not approve it for implementation yet:
 
 | What | Plan |
 | --- | --- |
-| A method says what it requires and provides | [a-method-says-what-it-requires-and-provides.md](../../plan/pending/a-method-says-what-it-requires-and-provides.md) |
+| The summary of a method holds its facts: termination, writes, faults, the same result, effects, allocation, bounds, shared state, invariants and a fresh result | [the-summary-of-a-method-holds-its-facts.md](../../plan/pending/the-summary-of-a-method-holds-its-facts.md) |
 
 ## The order
 
 The five plans of the language serve one goal: the port of the projectured editor to Giulia. Each plan names the steps of the other plans that
 its steps need. The plan of the compiler and the plan of the system without Julia serve the second goal: the system is developed in itself.
+
+[The roadmap of the system that is developed from within](../../plan/pending/the-system-and-its-programs-are-developed-from-within.md), which
+the owner approved on 2026-12-19, puts these plans into six stages. At its end, agents develop the compiler, the server and a live program
+through the server, and the live program keeps its state. It names three plans that are not written yet: the plain parts of the run process as
+a program of Giulia, the conversion of the values of an old struct in an update, and the copy of a live program as a tool of an agent.
 
 ## What no plan covers yet
 

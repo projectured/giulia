@@ -31,7 +31,7 @@ function ask_about(text::String; settings...)
     reading = Compiler.read_definitions(text, names)
     isempty(reading.error_lines) || error(join(("line $line: $message" for (line, message) in zip(reading.error_lines, reading.error_messages)), '\n'))
     for (index, definition) in enumerate(reading.definitions)
-        Compiler.set_definition!(program, definition.slot, Compiler.get_definition_text(reading, index))
+        Compiler.set_definition!(program, definition.slot, Compiler.get_read_definition_text(reading, index))
     end
     Compiler.update_program!(program)
     return program
@@ -117,9 +117,18 @@ function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_li
         outcome = Giulia.TestOutcome(read(answer, Int64))
         signal = read(answer, Int64)
         used_slots = Set(slots[read(answer, Int64)] for _ in 1:read(answer, Int64))
-        text = String(read(answer, read(answer, Int64)))
+        kind, first, _ = read(answer, Int64), read(answer, Int64), read(answer, Int64)
+        text = describe_fault(program, slots, kind, first, String(read(answer, read(answer, Int64))))
         CallResult(outcome, signal == 0 ? text : "signal $signal", used_slots)
     end
+end
+
+"The reason of a fault, as a server writes it: a broken condition gets the text of its condition. `slots` has the slot of each number."
+function describe_fault(program::CompiledProgram, slots, kind, first, text)
+    Compiler.is_condition_fault(kind) || return text
+    slot = slots[mod(first, Compiler.CONDITION_PLACE_UNIT)]
+    definition = get_answer(program.questions, Compiler.ASK_SOURCE, slot)
+    return Compiler.describe_broken_condition(program.questions, definition, slot, kind, div(first, Compiler.CONDITION_PLACE_UNIT), text)
 end
 
 "What stock Julia gives for a call, in the form of a `CallResult`: the outcome and the text."
@@ -148,7 +157,7 @@ function define_in_julia(text::String; known = nothing, is_interpreted = false)
             Core.eval(program_module, :(const $name = $(getglobal(known, name))))
         end
     end
-    foreach(expression -> Core.eval(program_module, expression), Meta.parseall(text).args)
+    foreach(expression -> Core.eval(program_module, add_condition_checks(expression)), Meta.parseall(text).args)
     return program_module
 end
 

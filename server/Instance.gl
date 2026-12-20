@@ -155,6 +155,9 @@ function answer_evaluate(store::Store, holder::Holder, name::String, code::Strin
     for index in 1:take_instance_number!(reader)
         push!(changed, take_instance_text!(reader))
     end
+    kind = take_instance_number!(reader)
+    first = take_instance_number!(reader)
+    take_instance_number!(reader)
     text = take_instance_text!(reader)
     if outcome == INSTANCE_REFUSED
         refuse_request(store, combine_texts(["the request does not fit the instance: ", text]))
@@ -174,7 +177,11 @@ function answer_evaluate(store::Store, holder::Holder, name::String, code::Strin
     close_file(connection)
     write_text_field!(writer, "outcome", get_outcome_name(outcome))
     if outcome != OUTCOME_PASSED
-        write_text_field!(writer, "reason", text)
+        fault = RunFault(kind, 0, 0, text)
+        if is_condition_fault(kind)
+            fault = RunFault(kind, find_slot_of_number(program, rem(first, CONDITION_PLACE_UNIT)), div(first, CONDITION_PLACE_UNIT), text)
+        end
+        write_text_field!(writer, "reason", show_names(bound, describe_run_fault(bound, fault)))
     elseif request.value_type != 0
         write_text_field!(writer, "value", show_names(bound, text))
         write_text_field!(writer, "type", show_names(bound, get_text(program.names, request.value_type)))

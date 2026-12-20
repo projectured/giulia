@@ -106,7 +106,8 @@ end
 
 """
 Stop when a name of a text with numbers means another thing in a program. `text` is in the order of the groups, and `before` is the program in which it was set.
-A definition without a number is the thing of `before` that has its name and its kind.
+A definition without a number is the thing of `before` that has its name and its kind. A method without a number in a text that defines a struct with its name
+is a method of this struct.
 """
 function check_numbers(before, after, text)
     names, found = list_names(text), list_names(write_program(after, true))
@@ -117,8 +118,10 @@ function check_numbers(before, after, text)
     get_definitions(text) = [(String(split(match.match, ' ')[end-1]), String(match[1]), String(match[2])) for match in eachmatch(DEFINED_NAME, text)]
     definitions, old_definitions, new_definitions = get_definitions(text), get_definitions(write_program(before, true)), Set(get_definitions(write_program(after, true)))
     taken = Set(number for (_, _, number) in definitions)
+    struct_names = Set(name for (kind, name, _) in definitions if kind == "struct")
     for (kind, name, number) in definitions
         isempty(number) || (kind, name, number) in new_definitions || error("$name$number is no $kind now")
+        isempty(number) && kind == "function" && name in struct_names && continue
         old_numbers = unique(old_number for (old_kind, old_name, old_number) in old_definitions if old_kind == kind && old_name == name)
         isempty(number) && length(old_numbers) == 1 && isdisjoint(old_numbers, taken) || continue
         (kind, name, only(old_numbers)) in new_definitions || error("$kind $name has lost its number $(only(old_numbers))")
@@ -126,7 +129,7 @@ function check_numbers(before, after, text)
 end
 
 "Why a whole text can be refused: it defines something two times, or it has a name that does not say which thing it means."
-const REFUSALS = r"two times|the name \w+ too|is a variable here|before it has a value|more than one thing has the name|has more than one field|stands behind the name|there is no thing with the number|already|is no field|is a field|is a (struct|function|constant|method), and the text"
+const REFUSALS = r"two times|the name \w+ too|is a variable here|the result needs a name that no argument and no variable has|before it has a value|more than one thing has the name|has more than one field|stands behind the name|there is no thing with the number|already|is no field|is a field|is a (struct|function|constant|method), and the text"
 
 "Do an edit. Return the checked program after it, or the reason why it is refused."
 function try_edit(edit, checked, seed)

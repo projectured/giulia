@@ -58,6 +58,14 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
             ask(one, "move", "main", "Ship(Bool)", "model/fast.gl"), save()
             @test startswith(read(joinpath(folder, "model", "fast.gl"), String), "function Ship")
             @test contains(ask(other, "load", folder, "main"), "\"commits\": 1") && is_same_program(one, other)
+            # Files can make a function the struct of its methods, and then a function again: the struct goes away, and its method stays.
+            ask(one, "set", "main", "model/probe.gl"; input = "function Probe(x::Int)\n    return x\nend"), save()
+            file = joinpath(folder, "model", "probe.gl")
+            function_text = read(file, String)
+            write(file, replace(function_text, r"\A(function (Probe[₀-₉]*))" => s"struct \2\nend\n\n\1")), write_hash(folder), commit_folder(folder, "struct")
+            @test !contains(ask(other, "load", folder, "main"), "\"error\"") && contains(ask(other, "show", "main"), "struct Probe")
+            write(file, function_text), write_hash(folder), commit_folder(folder, "function")
+            @test !contains(ask(other, "load", folder, "main"), "\"error\"") && is_same_program(one, other)
         end
     end
 
@@ -213,7 +221,7 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
     # `run-comparisons.jl` has the long forms.
     @testset "random programs" begin
         @test compare_loads(MersenneTwister(1), 100)[:loads] > 100
-        @test compare_exchanges(MersenneTwister(1), 10)[:exchanges] > 2
+        @test compare_exchanges(MersenneTwister(1), 20)[:exchanges] > 2
     end
 
     @testset "a folder in a repository" begin

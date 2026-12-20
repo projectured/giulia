@@ -51,7 +51,7 @@ function find_result(store::Store, checked::CheckedProgram, runtime_version::Str
         keys === nothing && continue
         rows = run_query!(store.database, "SELECT outcome FROM results WHERE run = ? AND keys = ?", run, compute_result_key(runtime_version, keys))
         isempty(rows) || return TestResult(test, TestOutcome(only(only(rows))), 0, Set{String}(filter(!is_selected_name, names)),
-                                           Set{String}(filter(is_selected_name, names)), "")
+                                           Set{String}(filter(is_selected_name, names)), NO_FAULT)
     end
     return nothing
 end

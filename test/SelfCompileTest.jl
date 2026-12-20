@@ -14,7 +14,7 @@ const COMPILE_TEXT = """
             append_field!(bytes, reading.error_messages[index])
         end
         for index in 1:length(reading.definitions)
-            set_definition!(program, reading.definitions[index].slot, get_definition_text(reading, index))
+            set_definition!(program, reading.definitions[index].slot, get_read_definition_text(reading, index))
         end
         update_program!(program)
         for definition in reading.definitions

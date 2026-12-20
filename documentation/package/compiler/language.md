@@ -26,10 +26,10 @@ methods that fit, the one wins that accepts the fewest types. The compiler selec
 
 A struct without an inner method has a default constructor: a method with the types of the fields, as in Julia. A call of a struct selects from
 its methods and the default constructor, as each other call does
-([decision 106](../../design/architecture-decisions.md#106-a-method-of-a-type-is-a-method-of-its-struct-and-the-default-constructor-is-one-of-them)).
+([decision 109](../../design/architecture-decisions.md#109-a-method-of-a-type-is-a-method-of-its-struct-and-the-default-constructor-is-one-of-them)).
 A method with exactly the types of the fields takes the place of the default constructor, so it must call `new`. The text of a struct holds its
 inner methods after the fields, as Julia reads them, and a method inside a struct that does not call `new` stands after the struct
-([decision 107](../../design/architecture-decisions.md#107-a-method-that-calls-new-stands-inside-its-struct-in-the-text)).
+([decision 110](../../design/architecture-decisions.md#110-a-method-that-calls-new-stands-inside-its-struct-in-the-text)).
 
 A function whose name starts with `test_` and that has no argument is a test. A test must give a `Bool`.
 
@@ -53,11 +53,11 @@ A function whose name starts with `test_` and that has no argument is a test. A 
 `Any`, an abstract type and a union are *open* types: their values can have more than one type. Each other type is *exact*. An operation, a
 field need a value of an exact type. So a program tests a value of an open type before it uses it. A call with a value of an open type selects
 its method when the program runs
-([decision 103](../../design/architecture-decisions.md#103-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). When
+([decision 106](../../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). When
 such a call can fit two methods without a winner, the answer of an edit has a warning, and the run stops there for such values
-([decision 109](../../design/architecture-decisions.md#109-a-call-that-can-stop-the-run-for-two-methods-without-a-winner-gets-a-warning)).
+([decision 112](../../design/architecture-decisions.md#112-a-call-that-can-stop-the-run-for-two-methods-without-a-winner-gets-a-warning)).
 `===` compares two values of open types as Julia does
-([decision 105](../../design/architecture-decisions.md#105--with-two-values-of-open-types-compares-them-by-the-descriptions-of-their-types)). The checker knows the type of a
+([decision 108](../../design/architecture-decisions.md#108--with-two-values-of-open-types-compares-them-by-the-descriptions-of-their-types)). The checker knows the type of a
 variable behind a test: `isa`, `=== nothing`, `!`, `&&`, `||`, and a guard such as `x isa Label || return 0`
 ([decision 102](../../design/architecture-decisions.md#102-the-checker-knows-the-type-of-a-variable-behind-a-test)).
 
@@ -89,7 +89,7 @@ place of an open type is an address also, and a number there gets a box
 | a change of the type of a number | the type as a function, such as `Int(x)` and `UInt8(x)`. A number that does not fit ends the run. |
 | a new struct | the name of the struct with a value for each field, or with the values of one of its methods; `new(...)` with a value for each field in a method of the struct |
 | a type | `value isa Label`, `typeof(value)`, and the value `nothing` with the test `value === nothing` |
-| the question for a method | `hasmethod(f, Tuple{T...})` with the name of a function or of a struct with an inner method, and with written types or `typeof(x)` of a variable ([decision 108](../../design/architecture-decisions.md#108-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)) |
+| the question for a method | `hasmethod(f, Tuple{T...})` with the name of a function or of a struct with an inner method, and with written types or `typeof(x)` of a variable ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)) |
 | a field | `value.field` |
 | an array | `T[]`, `[a, b]`, `values[index]`, `length`, `push!`, `pop!`, `copy` |
 | a text | `codeunit`, `ncodeunits`, `==`, and `String(copy(bytes))` |

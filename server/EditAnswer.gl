@@ -263,6 +263,8 @@ function list_versions(bound::BoundProgram, index::Int, is_before_edit::Bool)
     key = thing.key
     content = thing.content
     short_number = thing.short_number
+    requires_part = thing.requires
+    provides_part = thing.provides
     if is_before_edit
         stored = get_stored_thing!(bound, index)
         name = stored.name
@@ -270,8 +272,10 @@ function list_versions(bound::BoundProgram, index::Int, is_before_edit::Bool)
         key = stored.key
         content = stored.content
         short_number = stored.short_number
+        requires_part = stored.requires
+        provides_part = stored.provides
     end
-    versions = ["", "", content, ""]
+    versions = ["", "", content, "", requires_part, provides_part]
     if name != 0
         versions[PART_NAME] = get_text(names, name)
     end
@@ -316,7 +320,7 @@ function make_conflict_answer(program::Int, conflicts::Vector{MergeConflict})
         start_value!(writer)
         open_object!(writer)
         write_text_field!(writer, "slot", conflict.slot)
-        write_text_field!(writer, "part", ["name", "place", "content"][conflict.part])
+        write_text_field!(writer, "part", ["name", "place", "content", "number", "requires", "provides"][conflict.part])
         write_open_field!(writer, "from", conflict.source)
         write_open_field!(writer, "into", conflict.target)
         close_object!(writer)
@@ -445,7 +449,7 @@ function find_change(bound::BoundProgram, index::Int, before::StoredThing, is_gi
         return "added"
     elseif before.content != "" && thing.content == ""
         return "removed"
-    elseif before.content != thing.content
+    elseif before.content != thing.content || before.requires != thing.requires || before.provides != thing.provides
         if is_given
             return "changed"
         end

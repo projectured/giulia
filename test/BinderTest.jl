@@ -298,6 +298,43 @@ end
     @test count_answers("call_type", "test_type") == 1                                       # a test has a rule of its own
 end
 
+@testset "the parts of a method with conditions" begin
+    method = """
+        function get_share(part::Int, whole::Int)
+            requires(0 <= part && part <= whole)
+            provides(share -> 0 <= share && share <= LIMIT)
+            return div(part * LIMIT, whole)
+        end"""
+    parts(edited) = sort!([change.part for change in edited.changes])
+    start = start_program("const LIMIT = 100\n\n" * method)
+    thing = only(Giulia.find_things(start, "get_share(Int, Int)"))
+    @test show_thing(start, "get_share(Int, Int)") == method
+    # The content holds no condition, and a condition names an argument by its place.
+    @test !contains(start.program.contents[thing].text, "requires") && !contains(start.program.contents[thing].text, "provides")
+    @test start.program.requires[thing] == "    requires(0 <= var\"#1\" && var\"#1\" <= var\"#2\")"
+    @test startswith(start.program.provides[thing], "    provides(share -> 0 <= share && share <= var\"~")
+    @test isempty(change(start, "set"; input = method)[2].changes)
+    # Each edit of the table of the plan gives a new version to the parts that the table says.
+    edit_parts(old, new) = parts(change(start, "set"; input = replace(method, old => new))[2])
+    @test edit_parts("part * LIMIT", "LIMIT * part") == [Giulia.PART_CONTENT]
+    @test edit_parts("share <= LIMIT", "share < LIMIT") == [Giulia.PART_PROVIDES]
+    @test edit_parts("    requires(0 <= part && part <= whole)\n", "") == [Giulia.PART_REQUIRES]
+    @test edit_parts("    requires(", "    # what the caller gives\n    requires(") == [Giulia.PART_REQUIRES]
+    @test edit_parts("part", "piece") == [Giulia.PART_CONTENT]
+    # A comment above a condition belongs to its part, also a comment of two lines with a quote in it.
+    noted = set(start, replace(method, "    requires(" => "    #= what the \"caller\n    gives =#\n    requires("))
+    shown = show_thing(noted, "get_share(Int, Int)")
+    @test contains(shown, "    # what the \"caller\n    # gives\n    requires(0 <= part && part <= whole)\n") && isempty(change(noted, "set"; input = shown)[2].changes)
+    renamed, edited = change(start, "rename", "LIMIT", "CAP")
+    @test parts(edited) == [Giulia.PART_NAME]
+    @test show_thing(renamed, "get_share(Int, Int)") == replace(method, "LIMIT" => "CAP")
+    # A method without a body can have conditions. A use in a condition is a use of the method, so a deleted thing gives the method an error.
+    empty = "function check(part::Int)\n    requires(part <= LIMIT)\nend"
+    @test show_thing(set(start, empty), "check(Int)") == empty
+    deleted, _ = change(set(start_program("const LIMIT = 100"), empty), "delete", "LIMIT")
+    @test get_errors(deleted) == ["LIMITₙ was deleted"]
+end
+
 @testset "the commands" begin
     @testset "each edit of the table of the plan" begin
         with_server() do server

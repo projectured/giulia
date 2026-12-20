@@ -1,0 +1,287 @@
+# The summary of a method holds its facts
+
+> **Status (2026-12-19):** written on the owner's direction of 2026-12-19, after step 4 of
+> [a method says what it requires and provides](a-method-says-what-it-requires-and-provides.md). Not approved. No step started. It adds no fact
+> to the list of the owner. The decisions that section 2 marks as proposals are the assistant's, and the owner approves them with the plan.
+
+## 1. The goal
+
+The owner, 2026-12-19: "New: facts about a method, beyond conditions. [...] After step 4, write a new plan in plan/pending/. It adds the facts below
+to the summary of each method that step 4 makes for the writes. For each fact: The compiler computes it where it can, and gives "unknown" where it
+can not. An agent can declare it. Level 2 checks the declaration when the program runs, and stage 4 proves it. It is data in the store, and the
+text form comes last."
+
+The facts, and what each one gives, in the words of the owner:
+
+| | Fact | What it gives |
+|---|---|---|
+| 1 | Terminates, or can run without end. A declared measure gets smaller at each call, like `decreases` in Dafny. | A condition can only call a method that terminates. |
+| 2 | Reads only, or which arguments and fields it writes. | Step 4 makes this for conditions. Here it becomes a general fact, for safe edits and speed. |
+| 3 | Which faults it can give, or none. | A caller then knows that it can not stop, and later that it gives no exception. |
+| 4 | The same result each time: no time, no random number, and no C function with state. | Safe reuse of results and compile-time evaluation. |
+| 5 | No effect outside the program: no files, processes, sockets or output. | Tests that are deterministic and replay. |
+| 6 | Does not allocate, or keeps no reference to an argument. | Values can then stay in the stack, and the garbage collector does less work. |
+| 7 | Bounds: a bound for the stack depth, the time or the memory. | A limit for a key press, and for an executable. |
+| 8 | No shared state. | It is safe in a background task. |
+| 9 | An invariant of a struct: a fact that each value of the type keeps, for example `count <= length(items)`. | The first step toward dependent types. |
+| 10 | The reach of an edit: a new body can change the facts of each caller. | The plan must show how the store finds this, and must not repeat the fault "the stop misses a new cycle". |
+| 11 | A fresh result: the method gives a new object, with no other reference to it. | With fact 6 for each callee, the caller can free the object at the end of its scope, put it in the stack, reuse its memory, or change it in place. |
+
+"A wrong fact here corrupts memory. So this fact is computed or proved, never only declared, and level 0 does not skip it. Give each fact its own
+step, with the order by value and cost. Ask me before you add a fact that is not in this list."
+
+## 2. What is decided
+
+| Decision | Source |
+|---|---|
+| The eleven facts, what each one gives, and no fact more without a question | the owner, 2026-12-19 |
+| The compiler computes a fact where it can, and gives "unknown" where it can not | the owner |
+| An agent can declare a fact; level 2 checks the declaration when the program runs; stage 4 proves it | the owner |
+| A fact is data in the store, and the text form comes last | the owner, also for the conditions |
+| A fresh result is computed or proved, never only declared, and level 0 does not skip it | the owner |
+| Each fact has its own step, in the order of value and cost | the owner |
+| A summary comes from the local facts of each method that it reaches, and never from another summary ([decision 105](../../documentation/design/architecture-decisions.md#105-the-summary-of-a-method-comes-from-the-local-facts-of-each-method-that-it-reaches)) | the owner, 2026-12-19, for step 4 |
+| **P1.** One solution gives all facts of a method, and one small question for each fact gives its part (section 4) | proposal |
+| **P2.** A fact is yes, no or unknown. A no and an unknown name their cause: the method and its step (section 4) | proposal |
+| **P3.** A declaration is a part `declares` of the thing of a method, as `requires` and `provides` are (section 5) | proposal |
+| **P4.** The local facts of a method hold its declarations, so a summary reads them as any other local fact (section 5) | proposal |
+| **P5.** A declaration counts only where the compiler gives "unknown". A computed "no" against a declared "yes" is an error of the method (section 5) | proposal |
+| **P6.** Fact 6 feeds the memory uses of fact 11, so a wrong fact 6 corrupts memory too. For these uses, fact 6 is computed or proved, never only declared, as fact 11 (section 8) | proposal, which is a question for the owner |
+| **P7.** This plan builds each fact with its declaration, its check and its text, and the use of the owner when the use is a rule of the compiler or a report. A use that changes the machine code, such as a value in the stack or a call evaluated by the compiler, gets a plan of its own (section 9) | proposal |
+
+## 3. An example
+
+```julia
+function count_items(list::List)                     # the summary of count_items(List):
+    total = 0                                         #   1 terminates: yes, a `for` over an array that no step changes
+    for item in list.items                            #   2 writes: nothing
+        total = total + 1                             #   3 faults: none
+    end                                               #   4 same result each time: yes
+    return total                                      #   5 effect outside of the program: none
+end                                                   #   6 allocates: no; keeps a reference to `list`: no
+                                                      #   7 bounds: 1 call deep; time and memory unknown, because the length is unknown
+                                                      #   8 shared state: none
+                                                      #  11 fresh result: no result that can hold an object
+function walk(node::Node, depth::Int)::Int
+    declares(terminates, decreases = depth)           # the text form of a declaration, which comes last
+    if depth == 0
+        return 0
+    end
+    return walk(node.children[1], depth - 1) + 1      # 1 terminates: unknown by the compiler, yes by the declaration;
+end                                                   #   level 2 checks that `depth` gets smaller at each call and stays >= 0
+```
+
+`walk` calls itself, so the compiler can not see an end. Its declaration gives the measure `depth`. A condition can call `walk`, because the fact
+is yes by the declaration. At level 2 a run that breaks the measure ends with a fault that names `walk` and its declaration.
+
+## 4. A fact in the store
+
+- **The summary of step 4 holds the facts.** The answer of `ASK_SUMMARY` gets one field for each fact. One solution of the local facts of the
+  reached methods gives all of them, so the local facts are read one time for all facts.
+- **One question for each fact.** A small question for each fact reads the summary and gives its part, such as `ASK_TERMINATES` for fact 1. A
+  reader of a fact reads this question. So a new summary in which only fact 6 changed reaches only the readers of fact 6.
+- **Three values.** A fact is `yes`, `no` or `unknown`. A `no` names a cause: the method and the step, such as "`write_line(String)` calls
+  `ccall((:write, LIBC))`". An `unknown` names its cause too, such as "a `while` without a measure" or "a call that selects its method when the program
+  runs". A fact with data has it: the arguments and the fields of fact 2, the kinds of faults of fact 3, the bounds of fact 7.
+- **The objects of step 4 stay.** An argument and its parts are two objects, and the objects that a method made are one object. Step 8 decides if
+  fact 11 needs an object for each place that makes a value.
+- **The facts are in the store** as answers, as the summary of step 4 is. `explain` shows the facts of a method, with the cause of each `no` and
+  `unknown`.
+
+## 5. A declaration
+
+- **The part `declares`.** A method has a part `declares` beside `requires` and `provides` ([decision 103](../../documentation/design/architecture-decisions.md#103-the-conditions-of-a-method-are-two-parts-of-its-thing)).
+  It holds the declared facts, each with its data: the measure of fact 1, the arguments of fact 2, the bounds of fact 7. It names an argument by its
+  place, as a condition does. So a new name of an argument changes only the content. The store gets a new form, and the seed is made again.
+- **The local facts hold the declarations.** A summary reads a declaration as any other local fact of a method. So no summary reads another summary,
+  also for a declared fact.
+- **A declaration counts only where the compiler gives `unknown`.** A computed `yes` makes the declaration redundant, and the compiler says so. A
+  computed `no` against a declared `yes` is an error of the method, with the cause of the `no`.
+- **Fact 11 has no declaration**, as the owner decided. Section 8 proposes the same for the memory uses of fact 6.
+- **The text form comes last** in each step: a statement at the start of the body, after the conditions, such as `declares(terminates, decreases =
+  depth)`. Stock Julia gets a function `declares` that checks at level 2 as the code of Giulia does, so the comparison with stock Julia stays.
+
+## 6. The checks at level 2, and the proofs of stage 4
+
+- **Level 2** checks each declaration that counts when the program runs. Each step says how. A broken declaration ends the run with a fault, as a
+  broken condition does ([decision 104](../../documentation/design/architecture-decisions.md#104-a-broken-condition-is-data-until-something-shows-it)):
+  the fault is data, and the server writes the reason with the names of now.
+- **Level 1 and level 0** do not check a declaration. They trust it, as they trust a condition. Fact 11 is never declared, so no level trusts a
+  declaration of it.
+- **The levels** come from step 5 of the conditions plan. So a step of this plan that checks at level 2 starts after that step.
+- **Stage 4** proves a fact. This plan has no proof. Each step names what a proof must show, so that stage 4 can start from the facts.
+
+## 7. The reach of an edit (fact 10)
+
+The store finds the facts that an edit changes with the questions of step 4:
+
+```
+the body of m ──> ASK_LOCAL_FACTS(m) ──> ASK_SUMMARY(each method that reaches m) ──> ASK_TERMINATES, ASK_WRITES, ... ──> their readers
+the part declares of m ──────┘
+```
+
+1. A new body or a new declaration gives `m` new local facts. An equal answer stops the way.
+2. Each summary that read the local facts of `m` solves again. These are the summaries of `m` and of each method that reaches it.
+3. Each question of a fact that read a changed summary gives its part again. An equal part stops the way, so a reader of fact 1 does not see a
+   change of fact 6.
+4. The readers of a changed fact get their answer again: the check of a condition, and later the code that uses the fact.
+
+**Why no cycle is missed.** A summary reads no other summary and no fact. The local facts read no summary, because they hold the steps of one body
+and its declarations. So no question of the facts waits for another question of the facts. An edit that makes a new cycle of calls gives the
+summary new reached methods, and the solution sees the cycle in their local facts. Fact 1 and fact 7 need the cycles: the solution finds them in the
+calls of the reached local facts, and not in the answers of other methods. The fault "the stop misses a new cycle" came from a stop that read the
+answers of other methods.
+
+**The test.** Step 1 adds each fact to the random comparison of the questions, as step 4 added the summary, with random edits that make and break
+cycles of calls. Each step adds its fact to this comparison.
+
+## 8. The facts
+
+Each fact below says how the compiler computes it, when it gives `unknown`, the declaration, the check at level 2, what a proof of stage 4 must
+show, and the use that this plan builds.
+
+**Fact 1: terminates.** A method terminates when each loop ends and each call ends. A `for` over a range ends. A `for` over an array ends when no step
+in the reach of the body changes this array, which fact 2 says. A `while` and a cycle of calls are `unknown`, unless each method of the cycle declares
+a measure. A callee that is `no` or `unknown` makes its caller the same.
+*Declaration:* a measure, an expression of the arguments that gives an `Int`, for a method in a cycle or for a `while`. *Level 2:* at each call in the
+cycle, and at each pass of the `while`, the measure is at least 0 and smaller than before. *Proof:* the measure gets smaller on each path.
+*Use:* the rule that a condition can only call a method that terminates. This rule refuses conditions that the compiler accepts today: a condition
+that calls a method with a `while` needs a declaration.
+
+**Fact 2: writes.** The arguments and their parts that the method can change, from step 4, and the fields that it can change, as pairs of a struct and
+a field. A field comes from the steps of an assignment to a field. `unknown` comes from a call that selects its method when the program runs.
+*Declaration:* the arguments and the fields that the method can change. *Level 2:* a hash of the values that the declaration keeps, before and after
+the call. *Proof:* no path changes another value. *Use:* `explain` shows the writes, and fact 1, fact 8 and fact 9 read them.
+
+**Fact 3: faults.** The kinds of faults that the reach can give: an index outside of an array, `pop!` of an empty array, a division by 0, `error`, a
+broken condition of a callee, a full stack, full memory, and a C function. Most methods with an index can give a fault until stage 4 proves the index.
+*Declaration:* "no fault", or the kinds that remain. *Level 2:* a fault inside the call of a method that declares no fault of its kind gets a reason
+that names the declaration. *Proof:* each fault site of the reach can not occur. *Use:* `explain` shows the faults. The use "no exception" comes with
+the exceptions of [the program gets its memory back](the-program-gets-its-memory-back.md).
+
+**Fact 4: the same result each time.** The result and the changes depend only on the values of the arguments. A C function without the pure
+declaration of [decision 9](../../documentation/design/architecture-decisions.md#9-a-library-is-a-definition), and `objectid` of a value that can change,
+make it `no`. *Declaration:* yes, for a call that selects its method when the program runs. *Level 2:* in a test, a second call with copies of the
+arguments gives an equal result and equal changes. *Proof:* no path reaches a source of another result. *Use:* the store keeps the result of a test
+when fact 4 and fact 5 are yes for the test. A call evaluated by the compiler gets a plan of its own.
+
+**Fact 5: no effect outside of the program.** A C function without the pure declaration is an effect: files, processes, sockets and output all go
+through C. `GC.gc`, `fix_address!` and `free_address!` change the memory of the run, not the world outside, so they are no effect of fact 5. The rule
+of a condition still refuses them. *Declaration:* none, for a call that selects its method when the program runs. *Level 2:* during the call, a call of
+a C function without the pure declaration ends the run with a reason that names the declaration. *Proof:* no path reaches such a C function.
+*Use:* the test rule of [decision 61](../../documentation/design/architecture-decisions.md#61-each-test-is-deterministic): a test with an effect fails
+before it runs, unless it declares the outside.
+
+**Fact 6: allocation and references.** A method allocates when a step in its reach makes a value: an array, a struct that can change, `copy`, or a
+`push!` that grows an array. It keeps a reference to an argument when an object of the argument can be held after the call by another argument or by
+the result, which the summary of step 4 says. *Declaration:* see P6. *Level 2:* the region of the call makes no value for "does not allocate". *Proof:*
+no path makes a value, or keeps an object. *Use:* fact 11 reads it. **P6:** the memory uses of fact 11 need fact 6 of each callee, and a wrong fact 6
+then corrupts memory as a wrong fact 11 does. So for these uses, fact 6 is computed or proved, never only declared. A declared fact 6 counts only for
+`explain` and for fact 7.
+
+**Fact 7: bounds.** The depth of the calls, when the reach has no cycle, is the longest way through the calls. The bytes of the stack come later from
+the machine code. A bound of time or memory needs a bound for each loop, so most methods are `unknown`. *Declaration:* bounds of time, memory and depth.
+*Level 2:* a clock, the memory of the region and a count of calls, checked at the end of the call. *Proof:* a bound for each loop and each cycle.
+*Use:* `explain` shows the bounds; a limit for a request of an instance and for the stack of an executable get plans of their own.
+
+**Fact 8: no shared state.** Giulia has no global value that can change, so a method shares state only through its arguments and through C. A method
+has no shared state when fact 2 says that it changes no argument, and no C function with state is in its reach. The tasks of
+[a program has tasks, files and processes](a-program-has-tasks-files-and-processes.md) add the values that two tasks hold. *Declaration:* yes.
+*Level 2:* the check of fact 2, and the check of fact 5 for C. *Proof:* no path changes a value that another task holds. *Use:* the start of a
+background task warns about a method with shared state. This step comes after the tasks.
+
+**Fact 9: an invariant of a struct.** A struct declares an invariant, such as `count <= length(items)`. It is a part of the thing of the struct, as
+the conditions are parts of a method. The compiler finds each method that can break it: each method that makes a value of the struct, and each method
+whose fact 2 changes a field of it. *Level 2:* the invariant holds after each such method, for its result and for each argument of the struct.
+*Proof:* each such method keeps it. *Use:* a condition can use the invariant of an argument.
+
+**Fact 11: a fresh result.** The result of a method is fresh when it is only an object that the method made, and no other object holds it after the
+call: no argument, and no other object that the method made and that an argument or the result holds. Fact 6 of each callee says that the callee keeps
+no reference to it. With one object for all values that a method made, a method that makes two arrays and puts one into the other is `unknown`. Step 8
+measures how often, and decides if a value needs an object for each place that makes it. *Declaration:* none. *Level 0* computes it too. *Proof:* no
+path keeps another reference. *Use:* `explain` shows it. The stack, the free at the end of a scope, the reuse of memory and the change in place get a
+plan of their own, with the garbage collector of [the program gets its memory back](the-program-gets-its-memory-back.md).
+
+## 9. The steps
+
+The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit. Each step after step 1 has the same
+parts: the field of the fact in the summary, its question, the computation with `unknown`, the declaration in the part `declares`, the check at
+level 2, the use, and the text form last. The order follows value and cost: a fact that step 4 almost has comes first, and a fact that needs another
+plan comes last.
+
+- [ ] **Step 1: the frame, and fact 10.** The summary holds facts with three values and causes; the questions of the facts; the part `declares` in the
+  store, with its merge and the new form of the store; the local facts hold the declarations; `explain` shows the facts; the random comparison of the
+  questions compares each fact. No fact yet but the writes of step 4.
+  *Done when* the random comparison gives no difference after 500 edits that make and break cycles, and an edit of a body reaches only the facts of
+  the methods that reach it, in a test such as the one of step 4.
+- [ ] **Step 2: fact 5, no effect outside of the program.** Step 4 almost has it. Value: deterministic tests.
+  *Done when* a test with an effect fails before it runs, unless it declares the outside, and level 2 ends a call of a declared method that reaches C.
+- [ ] **Step 3: fact 2, writes.** Step 4 has the arguments; the fields are new. Value: safe edits, and facts 1, 8 and 9 need it.
+  *Done when* each form of a write gives its argument or its field, and level 2 finds a write that the declaration does not have.
+- [ ] **Step 4: fact 1, terminates.** Value: a condition can not run without end. Cost: the cycles and the loops, and the check of a measure.
+  *Done when* a condition that calls a method with a `while` or a cycle without a measure gets an error, and level 2 ends a run whose measure does not
+  get smaller.
+- [ ] **Step 5: fact 4, the same result each time.** Value: kept results. Cost: small, after facts 2 and 5.
+  *Done when* the store keeps the result of a test only when facts 4 and 5 are yes, and the second call of level 2 finds a declared method that differs.
+- [ ] **Step 6: fact 3, faults.** Value: grows with stage 4. Cost: each fault site.
+  *Done when* each kind of fault has a test, and level 2 names the declaration of a method that gave a fault that it declared away.
+- [ ] **Step 7: fact 6, allocation and references.** Value: fact 11 needs it. Cost: small, from the summary of step 4.
+  *Done when* each form that makes a value gives "allocates", and each way to keep an object gives "keeps a reference".
+- [ ] **Step 8: fact 11, a fresh result.** Value: the memory plans need it. Cost: the objects of made values.
+  *Done when* the fact is exact for the methods of the compiler that make and give back an array or a struct, as `copy` does, and a count says how
+  many methods are `unknown` because their made values are one object.
+- [ ] **Step 9: fact 9, an invariant of a struct.** Value: the first step toward dependent types. Cost: a new part of a struct, and its checks.
+  *Done when* level 2 ends the first method that breaks an invariant, and the compiler names each method that can break it.
+- [ ] **Step 10: fact 7, bounds.** Value: limits for a request and for an executable. Cost: bounds of loops are mostly unknown.
+  *Done when* the depth of the calls is exact for each method without a cycle, and level 2 ends a call that passes a declared bound.
+- [ ] **Step 11: fact 8, no shared state.** It needs the tasks of plan E, so it comes last.
+  *Done when* the start of a background task with a method that has shared state gives a warning.
+- [ ] **Step 12: the proof and the measures.** Section 10, with a report in this plan.
+
+## 10. The proof and the measures
+
+**The proof.** The random comparison of the questions with all facts; random programs with declarations, run at level 2 and compared with stock
+Julia, whose `declares` checks the same; and for fact 11, the comparison `memory` with each fresh result in a test that changes it after the call.
+
+**The measures.** The limits are proposals of the assistant. Step 4 of the conditions plan measured the summary of each of the 942 functions of the
+compiler: 2.5 to 2.9 s and 1.6 GB of the memory of the compiler, against 0.43 to 0.58 s and 1.0 GB for one check of the program.
+
+| | Measure | Limit |
+|---|---|---|
+| 1 | the facts of each method of the compiler, against one check of the program | 3 times the time and 2 times the memory |
+| 2 | an edit of one body of the compiler: the summaries that solve again | only those of the methods that reach it |
+| 3 | a call of a method with a declaration at level 2, against level 0 | 2 times, except the second call of fact 4 in a test |
+| 4 | the machine code of a program without declarations | equal to the code before this plan |
+
+Measure 1 does not hold today. Step 1 measures again and, before it builds more, names what makes the cost: the local facts run the checker of each
+method a second time, and a summary solves each reached method again. If no change in the frame of decision 105 makes measure 1 hold, the plan stops
+for a decision of the owner.
+
+## 11. What changes in the system
+
+- **The compiler** gets the facts in the summary, a question for each fact, the part `declares`, the checks at level 2, and the rule of fact 1 for a
+  condition.
+- **The store** gets the part `declares` and a new form. The seed is made again.
+- **The run process** gets the faults of a broken declaration, and the checks of facts 1, 2, 4, 5, 6 and 7 at level 2.
+- **The commands:** `explain` shows the facts. `list` and `compare` show the part `declares`.
+- **The documents** get a decision for each proposal of section 2 and for each fact, and the questions of the facts in
+  [questions.md](../../documentation/package/compiler/questions.md).
+
+## 12. Not in this plan
+
+- The proofs of stage 4.
+- A value in the stack, the free at the end of a scope, the reuse of memory and the change in place (fact 11), and the call evaluated by the
+  compiler (fact 4). Each gets a plan of its own when its fact exists.
+- A fact that is not in the list of the owner.
+- Facts for a call that selects its method when the program runs: such a call gives `unknown` until
+  [a call selects its method when the program runs](a-call-selects-its-method-when-the-program-runs.md) says which methods it can reach.
+
+## 13. Risks
+
+- **The cost of all summaries** (measure 1). Today only a condition asks a summary. A use in the machine code asks the summary of each callee, and each
+  summary solves its whole reach. Step 1 measures this first.
+- **A wrong fact 11 or fact 6 corrupts memory.** So both are computed for their memory uses, and their uses get plans of their own with the comparison
+  `memory`.
+- **The rule of fact 1 refuses conditions that pass today.** A condition that calls a method with a `while` needs a declaration. Step 4 counts these
+  conditions in the programs of the tests before it lands.
+- **A fact with many `unknown` gives little.** Fact 3 and fact 7 are mostly `unknown` until stage 4. Their steps come late for this reason.

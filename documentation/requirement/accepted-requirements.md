@@ -35,6 +35,7 @@ projectured editor and a simulation IDE that is built on it.
 | [GR-VERSIONS](#gr-versions) | A definition never changes | built |
 | [GR-JULIA-SYNTAX](#gr-julia-syntax) | The syntax is a subset of Julia | built |
 | [GR-JULIA-PROGRAMS](#gr-julia-programs) | A Julia program runs in Giulia, and a program of Giulia can have more | in part |
+| [GR-CONDITIONS](#gr-conditions) | A method can say what it needs and what it gives | in part |
 | [GR-FAST-CODE](#gr-fast-code) | Machine code from LLVM, as fast as Julia | in part |
 | [GR-C-LIBRARIES](#gr-c-libraries) | A program uses C and C++ libraries | in part |
 | [GR-EXECUTABLE](#gr-executable) | A program runs without Giulia | in part |
@@ -167,9 +168,25 @@ to run Julia programs." The compatibility goes one way: "We don't want giulia pr
   The part has abstract types, `Any`, unions and `nothing`. A call with values of exact types gets its method as in Julia
   ([decision 101](../design/architecture-decisions.md#101-a-call-with-exact-types-gets-its-method-from-the-compiler)). A call with a value of an open type
   selects its method when the program runs, and stops with a fault where Julia gives a `MethodError`
-  ([decision 103](../design/architecture-decisions.md#103-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)).
+  ([decision 106](../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)).
   For example, a search does not move a value whose address C saw, because Julia never moves a value
   ([decision 96](../design/architecture-decisions.md#96-a-value-whose-address-c-saw-does-not-move)).
+
+### GR-CONDITIONS
+
+A method can say what it needs from its caller and what it gives back. The owner gave this on 2026-12-19: "I'd like to extend giulia functions with
+requires/provides, dependent types, proofs, etc." Each of these is optional, and the compiler can use it for different purposes. The owner decided that
+a condition is data of the store, a field of a thing, and that a method has it.
+
+- Today a method has the parts `requires` and `provides`, and the checker gives the errors of a condition
+  ([decision 103](../design/architecture-decisions.md#103-the-conditions-of-a-method-are-two-parts-of-its-thing)). Each run checks each condition, and a
+  broken condition ends the run with a reason that has the names of now
+  ([decision 104](../design/architecture-decisions.md#104-a-broken-condition-is-data-until-something-shows-it)). A condition only reads: the
+  compiler refuses one that can change a value that existed before it, or that can have an effect outside of the program
+  ([decision 105](../design/architecture-decisions.md#105-the-summary-of-a-method-comes-from-the-local-facts-of-each-method-that-it-reaches)).
+- The safety levels are planned in
+  [a method says what it requires and provides](../../plan/pending/a-method-says-what-it-requires-and-provides.md). Speed, the reach of an edit, and
+  proved programs are three more stages, without a plan yet.
 
 ### GR-FAST-CODE
 

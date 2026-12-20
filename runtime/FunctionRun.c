@@ -4,8 +4,8 @@
 //   the header
 //   for each entry: a slot and an offset
 //   for each call: the slot of the function, and the argument as a text
-// The answer for each call: the outcome, the signal, the number of marks, the marked slots, and a text. The text is the result, or
-// why the run ended.
+// The answer for each call: the outcome, the signal, the number of marks, the marked slots, the kind of the fault and its two numbers, and a
+// text. The text is the result, or the text of the fault. A call that ended well has no fault, of the kind 0.
 
 #include "Runtime.h"
 #include <signal.h>
@@ -24,13 +24,16 @@ typedef struct {
 static RequestHeader header;
 static Program program;
 
-static void write_answer(enum Outcome outcome, int64_t signal, const char *text, int64_t size) {
-    int64_t *answer = allocate(program.slot_count + 4, sizeof *answer), count = 3;
+static void write_answer(enum Outcome outcome, int64_t signal, const Fault *fault, const char *text, int64_t size) {
+    int64_t *answer = allocate(program.slot_count + 7, sizeof *answer), count = 3;
     answer[0] = outcome;
     answer[1] = signal;
     for (int64_t slot = 1; slot <= program.slot_count; slot++)
         if (((char *)program.table)[-slot]) answer[count++] = slot;
     answer[2] = count - 3;
+    answer[count++] = fault ? fault->kind : 0;
+    answer[count++] = fault ? fault->first : 0;
+    answer[count++] = fault ? fault->second : 0;
     answer[count++] = size;
     write_bytes(STDOUT_FILENO, answer, count * sizeof *answer);
     write_bytes(STDOUT_FILENO, text, size);
@@ -42,10 +45,9 @@ _Noreturn static void run_copy(int64_t slot, const Text *argument) {
     prctl(PR_SET_DUMPABLE, 0);          // a crash is an answer, so the system writes no report of it
     const Text *result = NULL;
     enum Outcome outcome = call_function(&program, header.caller_offset, slot, &result, &argument, header.time_limit);
-    int64_t size;
-    const char *fault = get_fault(&size);
-    if (outcome == COMPLETE) write_answer(outcome, 0, result->bytes, result->count);
-    else write_answer(outcome, 0, fault, size);
+    const Fault *fault = get_fault();
+    if (outcome == COMPLETE) write_answer(outcome, 0, NULL, result->bytes, result->count);
+    else write_answer(outcome, 0, fault, fault->text, fault->size);
     _exit(0);
 }
 
@@ -64,7 +66,7 @@ void run_functions(const char *code_path) {
         if (process == 0) run_copy(slot, argument);
         int status;
         if (waitpid(process, &status, 0) < 0) fail("cannot wait for a call");
-        if (WIFSIGNALED(status)) write_answer(CRASHED, WTERMSIG(status), "", 0);
+        if (WIFSIGNALED(status)) write_answer(CRASHED, WTERMSIG(status), NULL, "", 0);
         else if (WEXITSTATUS(status) != 0) fail("a copy could not call its function");
         free(argument);
     }

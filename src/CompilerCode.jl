@@ -24,7 +24,7 @@ function compile_compiler(compiler::Module, source::String)
     program = compiler.make_program()
     reading = compiler.read_definitions(source, program.names)
     isempty(reading.error_lines) || throw(ReadException(map(CodeError, reading.error_lines, reading.error_messages)))
-    texts = Dict(definition.slot => compiler.get_definition_text(reading, index) for (index, definition) in enumerate(reading.definitions))
+    texts = Dict(definition.slot => compiler.get_read_definition_text(reading, index) for (index, definition) in enumerate(reading.definitions))
     foreach(definition -> compiler.set_definition!(program, definition.slot, texts[definition.slot]), reading.definitions)
     compiler.update_program!(program)
     get_text(definition) = texts[definition.slot]

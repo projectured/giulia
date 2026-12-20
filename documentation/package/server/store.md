@@ -27,7 +27,7 @@ database. A server refuses a store with another form, because there is no way ye
 
 - **A slot** has a number that is the same in each program of the store and never changes. Its name says what the caller knows, such as
   `~k3f9a2m7qd(Int)` ([decision 19](../../design/architecture-decisions.md#19-a-slot-is-named-by-what-the-caller-knows)).
-- **A program** is a row with its parent. The store keeps only what a program changes against its parent: a thing, one of its four parts, and the
+- **A program** is a row with its parent. The store keeps only what a program changes against its parent: a thing, one of its parts, and the
   new version of the part ([program.md](../compiler/program.md)). So a program can come from each other one: the store reads only the parts that
   changed between the two.
 - **A branch** is a name and the program that it points to.
@@ -35,7 +35,7 @@ database. A server refuses a store with another form, because there is no way ye
   whose bytes do not have their hash. The compiler makes such a block again.
 - **A result of a test** holds for one set of slots that ran, with the keys of the code in these slots. The set also has a name `selected f(M)` for
   each method that a call with values of open types selected, with the answer of `ASK_SELECTION` for `f(M)` as its key
-  ([decision 104](../../design/architecture-decisions.md#104-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)).
+  ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)).
 - **The store keeps no history** of who edited what ([decision 33](../../design/architecture-decisions.md#33-the-store-keeps-no-history)). Git
   has the history ([git.md](git.md)).
 
@@ -50,7 +50,7 @@ memory, and not in the store.
 | `contents` | one content, under its hash |
 | `programs` | a program, with its parent |
 | `origins` | a program, and one program that it was made from: its parent, or the second program of a merge |
-| `changes` | what a program changes against its parent: a thing, one of its parts, and the new version of it. This is a name, a place, the hash of a content, a short number, or nothing. |
+| `changes` | what a program changes against its parent: a thing, one of its parts, and the new version of it. This is a name, a place, the hash of a content, a short number, the text of the conditions of one kind, or nothing. |
 | `branches` | a name, and the program that it points to |
 | `saves` | the hash of the files that `giulia save` wrote or that `giulia load` read, and the program that they have |
 | `commits` | a commit of git, a folder in its repository, and the program that it has there |

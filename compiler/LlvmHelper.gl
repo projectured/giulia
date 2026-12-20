@@ -41,6 +41,11 @@ const FAULT_INDEX = 2                        # the index, and the number of elem
 const FAULT_DIVISION = 3
 const FAULT_NUMBER = 4                       # the number that does not fit
 const FAULT_EMPTY_ARRAY = 5                  # `pop!` of an array without elements
+const FAULT_REQUIRES = 6                     # a `requires` that is false; the first number is the slot of the method and the place of the condition
+const FAULT_PROVIDES = 7                     # a `provides` that is false; the same, and the second number is the value that the method gives
+
+# The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number.
+const CONDITION_PLACE_UNIT = 4294967296
 
 const HELPER_STOP = 1
 const HELPER_CHECK = 2

@@ -50,7 +50,7 @@ Before the code runs, the instance makes a copy of itself, the *backup*, which w
 | What happens | What the instance does | What the backup does |
 | --- | --- | --- |
 | the code ends well | writes `d` into the pipe, waits for the end of the backup, and answers | ends |
-| the code fails: an error, a limit, a full stack | writes `f` with the outcome, the time and the reason into the pipe, and ends | is the instance now, with the variables from before the request, and answers that the request failed |
+| the code fails: an error, a limit, a full stack | writes `f` with the outcome, the time and the fault into the pipe, and ends | is the instance now, with the variables from before the request, and answers that the request failed |
 | the instance dies | nothing | sees that the pipe closed, is the instance now, and answers that the instance crashed |
 | the agent leaves during the code | nothing | sees that the connection closed, ends the instance, and is the instance now |
 

@@ -137,7 +137,7 @@ void run_executable(int argument_count, char **arguments) {
     int64_t source_place = list + sizeof header + header.entry_count * 2 * sizeof(int64_t);
     if (outcome != COMPLETE) {
         int64_t size;
-        const char *reason = outcome == STACK_FULL ? "the stack is full" : get_fault(&size);
+        const char *reason = outcome == STACK_FULL ? "the stack is full" : get_fault_reason(&size);
         if (outcome == STACK_FULL) size = (int64_t)strlen(reason);
         stop_run(name, reason, (int)size, file, source_place, header.source_size);
     }

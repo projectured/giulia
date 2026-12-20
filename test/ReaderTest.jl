@@ -207,6 +207,26 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("for i in 1:3\nif i > 1\na = x\nend\nx = 1\nend\nreturn 1"), 4, "before it has a value")
     end
 
+    @testset "a condition stands at the start of the body of a method" begin
+        @test isempty(find_read_errors(in_function("requires(a > 0 && b)\nprovides(r -> r > a)\nreturn a")))
+        @test isempty(find_read_errors(in_function("# what the caller gives\nrequires(b)\nreturn a")))
+        @test is_rejected(in_function("x = 1\nrequires(a > 0)\nreturn x"), 3, "a `requires` stands only at the start of the body of a method, before each other statement")
+        @test is_rejected(in_function("if b\nrequires(a > 0)\nend\nreturn a"), 3, "a `requires` stands only at the start of the body of a method")
+        @test is_rejected(in_function("provides(r -> r > 0)\nrequires(a > 0)\nreturn a"), 3, "each `requires` stands before each `provides`")
+        @test is_rejected(in_function("requires(a > 0, b)\nreturn a"), 2, "a `requires` has one condition, and `)` is missing after it")
+        @test is_rejected(in_function("requires(x > 0)\nx = a\nreturn x"), 2, "a path reads x before it has a value")
+        @test is_rejected(in_function("requires (a > 0)\nreturn a"), 2, "a new line or `;` is missing between two statements")
+        # The name of the result is new in the method.
+        @test is_rejected(in_function("provides(a -> a > 0)\nreturn a"), 2, "the result needs a name that no argument and no variable has, a is one")
+        @test is_rejected(in_function("provides(x -> x > 0)\nx = a\nreturn x"), 2, "the result needs a name that no argument and no variable has, x is one")
+        # `requires` and `provides` are no names of a variable or of a function, but a field can have them.
+        @test is_rejected(in_function("x = requires(a)\nreturn a"), 2, "`requires` can not be a name here")
+        @test is_rejected("function provides(a::Int)\n    return a\nend", 1, "`provides` can not be a name here")
+        @test isempty(find_read_errors("struct Contract\n    requires::Int\n    provides::Bool\nend\nfunction f(c::Contract)\n    return c.requires\nend"))
+        # Only the join of the parts of a method reads the mark of an argument.
+        @test is_rejected(in_function("x = var\"#1\"\nreturn a"), 2, "a name can not be in quotes")
+    end
+
     @testset "a text with an error gives each error with its line" begin
         errors = find_read_errors("# a comment\nstruct A\n x::Dict{Int}\nend\n\nfunction f()\n return 1.5\nend\n")
         @test [error.line for error in errors] == [3, 7]

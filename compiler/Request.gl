@@ -487,7 +487,8 @@ end
 
 # The description of a type for the print of a value: a line with the count of the types that a value of it can reach, and then each type, the
 # first one first. A type has a line with its kind, its size and the name that Julia prints. An array has a line with the place of the type of
-# its elements, and a struct a line with the count of its fields and then a line for each: its offset, the place of its type and its name.
+# its elements, and a struct a line with the count of its fields and then a line for each: its offset and the place of its type. The print of
+# Julia shows no name of a field, so a new name of a field changes no description, and no code that holds one.
 function describe_type(program::Program, type::Int)
     types = [type]
     bytes = UInt8[]
@@ -511,8 +512,7 @@ function append_type_description!(bytes::Vector{UInt8}, program::Program, types:
         append_text!(bytes, combine_texts([make_number_text(length(layout.field_types)), "\n"]))
         for index in 1:length(layout.field_types)
             place = find_type_place!(types, layout.field_types[index])
-            append_text!(bytes, combine_texts([make_number_text(offsets[index]), " ", make_number_text(place), " ",
-                                               get_text(program.names, layout.field_names[index]), "\n"]))
+            append_text!(bytes, combine_texts([make_number_text(offsets[index]), " ", make_number_text(place), "\n"]))
         end
     end
 end

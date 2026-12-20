@@ -29,6 +29,8 @@ mutable struct StoredThing
     group::Int
     key::String
     content::String
+    requires::String
+    provides::String
     kind::Int
     owner::Int
     slot::Int

@@ -436,14 +436,14 @@ end
 # ----------------------------------------------------------------------------------------------------------------------------- the things
 
 # Remove what the new program does not have: the things without a line in `numbers`, and those whose definition stood in a file that was read and
-# does not stand there now.
+# does not stand there now. A struct with methods goes away too, and its methods stay: its thing is then a function.
 function remove_missing_things!(load::FileLoad)
     bound = load.bound
     for index in 1:load_things!(bound)
         thing = load_thing!(bound, index)
         state = get_state(load, index)
         is_gone = state == LOAD_MISSING
-        if state == LOAD_LISTED && thing.group != 0 && thing.kind != NODE_FUNCTION
+        if (state == LOAD_LISTED || state == LOAD_WITH_METHOD && is_struct_thing(thing)) && thing.group != 0 && thing.kind != NODE_FUNCTION
             group_state = get_state(load, thing.group)
             is_gone = group_state == LOAD_PLACED || group_state == LOAD_MISSING
         end
@@ -542,7 +542,7 @@ function load_definition!(load::FileLoad, file::LoadedFile, definition::Definiti
             return
         end
     end
-    set_content!(bound, index, print_content(names, tree, definition.notes))
+    set_definition_tree!(bound, index, tree, definition.notes)
     add_to_order!(load, file, index)
 end
 

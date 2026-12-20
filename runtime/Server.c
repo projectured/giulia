@@ -47,7 +47,7 @@ const char *get_executable_run_process(int64_t *size) {
 
 static void describe_fault(enum Outcome outcome) {
     int64_t size;
-    const char *text = get_fault(&size);
+    const char *text = get_fault_reason(&size);
     if (outcome == STACK_FULL) fprintf(stderr, "the stack is full");
     else fwrite(text, 1, size, stderr);
     fflush(stderr);

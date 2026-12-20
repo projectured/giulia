@@ -204,6 +204,98 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors(procedure * "function f()\n x = put([1], 2)\nend") == Dict("f()" => [(2, "put(Vector{Int}, Int) gives no value")])
     end
 
+    @testset "a condition is a Bool, and a `provides` names the result" begin
+        share = "function get_share(part::Int, whole::Int)\n requires(0 <= part && part <= whole)\n provides(share -> 0 <= share && share <= 100)\n" *
+                " return div(part * 100, whole)\nend"
+        @test isempty(find_check_errors(share))
+        @test find_check_errors("function f(a::Int)\n requires(a)\n provides(r -> r)\n return a\nend") ==
+              Dict("f(Int)" => [(2, "`requires` needs Bool, a gives Int"), (3, "`provides` needs Bool, r gives Int")])
+        @test find_check_errors("function f(a::Int)\n provides(r -> r > 0)\n a = a + 1\nend") ==
+              Dict("f(Int)" => [(2, "f(Int) gives no value, so its `provides` has no result to name")])
+        # The result has the type of the method. The errors keep the order of the lines.
+        @test find_check_errors("function f(a::Int)\n provides(r -> r > a + true)\n return a + true\nend") ==
+              Dict("f(Int)" => [(2, "`+` needs two numbers of one type, it gets Int and Bool"), (3, "`+` needs two numbers of one type, it gets Int and Bool")])
+        # An error in a condition is an error of its method, and a caller is blocked.
+        @test find_check_errors("function f(a::Int)\n requires(a)\n return a\nend\nfunction g()\n return f(1)\nend") ==
+              Dict("f(Int)" => [(2, "`requires` needs Bool, a gives Int")], "g()" => "f(Int)")
+    end
+
+    @testset "a condition only reads" begin
+        values, lists = "values::Vector{Int}", "lists::Vector{Vector{Int}}"
+        add_zero = "function add_zero!(values::Vector{Int})\n push!(values, 0)\n return true\nend\n"
+        first_part = "function first_part(lists::Vector{Vector{Int}})\n return lists[1]\nend\n"
+        wrap = "function wrap(values::Vector{Int})\n return [values]\nend\n"
+        libc = "const LIBC = \"libc.so.6\"\n"
+        # Two methods that call each other: the second one changes the argument that the first one gives it.
+        cycle = "function walk!(values::Vector{Int}, count::Int)::Bool\n if count == 0\n  return true\n end\n return step!(values, count - 1)\nend\n" *
+                "function step!(values::Vector{Int}, count::Int)::Bool\n if count == 1\n  push!(values, count)\n end\n return walk!(values, count)\nend\n"
+        many = join(("a$index::Vector{Int}" for index in 1:33), ", ")
+        touch_last = "function touch_last!($many)\n push!(a33, 0)\n return true\nend\n"
+        touch_last_slot = "touch_last!(" * join(fill("Vector{Int}", 33), ", ") * ")"
+        "The messages of the errors of `f`, which has some arguments and one condition, and can call some methods that have no error."
+        function find_condition_errors(methods, arguments, condition)
+            errors = find_check_errors(methods * "function f($arguments)\n $condition\n return 1\nend")
+            @test all(startswith("f("), keys(errors))
+            return [message for (_, found) in errors for (_, message) in found]
+        end
+        reads(message) = "a `requires` only reads, " * message
+        # Each form of a write or of an effect in the language, in the condition itself or in a method that it calls.
+        @testset "$condition" for (methods, arguments, condition, messages) in [
+                ("", values, "requires(pop!(values) > 0)", [reads("`pop!` changes values")]),
+                (libc, values, "requires(ccall((:abs, LIBC), Int32, (Int32,), Int32(1)) > Int32(0))", [reads("`ccall` has an effect outside of the program")]),
+                ("", values, "requires(objectid(values) != UInt64(0))", [reads("`objectid` has an effect outside of the program")]),
+                (add_zero, values, "requires(add_zero!(values))", [reads("add_zero!(Vector{Int}) can change values")]),
+                ("function set_first!(values::Vector{Int})\n values[1] = 0\n return true\nend\n", values, "requires(set_first!(values))",
+                 [reads("set_first!(Vector{Int}) can change values")]),
+                ("mutable struct Counter\n count::Int\nend\nfunction touch!(counter::Counter)\n counter.count = 1\n return true\nend\n", "counter::Counter",
+                 "requires(touch!(counter))", [reads("touch!(Counter) can change counter")]),
+                ("function clean()\n GC.gc()\n return true\nend\n", values, "requires(clean())", [reads("clean() can have an effect outside of the program")]),
+                ("function pin(values::Vector{Int})\n fix_address!(values)\n return true\nend\n", values, "requires(pin(values))",
+                 [reads("pin(Vector{Int}) can have an effect outside of the program")]),
+                ("function unpin(values::Vector{Int})\n free_address!(values)\n return true\nend\n", values, "requires(unpin(values))",
+                 [reads("unpin(Vector{Int}) can have an effect outside of the program")]),
+                (libc * "function has_text(text::String)\n return ccall((:strlen, LIBC), Int, (Ptr{UInt8},), text) > 0\nend\n", "text::String",
+                 "requires(has_text(text))", [reads("has_text(String) can have an effect outside of the program")]),
+                # A C function that the program declares pure changes nothing.
+                (libc * "const LIBC_strlen_is_pure = true\nfunction has_text(text::String)\n return ccall((:strlen, LIBC), Int, (Ptr{UInt8},), text) > 0\nend\n",
+                 "text::String", "requires(has_text(text))", []),
+                ("function stamp(values::Vector{Int})\n return objectid(values) != UInt64(0)\nend\n", values, "requires(stamp(values))",
+                 [reads("stamp(Vector{Int}) can have an effect outside of the program")]),
+                # A write of a part: the variable of a `for`, a part that a result gives, and a new array that holds an argument.
+                ("function zero_all!(lists::Vector{Vector{Int}})\n for list in lists\n  push!(list, 0)\n end\n return true\nend\n", lists,
+                 "requires(zero_all!(lists))", [reads("zero_all!(Vector{Vector{Int}}) can change lists")]),
+                (add_zero * first_part, lists, "requires(add_zero!(first_part(lists)))", [reads("add_zero!(Vector{Int}) can change lists")]),
+                (add_zero * wrap, values, "requires(add_zero!(wrap(values)[1]))", [reads("add_zero!(Vector{Int}) can change values")]),
+                (cycle, values, "requires(walk!(values, 3))", [reads("walk!(Vector{Int}, Int) can change values")]),
+                (touch_last, values, "requires(touch_last!($(join([fill("Int[]", 32); "values"], ", "))))", [reads("$touch_last_slot can change values")]),
+                # A write of a value that the condition or a method that it calls made.
+                (add_zero, values, "requires(add_zero!(copy(values)))", []),
+                (add_zero, values, "requires(add_zero!(Int[]))", []),
+                (wrap * "function add_list!(lists::Vector{Vector{Int}})\n push!(lists, Int[])\n return true\nend\n", values,
+                 "requires(add_list!(wrap(values)))", []),
+                ("function make_list(count::Int)\n list = Int[]\n for index in 1:count\n  push!(list, index)\n end\n return list\nend\n", "count::Int",
+                 "requires(length(make_list(count)) == count)", []),
+                (replace(cycle, " push!(values, count)\n" => " count = count + 0\n"), values, "requires(walk!(values, 3))", []),
+                (touch_last, values, "requires(touch_last!($(join(["values"; fill("Int[]", 32)], ", "))))", [])]
+            @test find_condition_errors(methods, arguments, condition) == messages
+        end
+        @test find_check_errors(add_zero * "function f(values::Vector{Int})\n provides(result -> add_zero!(result))\n return copy(values)\nend") ==
+              Dict("f(Vector{Int})" => [(2, "a `provides` only reads, add_zero!(Vector{Int}) can change result")])
+        # A condition with an error of its own gets no error of this rule, and a method with an error blocks the method whose condition calls it.
+        @test find_check_errors("function f(values::Vector{Int})\n requires(pop!(values))\n return 1\nend") ==
+              Dict("f(Vector{Int})" => [(2, "`requires` needs Bool, pop! gives Int")])
+        @test find_check_errors("function broken!(values::Vector{Int})\n push!(values, true)\n return true\nend\n" *
+                                "function f(values::Vector{Int})\n requires(broken!(values))\n return 1\nend") ==
+              Dict("broken!(Vector{Int})" => [(2, "this array needs Int, the value gives Bool")], "f(Vector{Int})" => "broken!(Vector{Int})")
+        # A condition that reaches its own method makes the method call itself, so the method needs a written result type.
+        through_condition = "function a(values::Vector{Int})::Bool\n push!(values, 0)\n return b(values) > 0\nend\n" *
+                            "function b(values::Vector{Int})\n requires(a(values))\n return 1\nend\n"
+        @test find_check_errors(through_condition) ==
+              Dict("a(Vector{Int})" => "b(Vector{Int})", "b(Vector{Int})" => [(0, "b(Vector{Int}) calls itself and has no written result type")])
+        @test find_check_errors(replace(through_condition, "function b(values::Vector{Int})\n" => "function b(values::Vector{Int})::Int\n")) ==
+              Dict("b(Vector{Int})" => [(2, "a `requires` only reads, a(Vector{Int}) can change values")])
+    end
+
     @testset "a variable has one type" begin
         @test find_check_errors("function f()\n x = 1\n x = true\n return x\nend") == Dict("f()" => [(3, "x is Int, the value gives Bool")])
         @test find_check_errors("function f(x::Int)\n x = x < 1\n return x\nend") == Dict("f(Int)" => [(2, "x is Int, the value gives Bool")])

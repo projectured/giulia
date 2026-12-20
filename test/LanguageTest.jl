@@ -54,6 +54,128 @@ end
                          "and none of them accepts fewer types"
 end
 
+@testset "a broken condition ends the run, as in stock Julia" begin
+    text = """
+    function get_share(part::Int, whole::Int)
+        requires(0 <= part && part <= whole)
+        provides(share -> 0 <= share && share <= 100)
+        return div(part * 100, whole)
+    end
+
+    function get_wrong_share(part::Int, whole::Int)
+        requires(whole > 0)
+        provides(share -> 0 <= share && share <= 100)
+        if part > 40
+            return 500
+        end
+        return div(part * 100, whole)
+    end
+
+    function show_share(share::Int)
+        if share == 50
+            return "half"
+        end
+        return "not half"
+    end
+
+    function share_of(part::Int, whole::Int)
+        return show_share(get_share(part, whole))
+    end
+
+    function wrong_share_of(part::Int, whole::Int)
+        return show_share(get_wrong_share(part, whole))
+    end
+
+    function run_good(text::String)
+        return share_of(30, 60)
+    end
+
+    function run_broken_requires(text::String)
+        return share_of(500, 100)
+    end
+
+    function run_division(text::String)
+        return share_of(5, 0)
+    end
+
+    function run_broken_provides(text::String)
+        return wrong_share_of(50, 100)
+    end
+
+    function run_good_provides(text::String)
+        return wrong_share_of(20, 100)
+    end
+
+    # The second `requires` runs only after the first one holds.
+    function get_second(values::Vector{Int}, place::Int)
+        requires(place >= 1)
+        requires(values[place] > 0)
+        return values[place]
+    end
+
+    function run_first_requires(text::String)
+        return show_share(get_second([50], 0))
+    end
+
+    function run_second_requires(text::String)
+        return show_share(get_second([-1], 1))
+    end
+
+    # A fault in a condition ends the run.
+    function run_fault_in_requires(text::String)
+        return show_share(get_second([50], 2))
+    end
+
+    # A `provides` reads each argument as it is at the `return`.
+    function count_up(count::Int)
+        provides(result -> result == count)
+        count = count + 1
+        return count
+    end
+
+    function run_changed_argument(text::String)
+        if count_up(49) == 50
+            return "half"
+        end
+        return "not half"
+    end
+
+    # A function that gives no value checks its `provides` at its end.
+    function add_half!(values::Vector{Int}, count::Int)
+        provides(length(values) <= 2)
+        for index in 1:count
+            push!(values, 50)
+        end
+    end
+
+    function run_end_of_function(text::String)
+        values = Int[]
+        add_half!(values, ncodeunits(text))
+        return show_share(values[1])
+    end
+
+    # A `provides` with a text as its result.
+    function get_name(count::Int)
+        provides(name -> ncodeunits(name) < 3)
+        if count > 2
+            return "abc"
+        end
+        return "ab"
+    end
+
+    function run_text_result(text::String)
+        return get_name(ncodeunits(text))
+    end
+    """
+    calls = [["run_good", "run_broken_requires", "run_division", "run_broken_provides", "run_good_provides", "run_first_requires",
+              "run_second_requires", "run_fault_in_requires", "run_changed_argument"] .=> "";
+             ["run_end_of_function" => "ab", "run_end_of_function" => "abc", "run_text_result" => "ab", "run_text_result" => "abc"]]
+    # A copy of a small function brings its checks.
+    for copy_limit in (100, 0)
+        @test find_differences(text, calls; copy_limit) == []
+    end
+end
+
 # The limits of each type of a number, as texts in the language.
 const LIMIT_VALUES = Dict(
     "Int" => ["0", "1", "-1", "2", "-3", "7", "100", "9223372036854775807", "(-9223372036854775807 - 1)", "2147483648", "-2147483649", "255", "256"],

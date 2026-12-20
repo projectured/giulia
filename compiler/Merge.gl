@@ -10,7 +10,9 @@ const PART_NAME = 1
 const PART_PLACE = 2
 const PART_CONTENT = 3
 const PART_SHORT_NUMBER = 4
-const PART_COUNT = 4
+const PART_REQUIRES = 5
+const PART_PROVIDES = 6
+const PART_COUNT = 6
 
 # A conflict, with the version of each side as an agent reads it in the merged program. The version is "" where a side deleted the thing.
 struct MergeConflict
@@ -66,7 +68,8 @@ function merge_things!(bound::BoundProgram, numbers::Vector{String}, versions::V
             short_number = ""
         end
         set_thing!(bound, numbers[item], get_merged_version(merge, item, PART_NAME), get_merged_version(merge, item, PART_PLACE),
-                   get_merged_version(merge, item, PART_CONTENT), short_number)
+                   get_merged_version(merge, item, PART_CONTENT), short_number, get_merged_version(merge, item, PART_REQUIRES),
+                   get_merged_version(merge, item, PART_PROVIDES))
     end
     for item in 1:length(places)
         give_short_number!(merge, item)
@@ -151,6 +154,17 @@ function choose_versions!(merge::Merge, item::Int)
         add_conflict!(merge, index, PART_CONTENT, source, "")
         content = source
     end
+    merged = DefinitionParts(content, choose_conditions!(merge, item, PART_REQUIRES, content), choose_conditions!(merge, item, PART_PROVIDES, content))
+    if !has_fitting_parts(merge, item, merged) || !has_fitting_parts(merge, item, find_conflict_source(merge, merge.conflicts, index, merged))
+        # The name of the result of a `provides` of one side is a name in the body of the other side. The definitions conflict.
+        thing = load_thing!(bound, index)
+        if !has_conflict(merge, index, PART_CONTENT)
+            add_conflict!(merge, index, PART_CONTENT, source, thing.content)
+        end
+        remove_number!(merge.taken_things, index)
+        merged = DefinitionParts(thing.content, thing.requires, thing.provides)
+    end
+    content = merged.content
     name = choose_version!(merge, item, PART_NAME, get_thing_name(bound, index))
     old_name = get_version(merge, item, 1, PART_NAME)
     if merge.is_request && source == "" && old_name != "" && !is_live(load_thing!(bound, index)) && has_new_version(merge, item, PART_NAME)
@@ -166,6 +180,156 @@ function choose_versions!(merge::Merge, item::Int)
     push!(merge.merged_versions, place)
     push!(merge.merged_versions, content)
     push!(merge.merged_versions, choose_version!(merge, item, PART_SHORT_NUMBER, get_short_number_text(load_thing!(bound, index))))
+    push!(merge.merged_versions, merged.requires)
+    push!(merge.merged_versions, merged.provides)
+end
+
+# Whether the parts of a thing make one definition that the reader accepts. The parts of one side always do, and no content is no definition.
+function has_fitting_parts(merge::Merge, item::Int, parts::DefinitionParts)
+    thing = load_thing!(merge.bound, merge.places[item])
+    if parts.content == "" || parts.requires == "" && parts.provides == ""
+        return true
+    elseif parts.content == thing.content && parts.requires == thing.requires && parts.provides == thing.provides
+        return true
+    elseif is_source_definition(merge, item, parts)
+        return true
+    end
+    names = merge.bound.program.names
+    reading = read_definitions(join_definition(names, parts.content, parts.requires, parts.provides), names)
+    return length(reading.definitions) == 1 && length(reading.error_lines) == 0
+end
+
+function is_source_definition(merge::Merge, item::Int, parts::DefinitionParts)
+    source = get_source_parts(merge, item)
+    return parts.content == source.content && parts.requires == source.requires && parts.provides == source.provides
+end
+
+function get_source_parts(merge::Merge, item::Int)
+    return DefinitionParts(get_version(merge, item, 0, PART_CONTENT), get_version(merge, item, 0, PART_REQUIRES), get_version(merge, item, 0, PART_PROVIDES))
+end
+
+# The parts of the definition that the conflicts of a thing show as the source: `parts`, with the source version of each part in conflict. A
+# conflict of the content shows the whole definition of the source.
+function find_conflict_source(merge::Merge, conflicts::Vector{OpenConflict}, index::Int, parts::DefinitionParts)
+    shown = DefinitionParts(parts.content, parts.requires, parts.provides)
+    for conflict in conflicts
+        if conflict.index == index && conflict.part == PART_CONTENT && conflict.source != ""
+            shown = find_source_parts(merge, conflict, shown)
+        elseif conflict.index == index && conflict.part == PART_REQUIRES
+            shown.requires = conflict.source
+        elseif conflict.index == index && conflict.part == PART_PROVIDES
+            shown.provides = conflict.source
+        end
+    end
+    return shown
+end
+
+function has_conflict(merge::Merge, index::Int, part::Int)
+    for conflict in merge.conflicts
+        if conflict.index == index && conflict.part == part
+            return true
+        end
+    end
+    return false
+end
+
+# The version of a part with conditions, for the merged content. Each part is merged alone. A thing that one side deleted has the conditions of
+# the side that kept it.
+function choose_conditions!(merge::Merge, item::Int, part::Int, content::String)
+    bound = merge.bound
+    index = merge.places[item]
+    thing = load_thing!(bound, index)
+    target = get_condition_part(thing, part)
+    source = get_version(merge, item, 0, part)
+    if content == ""
+        return ""
+    elseif thing.content == ""
+        return source
+    elseif get_version(merge, item, 0, PART_CONTENT) == "" || source == target || has_only_new_names(merge, item, part, source, true)
+        return target
+    elseif has_only_new_names(merge, item, part, target, false)
+        return source
+    end
+    add_conflict!(merge, index, part, source, target)
+    return target
+end
+
+# Whether one side changed a condition of a thing. A change of a condition is an edit of the definition, as a change of the body is.
+function has_new_conditions(merge::Merge, item::Int, is_source::Bool)
+    thing = load_thing!(merge.bound, merge.places[item])
+    for part in PART_REQUIRES:PART_PROVIDES
+        version = get_condition_part(thing, part)
+        if is_source
+            version = get_version(merge, item, 0, part)
+        end
+        if !has_only_new_names(merge, item, part, version, is_source)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a condition of one side is the one of each base, and only open names got their things. This is no edit, as for a content.
+function has_only_new_names(merge::Merge, item::Int, part::Int, condition::String, is_source::Bool)
+    content = load_thing!(merge.bound, merge.places[item]).content
+    if is_source
+        content = get_version(merge, item, 0, PART_CONTENT)
+    end
+    for base in 1:merge.base_count
+        old_condition = get_version(merge, item, base, part)
+        old_content = get_version(merge, item, base, PART_CONTENT)
+        if condition != old_condition && !is_bound_condition(merge, content, condition, old_content, old_condition, part, is_source)
+            return false
+        end
+    end
+    return true
+end
+
+# Whether a condition is an old one where open names got things. Each one stands in the content that it came with, so that the reader knows the
+# arguments, and only the uses of the conditions count.
+function is_bound_condition(merge::Merge, content::String, condition::String, old_content::String, old_condition::String, part::Int, is_source::Bool)
+    if content == "" || condition == "" || old_content == "" || old_condition == ""
+        return false
+    end
+    bound = merge.bound
+    names = bound.program.names
+    definition = read_content_text(bound, join_condition(names, content, part, condition))
+    old_definition = read_content_text(bound, join_condition(names, old_content, part, old_condition))
+    uses = collect_condition_uses(names, definition.tree)
+    old_uses = collect_condition_uses(names, old_definition.tree)
+    if length(uses) != length(old_uses)
+        return false
+    end
+    for index in 1:length(uses)
+        name = get_used_name(names, uses[index])
+        old_name = get_used_name(names, old_uses[index])
+        if is_open_name(names, old_name) && !is_open_name(names, name) && get_side_name(merge, name, is_source) == get_text(names, old_name)
+            set_used_name!(names, old_uses[index], name)
+        end
+    end
+    parts = split_definition(names, old_definition.tree, old_definition.notes)
+    if part == PART_REQUIRES
+        return parts.requires == condition
+    end
+    return parts.provides == condition
+end
+
+function join_condition(names::TextTable, content::String, part::Int, condition::String)
+    if part == PART_REQUIRES
+        return join_definition(names, content, condition, "")
+    end
+    return join_definition(names, content, "", condition)
+end
+
+function get_condition_part(thing::Thing, part::Int)
+    if part == PART_REQUIRES
+        return thing.requires
+    end
+    return thing.provides
+end
+
+function is_condition_part(part::Int)
+    return part == PART_REQUIRES || part == PART_PROVIDES
 end
 
 function get_short_number_text(thing::Thing)
@@ -208,7 +372,16 @@ function choose_content!(merge::Merge, item::Int)
     thing = load_thing!(merge.bound, index)
     source = get_version(merge, item, 0, PART_CONTENT)
     target = thing.content
-    if source == target || is_unchanged(merge, item, PART_CONTENT, source)
+    if source == target
+        return target
+    elseif is_deleted_against_conditions(merge, item, source, target)
+        add_conflict!(merge, index, PART_CONTENT, source, target)
+        if target != ""
+            return target
+        end
+        push!(merge.taken_things, index)
+        return source
+    elseif is_unchanged(merge, item, PART_CONTENT, source)
         return target
     elseif is_unchanged(merge, item, PART_CONTENT, target)
         if source == "" && (thing.kind == NODE_FUNCTION_NAME || thing.kind == KIND_GROUP || is_struct_thing(thing))
@@ -244,6 +417,18 @@ function choose_content!(merge::Merge, item::Int)
     end
     push!(merge.taken_things, index)
     return source
+end
+
+# Whether one side deleted a thing of a base, and the other side changed its conditions.
+function is_deleted_against_conditions(merge::Merge, item::Int, source::String, target::String)
+    if is_unchanged(merge, item, PART_CONTENT, "")
+        return false
+    elseif source == "" && target != ""
+        return has_new_conditions(merge, item, false)
+    elseif target == "" && source != ""
+        return has_new_conditions(merge, item, true)
+    end
+    return false
 end
 
 # Whether the content of a group has more than the line with its number.
@@ -356,7 +541,8 @@ function restore_thing!(merge::Merge, index::Int)
     for item in 1:length(merge.places)
         if merge.places[item] == index
             set_thing!(bound, get_text(bound.program.names, load_thing!(bound, index).number), get_merged_version(merge, item, PART_NAME),
-                       get_version(merge, item, 0, PART_PLACE), get_version(merge, item, 0, PART_CONTENT), get_short_number_text(load_thing!(bound, index)))
+                       get_version(merge, item, 0, PART_PLACE), get_version(merge, item, 0, PART_CONTENT), get_short_number_text(load_thing!(bound, index)),
+                       get_version(merge, item, 0, PART_REQUIRES), get_version(merge, item, 0, PART_PROVIDES))
             push!(merge.emptied_things, item)
         end
     end
@@ -383,6 +569,12 @@ function drop_double_method!(merge::Merge, index::Int)
             merge.conflicts = conflicts
             if method.content != other.content
                 add_conflict!(merge, other_index, PART_CONTENT, method.content, other.content)
+            end
+            if method.requires != other.requires
+                add_conflict!(merge, other_index, PART_REQUIRES, method.requires, other.requires)
+            end
+            if method.provides != other.provides
+                add_conflict!(merge, other_index, PART_PROVIDES, method.provides, other.provides)
             end
             remove_thing!(bound, index)
         end
@@ -462,8 +654,10 @@ function show_conflicts!(merge::Merge)
             push!(sources, source)
         end
         for conflict in conflicts
-            if conflict.part == PART_CONTENT && conflict.source != ""
-                set_content!(bound, conflict.index, conflict.source)
+            if conflict.part == PART_CONTENT && conflict.source != "" || is_condition_part(conflict.part)
+                thing = load_thing!(bound, conflict.index)
+                parts = DefinitionParts(thing.content, thing.requires, thing.provides)
+                set_definition_parts!(bound, conflict.index, find_conflict_source(merge, conflicts, conflict.index, parts))
             end
         end
         bind_open_names!(bound)
@@ -489,8 +683,20 @@ function is_given(bound::BoundProgram, index::Int)
     return false
 end
 
+# The content of the source in a conflict, with its own conditions when the source has the thing. Otherwise the content comes from another
+# method, and the conditions of `parts` stay: each one that differs has a conflict of its own.
+function find_source_parts(merge::Merge, conflict::OpenConflict, parts::DefinitionParts)
+    for item in 1:length(merge.places)
+        if merge.places[item] == conflict.index && get_version(merge, item, 0, PART_CONTENT) == conflict.source
+            return get_source_parts(merge, item)
+        end
+    end
+    return DefinitionParts(conflict.source, parts.requires, parts.provides)
+end
+
+# A version as an agent reads it. A version of conditions is the definition that has it.
 function show_version(bound::BoundProgram, conflict::OpenConflict, version::String)
-    if version == "" || conflict.part == PART_NAME
+    if version == "" && !is_condition_part(conflict.part) || conflict.part == PART_NAME
         return version
     elseif conflict.part == PART_PLACE
         return get_shown_name(bound, get_thing!(bound, get_number!(bound.program.names, get_text_part(version, 1, THING_NUMBER_SIZE))))

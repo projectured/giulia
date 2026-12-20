@@ -38,7 +38,7 @@ Only the server in the language has the next ways:
 | request | compile processes | `fork` | a share of the functions for each process. The blocks go into the code file. |
 | request | instance | the socket file `instances/<name>` | a request of the instance, and its answer. One connection at a time. ([InstanceRun.c](../../runtime/InstanceRun.c)) |
 | instance | the copy of the holder of the request | the same connection | during the code, a question of a tool with the words of a command, and its answer with JSON; after the answer of a request with an edit, the word `KEEP` or `DROP` of the copy ([instance.md](../package/runtime/instance.md#code-that-reads-and-changes-the-program)) |
-| instance | its backup | `fork`, and a pipe | `d` when the code ended well, or `f` with the outcome, the time and the reason; `w` before the answer of a request with an edit |
+| instance | its backup | `fork`, and a pipe | `d` when the code ended well, or `f` with the outcome, the time and the fault: its kind, two numbers and a text; `w` before the answer of a request with an edit |
 | server | instance | a pair of sockets | the end of the instance |
 | a request that adds or moves a branch | each request of `run` | the file `news`, which the requests watch | one byte: "look at your branch" |
 | keeper | the store | a watch of the file `store.sqlite-wal` | 10 s after a change, the keeper brings the log into the database |

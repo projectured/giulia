@@ -15,9 +15,42 @@ are those of `Outcome` in `runtime/Runtime.h`.
 @enum TestOutcome passed failed stack_full time_over stopped crashed
 
 """
+Why a run stopped, as data: the kind of the fault, the slot of the method of a broken condition with the place of the condition in its part, and
+the text of the fault: that of `error`, the value of a broken `provides`, or what a fault of the language says. A run that did not stop has the
+kind 0 and no text.
+"""
+struct RunFault
+    kind::Int
+    slot::String
+    place::Int
+    text::String
+end
+
+const NO_FAULT = RunFault(0, "", 0, "")
+
+is_no_fault(fault::RunFault) = fault.kind == 0 && isempty(fault.text)
+
+"The fault from the numbers of an answer of a run process. `slots` gives the slot of each number of the program table."
+function read_run_fault(slots, kind::Integer, first_number::Integer, text::String)
+    Compiler.is_condition_fault(kind) || return RunFault(kind, "", 0, text)
+    return RunFault(kind, slots[mod(first_number, Compiler.CONDITION_PLACE_UNIT)], div(first_number, Compiler.CONDITION_PLACE_UNIT), text)
+end
+
+"Why a run stopped, with the long numbers of things that `show_names` turns into names. A broken condition has the text of the condition."
+function describe_run_fault(checked::CheckedProgram, fault::RunFault)
+    Compiler.is_condition_fault(fault.kind) || return fault.text
+    return @lock COMPILER_LOCK begin
+        questions = use_questions!(checked)
+        (; bound) = questions
+        definition = Compiler.show_definition(bound, Compiler.find_slot_thing(bound, Compiler.get_number!(questions.program.names, fault.slot)))
+        Compiler.describe_broken_condition(questions.program, definition, fault.slot, fault.kind, fault.place, fault.text)
+    end
+end
+
+"""
 The result of a test. `signal` is the signal of a crash, or 0. `used_slots` holds the function in each
 slot that ran for the test, also when the test did not end. `selections` names each method that a call with values of open types
-selected, as `selected f(M)`. `reason` says why a test stopped.
+selected, as `selected f(M)`. `fault` says why a test stopped.
 """
 struct TestResult
     test::String
@@ -25,7 +58,7 @@ struct TestResult
     signal::Int
     used_slots::Set{String}
     selections::Set{String}
-    reason::String
+    fault::RunFault
 end
 
 "The signature of a test: no argument, and a `Bool` as its result."
@@ -49,13 +82,13 @@ function run_tests(runtime_path::String, store::Store, code::CodeUse, tests::Vec
     results = Dict{String,TestResult}()
     position = 1
     while position <= length(numbers)
-        test, outcome, signal, size, count, selection_size = numbers[position:position+5]
-        used_slots = Set(slots[number] for number in numbers[position+6:position+5+count])
-        position += 6 + count
+        test, outcome, signal, kind, first_number, _, size, count, selection_size = numbers[position:position+8]
+        used_slots = Set(slots[number] for number in numbers[position+9:position+8+count])
+        position += 9 + count
         selections = read_selections(slots, numbers[position:position+selection_size-1])
         position += selection_size
-        reason = String(reinterpret(UInt8, numbers[position:position+cld(size, 8)-1])[1:size])
-        results[slots[test]] = TestResult(slots[test], TestOutcome(outcome), signal, used_slots, selections, reason)
+        fault = read_run_fault(slots, kind, first_number, String(reinterpret(UInt8, numbers[position:position+cld(size, 8)-1])[1:size]))
+        results[slots[test]] = TestResult(slots[test], TestOutcome(outcome), signal, used_slots, selections, fault)
         position += cld(size, 8)
     end
     return [results[test] for test in tests]

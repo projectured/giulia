@@ -1,8 +1,9 @@
 # The language gets the values of Julia, and a library of its own
 
-> **Status (2026-12-17):** approved by the owner, who decided where the library comes from in a discussion on the same day. No step is done. It is the first of five language plans for the port of the
-> projectured editor. Step 1 can start at any time. The other steps start after the steps that section 9 names. Symbols, tuples and keyword
-> arguments come first, because the cells of the editor need them: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
+> **Status (2026-12-19):** approved by the owner, who decided where the library comes from in a discussion on 2026-12-17. Step 1, the probe, is done: ten functions in our own code give
+> the results of Julia for 220,000 random arguments, in at most 1.22 times its time. The probe found two limits, and the owner decided both on 2026-12-20: two `NaN`s are equal in the comparisons, and `sum`
+> of floats has one order on each processor. [Section 3](#what-the-probe-of-step-1-showed) has both. It is the first of five language plans for the port of the projectured editor. Symbols, tuples and keyword
+> arguments come after steps 2 to 4 of plan B and step 3 of plan C, because the cells of the editor need them in this order: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 
 ## 1. The goal
 
@@ -36,6 +37,8 @@ threads.
 | 6 | A tuple is like a struct without a name. | the same |
 | 7 | Keyword arguments: one small code for each set of keywords that callers give. It fills in the default values. | the same |
 | 8 | Print works as in Julia, but a name has no module. | the same |
+| 9 | Two `NaN`s are equal in a comparison with Julia, and a `NaN` with other bits shows in a count of its own. Each other float has the bits of Julia. | the owner, 2026-12-20, "yes" to the proposal of step 1 |
+| 10 | `sum` of floats has one order on each processor: the order of Julia with rows of 8 floats, as on a processor with AVX-512. So a kept result equals a new one on each machine. On a processor with AVX2, the result differs from Julia in the last bits. | the owner, 2026-12-20, "I agree" to the proposal of step 1 |
 
 All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
 
@@ -74,6 +77,108 @@ shows the layers behind one simple call:
 
 Two functions with one name count as one. The count reads a macro call as it is written.
 
+### What the probe of step 1 showed
+
+**Can our own simple code give the results of Julia? Yes, for the ten functions and 22 kinds of arguments, except the bits of a `NaN` that an addition makes. And it is as fast as Julia.**
+[library-in-own-code.jl](../../probe/library-in-own-code.jl) has the ten functions with other names, for the kinds of values that the editor gives them. [library-against-julia.jl](../../probe/library-against-julia.jl)
+gave each kind 10,000 random arguments with the seed 1: empty lists, the smallest and the largest integers, `NaN`s with many bits, `-0.0`, texts with characters of more than one byte and with
+bytes that are no character, and functions that throw or give no `Bool`. 7,932 of the 220,000 calls ended with an error in Julia. Julia v1.14.0-beta2, on an AMD Ryzen AI Max+ 395 (`znver5`), while
+other sessions gave the machine a load of about 12.
+
+| | Result |
+|---|---|
+| calls whose result or exception differs from Julia | 0 of 220,000 |
+| sums of floats whose result is a `NaN` with other bits | 661 of 10,000 |
+
+**The bits of a `NaN`.** On x86, an addition of two `NaN`s keeps the bits of its first operand. LLVM can swap the two operands, so Julia itself gives other bits for the same addition in another form of
+code:
+
+```julia
+a = reinterpret(Float64, 0x7ff8000000000001)
+b = reinterpret(Float64, 0x7ff8000000000002)
+a + b                  # 7ff8000000000001: the bits of a
+items[1] + b           # 7ff8000000000002: the bits of b, when items[1] is a
+```
+
+So no compiler can promise the bits of a `NaN` that an operation makes. The probe counts two `NaN`s as equal, and shows the other bits in a count of their own. A second sample of 20,000 random
+lists had 5,783 sums with other bits, and each of them has two or more `NaN`s among its elements, or an `Inf` and a `-Inf`. **The owner, 2026-12-20,** agreed to this proposal: two `NaN`s are equal in a comparison with Julia (decision 9).
+Each other float must still have the bits of Julia (decision 4).
+
+**The order of `sum`.** Julia adds a list of fewer than 16 floats in its order. It cuts a longer list in halves, down to parts of at most 1,024 floats, and it adds each part in a loop with `@simd`. On this
+processor, LLVM makes this loop into four rows of 8 floats, then one row of 4 floats, then one float after the other. A row ends as two halves that are added, until one float is left. The own code
+copies this order, with the 8 as a constant. Without a `NaN`, it gives the bits of Julia for each length from 1 to 5,000 and for 300 lengths up to 200,000. On a processor with AVX2, a row has 4 floats, so Julia gives other bits there. **The owner, 2026-12-20,**
+chose one width on each processor (decision 10): rows of 8. The other way was the width of the processor that runs the program. It gives the bits of Julia on each machine, but a result that
+Giulia keeps on one machine could then differ from a new result on another machine.
+
+**The times.** Each time is the least of the rounds in 0.5 s, in ns for one call. Julia and the own code ran in turns.
+
+| Kind | Julia, 10 elements | Own, 10 | Own / Julia | Julia, 10,000 elements | Own, 10,000 | Own / Julia |
+|---|---|---|---|---|---|---|
+| `sum(::Vector{Int})` | 2.94 | 2.94 | 1.00 | 447 | 298 | 0.67 |
+| `sum(::Vector{Float64})` | 3.75 | 3.75 | 1.00 | 441 | 450 | 1.02 |
+| `sort!(::Vector{Int})` | 11.8 | 11.8 | 1.00 | 50,300 | 46,400 | 0.92 |
+| `sort!(::Vector{Float64})` | 21.7 | 23.3 | 1.08 | 64,000 | 75,600 | 1.18 |
+| `sort!(::Vector{String})` | 62.9 | 65.7 | 1.05 | 983,000 | 1,010,000 | 1.03 |
+| `map(abs, ::Vector{Int})` | 9.1 | 9.0 | 0.99 | 1,140 | 1,100 | 0.96 |
+| `map(ncodeunits, ::Vector{String})` | 10.0 | 10.0 | 1.00 | 3,780 | 3,690 | 0.98 |
+| `filter(iseven, ::Vector{Int})` | 19.3 | 8.57 | 0.44 | 2,870 | 2,920 | 1.02 |
+| `filter(f, ::Vector{String})` | 26.7 | 13.3 | 0.50 | 11,500 | 8,620 | 0.75 |
+| `findfirst(==(x), ::Vector{Int})` | 2.86 | 2.14 | 0.75 | 2,100 | 2,080 | 0.99 |
+| `findfirst(==(x), ::Vector{String})` | 24.3 | 17.1 | 0.71 | 16,500 | 16,800 | 1.02 |
+| `findfirst(::String, ::String)` | 12.2 | 6.84 | 0.56 | 22.7 | 23.6 | 1.04 |
+| `split(::String, ::Char)` | 79.5 | 38.7 | 0.49 | 29,000 | 20,300 | 0.70 |
+| `split(::String, ::String)` | 32.6 | 21.9 | 0.67 | 14,400 | 12,200 | 0.85 |
+| `join(::Vector{String}, ::String)` | 108 | 32.5 | 0.30 | 79,900 | 32,300 | 0.40 |
+| `join(::Vector{SubString{String}}, ::String)` | 136 | 40.0 | 0.29 | 177,000 | 96,400 | 0.54 |
+| `join(::Vector{Int}, ::String)` | 213 | 118 | 0.55 | 226,000 | 159,000 | 0.70 |
+| `replace(::String, ::Pair{String,String})` | 14.2 | 10.0 | 0.71 | 11,400 | 11,200 | 0.98 |
+| `replace(::String, ::Pair{Char,Char})` | 8.46 | 5.38 | 0.64 | 21,800 | 20,700 | 0.95 |
+| `push!(::Vector{Int}, ::Int)`, 10 or 10,000 times | 37.5 | 23.8 | 0.63 | 8,880 | 10,700 | 1.20 |
+| `push!(::Vector{String}, ::String)`, 10 or 10,000 times | 48.0 | 32.0 | 0.67 | 18,200 | 22,300 | 1.22 |
+| `string(::Int)`, one random number | 12.6 | 12.3 | 0.98 | | | |
+
+`findfirst(::String, ::String)` with 10,000 elements finds its pattern near the start, so it measures the start of the search. The own `join` is faster because it counts the bytes first and makes
+the text in one piece. Julia writes into a buffer that grows.
+
+**What the own code needed to be fast.** Three first forms were too slow. Each one got fast with a part that the plan gives the language in any case:
+
+| Function | First form | Change | Own / Julia, 10,000 elements |
+|---|---|---|---|
+| `sum` of floats | 4.21: the 32 sums in an array | the four rows are tuples, so they stay in the registers | 1.02 |
+| `string(::Int)` | 2.78 for one number: an array, then a text from it | a new text that the code fills, two digits in each step, and the number of digits from the bits | 0.98 |
+| `replace` of texts | 1.72: one byte after the other into an array | a copy of each block of bytes | 0.98 |
+
+So the machine of Giulia must give a new text that the code fills before another code reads it. The compiler must leave out the check of an index where the loop itself proves the index, and keep
+a tuple of floats in the registers.
+
+**The lines.** The lines of Julia count each method that the type analysis of Julia reaches from the call, also the ones that only an error reaches, such as the print of a message.
+[count-library-calls.jl](../../probe/count-library-calls.jl) counts them. Each line of the own code counts, except empty lines and comments.
+
+| Function | Own code, lines | Julia, methods and lines |
+|---|---|---|
+| `sum` | 65: 5 for integers, 60 for the order of floats | `Vector{Int}`: 120 and 233. `Vector{Float64}`: 123 and 236 |
+| `sort!` | 158 | `Vector{Int}`: 515 and 2,004. `Vector{Float64}`: 758 and 3,072. `Vector{String}`: 227 and 709 |
+| `map` | 9 | 81 and 176 |
+| `filter` | 11 | 166 and 525 |
+| `findfirst` | 11, and the texts | `==(x)` of a `Vector{Int}`: 47 and 81. `(::String, ::String)`: 192 and 539 |
+| `split` | 16, and the texts | `Char`: 418 and 1,513. `String`: 426 and 1,635 |
+| `join` | 22 | `Vector{String}`: 263 and 903. `Vector{Int}`: 348 and 1,234 |
+| `replace` | 52, and the texts | `Pair{String,String}`: 459 and 1,561. `Pair{Char,Char}`: 451 and 1,462 |
+| `push!` | 9 | 122 and 317 |
+| `string(::Int)` | 29 | 217 and 673 |
+| the texts, which `findfirst`, `split` and `replace` share | 129 | |
+| all ten | 511 | |
+| the machine: the room of an array, `memchr`, `memcmp` and a copy of bytes, which are C in Giulia | 50 | |
+
+**Rules of Julia that the own code copies.** The code of Julia has these rules, and a simple function does not:
+
+- A pattern of one character is found as a character, so it must start a character of the text. A longer pattern is found as bytes, also in the middle of a character, in a text with bytes that are
+  no character.
+- `findfirst` of a text gives a range whose end is the first byte of the last character of the pattern.
+- An empty part of `split` has the place 0 in its text, and not the place where it is.
+- `sort!` puts each `NaN` at the end, in the order of the list, and `-0.0` before `0.0`.
+- `sum` of floats has the order above.
+
 ## 4. What the language gets
 
 | Part | Syntax |
@@ -96,7 +201,8 @@ Two functions with one name count as one. The count reads a macro call as it is 
 ## 5. The values
 
 **Floats.** Each operation is the one of the processor, in the order of the program. The compiler never changes the order, and it never joins two operations to one that rounds
-in another way. So the result has the bits of Julia. The tests compare bits, and not the printed number.
+in another way. So the result has the bits of Julia. The tests compare bits, and not the printed number. Two `NaN`s are equal, because LLVM
+gives no rule for the bits of a `NaN` that an operation makes (decision 9).
 
 **Characters and texts.** A character has the 32 bits of Julia. An index into a text counts bytes, as in Julia, so `text[3]` can be an error in the middle of a character.
 
@@ -172,7 +278,8 @@ function Base.sum(items::Vector{T}) where {T}
 end
 ```
 
-**This code is wrong for floats.** Julia adds a long list of floats in parts, so the last digits differ. The test against Julia finds this, and the function must add in the same order. This is why
+**This code is wrong for floats.** Julia adds a long list of floats in parts, so the last digits differ. The test against Julia finds this, and the function must add in the same order. The
+order has rows of 8 floats on each processor (decision 10). This is why
 each function has such a test.
 
 **The copies from Julia.** The licences were read in `THIRDPARTY.md` and in the files of Julia 1.14:
@@ -203,7 +310,8 @@ The compiler itself uses the old language until the end of this plan. Its own ta
 
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit.
 
-- [ ] **Step 1: the probe.** Ten functions of the library in our own code, as ordinary Julia functions with other names: `sum`, `sort!`, `map`, `filter`, `split`, `join`, `replace`, `findfirst`, `push!` and `string` for whole numbers.
+- [x] **Step 1: the probe.** Done on 2026-12-19. [Section 3](#what-the-probe-of-step-1-showed) has the results. The plan stopped here for two decisions of the owner. The owner decided both on
+  2026-12-20: two `NaN`s are equal (decision 9), and `sum` of floats has rows of 8 on each processor (decision 10). Ten functions of the library in our own code, as ordinary Julia functions with other names: `sum`, `sort!`, `map`, `filter`, `split`, `join`, `replace`, `findfirst`, `push!` and `string` for whole numbers.
   Each one runs beside that of Julia.
   *Done when* this plan has their lines and their times, and 10,000 random arguments for each function give equal results. **If a function can not be equal, or needs more than 1.5 times the time of Julia, the plan stops for a
   decision of the owner.**

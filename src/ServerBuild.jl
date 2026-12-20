@@ -105,7 +105,7 @@ function check_server(source::String, starts::Vector{Pair{Int,String}})
     isempty(reading.error_lines) || fail([string(find_source_line(source, starts, findfirst_line(source, line)), ": ", message)
                                           for (line, message) in zip(reading.error_lines, reading.error_messages)])
     for (index, definition) in enumerate(reading.definitions)
-        Compiler.set_definition!(program, definition.slot, Compiler.get_definition_text(reading, index))
+        Compiler.set_definition!(program, definition.slot, Compiler.get_read_definition_text(reading, index))
     end
     Compiler.update_program!(program)
     errors = String[]

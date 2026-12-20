@@ -91,7 +91,6 @@ static void read_description(Printer *printer, const char *description) {
             for (int64_t field = 0; field < type->field_count; field++) {
                 type->offsets[field] = read_description_number(&place);
                 type->types[field] = read_description_number(&place);
-                free(read_description_name(&place));
             }
         }
     }

@@ -125,10 +125,20 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
             text = replace(TWO_GROUPS, "\n# group state.gl" => "\n" * method * "\n# group state.gl")
             @test set_whole(text) == ["added State(Int)"] && show() == text
             @test set_whole(text) == [] && set_whole(show("motion.gl"), "motion.gl") == [] && show() == text
-            # Without the struct, the method belongs to a function.
+            # Without the struct, the method belongs to a function: the thing of the struct, with its number. The text with the numbers gives the same.
+            number = find_number(server, "State")
+            numbered = replace(show("--numbers"), r"struct State[₀-₉]*\n.*?\nend\n\n"s => "")
             without = replace(text, r"struct State\n.*?\nend\n\n"s => "")
             set_whole(without)
             @test show() == without && length(Giulia.find_things(get_checked_program(server.store, "main"), "State")) == 1
+            @test find_number(server, "State") == number && set_whole(numbered) == []
+        end
+        with_two_groups() do server, ask, show
+            set_whole(text, group...) = find_changes(ask("set", "main", group..., "--whole"; input = text))
+            set_whole(replace(TWO_GROUPS, "\n# group state.gl" => "\nfunction State(position::Int)\n    return State(position, 1)\nend\n\n# group state.gl"))
+            number = find_number(server, "State")
+            set_whole(replace(show("--numbers"), r"struct State[₀-₉]*\n.*?\nend\n\n"s => ""))
+            @test !contains(show(), "struct State") && contains(show(), "function State(position::Int)") && find_number(server, "State") == number
         end
         # A method that makes the value with `new` stands inside its struct, and a whole text without it deletes it.
         with_two_groups() do server, ask, show
