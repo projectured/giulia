@@ -326,9 +326,10 @@ agreed that the table leaves this plan, because it needs functions as values (10
   *Done 2026-12-19* on the branch `program-by-code`, see 10.6. The three conditions hold, and each read gives in code what its command gives.
 - [ ] **Step 7: the proof, the measures and the comparison.** Section 11, with a report in this plan.
   *Parts 1 to 3 done 2026-12-19* on the branch `proof-of-the-tools`, see 10.8. The proof found a fault of the rule of a variable of a loop. The
-  owner chose the rule of Julia, and the fix is done, see 10.9. Three decisions of the owner are open: the limit of memory of ExplanationTest,
-  which the fix passes (10.9); the limits of `list` in measure 1 and of measure 5, which do not hold; and the word for part 4, the comparison
-  with agents.
+  owner chose the rule of Julia, and the fix is done, see 10.9. The answer of `evaluate` shows at most 10,000 bytes of a value, as the owner
+  agreed, and the proof of 200 rounds then has no difference, see 10.10. Three decisions of the owner are open: the limit of memory of
+  ExplanationTest, which the fix passes (10.9); the limits of `list` in measure 1 and of measure 5, which do not hold; and the word for part 4,
+  the comparison with agents.
 
 ### 10.1 What step 1 gave
 
@@ -1225,6 +1226,19 @@ seed 1108 eight times, the proof of 200 rounds, and the 38 files.
     less than 0.1 s. Above it, the model keeps the start that the answer shows, and the instance must give `time_over` with the variables from
     before the request, or a text with the same start. The comparison counts these requests as `long_prints`.
   - A read of a variable has `--time 1`, and a read that ends with `time_over` gives the text `:time_over`, which only a `LongPrint` accepts.
+
+**The results, 2026-12-20** (commit 052c8e5):
+
+| Test | Result |
+| --- | --- |
+| InstanceCommandTest, InstanceTest, InstanceComparisonTest, RequestTest, DocumentationTest, BuildTest | pass, 2,419 checks |
+| seed 1108 of the comparison `instances`, after the bound of the model | 4 of 4 runs with no difference, 43.2 to 95.2 s |
+| comparison `instances`, 200 rounds, 4 processes | no difference; 10,000 requests, 2,185.9 s; `long_prints` 0, `scope_differences` 9, `unchecked_values` 4 |
+| the 38 files, 6 processes | 36 pass, 70,934 checks. ExplanationTest goes over its 3,000 MB, as in 10.9. SeedTest needs 60.4 s, over its limit of 60 s |
+| SeedTest alone, two times | 58.3 s and 56.9 s. Before the change it needed 52.5 to 59.5 s, so it was close to its limit already |
+
+`long_prints` counts only the value of a request, and no request of the proof ends with a value whose print has more than 20 MB. In seed 1108,
+a variable holds the long value: a run before a fix of the type of the kept texts stopped at the `LongPrint` of a variable.
 
 ## 11. The proof and the measures
 
