@@ -84,6 +84,8 @@ end
 # Add a copy of each small function that the first function calls, a caller of each other one, and the helpers. Return the text for LLVM,
 # or "" when an answer is not known yet.
 function finish_module!(writer::ModuleWriter)
+    requires(length(writer.callers) == length(writer.slots))
+    provides(result -> result != "" || writer.program.needed != 0)
     program = writer.program
     last_copy = length(writer.slots)         # the copies add the functions that they call after these
     place = 2

@@ -430,6 +430,8 @@ const ROLE_TEST = "test"
 const ROLE_OTHER = "other"
 
 function compute_name_role(program::Program, name::Int)
+    requires(name >= 1 && name <= length(program.names.texts))
+    provides(result -> result == "" || result == ROLE_TEST || result == ROLE_OTHER)
     shown_name = ask_shown_name(program, name)
     if shown_name == ""
         return ""
@@ -446,6 +448,9 @@ end
 
 # Say that a name does not mean what a use needs. `start` starts the message about a name that nothing has.
 function describe_missing_thing(program::Program, name::Int, start::String, role::String)
+    requires(name >= 1 && name <= length(program.names.texts))
+    requires(role != "")
+    provides(result -> ncodeunits(result) > 0)
     text = get_text(program.names, name)
     if !is_thing_number(text)
         return combine_texts([start, text])
@@ -521,6 +526,7 @@ function mark_readers!(program::Program, number::Int, marked::Vector{Int})
 end
 
 function answer_waiting!(program::Program)
+    provides(length(program.waiting) == 0)
     while length(program.waiting) > 0
         find_answer!(program, pop!(program.waiting))
     end
@@ -528,6 +534,8 @@ end
 
 # The name of a set of functions of the compiler: the numbers of their names.
 function find_marked_parts!(program::Program)
+    requires(length(program.part_marks) <= length(program.part_names))
+    provides(result -> result >= 1 && result <= length(program.names.texts))
     bytes = UInt8[]
     marks = copy_marks(program)
     for index in 1:length(marks)
@@ -540,6 +548,8 @@ function find_marked_parts!(program::Program)
 end
 
 function compute_text(program::Program, kind::Int, name::Int)::String
+    requires(kind >= 1 && kind <= KIND_COUNT)
+    requires(name >= 1 && name <= length(program.names.texts))
     if kind == ASK_TREE
         return compute_tree(program, name)
     elseif kind == ASK_LAYOUT

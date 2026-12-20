@@ -1604,7 +1604,10 @@ after a rename:           the caller broke `0 <= part && part <= whole` of `comp
   ([decision 50](#50-a-fault-is-an-exception)), the exception holds this data, and its text is made when the program shows it, as `showerror` of Julia
   makes the text of a `BoundsError`.
 - **The value of a `provides`:** the code passes the address of a record in the stack, with the description of the type of the result that
-  `print_value` reads. The description has no name of a field, because the print of Julia shows none, so a new name of a field compiles nothing.
+  `print_value` reads. A struct without fields has no value in memory, so its record has only the description. The description has no name of a
+  field, because the print of Julia shows none, so a new name of a field compiles nothing. It names a struct by the name that a person sees,
+  through the input `ASK_NAME`: a long number differs in each store, so the code of one program would differ between two stores, and an executable
+  has no server that turns the long number into a name. So a new name of a struct compiles again each method whose `provides` gives a value of it.
 - **Rejected:** a table of the texts of the conditions in each run, which the server writes with the names of the start of the run. Its names go stale
   when the program changes under a running instance, and the server must write it for each version of a program, also when no condition breaks.
   **Rejected:** the text of a condition in the code, because a new name of an argument then compiles the method again.
@@ -1889,6 +1892,29 @@ giulia test main --safety 0      none; the checks of the language, such as an in
   condition and of each caller that holds a copy of it. The store has one more row in `readers` for each record that read a setting.
 - **Shown by:** "a request runs at its safety level" in [NewServerTest.jl](../../test/NewServerTest.jl), and "an executable checks the conditions of
   its safety level, with their texts from the build" in [BuildTest.jl](../../test/BuildTest.jl).
+
+## 114. The compiler checks the conditions of its own source
+
+**Built** in part 1 of step 6 of [a method says what it requires and provides](../../plan/pending/a-method-says-what-it-requires-and-provides.md).
+**That the conditions of step 1 go into the source of the compiler: the plan, which the owner approved. Which ones stay out, and the way the
+compiler in Julia runs them: a proposal.**
+
+- **Which conditions:** those that the assistant wrote for 50 methods in step 1 of the plan, and that the plan can say. The compiler checks each one
+  by rule 2 ([decision 105](#105-the-summary-of-a-method-comes-from-the-local-facts-of-each-method-that-it-reaches)) in the compiler program and in
+  the server program, because a file of `compiler/` belongs to both. A condition that it refuses in one of them stays out. The form `--source` of
+  [conditions-of-50-methods.jl](../../probe/conditions-of-50-methods.jl) writes them, and its list `LEFT_OUT` names those that stay out, with
+  the reason.
+- **Where they run:** at level 2 in each place where the compiler runs: in its machine code in the package, in the compiler in Julia, and in the
+  server in the language, which compiles the files of `compiler/` too. [CompilerInJulia.jl](../../src/CompilerInJulia.jl) includes each file
+  through `add_condition_checks` of [ConditionChecks.jl](../../src/ConditionChecks.jl), which stock Julia uses for a program of the language too.
+  So a broken condition stops the build of the package, and not only a later run.
+- **Why:** the compiler is the largest program of the language, and its tests run each day. Its conditions show what stage 1 gives: the count of
+  the faults of step 6 puts random faults into it, and measure 6 is the cost of its checks.
+- **Rejected:** a `requires` and a `provides` that do nothing in Julia. The machine code of the compiler comes from a run of the compiler in
+  Julia, so a fault there would reach the machine code without a stop.
+- **Cost:** a call of a method with a condition runs its checks at each level of the compiler, which is 2. Measure 6 of the plan has the time.
+- **Shown by:** "the compiler compiles itself" in [SelfCompileTest.jl](../../test/SelfCompileTest.jl), which compiles the source with its
+  conditions, and each test file, which runs the machine code of the compiler with its checks.
 
 ## Open decisions
 

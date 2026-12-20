@@ -823,7 +823,7 @@ the checks of the threads. The owner then said yes to the land and the push of s
 
 The design below is **a proposal** of the assistant, inside the approved step 6. Step 6 has four parts, each with a commit of its own.
 
-**Part 1: the conditions in the source of the compiler.**
+**Part 1: the conditions in the source of the compiler.** Done: see [section 25](#25-the-results-of-step-6).
 
 - [probe/conditions-of-50-methods.jl](../../probe/conditions-of-50-methods.jl) gets a third form, `--source <checkout>`. It writes each
   condition of the class `said` into the source of the checkout, as the first lines of the body of its method: `requires(text)`, or
@@ -859,7 +859,7 @@ run reads the output of the test process: a broken condition there names a slot 
 condition, and how many of these name the function with the fault, a function that calls it, or one that it calls, by the calls of the compiler
 program. The count has no limit.
 
-**Part 4: the measures** of section 11, in a new probe [condition-measures.jl](../../probe/condition-measures.jl):
+**Part 4: the measures** of section 11, in a new probe, `probe/condition-measures.jl`:
 
 1. **Measure 1:** the other plans also changed the compiler since step 1, so the measure takes each land of this plan alone: `bee758b` for
    steps 1 to 3, `3c1515b` for step 4 and `932e76e` for step 5. The machine code of the compiler before and after each land compiles the same
@@ -870,3 +870,42 @@ program. The count has no limit.
    exists, and then the time of `test --safety 1` after one more `test`.
 4. **Measure 5:** the executable of a program without conditions, before and after each land of this plan, as in measure 1.
 5. **Measure 6:** the compile of the same source by the machine code of the compiler with its conditions, built at level 2 and at level 0.
+
+## 25. The results of step 6
+
+### Part 1: the conditions in the source of the compiler
+
+- The form `--source` of the probe wrote 79 conditions into 45 methods in 21 files of `compiler/`, and 4 helpers. The compiler refused 6 conditions,
+  which the list `LEFT_OUT` of the probe names:
+
+  | Method | Condition | Why the compiler refuses it |
+  |---|---|---|
+  | `ask_layout` | `ask_tree(program, name).kind == NODE_STRUCT \|\| ...` | `ask_tree` can ask the method again, and the compiler then needs a written result type |
+  | `compute_function` | `result != "" \|\| program.needed != 0 \|\| ask_tree(program, slot).kind != NODE_FUNCTION` | the same |
+  | `change_uses!` | `!has_use_of(bound, index, from, is_field)` | `has_use_of` can change `bound` in both programs |
+  | `sort_things` | `is_sorted_things(bound, result)` | `load_thing!` reads the store in the server program, so it can change `bound` there |
+  | `remove_links!` | `length(load_thing!(bound, index).uses) == 0 && ...` | the same |
+  | `add_links!` | `definition.tree.kind == NODE_FUNCTION_NAME \|\| load_thing!(bound, index).slot != 0` | the same |
+
+- **Faults that part 1 found:**
+  1. **The code of a `provides` held the long number of a struct.** The check of a `provides` puts the description of the type of the result into
+     the code, and the description named a struct by the long number of its thing. Each store gives other long numbers, so two clones made other
+     code for `parse_expression!` and `merge_things!`, and the seed had no fixed point: the seed test failed. An executable also showed the long
+     number: `with share = ~iercpfqb38(500)`. Now `get_julia_type_name` gives the name that a person sees, through `ask_shown_name`. **This
+     changes a rule of the decision about the value of a `provides`: a new name of a struct now compiles again each method whose `provides` gives
+     a value of it. It is a proposal of the assistant, and it waits for the word of the owner.**
+  2. **A `provides` with a result of a struct without fields gave no value.** The check made a record only for a type with data, so the reason had
+     no `, with r = S2()`, which stock Julia gives. Now the record of such a type has only the description. The proof of part 2 found this.
+  3. The test helper [JuliaReader.jl](../../test/JuliaReader.jl) had no node kinds for `requires` and `provides`, so the printer and the reader
+     comparisons stopped at each text of the compiler with a condition.
+  4. The test "a change without an effect in many functions of the compiler" put an array before the conditions of a method, where the compiler
+     refuses a statement.
+  5. The local Julia 1.14 warns at the precompile when one statement makes two `include` calls with a `mapexpr`: `_record_include_mapexpr!` of
+     `base/loading.jl` reads its table in the world of the statement. `CompilerInJulia` runs each `include` in the newest world. The fault is in
+     Julia, and is not a part of this plan.
+- Reader seed 1005 has a difference of the kind of the known seeds 1004 and 1007: the reader refuses `function get_last_number(node::Node)::` with
+  a type on the next line, which Julia reads. The random text comes from the source of the compiler, which has other bytes now.
+- **The checks of part 1**, with the new seed: the 38 test files pass, with 70,498 checks. 8 rounds of each of the 20 other comparisons give no
+  difference, except `reader` at the seeds 1004, 1005 and 1007, and `servers` and `store` at the seed 1003. The code of `main` at `d8cb361` gives
+  the same difference at the seed 1003: the server in the language checks `f₂₃(k₂₇)` in a `provides` as the call of a struct with 3 fields, and
+  the server in Julia as the call of a method. It is the known fault of `main` of a struct with methods.

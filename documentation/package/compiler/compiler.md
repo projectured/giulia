@@ -21,6 +21,13 @@ and does the work with the outer world.
 So each server gives the compiler the same input, and each server gets the same result. This rule lets the project run two servers
 on one compiler ([server.md](../server/server.md), [julia-package.md](../julia/julia-package.md)).
 
+## The conditions in its source
+
+Some methods of the compiler say what they require from their caller and what they provide, as each program of the language can
+([decision 114](../../design/architecture-decisions.md#114-the-compiler-checks-the-conditions-of-its-own-source)). The checks run at level 2
+in each place where the compiler runs: in its machine code, in the compiler in Julia, and in the server in the language, which compiles the files
+of `compiler/` too. A file of `compiler/` belongs to the compiler program and to the server program, so a condition there must only read in both.
+
 ## From a text to machine code
 
 ```

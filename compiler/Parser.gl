@@ -474,6 +474,7 @@ end
 
 # An expression, or an assignment. With `has_list`, values with a comma between them are one value.
 function parse_expression!(parser::Parser, has_list::Bool)::Node
+    provides(result -> parser.place >= 1 && parser.place <= length(parser.tokens))
     start = get_token(parser)
     left = parse_operation!(parser, RANK_PAIR)
     if has_list && is_sign(get_token(parser), NAME_COMMA)
@@ -1176,6 +1177,8 @@ end
 
 # The byte that a letter after a `\` means, or 0.
 function find_escaped_byte(letter::Int)
+    requires(letter >= 0 && letter <= 255)
+    provides(result -> result >= 0 && result <= 127)
     if letter == 110
         return 10
     elseif letter == 116

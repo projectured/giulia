@@ -412,6 +412,8 @@ end
 
 # `motion.gl` for `motion₅₀.gl`.
 function remove_group_number(name::String)
+    requires(ncodeunits(name) >= 4 && get_text_part(name, ncodeunits(name) - 2, ncodeunits(name)) == ".gl")
+    provides(result -> ncodeunits(result) >= 4 && get_text_part(result, ncodeunits(result) - 2, ncodeunits(result)) == ".gl")
     start = remove_group_ending(name)
     place = find_short_number(start)
     if place == 0

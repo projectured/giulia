@@ -14,6 +14,7 @@ end
 
 # Whether a byte is one of those in a text.
 function is_byte_in(byte::Int, text::String)
+    requires(byte >= -1 && byte <= 255)
     for index in 1:ncodeunits(text)
         if get_byte(text, index) == byte
             return true
@@ -52,6 +53,7 @@ function append_number!(bytes::Vector{UInt8}, number::Int)
 end
 
 function make_text(bytes::Vector{UInt8})
+    provides(result -> ncodeunits(result) == length(bytes))
     return String(copy(bytes))
 end
 

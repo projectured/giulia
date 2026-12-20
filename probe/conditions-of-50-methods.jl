@@ -16,9 +16,11 @@
 #
 # Run: julia --startup-file=no probe/conditions-of-50-methods.jl
 #      julia --startup-file=no probe/conditions-of-50-methods.jl --write <folder>
+#      julia --startup-file=no probe/conditions-of-50-methods.jl --source
 # The second form writes the files of the compiler with the checks into `<folder>/compiler`. It writes each condition of the class `said`
 # that rule 2 passes in the compiler program: a `requires` after the signature, and a `provides` before each `return` and before the end of
-# a function that gives no value.
+# a function that gives no value. The third form writes each condition of the class `said` that the compiler accepts into the source of this
+# checkout, as a `requires` or a `provides` of its method: step 6 of the plan.
 include("count-reading-functions.jl")
 
 struct Condition
@@ -151,6 +153,7 @@ const CORRECTED = [
 # The helpers that some conditions call. Each one goes to the end of its file.
 const HELPERS = [
     "LlvmText.gl" => """
+        # Whether each text of a list has a byte.
         function has_no_empty_text(texts::Vector{String})
             for text in texts
                 if text == ""
@@ -161,6 +164,7 @@ const HELPERS = [
         end
         """,
     "Binder.gl" => """
+        # Whether each edit has a thing for each of its definitions.
         function has_thing_for_each_definition(edits::Vector{TextEdit})
             for edit in edits
                 if length(edit.things) < length(edit.reading.definitions)
@@ -171,6 +175,7 @@ const HELPERS = [
         end
         """,
     "Binder.gl" => """
+        # Whether the texts of a list are in the order of `is_before`.
         function is_sorted_texts(texts::Vector{String})
             for index in 2:length(texts)
                 if is_before(texts[index], texts[index - 1])
@@ -181,6 +186,7 @@ const HELPERS = [
         end
         """,
     "Binder.gl" => """
+        # Whether the content of a thing uses a name: as a field, or as another name.
         function has_use_of(bound::BoundProgram, index::Int, name::Int, is_field::Bool)
             names = bound.program.names
             definition = read_content(bound, index)
@@ -193,6 +199,7 @@ const HELPERS = [
         end
         """,
     "Edit.gl" => """
+        # Whether a list has each number of another list, and no number more.
         function has_each_number(numbers::Vector{Int}, others::Vector{Int})
             if length(numbers) != length(others)
                 return false
@@ -206,6 +213,7 @@ const HELPERS = [
         end
         """,
     "Edit.gl" => """
+        # Whether the things of a list are in the order of `is_placed_before`.
         function is_sorted_things(bound::BoundProgram, things::Vector{Int})
             for index in 2:length(things)
                 if is_placed_before(bound, things[index], things[index - 1])
@@ -375,6 +383,76 @@ function write_copy(folder::String, results)
     println("wrote ", written, " conditions and ", length(HELPERS), " helpers into ", joinpath(folder, "compiler"))
 end
 
+# ------------------------------------------------------------------------------------------------------------------ the source
+
+# The commit of the source of step 1, whose lines the places of `CONDITIONS` count.
+const STEP_1_SOURCE = "a180eb9"
+
+"""
+The text of a condition as the first line of a body: the level is there when it is not the default. A `provides` names the result `result`, when the
+method gives a value.
+"""
+function write_condition_line(condition::Condition, has_value::Bool)
+    default_level = condition.kind === :requires ? 1 : 2
+    level = condition.level == default_level ? "" : ", $(condition.level)"
+    condition.kind === :requires && return "    requires($(condition.text)$level)\n"
+    has_value || return "    provides($(condition.text)$level)\n"
+    return "    provides(result -> $(condition.text)$level)\n"
+end
+
+"""
+Write each condition of the class `said` into the source of this checkout, as the first lines of the body of its method, and the helpers at the
+end of their files. A method is the one whose first line is the line of its place in the source of step 1. Each condition of `LEFT_OUT` stays
+out, because the compiler refuses it.
+"""
+function write_source_conditions()
+    files = Dict(basename(path) => read(path, String) for path in read_program_paths()[1][2])
+    written, helper_count = 0, 0
+    for place in unique(condition.place for condition in CONDITIONS)
+        chosen = [condition for condition in CONDITIONS
+                  if condition.place == place && condition.class === :said && !((condition.method, condition.text) in LEFT_OUT)]
+        isempty(chosen) && continue
+        file, line = split(place, ":")
+        old_lines = split(read(`git -C $ROOT show $STEP_1_SOURCE:compiler/$file`, String), "\n")
+        first_line = old_lines[parse(Int, line)]
+        lines = split(files[file], "\n")
+        found = findall(==(first_line), lines)
+        length(found) == 1 || error("the first line of $place is $(length(found)) times in the source: $first_line")
+        text = join(lines[1:only(found)-1], "\n") * "\n"
+        rest = join(lines[only(found):end], "\n")
+        signature_end = find_expression_end(rest, 1)
+        definition = rest[1:something(findfirst(r"^end$"m, rest), length(rest):length(rest)).stop]
+        has_value = occursin(r"^ *return [^\n]"m, definition)
+        conditions = join(write_condition_line(condition, has_value) for condition in sort(chosen; by = condition -> condition.kind !== :requires))
+        files[file] = string(text, rest[1:signature_end], "\n", conditions, rest[signature_end+2:end])
+        written += length(chosen)
+    end
+    # A helper goes into the source when a condition there calls it.
+    texts = [condition.text for condition in CONDITIONS if condition.class === :said && !((condition.method, condition.text) in LEFT_OUT)]
+    for (file, text) in HELPERS
+        name = match(r"function (\w+)\(", text).captures[1]
+        any(condition -> occursin("$name(", condition), texts) || continue
+        files[file] = string(rstrip(files[file], '\n'), "\n\n", text)
+        helper_count += 1
+    end
+    foreach(((file, text),) -> write(joinpath(ROOT, "compiler", file), text), files)
+    println("wrote ", written, " conditions and ", helper_count, " helpers into ", joinpath(ROOT, "compiler"))
+end
+
+# The conditions of the class `said` that the compiler refuses, each with its method and its text.
+const LEFT_OUT = [
+    # The condition calls `ask_tree`, whose answer can ask the method again, and the compiler then needs a written result type.
+    ("ask_layout", "ask_tree(program, name).kind == NODE_STRUCT || ask_tree(program, name).kind == NODE_MUTABLE_STRUCT"),
+    ("compute_function", "result != \"\" || program.needed != 0 || ask_tree(program, slot).kind != NODE_FUNCTION"),
+    # `has_use_of` can change `bound` in both programs.
+    ("change_uses!", "!has_use_of(bound, index, from, is_field)"),
+    # `load_thing!` reads the store in the server program, so it can change `bound` there.
+    ("sort_things", "is_sorted_things(bound, result)"),
+    ("remove_links!", "length(load_thing!(bound, index).uses) == 0 && load_thing!(bound, index).slot == 0"),
+    ("add_links!", "definition.tree.kind == NODE_FUNCTION_NAME || load_thing!(bound, index).slot != 0"),
+]
+
 results = count_conditions()
 index = findfirst(==("--write"), ARGS)
 index === nothing || write_copy(ARGS[index+1], results)
+"--source" in ARGS && write_source_conditions()

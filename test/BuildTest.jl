@@ -275,6 +275,44 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
+    @testset "two stores build one program with a `provides` about a struct to the same bytes, and the reason has the name of the struct" begin
+        program = """
+            struct Share
+                part::Int
+            end
+            struct Mark
+            end
+            function make_share(part::Int)
+                provides(share -> share.part <= 100)
+                return Share(part)
+            end
+            function make_mark(count::Int)
+                provides(mark -> count < 2)
+                return Mark()
+            end
+            function show_share(arguments::Vector{String})::Int
+                make_mark(length(arguments))
+                return make_share(length(arguments) * 500).part
+            end
+            """
+        mktempdir() do folder
+            # With another seed, each store gives the struct another long number, and the code holds the name of the struct.
+            paths = map(1:2) do number
+                store = mkpath(joinpath(folder, "store-$number"))
+                path = joinpath(store, "share")
+                with_new_server(store; seed = number) do send
+                    send("set", "main"; input = program)
+                    @test first(send("build", "main", "show_share(Vector{String})", path)) == 0
+                end
+                return path
+            end
+            @test read(paths[1]) == read(paths[2])
+            @test run_file(`$(paths[1]) x`) == (1, "", "share: `make_share(Int)` broke its `share.part <= 100`, with share = Share(500)\nshare: made from program 2 of main\n")
+            # A struct without fields has no value in memory, and the reason has its print.
+            @test run_file(`$(paths[1]) x y`) == (1, "", "share: `make_mark(Int)` broke its `count < 2`, with mark = Mark()\nshare: made from program 2 of main\n")
+        end
+    end
+
     @testset "a second build compiles only the function that an edit changed, and one program gives the same bytes" begin
         mktempdir() do folder
             with_new_server(folder) do send

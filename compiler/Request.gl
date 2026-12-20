@@ -550,12 +550,14 @@ function get_value_kind(program::Program, type::Int)
     return VALUE_STRUCT
 end
 
-# The name of a type as Julia prints it.
+# The name of a type as Julia prints it. A program in a store names a struct by the long number of its thing, which each store gives in another
+# way, and an executable has no store that turns it into a name. So the description has the name that a person sees, and two stores give one
+# program the same code.
 function get_julia_type_name(program::Program, type::Int)::String
     if type == NAME_INT
         return "Int64"
     elseif is_vector_type(program.names, type)
         return combine_texts(["Vector{", get_julia_type_name(program, get_element_type(program.names, type)), "}"])
     end
-    return get_text(program.names, type)
+    return ask_shown_name(program, type)
 end

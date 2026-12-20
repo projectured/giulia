@@ -250,6 +250,7 @@ end
 
 # The layout of a struct that exists.
 function ask_layout(program::Program, name::Int)
+    requires(name >= 1 && name <= length(program.names.texts))
     return read_layout(program, ask(program, ASK_LAYOUT, name))
 end
 
@@ -272,6 +273,8 @@ end
 
 # The type of LLVM for a type that exists.
 function ask_llvm_type(program::Program, type::Int)
+    requires(type >= 1 && type <= length(program.names.texts))
+    provides(result -> ncodeunits(result) > 0)
     if is_plain_type(type)
         return get_plain_llvm_type(type)
     elseif is_vector_type(program.names, type) || is_open_type(program, type)

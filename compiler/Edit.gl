@@ -3,6 +3,9 @@
 
 # The place of the first byte with a value in a text, or 0.
 function find_byte(text::String, byte::Int)
+    requires(byte >= 0 && byte <= 255)
+    provides(result -> result >= 0 && result <= ncodeunits(text))
+    provides(result -> result == 0 || get_byte(text, result) == byte)
     for index in 1:ncodeunits(text)
         if get_byte(text, index) == byte
             return index
@@ -161,6 +164,8 @@ end
 
 # The one thing that a request means. Otherwise refuse the edit.
 function find_meant_thing!(bound::BoundProgram, reference::String)
+    requires(reference != "")
+    provides(result -> result != 0 || bound.fault != "")
     found = find_things(bound, reference)
     if length(found) == 1
         return found[1]
@@ -433,6 +438,8 @@ end
 
 # Some things in the order of their keys. Two things have the same key only after a merge, and then their numbers decide.
 function sort_things(bound::BoundProgram, things::Vector{Int})
+    provides(result -> length(result) == length(things))
+    provides(result -> has_each_number(result, things))
     sorted = things
     size = 1
     while size < length(things)
@@ -469,4 +476,17 @@ function is_placed_before(bound::BoundProgram, index::Int, other::Int)
         return is_before(first.key, second.key)
     end
     return is_before(get_text(bound.program.names, first.number), get_text(bound.program.names, second.number))
+end
+
+# Whether a list has each number of another list, and no number more.
+function has_each_number(numbers::Vector{Int}, others::Vector{Int})
+    if length(numbers) != length(others)
+        return false
+    end
+    for number in others
+        if !has_number(numbers, number)
+            return false
+        end
+    end
+    return true
 end
