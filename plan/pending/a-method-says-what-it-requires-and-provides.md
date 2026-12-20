@@ -860,7 +860,8 @@ run reads the output of the test process: a broken condition there names a slot 
 condition, and how many of these name the function with the fault, a function that calls it, or one that it calls, by the calls of the compiler
 program. The count has no limit.
 
-**Part 4: the measures** of section 11, in a new probe, `probe/condition-measures.jl`:
+**Part 4: the measures** of section 11, in a new probe, `probe/condition-measures.jl`. **Done:** see section 25. Two limits do not hold, and the
+owner decides how to continue.
 
 1. **Measure 1:** the other plans also changed the compiler since step 1, so the measure takes each land of this plan alone: `bee758b` for
    steps 1 to 3, `3c1515b` for step 4 and `932e76e` for step 5. The machine code of the compiler before and after each land compiles the same
@@ -934,3 +935,60 @@ program. The count has no limit.
   | pairs of a new body and a new condition, merged without a conflict | 778 |
 
   So the five things of section 11 hold in each of the 10,000 edits.
+
+### Part 4: the measures
+
+The probe [condition-measures.jl](../../probe/condition-measures.jl) runs the measures whose numbers it gets, or all six. Measures 1 and 6 run each
+process on two fixed cores, in turns, two rounds of 7 compiles each, and give the median of each round. Measure 2 runs each executable 7 times in
+turns.
+
+| | Measure | Limit | Result | Holds |
+|---|---|---|---|---|
+| 1 | the compile of the compiler, before and after each land | 2 % slower | -1.1 % for the part in the machine code of the compiler, -1.2 % for the whole compile with LLVM: the sum of the three lands | yes |
+| 2 | 200,000,000 calls of a method with `requires(0 <= part && part <= whole)` at level 2 | the time with `if` and `error` | 0.285 s against 0.2857 s: -0.2 %. Without a check: 0.2515 s | yes |
+| 3 | the same executable at level 0 | the bytes of the method without the condition | the same 152,225 bytes | yes |
+| 4 | `test --safety 1` after `test`, 10,000 functions of which 1,000 have a condition | 50 ms | 149 ms | **no** |
+| 5 | the executable of a program without conditions | 300 bytes more than before this plan | 12,288 bytes more, all from steps 1 to 3 | **no** |
+| 6 | the compile of the compiler with its 79 conditions, at level 2 against level 0 | 3 % slower | 0.3 % for the part in the machine code of the compiler, 0.6 % for the whole compile | yes |
+
+- **Measure 1** for each land, the medians of the two rounds before against after:
+
+  | Land | Part in the machine code of the compiler | Whole compile |
+  |---|---|---|
+  | steps 1 to 3, `83e1033` against `bee758b` | 0.418 s, 0.4159 s against 0.4163 s, 0.4156 s: -0.2 % | 4.5684 s, 4.5512 s against 4.5623 s, 4.5703 s: 0.1 % |
+  | step 4, `9a8d438` against `3c1515b` | 0.4591 s, 0.4484 s against 0.4555 s, 0.442 s: -1.1 % | 5.1273 s, 4.8526 s against 5.0258 s, 4.8252 s: -1.3 % |
+  | step 5, `bc860a5` against `932e76e` | 0.58 s, 0.5788 s against 0.5795 s, 0.5821 s: 0.2 % | 7.0579 s, 7.0484 s against 7.0459 s, 7.0606 s: 0.0 % |
+
+  The two rounds of one machine code differ by up to 2.4 % in the part of the compiler and by up to 5.7 % in the whole compile, so no land has a
+  cost that the measure can show.
+- **Measure 2:** the loop takes the bounds from the count of its arguments, so LLVM can not prove `part <= whole` and keeps the check. With the
+  bounds as constants, LLVM removed the check in both executables, and the measure showed nothing. The check costs 13 % of this small loop, and
+  `requires` costs the same as `if` and `error`.
+- **Measure 4: the cause.** A request at another level runs in a copy of its holder, which sets the level, updates the program and keeps no answer,
+  as section 22 says. So each `test --safety 1` answers again each question that reads the level: the code of each method with a condition. The
+  machine code exists, so no compile of LLVM runs. The same program without conditions shows it:
+
+  | Program | `test --safety 1` after `test` | `test` after `test` |
+  |---|---|---|
+  | 10,000 functions, 1,000 with a condition | 149 ms, 140 ms to 150 ms | 34 ms, 32 ms to 38 ms |
+  | 10,000 functions, no condition | 37 ms, 33 ms to 38 ms | 35 ms, 32 ms to 38 ms |
+
+  The change of level costs about 112 µs for each method with a condition, in each request at a level other than that of the server. The ways:
+  1. Keep this cost, and give the limit as 0.2 ms for each method with a condition. A request at another level is rare: a build for a user, or a
+     measure of speed.
+  2. The copy writes its answers into the store, under the value of the level that they read. Then only the first request at a level pays. This is
+     a new mechanism: step 5 keeps the setting out of the store, because the settings of the process are a part of the hash of the compiler.
+
+  The assistant proposes way 1. It waits for the word of the owner.
+- **Measure 5: the cause.** Steps 1 to 3 put the value of a broken `provides` into the reason of the fault. In an executable, `get_fault_reason`
+  calls `print_value` of [Print.c](../../runtime/Print.c). The small run process of an executable is linked one time, when `giulia` is built, and the
+  linker keeps the code that `run_executable` reaches. So each executable has the printer of values, also when its program has no condition. The
+  sections grew by 13,266 bytes: `.text` by 5,280 and `.rodata` by 6,426, of which the table `printable_ranges` has 5,912. The file grew by three
+  pages of 4,096 bytes. Steps 4 and 5 added 0 bytes. The cost is fixed: it does not grow with the program. The ways:
+  1. Keep this cost, and give the limit as 12,300 bytes, fixed. The value in the reason is a part of the design of step 3.
+  2. An executable gives the reason without the value. The server and `giulia run` keep the value. The executable then shows less than the run of
+     the same program in the server, and the test "the reason has the name of the struct" of [BuildTest.jl](../../test/BuildTest.jl) changes.
+  3. `giulia` holds two small run processes, with and without the printer, and a build takes the one without when no check of its level gives a
+     value. This is a new mechanism.
+
+  The assistant proposes way 1. It waits for the word of the owner.
