@@ -206,15 +206,28 @@ works.
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit. Each push to GitHub needs the yes
 of the owner.
 
-- [ ] **Step 1: the probe of the unit.** `probe/test-cost-spread.jl` runs each test file 10 times alone on a quiet machine, and all files 10
+- [x] **Step 1: the probe of the unit.** *Done on 2026-12-20; section 14 has the results.* The files need 71 s with the order by cost, so
+  the owner decides the cuts before step 2. `probe/test-cost-spread.jl` runs each test file 10 times alone on a quiet machine, and all files 10
   times with 8 processes, 5 of them beside other work. It measures the time, the processor time and the instructions in user mode of each file,
   and the time of one round of each kind of comparison.
   *Done when* this plan has the cost of each file, the range of each unit, the selected unit, the time of all files with 8 free cores on a
   quiet machine, and the budget in the unit. If the files of today need more than 60 s, the step ends with the cuts that give the room, and
   the owner decides before step 2.
+  *The form of the probe (2026-12-20):* `perf stat -e instructions:u,task-clock` counts each test file with each process that the file starts,
+  because its counters go to each new process. A process that ends after the file does not count. The probe uses the job runner of the
+  tests, so a file runs as `runtests.jl` runs it, with a limit of 180 s. It has four modes, each a job of `bounded-run` of its own:
+  `together` (all files in 8 processes on 8 held cores, 5 runs), `beside` (the same on 11 held cores, with all files again and again in 3
+  processes more, 5 runs), `comparisons` (each kind with 4 and 8 rounds in 4 processes) and `alone` (each file alone, 10 runs). Each line
+  of its values has the cores of the machine that were busy at the same time. The session of the plan of the measures found on the same
+  day that the instructions of the compiler as an executable differ by 108 of 5,221,171,088, and those of stock Julia by up to 43 % at its
+  start. A trial with three small files agrees: two runs of `NamesTest` differ by 12.7 % in instructions and by 3 % in processor time.
+  The same session runs its times at night, because the load of the machine is below 2 from 03:00 to 08:00. So if the runs of the day
+  give no clear time of all files with 8 free cores, the probe runs `together` once more in that window.
 - [ ] **Step 2: the budget in the test command.** The cost of a file, the sum, the table of section 5, the limit of a file in the unit, and
   the clock of 180 s. The check of a time moves to `run-measures.jl`. A new test checks each row of the table of section 5 with made jobs.
-  The row of the time of all test files in the plan of the measures gets the limit of 60 s (P3), after a look at the branch of that plan.
+  The plan of the measures adds the row of the time of all test files with the limit of 60 s (P3) in its step 4, on its branch `measures`:
+  a new group `work` of `run-measures.jl` runs `runtests.jl --processes 8` and measures the clock time. That row stays a clock time on a
+  quiet machine. Its session confirmed this on 2026-12-20.
   *Done when* measures 1 to 3 hold, and `CLAUDE.md` and the testing guide have the rule of the budget.
 - [ ] **Step 3: the probe on GitHub.** A workflow with a start by hand, on a branch that the owner lets me push. It installs what the README
   names and runs all test files.
@@ -282,3 +295,135 @@ At its end, the plan also records the minutes of the test jobs of one work day f
 - **A change of a workflow has its test only on GitHub.** Each try is a push, which needs the yes of the owner.
 - **GitHub changes what it gives without a cost,** or starts a night run late. The limits of the measures 4 and 7 show it.
 - **Two plans change `run-measures.jl`, `CLAUDE.md` and the testing guide.** Each step looks at the other branches first.
+
+## 14. What step 1 gave
+
+The probe ran on the `main` of 2026-12-20 (7e7d981), with 39 test files. Other sessions used 4 to 7 cores of the 32 at the same time.
+
+**All files in 8 processes on 8 held cores,** 5 runs, 19:20 to 19:28:
+
+| Run | Time | Instructions in user mode | Processor time | Files that did not pass |
+|---|---|---|---|---|
+| 1 | 88.1 s | 4,046.6 G | 545.1 s | 0 |
+| 2 | 84.4 s | 3,896.8 G | 515.8 s | 1: `WorkersTest` |
+| 3 | 84.2 s | 3,896.2 G | 512.3 s | 0 |
+| 4 | 86.6 s | 3,892.6 G | 524.4 s | 0 |
+| 5 | 95.4 s | 3,884.5 G | 567.0 s | 0 |
+
+- **The sum of the instructions is exact,** and the processor time is not. Runs 2 to 5 differ by 0.3 % in instructions, by 10.5 % in
+  processor time and by 13 % in time.
+- **Run 1 had 150 G more.** The tests keep the machine code of the server in `build/` of the checkout, and the first run of a checkout builds
+  it. A run after an edit of the compiler or of the server builds the changed functions again. So the budget must count a run with this
+  build.
+- **A file alone is less exact.** The files that mostly run machine code of Giulia differ by less than 0.1 %: `CloneTest` 0.05 %, `SeedTest`
+  0.08 %. The files with much Julia work differ by up to 26 % in instructions, and by up to 48 % in processor time. A part of the work moves
+  between files: the first process that needs the server builds it, and the others wait for it and use it.
+- **`WorkersTest` failed in 1 of 5 runs.** The memory notes of another session name a race in `Workers.jl`. A test that fails without a fault
+  makes each agent run all files again.
+
+**All modes,** 19:20 to 21:47. In each of these runs, `build/` has the machine code of the server.
+
+| Runs | Count | Instructions: median and range | Processor time: range | Time |
+|---|---|---|---|---|
+| together: runs 2 to 5, and 3 runs more at 21:39 | 7 | 3,897 G, 0.6 % | 11.9 % | 83.2 to 95.4 s |
+| beside 3 more test processes, on 11 held cores | 5 | 3,890 G, 0.9 % | 6.4 % | 85.8 to 95.5 s |
+| each file alone, one after the other | 10 | 3,924 G, 1.0 % | 13.8 % | 383 to 441 s |
+| together, in the order by cost, at 21:39 | 3 | 3,909 G, 0.3 % | 0.8 % | 70.9 to 71.2 s |
+| all of them | 25 | 3,904 G, 1.7 % | 23 % | |
+
+- **The unit is the count of instructions in user mode (P1).** The sum of all files differs by 1.7 % over all 25 runs, below the limit of
+  3 %. The processor time differs by 23 %: alone, the files need about 10 % less processor time than in 8 processes, which share the caches
+  and the memory.
+- **A file with much work in Julia moves more.** Alone, the instructions of `LanguageTest` differ by 14.2 %, of `CheckerTest` by 9.0 %, of
+  `ExplanationTest` by 8.1 % and of `InstanceTest` by 7.8 %. Their random work has fixed seeds, so the spread comes from the Julia process.
+  Beside other work, 35 of the 39 files differ by less than 3 %.
+- **`WorkersTest` costs 105 to 150 G.** Its work depends on the time: a loop fills memory with a wait of 1 ms between two steps, and other
+  checks wait 2 and 3 s. It also failed in 1 of the 26 runs of all files.
+
+**Why 8 cores need 84 s.** A simulation of the order of `TestFiles.jl` with the median time of each file gives 86.6 s. `InstanceCommandTest`
+takes 27.5 s, starts last at 59.1 s, and ends at 86.6 s. The same files in the order of their measured times need 72.2 s. The times of the
+files add up to 564 s, so 8 processes need at least 70.5 s. A file uses 0.74 to 1.33 cores, because it waits for its servers and for a core.
+
+Three runs in the order by cost took 70.9 to 71.2 s, by turns with three runs in the order of today, which took 83.2 to 84.2 s. Both orders
+have the same instructions. In the order by cost, 7.3 of the 8 cores are busy, against 6.1.
+
+**The budget in the unit.** The median sum of the 25 runs is 3,904 G. With the order of today, 60 s are 3,904 G × 60 s / 84.2 s = 2,780 G.
+With the order by cost, 60 s are 3,904 G × 60 s / 71.0 s = 3,300 G. Step 2 brings the order by cost, so the budget is 3,300 G, and the limit
+of a file is 330 G (P4).
+
+- The files of today need 118 % of the budget.
+- `CloneTest` (392 G) and `ExplanationTest` (336 G) are over the limit of a file. `SeedTest` (324 G) is just below it, and its range is
+  0.13 %.
+- A run after a change of the compiler or of the server builds machine code again. It needs up to 150 G more, 4.5 % of the budget, but only 2
+  to 4 s more, because other files run beside the build.
+
+**The largest files,** with the share of the instructions of all files, and the sets that take most of their time when the file runs alone on 3
+held cores:
+
+| File | Instructions | Alone | The largest sets |
+|---|---|---|---|
+| `CloneTest` | 392 G, 10.1 % | 38.7 s | a clone with the seed in git: 21.8 s; a second clone with the seed that the first one writes: 16.5 s |
+| `ExplanationTest` | 331 G, 8.5 % | 23.8 s | 5 random faults in the compiler: 7.8 s; a change without an effect in each 4th function: 2.7 s |
+| `SeedTest` | 324 G, 8.3 % | 29.2 s | a clone with the seed of the build compiles itself to the same bytes: 28.6 s |
+| `LanguageTest` | 257 G, 6.6 % | 27.3 s | the checks: 10.5 s; one round of the comparisons `language` and `memory`: 7.0 s |
+| `MergeTest` | 233 G, 6.0 % | 23.0 s | one round of `merges` with 1,500 edits: 12.1 s; 30 random merges: 5.9 s |
+| `InstanceCommandTest` | 215 G, 5.5 % | 26.1 s | two agents on one branch: 7.2 s |
+| `SelfCompileTest` | 177 G, 4.6 % | 22.4 s | the compiler compiles itself: 13.2 s; its result compiles it to the same bytes: 8.7 s |
+| `QuestionTest` | 176 G, 4.5 % | 19.2 s | one round of `questions` with 500 edits: 16.2 s |
+| `WorkersTest` | 128 G, 3.3 % | 19.9 s | a file that ends in a bad way: 10.0 s; a piece of work that ends its process: 7.6 s |
+| `CheckerTest` | 109 G, 2.8 % | 11.4 s | 2,000 random programs in random orders of the checks: 7.8 s |
+
+Four of these sets are one round of a random comparison. So before each land, each agent runs one round of `questions`, `merges`,
+`language`, `memory` and `reports`, also when its change reaches none of these parts.
+
+**A round of each random comparison,** 21:22 to 21:34, with `run-comparisons.jl <kind> 4` and `<kind> 8` in 4 processes on 6 held cores.
+The first time is one round in each process, with the start of the processes. It is about the time of a short comparison of 8 rounds with 8
+free cores (P6). The second time is the time of one round more in a process.
+
+| Kind | One round in each process | One round more | | Kind | One round in each process | One round more |
+|---|---|---|---|---|---|---|
+| `conditions` | 53.6 s | 42.5 s | | `agents` | 9.3 s | 3.7 s |
+| `proof` | 23.3 s | 14.7 s | | `language` | 9.2 s | 5.0 s |
+| `reports` | 20.8 s | 14.0 s | | `merges` | 9.2 s | 3.2 s |
+| `questions` | 20.0 s | 16.5 s | | `collect` | 8.0 s | 3.0 s |
+| `servers` | 17.4 s | 5.0 s | | `exchange` | 7.2 s | 2.1 s |
+| `store` | 16.8 s | 9.0 s | | `programs` | 7.1 s | 2.0 s |
+| `executables` | 16.8 s | 8.2 s | | `reader` | 5.3 s | 2.9 s |
+| `binder` | 10.6 s | 6.2 s | | `printer` | 4.9 s | 1.8 s |
+| `memory` | 10.2 s | 4.9 s | | `queries` | 3.0 s | 0.1 s |
+| `builds` | 10.1 s | 1.7 s | | `texts` | 2.6 s | below 0.1 s |
+| | | | | `loads` | 1.8 s | below 0.1 s |
+
+- Only `conditions` needs more than 30 s, because one of its rounds takes 42.5 s. Step 5 makes its round smaller.
+- For `loads`, `queries` and `texts`, the start of the processes is nearly all of the time. Their short comparison can have many more rounds.
+
+**Two faults of `main`.** Three kinds found a difference with their first 8 seeds, and a second run with the same seeds finds it again:
+
+- `reader`, seed 1007: Julia reads `struct State position::Int speed::Int .. end` with a field `..`, and the new reader gives `nothing`
+  with "a value is missing before `..`".
+- `servers` and `store`, seed 1003: after `set main --from 107`, the server says "f has 3 fields, it gets 1 values" where a new check says
+  "k₂₇ is no constant", and "f has 3 fields, it gets 2 values" where a new check says "there is no f(Int, Int); f exists as f(Int), f(C),
+  f(Int, Int, C)". So the server keeps an older meaning of `f`.
+
+So today the short comparison of these three kinds does not pass on `main`, and measure 6 can not hold until a session corrects them. They are
+not a part of this plan.
+
+**The cuts.** The gain of a set is its share of the time of its file alone, times the instructions of the file. So each gain is an estimate,
+and step 2 measures it. The sum starts at 3,904 G, which is 118 % of the budget of 3,300 G.
+
+| | Cut | Gain | Sum after this cut and the cuts above | What it costs |
+|---|---|---|---|---|
+| a | `TEST_FILES` gets the order of the measured cost | 0 G; the time goes from 84 s to 71 s, and the budget from 2,780 G to 3,300 G | 3,904 G, 118 % | Nothing. A new file needs its place in the list. |
+| b | The random rounds of `QuestionTest` (500 edits), `MergeTest` (1,500 edits and 30 merges), `ExplanationTest` (5 faults) and `LanguageTest` (`language` and `memory`) move to the short comparison of their parts | about 510 G | 3,394 G, 103 % | A fault in one of these parts that a change reaches without a plan shows at night, not before the land. |
+| c | `CheckerTest` makes 200 random programs in place of 2,000 | about 65 G | 3,329 G, 101 % | Fewer random orders of the checks before a land. |
+| d | The fixed point of a clone is checked once. `SeedTest` and the second clone of `CloneTest` both start a clone from a new seed and check that it compiles itself to the same bytes. | without the clone of `SeedTest`: about 315 G; without the second clone of `CloneTest`: about 165 G | 3,014 G, 91 %, or 3,164 G, 96 % | No test starts a clone from the seed of the build, or no test starts a clone from a seed that a clone wrote. |
+| e | `SelfCompileTest` does not compile the compiler a second time with its own machine code | about 70 G | 2,944 G, 89 %, or 3,094 G, 94 % | After d and e, one test checks the fixed point of the compiler. |
+| f | `WorkersTest` gets a correction of its race and of the work that depends on the time | none in the median | the same | Nothing. Its cost then moves by less than 45 G, and it fails no good run. |
+
+A run after a change of the compiler or of the server needs about 150 G more. With a to f and the first form of d, such a run needs 94 % of
+the budget. With the second form of d, it needs 98 %.
+
+**What the owner decides before step 2:** which cuts step 2 makes, and which form of d. The recommendation of the assistant is a to f with
+the first form of d. The seed that `write-seed` gives is the seed that git gets next, so the second clone of `CloneTest` tests the seed of
+the next commit. Then a normal run needs 89 % of the budget, just below the line of 90 %. The room up to the budget is about 360 G: about
+30 s of new test work in one process alone, or 6.5 s of the time of all files.
