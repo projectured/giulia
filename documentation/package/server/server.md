@@ -144,7 +144,7 @@ last process that closes the store brings the log into the database.
 | [Store.gl](../../../server/Store.gl) | the tables of a store, and the texts in it |
 | [ProgramStore.gl](../../../server/ProgramStore.gl) | a program in the store, as the compiler uses it, and the lines of the programs and the checks |
 | [StoredQuestion.gl](../../../server/StoredQuestion.gl), [StoredThing.gl](../../../server/StoredThing.gl) | the questions and the things of a program in the store, which a request reads at the first ask |
-| [StoreWrite.gl](../../../server/StoreWrite.gl) | writes an edited program into the store, as one change |
+| [StoreWrite.gl](../../../server/StoreWrite.gl) | writes an edited program into the store, as one change, with the answers of the slots with keywords and of default values that its functions call |
 | [OpenProgram.gl](../../../server/OpenProgram.gl) | makes the store ready when the server starts, and opens a program of it for a request |
 | [Library.gl](../../../server/Library.gl) | the libraries of C that a program calls, and their versions |
 | [Llvm.gl](../../../server/Llvm.gl), [CodeBlock.gl](../../../server/CodeBlock.gl), [Code.gl](../../../server/Code.gl) | the library of LLVM; the block of machine code out of an object file; the machine code of the functions of a program in the code file |

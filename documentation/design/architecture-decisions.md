@@ -783,13 +783,20 @@ Julia with many random arguments.
   a small code calls the body with a call of the same form. The definition stays in `draw(String)`, whose code is the small code for a call
   without keywords. The body is the slot with all keywords in the order of the definition and their declared types. Its check finds the
   errors of the definition, so the definition is checked once. The result type of the slot of a call gives the error of a keyword, such as ``error: draw(String) has no keyword weight``, so the caller reads no list of keywords.
+- **A made slot is blocked by its definition.** An agent reads and edits only definitions, so the obstacle of a function and the walk to an
+  error name the definition of the method in place of a slot with keywords or of `default f(Int)` (`find_made_method`). The check of the
+  definition covers each default value and the body, so the definition is not valid when such a slot is not valid. Both servers take such a
+  slot whose answer is not valid as blocked by the definition, also when its caller has a type from a written result type. Its errors are those
+  of the definition, and it does not count as a blocked function.
 - **Shown by:** [count-keywords.jl](../../probe/count-keywords.jl) for the number of sets, the tests "a default value gives a method of default
   values" and "a call with keywords calls the slot of the keywords that it gives" of [CheckerTest.jl](../../test/CheckerTest.jl), and
   `run_default_values` and `run_keywords` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which `LanguageTest` compares with stock
   Julia. The test "an edit of a keyword compiles the body and the small codes, and no caller" of
   [LanguageServerTest.jl](../../test/LanguageServerTest.jl) shows what each edit of the table compiles. The random programs of
   [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl) have default values and keywords, and the comparisons `language`, `memory`,
-  `printer` and `executables` run them.
+  `printer` and `executables` run them. The test "a slot with keywords or of default values that is not valid is blocked by the definition of
+  its method" of [CheckedProgramTest.jl](../../test/CheckedProgramTest.jl) and the test "a test that calls a slot with keywords or of default
+  values is blocked by the definition of its method" of [NewServerTest.jl](../../test/NewServerTest.jl) show the walk in both servers.
 
 ## 58. A float has the bits that it has in Julia
 

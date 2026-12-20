@@ -202,8 +202,22 @@ function get_made_slots(checks::Dict{String,Check}, slots)
     return found
 end
 
-"A check without errors for a slot without a definition. Its called slots are those of its code."
-make_made_check(questions::Questions, slot::String) = FunctionCheck(nothing, filter(!=(slot), last(get_llvm_text(questions, slot))), [], nothing, [])
+"""
+A check without errors for a slot without a definition. Its called slots are those of its code. A slot with keywords or a method of default values
+whose answer is not valid is blocked by the definition of its method, which has the errors.
+"""
+function make_made_check(questions::Questions, slot::String)
+    called_slots = filter(!=(slot), last(get_llvm_text(questions, slot)))
+    return FunctionCheck(nothing, called_slots, [], find_made_obstacle(questions, slot), [])
+end
+
+"The definition that blocks a slot without a definition, or `nothing`. The answer about the code of the slot read the answer about its function."
+function find_made_obstacle(questions::Questions, slot::String)
+    (; program) = questions
+    method = Compiler.find_made_method(program, Compiler.get_number!(program.names, slot))
+    (method == 0 || Compiler.is_function_valid(read_answer(questions, slot))) && return nothing
+    return program.names.texts[method]
+end
 
 """
 Add a check for each slot without a definition that the functions in some slots need, also through the code of another such slot, because its code has a

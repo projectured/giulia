@@ -91,4 +91,27 @@ end
         obstacles = Giulia.find_obstacles(check_program(make_program(text)))
         @test all(index -> obstacles["use_$index()"] == minimum(names[[index, index + 10]]) * "()", 1:10)
     end
+
+    @testset "a slot with keywords or of default values that is not valid is blocked by the definition of its method" begin
+        bad = "function bad()\n return nothing_here()\nend\n"
+        cases = [
+            # The body waits for `bad()`, so the slot of the call has no result type.
+            bad * "function f(a::Int; j::Int = 1, k::Int = 2)\n return a + j + k + bad()\nend\nfunction g()\n return f(1; k = 3)\nend\n" => "bad()",
+            bad * "function f(a::Int; j::Int = 1, k::Int = 2)\n return a + j + k + bad()\nend\nfunction g()\n return f(1; j = 1, k = 3)\nend\n" => "bad()",
+            bad * "function f(a::Int, b::Int = 2)\n return a + b + bad()\nend\nfunction g()\n return f(1)\nend\n" => "bad()",
+            # With a written result type the caller has a type, and the slot that it calls has no code.
+            bad * "function f(a::Int; j::Int = 1, k::Int = 2)::Int\n return a + j + k + bad()\nend\nfunction g()\n return f(1; k = 3)\nend\n" => "bad()",
+            bad * "function f(a::Int, b::Int = 2)::Int\n return a + b + bad()\nend\nfunction g()\n return f(1)\nend\n" => "bad()",
+            # A default value with an error. The definition has the error also when the call gives that keyword.
+            "function f(a::Int; j::Int = 1, k::Int = nothing_here())\n return a\nend\nfunction g()\n return f(1; j = 1)\nend\n" => "f(Int)",
+            "function f(a::Int; j::Int = nothing_here(), k::Int = 2)::Int\n return a\nend\nfunction g()\n return f(1; j = 1)\nend\n" => "f(Int)",
+            "function f(a::Int, b::Int = nothing_here())::Int\n return a\nend\nfunction g()\n return f(1)\nend\n" => "f(Int, Int)"]
+        for (text, error_slot) in cases
+            checks = check_program(make_program(text))
+            @test Giulia.find_obstacles(checks)["g()"] == error_slot
+            # The caller names the definition, which an agent can read.
+            blocked_by = checks["g()"].blocked_by
+            @test blocked_by === nothing || !Giulia.is_made_slot(blocked_by)
+        end
+    end
 end

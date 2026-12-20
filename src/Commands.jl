@@ -305,7 +305,8 @@ are some.
 """
 function describe_faults(checked::CheckedProgram)
     errors = [(; error.slot, error.line, error.message) for (slot, check) in checked.checks if !isempty(check.errors) for error in describe_errors(checked, slot)]
-    blocked_count = length(find_obstacles(checked)) - count(check -> check isa FunctionCheck && !isempty(check.errors), values(checked.checks))
+    # A slot without a definition is no function of the program, so it does not count.
+    blocked_count = count(!is_made_slot, keys(find_obstacles(checked))) - count(check -> check isa FunctionCheck && !isempty(check.errors), values(checked.checks))
     faults = (; errors = sort!(errors; by = Tuple), blocked_count)
     warnings = [warning for (slot, check) in checked.checks if check isa FunctionCheck && !isempty(check.warnings)
                 for warning in describe_warnings(checked, slot)]

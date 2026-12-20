@@ -163,7 +163,9 @@ function list_faults(bound::BoundProgram)
             number = load_stored_question!(program, item)
             question = program.questions[number]
             if question.answer != 0 && get_question_state(program, number) == STATE_VALID && has_fault(program, question)
-                push!(faults, Fault(slot, is_function, count_errors(bound, slot, is_function) > 0))
+                # The errors of a slot with keywords or of a method of default values are those of the definition of its method.
+                has_errors = find_made_method(program, slot) == 0 && count_errors(bound, slot, is_function) > 0
+                push!(faults, Fault(slot, is_function, has_errors))
             end
         end
     end
@@ -208,9 +210,14 @@ function list_errors(bound::BoundProgram, slot::Int, is_function::Bool)
     return errors
 end
 
-# The definition whose error stops a function that is not valid.
+# The definition whose error stops a function that is not valid. A slot with keywords or a method of default values stands for the definition of
+# its method, which has the errors.
 function find_error_slot(bound::BoundProgram, slot::Int)
     while true
+        method = find_made_method(bound.program, slot)
+        if method != 0
+            slot = method
+        end
         is_function = find_function_name(bound.program, slot) != 0
         if count_errors(bound, slot, is_function) > 0
             return slot
@@ -268,9 +275,11 @@ function write_faults!(writer::JsonWriter, bound::BoundProgram)
         if fault.is_function && fault.has_errors
             own_count = own_count + 1
         end
-        for error in list_errors(bound, fault.slot, fault.is_function)
-            push!(errors, error)
-            push!(keys, make_error_key(error))
+        if fault.has_errors
+            for error in list_errors(bound, fault.slot, fault.is_function)
+                push!(errors, error)
+                push!(keys, make_error_key(error))
+            end
         end
     end
     write_key!(writer, "errors")
@@ -283,8 +292,15 @@ function write_faults!(writer::JsonWriter, bound::BoundProgram)
         close_object!(writer)
     end
     close_list!(writer)
+    # A slot without a definition is no function of the program, so it does not count.
     obstacles = find_obstacles(bound, faults)
-    write_number_field!(writer, "blocked_count", length(obstacles.slots) - own_count)
+    blocked_count = 0
+    for slot in obstacles.slots
+        if !is_made_slot(bound.program.names, slot)
+            blocked_count = blocked_count + 1
+        end
+    end
+    write_number_field!(writer, "blocked_count", blocked_count - own_count)
     write_warnings!(writer, bound)
 end
 

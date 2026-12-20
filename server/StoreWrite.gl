@@ -275,6 +275,7 @@ function write_states!(program::Program, check::Int, line::Int, has_parent::Bool
         error("a program at the safety level of a request writes no answer of a check")
     end
     link.written_states = Int[]
+    answer_made_slots!(program)
     written = make_number_map()
     for number in program.answered
         question = program.questions[number]
@@ -284,6 +285,20 @@ function write_states!(program::Program, check::Int, line::Int, has_parent::Bool
         end
     end
     program.answered = Int[]
+end
+
+# Answer the function of each slot with keywords and each method of default values whose result type a function asked, also through the code of
+# another such slot. The store then has the answers of these slots, and a function that calls one of them is blocked by the definition of its method,
+# as the server in Julia finds it. After an edit, the program answers these questions again with the others.
+function answer_made_slots!(program::Program)
+    index = 1
+    while index <= length(program.answered)
+        question = program.questions[program.answered[index]]
+        if question.kind == ASK_RESULT_TYPE && find_made_method(program, question.name) != 0 && !has_known_answer(program, ASK_FUNCTION, question.name)
+            find_answer!(program, get_question!(program, ASK_FUNCTION, question.name))
+        end
+        index = index + 1
+    end
 end
 
 function write_state!(program::Program, number::Int, check::Int, line::Int, has_parent::Bool)

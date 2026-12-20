@@ -135,7 +135,7 @@ different ways:
 | [TestResults.jl](../../../src/TestResults.jl), [Collect.jl](../../../src/Collect.jl) | the results of tests in the store; `collect` |
 | [Store.gl](../../../server/Store.gl), [Database.gl](../../../server/Database.gl) | the tables of the store of the server in the language, and the texts in it; a thin layer over the SQLite library |
 | [ProgramStore.gl](../../../server/ProgramStore.gl), [StoredThing.gl](../../../server/StoredThing.gl), [StoredQuestion.gl](../../../server/StoredQuestion.gl) | a program in the store as the compiler uses it; its things; its questions |
-| [StoreWrite.gl](../../../server/StoreWrite.gl) | writes an edited program into the store, as one change |
+| [StoreWrite.gl](../../../server/StoreWrite.gl) | writes an edited program into the store, as one change, with the answers of the slots with keywords and of default values that its functions call |
 | [Collect.gl](../../../server/Collect.gl) | `collect` in the server in the language |
 
 ## Limits of today

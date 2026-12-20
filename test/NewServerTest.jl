@@ -557,6 +557,41 @@ end
         end
     end
 
+    @testset "a test that calls a slot with keywords or of default values is blocked by the definition of its method" begin
+        program = """
+            function bad()
+                return nothing_here()
+            end
+            function f(a::Int; j::Int = 1, k::Int = 2)
+                return a + j + k + bad()
+            end
+            function test_keyword()
+                return f(1; k = 3) == 6
+            end
+            function h(a::Int; j::Int = nothing_here(), k::Int = 2)::Int
+                return a
+            end
+            function test_written()
+                return h(1; j = 1) == 1
+            end
+            function d(a::Int, b::Int = nothing_here())::Int
+                return a
+            end
+            function test_default()
+                return d(1) == 1
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                explain(test) = last(send("explain", "main", test))
+                @test contains(last(send("set", "main"; input = program)), "\"blocked_count\": 4, ")
+                @test explain("test_keyword()") == "{\"error\": \"test_keyword() can not run, because bad() has an error\"}\n"
+                @test explain("test_written()") == "{\"error\": \"test_written() can not run, because h(Int) has an error\"}\n"
+                @test explain("test_default()") == "{\"error\": \"test_default() can not run, because d(Int, Int) has an error\"}\n"
+            end
+        end
+    end
+
     @testset "a broken condition gives the reason of the server in Julia" begin
         program = """
             function get_share(part::Int, whole::Int)
