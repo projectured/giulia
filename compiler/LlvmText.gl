@@ -335,7 +335,7 @@ function write_result_conditions!(writer::LlvmWriter, type::Int, value::String)
 end
 
 # End the run when a `provides` of the method is false. When the condition names the result, the second number of the fault is the address of
-# a record in the stack: the description of the type of the result for `print_value`, and the value after it at the place 8.
+# a record in the stack: the type number of the type of the result for `print_value`, and the value after it at the place 8.
 function write_result_check!(writer::LlvmWriter, statement::Node, is_good::String, place::Int, type::Int, value::String)
     note_node!(writer, statement)
     number = make_label_number!(writer)
@@ -344,10 +344,9 @@ function write_result_check!(writer::LlvmWriter, statement::Node, is_good::Strin
     second = "0"
     if statement.name != 0 && has_data(writer.checker, type)
         value_type = get_llvm_type!(writer.checker, type)
-        record_type = combine_texts(["{ ptr, ", value_type, " }"])
+        record_type = combine_texts(["{ i64, ", value_type, " }"])
         record = add_value!(writer, ["alloca ", record_type])
-        description = write_constant_text!(writer, describe_type(writer.checker.program, type))
-        add_line!(writer, ["store ptr ", description, ", ptr ", record])
+        add_line!(writer, ["store i64 ", get_type_number!(writer, type), ", ptr ", record])
         value_place = add_value!(writer, ["getelementptr ", record_type, ", ptr ", record, ", i32 0, i32 1"])
         add_line!(writer, ["store ", value_type, " ", value, ", ptr ", value_place])
         second = add_value!(writer, ["ptrtoint ptr ", record, " to i64"])

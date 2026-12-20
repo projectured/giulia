@@ -1473,7 +1473,7 @@ this type:
 | text | the hash of its bytes, as the text table of the compiler computes it, so two texts with the same bytes have the same number |
 | array, struct that can change | the next number of the run at the first ask, in the 31 low bits of the 4 bytes after the number of the type |
 | number, `Bool`, `Ptr{UInt8}` | a mix of its bits and its type with the last step of SplitMix64, so `1` and `UInt64(1)` differ |
-| struct that can not change | the hash of its name, mixed with the number of each field, so two such structs with the same fields have the same number |
+| struct that can not change | its type number ([decision 114](#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)), mixed with the number of each field, so two such structs with the same fields have the same number |
 
 - **Why:** Julia promises the same. A value that can change has a number of its own, and each other value gets its number from its contents. Julia
   takes the number of a value that can change from its address, but in Giulia a search can move the value.
@@ -1902,6 +1902,63 @@ giulia test main --safety 0      none; the checks of the language, such as an in
   condition and of each caller that holds a copy of it. The store has one more row in `readers` for each record that read a setting.
 - **Shown by:** "a request runs at its safety level" in [NewServerTest.jl](../../test/NewServerTest.jl), and "an executable checks the conditions of
   its safety level, with their texts from the build" in [BuildTest.jl](../../test/BuildTest.jl).
+
+## 114. The print reads a type in its description, and the name of the type beside the table
+
+**Built** in part 5.3 of step 2 of the plan
+[a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md). **The owner** chose
+on 2026-12-19 that the description of each type in the run process holds what the print needs, and on 2026-12-20 that the server gives the name
+of each type with its entry, and the run process keeps the names beside its table (option B). Also on 2026-12-20, the owner chose that each
+run process gets the names beside its table, and not only the instance. The form of the part, `objectid` of an open value, which names a run
+process gets, and the walk of `update` are **proposals** of the assistant in "The details of the print" and "The design of option B" of the
+plan.
+
+- **The part for Julia** comes after the parts of `===` in the description that `Description.gl` writes: the kind of the value, the type number
+  of the type itself, the number with which `objectid` starts for the type, then for an array the type number of its elements, or for a struct
+  the count of its fields and, for each field, its offset and the type number of its type. The kinds are those of the plain types, an array, a
+  struct, a struct that can change, `Nothing`, a type, and an open type. A union has a description of the kind of an abstract type. The part
+  holds no name, so the code of a description is the same in each store.
+- **The description names the slots** of the types of its fields and of its elements. So the code of a request that reaches the type of its value
+  reaches each type that the print can meet, and the table of the instance has their descriptions.
+- **The names** of the types lie beside the program table, one for each slot of a type: the name that Julia prints. The server writes them
+  after the table entries, as a count, then the slot, the size and the bytes of each name. Each run process gets them: the instance with each
+  request, for the types that the code of the request reaches; a run of tests, a traced run and a run of a program with their entries; an
+  executable and the seed of the server in their files.
+- **Which names:** the server shows the output of the instance, of a run of tests and of a traced run with `show_names`, which changes each
+  long number of a thing into its name of now. So these run processes get the names with the long numbers of the store. A rename changes no
+  long number, so `update` gives no names, and a kept test result stays right. The run of a program, an executable and the seed print for the
+  person, so they get the names that the person sees.
+- **A broken `provides`** puts a record in the stack: the type number of the type of the result, and the value after it. The print reads the
+  value through the table, as for the value of a request. The compiler in Julia gives each type the number 0, so its fault has no value.
+- **The print** reads the descriptions through the program table, and the names through the machine at the start of the table. It reads the
+  type number of a value in a place of an open type in the 8 bytes before the value. The answer of a request names the slot of the type of its
+  value, and the request sends its number to the instance. `nothing` prints `nothing`, and a type prints its name, as `repr` of Julia.
+- **`objectid` of a value of an open type** calls `compute_open_object_id` of the run process. It reads the description of the type of the value
+  and gives the number that the code of the exact type gives: the hash of a text, the number of an array or of a struct that can change, and for
+  each other value the mix of its bits with the number of its type. A struct that can not change starts from its type number. A field of an open
+  type in a struct that can not change uses it too. `nothing` has no bits, and the bits of a type are the address of its description.
+- **`update`** goes into each struct below the type of a variable or of a field of an open type: the members of a union, or each struct of the
+  program below an abstract type or `Any`. So it refuses an update when a struct changed that a value in such a place can be.
+- **Why:** a value of an open type carries only the number of its type, so the run process must find all else from this number. The table of the
+  instance already holds the descriptions. A name in a description was the long number of a thing, which is other in each store, so one program
+  gave other code in two stores, against decision 81.
+- **Rejected:** a list of all the types of the program in the description of each request, from a new question. The description in the table
+  serves the print, `objectid` and the report of a fault with open values. Also rejected: a mark of the slot in the printed text, which the
+  server changes into the name (option A), and the long numbers in the descriptions, with a change of decision 81 (option C).
+- **Cost:** each description has five words more, and two words for each field of a struct. A request that gives back a struct reaches the
+  descriptions of the types of its fields. Each request to a run process carries the names of the types that its code reaches.
+- **Shown by:** the test "the print is the one of Julia" of [InstanceTest.jl](../../test/InstanceTest.jl), with values in places of `Any`, of an
+  abstract type and of a union, `nothing`, types and a value that holds itself; `run_open_object_ids` of
+  [LanguageProgram.gl](../../test/LanguageProgram.gl), which gives the result of stock Julia; the tests "after update a call with an open value
+  takes the new method that wins, and update is refused for a struct below an open type" and "the print of an instance names each type as the
+  program names it now" and "a broken `provides` in a request names the struct of its value as the program names it now" of
+  [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl); a broken `provides` with a struct value in "a broken `provides` prints a struct
+  value as stock Julia prints it" of [LanguageTest.jl](../../test/LanguageTest.jl), in `test` and `explain` of both servers before and after a
+  rename and in a run of a program in [NewServerTest.jl](../../test/NewServerTest.jl), in a run of a program of the server in Julia in
+  [ProgramRunTest.jl](../../test/ProgramRunTest.jl), and in an executable in [BuildTest.jl](../../test/BuildTest.jl); a name outside the table
+  in "a wrong request is an error, and not a result" of [TestRunTest.jl](../../test/TestRunTest.jl); [SeedTest.jl](../../test/SeedTest.jl),
+  which compares the code of one program in two stores; and [CloneTest.jl](../../test/CloneTest.jl), which starts a clone from the seed in git,
+  which has the names.
 
 ## Open decisions
 

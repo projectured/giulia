@@ -40,6 +40,54 @@ const INSTANCE_PROGRAM = """
     mutable struct Tree
         children::Vector{Tree}
     end
+    abstract type Shape end
+    struct Box <: Shape
+        side::Int
+    end
+    struct Round <: Shape
+        radius::Int
+    end
+    struct Label
+        text::String
+    end
+    struct Row
+        shape::Shape
+        flag::Any
+        label::Union{Nothing,Label}
+    end
+    mutable struct Holder
+        item::Any
+    end
+    function make_values()
+        values = Any[]
+        push!(values, 1)
+        push!(values, "a")
+        push!(values, true)
+        push!(values, nothing)
+        push!(values, UInt8(3))
+        push!(values, Box(1))
+        push!(values, [true])
+        push!(values, typeof(Box(1)))
+        push!(values, typeof([1]))
+        return values
+    end
+    function make_shapes()
+        shapes = Shape[]
+        push!(shapes, Box(1))
+        push!(shapes, Round(2))
+        return shapes
+    end
+    function make_labels()
+        labels = Union{Nothing,Label}[]
+        push!(labels, nothing)
+        push!(labels, Label("a"))
+        return labels
+    end
+    function make_holder()
+        holder = Holder(nothing)
+        holder.item = holder
+        return holder
+    end
     function make_table(count::Int)
         rows = Int[]
         for index in 1:count
@@ -249,12 +297,21 @@ function start_instance(compiled::CompiledProgram; has_backup = true, memory_lim
     for (slot, offset) in compiled.offsets
         push!(header, compiled.slot_numbers[slot], offset)
     end
+    type_slots = filter(slot -> startswith(slot, Compiler.TYPE_SLOT_START), collect(keys(compiled.offsets)))
+    push!(header, length(type_slots))
     write(input, header)
+    foreach(slot -> (write(input, Int64(compiled.slot_numbers[slot])); write_instance_text(input, get_type_name(compiled, slot))), type_slots)
     foreach(text -> write_instance_text(input, text), (path, name, branch))
     close(input)
     @test read(output, UInt8) == UInt8('r')
     close(output)
     return TestInstance(compiled, process, getpid(process), path, Sockets.connect(path), String[], String[], Set(keys(compiled.offsets)))
+end
+
+"The name that Julia prints of the type of a slot `type X`, which the print of the instance reads."
+function get_type_name(compiled::CompiledProgram, slot)
+    program = compiled.questions
+    return Compiler.get_julia_type_name(program, Compiler.get_number!(program.names, chopprefix(slot, Compiler.TYPE_SLOT_START)))
 end
 
 "Close the connection of an instance, and open a new one."
@@ -267,12 +324,12 @@ number_slot!(compiled::CompiledProgram, slot) = get!(() -> length(compiled.slot_
 
 """
 Compile each made slot that a request uses and that the instance does not have, with the slots that their code uses, and add each to the slots of
-the instance. Return a number and an offset for each.
+the instance. Return a number and an offset for each, and the number and the name that Julia prints for each type among them.
 """
 function add_needed_slots!(instance::TestInstance, slots)
     compiled = instance.compiled
     program = compiled.questions
-    entries, waiting = Int[], collect(slots)
+    entries, names, waiting = Int[], Tuple{Int,String}[], collect(slots)
     while !isempty(waiting)
         slot = pop!(waiting)
         (slot in instance.slots || !Giulia.is_made_slot(slot)) && continue
@@ -285,9 +342,10 @@ function add_needed_slots!(instance::TestInstance, slots)
         end
         push!(instance.slots, slot)
         push!(entries, compiled.slot_numbers[slot], compiled.offsets[slot])
+        startswith(slot, Compiler.TYPE_SLOT_START) && push!(names, (compiled.slot_numbers[slot], get_type_name(compiled, slot)))
         append!(waiting, ADDED_SLOT_USES[(compiled.code_path, slot)])
     end
-    return entries
+    return entries, names
 end
 
 "Put a block of code at the end of the code file, and return its offset."
@@ -338,19 +396,20 @@ function evaluate!(instance::TestInstance, code; time_limit = 10.0, names = inst
     code_text = Compiler.read_code(program, answer.code)
     used_slots = [program.names.texts[slot] for slot in code_text.slots[2:end]]
     numbers = [0; [number_slot!(instance.compiled, slot) for slot in used_slots]]
-    entries = add_needed_slots!(instance, used_slots)
+    entries, type_names = add_needed_slots!(instance, used_slots)
     offset = add_code_block!(instance.compiled, Compiler.fill_slot_numbers(code_text.text, numbers))
     layout = answer.layout
     message = IOBuffer()
-    write(message, Int64[1, length(instance.compiled.slot_numbers), length(entries) ÷ 2, entries..., offset, round(Int, 1e6 * time_limit),
-                         layout.argument_size, length(answer.arguments)])
+    write(message, Int64[1, length(instance.compiled.slot_numbers), length(entries) ÷ 2, entries..., length(type_names)])
+    foreach(((number, name),) -> (write(message, Int64(number)); write_instance_text(message, name)), type_names)
+    write(message, Int64[offset, round(Int, 1e6 * time_limit), layout.argument_size, length(answer.arguments)])
     for (index, variable) in enumerate(answer.arguments)
         write_instance_text(message, names[variable])
         write_instance_text(message, types[variable])
         write(message, Int64[layout.argument_offsets[index], layout.argument_sizes[index]])
     end
     write(message, Int64(layout.value_size))
-    write_instance_text(message, answer.description)
+    write(message, Int64(answer.value_type == 0 ? 0 : number_slot!(instance.compiled, Compiler.TYPE_SLOT_START * program.names.texts[answer.value_type])))
     write(message, Int64[layout.result_size, length(answer.result_names)])
     result_types = Dict{String,String}()
     for (index, name) in enumerate(answer.result_names)
@@ -665,7 +724,11 @@ end
                  "[Empty(), Empty()]", "Empty[]", "Point(1, -2)", "[Point(1, 2)]", "[[Point(1, 2)]]", "make_table(0)", "make_table(25)",
                  "make_table(25).rows", "make_table(21).rows", "make_table(20).rows", "[make_table(2), make_table(1)]", "make_tree()",
                  "[make_tree()]", "\"\"", "\"a\\\$b\\\"c\\\\d\"", "make_code_points(0, 127)", "make_nul_before_digit()",
-                 "[make_code_points(1, 2), \"\"]", "String[]", "[[\"a\"]]", "1.5", "-0.0", "0.1 + 0.2", "1.0e16", "1.0e15", "123456.0", "1234567.0",
+                 "[make_code_points(1, 2), \"\"]", "String[]", "[[\"a\"]]", "Box(2)", "make_shapes()", "make_shapes()[2]",
+                 "make_values()", "make_labels()", "[nothing, nothing]", "Nothing[]", "x = nothing\nx", "Row(Box(1), true, nothing)",
+                 "Row(Round(1), 2, Label(\"x\"))", "[Row(Box(1), [1], nothing)]", "typeof(Box(1))", "typeof([Box(1)])", "[typeof(Box(1))]",
+                 "Vector{Shape}[]", "make_holder()", "[make_holder()]",
+                 "1.5", "-0.0", "0.1 + 0.2", "1.0e16", "1.0e15", "123456.0", "1234567.0",
                  "0.0001", "0.00001", "-1.5e-7", "5.0e-324", "1.7976931348623157e308", "NaN", "-Inf", "[1.5, 2.0]", "[[1.5], Float64[]]", "Float64[]",
                  "1.5f0", "Float32(0.1)", "1.0f10", "-1.0f-45", "Inf32", "NaN32", "[1.5f0, 2.0f0]", "[NaN32, -Inf32, 3.0f7]", "Float32[]",
                  "Measure(true, 1.5, 2.5f0)", "[Measure(false, -0.0, 1.0f10)]", "'a'", "'\\n'", "'\\\\'", "'\\''", "'\"'", "'\\\$'", "'é'", "'😀'",
@@ -686,6 +749,10 @@ end
             code = "make_bytes($seed, $(rem(seed, 40) + 1))"
             @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
         end
+        # A variable of an open type keeps its value, which carries its type.
+        @test evaluate!(instance, "shape = make_shapes()[2]").changed == ["shape"]
+        @test evaluate!(instance, "shape").text == "Round(2)"
+        @test evaluate!(instance, "objectid(shape) == objectid(Round(2))").text == "true"
         for first in 0:16384:0x10ffff
             code = "make_characters($first, $(first + 1023))"
             @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))

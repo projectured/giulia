@@ -197,6 +197,8 @@ function make_seed(bound::BoundProgram)
         append_word!(table, image.numbers[index])
         append_word!(table, image.offsets[index])
     end
+    # The server prints for the person itself, so it gets the names that the program shows. They have no long number of a thing either.
+    append_type_names!(table, show_type_names(bound, make_type_names(program, reached, image.slot_numbers)))
     source = SeedSource(compute_text_sha256(show_program(bound, false)), compute_maker_hash(), compute_blocks_hash(bound), part_lines)
     return Seed(make_text(image.code), make_text(table), source, "")
 end
@@ -286,6 +288,15 @@ function read_seed(folder::String)
                 read_seed_source(read_file(combine_texts([folder, "/", SEED_SOURCE_FILE]))), "")
 end
 
+# The number of the entries of the table of a seed: the second word of its head.
+function count_seed_entries(seed::Seed)
+    count = 0
+    for index in 0:7
+        count = (count << 8) | Int(get_byte(seed.table, 16 - index))
+    end
+    return count
+end
+
 # `giulia write-seed`.
 function answer_write_seed(store::Store, branch::String, folder::String)
     number = get_branch_program(store, branch)
@@ -297,7 +308,7 @@ function answer_write_seed(store::Store, branch::String, folder::String)
     writer = make_json_writer()
     open_object!(writer)
     write_number_field!(writer, "program", number)
-    write_number_field!(writer, "functions", div(ncodeunits(seed.table), 16) - 4)
+    write_number_field!(writer, "functions", count_seed_entries(seed))
     write_number_field!(writer, "bytes", ncodeunits(seed.code) + ncodeunits(seed.table) + ncodeunits(write_seed_source(seed.source)))
     close_object!(writer)
     return make_answer(true, writer)

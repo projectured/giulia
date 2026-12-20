@@ -160,18 +160,22 @@ function compare_runs(server::Server, test::String, result::TestResult, new_prog
     # A run that gives no result can end in each function.
     traced_slots = [result.outcome == failed ? find_traced_slots(program, changed_slots, test) : program.slots for program in programs]
     foreach(add_traced_keys!, programs, traced_slots)
+    # The descriptions that the code of the functions that ran can read. A type has only normal code.
+    type_slots = [sort!(collect(String, filter(is_type_slot, find_reached_slots(program.checked.checks, program.slots)))) for program in programs]
+    type_names = [find_type_names(slots) for slots in type_slots]
     uses = CodeUse[]
     try
-        for (program, slots) in zip(programs, traced_slots)
-            push!(uses, use_code!(store, program.checked, normal_slots, [TEST_SIGNATURE]))
-            push!(uses, use_sources!(store, program.checked, Pair{String,Any}[program.keys[slot] => TracedSlot(slot) for slot in slots]))
+        for (index, program) in enumerate(programs)
+            push!(uses, use_code!(store, program.checked, [normal_slots; type_slots[index]], [TEST_SIGNATURE]))
+            push!(uses, use_sources!(store, program.checked, Pair{String,Any}[program.keys[slot] => TracedSlot(slot) for slot in traced_slots[index]]))
         end
         request, names = @lock store.lock begin
             inputs = IOBuffer()
             # Equal names join the types and the fields of the two programs. So the names are those of the new one, where it has them.
-            type_names = merge((program.checked.program.names for program in programs)...)
+            shown_names = merge((program.checked.program.names for program in programs)...)
             for (index, program) in enumerate(programs)
-                write_program!(inputs, store, program, type_names, traced_slots[index], uses[2index-1].offsets, uses[2index].offsets, changed_slots)
+                write_program!(inputs, store, program, shown_names, traced_slots[index], uses[2index-1].offsets, uses[2index].offsets, changed_slots,
+                               type_names[index])
             end
             test_number = get_slot_number!(store, test)
             header = IOBuffer()
@@ -198,7 +202,7 @@ function write_text(io::IO, text::String)
 end
 
 function write_program!(io::IO, store::Store, traced::TracedProgram, type_names::Dict{String,String}, traced_slots::Vector{String},
-                        normal_offsets::Dict{String,Int}, traced_offsets::Dict{String,Int}, changed_slots::Vector{String})
+                        normal_offsets::Dict{String,Int}, traced_offsets::Dict{String,Int}, changed_slots::Vector{String}, printed_names::Dict{String,String})
     (; program, checks) = traced.checked
     types = String[]
     get_number!(slot) = get_slot_number!(store, slot)
@@ -207,8 +211,10 @@ function write_program!(io::IO, store::Store, traced::TracedProgram, type_names:
         write(io, length(fields))
         foreach(field -> (write_text(io, get(type_names, field.name, field.name)); write(io, get_type_number!(field.type))), fields)
     end
-    write(io, length(traced.slots))
+    type_slots = sort!(collect(keys(printed_names)))
+    write(io, length(traced.slots) + length(type_slots))
     foreach(slot -> write(io, get_number!(slot), get(normal_offsets, slot, -1), get(traced_offsets, slot, -1), Int(slot in changed_slots)), traced.slots)
+    foreach(slot -> write(io, get_number!(slot), normal_offsets[slot], -1, 0), type_slots)
 
     slots = filter(!is_made_slot, traced_slots)
     foreach(slot -> (add_type!(types, program, checks[slot].result_type); foreach(argument -> add_type!(types, program, argument.type), program.definitions[slot].arguments)), slots)
@@ -227,6 +233,7 @@ function write_program!(io::IO, store::Store, traced::TracedProgram, type_names:
         write(io, get_number!(slot), get_type_number!(checks[slot].result_type))
         write_fields(program.definitions[slot].arguments)
     end
+    write_type_names(io, Pair{Int,String}[get_number!(slot) => printed_names[slot] for slot in type_slots])
 end
 
 get_element_type(type::String) = type[ncodeunits("Vector{")+1:end-1]

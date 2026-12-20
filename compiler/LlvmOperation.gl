@@ -508,17 +508,24 @@ function write_typeof!(writer::LlvmWriter, node::Node)::String
 end
 
 # `objectid` as in Julia. A text gets its number from its bytes, an array and a struct that can change get the next number of the run at
-# the first ask, a symbol from the bytes of its text and its type, and each other value from its bits and its type. A struct that can not
-# change mixes the numbers of its fields into the hash of its name, so two such structs with the same fields have the same number.
+# the first ask, a symbol from the bytes of its text and its type, and each other value from its bits and its type: `nothing` has no bits, and
+# a type is the address of its description. A struct that can not change mixes the numbers of its fields into the type number of its type, so
+# two such structs with the same fields have the same number. The run process gives the number of a value of an open type from the description
+# of the type of the value, as this code does.
 function write_object_id!(writer::LlvmWriter, value::String, type::Int)::String
     checker = writer.checker
     if type == NAME_STRING
         return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_COMPUTE_TEXT_HASH), "(ptr ", value, ")"])
+    elseif is_open_type(checker.program, type)
+        return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_COMPUTE_OPEN_OBJECT_ID), "(ptr %table, ptr ", value, ")"])
     elseif is_vector_type(checker.program.names, type) || (!is_plain_type(type) && get_layout!(checker, type).is_mutable)
         return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_COMPUTE_OBJECT_NUMBER), "(ptr %table, ptr ", value, ")"])
     elseif is_plain_type(type)
         bits = value
-        if type == NAME_POINTER
+        llvm_type = get_plain_llvm_type(type)
+        if llvm_type == "{}"
+            bits = "0"
+        elseif llvm_type == "ptr"
             bits = add_value!(writer, ["ptrtoint ptr ", value, " to i64"])
         elseif type == NAME_SYMBOL
             text = add_value!(writer, ["inttoptr i64 ", value, " to ptr"])
@@ -527,13 +534,13 @@ function write_object_id!(writer::LlvmWriter, value::String, type::Int)::String
             bits = write_float_bits!(writer, value, type)
         elseif type == NAME_FLOAT32
             bits = add_value!(writer, ["zext i32 ", write_float_bits!(writer, value, type), " to i64"])
-        elseif get_plain_llvm_type(type) != "i64"
-            bits = add_value!(writer, ["zext ", get_plain_llvm_type(type), " ", value, " to i64"])
+        elseif llvm_type != "i64"
+            bits = add_value!(writer, ["zext ", llvm_type, " ", value, " to i64"])
         end
         return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MIX_OBJECT_ID), "(i64 ", bits, ", i64 ", make_number_text(type), ")"])
     end
     layout = get_layout!(checker, type)
-    id = make_number_text(Int(compute_text_hash(get_text(checker.program.names, type)) >>> 1))
+    id = get_type_number!(writer, type)
     for index in 1:length(layout.field_types)
         field = add_value!(writer, ["extractvalue ", layout.fields_type, " ", value, ", ", make_number_text(index - 1)])
         field_id = write_object_id!(writer, field, layout.field_types[index])

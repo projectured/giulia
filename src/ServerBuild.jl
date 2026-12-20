@@ -82,8 +82,14 @@ function write_server(folder::String)
     state = Compiler.ask_layout(program, get_name(SERVER_STATE))
     entries = Iterators.flatten((numbers[slot], offset) for (slot, offset) in zip(slots, offsets))
     table = Int[maximum(values(numbers)), length(slots), part_count, numbers[make_slot], offsets[end-2], numbers[advance_slot], offsets[end-1], 8 * length(state.field_names), entries...]
+    # The server prints for the person, so each type has the name of the source, which has no long numbers.
+    type_slots = filter(is_type_slot, slots)
+    table_bytes = IOBuffer()
+    write(table_bytes, table)
+    write_type_names(table_bytes, Pair{Int,String}[numbers[slot] => Compiler.get_julia_type_name(program, get_name(chopprefix(slot, Compiler.TYPE_SLOT_START)))
+                                                   for slot in type_slots])
     write_file!(joinpath(folder, "seed", "code"), code)
-    write_file!(joinpath(folder, "seed", "table"), reinterpret(UInt8, table))
+    write_file!(joinpath(folder, "seed", "table"), take!(table_bytes))
     block_source = bytes2hex(sha256(join(read(joinpath(SERVER_FOLDER, "$name.gl"), String) for name in BLOCK_FILES)))
     # The tests never start the server of a clone from this seed, so it names the build as its maker.
     head = "program $(bytes2hex(sha256(source)))\nmaker the build of the tests\nblocks $block_source\n"

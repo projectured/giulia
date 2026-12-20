@@ -75,6 +75,44 @@ struct CodeUse
     file::Int
 end
 
+# The names that Julia prints of the types among some slots, which a run process keeps beside its table for its print: the number of the slot of each type in
+# the table, and its name. A name holds the long numbers of the things, as the store does, so the server that shows a text of the run shows the names of now.
+struct TypeNames
+    numbers::Vector{Int}
+    texts::Vector{String}
+end
+
+function make_type_names(program::Program, reached::Vector{Int}, slot_numbers::Vector{Int})
+    numbers = Int[]
+    texts = String[]
+    for index in 1:length(reached)
+        if is_type_slot(program.names, reached[index])
+            push!(numbers, slot_numbers[index])
+            push!(texts, get_julia_type_name(program, get_slot_type(program.names, reached[index])))
+        end
+    end
+    return TypeNames(numbers, texts)
+end
+
+# The same names as the program shows them now, for a run process that prints for the person itself, such as the run of a program or an executable.
+function show_type_names(bound::BoundProgram, names::TypeNames)
+    texts = String[]
+    for text in names.texts
+        push!(texts, show_names(bound, text))
+    end
+    return TypeNames(names.numbers, texts)
+end
+
+# The names after the entries of a request of a run process: their count, and the number of the slot and the text of each one.
+function append_type_names!(bytes::Vector{UInt8}, names::TypeNames)
+    append_word!(bytes, length(names.numbers))
+    for index in 1:length(names.numbers)
+        append_word!(bytes, names.numbers[index])
+        append_word!(bytes, ncodeunits(names.texts[index]))
+        append_text!(bytes, names.texts[index])
+    end
+end
+
 # A block that a request must make: its key, its text for LLVM, and its slot, or 0 for the code that calls a function of a signature.
 struct CodeWork
     key::Int

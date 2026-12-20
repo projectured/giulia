@@ -141,6 +141,28 @@ end
 
 is_c_slot(slot::String) = startswith(slot, Compiler.C_SLOT_START)
 is_type_slot(slot::String) = startswith(slot, Compiler.TYPE_SLOT_START)
+
+"""
+The name that Julia prints of the type of each slot `type X` among some slots. A name needs only the text of its type, and it holds the long numbers
+of things as the slot does. It takes the lock of the compiler, so a caller must not hold the lock of the store.
+"""
+function find_type_names(slots)
+    types = filter(is_type_slot, collect(String, slots))
+    return @lock COMPILER_LOCK begin
+        program = Compiler.make_program()
+        Dict{String,String}(slot => Compiler.get_julia_type_name(program, Compiler.get_number!(program.names, chopprefix(slot, Compiler.TYPE_SLOT_START)))
+                            for slot in types)
+    end
+end
+
+"""
+Write names after the entries of a request of a run process, which keeps them beside its table for its print: their count, and the number and the
+text of each one.
+"""
+function write_type_names(io::IO, names::Vector{Pair{Int,String}})
+    write(io, length(names))
+    foreach(((number, name),) -> write(io, number, ncodeunits(name), name), names)
+end
 is_selection_slot(slot::String) =
     any(start -> startswith(slot, start), (Compiler.SELECT_SLOT_START, Compiler.METHODS_SLOT_START, Compiler.OPEN_SLOT_START, Compiler.BOXED_SLOT_START,
                                           Compiler.HAS_SLOT_START))

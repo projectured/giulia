@@ -107,6 +107,14 @@ function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_li
         write_number(get!(() -> length(program.slot_numbers) + 1, program.slot_numbers, slot))
         write_number(offset)
     end
+    # The output goes to the person, so each type has the name of the source.
+    type_slots = filter(Giulia.is_type_slot, collect(keys(program.offsets)))
+    write_number(length(type_slots))
+    for slot in type_slots
+        write_number(program.slot_numbers[slot])
+        type = Compiler.get_number!(program.questions.names, chopprefix(slot, Compiler.TYPE_SLOT_START))
+        write_text(Compiler.get_julia_type_name(program.questions, type))
+    end
     for (name, argument) in calls
         write_number(program.slot_numbers["$name(String)"])
         write_text(argument)
