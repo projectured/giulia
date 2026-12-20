@@ -112,6 +112,10 @@ end
             ask("set", "main"; input = "function guess()\n return compute_price(unknown())\nend")
             @test find_users("compute_price(Int)") == ["guess()", "compute_price(Order)", "test_income()"]
             @test find_users("compute_price(Order)") == ["guess()", "compute_income(Shop)"]
+            # A method of a struct is used only by a call that selects it: not by the name of the struct as a type, and not by a call of the default constructor.
+            ask("set", "main"; input = "function Order(text::String)\n return Order(ncodeunits(text), false)\nend\nfunction make_order()\n return Order(\"ab\")\nend")
+            @test find_users("Order(String)") == ["make_order()"]
+            ask("delete", "main", "Order(String)"), ask("delete", "main", "make_order")
             # A deleted thing has uses, and more than one thing can have a name.
             number = match(r"PRICE[₀-₉]+", ask("delete", "main", "PRICE")).match
             @test hide_numbers(ask("uses", "main", number)) == """{"uses": [{"thing": "PRICEₙ", "definitions": [{"slot": "compute_price(Int)", "lines": ["return count * PRICEₙ"]}]}]}"""
@@ -164,11 +168,11 @@ end
                 """"        return count * PRICE - 100", "    end"]}]}]}""")
             @test contains(compare("agent-a", "main"), """"lines": [{"line": 2, "old": ["    # ten are cheaper", "    if count >= 10", "        return count * PRICE - 100", "    end"], "new": []}]""")
             # A new name is one change, and the definitions with the name are equal.
-            ask("rename", "agent-a", "Order", "Purchase"), ask("move", "agent-a", "PRICE", "price.gl"), ask("set", "agent-a"; input = "function new()\n return 1\nend")
+            ask("rename", "agent-a", "Order", "Purchase"), ask("move", "agent-a", "PRICE", "price.gl"), ask("set", "agent-a"; input = "function other()\n return 1\nend")
             ask("delete", "agent-a", "test_income")
             @test replace(compare("main", "agent-a"), r", \"lines\".*?\]\}\]" => "") == string(
                 """{"changes": [{"slot": "PRICE", "change": "moved", "group": "price.gl"}, {"slot": "Purchase", "change": "renamed", "old_name": "Order"}, """,
-                """{"slot": "compute_price(Int)", "change": "changed"}, {"slot": "main.gl", "change": "added"}, {"slot": "new()", "change": "added", "text": "function new()\\n    return 1\\nend"}, {"slot": "price.gl", "change": "added"}, """,
+                """{"slot": "compute_price(Int)", "change": "changed"}, {"slot": "main.gl", "change": "added"}, {"slot": "other()", "change": "added", "text": "function other()\\n    return 1\\nend"}, {"slot": "price.gl", "change": "added"}, """,
                 """{"slot": "test_income()", "change": "removed", "text": "function test_income()\\n    shop = make_test_shop()\\n    add_order!(shop, 1)\\n""",
                 """    return compute_income(shop) == compute_price(1) + shop.count\\nend"}]}""")
             # The line of a function is in the answer when its comment is another one, because no method says this.
@@ -187,6 +191,11 @@ end
             answer = ask("uses", "agent-b", "PRICE")
             ask("bind", "agent-b", match(r"PRICE[₀-₉]+", ask("show", "agent-b", "compute_price(Int)")).match, "PRICE")
             @test contains(compare("main", "agent-b"), """{"slot": "compute_price(Int)", "change": "bound"}""")
+            # A struct has a text of its own, so its method does not say its change.
+            ask("branch", "agent-e", "main"), ask("set", "agent-e", "shop.gl"; input = "struct Box\n size::Int\nend\nfunction Box(text::String)\n return Box(ncodeunits(text))\nend")
+            ask("branch", "agent-f", "agent-e"), ask("delete", "agent-f", "Box")
+            @test [found[1] => found[2] for found in eachmatch(r"\"slot\": \"([^\"]*)\", \"change\": \"([a-z]*)\"", compare("agent-e", "agent-f"))] ==
+                  ["Box" => "removed", "Box(String)" => "removed"]
         end
     end
 

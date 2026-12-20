@@ -113,21 +113,33 @@ function find_kept_work(store::Store, instances::Vector{Int})
         end
         count = load_things!(bound)
         made_slots = make_number_map()
+        waiting = Int[]
         for index in 1:count
             thing = load_thing!(bound, index)
             if is_live(thing) && thing.kind == NODE_FUNCTION && thing.slot != 0
                 keep_answer!(work, find_question_answer!(program, ASK_CODE, thing.slot))
-                for called in list_called_slots(program, ask(program, ASK_CODE, thing.slot))
-                    if is_made_slot(program.names, called) && find_value(made_slots, called) == 0
-                        set_value!(made_slots, called, 1)
-                        keep_answer!(work, find_question_answer!(program, ASK_CODE, called))
-                    end
-                end
+                add_made_slots!(program, made_slots, waiting, thing.slot)
             end
+        end
+        # The code of a slot without a definition can need more of them, such as the block and the entries behind a call with values of open types.
+        while length(waiting) > 0
+            slot = pop!(waiting)
+            keep_answer!(work, find_question_answer!(program, ASK_CODE, slot))
+            add_made_slots!(program, made_slots, waiting, slot)
         end
         add_kept_results!(work, program)
     end
     return work
+end
+
+# Add each slot without a definition that the code of a slot needs, and that `made_slots` does not have yet.
+function add_made_slots!(program::Program, made_slots::NumberMap, waiting::Vector{Int}, slot::Int)
+    for called in list_called_slots(program, ask(program, ASK_CODE, slot))
+        if is_made_slot(program.names, called) && find_value(made_slots, called) == 0
+            set_value!(made_slots, called, 1)
+            push!(waiting, called)
+        end
+    end
 end
 
 # The slots whose numbers a code text needs: the functions that it calls, and the types of the values that it makes. Only its head names them, so the
@@ -169,9 +181,9 @@ function add_kept_results!(work::KeptWork, program::Program)
                 codes = [store.machine]
                 is_complete = true
                 for used in lists[index]
-                    used_slot = load_name!(program, used)
-                    is_complete = is_complete && ask(program, ASK_SOURCE, used_slot) != ""
-                    push!(codes, find_question_answer!(program, ASK_CODE, used_slot))
+                    name = load_name!(program, used)
+                    is_complete = is_complete && (ask(program, ASK_SOURCE, name) != "" || is_made_slot(program.names, name) || is_selected_name(program.names, name))
+                    push!(codes, find_name_key!(program, name))
                 end
                 if is_complete
                     push!(work.runs, runs[index])

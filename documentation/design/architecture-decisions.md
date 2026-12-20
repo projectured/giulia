@@ -780,7 +780,8 @@ Julia with many random arguments.
 
 ## 58. A float has the bits that it has in Julia
 
-**Planned** in the same plan. **A proposal.** The compiler never changes the order of two operations with floats, and never joins them. The tests compare bits. **The owner, 2026-12-20:** two `NaN`s
+**Built** for the operations, `^`, `sqrt`, `round` and the print in [LlvmOperation.gl](../../compiler/LlvmOperation.gl), [FloatArithmetic.c](../../runtime/FloatArithmetic.c) and
+[FloatText.c](../../runtime/FloatText.c); `sum` is **planned** in the same plan. **A proposal.** The compiler never changes the order of two operations with floats, and never joins them. The tests compare bits. **The owner, 2026-12-20:** two `NaN`s
 are equal in a comparison with Julia, and a `NaN` with other bits shows in a count of its own.
 
 - **Why:** an accepted program gives the result of stock Julia, and a result that is nearly equal hides other faults.
@@ -789,6 +790,10 @@ are equal in a comparison with Julia, and a `NaN` with other bits shows in a cou
   [library-against-julia.jl](../../probe/library-against-julia.jl) found 661 such sums in 10,000.
 - **The owner, 2026-12-20:** `sum` of floats has one order on each processor: the order of Julia with rows of 8 floats, as on a processor with AVX-512. So a kept result equals a new one on
   each machine. On a processor with AVX2, Julia has rows of 4 floats, and the result differs from Julia in the last bits.
+- **The C code joins no two operations either.** The run process is compiled with `-ffp-contract=off`, and it has its own exact `fma` and remainder, because
+  the executable of `giulia build` loads only `libc`. [float-arithmetic.c](../../probe/float-arithmetic.c) compares them with the processor for
+  30,000,000 random sums and remainders. [float-copies-against-julia.jl](../../probe/float-copies-against-julia.jl) compares the power and the print with
+  Julia for 6,000,000 random floats each, and the print for each 997th bit pattern of `Float32`.
 - **Rejected:** the width of a row of the processor that runs the program. It gives the bits of Julia on each machine, but a result that Giulia keeps on one machine could differ from a new result
   on another one.
 
@@ -798,7 +803,7 @@ are equal in a comparison with Julia, and a `NaN` with other bits shows in a cou
 stop at the start of each function, in each loop, and when it takes memory. A short loop without calls looks after each 1,024 passes. The search for free memory, the backup, an update and the stop by a
 person use the same places. A stop by a person is an `InterruptException`, and `disable_sigint` protects a part of the code. A check counts down a word of the thread, and a stop writes 0 into
 the word (the owner, 2026-12-20, after the probe). The compiler checks at the start of a function only when the function calls a function, because a function that calls
-none can not make the time between two checks long (a proposal of the assistant, 2026-12-20, open for the owner). [machine-code.md](../package/compiler/machine-code.md#the-checks)
+none can not make the time between two checks long (a proposal of the assistant, which the owner accepted on 2026-12-20). [machine-code.md](../package/compiler/machine-code.md#the-checks)
 has the places.
 
 - **Why:** Julia can not stop code that computes. A thread in a long loop also holds each search for memory.
@@ -1647,6 +1652,198 @@ end
   the object of each argument after it, which is less exact, and never wrong.
 - **Shown by:** "a condition only reads" in [CheckerTest.jl](../../test/CheckerTest.jl), with each form of a write and of an effect, and "an edit
   that lets a function write reaches only the conditions that can call it" in [QuestionTest.jl](../../test/QuestionTest.jl).
+
+## 106. A call with values of open types selects its method when the program runs
+
+**Built** in part 3 of step 2 of [the plan of the calls that select their method](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md). **The owner** approved the rule with step 1 of the plan.
+The four slots, the table and the order in the block are **a proposal** of the assistant in "The design of part 3" of the plan. `width(item)` with
+`item::Item` calls the slot `select width(Item)`. Three more slots without a definition stand behind it: the block `methods width(Item)`, and the
+entries `open width(M)` and `boxed width(M)` of each method `width(M)` that can fit.
+
+- **The checker** finds the methods that can fit: at each place, a type can be below both the type of the call and the type of the method. No such
+  method is an error, as for a call with exact types. The result type of the call is the join of the result types of these methods, and two exact
+  types give `Any`.
+- **The code of `select`** gives the run process the type at each place of the call: the type in each open value, and the type of the call at each
+  other place. The run process gives the entry of the method that wins, and the code calls it with each argument as one pointer.
+- **The run process** keeps a table of selections outside the pages of the values. The key of a row is the address of the block and the types, and
+  its value is the slot of the entry. On a miss, `select_method` reads the block: a method fits when it accepts the type at each place, the type
+  itself or a type above it. The compiler writes into the block which method accepts fewer types than which other one, so the rule is that of
+  `ASK_SELECTION`, and the run process compares no two methods.
+- **No method, or two without a winner,** stop the run with "no method fits the call f(Shape) with the types of its values" or "the call
+  f(Shape, Shape) fits f(Shape, Box) and f(Box, Shape) with the types of its values, and none of them accepts fewer types". Julia gives a
+  `MethodError` in both cases.
+- **Why:** a new method changes only the block of `methods`, and no caller, while the result type of the call stays. An edit puts a new block at a
+  new address, so a row of an old block is not used again. A new code file can put a block at an old address, so the table is empty after it.
+- **Rejected:** the list of the methods in the code of each caller. A new method then compiles each caller again.
+- **Rejected:** a run process that compares the types of two methods itself. The rule of a winner then has two forms, in C and in the compiler.
+- **Cost:** a call of the run process and a search in its table at each call with values of open types, and a box for each number among the
+  arguments.
+- **Shown by:** `run_open_calls` and `fail_open_call` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which give the result of stock Julia,
+  also for the two faults, and the test "a call with a value of an open type selects its method when the program runs" of
+  [CheckerTest.jl](../../test/CheckerTest.jl).
+
+## 107. The record of a test names each method that a call with values of open types selected
+
+**Built** in part 3 of step 2 of the same plan. **A proposal** of the assistant in "The design of part 3" of the plan.
+
+- **A copy of a test** writes each new row of its table of selections into memory that it shares with the process of the tests, as it does with
+  its marks. The answer of the run gives the rows after the marked slots.
+- **A server names a row** `selected width(Label)`: the name of the function and the types of the call when it ran. The store keeps these names
+  with the used slots of the run, and a result in the memory has them in a field of its own.
+- **The key of such a name** is the answer of `ASK_SELECTION` for `width(Label)`. A result holds when each used slot and each such name has its key.
+- **Why:** a new method then runs again only the tests whose selection it changes. The marks alone do not see a new method, because the code of
+  each slot that ran stays the same.
+- **Rejected:** the key of the block of `methods` for each test that called through it. A new method then runs again each test that calls the
+  function with a value of the open type.
+- **Cost:** a server computes `ASK_SELECTION` for each such name of a kept result that it reads. A test can record 1,048,576 numbers, and a test
+  that needs more stops.
+- **Shown by:** the test "a new method runs again only the tests whose selection it changes" of [ServerTest.jl](../../test/ServerTest.jl) and of
+  [NewServerTest.jl](../../test/NewServerTest.jl). Of two tests that call `area` through one function, only the one with a `Box` runs again after
+  `area(box::Box)`, and a new server finds both results in the store.
+
+## 108. `===` with two values of open types compares them by the descriptions of their types
+
+**Built** in part 3 of step 2 of the same plan, which gives this compare to the run process. The form of the description is **a proposal** of the
+assistant.
+
+- **The description** of a type has two more parts after its supertypes: how `===` compares two values of the type, by their addresses or by their
+  contents, and the place and the size of each part of a value that is no pointer. A struct that can not change adds the parts of its fields.
+- **The run process** compares two values as Julia does: they have one type, and a text has the same bytes, a number, `Nothing` and a struct that
+  can not change have the same parts and the same values at their pointers, and each other value has the same address.
+- **Why:** a box comes from memory that can hold old bytes, and a store of a struct in LLVM does not write its padding. A compare of the whole box
+  can then find two equal values different.
+- **Rejected:** a compare of the whole box after a fill with zeros. Each box then costs a fill, and LLVM does not promise the bytes of the padding
+  after a store.
+- **Rejected:** a function of the compiler for each type that compares two of its values. Each type then needs one more slot, and its description
+  the slot of the function.
+- **Cost:** a call of the run process for each `===` of two values of open types. A description has two numbers more, and two for each part.
+- **Shown by:** `run_open_identity` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which compares each two of 21 values with `===` and
+  gives the result of stock Julia. It found that a field of type `Any` must count as a pointer, not as a part.
+
+## 109. A method of a type is a method of its struct, and the default constructor is one of them
+
+**Built** in part 4.1 of step 2 of the same plan. **The owner** approved methods of a type with section 4 of the plan. The form in the store and in
+the compiler is **a proposal** of the assistant in "The design of part 4" of the plan.
+
+- **In the store,** `function Row(item::Label)` is a method thing whose owner is the struct thing `Row`. So the name `Row` stays with one thing,
+  and the struct has its fields and its methods as members. A content names the fields, and the store writes only these with it.
+- **A struct that goes away while a method of it stays** leaves its thing to the methods: the thing is a function now, with its name and its
+  number. This holds for a whole text that drops the struct, with or without the number in the method, and for a load of files without the
+  struct. A method without a number in a whole text that defines a struct with its name belongs to this struct, also when another thing is a
+  function with this name. This point is **a proposal** of the assistant, made when the merge with the conditions gave the random comparisons
+  other programs.
+- **An inner method** is a method that calls `new`. In Julia only a method inside its struct can call `new`, and each such method makes the value
+  with `new` or calls one that does. So the content holds the fact, and the store needs no field for it.
+- **The default constructor** is the made slot `new Row(String, Int)`, with the types of the fields. Its tree is
+  `function Row(text::String, count::Int) return new(text, count) end`, which the compiler makes from the fields. A struct with an inner method
+  has none, as in Julia.
+- **A call `Row(x)`** selects from the methods of `Row` and the default constructor, as each other call does: the compiler for exact types, and
+  the run process for values of open types. When the compiler selects the default constructor, the code makes the value in place. A struct
+  without a method of its own keeps the checks of its fields and their messages.
+- **`new`** is a function of the language. In a method of a struct, it makes the value from the fields, with the checks of the default
+  constructor. A method with exactly the types of the fields must call `new`, because it takes the place of the default constructor.
+- **Why:** the default constructor then needs no rule of its own in the selection, in the code, in the record of a test and in the run process.
+  A method of a type changes the result of a test only where it wins, as each other method does.
+- **Rejected:** a field of the method thing that says that it stands inside its struct. The content already says it.
+- **Rejected:** a function thing `Row` beside the struct thing `Row`. A use of the name then means two things.
+- **Cost:** a call of a struct asks for the trees of the methods of the struct, to find an inner method. A program can not have a function with
+  the name `new`, which Julia allows outside of a struct.
+- **Shown by:** `run_type_methods` and `fail_type_method` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which give the result of stock
+  Julia, the test "a method of a struct, the default constructor and `new`" of [CheckerTest.jl](../../test/CheckerTest.jl), the tests "a method
+  of a struct" of [BinderTest.jl](../../test/BinderTest.jl), [LoadTest.jl](../../test/LoadTest.jl) and [WholeTextTest.jl](../../test/WholeTextTest.jl),
+  and the test "a method of a struct runs again only the tests whose selection it changes" of [ServerTest.jl](../../test/ServerTest.jl) and of
+  [NewServerTest.jl](../../test/NewServerTest.jl).
+
+## 110. A method that calls `new` stands inside its struct in the text
+
+**Built** in part 4.2 of step 2 of the plan
+[a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md). The points are
+**a proposal** of the assistant in part 4.2 of the plan. The store does not change: decision 109 holds.
+
+- **The parser** reads `function ... end` in the body of a struct as a method. A function inside a function stays outside of the language.
+- **The reader** keeps the methods in the tree of the struct while it reads the comments, so each comment goes to its node in the order of the
+  text. Then it makes a definition of each method, after the definition of the struct. A comment above a method belongs to the method, and a
+  comment after the last method belongs to the last lines of the struct. A function inside a struct must have the name of the struct.
+- **The text of a struct** holds each inner method of the same group: the fields, an empty line and each method, and then the comment of the last
+  lines. This holds for `show`, for the text of a group and for the files of a program. The text of a group does not write such a method again.
+- **An inner method in another group** stands alone in the text of its group, so each file gives each thing its group again.
+- **A method inside a struct that does not call `new`** is read as each other method of the struct, and the printer writes it after the struct.
+- **The text of a definition** that Julia code takes from a reading is `get_read_definition_text`: the part of the text, or the print of the tree for a
+  struct with methods inside it and for these methods.
+- **Why:** Julia reads an inner method only inside its struct, so a program of the language is a program of Julia again. The store keeps one form
+  for all methods, so the binder, the load, the merge and the queries stay as decision 109 made them.
+- **Rejected:** a rule that moves an inner method into the group of its struct. Each edit, each merge and each load would have to keep it.
+- **Cost:** the text of a struct is made again when one of its inner methods changes. Julia does not read a file with an inner method in
+  another group than its struct, and a struct with a method inside it that does not call `new` keeps its default constructor, which Julia does
+  not give it.
+- **Shown by:** `run_inner_methods` and `fail_inner_method` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which give the result of stock
+  Julia, the test "a method inside its struct is a definition of its own" of [ReaderTest.jl](../../test/ReaderTest.jl), and the tests "a method
+  of a struct" of [BinderTest.jl](../../test/BinderTest.jl), [LoadTest.jl](../../test/LoadTest.jl) and [WholeTextTest.jl](../../test/WholeTextTest.jl).
+
+## 111. `hasmethod` asks the selection of the compiler, or the run process with the block `has f(T)`
+
+**Built** in part 5.1 of step 2 of the plan
+[a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md). **The owner**
+approved `hasmethod` with section 4 of the plan. The form and the way to the answer are **a proposal** of the assistant in "The design of part 5"
+of the plan.
+
+- **The form** is `hasmethod(f, Tuple{T1, ..., Tn})`. `f` is the name of a function, or of a struct with an inner method, and each `Ti` is a
+  written type or `typeof(x)` of a variable. The name `f` is a use of the function, so the binder, `rename` and `uses` see it.
+- **The meaning** is that of Julia: one method whose types are above the types at each place wins. This is the answer of `ASK_SELECTION` for the
+  slot `f(T1, ..., Tn)` with one line.
+- **When the compiler knows each type,** the answer is a constant of the code. Two methods without a winner are an error, as for a call with
+  exact types.
+- **With `typeof(x)` of a value of an open type,** the code gives the run process the type at each place and the block `has f(T)`. This block has
+  the form of `methods f(T)`, with the place of each method in place of its entry, and it needs no result type. `has_method` of the run process
+  finds the winner as `select_method` does. When no method fits, it gives `false`, and the table gets a row with the entry 0. A call that finds
+  such a row stops as on a miss. Two methods without a winner stop the run with the message of a call.
+- **The record of a test** gets each new row of `has_method` too, also a row without a method, so a new method runs a test again where it changes
+  the answer.
+- **Why:** the question and the call have one rule and one table. The block of a call needs the result types and the entries of the methods, and
+  the question needs neither, so a method with an error does not stop a question.
+- **Rejected:** the block `methods f(T)` for the question. Its code needs the result type of each method, and its entries compile code that the
+  question never calls.
+- **Rejected:** `false` for two methods without a winner, which Julia gives. The rule of the language finds no winner for some pairs where Julia
+  finds one, so `false` can be another answer than that of Julia.
+- **Cost:** a struct with the default constructor is refused, because Julia converts each value for it. A union at another place of a question
+  that the run process answers is refused, because a union has no description. The start of each function with such a question has memory for
+  its types.
+- **Shown by:** `run_hasmethod` and `fail_hasmethod` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which give the result of stock Julia,
+  the test "a hasmethod that the run process answers stops for two methods without a winner" of [LanguageTest.jl](../../test/LanguageTest.jl), the
+  test "hasmethod asks whether one method takes the types and wins" of [CheckerTest.jl](../../test/CheckerTest.jl), and the test "a new method
+  runs again only the tests whose hasmethod it changes" of [ServerTest.jl](../../test/ServerTest.jl) and of
+  [NewServerTest.jl](../../test/NewServerTest.jl).
+
+## 112. A call that can stop the run for two methods without a winner gets a warning
+
+**Built** in part 5.2 of step 2 of the plan
+[a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md). **The owner**
+approved the message with section 6 of the plan: "a message that names both". The search, the word and the fields are **a proposal** of the
+assistant in "The design of part 5" of the plan.
+
+- **Where:** a call with values of open types, and a `hasmethod` that the run process answers. When a list of types that its values can have fits
+  two methods and none of the methods that fit accepts fewer types than both, the run stops there.
+- **The search:** for each pair of methods that can fit the call and of which none accepts fewer types than the other, the meet of the call and the
+  two methods at each place. A type has one chain of supertypes, so the meet of two types is the lower one, and a union gives the meets of its
+  members. The checker asks `ASK_SELECTION` for each list of meets, at most 64 for each call. The first list with two lines or more gives the
+  warning.
+- **Nothing is missed:** when a list of exact types has no winner, two of the methods that fit it are such a pair, and `ASK_SELECTION` of their
+  meets has both of them. A warning can name meets where a third method wins for each list of exact types below them, as
+  `Test.detect_ambiguities` of Julia reports a pair when no one method covers its meet.
+- **A warning blocks nothing.** The function has its result type and its code, and the program runs. The answer of `ASK_FUNCTION` holds the
+  warnings beside the errors, with their nodes. The answers of `edit` and `load` have the field `warnings` beside `errors` when the program has a
+  warning, with the slot, the line and the message of each one. The server in the language finds these functions in the list `LIST_WARNINGS` of
+  the store.
+- **Why:** the agent reads the message before a test runs into the stop. The meets need no list of the structs below a type, so a new struct
+  checks no caller again.
+- **Rejected:** a list of the exact types below each meet. The store has no question for it, and such a question would check each caller again
+  at each new struct.
+- **Rejected:** the word "note". A note is a comment beside the tree, and `note` is a field of the answer of an instance.
+- **Cost:** each check of a call with values of open types compares each pair of methods that can fit it. A call with more than 64 lists of
+  meets gets no warning for the later ones.
+- **Shown by:** the test "a warning names the types for which a call with open values fits two methods without a winner" of
+  [CheckerTest.jl](../../test/CheckerTest.jl), and the test "an edit gives a warning for a call that fits two methods without a winner, and the
+  program runs" of [ServerTest.jl](../../test/ServerTest.jl) and of [NewServerTest.jl](../../test/NewServerTest.jl).
 
 ## Open decisions
 

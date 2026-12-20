@@ -1,8 +1,10 @@
-# The description of a type, which the search for free memory and `isa` read. The entry of the slot `type X` is the description of `X`. It is a
-# list of numbers of 8 bytes: the kind of the type, the size of a value or of one element, the number of the pointers, the place of each pointer
-# in a value or in one element, the number of the abstract types above the type, and the type number of each one, from the next one up to the
-# one below `Any`. A struct that lies inside another value adds its pointers to those of the value. `runtime/Runtime.h` has the same numbers,
-# and the C side reads only the parts before the supertypes.
+# The description of a type, which the search for free memory, `isa`, a call with values of open types and `===` read. The entry of the slot
+# `type X` is the description of `X`. It is a list of numbers of 8 bytes: the kind of the type, the size of a value or of one element, the
+# number of the pointers, the place of each pointer in a value or in one element, the number of the abstract types above the type, and the
+# type number of each one, from the next one up to the one below `Any`. Then how `===` compares two values of the type, the number of the parts
+# of a value that are no pointers, and the place and the size of each part. A struct that lies inside another value adds its pointers and its
+# parts to those of the value. `runtime/Runtime.h` has the same numbers, and the search for free memory reads only the parts before the
+# supertypes.
 #
 # The description is a constant in a text for LLVM, so its block comes from LLVM as the code of a function does. LLVM computes the places
 # from the types of the fields, so they are the places that the code uses.
@@ -12,14 +14,18 @@ const DESCRIPTION_ARRAY = 2                  # the size is that of one element, 
 const DESCRIPTION_TEXT = 3
 const DESCRIPTION_ABSTRACT = 4               # an abstract type, or `Any`: no value has it
 
+const IDENTITY_ADDRESS = 0                   # `===` compares two values by their addresses: a struct that can change, an array, or no value
+const IDENTITY_CONTENTS = 1                  # by their parts and by the values at their pointers: a number, `Nothing` and a struct that can not change
+
 # Whether a slot is that of a type, such as `type State`.
 function is_type_slot(names::TextTable, slot::Int)
     return starts_with(get_text(names, slot), TYPE_SLOT_START)
 end
 
-# Whether a slot has no definition, and the compiler makes its code from the slot itself: a C function, or the description of a type.
+# Whether a slot has no definition, and the compiler makes its code from the slot itself: a C function, the description of a type, or a
+# slot behind a call with open values, or the default constructor of a struct.
 function is_made_slot(names::TextTable, slot::Int)
-    return is_c_slot(names, slot) || is_type_slot(names, slot)
+    return is_c_slot(names, slot) || is_type_slot(names, slot) || is_selection_slot(names, slot) || has_slot_start(names, slot, NEW_SLOT_START)
 end
 
 # The type of a slot such as `type State`.
@@ -34,8 +40,10 @@ function compute_description(program::Program, slot::Int)
     names = program.names
     type = get_slot_type(names, slot)
     kind = DESCRIPTION_STRUCT
+    identity = IDENTITY_ADDRESS
     llvm_type = ""
     places = String[]
+    parts = String[]
     if type == NAME_STRING
         kind = DESCRIPTION_TEXT
         llvm_type = "i8"
@@ -52,7 +60,12 @@ function compute_description(program::Program, slot::Int)
         kind = DESCRIPTION_ABSTRACT
         llvm_type = "{}"
     elseif is_plain_type(type)
+        identity = IDENTITY_CONTENTS
         llvm_type = get_plain_llvm_type(type)
+        if llvm_type != "{}"
+            push!(parts, "i64 0")
+            push!(parts, write_size(llvm_type))
+        end
     elseif !has_layout(program, type) || program.needed != 0
         return ""
     else
@@ -62,6 +75,10 @@ function compute_description(program::Program, slot::Int)
         end
         llvm_type = layout.fields_type
         add_places!(program, places, type, llvm_type, "i32 0")
+        if !layout.is_mutable
+            identity = IDENTITY_CONTENTS
+            add_parts!(program, parts, type, llvm_type, "i32 0")
+        end
     end
     slots = [slot]
     supertypes = String[]
@@ -73,9 +90,14 @@ function compute_description(program::Program, slot::Int)
         return ""
     end
     return write_code(program, slots, combine_texts(["; the description of ", get_text(names, type), "\n@f\$0 = constant { i64, i64, i64, ",
-        write_list_type(places), ", i64, ", write_list_type(supertypes), " } { i64 ", make_number_text(kind),
-        ", i64 ptrtoint (ptr getelementptr (", llvm_type, ", ptr null, i32 1) to i64), i64 ", make_number_text(length(places)), ", ",
-        write_list(places), ", i64 ", make_number_text(length(supertypes)), ", ", write_list(supertypes), " }, align 8\n"]))
+        write_list_type(places), ", i64, ", write_list_type(supertypes), ", i64, i64, ", write_list_type(parts), " } { i64 ", make_number_text(kind),
+        ", ", write_size(llvm_type), ", i64 ", make_number_text(length(places)), ", ", write_list(places), ", i64 ", make_number_text(length(supertypes)), ", ",
+        write_list(supertypes), ", i64 ", make_number_text(identity), ", i64 ", make_number_text(div(length(parts), 2)), ", ", write_list(parts), " }, align 8\n"]))
+end
+
+# The size of a value of a type in LLVM, as a number of 8 bytes in a constant.
+function write_size(llvm_type::String)
+    return combine_texts(["i64 ptrtoint (ptr getelementptr (", llvm_type, ", ptr null, i32 1) to i64)"])
 end
 
 # The type in LLVM of a list of numbers of 8 bytes, and the list as a constant.
@@ -99,6 +121,27 @@ function is_pointer_type(program::Program, type::Int)
     end
     layout = ask_layout(program, type)
     return layout.is_mutable
+end
+
+# Add the place and the size of each part of the fields of a struct that can not change, where a part is a number, a `Bool` or an address of C.
+# A field of a struct that can not change adds its parts. `llvm_type` and `path` are those of `add_places!`.
+function add_parts!(program::Program, parts::Vector{String}, type::Int, llvm_type::String, path::String)
+    layout = ask_layout(program, type)
+    for index in 1:length(layout.field_types)
+        field_type = layout.field_types[index]
+        field_path = combine_texts([path, ", i32 ", make_number_text(index - 1)])
+        if is_pointer_type(program, field_type)
+            continue
+        elseif is_plain_type(field_type)
+            field_llvm_type = get_plain_llvm_type(field_type)
+            if field_llvm_type != "{}"
+                push!(parts, combine_texts(["i64 ptrtoint (ptr getelementptr (", llvm_type, ", ptr null, ", field_path, ") to i64)"]))
+                push!(parts, write_size(field_llvm_type))
+            end
+        else
+            add_parts!(program, parts, field_type, llvm_type, field_path)
+        end
+    end
 end
 
 # Add the place of each pointer in the fields of a struct. `llvm_type` is the type of the value whose places these are, and `path` leads to the

@@ -12,6 +12,19 @@ const INSTANCE_PROGRAM = """
     end
     struct Empty
     end
+    struct Measure
+        flag::Bool
+        size::Float64
+        part::Float32
+    end
+    struct Lettered
+        letter::Char
+        code::Int
+    end
+    struct Named
+        name::Symbol
+        code::Int
+    end
     struct Wide
         small::Int32
         byte::UInt8
@@ -98,6 +111,44 @@ const INSTANCE_PROGRAM = """
             push!(bytes, UInt8(rem(div(state, 256), 256)))
         end
         return String(copy(bytes))
+    end
+    function make_characters(first::Int, last::Int)
+        characters = Char[]
+        for code in first:last
+            push!(characters, Char(code))
+        end
+        return characters
+    end
+    function make_byte_characters(seed::Int, count::Int)
+        characters = Char[]
+        for character in make_bytes(seed, count)
+            push!(characters, character)
+        end
+        return characters
+    end
+    function get_symbol_pieces()
+        return ["a", "Z", "_", "1", "!", "+", "-", "=", "<", ">", ".", ":", "'", "%", "&", "|", "~", "^", "?", "\\\$", "\\"", "\\\\", " ", "\\n",
+                "é", "π", "′", "₁", "∘", "−", "÷", "→", "√", "≔", "end", "true", "in", String(copy([UInt8(255)])), String(copy([UInt8(226), UInt8(136)]))]
+    end
+    function make_symbol_text(seed::Int, count::Int)
+        pieces = get_symbol_pieces()
+        bytes = UInt8[]
+        state = seed
+        for index in 1:count
+            state = rem(state * 1103515245 + 12345, 2147483648)
+            piece = pieces[rem(div(state, 256), length(pieces)) + 1]
+            for place in 1:ncodeunits(piece)
+                push!(bytes, codeunit(piece, place))
+            end
+        end
+        return String(copy(bytes))
+    end
+    function make_symbols(seed::Int, count::Int)
+        symbols = Symbol[]
+        for index in 1:count
+            push!(symbols, Symbol(make_symbol_text(seed * 100 + index, rem(index, 4) + 1)))
+        end
+        return symbols
     end
     function make_values(count::Int)
         values = Int[]
@@ -607,12 +658,21 @@ end
 
     @testset "the print is the one of Julia" begin
         instance = start_instance(compiled)
-        codes = ["5", "Int32(-5)", "UInt8(7)", "UInt32(9)", "UInt64(11)", "true", "[true, false]", "UInt8[]", "[UInt8(1), UInt8(255)]", "[[1, 2], Int[]]",
+        codes = ["5", "Int32(-5)", "UInt8(7)", "UInt32(9)", "UInt64(11)", "Int8(-5)", "Int16(-300)", "UInt16(7)", "[Int8(1), Int8(-128)]",
+                 "[UInt16(65535)]", "true", "[true, false]", "UInt8[]", "[UInt8(1), UInt8(255)]", "[[1, 2], Int[]]",
                  "[Int[]]", "Vector{Int}[]", "[[UInt8(1)]]", "[Int32(1)]", "[UInt64(1)]", "make_wide()", "[make_wide(), make_wide()]", "Empty()",
                  "[Empty(), Empty()]", "Empty[]", "Point(1, -2)", "[Point(1, 2)]", "[[Point(1, 2)]]", "make_table(0)", "make_table(25)",
                  "make_table(25).rows", "make_table(21).rows", "make_table(20).rows", "[make_table(2), make_table(1)]", "make_tree()",
                  "[make_tree()]", "\"\"", "\"a\\\$b\\\"c\\\\d\"", "make_code_points(0, 127)", "make_nul_before_digit()",
-                 "[make_code_points(1, 2), \"\"]", "String[]", "[[\"a\"]]"]
+                 "[make_code_points(1, 2), \"\"]", "String[]", "[[\"a\"]]", "1.5", "-0.0", "0.1 + 0.2", "1.0e16", "1.0e15", "123456.0", "1234567.0",
+                 "0.0001", "0.00001", "-1.5e-7", "5.0e-324", "1.7976931348623157e308", "NaN", "-Inf", "[1.5, 2.0]", "[[1.5], Float64[]]", "Float64[]",
+                 "1.5f0", "Float32(0.1)", "1.0f10", "-1.0f-45", "Inf32", "NaN32", "[1.5f0, 2.0f0]", "[NaN32, -Inf32, 3.0f7]", "Float32[]",
+                 "Measure(true, 1.5, 2.5f0)", "[Measure(false, -0.0, 1.0f10)]", "'a'", "'\\n'", "'\\\\'", "'\\''", "'\"'", "'\\\$'", "'é'", "'😀'",
+                 "Char(0)", "Char(7)", "Char(27)", "Char(127)", "Char(160)", "Char(173)", "Char(8203)", "Char(55296)", "Char(65535)", "Char(1114111)",
+                 "Char(1114112)", "Char(2097151)", "['a', 'b']", "Char[]", "[['a'], Char[]]", "Lettered('x', 2)", "[Lettered('\\t', 9)]",
+                 "make_characters(1114100, 1114200)", ":size", ":push!", ":nothing", "Symbol(\"a b\")", "Symbol(\"\")", "Symbol(\"+\")",
+                 "Symbol(\"==\")", "Symbol(\"'\")", "Symbol(\"end\")", "Symbol(\"true\")", "Symbol(\"é\")", "[:a, :b]", "Symbol[]",
+                 "[[:a], Symbol[]]", "Named(:x, 2)", "[Named(Symbol(\"a b\"), 1)]"]
         for code in codes
             answer = evaluate!(instance, code)
             @test (code, answer isa InstanceAnswer ? answer.text : answer) == (code, repr_in_julia(program_module, code))
@@ -623,6 +683,18 @@ end
         end
         for seed in 1:200
             code = "make_bytes($seed, $(rem(seed, 40) + 1))"
+            @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
+        end
+        for first in 0:16384:0x10ffff
+            code = "make_characters($first, $(first + 1023))"
+            @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
+        end
+        for seed in 1:100
+            code = "make_byte_characters($seed, $(rem(seed, 40) + 1))"
+            @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
+        end
+        for seed in 1:300
+            code = "make_symbols($seed, 8)"
             @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
         end
         stop_instance(instance)

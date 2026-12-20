@@ -42,8 +42,8 @@ function describe_definition(expression)
     elseif head === :abstract
         return join_parts("abstract", describe_head(only(args))...)
     elseif head === :const
-        check(Meta.isexpr(args[1], :(=), 2) && args[1].args[2] isa Union{Int,Bool,String})
-        return join_parts("const", describe_name(args[1].args[1]), repr(args[1].args[2]))
+        check(Meta.isexpr(args[1], :(=), 2) && (args[1].args[2] isa Union{Int,Bool,String,Float64,Float32,Char} || is_symbol(args[1].args[2])))
+        return join_parts("const", describe_name(args[1].args[1]), describe_value(args[1].args[2]))
     elseif head === :function
         length(args) == 1 && return join_parts("function", describe_name(args[1]))
         check(length(args) == 2)
@@ -143,10 +143,14 @@ function describe_statement(statement)
     return describe_value(statement)
 end
 
-const OPERATORS = [:+, :-, :*, :<, :>, :<=, :>=, :(==), :!=, :(===), :!==, :isa, :!, :&, :|, :<<, :>>>]
+const OPERATORS = [:+, :-, :*, :/, :^, :<, :>, :<=, :>=, :(==), :!=, :(===), :!==, :isa, :!, :&, :|, :<<, :>>>]
+
+# `:name` is a `QuoteNode` with the symbol.
+is_symbol(value) = value isa QuoteNode && value.value isa Symbol
 
 function describe_value(value)
-    value isa Union{Int,Bool,String} && return repr(value)
+    value isa Union{Int,Bool,String,Float64,Float32,Char} && return repr(value)
+    is_symbol(value) && return repr(value.value)
     value isa Symbol && return describe_variable(value)
     check(value isa Expr)
     (; head, args) = value
@@ -167,6 +171,7 @@ function describe_value(value)
     end
     check(head === :call && args[1] isa Symbol)
     args[1] === :ccall && return describe_c_call(args)
+    args[1] === :hasmethod && return describe_question(args)
     args[1] === :isa && return (check(length(args) == 3); join_parts("isa", describe_value(args[2]), describe_type(args[3])))
     values = map(describe_value, args[2:end])
     # The language has `a + b + c` as `(a + b) + c`.
@@ -174,6 +179,17 @@ function describe_value(value)
     check(args[1] in OPERATORS || Base.isidentifier(args[1]) && !(args[1] in (:Bool, :Vector, :Ptr, :Nothing, :DataType, :Any, :Union, :nothing, :Cvoid, :begin, :end)))
     check(args[1] !== :+ || length(values) == 2)                 # the language has no `+x`
     return join_parts(args[1], values...)
+end
+
+"`hasmethod(f, Tuple{T...})` with the name of a function, and with written types or `typeof(x)` of a variable."
+function describe_question(args)
+    check(length(args) == 3 && args[2] isa Symbol && Meta.isexpr(args[3], :curly) && args[3].args[1] === :Tuple)
+    members = map(args[3].args[2:end]) do member
+        Meta.isexpr(member, :call) && member.args[1] === :typeof || return describe_type(member)
+        check(length(member.args) == 2 && member.args[2] isa Symbol)
+        return join_parts("typeof", describe_variable(member.args[2]))
+    end
+    return join_parts("hasmethod", describe_variable(args[2]), join_parts("curly", "Tuple", members...))
 end
 
 function describe_c_call(args)
@@ -195,7 +211,7 @@ end
 
 function describe_node(names, node)
     (; kind, children) = node
-    name = kind in (Compiler.NODE_INTEGER, Compiler.NODE_BOOL) || node.name == 0 ? "" : names.texts[node.name]
+    name = kind in (Compiler.NODE_INTEGER, Compiler.NODE_BOOL, Compiler.NODE_CHARACTER) || node.name == 0 ? "" : names.texts[node.name]
     parts = [describe_node(names, child) for child in children]
     join_parts = JuliaReader.join_parts
     kind == Compiler.NODE_STRUCT && return join_parts("struct", name, parts...)
@@ -213,6 +229,9 @@ function describe_node(names, node)
     kind == Compiler.NODE_IF && return join_parts("if", parts...)
     kind == Compiler.NODE_RETURN && return join_parts("return", parts...)
     kind == Compiler.NODE_INTEGER && return repr(node.name)
+    kind == Compiler.NODE_FLOAT && return describe_float(name)
+    kind == Compiler.NODE_CHARACTER && return repr(reinterpret(Char, UInt32(node.name)))
+    kind == Compiler.NODE_SYMBOL && return ":" * name
     kind == Compiler.NODE_BOOL && return repr(node.name == 1)
     kind == Compiler.NODE_TEXT && return repr(name)
     kind == Compiler.NODE_NAME && return name
@@ -226,5 +245,13 @@ function describe_node(names, node)
     kind == Compiler.NODE_BREAK && return "(break)"
     kind == Compiler.NODE_CONTINUE && return "(continue)"
     kind == Compiler.NODE_C_CALL && return join_parts("ccall", name, parts...)
+    kind == Compiler.NODE_PARAMETERS && return join_parts("curly", name, parts...)
     error("a tree holds a node of kind $kind")
+end
+
+"A float as the compiler reads its text, as Julia shows it."
+function describe_float(text)
+    bits = Compiler.read_float_bits(text, 1, ncodeunits(text))
+    Compiler.is_single_float_text(text, 1, ncodeunits(text)) && return repr(reinterpret(Float32, UInt32(bits)))
+    return repr(reinterpret(Float64, bits))
 end

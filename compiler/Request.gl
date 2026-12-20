@@ -8,18 +8,11 @@
 
 const REQUEST_NAME = "request"
 
-# The kinds of a value in the description of a type. `runtime/Runtime.h` has the same numbers.
-const VALUE_INT = 1
-const VALUE_BOOL = 2
-const VALUE_UINT8 = 3
-const VALUE_INT32 = 4
-const VALUE_UINT32 = 5
-const VALUE_UINT64 = 6
-const VALUE_TEXT = 7
-const VALUE_POINTER = 8
-const VALUE_ARRAY = 9
-const VALUE_STRUCT = 10
-const VALUE_MUTABLE_STRUCT = 11
+# The kinds of a value in the description of a type. `enum Kind` in `runtime/Print.c` has the same numbers. A plain type has its place in the
+# list of `get_value_kind`.
+const VALUE_ARRAY = 16
+const VALUE_STRUCT = 17
+const VALUE_MUTABLE_STRUCT = 18
 
 # The code of a request, read as the body of a function whose arguments are variables of the instance. The reading holds no definition.
 mutable struct RequestReading
@@ -86,7 +79,8 @@ function compute_request(program::Program, name::Int)
             answer.arguments = request.arguments
             answer.layout = compute_request_layout(program, checker, length(request.arguments))
             writer = ModuleWriter(program, [request.tree.name], [""], Int[], UInt8[], UInt8[])
-            function_answer = FunctionAnswer(0, Int[], String[], 0, checker.called_slots, write_request_code(checker, answer.layout), Int[], Int[])
+            function_answer = FunctionAnswer(0, Int[], String[], 0, checker.called_slots, write_request_code(checker, answer.layout), Int[], Int[],
+                                             Int[], String[])
             add_function!(writer, function_answer, 1, "define ", " #0 ")
             answer.code = write_code(program, writer.slots, finish_module!(writer))
             if program.needed != 0
@@ -180,7 +174,7 @@ end
 # ------------------------------------------------------------------------------------------------------------------------------- the reader
 
 function read_request(code::String, names::TextTable, variables::Vector{Int}, types::Vector{Int})
-    reading = Reading(code, names, "", Definition[], Int[], String[])
+    reading = Reading(code, names, "", Definition[], Int[], String[], Int[])
     request = RequestReading(reading, make_node(NODE_NONE, 0, Node[]), Int[], false)
     lexer = read_tokens(code, names)
     parser = make_parser(code, names, lexer.tokens)
@@ -290,7 +284,8 @@ end
 
 # Whether a statement is a value, which only the last statement of a request can be.
 function is_request_value(node::Node)
-    return node.kind == NODE_NAME || node.kind == NODE_INTEGER || node.kind == NODE_BOOL || node.kind == NODE_TEXT || node.kind == NODE_FIELD ||
+    return node.kind == NODE_NAME || node.kind == NODE_INTEGER || node.kind == NODE_FLOAT || node.kind == NODE_CHARACTER || node.kind == NODE_SYMBOL ||
+           node.kind == NODE_BOOL || node.kind == NODE_TEXT || node.kind == NODE_FIELD ||
            node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_EMPTY_ARRAY ||
            node.kind == NODE_CALL && node.name >= FIRST_SIGN && node.name <= LAST_SIGN
 end
@@ -421,10 +416,12 @@ mutable struct MemoryLayout
 end
 
 function compute_memory_layout(program::Program, type::Int)::MemoryLayout
-    if type == NAME_BOOL || type == NAME_UINT8
-        return MemoryLayout(1, 1, Int[])
-    elseif type == NAME_INT32 || type == NAME_UINT32
-        return MemoryLayout(4, 4, Int[])
+    if type == NAME_BOOL || (is_number_type(type) || type == NAME_CHAR) && count_number_bits(type) < 64
+        bytes = 1
+        if type != NAME_BOOL
+            bytes = div(count_number_bits(type), 8)
+        end
+        return MemoryLayout(bytes, bytes, Int[])
     elseif is_plain_type(type) || is_vector_type(program.names, type)
         return MemoryLayout(8, 8, Int[])
     end
@@ -540,7 +537,8 @@ function compute_field_offsets(program::Program, type::Int)
 end
 
 function get_value_kind(program::Program, type::Int)
-    plain = [NAME_INT, NAME_BOOL, NAME_UINT8, NAME_INT32, NAME_UINT32, NAME_UINT64, NAME_STRING, NAME_POINTER]
+    plain = [NAME_INT, NAME_BOOL, NAME_UINT8, NAME_INT32, NAME_UINT32, NAME_UINT64, NAME_STRING, NAME_POINTER, NAME_INT8, NAME_INT16, NAME_UINT16,
+             NAME_FLOAT64, NAME_FLOAT32, NAME_CHAR, NAME_SYMBOL]
     place = find_number_place(plain, type)
     if place != 0
         return place

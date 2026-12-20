@@ -52,10 +52,11 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test isempty(find_read_errors("abstract type Item end\nabstract type Shape <: Item end\nstruct Label <: Shape\n size::Int\n note\nend"))
         @test isempty(find_read_errors("function f(x, ::Int, y::Union{Nothing,Label})\n x isa Label || return 0\n y === nothing && return 1\n return 2\nend"))
         @test get_slot.(read_definitions("const A = 1\nconst B = -5\nconst C = true\nconst D = \"text\"")) == ["A", "B", "C", "D"]
+        @test isempty(find_read_errors(in_function("return hasmethod(f, Tuple{Int, Vector{Label}, typeof(a)}) || hasmethod(f, Tuple{})")))
     end
 
     @testset "the top level holds only struct and function" begin
-        for text in ("x = 1", "f(1)", "macro m() end", "@show 1", "import A", "module A end", "if true\nend")
+        for text in ("x = 1", "f(1)", "macro m() end", "@show 1", "import A", "module A end", "if true\nend", "'a'")
             @test is_rejected(text, 1, "the top level holds only")
         end
         @test is_rejected("f(x::Int) = 1", 1, "write the function with")
@@ -68,12 +69,14 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
     end
 
     @testset "a constant has a literal value" begin
-        for value in ("1 + 1", "[1]", "f()", "B", "-B", "1.5", "nothing")
+        for value in ("1 + 1", "[1]", "f()", "B", "-B", "Inf", "nothing")
             @test is_rejected("const A = $value", 1, "write a constant as")
         end
         @test is_rejected("const A = 1\nconst A = 2", 2, "two times")
         @test is_rejected("const A = 1\nstruct A\nend", 2, "two times")
+        @test isempty(find_read_errors("const A = -1.5e3\nconst B = 1.5f0"))
         @test is_rejected("const Int = 1", 1, "is a type of the language")
+        @test is_rejected("const NaN = 1.0", 1, "is a value of the language")
         @test is_rejected("const eval = 1", 1, "a constant can not have the name")
     end
 
@@ -87,6 +90,30 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected("struct A\n x::Dict{Int}\nend", 2, "a type is")
         @test is_rejected("struct A\n x::Int\n x::Bool\nend", 3, "two fields")
         @test is_rejected("struct Int\nend", 1, "is a type of the language")
+    end
+
+    @testset "a method inside its struct is a definition of its own" begin
+        text = """
+            struct Row
+                text::String
+                # the letters
+                count::Int
+
+                # A row of a text.
+                function Row(text::String) # with its count
+                    return new(text, ncodeunits(text))
+                end
+                # the last lines
+            end
+            """
+        @test [definition.text for definition in read_definitions(text)] == [
+            "struct Row\n    text::String\n    # the letters\n    count::Int\n    # the last lines\nend",
+            "# A row of a text.\n" * rpad("function Row(text::String)", 45) * "# with its count\n    return new(text, ncodeunits(text))\nend"]
+        # A field can stand after a method, as in Julia, and its comment stays with it.
+        @test [definition.text for definition in read_definitions("struct Row\n function Row()\n  return new(1)\n end\n # the count\n count::Int\nend")] ==
+              ["struct Row\n    # the count\n    count::Int\nend", "function Row()\n    return new(1)\nend"]
+        @test is_rejected("struct Row\n count::Int\n function make()\n  return 1\n end\nend", 3, "is a method of it, so it has the name Row")
+        @test is_rejected("struct Row\n count::Int\n function Row()\n  return new(1)\n end\n function Row()\n  return new(2)\n end\nend", 6, "defines Row() two times")
     end
 
     @testset "a function has typed arguments" begin
@@ -136,20 +163,42 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
 
     @testset "an expression is in the table of the language" begin
         for (expression, message) in (
-                "a / 2" => "the operators are", "a % 2" => "the operators are", "a in a" => "", "a'" => "the operators are",
-                "-a" => "`0 - value`", "+a" => "two values", "==(a, a, a)" => "two values", "<(a)" => "two values",
+                "a // 2" => "the operators are", "a % 2" => "the operators are", "a in a" => "", "a'" => "the operators are",
+                "+a" => "two values", "==(a, a, a)" => "two values", "<(a)" => "two values",
                 "1 < a < 3" => "two values at a time", "b ? 1 : 2" => "gives no value", "(x = 1)" => "gives no value",
-                "1.5" => "decimal `Int`", "1.5f0" => "decimal `Int`", "0x10" => "decimal `Int`", "0b1" => "decimal `Int`",
-                "'c'" => "", "2a" => "", "(a, a)" => "", "f(a...)" => "", "f(a; b)" => "", "f(a = 1)" => "gives no value", "a .+ a" => "", "x -> x" => "",
-                ":a" => "", "Base.f(a)" => "", "f{Int}(a)" => "", "[a b]" => "", "[x for x in a]" => "", "a[1, 2]" => "", "a[1:2]" => "", "a[]" => "",
+                "0x10" => "decimal digits", "0b1" => "decimal digits", "0x1p3" => "decimal digits", "-0x10" => "decimal digits",
+                "1e309" => "does not fit into a `Float64`", "-1e309" => "does not fit into a `Float64`", "1f39" => "does not fit into a `Float32`",
+                "1e1_0" => "write `*`", "1.5e" => "write `*`", "1.5F0" => "write `*`", "2.0a" => "write `*`", "1.+a" => "a digit after the point", "1.5.a" => "no point right after",
+                "1e5.a" => "no point right after", "-1.5f0.a" => "no point right after", "1.5." => "no point right after", "round()" => "`round` needs 1 or 2 values",
+                "round(Int, a, a)" => "`round` needs 1 or 2 values", "sqrt(a, a)" => "`sqrt` needs 1 value", "reinterpret(a)" => "`reinterpret` needs 2 values",
+                "''" => "a character has the form", "'ab'" => "a character has the form", "'\\x41'" => "a character has the form",
+                "'\\0'" => "a character has the form", "'\\u41'" => "a character has the form", "'\x01'" => "a character has the form",
+                "'\u202e'" => "a character has the form", "'\xff'" => "a character has the form", "2a" => "",
+                "(a, a)" => "", "f(a...)" => "", "f(a; b)" => "", "f(a = 1)" => "gives no value", "a .+ a" => "", "x -> x" => "",
+                ":end" => "a symbol has the form", ":+" => "a symbol has the form", ":(a)" => "a symbol has the form",
+                "Base.f(a)" => "", "f{Int}(a)" => "", "[a b]" => "", "[x for x in a]" => "", "a[1, 2]" => "", "a[1:2]" => "", "a[]" => "",
                 "\"\$a\"" => "", "String(a)" => "empties the array", "1:3" => "", "div(a)" => "`div` needs 2 values", "length()" => "`length` needs 1 value",
                 "ccall(:strlen, Int, (Ptr{UInt8},), a)" => "", "ccall((:f, LIBC), Int, (Int,), a, a)" => "number of values",
                 "9223372036854775808" => "64 bits", "-9223372036854775809" => "64 bits", "fix_address!(a)" => "this call gives no value",
                 "GC.gc()" => "this call gives no value", "GC.enable(true)" => "", "Base.gc()" => "",
-                "objectid()" => "`objectid` needs 1 value", "objectid(a, b)" => "`objectid` needs 1 value")
+                "objectid()" => "`objectid` needs 1 value", "objectid(a, b)" => "`objectid` needs 1 value",
+                "hasmethod(f)" => "write `hasmethod(f, Tuple{T...})`", "hasmethod(f, Int)" => "write `hasmethod(f, Tuple{T...})`",
+                "hasmethod(a, Tuple{Int})" => "a function as a value", "hasmethod(f, Tuple{typeof(1)})" => "write `hasmethod(f, Tuple{T...})`",
+                "hasmethod(f, Tuple{typeof(c)})" => "write `hasmethod(f, Tuple{T...})`", "hasmethod(f, Tuple{1})" => "a type is")
             @test is_rejected(in_function("return $expression"), 2, message)
         end
         @test is_rejected(in_function("GC.gc(true, true)\nreturn 1"), 2, "`GC.gc` needs 0 or 1 values")
+        @test isempty(find_read_errors(in_function("return -a")))
+        @test isempty(find_read_errors(in_function("return 1.5 + .5 + 1. + 1e3 + 1_000.5 + -2.5e-3 + 1.5f0 / Inf - NaN32 + a ^ 2")))
+        @test isempty(find_read_errors(in_function("return round(Int, sqrt(1e-400)) + reinterpret(Int, 1.0)")))
+        @test isempty(find_read_errors(in_function("x = [1., 2.]\nreturn f(1.) + (1.) + 1.#c\n")))
+        @test isempty(find_read_errors(in_function("return -2 ^ 2 + -x ^ -2 + 2 ^ 3 ^ 2 + (-2) ^ 2")))
+        @test isempty(find_read_errors(in_function("return 'a' < 'b' && '\\n' != '\\'' && ''' == '\\'' && '\"' == '\\\"' && '\$' == '\\\$' && " *
+                                                   "'é' > '\\t' && '\t' == '\\t' && '😀' === Char(128512) && '\\\\' != '\\r' && \"é\"[1] == 'é'")))
+        @test isempty(find_read_errors("const E = 'é'\nfunction f(text::String)\n for c in text\n  c == E && return Int(c)\n end\n return 0\nend"))
+        @test isempty(find_read_errors(in_function("x = [:a, :push!, :nothing, Symbol(\"b c\")]\nreturn x[1] === :a || x[2] != :b")))
+        @test isempty(find_read_errors("const K = :size\nfunction f(s::Symbol)\n return s === K\nend"))
+        @test is_rejected(in_function("Inf = 1.0\nreturn 1"), 2, "`Inf` is a value of the language")
         @test isempty(find_read_errors(in_function("GC.gc()\nGC.gc(false)\nreturn 1")))
     end
 
@@ -200,7 +249,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
     end
 
     @testset "a text with an error gives each error with its line" begin
-        errors = find_read_errors("# a comment\nstruct A\n x::Dict{Int}\nend\n\nfunction f()\n return 1.5\nend\n")
+        errors = find_read_errors("# a comment\nstruct A\n x::Dict{Int}\nend\n\nfunction f()\n return 0x10\nend\n")
         @test [error.line for error in errors] == [3, 7]
         @test first(find_read_errors("function f()\n x = = 1\n return x\nend\n")).line == 2
         @test first(find_read_errors("function f()\n return 1\n")).line == 3

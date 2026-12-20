@@ -58,10 +58,13 @@ make_branch_state!(server::Server, branch::String, known::BranchState, number::I
     keep_branch_state!(server, branch, known, number, make_checked_program(program, known.checked))
 
 function keep_branch_state!(server::Server, branch::String, known::BranchState, number::Int, checked::CheckedProgram)
-    # A result holds again when each function that ran has the same key.
+    # A result holds again when each function that ran and each method that a call selected has the same key.
     changed_slots = Set(slot for (slot, key) in known.checked.keys if get(checked.keys, slot, nothing) != key)
+    selections = collect(union(Set{String}(), (result.selections for result in values(known.results))...))
+    known_keys, keys = compute_selection_keys(known.checked, selections), compute_selection_keys(checked, selections)
+    changed_selections = Set(name for name in selections if known_keys[name] != keys[name])
     @lock server.store.lock begin
-        results = filter(((_, result),) -> isdisjoint(result.used_slots, changed_slots), known.results)
+        results = filter(((_, result),) -> isdisjoint(result.used_slots, changed_slots) && isdisjoint(result.selections, changed_selections), known.results)
         return server.branches[branch] = BranchState(number, checked, results)
     end
 end

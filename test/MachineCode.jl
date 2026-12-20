@@ -9,7 +9,7 @@ struct RunningProgram
     code::Ptr{Cvoid}
     code_size::Int
     memory::Vector{UInt64}                        # the marks, and then the addresses
-    machine::Vector{UInt64}                       # the 19 entries of the machine
+    machine::Vector{UInt64}                       # the 26 entries of the machine
     table::Ptr{Cvoid}
 end
 
@@ -41,8 +41,8 @@ function start_program(store, program, slots)
     memory = zeros(UInt64, 2size)
     table = Ptr{Cvoid}(pointer(memory, size + 1))
     foreach(slot -> unsafe_store!(Ptr{Ptr{Cvoid}}(table), code + offsets[slot], numbers[slot] + 1), slots)
-    machine = zeros(UInt64, 19)
-    machine[18] = 2^62
+    machine = zeros(UInt64, 26)
+    machine[25] = 2^62
     unsafe_store!(Ptr{Ptr{UInt64}}(table), pointer(machine))
     return RunningProgram(store, program, code, code_size, memory, machine, table), compiled
 end

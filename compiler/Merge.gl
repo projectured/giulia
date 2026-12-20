@@ -384,7 +384,7 @@ function choose_content!(merge::Merge, item::Int)
     elseif is_unchanged(merge, item, PART_CONTENT, source)
         return target
     elseif is_unchanged(merge, item, PART_CONTENT, target)
-        if source == "" && (thing.kind == NODE_FUNCTION_NAME || thing.kind == KIND_GROUP)
+        if source == "" && (thing.kind == NODE_FUNCTION_NAME || thing.kind == KIND_GROUP || is_struct_thing(thing))
             push!(merge.emptied_things, item)
             return target
         end
@@ -586,23 +586,27 @@ function has_types(bound::BoundProgram, content::String, slot::Int)
     return content == "" || find_slot(bound.program.names, read_content_text(bound, content).tree) == slot
 end
 
-# Delete each function without a method and each empty group that one side deleted.
+# Delete each function and each struct without a method, and each empty group, that one side deleted. A function or a struct stays while the other
+# side gives it a method, as a group stays while it has a thing.
 function remove_emptied_things!(merge::Merge)
     bound = merge.bound
-    for kind in [NODE_FUNCTION_NAME, KIND_GROUP]
+    for is_group in [false, true]
         for item in merge.emptied_things
             index = merge.places[item]
             thing = load_thing!(bound, index)
-            if thing.kind == kind && length(load_members!(bound, index)) == 0 && !has_number(bound.given_things, index)
+            is_owner = thing.kind == NODE_FUNCTION_NAME || is_struct_thing(thing)
+            if is_group && thing.kind != KIND_GROUP || !is_group && !is_owner
+                continue
+            elseif length(list_thing_methods(bound, index)) == 0 && !has_number(bound.given_things, index)
                 remove_thing!(bound, index)
-            elseif thing.kind == kind && merge.is_request && get_version(merge, item, 0, PART_CONTENT) == ""
+            elseif merge.is_request && get_version(merge, item, 0, PART_CONTENT) == ""
                 keep_members!(merge, index)
             end
         end
     end
 end
 
-# The request deleted a function or a group, and the target put something into it.
+# The request deleted a function, a struct or a group, and the target put something into it.
 function keep_members!(merge::Merge, owner::Int)
     bound = merge.bound
     thing = load_thing!(bound, owner)
@@ -610,7 +614,7 @@ function keep_members!(merge::Merge, owner::Int)
         refuse!(bound, combine_texts(["the group ", get_shown_name(bound, owner), " is not empty now"]))
         return
     end
-    for index in load_members!(bound, owner)
+    for index in list_thing_methods(bound, owner)
         is_known = false
         for conflict in merge.conflicts
             is_known = is_known || conflict.index == index

@@ -73,8 +73,17 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
               Dict("h()" => [(2, "the call g(Box, Box) fits g(Box, Shape) and g(Shape, Box), and none of them accepts fewer types; write a method for g(Box, Box), or make one of them narrower")])
         @test find_check_errors(shapes * "function g(a::Round)\n return 1\nend\nfunction h()\n return g(Box(1))\nend") ==
               Dict("h()" => [(2, "there is no g(Box); g exists as g(Round)")])
-        @test find_check_errors(shapes * "function g(a::Shape)\n return 1\nend\nfunction h(s::Shape)\n return g(s)\nend") ==
-              Dict("h(Shape)" => [(2, "a call of g needs a value of an exact type, s gives Shape; test it with `isa` first")])
+    end
+
+    @testset "a call with a value of an open type selects its method when the program runs" begin
+        shapes = "abstract type Shape end\nabstract type Round <: Shape end\nstruct Box <: Shape\n size::Int\nend\nstruct Circle <: Round\n size::Int\nend\n"
+        program = make_program(shapes * "function g(a::Shape)\n return 1\nend\nfunction g(a::Round)\n return 2\nend\nfunction h(s::Shape)\n return g(s)\nend")
+        @test "select g(Shape)" in check_program(program)["h(Shape)"].called_slots
+        @test find_result_types(program)["h(Shape)"] == "Int"
+        @test find_check_errors(shapes * "function g(a::Box)\n return 1\nend\nfunction h(s::Round)\n return g(s)\nend") ==
+              Dict("h(Round)" => [(2, "there is no g(Round); g exists as g(Box)")])
+        @test find_check_errors(shapes * "function g(a::Box)\n return 1\nend\nfunction g(a::Circle)\n return \"one\"\nend\nfunction h(s::Shape)\n return g(s) + 1\nend") ==
+              Dict("h(Shape)" => [(2, "`+` needs a value of an exact type, g(Shape) gives Any; test it with `isa` first")])
     end
 
     @testset "a value of an open type needs a test with `isa`" begin
@@ -82,8 +91,6 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         refused = [
             "function f(x)\n return x + 1\nend" => ("f(Any)", 2, "`+` needs a value of an exact type, x gives Any; test it with `isa` first"),
             "function f(x::Shape)\n return x.size\nend" => ("f(Shape)", 2, "the field size needs a value of an exact type, x gives Shape; test it with `isa` first"),
-            "function f(x, y)\n return x === y\nend" =>
-                ("f(Any, Any)", 2, "`===` needs a value of an exact type on one side, it gets Any and Any; test one of them with `isa` first"),
             "function f(x)\n return [x]\nend" => ("f(Any)", 2, "an array takes the type of its values, x gives the open type Any; write `Any[]` and `push!`"),
             "function f()\n return Union{Box,Circle}\nend" => ("f()", 2, "a union is no value in the language; write each of its types"),
             "function f(x)\n return objectid(x)\nend" => ("f(Any)", 2, "objectid needs a value of an exact type, x gives Any; test it with `isa` first"),
@@ -103,7 +110,8 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
             "function f(x::Shape)\n return x isa Box && x.size > 1\nend",
             "function f(x::Shape)\n if !(x isa Box)\n  return 0\n end\n return x.size\nend",
             "function f(x::Shape)\n while x isa Box\n  return x.size\n end\n return 0\nend",
-            "function f(x::Box)::Shape\n return x\nend"]
+            "function f(x::Box)::Shape\n return x\nend",
+            "function f(x, y::Shape)\n return x === y\nend"]
         for text in accepted
             @test find_check_errors(shapes * text) == Dict()
         end
@@ -301,24 +309,24 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         # Julia converts `true` to `1` in the first three programs.
         @test find_check_errors(STATE * "function f()\n return State(true, 1)\nend") == Dict("f()" => [(2, "field position needs Int, the value gives Bool")])
         @test find_check_errors("function f()::Int\n return true\nend") == Dict("f()" => [(2, "the result of f() is Int, the value gives Bool")])
-        @test find_check_errors("function f()\n return 1 == true\nend") == Dict("f()" => [(2, "`==` needs two numbers, two Bool or two texts, it gets Int and Bool")])
+        @test find_check_errors("function f()\n return 1 == true\nend") == Dict("f()" => [(2, "`==` needs two numbers, two characters, two symbols, two Bool or two texts, it gets Int and Bool")])
         @test find_check_errors("function f()\n return true + 1\nend") == Dict("f()" => [(2, "`+` needs two numbers of one type, it gets Bool and Int")])
         @test find_check_errors("function f(x::Int)\n if x\n return 1\n end\n return 2\nend") == Dict("f(Int)" => [(2, "`if` needs Bool, x gives Int")])
-        @test find_check_errors(STATE * "function f(x::State)\n return x == x\nend") == Dict("f(State)" => [(2, "`==` needs two numbers, two Bool or two texts, it gets State and State")])
+        @test find_check_errors(STATE * "function f(x::State)\n return x == x\nend") == Dict("f(State)" => [(2, "`==` needs two numbers, two characters, two symbols, two Bool or two texts, it gets State and State")])
         @test find_check_errors(STATE * "function f()\n return State(1)\nend") == Dict("f()" => [(2, "State has 2 fields, it gets 1 values")])
         @test find_check_errors(STATE * "function f(x::State)\n return x.y + x.speed.z\nend") ==
               Dict("f(State)" => [(2, "State has no field y"), (2, "Int has no field z")])
         @test find_check_errors("function f(x::Bool)\n if x\n return 1\n end\n return x\nend") == Dict("f(Bool)" => [(5, "the result of f(Bool) is Int, x gives Bool")])
         for (statement, message) in (
                 "v[1] = true" => "the element is Int, the value gives Bool", "y = v[true]" => "an index needs Int, the value gives Bool",
-                "x[1] = 2" => "an index needs an array, x gives Int", "push!(v, true)" => "this array needs Int, the value gives Bool",
-                "w = [1, true]" => "this array needs Int, the value gives Bool", "for y in x\n end" => "`for` needs an array, x gives Int",
+                "x[1] = 2" => "an index needs an array or a text, x gives Int", "push!(v, true)" => "this array needs Int, the value gives Bool",
+                "w = [1, true]" => "this array needs Int, the value gives Bool", "for y in x\n end" => "`for` needs an array or a text, x gives Int",
                 "for y in 1:true\n end" => "`for` needs Int, the value gives Bool", "while x\n end" => "`while` needs Bool, x gives Int",
                 "y = x && true" => "`&&` needs Bool, x gives Int", "y = x + UInt8(1)" => "`+` needs two numbers of one type, it gets Int and UInt8",
                 "y = \"a\" < \"b\"" => "`<` needs two numbers of one type, it gets String and String",
-                "y = v == v" => "`==` needs two numbers, two Bool or two texts, it gets Vector{Int} and Vector{Int}",
-                "y = \"a\" << 1" => "`<<` needs a number, it gets String", "y = x << UInt8(1)" => "`<<` needs Int, UInt8 gives UInt8",
-                "y = Int(\"1\")" => "Int needs a number, the value gives String", "y = String(copy(v))" => "String needs Vector{UInt8}, copy gives Vector{Int}",
+                "y = v == v" => "`==` needs two numbers, two characters, two symbols, two Bool or two texts, it gets Vector{Int} and Vector{Int}",
+                "y = \"a\" << 1" => "`<<` needs a whole number, it gets String", "y = x << UInt8(1)" => "`<<` needs Int, UInt8 gives UInt8",
+                "y = Int(\"1\")" => "Int needs a number or a character, the value gives String", "y = String(copy(v))" => "String needs Vector{UInt8}, copy gives Vector{Int}",
                 "error(1)" => "error needs String, the value gives Int", "y = codeunit(v, 1)" => "codeunit needs String, v gives Vector{Int}",
                 "y = State(1, 2).x" => "State has no field x", "s.speed = 2" => "State is no `mutable struct`, so its fields can not change",
                 "y = NOTHING" => "there is no variable or constant NOTHING", "y = A[]" => "there is no type A",
@@ -328,7 +336,13 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                 "ccall((:strlen, LIBC), Int, (Ptr{UInt8},), [\"\"])" => "C needs Ptr{UInt8}, the value gives Vector{String}",
                 "fix_address!(x)" => "fix_address! needs a text, an array or a struct that can change, x gives Int",
                 "free_address!(s)" => "free_address! needs a text, an array or a struct that can change, s gives State",
-                "GC.gc(x)" => "GC.gc needs Bool, x gives Int")
+                "GC.gc(x)" => "GC.gc needs Bool, x gives Int", "y = 'a' < 1" => "`<` needs two numbers of one type, it gets Char and Int",
+                "y = 'a' + 'b'" => "`+` needs two numbers of one type, it gets Char and Char",
+                "\"ab\"[1] = 'c'" => "the characters of a text can not change; make a new text",
+                "y = Char(\"a\")" => "Char needs a number or a character, the value gives String",
+                "y = :a < :b" => "`<` needs two numbers of one type, it gets Symbol and Symbol",
+                "y = :a == \"a\"" => "`==` needs two numbers, two characters, two symbols, two Bool or two texts, it gets Symbol and String",
+                "y = Symbol(1)" => "Symbol needs String, the value gives Int", "y = Int(:a)" => "Int needs a number or a character, the value gives Symbol")
             text = STATE * "const NUMBER = 1\nconst LIBC = \"libc.so.6\"\nfunction f(v::Vector{Int}, x::Int, s::State)\n $statement\nend"
             @test find_check_errors(text) == Dict("f(Vector{Int}, Int, State)" => [(2, message)])
         end
@@ -348,7 +362,73 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors("struct A\n list::Vector{B}\nend\nstruct B\n list::Vector{A}\nend") == Dict("A" => [(1, "A holds itself")], "B" => [(1, "B holds itself")])
         @test isempty(find_check_errors("struct A\n list::Vector{Vector{A}}\nend"))
         @test find_check_errors("const f = 1\nfunction f()\n return 1\nend") == Dict("f()" => [(1, "f is also the name of a constant")])
-        @test find_check_errors(STATE * "function State(x::Int)\n return 1\nend") == Dict("State(Int)" => [(1, "State is also the name of a struct")])
+    end
+
+    @testset "a method of a struct, the default constructor and `new`" begin
+        # A method of a struct stands beside the default constructor, which the code calls in place.
+        @test isempty(find_check_errors(STATE * "function State(x::Int)\n return State(x, 0)\nend\nfunction f()\n return State(5)\nend\nfunction g()\n return State(1, 2)\nend"))
+        @test find_check_errors(STATE * "function State(position::Int, speed::Int)\n return 1\nend") ==
+              Dict("State(Int, Int)" => [(1, "State(Int, Int) has the types of the fields of State; this method makes the value with `new`")])
+        @test find_check_errors(STATE * "function State(x::Bool)\n return State(1, 2)\nend\nfunction f()\n return State(\"a\")\nend") ==
+              Dict("f()" => [(2, "there is no State(String); State exists as State(Bool), State(Int, Int)")])
+        # A method that calls `new` is an inner method, and the struct then has no default constructor.
+        @test isempty(find_check_errors(STATE * "function State(position::Int)\n return new(position, 0)\nend\nfunction f()\n return State(1)\nend"))
+        @test find_check_errors(STATE * "function State(position::Int)\n return new(position, 0)\nend\nfunction f()\n return State(1, 2)\nend") ==
+              Dict("f()" => [(2, "there is no State(Int, Int); State exists as State(Int)")])
+        @test find_check_errors(STATE * "function State(position::Int)\n return new(position)\nend") == Dict("State(Int)" => [(2, "State has 2 fields, it gets 1 values")])
+        @test find_check_errors(STATE * "function State(position::Bool)\n return new(position, 1)\nend") ==
+              Dict("State(Bool)" => [(2, "field position needs Int, position gives Bool")])
+        @test find_check_errors("function f()\n return new(1)\nend") == Dict("f()" => [(2, "`new` makes a value only in a method of a struct")])
+        # A value of an open type selects from the methods and the default constructor when the program runs.
+        holder = "abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\nstruct Holder\n shape::Shape\nend\n"
+        @test isempty(find_check_errors(holder * "function Holder(size::Int)\n return Holder(Box(size))\nend\nfunction f(x::Any)::Holder\n return Holder(x)\nend"))
+        @test isempty(find_check_errors(holder * "function f(x::Any)::Holder\n return Holder(x)\nend"))
+    end
+
+    @testset "hasmethod asks whether one method takes the types and wins" begin
+        shapes = "abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\nfunction g(a::Box, b::Shape)\n return 1\nend\nfunction g(a::Shape, b::Box)\n return 2\nend\n"
+        @test find_check_errors(shapes * "function f()\n return hasmethod(g, Tuple{Box, Box})\nend") ==
+              Dict("f()" => [(2, "the question for g(Box, Box) fits g(Box, Shape) and g(Shape, Box), and none of them accepts fewer types; " *
+                                 "write a method for g(Box, Box), or make one of them narrower")])
+        @test find_check_errors(shapes * "function f()\n return hasmethod(Box, Tuple{String})\nend") ==
+              Dict("f()" => [(2, "hasmethod of a struct with the default constructor is not in the language, because Julia converts each value for it; " *
+                                 "ask for a function that makes a Box")])
+        @test find_check_errors(shapes * "function f()\n return hasmethod(h, Tuple{Box})\nend") == Dict("f()" => [(2, "there is no function or struct h")])
+        @test find_check_errors(shapes * "function f(x::Shape)\n return hasmethod(g, Tuple{typeof(x), Union{Nothing,Box}})\nend") ==
+              Dict("f(Shape)" => [(2, "a hasmethod with typeof of a value of an open type takes no union at another place; ask for each member of Union{Nothing,Box}")])
+        # The compiler answers for written types and for `typeof` of a value of an exact type, and the run process for `typeof` of a value of an open type.
+        program = make_program(shapes * "function f(x::Shape)\n return hasmethod(g, Tuple{typeof(x), Box})\nend\n" *
+                                        "function e(x::Box)\n return hasmethod(g, Tuple{typeof(x), Shape})\nend")
+        @test "has g(Shape, Box)" in check_program(program)["f(Shape)"].called_slots
+        @test !any(slot -> startswith(slot, "has "), check_program(program)["e(Box)"].called_slots)
+        @test find_result_types(program)["f(Shape)"] == "Bool"
+    end
+
+    @testset "a warning names the types for which a call with open values fits two methods without a winner" begin
+        shapes = "abstract type Item end\nabstract type Shape <: Item end\nstruct Box <: Shape\n size::Int\nend\nstruct Round <: Shape\n size::Int\nend\n" *
+                 "function g(a::Box, b::Shape)\n return 1\nend\nfunction g(a::Shape, b::Box)\n return 2\nend\n"
+        warnings(text, slot) = [(warning.line, warning.message) for warning in check_program(make_program(text))[slot].warnings]
+        message(call, methods, types) = "$call fits $methods for values of the types $types, and none of them accepts fewer types, so the run stops for them; " *
+                                        "write a method for g$types, or make one of them narrower"
+        both = "g(Box, Shape) and g(Shape, Box)"
+        @test warnings(shapes * "function f(x::Shape, y::Shape)\n return g(x, y)\nend", "f(Shape, Shape)") ==
+              [(2, message("the call g(Shape, Shape)", both, "(Box, Box)"))]
+        # A warning blocks nothing: the function has its result type, and it runs.
+        program = make_program(shapes * "function f(x::Shape, y::Shape)\n return g(x, y)\nend")
+        @test isempty(check_program(program)["f(Shape, Shape)"].errors) && find_result_types(program)["f(Shape, Shape)"] == "Int"
+        # A third method that wins for the meets takes the warning away.
+        @test warnings(shapes * "function g(a::Box, b::Box)\n return 3\nend\nfunction f(x::Shape, y::Shape)\n return g(x, y)\nend", "f(Shape, Shape)") == []
+        # A type that the caller knows narrows the meets, and a union gives the meets of its members.
+        @test warnings(shapes * "function f(x::Round, y::Shape)\n return g(x, y)\nend", "f(Round, Shape)") == []
+        @test warnings(shapes * "function f(x::Union{Box,Round}, y::Shape)\n return g(x, y)\nend", "f(Union{Box,Round}, Shape)") ==
+              [(2, message("the call g(Union{Box,Round}, Shape)", both, "(Box, Box)"))]
+        # The meets can be abstract types, as the intersection of the types in Julia.
+        items = replace(shapes, "g(a::Box, b::Shape)" => "g(a::Shape, b::Item)", "g(a::Shape, b::Box)" => "g(a::Item, b::Shape)")
+        @test warnings(items * "function f(x::Item, y::Item)\n return g(x, y)\nend", "f(Item, Item)") ==
+              [(2, message("the call g(Item, Item)", "g(Item, Shape) and g(Shape, Item)", "(Shape, Shape)"))]
+        # A `hasmethod` that the run process answers stops for such values too.
+        @test warnings(shapes * "function f(x::Shape)\n return hasmethod(g, Tuple{typeof(x), Box})\nend", "f(Shape)") ==
+              [(2, message("the question for g(Shape, Box)", both, "(Box, Box)"))]
     end
 
     @testset "a function that calls itself has a written result type" begin
@@ -369,7 +449,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         edited = replace(EXAMPLE, "return position\n" => "return true\n", "return 0\n" => "return false\n")
         @test find_check_errors(edited) == Dict(
             "advance(State)" => [(2, "field position needs Int, wrap(Int) gives Bool")],
-            "test_wrap()" => [(2, "`==` needs two numbers, two Bool or two texts, it gets Bool and Int")],
+            "test_wrap()" => [(2, "`==` needs two numbers, two characters, two symbols, two Bool or two texts, it gets Bool and Int")],
             "test_advance()" => "advance(State)", "test_second_step()" => "advance(State)")
         @test find_result_types(make_program(edited))["test_make_state()"] == "Bool"
         # A written result type lets the callers of a function with an error be checked.

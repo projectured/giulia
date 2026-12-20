@@ -285,6 +285,41 @@ function write_faults!(writer::JsonWriter, bound::BoundProgram)
     close_list!(writer)
     obstacles = find_obstacles(bound, faults)
     write_number_field!(writer, "blocked_count", length(obstacles.slots) - own_count)
+    write_warnings!(writer, bound)
+end
+
+# Write the warnings of the functions, when there are some: each call that can stop the run.
+function write_warnings!(writer::JsonWriter, bound::BoundProgram)
+    program = bound.program
+    warnings = ShownError[]
+    keys = String[]
+    for item in read_list(program.store.store, LIST_WARNINGS)
+        slot = load_name!(program, div(item, KIND_ROOM))
+        number = load_stored_question!(program, item)
+        question = program.questions[number]
+        if question.answer != 0 && get_question_state(program, number) == STATE_VALID && has_warning(program, question)
+            answer = ask_function_answer(bound, slot)
+            lines = find_shown_lines(bound, find_slot_thing(bound, slot), answer.warning_nodes)
+            for index in 1:length(lines)
+                warning = ShownError(show_name(bound, slot), lines[index], show_names(bound, answer.warning_messages[index]))
+                push!(warnings, warning)
+                push!(keys, make_error_key(warning))
+            end
+        end
+    end
+    if length(warnings) == 0
+        return
+    end
+    write_key!(writer, "warnings")
+    open_list!(writer)
+    for index in compute_text_order(keys)
+        start_value!(writer)
+        open_object!(writer)
+        write_text_field!(writer, "slot", warnings[index].slot)
+        write_error!(writer, warnings[index])
+        close_object!(writer)
+    end
+    close_list!(writer)
 end
 
 function write_error!(writer::JsonWriter, error::ShownError)

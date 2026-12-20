@@ -22,8 +22,7 @@ anything else.
 read_definitions(text::String) = @lock COMPILER_LOCK begin
     reading = Compiler.read_definitions(text, get_reader_names())
     isempty(reading.error_lines) || throw(ReadException(map(CodeError, reading.error_lines, reading.error_messages)))
-    return Definition[convert_definition(reading.names, definition, String(codeunits(text)[definition.first:definition.last]))
-                      for definition in reading.definitions]
+    return Definition[convert_definition(reading.names, definition, Compiler.get_read_definition_text(reading, index)) for (index, definition) in enumerate(reading.definitions)]
 end
 
 "The text of a definition with its conditions, as `compiler/Condition.gl` joins its parts."

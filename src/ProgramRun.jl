@@ -162,8 +162,8 @@ function listen_to_run(run::ProgramRun, connection::IO)
 end
 
 # The types in a state, and their sizes in memory.
-const STATE_TYPES = ("Int", "Bool", "UInt8", "Int32", "UInt32", "UInt64")
-const STATE_SIZES = (8, 1, 1, 4, 4, 8)
+const STATE_TYPES = ("Int", "Bool", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16", "Float64", "Float32", "Char", "Symbol")
+const STATE_SIZES = (8, 1, 1, 4, 4, 8, 1, 2, 2, 8, 4, 4, 8)
 
 """
 The size and the alignment of a type in memory, and the offset of each field, in bytes. LLVM puts a struct into
@@ -182,7 +182,7 @@ function compute_layout(structs::Vector{StructDefinition}, type::String)
     return (; size = cld(size, alignment) * alignment, alignment, offsets)
 end
 
-# The text is JSON, with a byte from 1 to 6 in the place of each value: the place of its type in `STATE_TYPES`.
+# The text is JSON, with a byte from 1 to 12 in the place of each value: the place of its type in `STATE_TYPES`.
 # JSON has no such bytes. `places` gets the place of each of these values in memory.
 function write_state_text!(io::IO, places::Vector{Int}, program::Program, structs::Vector{StructDefinition}, type::String, place::Int)
     if type in STATE_TYPES

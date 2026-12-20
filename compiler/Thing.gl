@@ -19,8 +19,8 @@ mutable struct Thing
     requires::String                         # the conditions of a method, as `compiler/Condition.gl` says; "" when it has none
     provides::String
     kind::Int
-    owner::Int                               # the function of a method, or the struct of a field, or 0
-    members::Vector{Int}                     # the methods of a function, the fields of a struct, or the things of a group
+    owner::Int                               # the function or the struct of a method, or the struct of a field, or 0
+    members::Vector{Int}                     # the methods of a function, the fields and the methods of a struct, or the things of a group
     slot::Int                                # where the compiler has the content, or 0
     uses::Vector{Int}                        # the things that the content names, each one time
     users::Vector{Int}                       # the things whose content names this one
@@ -42,7 +42,8 @@ mutable struct SavedText
     requires::String
     provides::String
     answer::Int                              # the answer about a method, which says where the use of a field does not fit; or 0
-    sources::Vector{Int}                     # for a thing: the names that it has; for a group: its things, each with the version of its text
+    sources::Vector{Int}                     # for a thing: the names that it has, and its inner methods with the versions of their texts; for a
+                                             # group: its things, each with the version of its text
     version::Int                             # 0 before the text is made
     text::String
 end
@@ -123,6 +124,35 @@ end
 
 function is_field(thing::Thing)
     return thing.kind == KIND_NONE && thing.owner != 0
+end
+
+function is_struct_thing(thing::Thing)
+    return thing.kind == NODE_STRUCT || thing.kind == NODE_MUTABLE_STRUCT
+end
+
+# The fields of a struct, in the order of its content.
+function list_struct_fields(bound::BoundProgram, index::Int)
+    fields = Int[]
+    for member in load_members!(bound, index)
+        if is_field(load_thing!(bound, member))
+            push!(fields, member)
+        end
+    end
+    return fields
+end
+
+# The methods of a function, or of a struct, which has its fields as members too.
+function list_thing_methods(bound::BoundProgram, index::Int)
+    if !is_struct_thing(load_thing!(bound, index))
+        return load_members!(bound, index)
+    end
+    methods = Int[]
+    for member in load_members!(bound, index)
+        if !is_field(load_thing!(bound, member))
+            push!(methods, member)
+        end
+    end
+    return methods
 end
 
 function mark_changed!(bound::BoundProgram, index::Int)
@@ -314,8 +344,8 @@ function set_definition_parts!(bound::BoundProgram, index::Int, parts::Definitio
         return
     end
     old_fields = Int[]
-    if thing.kind == NODE_STRUCT || thing.kind == NODE_MUTABLE_STRUCT
-        old_fields = copy(thing.members)
+    if is_struct_thing(thing)
+        old_fields = list_struct_fields(bound, index)
     end
     remove_links!(bound, index)
     thing.content = content
@@ -388,7 +418,7 @@ function remove_links!(bound::BoundProgram, index::Int)
         remove_member!(bound, owner, index)
         thing.owner = 0
         # Another method can have the same types for a moment, while more than one thing changes.
-        for other in load_members!(bound, owner)
+        for other in list_thing_methods(bound, owner)
             method = load_thing!(bound, other)
             if method.slot == thing.slot
                 set_definition!(bound.program, method.slot, get_definition_text(bound, other))

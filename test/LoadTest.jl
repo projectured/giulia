@@ -35,6 +35,40 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
         end
     end
 
+    @testset "a method of a struct" begin
+        with_stores(2) do folder, ask, (one, other)
+            save(message = "edit") = (ask(one, "save", "main", folder); commit_folder(folder, message))
+            ask(one, "set", "main"; input = EXAMPLE * "\nfunction State(position::Int)\n    return State(position, 0)\nend")
+            # A method that stands before its struct in its file.
+            ask(one, "set", "main", "model/ship.gl"; input = "function Ship(fast::Bool)\n    return Ship(1)\nend\n\nstruct Ship\n    speed::Int\nend")
+            save()
+            @test contains(ask(other, "load", folder, "main"), "\"commits\": 1")
+            @test is_same_program(one, other)
+            ask(one, "set", "main"; input = "function State(position::Int)\n    return State(position, 1)\nend"), save()
+            ask(one, "rename", "main", "State", "Body"), save("rename")
+            ask(one, "set", "main"; input = "function Body(position::Bool)\n    return Body(1, 1)\nend"), save()
+            @test contains(ask(other, "load", folder, "main"), "\"commits\": 3")
+            @test is_same_program(one, other) && contains(ask(other, "show", "main"), "function Body(position::Bool)")
+            ask(one, "delete", "main", "Ship"), save()
+            @test contains(ask(other, "load", folder, "main"), "\"commits\": 1") && is_same_program(one, other)
+            # A method that makes the value with `new` stands inside its struct. In another group, it stands alone there.
+            ask(one, "set", "main", "model/ship.gl"; input = "struct Ship\n    speed::Int\nend\n\nfunction Ship(fast::Bool)\n    return new(1)\nend"), save()
+            @test contains(read(joinpath(folder, "model", "ship.gl"), String), "::Int\n\n    function Ship")
+            @test contains(ask(other, "load", folder, "main"), "\"commits\": 1") && is_same_program(one, other)
+            ask(one, "move", "main", "Ship(Bool)", "model/fast.gl"), save()
+            @test startswith(read(joinpath(folder, "model", "fast.gl"), String), "function Ship")
+            @test contains(ask(other, "load", folder, "main"), "\"commits\": 1") && is_same_program(one, other)
+            # Files can make a function the struct of its methods, and then a function again: the struct goes away, and its method stays.
+            ask(one, "set", "main", "model/probe.gl"; input = "function Probe(x::Int)\n    return x\nend"), save()
+            file = joinpath(folder, "model", "probe.gl")
+            function_text = read(file, String)
+            write(file, replace(function_text, r"\A(function (Probe[₀-₉]*))" => s"struct \2\nend\n\n\1")), write_hash(folder), commit_folder(folder, "struct")
+            @test !contains(ask(other, "load", folder, "main"), "\"error\"") && contains(ask(other, "show", "main"), "struct Probe")
+            write(file, function_text), write_hash(folder), commit_folder(folder, "function")
+            @test !contains(ask(other, "load", folder, "main"), "\"error\"") && is_same_program(one, other)
+        end
+    end
+
     @testset "the store that saved a program knows it" begin
         with_stores(1) do folder, ask, (server,)
             ask(server, "set", "main"; input = "const A = 1"), ask(server, "save", "main", folder), commit_folder(folder)

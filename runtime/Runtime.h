@@ -30,9 +30,12 @@ typedef struct {
 // of the type of the array as a negative number, the block starts with the number of elements that have room, and the elements follow.
 enum { HEADER_SIZE = 8, ELEMENTS_START = 16 };
 
-// The entry of the slot of a type is its description. `compiler/Description.gl` writes it. The supertypes of the type follow the places, and
-// only the code of `isa` reads them. No value has the type of a description of the kind `DESCRIPTION_ABSTRACT`.
+// The entry of the slot of a type is its description. `compiler/Description.gl` writes it. The supertypes of the type follow the places: their
+// number and their type numbers. Then come how `===` compares two values, the number of the parts of a value that are no pointers, and the
+// place and the size of each part. Only `isa`, a call with values of open types and `===` read what follows the places. No value has the type
+// of a description of the kind `DESCRIPTION_ABSTRACT`.
 enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TEXT, DESCRIPTION_ABSTRACT };
+enum Identity { IDENTITY_ADDRESS, IDENTITY_CONTENTS };
 typedef struct {
     int64_t kind;
     int64_t size;                       // of a struct or a box, or of one element of an array
@@ -82,6 +85,19 @@ typedef struct {
     void (*note_c_address)(char **table, char *value);
     // `objectid` of an array or of a struct that can change uses this one.
     int64_t (*compute_object_number)(char **table, char *value);
+    // A call with values of open types uses this one. It gives the entry of the method that wins for the types of the values.
+    char *(*select_method)(char **table, int64_t select, int64_t methods, const int64_t *types, int64_t count);
+    // `===` with two values of open types uses this one.
+    bool (*is_same_value)(char **table, const char *value, const char *other);
+    // `hasmethod` with `typeof` of a value of an open type uses this one. It says whether a method wins for the types.
+    bool (*has_method)(char **table, int64_t select, int64_t methods, const int64_t *types, int64_t count);
+    // `^` of a `Float64`, of a `Float32` and of a whole number with `bits` bits uses these three, but for some exponents that are written as
+    // numbers. They end the run for an exponent that the language does not compute.
+    double (*compute_float_power)(char **table, double x, int64_t n);
+    float (*compute_single_power)(char **table, float x, int64_t n);
+    int64_t (*compute_whole_power)(char **table, int64_t x, int64_t n, int64_t bits);
+    // A symbol, `:name` or `Symbol(text)`, uses this one. It gives the symbol of a text, or ends the run for a text with a byte 0.
+    const Text *(*find_symbol)(char **table, const Text *text);
     // Each check of the code counts down the word, and calls the function when the word goes below 0.
     int64_t checks_left;
     void (*arrive_at_check)(char **table);
@@ -91,9 +107,13 @@ typedef struct {
     uint32_t object_count;              // the last number of `objectid` that the run gave, or 0
 } Machine;
 
-// `compiler/LlvmHelper.gl` has the same numbers for the first seven.
+// `compiler/LlvmHelper.gl` has the same numbers for the first seven, for `FAULT_FLOAT` and `FAULT_SQRT`, and for the three before
+// `FAULT_SYMBOL`. The first number of `FAULT_FLOAT` and `FAULT_SQRT` is the bits of a float as a `Float64`, and the second is 1 for a
+// `Float32`. `FAULT_EXPONENT` has the exponent, and 1 for a float. `FAULT_CODE_POINT` has the code point, `FAULT_CHARACTER` the bits of the
+// character, `FAULT_TEXT_INDEX` the index, and `FAULT_SYMBOL` the place of the byte 0 in the text.
 enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_REQUIRES, FAULT_PROVIDES, FAULT_MEMORY,
-             FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED };
+             FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT, FAULT_CODE_POINT, FAULT_CHARACTER,
+             FAULT_TEXT_INDEX, FAULT_SYMBOL };
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number.
 #define CONDITION_PLACE_UNIT ((int64_t)1 << 32)
@@ -155,6 +175,20 @@ void run_tests(const char *code_path);
 void run_functions(const char *code_path);
 void run_instance(const char *code_path);
 void print_value(const char *description, const char *value, char **text, size_t *size);
+// The shortest text of a float that reads back as the float, as `show` of Julia writes it with `is_typed`, and as `string` without it. A
+// `Float32` has the value of `value`, and its exponent comes after `exponent_mark`. The text has at most 32 bytes.
+size_t write_float_text(char *bytes, double value, bool is_single, bool is_typed, char exponent_mark);
+// `rem(x, y)` of Julia for two floats, as `fmod` of C: `x - n * y`, where `n` is `x / y` without its fraction. The result is exact.
+double compute_remainder(double x, double y);
+// The text of a character with the 32 bits of `Char` in Julia, as `show` writes it, such as `'a'`, `'\n'`, `'\u200b'` and `'\xc0\x80'`. The
+// text has at most 18 bytes.
+size_t write_character_text(char *bytes, uint32_t bits);
+// The text of a symbol, which is the address of its record, as `show` writes it, such as `:size`, `:+`, `:(==)` and `Symbol("a b")`. The text
+// lies in memory of `reallocate`.
+char *make_symbol_text(const Text *symbol, size_t *size);
+double compute_float_power(double x, int64_t n);
+float compute_single_power(float x, int64_t n);
+int64_t compute_whole_power(int64_t x, int64_t p);
 void compare_test_runs(const char *code_path);
 int run_client(int argument_count, char **arguments);
 _Noreturn void run_program(int connection, const char *folder);
@@ -171,3 +205,5 @@ void *allocate(size_t count, size_t size);
 void *reallocate(void *memory, size_t size);
 void *map_memory(size_t size, int protection, int flags);
 _Noreturn void fail(const char *message);
+void clear_selections(void);
+void record_selections(int64_t *record, int64_t size);

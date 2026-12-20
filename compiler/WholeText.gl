@@ -219,7 +219,7 @@ function set_whole_text!(bound::BoundProgram, text::String, group_name::String)
     for edit in edits
         set_group_comment!(edit)
     end
-    find_defined_things!(edits)
+    find_defined_things!(edits, whole.covered)
     if bound.fault != ""
         return
     end
@@ -361,9 +361,10 @@ function make_function_line(bound::BoundProgram, index::Int)
     return print_content(bound.program.names, make_node(NODE_FUNCTION_NAME, load_thing!(bound, index).number, Node[]), Note[])
 end
 
-# Whether the line of a function goes before its first method in the text. It does not leave another group where the function has a method.
+# Whether the line of a function goes before its first method in the text. It does not leave another group where the function has a method. A
+# struct has its own definition in the text.
 function is_line_following(whole::WholeEdit, owner::Int)
-    if get_entry(whole.lines, owner) != LINE_FOLLOWS
+    if load_thing!(whole.bound, owner).kind != NODE_FUNCTION_NAME || get_entry(whole.lines, owner) != LINE_FOLLOWS
         return false
     elseif is_covered(whole, owner)
         return true

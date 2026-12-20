@@ -2,8 +2,8 @@
 
 > **Status (2026-12-20):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1, the probe, is done: measures 1 to 4 hold, and
 > [section 18](#18-the-probe-of-step-1) has the numbers. The owner accepted its proposal on 2026-12-20: a check counts down a word of the thread. Part 1 of step 2, the checks,
-> is built on the branch `checks` and is not landed. Its land waits for the owner, who must accept one change of point 2 of section 6: a function that
-> calls no function has no check at its start ([section 19](#19-the-checks-part-1-of-step-2)). The other parts of step 2 need the closures of plan B and the exceptions and scoped values of plan C, which are not built
+> is done and on `main` since 2026-12-20. The owner accepted one change of point 2 of section 6 with it: a function that calls no function has no check at
+> its start ([section 19](#19-the-checks-part-1-of-step-2)). The other parts of step 2 need the closures of plan B and the exceptions and scoped values of plan C, which are not built
 > yet. It is the last of five language plans for the port of the projectured editor.
 
 ## 1. The goal
@@ -40,7 +40,7 @@ The owner agreed to each of these points on 2026-12-17.
 | | Decision |
 |---|---|
 | 1 | Tasks run as in Julia: many tasks on a few threads, with shared memory. |
-| 2 | A thread checks for a stop at the start of each function, in each loop, and when it takes memory. A short loop without calls checks after each 1,024 passes. |
+| 2 | A thread checks for a stop at the start of each function, in each loop, and when it takes memory. A short loop without calls checks after each 1,024 passes. On 2026-12-20 the owner accepted that a function that calls no function has no check at its start ([section 19](#19-the-checks-part-1-of-step-2)). |
 | 3 | The search for free memory and the stop by a person use the same checks. A thread inside a C function counts as stopped for the search, and waits when it comes back. |
 | 4 | A stop by a person is an `InterruptException` at the next check. Each `finally` runs. Inside `disable_sigint() do ... end` the stop waits until the end of the block. |
 | 5 | Before a request of an agent, all tasks of the instance stop, the process makes its backup, and then the tasks continue. So a request can wait for a background task. |
@@ -345,7 +345,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Done when* each part has a test that compares with stock Julia, and a loop without calls stops.
   *Needs* the closures of plan B, and the exceptions and scoped values of plan C, except for part 1.
   - [x] **Part 1: the checks.** The compiler places them, and the run process gets the word and the function that a check calls. [Section 19](#19-the-checks-part-1-of-step-2)
-    has the design. **Built on 2026-12-20** on the branch `checks`, with a new seed in a commit of its own. Not landed: the land waits for the word of the owner.
+    has the design. **Done on 2026-12-20**, with a new seed in a commit of its own. The owner accepted the rule for the start of a function and the land on the
+    same day.
   - [ ] **Part 2:** `@async`, locks, channels, timers and the stop of a task.
 - [ ] **Step 3: the deterministic tests.** Section 9, but for processes and sockets: the order, the clock, the random numbers, files as inputs, the temporary folder and `allow_outside!`.
   *Done when* the first part of the proof holds for tasks on one thread, and the rows of section 12 come from the real server.
@@ -531,7 +532,7 @@ name the owner.
 
 ### The word and the call
 
-The machine of the process gets two more entries: 18 is `checks_left`, the word, and 19 is `arrive_at_check(table)`, the function that a check calls when the word goes below 0.
+The machine of the process gets two more entries: 25 is `checks_left`, the word, and 26 is `arrive_at_check(table)`, the function that a check calls when the word goes below 0.
 The code reaches both through the entry of the slot 0, as it reaches the room. A run has one thread, so the machine is that of the thread. When step 5 gives each thread a room
 of its own, the thread gets its word in the same way. The old entries keep their places, so the code of the seed in git runs with the new run process.
 
@@ -554,13 +555,14 @@ end
 ```
 
 - **At the start of each function that calls a function of the program,** after its mark. This changes point 2 of section 6, where the owner said "at the start of each
-  function". It is a proposal of the assistant, and the owner must agree to it before the land. A function that calls none does a bounded number of steps between the checks of its
+  function". The assistant proposed it, and the owner accepted it on 2026-12-20 with the land. A function that calls none does a bounded number of steps between the checks of its
   loops, so it needs no check at its start. A call of the run process, of a C function or of the constructor of a struct does not count. A function in a cycle of calls calls a
   function, so each pass of a recursion checks. The rule reads only the text of the function, so a copy of a small function and the code for a traced run have the checks of the
   function. So the number of the checks depends only on the program and its inputs, and not on the copy limit or on the kind of the run. The code of a request follows the
   same rule.
 - **In each loop.** A loop runs in blocks of 1,024 passes, and it checks after each block. A `for` loop knows its last pass, so it checks only when more passes follow. A
-  `while` loop counts the passes that its block has left in a `phi` value at its head, so it needs no variable. The passes of a block hold no call.
+  `while` loop and a loop over the characters of a text count the passes that their block has left in a `phi` value at their head, so they need no
+  variable. A loop over a text checks only when more characters follow. The passes of a block hold no call.
 - **When the code takes memory.** The code calls `allocate` of the machine when the room is full, so the run process gets control there already, and the place needs no check
   of its own.
 
@@ -612,6 +614,8 @@ stops the thread with a signal at any instruction.
   more text.
 - The random comparisons give no difference: `memory` with a search at each check, 200 rounds and 24,000 calls; `language`, 200 rounds and 24,000 calls;
   `executables`, 10 rounds and 1,200 calls; `proof`, 10 rounds and 1,000 edits, with no crash.
+- `main` got the values of step 2 of plan A and the selection at run time of plan B while this part was built. The merge put the two entries of the checks
+  after theirs, at 25 and 26, and gave the new loop over the characters of a text its blocks and its check. The test of the checks has such a loop.
 - The seed in git has the checks. A clone of the branch gets ready in round 2, and its `write-seed` gives the same bytes. The code of the seed has 1,345,531 bytes
   in place of 1,033,083.
 

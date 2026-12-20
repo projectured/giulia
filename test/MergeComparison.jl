@@ -78,8 +78,9 @@ function check_merged_parts(bases, source, target, merged; is_decided = false)
         is_owner = part == PART_CONTENT && any(content -> content !== nothing && content.definition === nothing, (from, into))
         allowed = has_source_edit && has_target_edit ? (get_hash(from) == get_hash(into) ? [from] : is_decided ? [from, into] : part == PART_PLACE || is_owner ? [into] : []) :
                   has_source_edit ? [from] : has_target_edit ? [into] : [from, into, old...]
-        # A function and a group stay while something is in them.
-        is_owner && has_members(merged, thing) && (allowed = filter(!isnothing, [from, into]))
+        # A function, a struct and a group stay while something is in them.
+        is_struct = part == PART_CONTENT && any(content -> content !== nothing && content.definition isa StructDefinition, (from, into))
+        (is_owner || is_struct) && has_members(merged, thing) && (allowed = filter(!isnothing, [from, into]))
         any(version -> is_version(merged, new, version), allowed) ||
             error("a wrong version of the part $part of $thing: $(describe_versions([("old" => version for version in old)..., "from" => from, "into" => into, "merged" => new]))")
     end

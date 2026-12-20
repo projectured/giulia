@@ -8,15 +8,15 @@ has the form of each request, and [the store](../server/store.md) says where the
 
 ## Things, names and places
 
-A program is a set of things. A **thing** is a struct, a field, a function, a method of a function, a constant or a group. It has a
+A program is a set of things. A **thing** is a struct, a field, a function, a method of a function or of a struct, a constant or a group. It has a
 **long number** that never changes, such as `~k3f9a2m7qd`, and up to six parts. Each part has versions of its own:
 
 | Part | What it is |
 | --- | --- |
-| name | one text. A method has none, because its function has it. |
+| name | one text. A method has none, because its function or its struct has it. |
 | place | a group, and a key in it. A field has none. |
 | content | the text of the definition, with the long numbers of things in the place of their names. A field has none. |
-| number | a small one, such as 412, that an agent can write behind the name: `wrap₄₁₂`. A method has none, because its function has it. |
+| number | a small one, such as 412, that an agent can write behind the name: `wrap₄₁₂`. A method has none, because its function or its struct has it. |
 | requires | the conditions that a method needs from its caller, as the first lines of its body. An argument has its place, as `var"#2"`, in the place of its name. Only a method has it. |
 | provides | the conditions that a method gives back, after the lines of `requires`, in the same form. Only a method has it. |
 
@@ -45,6 +45,15 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
   with one name, such as `motion.gl`, make the same group. Each branch gives it a small number of its own, and a merge then takes one of them.
 - **A group** is a list of things, with a name such as `motion.gl` or `model/motion.gl`, and a comment. The name always ends in `.gl`. New things without a group go into `main.gl`. A
   new method goes to its function.
+- **A method of a type,** such as `function Row(item::Label)`, belongs to the thing of the struct `Row`. The struct has its fields and its methods
+  as members, and its content names only the fields. `delete` and `move` of a struct take its methods with it. In a whole text, such a method
+  belongs to the struct when the text defines it, or when the text does not cover the group of the struct. When a whole text or a load drops the
+  struct, its thing is a function now, with its name, its number and the methods
+  ([decision 109](../../design/architecture-decisions.md#109-a-method-of-a-type-is-a-method-of-its-struct-and-the-default-constructor-is-one-of-them)).
+- **The text of a struct** holds its inner methods of the same group, after the fields, and the text of the group does not write them again
+  ([decision 110](../../design/architecture-decisions.md#110-a-method-that-calls-new-stands-inside-its-struct-in-the-text)). The reader makes a
+  definition of each method inside a struct, so the store does not change.
+- **A merge keeps a struct** that one side deleted while the other side gives it a method, as it keeps such a function.
 - **A key** is a text of letters and digits, and the order of the keys is the order of the things. Between two keys there is always another
   one, so a thing that moves changes no other thing.
 
