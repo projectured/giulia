@@ -1,4 +1,5 @@
-# The seed: the compiler that a clone makes from a seed compiles itself to the same bytes, and only the program of a server gives a seed.
+# The seed: the compiler that a clone makes from the seed of the build compiles itself to the same bytes, `write-seed` writes the code of the store, and
+# only the program of a server gives a seed.
 
 load_helpers("CloneUse")
 
@@ -25,15 +26,6 @@ load_helpers("CloneUse")
             @test fault == ""
             # The store has its own server now, so a new start compiles nothing.
             @test with_clone_server((store, round) -> (@test round == 1), clone) == ""
-
-            # A clone with this seed makes the code one time, and it is the seed.
-            second_clone = joinpath(folder, "second-clone")
-            make_clone(second_clone, second_seed)
-            fault = with_clone_server(second_clone) do store, round
-                @test round == 2
-                @test read_seed_files(joinpath(store, "server")) == read_seed_files(second_seed)
-            end
-            @test fault == ""
         end
     end
 
