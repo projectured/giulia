@@ -800,3 +800,21 @@ These are proposals of the assistant, made when step 5 started. They follow sect
     got the word of the level.
   - The level of a random condition changed the random texts of [WholeTextTest.jl](../../test/WholeTextTest.jl). With 80 rounds of the seed 60,
     21 edits moved a definition to another group, and the test needs more than 25. The test now makes 120 rounds, which give 31, in 1.7 s.
+
+### The merge of `main` after step 5
+
+On 2026-12-20 the branch took `main` twice, up to `77e07f2`: the calls that select their method when the program runs, the values of step 2, and
+the checks of the threads. The owner then said yes to the land and the push of step 5.
+
+- **Decision 106 of the branch is now decision 113,** after the decisions 106 to 112 of `main`. The links in the documents name 113.
+- **The writer of [SelectionCode.gl](../../compiler/SelectionCode.gl)** got the field of the places of the result conditions.
+- **The tests:** 36 of 37 files pass, with 70,502 checks. `SeedTest` passes, but it ends after its limit of 60 s, as on `main`: alone it takes
+  67.3 s on the branch and 68.2 s on `main`, because the seed of `main` grew. The seed of the branch has 1,511,291 bytes of code.
+- **The random comparisons:** 17 of 20 kinds give no difference. The three others give the faults that `main` at `77e07f2` gives too:
+  - `reader`: the known gap of seed 1007, and the same gap with seed 1004, because the random texts come from the source files: an operator that
+    stands alone as a field of a struct.
+  - `servers` and `store`: one round each. A new method `g(A)` calls the struct `f`, which also has the methods `f(Int)` and `f(C)`, and the
+    server in the language checks it as if `f` had no method. Without the readers of a setting, the round gives the same difference. `main`
+    gives a fault of the same part, a struct with its methods, in 32 rounds of `servers` and 2 differences in 32 rounds of `store`.
+- **Facts found:** `load_question!` now searches the name of a question in the store only for a kind with readers in the store, and not for each
+  part of the compiler.
