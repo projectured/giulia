@@ -595,6 +595,7 @@ Step 2 gives the same to five other things. So the record of a test, the code fi
 - [x] **Part 5:** `hasmethod`, the message for two methods without a winner, a program that runs, and the report of a fault with open values.
   The design is below, in "The design of part 5". Done on 2026-12-20 (decisions 111, 112, 114 and 115).
 - [ ] **Part 6:** random programs and the comparisons with stock Julia, the rows of section 10 from the real server, and the limits of section 13 that step 2 can reach.
+  The design is below, in "The design of part 6".
 
 ### The design of part 2
 
@@ -1045,3 +1046,67 @@ So `hasmethod(f, Tuple{T...})` is true when the methods whose types are above `T
       `f(Int)` and `f(C)` of the struct and says "there is no f(Int, Int); f exists as f(Int), f(C), f(Int, Int, C)". So the question
       `ASK_METHODS` of `f` gives "" in the server in the language. Two things have the name `f` in this program, because the answer names one of
       them `f₂₃`. The cause is not found yet.
+
+### The design of part 6
+
+These points are proposals of the assistant, written on 2026-12-20 before the code. Part 6 ends step 2. Its done-when is that of step 2:
+the rows of section 10 without closures come from the real server, and each rule of sections 5, 6 and 9 has a test that compares with stock
+Julia. Rule 3 of section 16 holds: the proof with 10,000 random edits is step 6, after the JSON editor. So part 6 puts the open types into the
+random programs that the comparisons have now, and it measures what step 2 can reach.
+
+**What exists on 2026-12-20.** Each rule of sections 5, 6 and 9 has a function of `test/LanguageProgram.gl` that `LanguageTest` compares
+with stock Julia: `run_selection`, `run_open_values`, `run_nothing`, `run_identity`, `run_open_arrays`, `run_boxes`, `run_open_calls`,
+`run_type_methods`, `run_open_identity`, `run_open_object_ids`, `run_inner_methods` and `run_hasmethod`. These are written cases. No random
+program has an open type yet, so no comparison reaches a selection when the program runs, a block `methods f(T)`, a row of the table, or a
+warning. Three generators make the random programs:
+
+| Generator | Comparisons that use it |
+|---|---|
+| `make_language_program` of `RandomLanguageProgram.jl` | `language`, `memory`, `printer`, `executables`, `questions` |
+| `make_random_program` of `RandomProgram.jl`, with the edits of `RandomEdit.jl` | `proof`, `programs`, `agents`, `collect` |
+| `make_random_text` of `BinderComparison.jl` | `servers`, `store`, `binder`, `merges`, `queries`, `texts`, `loads`, `exchange` |
+
+**The open types go into the three generators,** and not behind an option. They are a part of the language now, as the floats and the
+keywords are, which plan A put into the same generators. So each comparison gets them, and a round with a seed makes another program than
+before. The branches `conditions` and `proof-of-the-tools` change the same files, so part 6 adds functions and changes few lines.
+
+**The parts.** Each one ends with its tests green, the documents up to date, and one commit.
+
+- [ ] **6.1: the random programs of the language.** `make_language_program` gets:
+  - zero to two abstract types, the second one sometimes below the first, and a supertype for some structs;
+  - the types `Any`, each abstract type, `Union{Nothing,S}` and `Union{S1,S2}` for structs, and arrays of these, for fields, arguments,
+    results, elements and keywords;
+  - values of an open type: a value of a type below it, `nothing` for a union with `Nothing`, and each variable, field, argument, element and
+    result of the open type. A variable gets an open type only from a value of an open type, because two exact types stay an error;
+  - the uses of an open value that the checker takes: a call of a function with more than one method, which selects its method when the
+    program runs, `isa`, `===`, `x === nothing`, `typeof(x) === S`, a guard `x isa S || return ...` and the use of `x` as an `S` behind it,
+    and `hasmethod(f, Tuple{T})`. The generator makes no use that the checker refuses;
+  - a `describe` for `Any` and one for `Nothing`, so `describe(x, 4)` of an open value selects one of all methods of `describe`.
+
+  The comparison `language` also compares the selection of the compiler with stock Julia. For each function with more than one method and
+  some lists of exact types of its arguments, the answer of `ASK_SELECTION` must name the method that `which` of Julia gives, or none when
+  Julia finds none. Where Julia finds a winner and the language finds two methods without one, the comparison counts a `no_winner`, which is
+  the limit of section 4, and no difference. The same holds for a run that stops with the names of two methods. This is point 4 of the proof
+  of section 13 for the random programs.
+- [ ] **6.2: the programs with tests and the edits of the servers.** `make_random_program` gets an abstract type, supertypes, and arguments
+  and fields of open types. `make_random_definition` sometimes adds a method of a function for a type below the type of a method that it has,
+  so the edit changes a selection, and `make_tested_program` calls the functions with open values. `make_random_text` gets `abstract type`,
+  `<:`, `Any`, `Union` and `nothing`, so the comparisons of the servers reach the slots `select`, `methods`, `open`, `boxed` and `has`, the
+  rows of the tables, and the warnings. The comparison `proof` then shows points 1 and 2 of section 13 with selections: each kept result is
+  equal to one of an empty store, and each test gives the result of stock Julia. The difference of seed 1003 in `servers` and `store`, which
+  part 5.4 found on `main`, is a fault of the methods of a struct of part 4, so 6.2 finds its cause and corrects it.
+- [ ] **6.3: the rows of section 10 from the real server.** A test of `NewServerTest.jl` makes the seven rows without closures in the
+  server in the language, with 3 callers of each thing, and compares the names that each edit compiles and runs with the names that the rows
+  say. The measure script `test/run-selection-measures.jl` makes the same edits with 100 callers, as the probe did, and prints the table with
+  three numbers for each row: the functions that the compiler checks again, which are the new records of the question for a function in the
+  store, the functions that compile, and the tests that run. The table goes into section 10 beside the numbers of the probe, with the cause of
+  each difference.
+- [ ] **6.4: the limits of section 13 that step 2 can reach.** The same script measures:
+  - measure 1, from an edit of one method to its test results, in a program with 10,000 functions where one function has 400 methods;
+  - measure 2, a call that selects one of 400 methods after its first time, against the same program in stock Julia. Its result decides
+    the open point of part 3: a lookup in the code of the caller is needed only when this limit does not hold;
+  - measure 5, the compile of the compiler by itself, against `main` 877a0ba, the last `main` before the merge of the branch `abstract-types`;
+  - measure 6, the memory of a test process after 10,000 different selections, against a process with none.
+
+  Measures 3, 4 and 7 need closures, type parameters and `codes`, which come with steps 3 to 5. The results go into section 13 as a report.
+  When a limit does not hold, the report names its cause, and the owner decides how to continue.
