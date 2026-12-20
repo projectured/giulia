@@ -825,6 +825,8 @@ call that it leaves. An exception that only one of the two runs has is a differe
 
 1. **Where the types of the exceptions come from** (part 1). The library of [plan A](the-language-gets-the-values-of-julia.md#7-the-library) is a branch of the store,
    and it comes in step 5 of plan A. A fault must throw its type in each program, also in a program without this branch.
+   **The owner, 2026-12-20: "I agree, the compiler knows the exception types".** The compiler knows `Exception` and the exception types of Julia with their fields, as it
+   knows `Symbol` and `DataType`. Each program has them, and a program can not change them, as `Core` in Julia. The library can add more types later as definitions.
 2. **The fields that need later parts** (part 2). The tuple of `BoundsError`, `InexactError` and `MethodError` comes with step 4 of the plan of the calls, and the function
    in `MethodError` with step 3 of that plan. `CodePointError{UInt32}` and `InvalidCharError{Char}` need type parameters, from step 4 of that plan.
 3. **The text of a broken condition** (part 2). In Julia, the check of a condition is an `error` with a text that names the method and the condition. The code of
