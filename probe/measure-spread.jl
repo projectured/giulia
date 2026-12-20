@@ -36,7 +36,7 @@ const SIGNAL_USER = 10
 # The programs of the second question: the file, the start function, and the count R of the rounds.
 const ROUND_PROGRAMS = [("Fibonacci.gl", "run_fibonacci", 2000), ("BinaryTree.gl", "run_binary_tree", 100)]
 
-build_counter() = run(`cc -O2 -Wall -Wextra -o $(mkpath(dirname(COUNTER)) * "/process-counts") $(joinpath(PROJECT, "probe", "process-counts.c"))`)
+build_counter() = run(`cc -O2 -Wall -Wextra -o $(mkpath(dirname(COUNTER)) * "/process-counts") $(joinpath(PROJECT, "measure", "ProcessCounts.c"))`)
 
 make_counter_command(path) = IS_FIXED ? `$COUNTER --fixed-addresses $path` : `$COUNTER $path`
 

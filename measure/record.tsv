@@ -1,0 +1,108 @@
+# The table of the measures of Giulia: one row for each number about one piece of work. `test/run-measures.jl` compares each result with its row.
+# The plan is `plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md`, sections 4 and 7.
+#
+# measure  the name of the number, as `run-measures.jl` gives it
+# unit     instructions, bytes, kB, ms, a count, or a ratio; a smaller value is better
+# kind     `exact`: the same commit gives the same value, so each land compares it with its record; `time`: only the run of each day sees it
+# limit    the largest value that the plans allow; empty when no plan gives one
+# step     how far a value can be from its record without a word: a share in %, and at least a number of units
+# record   the best value that a commit on `main` gave; only `record` changes it, and a worse one needs the word of the owner
+# reason   why the limit does not hold, or why the record is worse than before
+# configuration	processor znver5; LLVM 23.0.0; C compiler 15.2.0; C library 2.43; Julia 1.14.0-beta2.37
+measure	unit	kind	limit	step	record	reason
+from the edit to its results, the example	ms	time	50	10 %		
+from the edit to its results, the example, instructions	instructions	exact		0.5 %	53_528_341	
+the first edit with its tests, the example	ms	time		10 %		
+functions that the edit compiles, the example	count	exact		0 %	3	
+tests that the edit runs, the example	count	exact		0 %	3	
+from the edit to its results, 10000 functions, `advance` reaches all	ms	time	100	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
+from the edit to its results, 10000 functions, `advance` reaches all, instructions	instructions	exact		0.5 %	491_341_431	
+the first edit with its tests, 10000 functions, `advance` reaches all	ms	time		10 %		
+functions that the edit compiles, 10000 functions, `advance` reaches all	count	exact		0 %	3	
+tests that the edit runs, 10000 functions, `advance` reaches all	count	exact		0 %	3	
+from the edit to its results, 10000 functions, all others reach `wrap`	ms	time	100	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
+from the edit to its results, 10000 functions, all others reach `wrap`, instructions	instructions	exact		0.5 %	89_424_638	
+the first edit with its tests, 10000 functions, all others reach `wrap`	ms	time		10 %		
+functions that the edit compiles, 10000 functions, all others reach `wrap`	count	exact		0 %	3	
+tests that the edit runs, 10000 functions, all others reach `wrap`	count	exact		0 %	3	
+from the edit to its results, 10000 functions, no other reaches `wrap`	ms	time	100	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
+from the edit to its results, 10000 functions, no other reaches `wrap`, instructions	instructions	exact		0.5 %	98_478_971	
+the first edit with its tests, 10000 functions, no other reaches `wrap`	ms	time		10 %		
+functions that the edit compiles, 10000 functions, no other reaches `wrap`	count	exact		0 %	3	
+tests that the edit runs, 10000 functions, no other reaches `wrap`	count	exact		0 %	3	
+memory that one of 16 programs has alone, the example	kB	exact	1_024	2 % 512	144	
+memory that one of 16 programs has alone, 10000 functions	kB	exact	1_024	2 % 512	300	
+copies of the machine code in the memory of the programs, 10000 functions	ratio	time	1	10 %		
+the code file of the store, 10000 functions	bytes	exact		1 %	1_279_759	
+the memory of the code file that one program touches, 10000 functions	kB	exact		2 % 512	804	
+from a failed test to its report, the example	ms	time	100	10 %		
+from a failed test to its report, the example, instructions	instructions	exact		0.5 %	44_077_984	
+the first report, the example	ms	time		10 %		
+from a failed test to its report, 10000 functions, `advance` reaches all	ms	time	100	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
+from a failed test to its report, 10000 functions, `advance` reaches all, instructions	instructions	exact		0.5 %	2_664_530_777	
+the first report, 10000 functions, `advance` reaches all	ms	time		10 %		
+from a failed test to its report, 10000 functions, all others reach `wrap`	ms	time	100	10 %		
+from a failed test to its report, 10000 functions, all others reach `wrap`, instructions	instructions	exact		0.5 %	44_935_458	
+the first report, 10000 functions, all others reach `wrap`	ms	time		10 %		
+from a failed test to its report, 10000 functions, no other reaches `wrap`	ms	time	100	10 %		
+from a failed test to its report, 10000 functions, no other reaches `wrap`, instructions	instructions	exact		0.5 %	48_438_203	
+the first report, 10000 functions, no other reaches `wrap`	ms	time		10 %		
+a rename of a function with 1000 callers, 10000 functions	ms	time	10	10 %		
+a rename of a function with 1000 callers, 10000 functions, instructions	instructions	exact		0.5 %	2_465_634	
+from an edit of an older program to its results, 1 edits by others	ms	time	100	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
+from an edit of an older program to its results, 1 edits by others, instructions	instructions	exact		0.5 %	761_164_625	
+from an edit of an older program to its results, 20 edits by others	ms	time	100	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
+from an edit of an older program to its results, 20 edits by others, instructions	instructions	exact		0.5 %	803_323_964	
+`save` after an edit, 10000 functions in one file	ms	time	50	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
+`save` after an edit, 10000 functions in one file, instructions	instructions	exact		0.5 %	3_894_581_312	
+`load` into an empty store, 10000 functions in one file	ms	time	5_000	10 %		
+`load` into an empty store, 10000 functions in one file, instructions	instructions	exact		0.5 %	28_101_672_138	
+`load` of one more commit, 10000 functions	ms	time		10 %		
+`load` of one more commit, 10000 functions, instructions	instructions	exact		0.5 %	8_214_615_517	
+`load` of 10 commits in one command, for each commit	ms	time		10 %		
+`load` of 10 commits in one command, for each commit, instructions	instructions	exact		0.5 %	4_759_379_694	
+`show main wrap`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
+`show main wrap`, 10000 functions, instructions	instructions	exact		0.5 %	28_974_626	
+`show main wrap State work_1`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
+`show main wrap State work_1`, 10000 functions, instructions	instructions	exact		0.5 %	29_883_587	
+`uses main wrap`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
+`uses main wrap`, 10000 functions, instructions	instructions	exact		0.5 %	30_659_798	
+`list main`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
+`list main`, 10000 functions, instructions	instructions	exact		0.5 %	1_109_322_189	
+`list main --in main.gl`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
+`list main --in main.gl`, 10000 functions, instructions	instructions	exact		0.5 %	1_114_491_701	
+`list main position`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
+`list main position`, 10000 functions, instructions	instructions	exact		0.5 %	1_963_390_581	
+`compare main other`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
+`compare main other`, 10000 functions, instructions	instructions	exact		0.5 %	55_479_600	
+`set --whole` after a change of one function, 10000 functions	ms	time	250	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
+`set --whole` after a change of one function, 10000 functions, instructions	instructions	exact		0.5 %	1_438_807_690	
+`show` of the whole program, 10000 functions	ms	time		10 %		
+`show` of the whole program, 10000 functions, instructions	instructions	exact		0.5 %	1_122_588_802	
+an edit that no test reaches, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
+an edit that no test reaches, 10000 functions, instructions	instructions	exact		0.5 %	32_200_980	
+memory that the server, its keeper and its holder have alone between two requests, the example	kB	time	40_960	10 %		
+clean pages of files that only these processes map, the example	kB	time		10 %		
+memory that the server, its keeper and its holder have alone between two requests, 10000 functions	kB	time		10 %		
+clean pages of files that only these processes map, 10000 functions	kB	time		10 %		
+memory that one more compile process has alone at the first look	kB	time	512	10 %		
+memory that one more process of the tests has alone at the first look	kB	time	512	10 %		
+the size of a file that only gives a number	bytes	exact	60_000	1 %	151_643	open since 2026-12-20: it had 49,243 bytes on 2026-12-19 in the plan of the executables; a round of step 7 finds the cause
+from the start to the end of this file	ms	time	1	10 %		
+from the start to the end of this file, instructions	instructions	exact		0.5 %	168_016	
+the first build of the compiler, `set` and `build`	ms	time	2_000	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
+the first build of the compiler, `set` and `build`, instructions	instructions	exact		0.5 %	52_990_815_591	
+functions that the first build of the compiler compiles	count	exact		0 %	856	
+the size of the compiler as a file	bytes	exact		1 %	896_033	
+a build after an edit of one function	ms	time	50	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
+a build after an edit of one function, instructions	instructions	exact		0.5 %	539_170_896	
+functions that a build after an edit of one function compiles	count	exact		0 %	1	
+the `set` of this edit	ms	time		10 %		
+the `set` of this edit, instructions	instructions	exact		0.5 %	16_017_558	
+a build without an edit	ms	time		10 %		
+a build without an edit, instructions	instructions	exact		0.5 %	464_951_089	
+the compiler as a file compiles its source, instructions	instructions	exact		0.5 %	5_221_171_863	
+the compiler as a file compiles its source, largest memory	kB	exact		2 % 512	303_584	
+the compiler as a file compiles its source	ms	time		10 %		
+the compiler as a file, against the code of the tests	ratio	time	1.05	10 %		
+the highest minor version of the C library 2 that `giulia` needs	count	exact	35	0 %	34	

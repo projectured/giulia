@@ -1,7 +1,7 @@
 # The system is as good as Julia, and a guard keeps each gain
 
 > **Status (2026-12-20):** written after a discussion with the owner, who made decisions 1 to 3 of section 2 on 2026-12-20. Approved by the
-> owner on 2026-12-20 ("yes, approved, commit it and start step 1"). Step 1 is done (section 15). The decisions that section 2 marks as
+> owner on 2026-12-20 ("yes, approved, commit it and start step 1"). Steps 1 and 2 are done (sections 15 and 16). The decisions that section 2 marks as
 > proposals are the assistant's, and the owner approved them with the plan.
 
 ## 1. The goal
@@ -226,11 +226,11 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   of section 6 in Giulia and in stock Julia, with `Fibonacci.gl` and `BinaryTree.gl`.
   *Done when* this plan has the table of the ranges, the step of each unit, the list of the exact numbers, the bound of a quiet machine, and
   the time of one exact run.
-- [ ] **Step 2: the table and the command.** `measure/record.tsv`, the history, and `run-measures.jl` with `exact`, `times`, `report` and
+- [x] **Step 2: the table and the command.** `measure/record.tsv`, the history, and `run-measures.jl` with `exact`, `times`, `report` and
   `record`. The 15 measures of today and the six of `executable-measures.jl` become rows. A new test file checks each rule of section 7 with
   made rows.
   *Done when* `exact` and `times` give each of these rows a number for the server in the language, and the limits that do not hold have their
-  reason.
+  reason. **Done 2026-12-20, section 16.**
 - [ ] **Step 3: the programs.** The ten programs of section 6 and the compiler, with a test that compares the number of each program with
   stock Julia, and their rows.
   *Done when* this plan has the first table of Giulia against stock Julia, for the time and for the memory, from a quiet run.
@@ -306,7 +306,7 @@ The limits are proposals of the assistant.
 ## 15. What step 1 gave
 
 **The probe.** [measure-spread.jl](../../probe/measure-spread.jl) runs three kinds of work 20 times alone and 20 times beside the test files,
-and then the two programs of section 6 in both systems. [process-counts.c](../../probe/process-counts.c) counts each run: the instructions in
+and then the two programs of section 6 in both systems. [ProcessCounts.c](../../measure/ProcessCounts.c) counts each run: the instructions in
 user mode, the processor time, the time and the largest memory of the process and of each process that it starts. A line at a signal gives the
 counts of a part of a run, such as the list of requests. The run of 2026-12-20, at 7bd1294 with the probe: one job of 8 cores, the addresses of
 Linux at random, the load 6.9 to 9.5 alone and 8.4 to 9.3 beside the test files in 3 processes. The second half of each table below is "beside".
@@ -422,3 +422,78 @@ These numbers come from 5 runs at a load of 9, and they are no target yet. Step 
 | `Fibonacci.gl` | 0.78 | 0.70 | 0 kB in both |
 | `BinaryTree.gl` | 0.37 | 0.64 to 0.90 | 266 MB against 41 MB, 6.5 times |
 
+
+## 16. What step 2 gave
+
+[run-measures.jl](../../test/run-measures.jl) has the commands `exact`, `times`, `report`, `record` and `record --new`, and 11 groups of
+measures. [record.tsv](../../measure/record.tsv) has 96 rows: 49 exact rows with their records, and 47 rows of a time. The records come from
+an exact run of 2026-12-20 on the commit of step 1 with the changes of step 2, which change nothing in the server. The history is
+`~/.local/state/giulia-measures/history.tsv`. [MeasureTableTest.jl](../../test/MeasureTableTest.jl) checks each rule of section 7 with made
+rows, with 37 checks.
+
+### 16.1 Decisions of the implementation
+
+- **Only the server in the language.** The option `--server julia` and the count of the functions are gone. Agents use the server in the
+  language, and the server in Julia stays the reference of the comparisons. The program has 10,000 functions in each run, so the name of
+  each row stays the same.
+- **Each request has an exact twin:** the instructions that the server and each process under it run for the request. The counter
+  [ProcessCounts.c](../../measure/ProcessCounts.c), which moved from `probe/` to `measure/`, counts the server, the keeper, the holders and
+  each copy. The command reads it before and after each request, outside of the time.
+- **The runs of each mode.** `exact`: 3 edits before and 5 counted edits, 2 and 5 of each other request, 100 starts of a file. `times`: 20
+  and 100, 5 and 20, 1,000 starts, and 30 runs of the compiler as a file against the code of the tests. One `load` reads 10 commits in
+  both modes, so the name of its row is the same.
+- **An exact run judges no time.** Section 7 says that the exact run compares the exact measures: its few runs under load give no time. A
+  run of the times judges each row by its limit. An exact value of another configuration is not compared with its record.
+- **The memory of the server** is the memory of the server, its keeper and its holder. Since the holders landed, the server keeps no
+  program: it has 240 kB alone. The limit of 40 MB stays on the row of the example. No plan gives a limit for the row of 10,000 functions.
+- **The checks of the work of the server stay,** and a fault gives the exit code 1: a rename compiles nothing, the edit of `wrap` compiles 3
+  functions in each program, a report names `wrap(`, the other store has the same program, no query has an error, a whole text changes
+  one function, and the compiler as a file gives the bytes of the code of the tests.
+- **`record --new`** writes the record of each exact row that has none, because each plan adds its rows (P11).
+- **The copies of the machine code** gave 1.07 in two runs and 1.00 in two runs of one commit, so this row is a row of a time.
+- **The decisions of section 2** go into `architecture-decisions.md` with step 5, with the rule in `CLAUDE.md` and the guide of the
+  measures. Two other branches take the next number of a decision now.
+- `probe/executable-measures.jl` stays as the probe of its plan.
+
+### 16.2 The ranges of two exact runs of one commit
+
+| Number | Range of 2 runs |
+|---|---|
+| the instructions of the edit of the example, and of its report | 0.20 % and 0.28 % |
+| the instructions of each other request, and of the executables | 0.11 % at most |
+| each count, each size in bytes, the version of the C library | 0 |
+| the memory that one of 16 programs has alone | 140 to 164 kB, and 300 to 364 kB, in 4 runs |
+| the largest memory of the compiler as a file | 0.19 % |
+| the memory of the server, its keeper and its holder | 0 with the example, 0.07 % with 10,000 functions |
+| the clean pages, and the memory of a process at the first look | 14 to 33 % |
+
+A step of 0.5 % is less than two times the range of the two rows of the example. Measure 2 of section 11, with 20 runs of one commit,
+shows whether it stops a run. The step of 2 % and at least 512 kB holds the range of the memory of the programs.
+
+### 16.3 The time of one exact run
+
+The 11 groups took 135.9 s on 6 cores at a load of 11, and the job 2 min 29 s with the start of Julia and the build of the programs. So
+measure 1 of section 11, 120 s, does not hold yet. Step 5 makes it hold. The longest groups are `late-edits` (30.1 s), `git` (27.5 s) and
+`reports` (20.9 s).
+
+### 16.4 Limits that do not hold
+
+19 rows have the reason "open since 2026-12-20". The run of the times had a load of 6 to 8 on 6 cores:
+
+| Row | Value | Limit |
+|---|---|---|
+| from the edit to its results, 10,000 functions: `advance` reaches all, all others reach `wrap`, no other reaches `wrap` | 169.1, 113.7, 121.5 ms | 100 ms |
+| from a failed test to its report, 10,000 functions, `advance` reaches all | 478.3 ms | 100 ms |
+| from an edit of an older program to its results, 1 and 20 edits by others | 149.2, 147.0 ms | 100 ms |
+| `save` after an edit, 10,000 functions in one file | 364.1 ms | 50 ms |
+| `show main wrap`, `show main wrap State work_1`, `uses main wrap`, `compare main other` | 12.85, 14.38, 13.99, 16.52 ms | 10 ms |
+| `list main`, `list main --in main.gl`, `list main position` | 64.89, 71.34, 171.4 ms | 10 ms |
+| `set --whole` after a change of one function | 250.9 ms | 250 ms |
+| an edit that no test reaches | 72.28 ms | 10 ms |
+| the first build of the compiler, `set` and `build` | 2,185 ms | 2,000 ms |
+| a build after an edit of one function | 66.35 ms | 50 ms |
+| the size of a file that only gives a number | 151,643 bytes | 60,000 bytes |
+
+One more fact for the rounds: the server, its keeper and its holder of a program of 10,000 functions have 421,344 kB alone, about 42 kB
+for each function. The memory of one of 16 programs, the copies of the machine code, the rename, the start of a file and the compiler as a
+file against the code of the tests hold their limits.

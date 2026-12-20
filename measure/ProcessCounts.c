@@ -1,8 +1,8 @@
 // Runs a command, and counts what its process and each process that it starts use: the instructions in user mode, the processor time, the
-// time, and the largest memory. A process that the command starts later counts too, also one that `clone` gives another parent. The probe
-// `measure-spread.jl` uses it.
+// time, and the largest memory. A process that the command starts later counts too, also one that `clone` gives another parent.
+// `test/run-measures.jl` and the probe `measure-spread.jl` build it and use it.
 //
-//   cc -O2 -o process-counts probe/process-counts.c
+//   cc -O2 -o build/process-counts measure/ProcessCounts.c
 //   process-counts [--fixed-addresses] <file of the counts> <command> [<argument>...]
 //
 // The file gets one line at each SIGUSR1, and one line when the command ends:

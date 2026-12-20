@@ -98,9 +98,8 @@ Some kinds of tests are special:
   lines of `compare` make each definition of one program from the one of the other program.
 - **Random faults:** a program of the store holds the whole compiler with tests of its own. Each random fault that breaks a test gets a
   report, and the report must name the changed function or one that calls it.
-- **The measures:** [run-measures.jl](../../test/run-measures.jl) measures the time of a cycle and the memory of the
-  programs that run, and compares them with the limits of the first plan. With `--server language` it measures the server in the language, and also
-  the memory of the server alone and of one more process of the tests and of the compiler.
+- **The measures:** [run-measures.jl](../../test/run-measures.jl) measures the requests of an agent to the server in the language, the memory of
+  the programs that run and of the server, and the executables. It compares each number with its row in [record.tsv](../../measure/record.tsv).
 - **The memory:** each run process searches for free memory after each 100 values, moves each page that can move, puts a pattern into each free page,
   and checks its values after each call. Two functions of [LanguageTest.jl](../../test/LanguageTest.jl) make 20 MB of short-lived values in a run of 1 MB.
   The first one ends only when the search gives their memory back. The second one keeps each 100th value, so it ends only when the moves empty the pages.
@@ -116,7 +115,7 @@ Some kinds of tests are special:
   [executables-in-container.sh](../../probe/executables-in-container.sh) runs these calls again in a container of `podman`.
   [executable-measures.jl](../../probe/executable-measures.jl) builds the compiler as a file and measures the build, the size and the speed.
   [measure-spread.jl](../../probe/measure-spread.jl) shows which numbers of a run are the same in each run, alone and beside the test files, with
-  [process-counts.c](../../probe/process-counts.c), which counts the instructions, the processor time and the largest memory of a process and of
+  [ProcessCounts.c](../../measure/ProcessCounts.c), which counts the instructions, the processor time and the largest memory of a process and of
   each process that it starts.
 - **The documents:** [DocumentationTest.jl](../../test/DocumentationTest.jl) checks the header and the links.
 
@@ -196,9 +195,30 @@ see, such as `> 0` in place of `!= 0` for a count. A missed fault is a question 
 
 ## The measures
 
-`julia --project test/run-measures.jl [<functions>] [--server julia|language]` measures the limits of the first plan with a real server and the
-real commands. The default is 10,000 functions and the server in Julia. The exit code is 1 when a limit does not hold. Other work on the machine
-makes the times longer, so a number of this command needs the load of the machine beside it.
+[run-measures.jl](../../test/run-measures.jl) measures the server in the language with the real commands of an agent, in a program of 10,000
+functions, and the executables that `giulia build` makes. The table [record.tsv](../../measure/record.tsv) has one row for each number: its unit,
+its kind, its limit, its step and its record.
+
+- An `exact` row has a number that the same commit gives again: the instructions of a request or of a run, a count, a size in bytes. The counter
+  [ProcessCounts.c](../../measure/ProcessCounts.c) counts the instructions of the server and of each process under it.
+- A `time` row has a time, a ratio of times, or a memory that depends on the moment of the look. Other work on the machine changes it, so it has
+  only a limit.
+
+| Command | What it does |
+| --- | --- |
+| `julia --project test/run-measures.jl exact` | the exact numbers, with few runs. Each exact row must be within its step of its record. |
+| `julia --project test/run-measures.jl times` | each number, with many runs. Run it on a quiet machine. |
+| `julia --project test/run-measures.jl report` | each row, with its limit, its record and the values of the last 30 days |
+| `julia --project test/run-measures.jl record <measure>...` | the newest exact value of this commit becomes the record of the row |
+| `... record <measure>... --reason <text>` | the same for a worse value, or the reason of a row of a time; a worse record needs the word of the owner |
+| `julia --project test/run-measures.jl record --new` | the record of each exact row that has none, such as a new row |
+
+`--only <group>` runs one group, such as `cycles`, `git` or `executables`; the help of the command names each group. Run the command in a job
+with 8 cores, because the server compiles with each processor that its process can use. Each result goes into the history
+`~/.local/state/giulia-measures/history.tsv`, with the commit, the load of the machine and the configuration: the processor and the versions
+of LLVM, the C compiler, the C library and Julia. The variable `GIULIA_MEASURES_HOME` puts the history into another folder. An exact value of
+another configuration is not compared with the record. The exit code is 1 when a rule of the table does not hold, when a result has no row,
+or when a measure finds a fault in the work of the server, such as a rename that compiles a function.
 
 ## The variables of the tests
 

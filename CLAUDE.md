@@ -48,7 +48,7 @@ A test file holds only tests and the functions that it alone uses. What two file
 file names its helpers.
 A change also needs the random comparison of its part with much work, for example `julia --project test/run-comparisons.jl proof 100` for what the
 server keeps. The [testing guide](documentation/guide/testing-guide.md#the-random-comparisons) has the kinds. A change of the cycle needs
-`julia --project test/run-measures.jl`.
+`julia --project test/run-measures.jl exact`.
 After you write tests for a part of the compiler, look which faults they miss: `julia --project test/run-faults.jl random 200 --in Binder -- BinderTest`.
 `julia test/DocumentationTest.jl` runs the check of the documents alone, and needs no package.
 
