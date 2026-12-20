@@ -10,6 +10,8 @@
 >
 > **Step 2 is done on 2026-12-19,** without weak references and `@noinline`, which come after part 2 of step 2 of the plan of the calls. The proof holds for
 > 1,000 random programs. Measures 1, 9 and 10 hold, and measure 4 takes 22 % more in place of 5 %, as part 5 of section 16 says.
+>
+> **Step 3, the exceptions, starts on 2026-12-20,** as the owner said. [Section 17](#17-the-design-of-step-3) has its design, its parts and three open questions.
 
 ## 1. The goal
 
@@ -311,7 +313,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   2026-12-18. [Section 16](#16-the-design-of-step-2) has its parts and the numbers of the proof.
   *Done when* the proof of section 12 holds for 1,000 random programs, and a program that makes 100 GB of short-lived values ends with the right result.
   *Needs* the description of each type, which this step makes itself (section 16).
-- [ ] **Step 3: exceptions.** Section 7, with the report of a fault.
+- [ ] **Step 3: exceptions.** Section 7, with the report of a fault. **Started on 2026-12-20.** [Section 17](#17-the-design-of-step-3) has its parts.
   *Done when* each fault that ends a run today has a test that compares the exception with stock Julia, and a random fault that throws in one of two runs gives
   a report that names the changed function or one that calls it, 100 of 100 times.
   *Needs* step 2 of the plan of the calls.
@@ -732,3 +734,98 @@ shows. Without a setting, a search starts as section 5 says.
 
 **Weak references and `@noinline` come later, after part 2 of step 2 of the plan of the calls.** `reference.value` has the type `Any`, and the language gets `Any` there.
 `@noinline` serves only the tests that check that a value is gone, and these tests need weak references. **The owner agreed on 2026-12-18.**
+
+## 17. The design of step 3
+
+These points are proposals of the assistant. The sections above do not decide them. The owner said yes to the start of step 3 on 2026-12-20. Three questions are open,
+at the end of this section.
+
+**The map of the faults now.** A check of the code calls `@stop` of [LlvmHelper.gl](../../compiler/LlvmHelper.gl) with the kind of the fault and two numbers. `stop` of
+[Machine.c](../../runtime/Machine.c) writes the reason, and the run goes back to its caller with `setcontext` and the outcome `stopped`. Some C functions of the machine call
+`stop` too: the power of a number, the symbol of a text, more memory, the address of a C function, and `free_address!`. A full stack and the time limit come as signals, on a
+stack of their own. The parser skips `try` as a text that is not in the language. No function keeps a frame pointer.
+
+**A handler in the frame.** `try` writes a handler into the frame of its function, as the probe does: the frame pointer, the place to continue and the stack pointer, which
+`llvm.eh.sjlj.setjmp` saves; the handler before it; and the frame of the function. The machine gets one more entry, the last handler. At the end of the `try`, the handler before
+it becomes the last again. LLVM keeps no value in a register across the `setjmp`, so the jump back needs no more registers.
+
+**A variable that the `try` changes.** It lives in the frame, and each read and write of it in the `try` is volatile, as in Julia. So the `catch` and the code after it see
+its last value.
+
+**`throw`.** The machine entry `throw` keeps the exception in the machine. It writes the return address of each frame, from its own frame to the frame of the handler, into a
+list in the machine, and it jumps to the handler with `llvm.eh.sjlj.longjmp`. Without a handler, the run ends `stopped`, as now. The search for free memory reads the
+exception in the machine as a root.
+
+**Frame pointers.** Each function gets `"frame-pointer"="all"`, and the run process is compiled with `-fno-omit-frame-pointer`. So the first word of a frame is the frame
+before it, and the second word is the return address.
+
+**`finally`.** The compiler writes the body of `finally` at each way out of the `try` and of the `catch`: at their end, at each `return`, `break` and `continue` that leaves
+them, and in a handler of its own, which runs the body and throws the exception again. This is the form of Julia.
+
+**The checker.** `catch exception` gives `exception` the type `Any`. `throw(x)` takes a value of each type, and puts it into a box when the value needs one. `rethrow()` is
+only in a `catch`. `error(text)` is `throw(ErrorException(text))`. A program can define its own exception, such as `struct NotFound <: Exception`.
+
+**Each fault of Julia throws the exception of Julia.** Stock Julia 1.14 gives these, also the fields:
+
+| Fault now | Exception | Fields in Julia |
+|---|---|---|
+| `error(text)` | `ErrorException` | `msg` |
+| a keyword without a value | `UndefKeywordError` | `var`, the symbol of the keyword |
+| an index outside of an array | `BoundsError` | `a`, the array; `i`, the tuple `(4,)` |
+| an index outside of a text | `BoundsError` | `a`, the text; `i`, the index |
+| a byte in the middle of a character | `StringIndexError` | `string`, `index` |
+| a division by zero | `DivideError` | none |
+| a number that does not fit | `InexactError` | `func`, a symbol such as `:trunc`; `args`, the tuple `(Int8, 300)` |
+| `sqrt` of a negative number, a negative exponent of a whole number | `DomainError` | `val`, `msg` with the text of Julia |
+| `pop!` of an empty array, a symbol with the byte 0 | `ArgumentError` | `msg` with the text of Julia |
+| a code point that is too large | `Base.CodePointError{UInt32}` | `code` |
+| a character without a code point | `Base.InvalidCharError{Char}` | `char` |
+| no method fits, two methods without a winner | `MethodError` | `f`, the function; `args`, the tuple of the values; `world` |
+| a C function that does not exist | `ErrorException` | `msg` with the text of Julia |
+| a full stack | `StackOverflowError` | none |
+
+**The limits of Giulia end the run, and no `catch` sees them.** Julia has none of these faults: full memory, the time limit, a function that the record of the test does not
+have, a record with too many selections, an exponent of a float that Julia computes with `log` and `exp`, and `free_address!` of a value without a fix.
+
+**The reason without a `catch`.** The text of the reason stays as now, and the answer adds the type of the exception: `BoundsError: the index 4 is outside, the number of
+elements is 3`. So a fault keeps its kind and its numbers beside the exception until a `catch` takes it. For `throw(x)` of another value, the reason is the print of the value,
+as for a broken `provides`.
+
+**A full stack.** The handler of the signal throws a `StackOverflowError` when the instruction of the fault is in a block of the code file. In a C function, the run ends
+as now. The handler unblocks the signal before its jump. The run keeps a mark that its stack was full, and the store keeps no result of a test with this mark, also when a
+`catch` took the exception.
+
+**The table of the calls.** Each call that can throw gets the number of its expression as the line of its place in the text for LLVM. The server reads the line table of the
+object file, and keeps beside the block the return address of each call and the text of its expression. The table that the store keeps has no lines and no files, so decision
+8 stays. Part 4 checks that the line table does not change the machine code.
+
+**`catch_backtrace()`** gives the return addresses of the list of the throw, and of the frames from the `catch` to the start of the run. Its form is a limit of section 4. Part
+4 reads the 35 places of the editor first, and names the form that they need.
+
+**The report of a fault.** The traced run notes for each call how it ended: with a value, or with an exception. A handler keeps the depth of the trace, so a throw ends each
+call that it leaves. An exception that only one of the two runs has is a difference. The report shows its type and its reason.
+
+**The parts.** Each one ends with its tests green, the documents up to date, and one commit.
+
+- [ ] **Part 1: `try`, `catch`, `finally`, `throw`, `rethrow()`, and `error` as a throw.** The parser, the reader and the printer; the checker; the handler, `throw` and
+  the frame pointers; `Exception` and `ErrorException`; the end of a run without a `catch`, in the tests, in `giulia run` and in an executable. *Done when* programs with
+  each form give the result of stock Julia, also with `return`, `break` and `continue` inside a `finally`, and measures 5 and 6 hold. The report names measures 4 and 10
+  for the frame pointers alone, against the commit before step 3.
+- [ ] **Part 2: each fault of Julia throws its exception,** as in the table above, also the faults that C functions of the machine find. The limits of Giulia end the
+  run. *Done when* each fault that ends a run today has a test that compares the exception with stock Julia, with its type and its fields.
+- [ ] **Part 3: a full stack throws a `StackOverflowError`.** *Done when* a test catches it and goes on, a full stack in a C function ends the run, and the store keeps no
+  result of either test.
+- [ ] **Part 4: the list of the calls that waited.** The table beside each block, `catch_backtrace()`, and the list in the answer of a run that ended with an exception.
+  *Done when* the list names the function and the expression of each call, in both servers.
+- [ ] **Part 5: the report of a fault compares exceptions.** *Done when* a random fault that throws in one of two runs gives a report that names the changed function or
+  one that calls it, 100 of 100 times.
+- [ ] **Part 6: the proof and the measures.** Random programs with `try`, `catch`, `finally` and `throw` in the comparisons with stock Julia, and measures 4, 5, 6 and 10.
+
+**Open questions.** The owner answers them one at a time, before the part that needs the answer.
+
+1. **Where the types of the exceptions come from** (part 1). The library of [plan A](the-language-gets-the-values-of-julia.md#7-the-library) is a branch of the store,
+   and it comes in step 5 of plan A. A fault must throw its type in each program, also in a program without this branch.
+2. **The fields that need later parts** (part 2). The tuple of `BoundsError`, `InexactError` and `MethodError` comes with step 4 of the plan of the calls, and the function
+   in `MethodError` with step 3 of that plan. `CodePointError{UInt32}` and `InvalidCharError{Char}` need type parameters, from step 4 of that plan.
+3. **The text of a broken condition** (part 2). In Julia, the check of a condition is an `error` with a text that names the method and the condition. The code of
+   Giulia holds no name, so the run process can not write this text now.
