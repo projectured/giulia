@@ -117,6 +117,7 @@ const char *get_code(Program *program, int64_t offset);
 
 void prepare_calls(size_t memory_size);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
+int64_t read_processor_time(void);
 
 Machine make_machine(size_t size, void (*leave)(void));
 void set_c_address_bit(char *value);
@@ -135,7 +136,7 @@ const char *get_fault(int64_t *size);
 void run_tests(const char *code_path);
 void run_functions(const char *code_path);
 void run_instance(const char *code_path);
-void print_value(const char *description, const char *value, char **text, size_t *size);
+bool print_value(const char *description, const char *value, int64_t time_end, char **text, size_t *size);
 void compare_test_runs(const char *code_path);
 int run_client(int argument_count, char **arguments);
 _Noreturn void run_program(int connection, const char *folder);

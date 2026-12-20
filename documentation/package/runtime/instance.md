@@ -65,14 +65,20 @@ such an instance with all its variables.
 
 ## Where a request differs from the REPL of Julia
 
-The comparison `instances` runs each request also in Julia, with the rules of the REPL, and compares the variables and the value. Three
-differences come from the rules of the language:
+The comparison `instances` runs each request also in Julia, with the rules of the REPL, and compares the variables and the value. The first
+three differences come from the rules of the language, and the last two from the bounds of an answer
+([decision 114](../../design/architecture-decisions.md#114-the-answer-of-a-request-shows-at-most-10000-bytes-of-the-print-of-its-value)):
 
 | Case | The REPL of Julia | An instance |
 | --- | --- | --- |
 | the last statement is a call that gives no value, as `push!(a, 1)` or a call of a function without `return` | shows the value of the call | gives no value |
 | the request assigns a variable in a loop, and at its top level only in a branch of an `if` that did not run, before or after the loop | makes the variable of the loop local to the loop, because no global of the name exists when the loop starts, so the variable does not stay | keeps the variable, because the request is a function and the variable belongs to it, as in a function of Julia |
 | the text of an error has bytes that start no UTF-8 character | keeps the bytes | writes U+FFFD for each such byte, because the answer is JSON |
+| the print of the value has more than 10,000 bytes | shows the whole print, and on its screen only the start and the end of a long text | shows the first 5,000 bytes of the print, ` ⋯ n bytes ⋯ ` and the last 4,950 bytes, with whole UTF-8 characters |
+| the print of the value does not end in the time of the request | prints until Ctrl-C | stops the request with `time_over`, and the request takes no effect |
+
+The comparison prints at most 20 MB of a value in Julia, because Julia prints about 10 MB in a second and the instance about 240 MB. A longer print
+is compared by its start, and the instance can stop it with `time_over`. The comparison counts such requests as `long_prints`.
 
 The first difference changes no program: the checker refuses each use of a value of a call that gives no value. For a vector `a` of `Int`,
 `b = push!(a, 1)` gives the error "push!(Vector{Int}, Int) gives no value". The second difference gives the agent one more variable, which
@@ -134,7 +140,8 @@ An instance with `--no-backup` answers `0` to `DROP`, and keeps the variables th
 | --- | --- |
 | the name of an instance | 1 to 64 letters, digits, `-` and `_` |
 | the memory | one region with at most 4 GB |
-| the processor time of a request | 10 s, or 1 to 3600 s with `evaluate --time` |
+| the processor time of a request, with the print of its value | 10 s, or 1 to 3600 s with `evaluate --time` |
+| the value in an answer | the whole print up to 10,000 bytes; else its first 5,000 bytes, ` ⋯ n bytes ⋯ ` and its last 4,950 bytes |
 | requests that wait for one instance | 8 connections |
 | the life | until `stop`, until the branch is deleted, until the server stops, or one hour after the last request (`GIULIA_INSTANCE_PAUSE`) |
 | the answer of `instances` | waits 200 ms for each instance; one that runs a request shows `"busy": true` |

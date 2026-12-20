@@ -144,7 +144,7 @@ function answer_evaluate(store::Store, holder::Holder, name::String, code::Strin
         close_object!(writer)
         return make_answer(false, writer)
     end
-    reader = InstanceReader(ask_instance_with_questions(store, holder, connection, make_evaluation(store, program, state, request, time_limit)), 0)
+    reader = InstanceReader(ask_instance_with_questions(store, holder, connection, make_evaluation(store, bound, state, request, time_limit)), 0)
     if length(reader.bytes) == 0
         refuse_request(store, combine_texts(["the instance ", name, " ended during the request, and its variables are gone"]))
     end
@@ -176,7 +176,7 @@ function answer_evaluate(store::Store, holder::Holder, name::String, code::Strin
     if outcome != OUTCOME_PASSED
         write_text_field!(writer, "reason", text)
     elseif request.value_type != 0
-        write_text_field!(writer, "value", show_names(bound, text))
+        write_text_field!(writer, "value", text)
         write_text_field!(writer, "type", show_names(bound, get_text(program.names, request.value_type)))
     end
     write_texts_field!(writer, "changed", changed)
@@ -342,7 +342,7 @@ function search_instance_memory(store::Store, bound::BoundProgram, state::Instan
     if length(request.error_lines) > 0
         error(combine_texts(["the search before the update does not compile: ", request.error_messages[1]]))
     end
-    reader = InstanceReader(ask_instance(connection, make_evaluation(store, program, state, request, INSTANCE_TIME_LIMIT)), 0)
+    reader = InstanceReader(ask_instance(connection, make_evaluation(store, bound, state, request, INSTANCE_TIME_LIMIT)), 0)
     if length(reader.bytes) == 0
         refuse_request(store, combine_texts(["the instance ", name, " ended during the request, and its variables are gone"]))
     end
@@ -652,8 +652,10 @@ function bind_request_code!(bound::BoundProgram, state::InstanceState, code::Str
 end
 
 # The request `evaluate` for the instance: the table entries of each slot that the code reaches, and the code. The code of the request is a block in the code
-# file whose key is the number of its text for LLVM, so the same code with the same types of variables compiles one time.
-function make_evaluation(store::Store, program::Program, state::InstanceState, request::RequestAnswer, time_limit::Int)
+# file whose key is the number of its text for LLVM, so the same code with the same types of variables compiles one time. The description of the types
+# has the names that the agent sees, so the instance prints them, and the server gives the print as it is.
+function make_evaluation(store::Store, bound::BoundProgram, state::InstanceState, request::RequestAnswer, time_limit::Int)
+    program = bound.program
     code = read_code(program, request.code)
     used = Int[]
     for index in 2:length(code.slots)
@@ -697,7 +699,7 @@ function make_evaluation(store::Store, program::Program, state::InstanceState, r
         append_word!(bytes, layout.argument_sizes[index])
     end
     append_word!(bytes, layout.value_size)
-    append_instance_text!(bytes, request.description)
+    append_instance_text!(bytes, show_names(bound, request.description))
     append_word!(bytes, layout.result_size)
     append_word!(bytes, length(request.result_names))
     for index in 1:length(request.result_names)

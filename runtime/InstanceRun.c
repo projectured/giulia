@@ -555,21 +555,25 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
     clock_gettime(CLOCK_MONOTONIC, &start);
     question_connection = connection;
     has_edit = false;
+    int64_t time_end = read_processor_time() + evaluation->time_limit;
     enum Outcome outcome = call_function(&program, evaluation->code_offset, 0, result, arguments, evaluation->time_limit);
     question_connection = -1;
+    // The print reads what the code made, so it comes before the first byte of the answer. It counts in the time of the request, so a value whose
+    // print does not end in time stops the request as a run that does not.
+    char *text = NULL;
+    size_t size = 0;
+    if (outcome == COMPLETE) {
+        stop_at_test_point(3);
+        if (evaluation->description->count > 0 && !print_value(evaluation->description->bytes, result, time_end, &text, &size)) outcome = TIME_OVER;
+        stop_at_test_point(4);
+    }
     int64_t microseconds = measure_microseconds(&start);
     if (outcome != COMPLETE) {
-        int64_t size;
-        const char *fault = get_fault(&size);
-        if (has_backup) give_failure_to_backup(done[1], outcome, microseconds, fault, size);
-        send_failure(connection, outcome, microseconds, fault, size);
+        int64_t fault_size;
+        const char *fault = get_fault(&fault_size);
+        if (has_backup) give_failure_to_backup(done[1], outcome, microseconds, fault, fault_size);
+        send_failure(connection, outcome, microseconds, fault, fault_size);
     } else {
-        stop_at_test_point(3);
-        // The print reads what the code made, so it comes before the first byte of the answer.
-        char *text = NULL;
-        size_t size = 0;
-        if (evaluation->description->count > 0) print_value(evaluation->description->bytes, result, &text, &size);
-        stop_at_test_point(4);
         // The copy ends before the first byte of the answer: after it, a death of the instance loses the instance, and no answer says that
         // the request took effect when it did not. With an edit, the copy waits for the word of the copy of the holder.
         bool is_edited = has_edit;

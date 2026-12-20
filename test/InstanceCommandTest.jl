@@ -170,6 +170,36 @@ const PLACES_PROGRAM = """
     end
     """
 
+"A program whose values have long prints."
+const LONG_PRINT_PROGRAM = """
+    mutable struct Node
+        next::Vector{Node}
+    end
+
+    # A text of `count` copies of `part`.
+    function repeat_text(part::String, count::Int)
+        bytes = UInt8[]
+        for copy_number in 1:count
+            for index in 1:ncodeunits(part)
+                push!(bytes, codeunit(part, index))
+            end
+        end
+        return String(copy(bytes))
+    end
+
+    # A node with `levels` levels of nodes under it. The two next nodes of a node are one node, so the print has 2^levels nodes.
+    function make_shared_node(levels::Int)
+        node = Node(Node[])
+        for level in 1:levels
+            next = Node[]
+            push!(next, node)
+            push!(next, node)
+            node = Node(next)
+        end
+        return node
+    end
+    """
+
 "The program of the second example of section 3 of the plan: 40 functions call `sum_column`, and the code of a request changes each call."
 const CALLERS_PROGRAM = """
     mutable struct Table
@@ -496,6 +526,28 @@ end
             @test ask_json(send, "evaluate", "a", "-", "--time", "5"; input = "take_step(6)")["value"] == "1"
             answer = ask_json(send, "update", "nobody")
             @test (answer["code"], answer["error"]) == (1, "there is no instance nobody")
+        end
+    end
+
+    @testset "the answer shows at most 10,000 bytes of a print, and the print counts in the time of the request" begin
+        with_instance_server(; program = LONG_PRINT_PROGRAM) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            value(code) = ask_json(send, "evaluate", "a", code)["value"]
+            @test value("make_shared_node(1)") == "Node(Node[Node(Node[]), Node(Node[])])"
+            @test value("repeat_text(\"a\", 9998)") == "\"" * "a"^9998 * "\""
+            @test value("repeat_text(\"a\", 9999)") == "\"" * "a"^4999 * " ⋯ 51 bytes ⋯ " * "a"^4949 * "\""
+            # The start and the end hold only whole characters.
+            @test value("repeat_text(\"é\", 6000)") == "\"" * "é"^2499 * " ⋯ 2054 bytes ⋯ " * "é"^2474 * "\""
+            variables() = sort([variable["name"] for variable in only(ask_json(send, "instances")["instances"])["variables"]])
+            answer = ask_json(send, "evaluate", "a", "node = make_shared_node(60)\nnode", "--time", "1")
+            @test (answer["code"], answer["outcome"], haskey(answer, "value")) == (1, "time_over", false)
+            @test variables() == ["program"]
+            @test ask_json(send, "evaluate", "a", "kept = make_shared_node(60)\n1")["value"] == "1"
+            answer = ask_json(send, "evaluate", "a", "kept", "--time", "1")
+            @test (answer["code"], answer["outcome"]) == (1, "time_over")
+            @test 900 <= answer["milliseconds"] < 5000
+            @test variables() == ["kept", "program"]
+            @test value("length(kept.next)") == "2"
         end
     end
 

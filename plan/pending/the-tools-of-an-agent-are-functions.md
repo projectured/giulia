@@ -1166,6 +1166,66 @@ top level, in a branch that did not run. Before the fix this held only when the 
 **Another fact.** `find_request_arguments` counts the name of a `for` as a use. So `for total in 1:2` gets the variable `total` of the instance as an
 argument that the code does not read. The variable of the loop hides it, so no value changes.
 
+### 10.10 The answer of `evaluate` shows at most 10,000 bytes of a value
+
+**The decision.** The owner agreed on 2026-12-20 ("yes, I agree") that the print of a value stays exactly as in Julia, and that the answer of
+`evaluate` shows at most 10,000 bytes of it, in the form `start ⋯ n bytes ⋯ end`. The proposal also had the time limit of the request cover the
+print, and a lookup of each name once.
+
+**What Julia does,** in Julia 1.14:
+
+| Case | Julia's result |
+|---|---|
+| `repr(x; context = :limit => true)` of a text of 10,000 bytes | all 10,002 bytes |
+| the REPL shows the same text | `"aaa…" ⋯ 9461 bytes ⋯ "…aaa"`: the start and the end |
+| the REPL shows a struct that holds the same values in 3^12 places | all 11,160,265 bytes |
+
+So `repr` has no limit, and the REPL limits only a long text on the screen. The answer is the screen of the agent, so the limit goes there, for
+each value. Code keeps Julia's result.
+
+**The design:**
+
+- [x] 1. The print in [Print.c](../../runtime/Print.c) keeps the first 10,000 bytes and the last 4,950 bytes, and counts the bytes. A print of more
+  than 10,000 bytes gives its first 5,000 bytes, ` ⋯ n bytes ⋯ ` and its last 4,950 bytes. The start ends before a byte that continues a
+  character, and the end starts at the first byte of a character, so the text stays UTF-8. `n` counts the bytes between. The instance needs no
+  memory for the bytes between.
+- [x] 2. The print counts in the time limit of the request: it reads the processor time of the process after each 4,096 values, and stops when
+  the request used its time. The request then has the outcome `time_over` and takes no effect, as a run over its time. A value whose print never
+  ends stops so, as Ctrl-C stops the print in the REPL.
+- [x] 3. The server puts the shown names into the description of the types, before it sends the description to the instance. The instance then
+  prints the shown names, and the server does not change the printed text. This is the lookup of each name once, and the server can no longer
+  change a text of the program that only looks like a thing number.
+- [x] 4. The comparison `instances` cuts Julia's text by the same rule. Decision 114 and
+  [instance.md](../../documentation/package/runtime/instance.md) describe the limit. Decision 114 has its number because other branches have the
+  decisions up to 113.
+
+**The tests.** InstanceCommandTest: a text of 10,000 bytes stays whole; one of 10,001 bytes gets the cut, with 51 bytes between; a text of `é`
+gets its cut at the start of a character; a value with 2^60 parts stops at `--time 1` with `time_over`, and the instance keeps its variables. Then
+seed 1108 eight times, the proof of 200 rounds, and the 38 files.
+
+**Done 2026-12-20: the facts of the build.**
+
+- The time of the print: `run_evaluation` takes the processor time at the start of the call, and the print stops when this time plus the limit
+  passed. A print that stops gives `time_over`, with the empty fault that a call over its time gives, and the backup takes the place of the instance.
+- InstanceTest compared the print of each code point in 17 texts of 65,536 code points. The answer now shows only 10,000 bytes of such a text, so
+  the test sends 1,341 texts of 832 code points: a code point has at most 12 bytes in the print (`\xed\xa0\x80`), so each answer is whole. The
+  test takes 17.3 s, against 14.8 s.
+- The speed of the print, for a value with shared parts (`make_shared_node`, 2^16 to 2^23 nodes): the instance prints 230 to 284 MB in a second,
+  Julia 8.6 to 10.4 MB. Both give the same number of bytes. So in 10 s the instance prints about 2.4 GB, and Julia needs about 240 s and more than
+  2.4 GB of memory for it.
+- Seed 1108 with the limit: the answers are correct, but the comparison is slow. Of 7 runs, 3 end with no difference (21.9 s, 35.8 s, 309.2 s,
+  757.6 s for a fourth), and 3 reach the bound of 15 minutes or the memory of 3 GB. The kills come at other times in each run, so some runs make
+  a value whose print has more than 2.4 GB. Its read with `evaluate` ends with `time_over`, and `read_instance_variables` took this for a busy
+  instance and asked again, up to 200 times. The model printed the same value in Julia for each variable, before and after each request.
+- The comparison changes, a proposal of the assistant:
+  - The model keeps the text of each value by a key of its print: the identity of the type of each part, the bytes of each number and text, and
+    the place of each part that can change where the walk first saw it. The key of a value with 2^60 places in the print has 2,606 bytes. The
+    model forgets the texts when it applies new texts of `main`, because a new struct changes how Julia names an older one.
+  - The model prints at most 20 MB (`PRINT_BOUND`), in about 2 s. Up to this bound, the instance must give the exact cut text: it prints 20 MB in
+    less than 0.1 s. Above it, the model keeps the start that the answer shows, and the instance must give `time_over` with the variables from
+    before the request, or a text with the same start. The comparison counts these requests as `long_prints`.
+  - A read of a variable has `--time 1`, and a read that ends with `time_over` gives the text `:time_over`, which only a `LongPrint` accepts.
+
 ## 11. The proof and the measures
 
 **The proof.** 10,000 random requests to instances: new variables, changes in place, edits of the branch, errors, crashes,

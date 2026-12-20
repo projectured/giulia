@@ -1523,6 +1523,27 @@ it also fits each other one.
 - **Shown by:** the test "a value of an open type needs a test with `isa`" of [CheckerTest.jl](../../test/CheckerTest.jl), and `run_nothing` of
   [LanguageProgram.gl](../../test/LanguageProgram.gl).
 
+## 114. The answer of a request shows at most 10,000 bytes of the print of its value
+
+**Built** in step 7 of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md) ([Print.c](../../runtime/Print.c),
+[instance.md](../package/runtime/instance.md)). **The owner, on a proposal of the assistant.** The print of a value stays the print of `repr` in
+Julia. The answer of `evaluate` shows the whole print when it has at most 10,000 bytes. A longer print shows its first 5,000 bytes, ` ⋯ n bytes ⋯ `
+and its last 4,950 bytes, with whole UTF-8 characters.
+
+- **The time:** the print counts in the processor time of the request. A print that does not end in time stops the request with `time_over`, and
+  the request takes no effect.
+- **The names:** the server puts the names that the agent sees into the description of the types. The instance prints these names, and the
+  server gives the print as it is.
+- **Why:** the answer is the screen of the agent. The REPL of Julia shows the start and the end of a long text on its screen, in the same form.
+  Code that reads a value gets the whole value, as in Julia. A value whose print never ends, such as a value that holds one part in 2^60 places,
+  stops as Ctrl-C stops the print in the REPL.
+- **Rejected:** a limit in the print itself, as `:limit` of Julia does for an array. The print would then differ from the print of `repr`. Also
+  rejected: no limit. An answer of 155 MB then takes minutes, and an agent can not read it.
+- **Cost:** the instance reads the clock after each 4,096 values that it prints. The middle of a long print is not in the answer, and an agent
+  reads it with code.
+- **Shown by:** the test "the answer shows at most 10,000 bytes of a print, and the print counts in the time of the request" of
+  [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl).
+
 ## Open decisions
 
 | Question | Used now |

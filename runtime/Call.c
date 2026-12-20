@@ -6,6 +6,7 @@
 #include <signal.h>
 #include <sys/mman.h>
 #include <sys/time.h>
+#include <time.h>
 #include <ucontext.h>
 
 // The stack ends with one page without access. One page is enough, because each function touches each
@@ -73,6 +74,13 @@ void prepare_calls(size_t memory_size) {
     sigaddset(&signals, SIGSEGV);
     sigaddset(&signals, SIGPROF);
     sigprocmask(SIG_UNBLOCK, &signals, NULL);
+}
+
+// The processor time of the process, in microseconds: the time that the limit of a call counts.
+int64_t read_processor_time(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &now);
+    return (int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
 }
 
 // Calls the function in a slot with the code for its signature. `time_limit` is in microseconds.

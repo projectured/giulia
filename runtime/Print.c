@@ -2,6 +2,9 @@
 // The rules are those of `show` in `base/show.jl`, `base/arrayshow.jl` and `base/strings/io.jl` of Julia: the type before an array whose
 // elements do not show it, the first ten and the last ten elements of a longer array than 20, `Bool` as `1` and `0` where the type is
 // known, the escapes of a text, and the mark of a value that holds itself.
+//
+// The answer of a request shows at most 10,000 bytes of a print, as the REPL of Julia shows a long text: the start, ` ⋯ n bytes ⋯ ` and the end. The
+// print counts in the time of the request.
 
 #include "Runtime.h"
 #include "Printable.h"
@@ -25,21 +28,41 @@ typedef struct {
     const char *value;                  // the address of an array or a struct that can change, or the bytes of one that can not
 } Shown;
 
+// A longer print shows its first `ANSWER_START` bytes, the number of the bytes between, and its last `ANSWER_END` bytes. The print reads the clock
+// after each `STEPS_BETWEEN_CLOCKS` values.
+enum { ANSWER_LIMIT = 10000, ANSWER_START = 5000, ANSWER_END = 4950, STEPS_BETWEEN_CLOCKS = 4096 };
+
 typedef struct {
     Type *types;                        // the first one has the place 1
     int64_t type_count;
-    char *text;
-    size_t size, room;
+    char *text;                         // the first `ANSWER_LIMIT` bytes of the print
+    size_t size, room;                  // the bytes of the whole print, and the room of `text`
+    char end[ANSWER_END];               // the last bytes of the print, in a circle: the oldest one is at `size % ANSWER_END`
     Shown *shown;
     int64_t shown_count, shown_room;
+    int64_t steps;                      // the values that the print showed
+    int64_t time_end;                   // the processor time at which the request has used its time
+    bool is_over;                       // the request used its time, and the print stops
 } Printer;
 
 static void put_bytes(Printer *printer, const char *bytes, size_t size) {
-    if (printer->size + size > printer->room) {
-        printer->room = 2 * (printer->size + size) + 64;
-        printer->text = reallocate(printer->text, printer->room);
+    if (printer->is_over) return;
+    if (printer->size < ANSWER_LIMIT) {
+        size_t kept = size < ANSWER_LIMIT - printer->size ? size : ANSWER_LIMIT - printer->size;
+        if (printer->size + kept > printer->room) {
+            printer->room = 2 * (printer->size + kept) + 64;
+            printer->text = reallocate(printer->text, printer->room);
+        }
+        memcpy(printer->text + printer->size, bytes, kept);
     }
-    memcpy(printer->text + printer->size, bytes, size);
+    size_t index = size > ANSWER_END ? size - ANSWER_END : 0;
+    size_t place = (printer->size + index) % ANSWER_END;
+    while (index < size) {
+        size_t count = size - index < ANSWER_END - place ? size - index : ANSWER_END - place;
+        memcpy(printer->end + place, bytes + index, count);
+        index += count;
+        place = 0;
+    }
     printer->size += size;
 }
 
@@ -281,6 +304,11 @@ static void show_text(Printer *printer, const Text *text) {
 // ----------------------------------------------------------------------------------------------------------------------- the print
 
 static void show(Printer *printer, int64_t type, const char *value, int64_t typeinfo) {
+    if (printer->is_over) return;
+    if (++printer->steps % STEPS_BETWEEN_CLOCKS == 0 && read_processor_time() >= printer->time_end) {
+        printer->is_over = true;
+        return;
+    }
     switch ((enum Kind)printer->types[type].kind) {
     case KIND_INT: {
         int64_t number;
@@ -325,8 +353,38 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
     }
 }
 
-void print_value(const char *description, const char *value, char **text, size_t *size) {
-    Printer printer = {0};
+static bool is_continuation(char byte) { return ((unsigned char)byte & 0xc0) == 0x80; }
+
+// The text of the answer: the whole print, or its start, the number of the bytes between and its end. The start ends before a byte that continues
+// a character, and the end starts at the first byte of a character.
+static void cut_print(Printer *printer, char **text, size_t *size) {
+    if (printer->size <= ANSWER_LIMIT) {
+        *text = printer->text;
+        *size = printer->size;
+        return;
+    }
+    size_t start = ANSWER_START;
+    while (start > 0 && is_continuation(printer->text[start])) start--;
+    char end[ANSWER_END];
+    size_t oldest = printer->size % ANSWER_END;
+    memcpy(end, printer->end + oldest, ANSWER_END - oldest);
+    memcpy(end + ANSWER_END - oldest, printer->end, oldest);
+    size_t first = 0;
+    while (first < ANSWER_END && is_continuation(end[first])) first++;
+    char mark[48];
+    size_t mark_size = snprintf(mark, sizeof mark, " ⋯ %" PRIu64 " bytes ⋯ ", (uint64_t)(printer->size - start - (ANSWER_END - first)));
+    *size = start + mark_size + ANSWER_END - first;
+    *text = allocate(*size, 1);
+    memcpy(*text, printer->text, start);
+    memcpy(*text + start, mark, mark_size);
+    memcpy(*text + start + mark_size, end + first, ANSWER_END - first);
+    free(printer->text);
+}
+
+// Prints a value into the text of an answer. Returns false, with no text, when the request used its time before the print ended. `time_end` is the
+// processor time at which it has used its time.
+bool print_value(const char *description, const char *value, int64_t time_end, char **text, size_t *size) {
+    Printer printer = {.time_end = time_end};
     read_description(&printer, description);
     show(&printer, 1, value, 0);
     for (int64_t index = 1; index <= printer.type_count; index++) {
@@ -336,6 +394,12 @@ void print_value(const char *description, const char *value, char **text, size_t
     }
     free(printer.types);
     free(printer.shown);
-    *text = printer.text;
-    *size = printer.size;
+    if (printer.is_over) {
+        free(printer.text);
+        *text = NULL;
+        *size = 0;
+        return false;
+    }
+    cut_print(&printer, text, size);
+    return true;
 }

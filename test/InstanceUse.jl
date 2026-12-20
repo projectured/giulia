@@ -1,4 +1,5 @@
-# The answers of the server in the language as values of JSON, for the tests and the comparison of the instances.
+# The answers of the server in the language as values of JSON, and the text of a value that an answer shows, for the tests and the comparison of the
+# instances.
 
 """
 Read a value of JSON from a text, from the place `place` on: an object, a list, a text, a whole number, `true`, `false` or `null`. Return the value and the
@@ -59,3 +60,31 @@ end
 
 "Send a command and read its answer as JSON."
 ask_json(send, arguments...; input = "") = read_json_answer(send(arguments...; input))
+
+"""
+The text that the answer of a request shows of a print: the whole print when it has at most 10,000 bytes, and else its first 5,000 bytes,
+` ⋯ n bytes ⋯ ` and its last 4,950 bytes. The start ends before a character that it does not hold whole, and the end starts at the first byte of a
+character.
+"""
+function cut_answer_text(text::String)
+    total = ncodeunits(text)
+    total <= 10_000 && return text
+    start_end = find_start_end(text)
+    end_start = total - 4_950 + 1
+    while end_start <= total && is_continuation(codeunit(text, end_start))
+        end_start += 1
+    end
+    between = end_start - start_end - 1
+    return String(codeunits(text)[1:start_end]) * " ⋯ $between bytes ⋯ " * String(codeunits(text)[end_start:total])
+end
+
+"The place of the last byte of the start that the answer shows of a print of more than 10,000 bytes."
+function find_start_end(text::String)
+    start_end = 5_000
+    while start_end > 0 && is_continuation(codeunit(text, start_end + 1))
+        start_end -= 1
+    end
+    return start_end
+end
+
+is_continuation(byte::UInt8) = byte & 0xc0 == 0x80

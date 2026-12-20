@@ -1,7 +1,8 @@
 # The proof of the instances. A round sends random requests to an instance of the server in the language, and runs each one in stock Julia as the REPL
 # does. After each request, three rules hold: the variables of the instance and the program of `main` are both those from before the request, or both
 # those from after it; the outcome and the value are those of Julia; and an edit by code gives the program and the test results of `set` with the same
-# texts.
+# texts. A print of Julia that passes `PRINT_BOUND` is compared by its start, and the instance can stop such a print at the end of the time of the
+# request.
 
 using Random: randperm
 using REPL: softscope
@@ -57,6 +58,7 @@ mutable struct InstanceModel
     pending::Vector{String}                  # the texts that `main` has and the instance does not run yet
     applied::Vector{String}                  # the texts that the instance runs, in their order
     value_kinds::Dict{Tuple{Symbol,Int},Set{Bool}}   # for a name and a number of arguments, whether its methods give a value
+    texts::Dict{Vector{UInt8},Any}           # the text that the answer shows of each value, or its `LongPrint`, by the key of its print
 end
 
 function make_instance_model(text, applied, value_kinds)
@@ -64,7 +66,7 @@ function make_instance_model(text, applied, value_kinds)
     Core.eval(program, :(crash() = throw($(CrashException()))))
     foreach(applied -> Core.eval(program, Meta.parse(applied)), applied)
     names = Base.invokelatest(list_global_names, program, Symbol[])
-    model = InstanceModel(program, names, Dict{Symbol,Any}(), String[], copy(applied), value_kinds)
+    model = InstanceModel(program, names, Dict{Symbol,Any}(), String[], copy(applied), value_kinds, Dict{Vector{UInt8},Any}())
     model.state[:program] = Core.eval(program, :(BranchProgram("main")))
     return model
 end
@@ -74,8 +76,9 @@ list_global_names(place::Module, known) =
     [name for name in Base.names(place; all = true) if isdefined(place, name) && !startswith(string(name), '#') && !(name in known) &&
      !(name in (:eval, :include, nameof(place)))]
 
-"Give the instance of the model the texts that `main` has now."
+"Give the instance of the model the texts that `main` has now. A new struct changes the name that the print of Julia gives an older one."
 function take_pending_texts!(model)
+    isempty(model.pending) || empty!(model.texts)
     for text in model.pending
         Core.eval(model.program, Meta.parse(text))
         push!(model.applied, text)
@@ -110,8 +113,101 @@ function replace_invalid_bytes(text::String)
     return String(take!(result))
 end
 
-"The text of a value as the run process prints it."
-show_value(model, value) = Base.invokelatest(sprint, show, value; context = (:limit => true, :module => model.program))
+"""
+The bytes of a print that the model makes. The instance prints about 240 MB in a second of processor time and Julia about 10 MB, so the instance prints
+this many bytes in less than a tenth of the time of a read, and the model in about two seconds.
+"""
+const PRINT_BOUND = 20_000_000
+
+"A print of the model that passed `PRINT_BOUND`, with the start that the answer shows of it."
+struct LongPrint
+    start::String
+end
+
+"The print of the model, which stops after `PRINT_BOUND` bytes."
+struct BoundedIO <: IO
+    buffer::IOBuffer
+end
+
+struct PrintBoundException <: Exception end
+
+function Base.unsafe_write(io::BoundedIO, pointer::Ptr{UInt8}, count::UInt)
+    position(io.buffer) + count > PRINT_BOUND && throw(PrintBoundException())
+    return unsafe_write(io.buffer, pointer, count)
+end
+
+function Base.write(io::BoundedIO, byte::UInt8)
+    position(io.buffer) >= PRINT_BOUND && throw(PrintBoundException())
+    return write(io.buffer, byte)
+end
+
+"""
+The text of a value as the answer of the instance shows it, or a `LongPrint`. A value can hold one part in many places, and the print of Julia shows the
+part in each place, so the model keeps the text of each value by the key of its print.
+"""
+show_value(model, value) = get!(model.texts, make_print_key(value)) do
+    io = BoundedIO(IOBuffer())
+    try
+        Base.invokelatest(show, IOContext(io, :limit => true, :module => model.program), value)
+    catch exception
+        exception isa PrintBoundException || rethrow()
+        text = String(take!(io.buffer))
+        return LongPrint(String(codeunits(text)[1:find_start_end(text)]))
+    end
+    return cut_answer_text(String(take!(io.buffer)))
+end
+
+"""
+Whether a text of the instance is the text of the model. For a `LongPrint`, the instance gives a text with the same start, or `:time_over` when its
+print did not end in the time of the request.
+"""
+is_shown_value(given, expected) = given == expected
+is_shown_value(given, expected::LongPrint) = given === :time_over || given isa String && startswith(given, expected.start * " ⋯ ")
+
+"Whether the variables of the instance, each with its text, are those of the model."
+is_same_state(given, expected) = keys(given) == keys(expected) && all(name -> is_shown_value(given[name], expected[name]), keys(expected))
+
+"""
+The key of the print of a value: two values with the same key have the same print. It has the type of each part, the bytes of each number and text,
+and for a part that can change, the place where the walk first saw it. A walk sees each part that can change one time.
+"""
+function make_print_key(value)
+    key = IOBuffer()
+    write_print_key!(key, IdDict{Any,Int}(), value)
+    return take!(key)
+end
+
+function write_print_key!(key, places, value)
+    type = typeof(value)
+    write(key, objectid(type))
+    if value isa Union{String,Symbol}
+        text = string(value)
+        write(key, ncodeunits(text), text)
+    elseif isbitstype(type)
+        write(key, Ref(value))
+    elseif ismutable(value) && haskey(places, value)
+        write(key, UInt8(1), places[value])
+    else
+        ismutable(value) && (places[value] = length(places) + 1)
+        write(key, UInt8(0))
+        if value isa Array
+            write(key, size(value)...)
+            if isbitstype(eltype(value))
+                write(key, value)
+            else
+                for index in eachindex(value)
+                    isassigned(value, index) ? write_print_key!(key, places, value[index]) : write(key, UInt8(2))
+                end
+            end
+        elseif fieldcount(type) == 0
+            write(key, objectid(value))
+        else
+            for index in 1:fieldcount(type)
+                isdefined(value, index) ? write_print_key!(key, places, getfield(value, index)) : write(key, UInt8(2))
+            end
+        end
+    end
+end
 
 show_state(model, state) = Dict(string(name) => show_value(model, value) for (name, value) in state)
 
@@ -173,9 +269,11 @@ end
 
 """
 The variables of an instance, each with the text of its value, or `nothing` when the instance is gone. An instance that ends, or whose backup takes its
-place, can be busy for a moment, so the reads wait for it.
+place, can be busy for a moment, so the reads wait for it. A read has a second, and a variable whose print does not end in it has the text
+`:time_over`. The backup is then the instance, so the reads start again.
 """
 function read_instance_variables(send, name)
+    long = Set{String}()
     for _ in 1:200
         listed = ask_json(send, "instances")
         index = findfirst(instance -> instance["name"] == name, listed["instances"])
@@ -185,9 +283,14 @@ function read_instance_variables(send, name)
             sleep(0.02)
             continue
         end
-        values = Dict{String,String}()
+        values = Dict{String,Any}()
         for variable in instance["variables"]
-            answer = ask_json(send, "evaluate", name, variable["name"])
+            if variable["name"] in long
+                values[variable["name"]] = :time_over
+                continue
+            end
+            answer = ask_json(send, "evaluate", name, variable["name"], "--time", "1")
+            get(answer, "outcome", "") == "time_over" && (push!(long, variable["name"]); break)
             haskey(answer, "value") || break
             values[variable["name"]] = answer["value"]
         end
@@ -272,7 +375,8 @@ function compare_instances(random, count)
     tests = join("function test_$index()::Bool\n    return rem(ncodeunits(run_$index(\"héllo\")), 2) == 0\nend\n" for index in 1:3)
     julia_text = program_text * INSTANCE_EXTRAS * tests
     counts = Dict(name => 0 for name in ("requests", "passed", "stopped", "crashed", "edits", "agent_edits", "updates", "kills", "killed_instances",
-                                          "killed_backups", "killed_others", "gone", "forgotten", "nothing_values", "unchecked_values", "scope_differences", "different"))
+                                          "killed_backups", "killed_others", "gone", "forgotten", "nothing_values", "unchecked_values", "scope_differences",
+                                          "long_prints", "different"))
     mktempdir() do folder
         server = start_new_server(folder; seed = rand(random, 1:2^30))
         try
@@ -364,29 +468,32 @@ function compare_instances(random, count)
                 read === nothing || (instance_process = last(read)["process"])
                 before_values = show_state(model, model.state)
                 after_values = show_state(model, expected.state)
-                is_before = main_text == before_text && read !== nothing && first(read) == before_values
-                is_after = main_text == after_text && read !== nothing && first(read) == after_values
+                is_before = main_text == before_text && read !== nothing && is_same_state(first(read), before_values)
+                is_after = main_text == after_text && read !== nothing && is_same_state(first(read), after_values)
                 is_gone = read === nothing && victim != 0 && main_text in (before_text, after_text)
                 # A variable that a request assigns outside a loop is a variable of the request, also in its loops. In the REPL, a loop makes a variable of
                 # its own when no global of the name exists when the loop starts, as after an `if` whose branch with the first assignment did not run.
                 # So the instance can have a variable that Julia does not have. The comparison counts it, and forgets it in the instance.
                 extra = read === nothing ? String[] : [variable for variable in keys(first(read)) if !haskey(after_values, variable) && !haskey(before_values, variable)]
                 if !is_before && !is_after && !isempty(extra) && main_text == after_text && all(variable -> occursin(Regex("^ +$variable = ", "m"), text), extra) &&
-                   all(variable -> variable in extra || get(first(read), variable, nothing) == get(after_values, variable, nothing), keys(after_values))
+                   all(variable -> variable in extra || haskey(first(read), variable) && is_shown_value(first(read)[variable], after_values[variable]), keys(after_values))
                     counts["scope_differences"] += 1
                     first(send("forget", name, extra...)) == 0 || error("`forget` is refused")
                     read = read_instance_variables(send, name)
                     read === nothing || (instance_process = last(read)["process"])
-                    is_after = read !== nothing && first(read) == after_values
+                    is_after = read !== nothing && is_same_state(first(read), after_values)
                 end
                 problems = String[]
                 is_before || is_after || is_gone || push!(problems, "the variables and the program are neither those from before nor those from after the request")
                 if victim == 0 && text != "update"
-                    if outcome != expected.outcome
+                    expected.outcome == "passed" && expected.text isa LongPrint && (counts["long_prints"] += 1)
+                    if outcome == "time_over" && expected.outcome == "passed" && expected.text isa LongPrint
+                        # The print of the value did not end in the time of the request, and the request took no effect.
+                    elseif outcome != expected.outcome
                         push!(problems, "the outcome is $outcome, and Julia gives $(expected.outcome)")
                     elseif outcome == "passed" && expected.text === :unchecked
                         counts["unchecked_values"] += 1
-                    elseif outcome == "passed" && get(answer, "value", nothing) != expected.text
+                    elseif outcome == "passed" && !is_shown_value(get(answer, "value", nothing), expected.text)
                         push!(problems, "the value is $(repr(get(answer, "value", nothing))), and Julia gives $(repr(expected.text))")
                     elseif outcome == "stopped" && expected.text != "" && get(answer, "reason", "") != expected.text
                         push!(problems, "the reason is $(repr(get(answer, "reason", ""))), and Julia gives $(repr(expected.text))")
