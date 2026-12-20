@@ -89,6 +89,7 @@ These plans have the approval of the owner, and only their probe or no step is d
 | The summary of a method holds its facts: termination, writes, faults, the same result, effects, allocation, bounds, shared state, invariants and a fresh result | [the-summary-of-a-method-holds-its-facts.md](../../plan/pending/the-summary-of-a-method-holds-its-facts.md) | no step |
 | Two stores copy the versions of a program directly: a name of a version that is equal in each store, an identifier of a store in the small number of a thing, and a copy that only adds | [a-store-copies-the-versions-of-another-store.md](../../plan/pending/a-store-copies-the-versions-of-another-store.md) | no step. Steps 2 to 6 wait for step 6 of the plan of the compiler. |
 | A table of the measures, programs that stock Julia runs too, a guard before each land and a guard of each day, and rounds until the system is as good as Julia | [the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) | step 1 of 7 in work, the probe |
+| A budget for the time of all test files, a short comparison before a land, and GitHub runs all test files after each push and the heavy random work each night | [the-tests-stay-short-and-github-does-the-heavy-work.md](../../plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md) | step 1 of 6 in work, the probe |
 
 ## The order
 
