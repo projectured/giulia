@@ -27,7 +27,7 @@ end
 struct LoadedCode
     lock::ReentrantLock
     call::Ptr{Cvoid}                         # `call_compiler` in `CompilerMachine.c`
-    get_fault::Ptr{Cvoid}
+    get_fault_reason::Ptr{Cvoid}
     table::Vector{Ptr{UInt8}}                # the marks, then the machine, and then the address of each slot
     first_entry::Int                         # the place of the machine in `table`
     callers::Vector{Ptr{UInt8}}
@@ -61,7 +61,7 @@ const get_loaded_code = OncePerProcess{LoadedCode}() do
     table[mark_entries+1+count:-1:mark_entries+2] = map_code(CODE.blocks)
     signatures = collect(keys(CODE.callers))
     callers = Dict(zip(signatures, map_code([CODE.callers[signature] for signature in signatures])))
-    return LoadedCode(ReentrantLock(), Libdl.dlsym(library, :call_compiler), Libdl.dlsym(library, :get_fault), table, mark_entries + 1,
+    return LoadedCode(ReentrantLock(), Libdl.dlsym(library, :call_compiler), Libdl.dlsym(library, :get_fault_reason), table, mark_entries + 1,
                       [callers[signature] for signature in CODE.signatures], Region(; is_shared = true), Region())
 end
 
@@ -94,7 +94,7 @@ end
 
 function stop_call(code::LoadedCode)
     size = Ref(0)
-    text = @ccall $(code.get_fault)(size::Ptr{Int})::Ptr{UInt8}
+    text = @ccall $(code.get_fault_reason)(size::Ptr{Int})::Ptr{UInt8}
     error(unsafe_string(text, size[]))
 end
 

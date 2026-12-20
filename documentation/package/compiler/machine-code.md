@@ -31,15 +31,41 @@ machine. So a block has the same bytes in each process, and its key can be the h
   type, in 4 bytes. The highest bit of the other 4 bytes says that C saw the address of the value, and the other 31 bits hold the number of
   `objectid`, or 0 ([decision 98](../../design/architecture-decisions.md#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask)). The number of the type is the number of a slot with a name such as `type Vector{Int}`, so it is the same in each program of a store. The elements of an array lie in a
   block of their own. The 8 bytes before the block hold the number of the type of the array as a negative number, and the next 8 bytes how many elements have room.
-- **Descriptions.** The entry of the slot of a type is its description: the kind, the size of a value or of one element, the place of each pointer in it, and
-  the abstract types above it. A struct that can not change lies inside another value, so it adds its places to those of the value. Its own description is that
+- **Descriptions.** The entry of the slot of a type is its description: the kind, the size of a value or of one element, the place of each pointer in it,
+  the abstract types above it, how `===` compares two values of the type, and the place and the size of each part of a value that is no pointer
+  ([decision 108](../../design/architecture-decisions.md#108--with-two-values-of-open-types-compares-them-by-the-descriptions-of-their-types)). A struct that can not change lies inside another value, so it adds its places and its parts to those of the value. Its own description is that
   of its box. An abstract type and `Any` have the kind 4, and no value has it. The compiler writes a description as a constant in a text for
-  LLVM, so its block is made in the same way as the block of a C function. The search for free memory reads the descriptions, and `isa` reads the
-  abstract types ([decision 90](../../design/architecture-decisions.md#90-the-slot-of-a-type-holds-the-description-of-the-type)).
+  LLVM, so its block is made in the same way as the block of a C function. The search for free memory reads the descriptions up to the places. `isa` and a
+  call with values of open types read the abstract types, and `===` with two values of open types reads the parts ([decision 90](../../design/architecture-decisions.md#90-the-slot-of-a-type-holds-the-description-of-the-type)).
+  The part for Julia follows: the kind of the value, the type number of the type itself, the number with which `objectid` starts, and the
+  fields of a struct or the type of the elements of an array, with the slots of their types. It holds no name, so the code is the same in each
+  store. The print of a value and `objectid` of a value of an open type read it ([decision 114](../../design/architecture-decisions.md#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)).
 - **Boxes.** A value in a place of an open type is an address with the number of its type before it
   ([decision 100](../../design/architecture-decisions.md#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)). A number, a `Bool`, an address for C, a type and a struct that can not change get a box there: a value of its own in
   a page, as a struct that can change. `nothing` is a constant outside the pages, and the search does not follow it. A value of `DataType` is the
   address of the description.
+- **Calls with values of open types.** `width(item)` with `item::Item` calls the slot `select width(Item)`. Its code gives the run process the type
+  at each place, and calls the entry `open width(M)` or `boxed width(M)` that the run process gives, with each argument as one pointer. The block
+  `methods width(Item)` lists the methods that can fit, the types that each accepts, and which one accepts fewer types than which other one
+  ([decision 106](../../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)).
+  `hasmethod(width, Tuple{typeof(item)})` gives the run process the type at each place in memory at the start of the function, and the block
+  `has width(Item)`. This block has the form of `methods width(Item)`, with the place of each method in place of its entry ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)).
+- **The default constructor.** The slot `new Row(String, Int)` has the code of `function Row(text::String, count::Int) return new(text, count) end`,
+  which the compiler makes from the fields of `Row`. When the compiler selects it for a call, the code of the caller makes the value in place
+  ([decision 109](../../design/architecture-decisions.md#109-a-method-of-a-type-is-a-method-of-its-struct-and-the-default-constructor-is-one-of-them)).
+- **The methods of default values.** `function f(a::Int, b::Int = 2)` has the slot `f(Int, Int)`, and the made slot `default f(Int)` has the
+  code of `function f(a::Int) b = 2; return f(a, b) end`, which the compiler makes from the definition. The call in it selects its method as
+  each other call does, so the method with the fewest types wins, as in Julia. No caller holds a copy of it, so a new default value changes
+  only this code.
+- **The keywords.** A call with keywords goes to a slot such as `draw(String; size::Int)`, with the type of each value and the keywords in the
+  order of the call. The definition `function draw(text::String; color::Int = 0, size::Int)` stays in the slot `draw(String)`, whose code is
+  the small code for a call without keywords. The body has the slot `draw(String; color::Int, size::Int)`, with all keywords in the order
+  of the definition, and the code takes them after the other arguments. Each other slot with the declared types of some keywords has a small
+  code, such as `function draw(text::String, size::Int) color = 0; return draw(text; color = color, size = size) end`, which the compiler
+  makes from the definition. When a value has another type than its keyword, the caller selects the slot with the declared types, and its
+  code makes a box as for each other call. A keyword without a default value that a call does not give is an error at the call, and the
+  small code of `draw(String)` then calls `error`. No caller holds a copy of a small code or of a body, so a new default value or a new
+  keyword changes only these codes ([decision 57](../../design/architecture-decisions.md#57-a-small-code-fills-in-the-keywords-that-a-caller-does-not-give)).
 - **C functions.** A C function has a slot, such as `ccall((:strlen, LIBC))`. Its block gives the address of the function.
   The text of this block has the version of the library, so a new library gives it another key.
 - **Fixed values.** A `ccall` that gives C the address of a text or of the elements of an array sets the bit of C in the value, so the value does not
@@ -54,8 +80,8 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 17 addresses. The first two are the room. The others are functions of [Machine.c](../../../runtime/Machine.c)
-that the code calls through the machine:
+The machine of a process holds 27 entries. The first two are the room, and the 25th is the number of the checks. The others are functions of
+[Machine.c](../../../runtime/Machine.c) that the code calls through the machine:
 
 | Entry | What it does |
 | --- | --- |
@@ -69,12 +95,98 @@ that the code calls through the machine:
 | `fix_address`, `free_address`, `search` | for `fix_address!`, `free_address!` and `GC.gc()` |
 | `note_c_address` | for a `ccall` with the address of a text or of the elements of an array |
 | `compute_object_number` | for `objectid` of a value that can change |
+| `select_method`, `is_same_value`, `has_method` | for a call with values of open types, for `===` of two values of open types, and for `hasmethod` with `typeof` of such a value |
+| `compute_float_power`, `compute_single_power`, `compute_whole_power` | for `^` of a `Float64`, of a `Float32` and of a whole number, but for the exponents 0, 1, 2, 3, -1 and -2 written as numbers |
+| `find_symbol` | gives the symbol of a text: the address of its record in the table of symbols of the process ([Symbols](#symbols)) |
+| `arrive_at_check` | after a check that took the number of the checks below 0 |
+| `compute_open_object_id` | for `objectid` of a value of an open type |
 
 The head of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) has the list with the arguments. The reasons of the end of a run have the same
 numbers in `LlvmHelper.gl` and in `Machine.c`.
 
 A function with a large frame touches each page of the frame. So a full stack always reaches the pages without access at its end, and the run
 ends as `stack_full`. The code calls no function of the C library by itself, because it can hold no address.
+
+## The checks
+
+The code checks at the start of each function that calls a function, and after each block of 1,024 passes of a loop. A check counts down the number
+`checks_left` of the machine, and calls `arrive_at_check` when the number goes below 0. So the run process gets control at a known place, also in
+a loop without calls. The plan [a program has tasks, files and processes](../../../plan/pending/a-program-has-tasks-files-and-processes.md#6-the-stop-of-a-thread)
+uses these places to stop a thread ([decision 59](../../design/architecture-decisions.md#59-a-thread-stops-at-a-check)).
+
+```julia
+function add_numbers(count::Int)     # a check at the start, because the function calls `add_small`
+    total = 0
+    for number in 1:count            # a check after each block of 1,024 passes, when more passes follow
+        total = add_small(total, number)
+    end
+    return total
+end
+
+function add_small(first::Int, second::Int)    # no check: the function calls no function
+    return first + second
+end
+```
+
+- **The start.** A function that calls a function of the program checks at its start. A function that calls none does a bounded number of
+  steps between the checks of its loops, so it needs no check at its start. A call of the run process, of a C function or of the constructor of a
+  struct does not count. A function in a cycle of calls calls a function, so each pass of a recursion checks. The rule reads only the text of the
+  function, so a copy of a small function and the code for a traced run have the checks of the function. So the number of the checks depends
+  only on the program and its inputs, and not on the copy limit or on the kind of the run. The code of a request follows the same rule.
+- **The loops.** A loop runs in blocks of 1,024 passes, and it checks after each block. A `for` loop knows its last pass, so it checks only when
+  more passes follow. The passes of a block hold no call, so LLVM keeps what the loop reads in registers, and it can use vector instructions in a
+  loop over an array. A `while` loop and a loop over a text count the passes that their block has left in a value at their head.
+- **The number.** It is read and written with atomic forms, so LLVM does not keep it in a register, and a 0 that the run process writes reaches
+  the next check. The run process gives it 2^62, so the code does not reach 0 by itself. With the setting `GIULIA_SEARCH_EACH_CHECKS` of the tests,
+  `arrive_at_check` starts a search ([memory.md](../runtime/memory.md#the-settings-of-the-tests)).
+
+The helper `@count_down` of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) is the check. A small call costs 0.07 ns more with it, and a loop over
+an array or over numbers costs the same. Two loops cost more:
+
+- A `while` loop that LLVM unrolled before costs twice as much, because LLVM does not unroll a loop with two ways out.
+- A loop over an array that calls a small function costs 0.19 ns more for each pass. The copy of the function writes its mark in each pass, so
+  LLVM reads the length of the array in each pass, and each pass also takes the least of the length and the end of its block.
+
+[The measures](../../../plan/pending/a-program-has-tasks-files-and-processes.md#19-the-checks-part-1-of-step-2) have the numbers.
+
+## Floats
+
+Each operation with floats is an instruction of LLVM without a flag that lets LLVM join or reorder two of them. So a
+float gets the bits that Julia gives it ([decision 58](../../design/architecture-decisions.md#58-a-float-has-the-bits-that-it-has-in-julia)).
+`sqrt` is the function `llvm.sqrt` of LLVM, which is one instruction of the processor. `round` uses the bits of the float, and needs no call.
+`^` with an exponent in a variable calls the machine, and [FloatArithmetic.c](../../../runtime/FloatArithmetic.c) computes the power as Julia
+does. The C compiler of the run process joins no two operations on floats either. That file has its own `fma` and remainder, which are exact,
+because the executable of `giulia build` loads only `libc`.
+
+## Characters
+
+A character is an `i32` with the 32 bits of `Char` in Julia: the bytes of its UTF-8 from the highest byte on. Functions in LLVM of
+[LlvmHelper.gl](../../../compiler/LlvmHelper.gl) do the work of characters, with the rules of `Base/char.jl` and `Base/strings/string.jl`
+of Julia 1.14. They do not call the machine:
+
+| Function | What it does |
+| --- | --- |
+| `make_character` | `Char(n)`: the bits of a code point, or the end of the run for a code point from 2,097,152 on |
+| `read_code_point` | `UInt32(c)`: the code point, or the end of the run for a character whose bytes are no UTF-8. An overlong form has a code point, as in Julia 1.14 |
+| `read_character` | `text[index]`: the check of the index, the end of the run for an index in the middle of a character, and the character at the index |
+| `next_character` | one step of `for character in text`: the character at a byte and its count of bytes |
+| `read_continued` | the bytes that continue a character, as `iterate_continued` of Julia reads them |
+| `is_character_start` | whether a byte starts a character, as `thisind` of Julia says |
+
+`llvm.ctlz.i32` and `llvm.cttz.i32` count the bits, as `leading_ones` and `trailing_zeros` do in Julia. A character in the code of a
+function is an `i32` constant. The type of LLVM of a whole number and of a character comes from its count of bits. A chain of tests that
+gives a text for each type becomes a table of the addresses of the texts in LLVM, and a block has no section for such a table.
+
+## Symbols
+
+A symbol is an `i64`: the address of its record in the table of symbols of the process. The record holds the text of the symbol, and it is
+never freed. So two symbols are equal when their numbers are equal, and `==`, `!=`, `===` and `!==` compare two `i64`. A process that starts
+as a copy keeps the table, and a traced run holds both programs in one process, so they share it.
+
+`:size` in the code is a constant text in the block, and the function `make_symbol` of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl)
+gives it to the entry `find_symbol` of the machine at each evaluation. The code keeps no symbol for a later evaluation, because a block has
+no section that the code can write. `Symbol(text)` calls the same function. A text with the byte 0 ends the run. `objectid` of a symbol
+is the hash of its text, so it is the same in each process.
 
 ## The code for two machines
 
@@ -89,7 +201,8 @@ A function holds a copy of each small function that it calls
 ([decision 18](../../design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers)). The setting `copy limit` of the
 compiler says how small: the default is 20 ([questions.md](questions.md#the-settings-of-the-compiler)). A copy marks the slot of the small
 function, so the marks of a test name each function whose code ran, also as a copy. The text of the copy is a part of the text of the caller,
-so an edit of the small function gives the caller another key.
+so an edit of the small function gives the caller another key. A method of default values, such as `default f(Int)`, a slot with keywords and
+the definition of a method with keywords are never copied, so an edit of a default value or of a keyword gives no caller another key.
 
 A test that needs the exact calls of a program sets the limit to 0. [testing-guide.md](../../guide/testing-guide.md) names these tests.
 
@@ -97,10 +210,11 @@ A test that needs the exact calls of a program sets the limit to 0. [testing-gui
 
 | File | What it does |
 | --- | --- |
-| [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) | the functions in LLVM that the code of a function can call: the stop, the checks, the memory of a new value |
+| [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) | the functions in LLVM that the code of a function can call: the stop, the checks of a condition and the checks of the run process, the memory of a new value, the powers, `llvm.sqrt` and the characters |
 | [LlvmText.gl](../../../compiler/LlvmText.gl) | the code of statements and calls, and the code for a traced run |
 | [LlvmOperation.gl](../../../compiler/LlvmOperation.gl) | the code of the operators and of the functions of the language |
 | [CFunction.gl](../../../compiler/CFunction.gl) | the slot and the block of a C function, and the code of a `ccall` |
 | [Description.gl](../../../compiler/Description.gl) | the description of a type as a constant for LLVM |
-| [CodeText.gl](../../../compiler/CodeText.gl) | the whole text of a function with its copies, and the text of the slot of a C function or of a type |
+| [SelectionCode.gl](../../../compiler/SelectionCode.gl) | the code of the slots behind a call with values of open types, and the block of their methods |
+| [CodeText.gl](../../../compiler/CodeText.gl) | the whole text of a function with its copies, and the text of each slot without a definition |
 | [Runtime.h](../../../runtime/Runtime.h), [Machine.c](../../../runtime/Machine.c) | the same layout of a value and the same machine, as the run process sees them |

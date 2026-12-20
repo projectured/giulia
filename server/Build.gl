@@ -5,8 +5,11 @@
 # The parts of the file:
 #   the run process   the bytes of the small run process, which hold only the code of a run
 #   the list          64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function in the code,
-#                     the form, the place and the size of the code in the file, and the size of the source; then a slot and a place for each block
-#   the source        lines with the branch, the number of the program, the start function and the version of LLVM
+#                     the form, the place and the size of the code in the file, the size of the source, and the size of the conditions; then a slot and a
+#                     place for each block
+#   the source        lines with the branch, the number of the program, the start function, the version of LLVM and the safety level
+#   the conditions    each condition that the code checks: the kind of its fault, its first number, the sizes of its reason and of the name of the result,
+#                     and the two texts. The reason has the names of the program of the build, as the server writes it.
 #   the code          from a full page on: the blocks in the order of their slots, and then the code that calls the start function
 #   the end           the place of the list in the file, and the mark
 
@@ -30,10 +33,18 @@ struct Executable
     fault::String
 end
 
-# `giulia build`.
-function answer_build(store::Store, branch::String, function_text::String, path::String)
+# `giulia build`, at a safety level or at that of the process. A build below level 2 runs the tests at its level first, and its answer has their results. It
+# writes the file also when a test does not pass, as an edit is stored then.
+function answer_build(store::Store, branch::String, function_text::String, path::String, level::Int)
     number = get_branch_program(store, branch)
-    executable = make_executable(open_program(store, number), branch, number, function_text)
+    bound = open_program(store, number)
+    tests = make_json_writer()
+    is_tested = get_request_level(level) < 2
+    if is_tested
+        tests = find_test_answer(bound, true, level).value
+    end
+    use_safety_level!(bound, level)
+    executable = make_executable(bound, branch, number, function_text)
     if executable.fault != ""
         refuse_request(store, executable.fault)
     end
@@ -46,6 +57,11 @@ function answer_build(store::Store, branch::String, function_text::String, path:
     write_number_field!(writer, "compiled", executable.compiled_count)
     write_number_field!(writer, "size", length(executable.bytes))
     write_texts_field!(writer, "libraries", executable.libraries)
+    write_number_field!(writer, "safety", get_safety_level(bound.program))
+    if is_tested
+        write_key!(writer, "tests")
+        write_made_value!(writer, tests)
+    end
     close_object!(writer)
     return make_answer(true, writer)
 end
@@ -86,18 +102,27 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     if image.fault != ""
         return refuse_executable(image.fault)
     end
-    source = combine_texts(["branch ", branch, "\nprogram ", make_number_text(number), "\nfunction ", shown, "\nllvm ", check_llvm_version(0), "\n"])
+    level = make_number_text(get_safety_level(program))
+    source = combine_texts(["branch ", branch, "\nprogram ", make_number_text(number), "\nfunction ", shown, "\nllvm ", check_llvm_version(0), "\nsafety ", level,
+                            "\n"])
+    conditions = make_condition_table(bound, reached, image.slot_numbers)
+    # An executable prints for the person itself, so it gets the names that the program shows.
+    type_names = UInt8[]
+    append_type_names!(type_names, show_type_names(bound, make_type_names(program, reached, image.slot_numbers)))
     bytes = read_run_process()
     list_place = length(bytes)
-    code_place = round_to_page(list_place + 8 * 8 + 16 * length(image.numbers) + ncodeunits(source))
-    for word in [image.largest, length(image.numbers), image.slot_numbers[1], image.callers[1], form, code_place, length(image.code), ncodeunits(source)]
+    code_place = round_to_page(list_place + 9 * 8 + 16 * length(image.numbers) + length(type_names) + ncodeunits(source) + length(conditions))
+    for word in [image.largest, length(image.numbers), image.slot_numbers[1], image.callers[1], form, code_place, length(image.code), ncodeunits(source),
+                 length(conditions)]
         append_word!(bytes, word)
     end
     for index in 1:length(image.numbers)
         append_word!(bytes, image.numbers[index])
         append_word!(bytes, image.offsets[index])
     end
+    append_bytes!(bytes, type_names)
     append_text!(bytes, source)
+    append_bytes!(bytes, conditions)
     while length(bytes) < code_place
         push!(bytes, UInt8(0))
     end
@@ -105,6 +130,61 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     append_word!(bytes, list_place)
     append_text!(bytes, EXECUTABLE_MARK)
     return Executable(bytes, length(image.numbers), length(image.compiled), list_libraries(program, reached), "")
+end
+
+# The conditions that the code of the functions in some slots checks, in the form of the file. `slot_numbers` has the number of each slot in the table of the
+# executable, which the first number of a broken condition holds.
+function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numbers::Vector{Int})
+    program = bound.program
+    names = program.names
+    level = get_safety_level(program)
+    bytes = UInt8[]
+    for index in 1:length(slots)
+        slot = slots[index]
+        if has_conditions(program, slot)
+            definition = show_definition(bound, find_slot_thing(bound, slot))
+            requires_count = 0
+            provides_count = 0
+            body = ask_tree(program, slot).children[3]
+            place = 1
+            while place <= length(body.children) && is_condition(body.children[place])
+                statement = body.children[place]
+                kind = FAULT_REQUIRES
+                count = 0
+                if statement.kind == NODE_REQUIRES
+                    requires_count = requires_count + 1
+                    count = requires_count
+                else
+                    kind = FAULT_PROVIDES
+                    provides_count = provides_count + 1
+                    count = provides_count
+                end
+                if get_condition_level(statement) <= level
+                    reason = show_names(bound, describe_broken_condition(program, definition, get_text(names, slot), kind, count, ""))
+                    result = ""
+                    if statement.name != 0
+                        result = get_text(names, statement.name)
+                    end
+                    for word in [kind, slot_numbers[index] + count * CONDITION_PLACE_UNIT, ncodeunits(reason), ncodeunits(result)]
+                        append_word!(bytes, word)
+                    end
+                    append_text!(bytes, reason)
+                    append_text!(bytes, result)
+                end
+                place = place + 1
+            end
+        end
+    end
+    return bytes
+end
+
+# Whether the definition in a slot is a method with a condition.
+function has_conditions(program::Program, slot::Int)
+    if is_made_slot(program.names, slot) || ask(program, ASK_SOURCE, slot) == ""
+        return false
+    end
+    tree = ask_tree(program, slot)
+    return tree.kind == NODE_FUNCTION && length(tree.children[3].children) > 0 && is_condition(tree.children[3].children[1])
 end
 
 function round_to_page(size::Int)

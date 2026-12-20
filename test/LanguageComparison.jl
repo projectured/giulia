@@ -4,13 +4,14 @@
 load_helpers("Example", "JuliaReader", "LanguageRun", "LanguageText", "RandomEdit", "RandomLanguageProgram", "RandomProgram")
 
 # The new reader knows more rules than the syntax. These are parts of the messages of these rules.
-const LANGUAGE_RULES = r"before it has a value|can never run|two times|ends without|is a variable here|needs (a|one|two|\d) value|`0 - value`|no loop is around|gives no value|no definition|nothing uses this value|can not be a name|Julia uses it|is a (type|function) of the language|there are two|number of values|C takes and gives|empties the array"
-# It also rejects some forms on purpose: a name with other letters than those of ASCII, a text with other signs after `\\`, `const`
-# before a new line, a name in parentheses after `for`, and a bracket after the head of a construct in the same line.
-const FORM_RULES = r"a name holds only the letters|a text has the form|write a loop as|write a constant as|missing before this bracket|missing after this text"
+const LANGUAGE_RULES = r"before it has a value|can never run|two times|ends without|is a variable here|needs (a|one|two|\d) value|no loop is around|gives no value|no definition|nothing uses this value|can not be a name|Julia uses it|is a (type|function) of the language|there are two|number of values|C takes and gives|empties the array"
+# It also rejects some forms on purpose: a name with other letters than those of ASCII, a text or a character with other signs after `\\`, a
+# symbol that is no `:name`, `const` before a new line, a name in parentheses after `for`, a bracket after the head of a construct in the same
+# line, and a value right after a number or a text, which Julia reads as a product.
+const FORM_RULES = r"takes no keyword|a name holds only the letters|a text has the form|a character has the form|a symbol has the form|write a loop as|write a constant as|missing before this bracket|missing after this text|write `\*` between"
 # `in`, `isa` and `where` are no names, a keyword is no type, a name after a `.` has no `:` and stands after one new line at most, a product
 # has its `*`, `!` stands in the line of its value and before no list, and no line in an array starts with an operator.
-const STRICTER_TEXTS = r"\b(in|isa|where)\b|::\s*(break|return|continue|function)\b|\.\s*(:|\n\s*\n)|\d[a-zA-Z_(]|([)\]}]|true|false)[\w(]|!\s*\n|!\(.*,\s*\)|\n\s*[-+*<>=!&|]"
+const STRICTER_TEXTS = r"\b(in|isa|where)\b|::\s*(break|return|continue|function|global)\b|\.\s*(:|\n\s*\n)|\d[a-zA-Z_(]|([)\]}]|true|false)[\w(]|!\s*\n|!\(.*,\s*\)|\n\s*[-+*<>=!&|]"
 
 is_stricter(text, messages) = occursin(STRICTER_TEXTS, text) || any(message -> occursin(LANGUAGE_RULES, message) || occursin(FORM_RULES, message), messages)
 find_messages(text) = Compiler.read_definitions(text, Compiler.make_names()).error_messages
@@ -175,14 +176,15 @@ end
 
 """
 The settings of the run process for the proof of the search. With the first one, a search starts only when the memory is full. The second one has
-the settings of the tests: a search after each 100 values, each move, and the check. The third one searches after each value, or after as many as
-were alive after the last search. The fourth one is the normal start.
+the settings of the tests: a search after each 100 values, each move, and the check. The third one searches after each value, and the fourth one
+at each check of the code, or after as many as values were alive after the last search when this is more. The fifth one is the normal start.
 """
 const MEMORY_SETTINGS = (
-    ("no search", ("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_MOVE_ALL" => nothing, "GIULIA_CHECK_MEMORY" => nothing)),
-    ("the tests", ("GIULIA_SEARCH_EACH" => "100", "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1")),
-    ("each value", ("GIULIA_SEARCH_EACH" => "1", "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1")),
-    ("normal start", ("GIULIA_SEARCH_EACH" => nothing, "GIULIA_MOVE_ALL" => nothing, "GIULIA_CHECK_MEMORY" => nothing)))
+    ("no search", ("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => nothing, "GIULIA_MOVE_ALL" => nothing, "GIULIA_CHECK_MEMORY" => nothing)),
+    ("the tests", ("GIULIA_SEARCH_EACH" => "100", "GIULIA_SEARCH_EACH_CHECKS" => nothing, "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1")),
+    ("each value", ("GIULIA_SEARCH_EACH" => "1", "GIULIA_SEARCH_EACH_CHECKS" => nothing, "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1")),
+    ("each check", ("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => "1", "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1")),
+    ("normal start", ("GIULIA_SEARCH_EACH" => nothing, "GIULIA_SEARCH_EACH_CHECKS" => nothing, "GIULIA_MOVE_ALL" => nothing, "GIULIA_CHECK_MEMORY" => nothing)))
 
 """
 Run `count` random programs of the whole language in each setting of `MEMORY_SETTINGS`. Each call must give the same in each setting, and the

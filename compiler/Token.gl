@@ -258,7 +258,8 @@ function read_quoted_name!(lexer::Lexer, first::Int)
     end
 end
 
-# An integer has digits, and `_` between two digits. Each other number is one token too.
+# An integer has digits, and `_` between two digits. Each other number is one token too. The exponent of a float has only digits, because
+# Julia reads `1e1_0` as `1e1` and a name.
 function read_number!(lexer::Lexer)
     first = lexer.place
     kind = TOKEN_INTEGER
@@ -283,11 +284,28 @@ function read_number!(lexer::Lexer)
             if is_digit(peek(lexer, distance))
                 kind = TOKEN_OTHER_NUMBER
                 lexer.place = lexer.place + distance
-                skip_digits!(lexer)
+                while is_digit(peek(lexer, 0))
+                    lexer.place = lexer.place + 1
+                end
             end
+        end
+        if !is_point_after_number_valid(lexer.text, lexer.place - 1)
+            add_fault!(lexer, "write a digit after the point of a number, such as `1.0`, and no point right after a number", first, lexer.line)
+            return
         end
     end
     add_token!(lexer, kind, 0, first, lexer.line)
+end
+
+# Whether Julia reads the number that ends at `last` as a number. A point right after a number is a part of an operator, such as `..` or `.+`,
+# else Julia rejects the number. A float that ends with its point, such as `1.`, stands only before a space, the end of a line or of the text,
+# a bracket that closes, `,`, `;`, `:`, `#`, `'` or `$`.
+function is_point_after_number_valid(text::String, last::Int)
+    next = peek_byte(text, last + 1)
+    if next == 46
+        return is_byte_in(peek_byte(text, last + 2), ".+-*/^=<>&|!~%\\") || peek_byte(text, last + 2) >= 128
+    end
+    return get_byte(text, last) != 46 || next == -1 || is_byte_in(next, " \t\r\n)]},;:#'\$")
 end
 
 function skip_digits!(lexer::Lexer)

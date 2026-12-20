@@ -19,7 +19,32 @@ function is_number_type(type::Int)
     return type >= FIRST_TYPE && type <= LAST_NUMBER_TYPE
 end
 
-# Whether `==` compares two values of a type: a number, a `Bool`, a text or an address of C.
+function is_whole_type(type::Int)
+    return type >= FIRST_TYPE && type <= LAST_WHOLE_TYPE
+end
+
+function is_float_type(type::Int)
+    return type == NAME_FLOAT64 || type == NAME_FLOAT32
+end
+
+# Whether the highest bit of a number gives its sign.
+function is_signed(type::Int)
+    return type == NAME_INT || type == NAME_INT32 || type == NAME_INT16 || type == NAME_INT8
+end
+
+# The bits of a number type or of a `Char`.
+function count_number_bits(type::Int)
+    if type == NAME_UINT8 || type == NAME_INT8
+        return 8
+    elseif type == NAME_INT16 || type == NAME_UINT16
+        return 16
+    elseif type == NAME_INT32 || type == NAME_UINT32 || type == NAME_FLOAT32 || type == NAME_CHAR
+        return 32
+    end
+    return 64
+end
+
+# Whether `==` compares two values of a type: a number, a character, a symbol, a `Bool`, a text or an address of C.
 function is_basic_type(type::Int)
     return type >= FIRST_TYPE && type <= NAME_POINTER
 end

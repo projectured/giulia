@@ -220,6 +220,166 @@ end
         end
     end
 
+    # Both tests call `area` through `measure` with a value of the open type `Shape`. The new method changes the selection only for a `Box`.
+    @testset "a new method runs again only the tests whose selection it changes" begin
+        program = """
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            struct Circle <: Shape
+                size::Int
+            end
+            function area(shape::Shape)
+                return 0
+            end
+            function measure(shapes::Vector{Shape})
+                total = 0
+                for shape in shapes
+                    total = total + area(shape)
+                end
+                return total
+            end
+            function test_boxes()
+                shapes = Shape[]
+                push!(shapes, Box(2))
+                return measure(shapes) == 0
+            end
+            function test_circles()
+                shapes = Shape[]
+                push!(shapes, Circle(3))
+                return measure(shapes) == 0
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                code, answer = send("set", "main"; input = "function area(box::Box)\n    return 4\nend\n")
+                @test code == 0 && endswith(answer, "\"ran_count\": 1}}\n")
+                @test contains(answer, "\"test\": \"test_boxes()\", \"outcome\": \"failed\"")
+                code, answer = send("set", "main"; input = "function area(box::Box)\n    return 0\nend\n")
+                @test code == 0 && contains(answer, "\"passed\": 2, ") && endswith(answer, "\"ran_count\": 1}}\n")
+            end
+            # A new server finds the selections of the kept results in the store.
+            with_new_server(folder) do send
+                @test send("test", "main") == (0, """{"passed": 2, "problems": [], "blocked": [], "compiled": [], "ran": []}\n""")
+            end
+        end
+    end
+
+    # The run process answers the `hasmethod` of both tests. The new method changes its answer only for a `Box`.
+    @testset "a new method runs again only the tests whose hasmethod it changes" begin
+        program = """
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            struct Circle <: Shape
+                size::Int
+            end
+            function corner(circle::Circle)
+                return 1
+            end
+            function count_corners(shapes::Vector{Shape})
+                count = 0
+                for shape in shapes
+                    if hasmethod(corner, Tuple{typeof(shape)})
+                        count = count + 1
+                    end
+                end
+                return count
+            end
+            function test_boxes()
+                shapes = Shape[]
+                push!(shapes, Box(2))
+                return count_corners(shapes) == 0
+            end
+            function test_circles()
+                shapes = Shape[]
+                push!(shapes, Circle(3))
+                return count_corners(shapes) == 1
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = program)
+                @test code == 0 && contains(answer, "\"passed\": 2, ")
+                code, answer = send("set", "main"; input = "function corner(box::Box)\n    return 4\nend\n")
+                @test code == 0 && endswith(answer, "\"ran_count\": 1}}\n")
+                @test contains(answer, "\"test\": \"test_boxes()\", \"outcome\": \"failed\"")
+            end
+            with_new_server(folder) do send
+                code, answer = send("test", "main")
+                @test contains(answer, "\"passed\": 1, ") && endswith(answer, "\"ran\": []}\n")
+            end
+        end
+    end
+
+    @testset "an edit gives a warning for a call that fits two methods without a winner, and the program runs" begin
+        program = """
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            function combine(a::Box, b::Shape)
+                return 1
+            end
+            function combine(a::Shape, b::Box)
+                return 2
+            end
+            function combine_all(a::Shape, b::Shape)
+                return combine(a, b)
+            end
+            """
+        warnings = """"blocked_count": 0, "warnings": [{"slot": "combine_all(Shape, Shape)", "line": 2, "message": "the call combine(Shape, Shape) fits """ *
+                """combine(Box, Shape) and combine(Shape, Box) for values of the types (Box, Box), and none of them accepts fewer types, so the run stops """ *
+                """for them; write a method for combine(Box, Box), or make one of them narrower"}]"""
+        # The methods of a message have the order of the long numbers of the things in their slots, which a new store draws by chance.
+        sort_methods(answer) = replace(answer, "combine(Shape, Box) and combine(Box, Shape)" => "combine(Box, Shape) and combine(Shape, Box)")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = program)
+                @test code == 0 && contains(sort_methods(answer), warnings)
+            end
+            # A new process reads the warnings from the list of the store.
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = "function other()\n    return 1\nend\n")
+                @test code == 0 && contains(sort_methods(answer), warnings)
+                code, answer = send("set", "main"; input = "function combine(a::Box, b::Box)\n    return 3\nend\n")
+                @test code == 0 && !contains(answer, "warnings")
+            end
+        end
+    end
+
+    @testset "a method of a struct runs again only the tests whose selection it changes" begin
+        program = """
+            struct Box
+                size::Int
+            end
+            function make_box(value)
+                return Box(value)
+            end
+            function test_number()
+                return make_box(2).size == 2
+            end
+            function test_text()
+                return make_box("2").size == 2
+            end
+            """
+        method = "function Box(text::String)\n    return Box(ncodeunits(text) + 1)\nend\n"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = program)
+                @test code == 0 && contains(answer, "\"test\": \"test_text()\", \"outcome\": \"stopped\"")
+                code, answer = send("set", "main"; input = method)
+                @test code == 0 && contains(answer, "\"passed\": 2, ") && endswith(answer, "\"ran_count\": 1}}\n")
+            end
+            with_new_server(folder) do send
+                @test send("test", "main") == (0, """{"passed": 2, "problems": [], "blocked": [], "compiled": [], "ran": []}\n""")
+            end
+        end
+    end
+
     @testset "a new version of a library of C runs the tests that call it again" begin
         mktempdir() do folder
             library = joinpath(folder, "libvalues.so")
@@ -316,6 +476,23 @@ end
         end
     end
 
+    @testset "a broken `provides` in a run names the struct of its value" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                send("set", "main"; input = replace(EXAMPLE, "function make_state()\n" => "function make_state()\n    provides(state -> state.speed > 2)\n"))
+                process = open(pipeline(ignorestatus(`$(joinpath(folder, "giulia")) run main 10`); stderr = devnull))
+                try
+                    @test startswith(readline(process), "{\"program\": ")
+                    line = readline(process)
+                    @test startswith(line, "{\"step\": 0, \"fault\": \"stopped\"") && endswith(line, "with the value State(0, 2)\"}")
+                finally
+                    kill(process, Base.SIGKILL)
+                    wait(process)
+                end
+            end
+        end
+    end
+
     @testset "a program runs, takes each new program of its branch, and refuses another state" begin
         mktempdir() do folder
             errors = IOBuffer()
@@ -378,6 +555,129 @@ end
                 @test explain("test_advance()") == "{\"error\": \"test_advance() can not run, because wrap(Int) has an error\"}\n"
             end
         end
+    end
+
+    @testset "a broken condition gives the reason of the server in Julia" begin
+        program = """
+            function get_share(part::Int, whole::Int)
+                requires(0 <= part && part <= whole)
+                provides(share -> 0 <= share && share <= 100)
+                if part > 40 && part < 100
+                    return 500
+                end
+                return div(part * 100, whole)
+            end
+            function get_second(values::Vector{Int}, place::Int)
+                requires(place >= 1)
+                requires(values[place] > 0)
+                return values[place]
+            end
+            function test_requires()
+                return get_share(500, 100) == 5
+            end
+            function test_provides()
+                return get_share(50, 100) == 50
+            end
+            function test_second()
+                return get_second([50], 2) == 50
+            end
+            struct Mark
+                place::Int
+                notes::Vector{String}
+            end
+            function make_mark(place::Int)
+                provides(mark -> mark.place < 3)
+                return Mark(place, ["far"])
+            end
+            function test_mark()
+                return make_mark(5).place == 5
+            end
+            """
+        # A result of a test holds the long number of a struct, so after a rename it names the struct with its new name.
+        function ask_all(ask)
+            ask("set", "main"; input = program)
+            tests = ("test_requires()", "test_provides()", "test_second()", "test_mark()")
+            answers = [ask("test", "main"); [ask("explain", "main", test) for test in tests]]
+            ask("rename", "main", "Mark", "Spot")
+            return chomp.([answers; ask("test", "main"); ask("explain", "main", "test_mark()")])
+        end
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        @test all(contains.(julia_answers[2:5], ("the caller broke", "broke its", "in the `requires`", "with mark = Mark(5, [\\\"far\\\"])")))
+        @test contains(julia_answers[1], "with mark = Mark(5, [\\\"far\\\"])")
+        @test all(answer -> contains(answer, "with mark = Spot(5, [\\\"far\\\"])") && !contains(answer, "Mark("), julia_answers[6:7])
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test ask_all((arguments...; input = "") -> last(send(arguments...; input))) == julia_answers
+            end
+        end
+    end
+
+    @testset "a request runs at its safety level" begin
+        program = """
+            function get_share(part::Int, whole::Int)
+                requires(0 <= part && part <= whole)
+                provides(share -> 0 <= share && share <= 100)
+                if part > 40 && part < 100
+                    return 500
+                end
+                return div(part * 100, whole)
+            end
+            function get_checked(part::Int, whole::Int)
+                requires(whole > 0, 2)
+                return div(part, whole)
+            end
+            function count_up(count::Int)
+                return count + 1
+            end
+            function test_requires()
+                return get_share(500, 100) == 5
+            end
+            function test_provides()
+                return get_share(50, 100) == 50
+            end
+            function test_division()
+                return get_share(5, 0) == 0
+            end
+            function test_checked()
+                return get_checked(5, 0) == 0
+            end
+            function test_count()
+                return count_up(1) == 2
+            end
+            """
+        # The outcome of each test that did not pass, or the reason when it stopped.
+        list_problems(answer) = Dict(found[1] => something(found[3], found[2])
+                                     for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"(\w+)\"(?:, \"reason\": \"([^\"]*)\")?", answer))
+        requires = "the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`"
+        division = "a division by zero, or the smallest number divided by -1"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                send("set", "main"; input = program)
+                @test contains(last(send("show", "main", "get_checked")), "requires(whole > 0, 2)")
+                @test list_problems(last(send("test", "main"))) ==
+                      Dict("test_requires()" => requires, "test_division()" => requires, "test_checked()" => "the caller broke `whole > 0` of `get_checked(Int, Int)`",
+                           "test_provides()" => "`get_share(Int, Int)` broke its `0 <= share && share <= 100`, with share = 500")
+                level_1 = last(send("test", "main", "--safety", "1"))
+                @test list_problems(level_1) == Dict("test_requires()" => requires, "test_division()" => requires, "test_checked()" => division, "test_provides()" => "failed")
+                # Only the methods with a condition compile again, and the test that holds a copy of `get_checked`. A method without a condition has
+                # one code for the three levels.
+                @test contains(level_1, "\"compiled\": [\"get_checked(Int, Int)\", \"get_share(Int, Int)\", \"test_checked()\"]")
+                level_0 = last(send("test", "--safety", "0", "main"))
+                @test list_problems(level_0) == Dict("test_requires()" => "failed", "test_division()" => division, "test_checked()" => division, "test_provides()" => "failed")
+                @test contains(level_0, "\"compiled\": [\"get_share(Int, Int)\"]")
+                @test last(send("test", "main", "--safety", "3")) == "{\"error\": \"the option --safety takes the level 0, 1 or 2\"}\n"
+                # `explain` runs the test again at its level.
+                @test contains(last(send("explain", "main", "test_provides()", "--safety", "1")), "\"outcome\": \"failed\"")
+                @test contains(last(send("explain", "main", "test_division()", "--safety", "0")), "\"expression\": \"div(part * 100, whole)\"")
+                @test contains(last(send("explain", "main", "test_division()")), "\"expression\": \"requires(0 <= part && part <= whole)\"")
+                # An instance keeps its level.
+                @test contains(last(send("start", "main", "first", "--safety", "0")), "\"safety\": 0")
+                @test contains(last(send("evaluate", "first", "get_share(500, 100)")), "\"value\": \"500\"")
+                @test contains(last(send("instances")), "\"safety\": 0")
+                send("stop", "first")
+            end
+        end
+        @test chomp(with_server(server -> ask_server(server, "test", "main", "--safety", "1").text)) == "{\"error\": \"only the server in the language takes --safety\"}"
     end
 
     @testset "save writes only what changed, and keeps the work of a person" begin

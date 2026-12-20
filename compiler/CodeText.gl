@@ -5,18 +5,26 @@
 # function through the table, so a change of a small function reaches only the functions that call it. A large function is always
 # called through the table, so a change of it reaches no caller.
 
-# A function is small when its tree has at most this many nodes. The setting `copy limit` changes the number.
+# A function is small when its tree has at most this many nodes. The setting `copy limit` changes the number. The nodes of a condition whose check
+# does not run at the safety level of the run do not count.
 const COPY_LIMIT = 20
 
-# The answer about a small function, or "".
+# The answer about a small function, or "". A method of default values, a slot with keywords and the definition of a method with keywords are
+# never copied, so that a new default value or a new keyword reaches no caller.
 function compute_copy(program::Program, slot::Int)
+    if has_slot_start(program.names, slot, DEFAULT_SLOT_START) || has_keyword_part(program.names, slot)
+        return ""
+    end
     tree = ask_tree(program, slot)
+    if has_keywords(tree)
+        return ""
+    end
     limit = COPY_LIMIT
     setting = ask(program, ASK_SETTING, get_number!(program.names, "copy limit"))
     if setting != ""
         limit = read_integer(setting, 1, ncodeunits(setting))
     end
-    if tree.kind != NODE_FUNCTION || number_nodes!(tree, 1) > limit + 1
+    if tree.kind != NODE_FUNCTION || number_nodes!(tree, 1) - count_unchecked_nodes(program, tree) > limit + 1
         return ""
     end
     text = ask(program, ASK_FUNCTION, slot)
@@ -24,6 +32,24 @@ function compute_copy(program::Program, slot::Int)
         return ""
     end
     return text
+end
+
+# The nodes of the conditions of a method whose checks do not run at the safety level of the run. The conditions stand at the start of the body.
+function count_unchecked_nodes(program::Program, tree::Node)
+    body = tree.children[3]
+    if length(body.children) == 0 || !is_condition(body.children[1])
+        return 0
+    end
+    level = get_safety_level(program)
+    count = 0
+    place = 1
+    while place <= length(body.children) && is_condition(body.children[place])
+        if get_condition_level(body.children[place]) > level
+            count = count + count_nodes(body.children[place])
+        end
+        place = place + 1
+    end
+    return count
 end
 
 function is_function_valid(answer::FunctionAnswer)
@@ -46,6 +72,8 @@ function compute_code(program::Program, slot::Int)
         return write_code(program, [slot], write_c_function(program, slot))
     elseif is_type_slot(program.names, slot)
         return compute_description(program, slot)
+    elseif is_selection_slot(program.names, slot)
+        return compute_selection_code(program, slot)
     end
     text = ask(program, ASK_FUNCTION, slot)
     if program.needed != 0 || text == ""
@@ -86,7 +114,7 @@ end
 
 # The code of a function for a traced run. It calls each function through the table.
 function compute_traced_code(program::Program, slot::Int)
-    if is_c_slot(program.names, slot) || is_type_slot(program.names, slot)
+    if has_made_code(program.names, slot)
         return ask(program, ASK_CODE, slot)
     end
     text = ask(program, ASK_FUNCTION, slot)
@@ -97,7 +125,14 @@ function compute_traced_code(program::Program, slot::Int)
     if !is_function_valid(answer)
         return ""
     end
-    checker = check_function(program, slot, ask_tree(program, slot))
+    tree = get_code_tree(program, slot, ask_tree(program, slot))
+    if tree.kind != NODE_FUNCTION
+        return ""
+    end
+    checker = check_function(program, slot, tree)
+    if program.needed != 0
+        return ""
+    end
     answer.code = write_function_code(checker, true)
     answer.called_slots = checker.called_slots
     writer = ModuleWriter(program, [slot], [""], Int[], UInt8[], UInt8[])

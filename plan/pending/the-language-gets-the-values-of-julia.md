@@ -1,8 +1,9 @@
 # The language gets the values of Julia, and a library of its own
 
-> **Status (2026-12-17):** approved by the owner, who decided where the library comes from in a discussion on the same day. No step is done. It is the first of five language plans for the port of the
-> projectured editor. Step 1 can start at any time. The other steps start after the steps that section 9 names. Symbols, tuples and keyword
-> arguments come first, because the cells of the editor need them: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
+> **Status (2026-12-19):** approved by the owner, who decided where the library comes from in a discussion on 2026-12-17. Step 1, the probe, is done: ten functions in our own code give
+> the results of Julia for 220,000 random arguments, in at most 1.22 times its time. The probe found two limits, and the owner decided both on 2026-12-20: two `NaN`s are equal in the comparisons, and `sum`
+> of floats has one order on each processor. [Section 3](#what-the-probe-of-step-1-showed) has both. Step 2 started on 2026-12-20, and [section 13](#13-the-design-of-step-2) has its design. It is the first of five language plans for the port of the projectured editor. Symbols, tuples and keyword
+> arguments come after steps 2 to 4 of plan B and step 3 of plan C, because the cells of the editor need them in this order: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 
 ## 1. The goal
 
@@ -36,6 +37,8 @@ threads.
 | 6 | A tuple is like a struct without a name. | the same |
 | 7 | Keyword arguments: one small code for each set of keywords that callers give. It fills in the default values. | the same |
 | 8 | Print works as in Julia, but a name has no module. | the same |
+| 9 | Two `NaN`s are equal in a comparison with Julia, and a `NaN` with other bits shows in a count of its own. Each other float has the bits of Julia. | the owner, 2026-12-20, "yes" to the proposal of step 1 |
+| 10 | `sum` of floats has one order on each processor: the order of Julia with rows of 8 floats, as on a processor with AVX-512. So a kept result equals a new one on each machine. On a processor with AVX2, the result differs from Julia in the last bits. | the owner, 2026-12-20, "I agree" to the proposal of step 1 |
 
 All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
 
@@ -74,6 +77,108 @@ shows the layers behind one simple call:
 
 Two functions with one name count as one. The count reads a macro call as it is written.
 
+### What the probe of step 1 showed
+
+**Can our own simple code give the results of Julia? Yes, for the ten functions and 22 kinds of arguments, except the bits of a `NaN` that an addition makes. And it is as fast as Julia.**
+[library-in-own-code.jl](../../probe/library-in-own-code.jl) has the ten functions with other names, for the kinds of values that the editor gives them. [library-against-julia.jl](../../probe/library-against-julia.jl)
+gave each kind 10,000 random arguments with the seed 1: empty lists, the smallest and the largest integers, `NaN`s with many bits, `-0.0`, texts with characters of more than one byte and with
+bytes that are no character, and functions that throw or give no `Bool`. 7,932 of the 220,000 calls ended with an error in Julia. Julia v1.14.0-beta2, on an AMD Ryzen AI Max+ 395 (`znver5`), while
+other sessions gave the machine a load of about 12.
+
+| | Result |
+|---|---|
+| calls whose result or exception differs from Julia | 0 of 220,000 |
+| sums of floats whose result is a `NaN` with other bits | 661 of 10,000 |
+
+**The bits of a `NaN`.** On x86, an addition of two `NaN`s keeps the bits of its first operand. LLVM can swap the two operands, so Julia itself gives other bits for the same addition in another form of
+code:
+
+```julia
+a = reinterpret(Float64, 0x7ff8000000000001)
+b = reinterpret(Float64, 0x7ff8000000000002)
+a + b                  # 7ff8000000000001: the bits of a
+items[1] + b           # 7ff8000000000002: the bits of b, when items[1] is a
+```
+
+So no compiler can promise the bits of a `NaN` that an operation makes. The probe counts two `NaN`s as equal, and shows the other bits in a count of their own. A second sample of 20,000 random
+lists had 5,783 sums with other bits, and each of them has two or more `NaN`s among its elements, or an `Inf` and a `-Inf`. **The owner, 2026-12-20,** agreed to this proposal: two `NaN`s are equal in a comparison with Julia (decision 9).
+Each other float must still have the bits of Julia (decision 4).
+
+**The order of `sum`.** Julia adds a list of fewer than 16 floats in its order. It cuts a longer list in halves, down to parts of at most 1,024 floats, and it adds each part in a loop with `@simd`. On this
+processor, LLVM makes this loop into four rows of 8 floats, then one row of 4 floats, then one float after the other. A row ends as two halves that are added, until one float is left. The own code
+copies this order, with the 8 as a constant. Without a `NaN`, it gives the bits of Julia for each length from 1 to 5,000 and for 300 lengths up to 200,000. On a processor with AVX2, a row has 4 floats, so Julia gives other bits there. **The owner, 2026-12-20,**
+chose one width on each processor (decision 10): rows of 8. The other way was the width of the processor that runs the program. It gives the bits of Julia on each machine, but a result that
+Giulia keeps on one machine could then differ from a new result on another machine.
+
+**The times.** Each time is the least of the rounds in 0.5 s, in ns for one call. Julia and the own code ran in turns.
+
+| Kind | Julia, 10 elements | Own, 10 | Own / Julia | Julia, 10,000 elements | Own, 10,000 | Own / Julia |
+|---|---|---|---|---|---|---|
+| `sum(::Vector{Int})` | 2.94 | 2.94 | 1.00 | 447 | 298 | 0.67 |
+| `sum(::Vector{Float64})` | 3.75 | 3.75 | 1.00 | 441 | 450 | 1.02 |
+| `sort!(::Vector{Int})` | 11.8 | 11.8 | 1.00 | 50,300 | 46,400 | 0.92 |
+| `sort!(::Vector{Float64})` | 21.7 | 23.3 | 1.08 | 64,000 | 75,600 | 1.18 |
+| `sort!(::Vector{String})` | 62.9 | 65.7 | 1.05 | 983,000 | 1,010,000 | 1.03 |
+| `map(abs, ::Vector{Int})` | 9.1 | 9.0 | 0.99 | 1,140 | 1,100 | 0.96 |
+| `map(ncodeunits, ::Vector{String})` | 10.0 | 10.0 | 1.00 | 3,780 | 3,690 | 0.98 |
+| `filter(iseven, ::Vector{Int})` | 19.3 | 8.57 | 0.44 | 2,870 | 2,920 | 1.02 |
+| `filter(f, ::Vector{String})` | 26.7 | 13.3 | 0.50 | 11,500 | 8,620 | 0.75 |
+| `findfirst(==(x), ::Vector{Int})` | 2.86 | 2.14 | 0.75 | 2,100 | 2,080 | 0.99 |
+| `findfirst(==(x), ::Vector{String})` | 24.3 | 17.1 | 0.71 | 16,500 | 16,800 | 1.02 |
+| `findfirst(::String, ::String)` | 12.2 | 6.84 | 0.56 | 22.7 | 23.6 | 1.04 |
+| `split(::String, ::Char)` | 79.5 | 38.7 | 0.49 | 29,000 | 20,300 | 0.70 |
+| `split(::String, ::String)` | 32.6 | 21.9 | 0.67 | 14,400 | 12,200 | 0.85 |
+| `join(::Vector{String}, ::String)` | 108 | 32.5 | 0.30 | 79,900 | 32,300 | 0.40 |
+| `join(::Vector{SubString{String}}, ::String)` | 136 | 40.0 | 0.29 | 177,000 | 96,400 | 0.54 |
+| `join(::Vector{Int}, ::String)` | 213 | 118 | 0.55 | 226,000 | 159,000 | 0.70 |
+| `replace(::String, ::Pair{String,String})` | 14.2 | 10.0 | 0.71 | 11,400 | 11,200 | 0.98 |
+| `replace(::String, ::Pair{Char,Char})` | 8.46 | 5.38 | 0.64 | 21,800 | 20,700 | 0.95 |
+| `push!(::Vector{Int}, ::Int)`, 10 or 10,000 times | 37.5 | 23.8 | 0.63 | 8,880 | 10,700 | 1.20 |
+| `push!(::Vector{String}, ::String)`, 10 or 10,000 times | 48.0 | 32.0 | 0.67 | 18,200 | 22,300 | 1.22 |
+| `string(::Int)`, one random number | 12.6 | 12.3 | 0.98 | | | |
+
+`findfirst(::String, ::String)` with 10,000 elements finds its pattern near the start, so it measures the start of the search. The own `join` is faster because it counts the bytes first and makes
+the text in one piece. Julia writes into a buffer that grows.
+
+**What the own code needed to be fast.** Three first forms were too slow. Each one got fast with a part that the plan gives the language in any case:
+
+| Function | First form | Change | Own / Julia, 10,000 elements |
+|---|---|---|---|
+| `sum` of floats | 4.21: the 32 sums in an array | the four rows are tuples, so they stay in the registers | 1.02 |
+| `string(::Int)` | 2.78 for one number: an array, then a text from it | a new text that the code fills, two digits in each step, and the number of digits from the bits | 0.98 |
+| `replace` of texts | 1.72: one byte after the other into an array | a copy of each block of bytes | 0.98 |
+
+So the machine of Giulia must give a new text that the code fills before another code reads it. The compiler must leave out the check of an index where the loop itself proves the index, and keep
+a tuple of floats in the registers.
+
+**The lines.** The lines of Julia count each method that the type analysis of Julia reaches from the call, also the ones that only an error reaches, such as the print of a message.
+[count-library-calls.jl](../../probe/count-library-calls.jl) counts them. Each line of the own code counts, except empty lines and comments.
+
+| Function | Own code, lines | Julia, methods and lines |
+|---|---|---|
+| `sum` | 65: 5 for integers, 60 for the order of floats | `Vector{Int}`: 120 and 233. `Vector{Float64}`: 123 and 236 |
+| `sort!` | 158 | `Vector{Int}`: 515 and 2,004. `Vector{Float64}`: 758 and 3,072. `Vector{String}`: 227 and 709 |
+| `map` | 9 | 81 and 176 |
+| `filter` | 11 | 166 and 525 |
+| `findfirst` | 11, and the texts | `==(x)` of a `Vector{Int}`: 47 and 81. `(::String, ::String)`: 192 and 539 |
+| `split` | 16, and the texts | `Char`: 418 and 1,513. `String`: 426 and 1,635 |
+| `join` | 22 | `Vector{String}`: 263 and 903. `Vector{Int}`: 348 and 1,234 |
+| `replace` | 52, and the texts | `Pair{String,String}`: 459 and 1,561. `Pair{Char,Char}`: 451 and 1,462 |
+| `push!` | 9 | 122 and 317 |
+| `string(::Int)` | 29 | 217 and 673 |
+| the texts, which `findfirst`, `split` and `replace` share | 129 | |
+| all ten | 511 | |
+| the machine: the room of an array, `memchr`, `memcmp` and a copy of bytes, which are C in Giulia | 50 | |
+
+**Rules of Julia that the own code copies.** The code of Julia has these rules, and a simple function does not:
+
+- A pattern of one character is found as a character, so it must start a character of the text. A longer pattern is found as bytes, also in the middle of a character, in a text with bytes that are
+  no character.
+- `findfirst` of a text gives a range whose end is the first byte of the last character of the pattern.
+- An empty part of `split` has the place 0 in its text, and not the place where it is.
+- `sort!` puts each `NaN` at the end, in the order of the list, and `-0.0` before `0.0`.
+- `sum` of floats has the order above.
+
 ## 4. What the language gets
 
 | Part | Syntax |
@@ -96,7 +201,8 @@ Two functions with one name count as one. The count reads a macro call as it is 
 ## 5. The values
 
 **Floats.** Each operation is the one of the processor, in the order of the program. The compiler never changes the order, and it never joins two operations to one that rounds
-in another way. So the result has the bits of Julia. The tests compare bits, and not the printed number.
+in another way. So the result has the bits of Julia. The tests compare bits, and not the printed number. Two `NaN`s are equal, because LLVM
+gives no rule for the bits of a `NaN` that an operation makes (decision 9).
 
 **Characters and texts.** A character has the 32 bits of Julia. An index into a text counts bytes, as in Julia, so `text[3]` can be an error in the middle of a character.
 
@@ -172,7 +278,8 @@ function Base.sum(items::Vector{T}) where {T}
 end
 ```
 
-**This code is wrong for floats.** Julia adds a long list of floats in parts, so the last digits differ. The test against Julia finds this, and the function must add in the same order. This is why
+**This code is wrong for floats.** Julia adds a long list of floats in parts, so the last digits differ. The test against Julia finds this, and the function must add in the same order. The
+order has rows of 8 floats on each processor (decision 10). This is why
 each function has such a test.
 
 **The copies from Julia.** The licences were read in `THIRDPARTY.md` and in the files of Julia 1.14:
@@ -203,13 +310,17 @@ The compiler itself uses the old language until the end of this plan. Its own ta
 
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit.
 
-- [ ] **Step 1: the probe.** Ten functions of the library in our own code, as ordinary Julia functions with other names: `sum`, `sort!`, `map`, `filter`, `split`, `join`, `replace`, `findfirst`, `push!` and `string` for whole numbers.
+- [x] **Step 1: the probe.** Done on 2026-12-19. [Section 3](#what-the-probe-of-step-1-showed) has the results. The plan stopped here for two decisions of the owner. The owner decided both on
+  2026-12-20: two `NaN`s are equal (decision 9), and `sum` of floats has rows of 8 on each processor (decision 10). Ten functions of the library in our own code, as ordinary Julia functions with other names: `sum`, `sort!`, `map`, `filter`, `split`, `join`, `replace`, `findfirst`, `push!` and `string` for whole numbers.
   Each one runs beside that of Julia.
   *Done when* this plan has their lines and their times, and 10,000 random arguments for each function give equal results. **If a function can not be equal, or needs more than 1.5 times the time of Julia, the plan stops for a
   decision of the owner.**
-- [ ] **Step 2: the values.** Floats, characters, symbols, tuples, named tuples, and the copies for floats.
+- [ ] **Step 2: the values.** Floats, characters, symbols, tuples, named tuples, and the copies for floats. Started on 2026-12-20 on the branch
+  `values-step-2`. [Section 13](#13-the-design-of-step-2) has its design and its parts. Parts 1 to 5 are on `main` since 2026-12-20: the
+  owner chose to land them and to let parts 6 and 7 wait for step 4 of plan B.
   *Done when* 3,000 random programs with these values give the result of stock Julia, with equal bits for floats.
-- [ ] **Step 3: the arguments.** Section 6.
+- [ ] **Step 3: the arguments.** Section 6. Started on 2026-12-20 on the branch `values-step-3`, without the rows that need tuples. [Section 14](#14-the-design-of-step-3) has its design and its parts.
+  Parts 1 to 4 are done on 2026-12-20. The two rows that need tuples, `f(items...)` and `draw(text; options...)`, wait for part 6 of step 2.
   *Done when* each row of the table of section 6 comes from the real server, and each rule has a test that compares with stock Julia.
 - [ ] **Step 4: texts, lists from a rule, and print.** The other rows of section 4, with regular expressions.
   *Done when* each row has a test that compares with stock Julia. *Needs* the closures and the type parameters of plan B.
@@ -259,3 +370,411 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **The library grows without an end.** The editor calls 1,394 methods. If our own functions need much more code than expected, a copy of the Julia function can be better. The report of step 5 has the lines of both.
 - **A new version of Julia** can change a result, for example the print of a type. The tests name the version that they compare with.
 - **Two programs with different versions of one function of the library.** Each one is correct for itself. A `merge` brings the fix, and `compare` shows the difference.
+
+## 13. The design of step 2
+
+These points are proposals of the assistant, written on 2026-12-20 before the code. The sections above do not decide them.
+
+**The base.** Step 2 starts from `main` at 3d3619c, the merge of the branch `runtime-selection` of plan B on 2026-12-20. So floats, characters and
+symbols in a place of an open type have the boxes of plan B.
+
+**The order of the parts.** The parts that need no later step of plan B come first. Tuples and named tuples come last, because their types have
+parameters, such as `Tuple{Int,String}`, and step 4 of plan B gives the parameters of a type. If step 4 of plan B is not on `main` when part 6 starts,
+the step stops for a decision of the owner.
+
+**The parts.** Each one ends with its tests green, the documents up to date, and one commit.
+
+- [x] **Part 1:** whole numbers of 8 and 16 bits, and `-x`. Done on 2026-12-20.
+- [x] **Part 2:** floats in the compiler and in the run process. Done on 2026-12-20, in one commit with part 3.
+- [x] **Part 3:** the print of a float, which is the copy from Julia. Done on 2026-12-20.
+- [x] **Part 4:** characters. Done on 2026-12-20.
+- [x] **Part 5:** symbols. Done on 2026-12-20.
+- [ ] **Part 6:** tuples and named tuples.
+- [ ] **Part 7:** 3,000 random programs with all these values, and the decisions.
+
+### Part 1: whole numbers of 8 and 16 bits, and `-x`
+
+| What | Rule |
+|---|---|
+| types | `Int8`, `Int16` and `UInt16` are new types of numbers, as the five of today. The names `Int64` and `UInt` stay outside the language, because a type has one name. |
+| `-x` | The minus before a value is in the language for each number. It is `0 - x` for a whole number, and the instruction `fneg` for a float of part 2. So `-0.0` keeps its sign, as in Julia. |
+| print | `Print.c` writes `Int8` and `Int16` as numbers, and `UInt16` as `0x0005`, as `repr` of Julia. |
+
+The new fixed names change the numbers of the names after them. The store does not change, as with `hasmethod` of plan B.
+
+What the implementation found:
+
+- The kinds of a value in the description of a type had a constant for each plain type in `Request.gl`. Now the place of a type in the list of
+  `get_value_kind` gives its kind, and only the kinds of an array and of a struct have a constant. So a new plain type adds one entry to that
+  list, to `enum Kind` of `Print.c`, to `TypeKind` of `TracedRun.h` and to `StateType` of `ProgramRun.c`, with the lists of the server and of
+  the Julia package that read them.
+- A change of type with two signed types adds 2^(bits − 1) to the value and compares it with 2^bits, so one test finds a value that does not
+  fit at both ends.
+- In C, `Bool`, `UInt8` and `UInt16` go with `zeroext`, and `Int8` and `Int16` with `signext`, as the calling convention of C needs.
+- The comparison with Julia found a program where `-x` stands after a text: `-"a"f(1)`. Julia reads it as a product. Before, the message
+  of `-` made the language stricter there. Now the parser gives the message ``write `*` between a number or a text and the value after it``,
+  and the comparison knows it as a form of Julia that the language does not have.
+- `SeedTest` needs 47 to 56 s of its limit of 60 s when all 37 files run together. The part did not measure whether that is new.
+
+### Part 2: floats in the compiler and in the run process
+
+| What | Rule | Why |
+|---|---|---|
+| types | `Float64` and `Float32`. A float has no pointer, so the search for free memory does not read it. | |
+| values | `Inf`, `NaN`, `Inf32` and `NaN32` are names of the language. | the editor uses `Inf` |
+| a literal | `1.5`, `.5`, `1.`, `1e3`, `1_000.5`, `1.5f0`, also with a sign before it. Hexadecimal floats are not in the language. | |
+| the tree | The node `NODE_FLOAT` holds the number of its written text in the table of names. The printer writes this text back. | the tree holds the file exactly |
+| the bits of a literal | The compiler computes the exact value of the decimal text with whole numbers of any size, and rounds it to the nearest float, ties to even. A literal that is too large is an error, as in Julia. A literal that is too small is zero, as in Julia. | The compiler uses the old language until the end of this plan, so it has no floats and can not call `strtod`. Each correct read gives the same bits. Before the code, 1,050,105 texts with three seeds gave the bits of the parser of Julia, also at the exact middle between two floats. |
+| operations | `+`, `-`, `*`, `/`, `-x`, `<`, `<=`, `>`, `>=`, `==`, `!=`, `===` for two floats of one type. `/` of two whole numbers of one type gives a `Float64`, as in Julia. | The language changes no type by itself, so `1.5 + 1` stays an error. |
+| `===` and `objectid` | by the bits | as in Julia |
+| the order | The LLVM text has no flag of fast math, so LLVM never joins two operations and never changes their order. | section 5 |
+| conversions | `Float64(x)` and `Float32(x)` of each number. `Int(x)` and each other whole type of a float: the run ends when the float is not whole or does not fit, with a message that starts as the one of today. | as `InexactError` of Julia |
+| `reinterpret` | `reinterpret(UInt64, x)` and back, for two types of one size. | the tests compare bits with it |
+| `sqrt` | the instruction of the processor. A negative number ends the run, as `DomainError` of Julia. | |
+| `round` | `round(x)` to the nearest whole float, ties to even, and `round(Int, x)` with the check of `Int(x)` | the editor uses both |
+| `^` with a whole exponent | The rules of `literal_pow` of Julia for a literal exponent, then the compensated squaring of `pow_body`, as a function of the run process in C. An exponent outside of -4,096 to 24,576 ends the run, because Julia uses its `log` and `exp` there, which are not in this plan. `Int ^ Int` is the squaring of Julia, and a negative exponent ends the run, as `DomainError`. | A literal `2` or `3` is the most frequent exponent in the editor. |
+| `muladd` in a copy | a multiplication and then an addition. `fma` is an exact `fma` of the run process. | Stock Julia does not join them here: 6,000,000 random powers in C give its bits with this rule, and 11 % of them differ with `fma`. The C code joins nothing, so its result is one on each processor. |
+| `^` of two floats | not in the language. The compiler says so. | It needs the `log` and `exp` of Julia. A program that needs it brings it in, as decision 1 says. |
+| a call of C | takes and gives floats | `strtod` for the library later |
+| the C code | `runtime/compile.sh` gives `-ffp-contract=off`, so the C compiler joins no two operations either. | |
+
+The random programs of the language get floats in variables, fields and arrays. A run gives a float as the text of its bits through
+`reinterpret`, and a `NaN` as the text `NaN`, because two `NaN`s are equal (decision 9). `run_in_julia` maps a `DomainError` to the message of
+the run process.
+
+What the implementation found, and the choices of the assistant in it:
+
+- **Parts 2 and 3 are one commit.** The print of a result needs the print of a float, so the tests of part 2 need part 3.
+- **The run process loads no `libm`.** `BuildTest` needs an executable that loads only `libc.so.6`, with no symbol after `GLIBC_2.35`. The C
+  library gives `fma`, `fmod` and `pow` only in `libm`, and `fmod` there needs `GLIBC_2.38`. So
+  [FloatArithmetic.c](../../runtime/FloatArithmetic.c) has an exact `fma` and an exact remainder of its own, and the print computes `10^k` by
+  multiplication. An exact result has one value, so it is the result of the processor: [float-arithmetic.c](../../probe/float-arithmetic.c)
+  gives the bits of the `fma` of the processor for 60,000,000 random sums, 4,832,301 of them where two roundings give another result, and the
+  bits of `fmod` for 30,000,000 random remainders.
+- **The C copies against Julia.** [float-copies-against-julia.jl](../../probe/float-copies-against-julia.jl) gives the bits of `^` of Julia for
+  6,000,000 random powers, and the texts of `repr`, `string` and an element of an array for 6,000,000 random floats and each 997th bit pattern
+  of `Float32`.
+- **The size of the small run process.** The floats add 13,176 bytes of code to it: 75,904 bytes in place of 62,728. The limit of 60,000
+  bytes of the probe `executable-measures.jl` is passed on `main` already.
+- **`round` needs no call.** `round(x)` adds and subtracts 2^52 (2^23 for `Float32`) with the sign of `x`, for a value below that size.
+  `round(T, x)` then has the check of `T(x)`.
+- **`sqrt` is `llvm.sqrt`**, through a helper text that is a `declare` line. A negative number ends the run first.
+- **`sqrt` and `round` take only a float**, and the exponent of `^` is an `Int`. Julia takes more. The compiler says
+  ``write `Float64(x)` first``.
+- **LLVM computes `0.0 / 0.0` as a positive `NaN`**, and the processor and Julia make a negative one. So `===` of two `NaN`s can differ from
+  Julia. Decision 9 covers this: the tests take two `NaN`s as equal.
+- **The precedence of `^`.** The comparison with Julia found `-(x) ^ 2`, which Julia reads as `-(x ^ 2)`. A minus, a plus or a `!` before a
+  value now takes the whole power, also after a line end in parentheses, and the printer writes `(-2) ^ 2` and `(x ^ y) ^ z` with
+  parentheses.
+- **A point after a number.** The comparison with the parser of Julia found `1.+x`, `1.5.x` and `1e5.a`, which Julia rejects. The tokenizer
+  now gives the message ``write a digit after the point of a number, such as `1.0`, and no point right after a number``.
+- **New faults** come after the faults of today, as 12 to 14: a float that does not fit, `sqrt` of a negative number, and an exponent that the
+  language does not compute.
+- **The state of a program that runs** writes a float as `string` of Julia, a number of JSON, and `NaN`, `Inf` and `-Inf` as texts.
+- **The random programs** get floats in variables, fields, arrays, constants, operations, conversions, `sqrt`, `round`, `^` and `reinterpret`.
+  The exponent of a float is from -63 to 63 there. 400 rounds of the comparison `language`, with 48,000 calls, gave no difference, and so did
+  `memory`, `printer`, `executables` and `questions`.
+- **The comparison `reader`** found 11 other differences in 200 rounds, in texts with no float, no `^` and no point after a number: `\`, `~`
+  and `:` as the name of a field, `&&=` and `&&==`, a text right after a field, `48true`, `:>` and an `end` that is missing. They are not
+  in this part.
+- **`SeedTest` is near its limit of 60 s.** It needs 51.1 s alone. When all 37 files run together, it needed 60.4 and 55.9 s in part 1, and
+  61.3 and 62.3 s now, because the old seed in git compiles a larger compiler. The other 36 files pass. A new limit for this file, or a faster
+  seed, is a decision of the owner.
+
+### Part 3: the print of a float
+
+The print of a value in `Print.c` is a copy of the rules of `show` in Julia. A float gets the same: the shortest digits of Ryū and the form of
+`writeshortest` from `base/ryu/` of Julia, written in C, with their notice in `THIRD-PARTY.md`. So a test that gives a float shows `1.0e16`,
+`0.0001`, `1.5f0` and `[1.5f0, 2.0f0]`, as `repr` of Julia. The language has no `Float32[...]`, so `InstanceTest` writes an array of `Float32`
+with `[1.5f0, 2.0f0]`. The tables of the powers of five come from exact whole numbers at the first use, so
+the repository holds no generated table and no script that makes one. Before the code, the C copy gave the texts of `repr`, `string` and an element
+of an array for 12,307,891 floats, with 0 differences: 4,000,000 random ones of each type with two seeds, and each 997th bit pattern of `Float32`.
+`string(x)` in a program uses the same C code in step 4.
+
+**Rejected:** the print of a float in the language itself, as a function of the library. A program can not define `string` before step 5 gives
+the library its branch, and the print of a test result is in C already.
+
+### Part 4: characters
+
+| What | Rule |
+|---|---|
+| the type | `Char` has the 32 bits of Julia: the bytes of the character in UTF-8, from the highest byte. So a character can hold bytes that are not UTF-8, as in Julia. |
+| values | `'a'`, `'\n'`, `'é'`, and the other forms of `\` that a text has |
+| operations | `==`, `!=`, `<`, `<=`, `>`, `>=`, `===`, `Char(n)`, `UInt32(c)` and `Int(c)` |
+| a text | `text[index]` gives the character that starts at the byte `index`. An index in the middle of a character ends the run, as `StringIndexError` of Julia, and an index outside, as `BoundsError`. `for character in text` goes over the characters. |
+| print | `'a'` and its escapes, as `repr` of Julia. `Print.c` has the rules of the escapes of a text already. |
+
+What the implementation found, and the choices of the assistant in it:
+
+- **The rules come from Julia 1.14.** `Base/char.jl` and `Base/strings/string.jl` give `Char(::UInt32)`, `UInt32(::Char)`, `show` of a
+  character, `getindex`, `iterate` and `thisind` of a text. `UInt32(c)` of Julia 1.14 checks only that the bytes are a form of UTF-8, and
+  not that the form is the shortest one. So `Int('\xc0\x80')` is 0 there, and in the run process too. Only a character whose bytes are no
+  form of UTF-8 ends the run.
+- **The node.** `NODE_CHARACTER` holds the 32 bits in `name`, as a number. The printer writes the character from them, with the escapes of
+  a text, as it writes a text. So `'''` prints as `'\''`, and `'\"'` as `'"'`.
+- **The forms of a character are the forms of a text**, and `\'`. `'\x41'`, `'\u41'`, `'\0'` and `'\e'` are errors with the message
+  ``a character has the form `'a'` ...``, as are a control byte other than a tab, the byte 127, and the letters that change the direction
+  of a text. A text of the language has the same rules.
+- **The work of a character is in functions of LLVM, not in the machine.** Six helpers of `LlvmHelper.gl` are copies of the code of
+  Julia, with `llvm.ctlz.i32` and `llvm.cttz.i32` for `leading_ones` and `trailing_zeros`. The machine keeps its 23 addresses, and the run
+  process gets no new function for the code.
+- **New faults** come after the faults of part 2, as 15 to 17: a code point from 0x200000 on (`CodePointError`), a character with no code
+  point (`InvalidCharError`), and an index in the middle of a character (`StringIndexError`). An index outside of the text is the fault of
+  an index of an array. `run_in_julia` maps the three errors of Julia to the messages of the run process.
+- **The type of LLVM comes from the count of bits.** With `Char` in the chain of `get_plain_llvm_type`, LLVM made a table of the
+  addresses of the texts, and the build of the compiler stopped with ``CodeBlockException: the code needs the section .data.rel.ro``. A
+  block has only sections that the code can not write. Now a whole number and a character get their type from `get_whole_llvm_type` with
+  their bits.
+- **`<` of two characters** compares the bits without a sign, as Julia does. `Char` is no number, so `'a' + 1` and `'a' < 1` stay errors.
+- **`text[index] = character` is an error** with its own message, because a `String` of Julia can not change.
+- **The state of a program that runs** writes a character as a text of JSON with its `repr` of Julia, such as `"'a'"`.
+- **The random programs** get characters in variables, fields of structs that can not change, arrays and constants, from literals,
+  `Char(UInt8)`, `Char(n)`, a text index and a loop over a text, with `Int(c)` and the comparisons. 400 rounds of the comparison `language`,
+  with 48,000 calls, `memory` 40, `executables` 10, `questions` 10 and `printer` 100 gave no difference.
+- **The comparison `reader`** found 15 differences in 100 rounds, none with a character. They are the gaps of part 2: a text right after a
+  field, `::` before a line end, `1false`, and a sign as the name of a field, now also `$` and `..`.
+- **`ReaderComparisonTest`** counts the message ``a character has the form `'a'` ...`` as a form that the language rejects on purpose,
+  as it counts the message of a text.
+- **The tests.** All 37 files pass, with 70,115 checks. `SeedTest` needed 59.1 s in the full run and 51.9 s alone, against its limit of
+  60 s. With a comparison beside it, it needed 60.4 s.
+
+### Part 5: symbols
+
+| What | Rule |
+|---|---|
+| the type | `Symbol`. A value is a number for its text in each process (decision 5). |
+| values | `:size`, and `Symbol(text)` |
+| the table | The run process keeps a table from a text to its number. The machine code holds the text of a `:size`, and it gets its number at its first use. A process that starts as a copy keeps the table. |
+| operations | `===`, `==`, `!=`, and `string(symbol)` in step 4 |
+| print | `:size`, and `Symbol("a b")` for a text that is no name, as `repr` of Julia |
+
+No symbol number goes into the store or into a result. `objectid` of a symbol comes from its text.
+
+What the implementation found, and the choices of the assistant in it:
+
+- **A symbol is the address of its record**, as an `i64`, as `jl_sym_t*` is in Julia. The record is in the memory of C: 8 zero bytes, the
+  text with its count, and 8 zero bytes. It is never freed. So a copy of the process keeps each symbol, and a traced run, which holds both
+  programs in one process, shares the table. `===`, `==` and `!=` compare the two numbers.
+- **The code keeps no symbol.** The table above says that the code gets the number of `:size` at its first use. A block has no section that
+  the code can write, so the code has no place to keep the number. Each evaluation of `:size` gives its constant text to the new entry 24 of
+  the machine, `find_symbol`, which finds the record by the hash of the text. The machine has 24 addresses now.
+- **`objectid` of a symbol** is the hash of its text, mixed with its type. So it is the same in each process, and it is not the number of
+  the text.
+- **A text with the byte 0** ends the run with the new fault 18, `FAULT_SYMBOL`, and the message gives the place of the byte. Julia gives
+  `ArgumentError`. Only the machine knows this fault, so `LlvmHelper.gl` has no number for it.
+- **The print copies `show` of Julia 1.14.** `show_quoted_sym` writes `:(==)` for 7 symbols, `:name` for a name and for an operator, and
+  `Symbol("…")` for each other text. A name follows `isidentifier`, and an operator follows `operator?` of the parser of Julia: a text cut
+  at its first suffix character, such as `′`, is an operator when the rest is one that takes a suffix. `Print.c` copies `u8_nextchar` of
+  the parser, so a byte that is no UTF-8 gives the same result. The 8 zero bytes after the text let `u8_nextchar` read past its end, as it
+  does in Julia.
+- **The tables come from the parser of Julia.** `test/make-symbol-text.jl` asks `jl_id_start_char`, `jl_id_char` and
+  `jl_op_suffix_char` for each code point, and `jl_is_operator` for many candidates, which gives 1,318 operators, 1,240 of them with a
+  suffix. It checks its list against 2 million random texts. The symbols of the parser are a tree that is not balanced, so the script asks
+  in a random order: in the order of the code points, it ran for more than 10 minutes. A probe compared the print of 2.3 million random texts
+  with `repr` of Julia, and found no difference.
+- **The reader takes `:name`** where the name is no keyword. Julia also reads a keyword, an operator, a number and a value in brackets after
+  `:`, such as `:end`, `:+`, `:1` and `:(a)`. The reader rejects them with the message ``a symbol has the form `:name` ...``, and
+  `ReaderComparisonTest` counts it as a form that the language rejects on purpose. `Symbol(text)` takes a `String`.
+- **Not in this part:** `<` of two symbols, `string(symbol)` and `hash`. Julia orders two symbols by their texts. `string` comes with step 4.
+- **The state of a program that runs** writes a symbol as a text of JSON with its `repr`, such as `":size"`.
+- **The random programs** get symbols in variables, fields of structs that can not change, arrays and constants, from literals and from
+  `Symbol(String)`, with `==`, `!=`, `===` and `!==`. Their description is the place of the symbol in a list of known symbols.
+- **The comparison `reader`** found 16 differences in 100 rounds, none with a symbol. They are the gaps of part 2, now also `/` as the name
+  of a field. A first version of the reader took no sign after `:`, and the seed 1075 found `!:.is_known`, which Julia reads as the
+  symbol `.`.
+- **The tests.** All 37 files pass, with 70,464 checks. `SeedTest` needed 59.2 s, against its limit of 60 s. The comparisons `memory` 40,
+  `executables` 10, `questions` 10 and `printer` 100 gave no difference.
+- **The comparison `language` found a fault of LLVM 23**, and not of this part. 400 rounds with 48,000 calls gave one difference, the seed
+  1333: `sqrt((Int16(0) / f2(Int32(7))) * (Int16(0) / f2(Int32(7))))`, where `f2` gives 0, is `+0.0` in Giulia, and `NaN` in Julia. The
+  new types of this part change the random programs of each seed, so the 400 rounds of part 4 did not have this program. InstCombine of
+  LLVM 23 changes `fdiv double 0.0, (sitofp i16 %a)` into `copysign(0.0, ...)` when an `fmul` takes two such results, and then gives the
+  `fmul` the flags `nnan ninf`. For `%a` = 0 the result is `0.0` in place of `NaN`. This text for LLVM shows it with `opt -passes=instcombine`:
+
+  ```llvm
+  define double @h(i16 %a, i16 %b) {
+    %x = sitofp i16 %a to double
+    %d = fdiv double 0.0, %x
+    %y = sitofp i16 %b to double
+    %e = fdiv double 0.0, %y
+    %p = fmul double %d, %e
+    ret double %p
+  }
+  ```
+
+  `opt` of LLVM 20 and 21 keeps the `fdiv`, and `opt` of LLVM 23.0 changes it. Stock Julia has the same fault:
+  `h(a::Int16, b::Int16) = (Int16(0) / a) * (Int16(0) / b)` gives `h(Int16(0), Int16(0))` = `0.0` on 1.14.0-beta2 with LLVM 23.1.4, and
+  `NaN` on 1.12.7 with LLVM 18. The program of the seed gives `NaN` in Julia only because Julia calls `f2` and does not copy it into the
+  caller. LLVM knows the fault as llvm/llvm-project#246503, with a `sitofp` divisor in a comment. LLVM fixed it on `main` with bcb4e7d061
+  (#202482), and LLVM 23.1.8 has it. The LLVM of Julia, `julia-23.1.4-4`, does not have it. The owner chose on 2026-12-20 to land parts 1
+  to 5 with this fault open.
+
+### Part 6: tuples and named tuples
+
+The design of this part comes after step 4 of plan B, which gives the parameters of a type. Section 5 has the rules that stay: a tuple of known
+types is a struct without a name, and a named tuple has its names in its type.
+
+### Part 7: the proof of the step
+
+3,000 random programs with all values of this step give the result of stock Julia, with equal bits for floats. The decisions of the parts go into
+`architecture-decisions.md`, and the language document and the anatomy get the new values.
+
+## 14. The design of step 3
+
+These points are proposals of the assistant, written on 2026-12-20 before the code. The owner chose on 2026-12-20 to start step 3 before step 2
+ends, without the two rows that need tuples: `f(items...)` and `draw(text; options...)`. They come after part 6 of step 2.
+
+**The model is the default constructor.** Its slot `new Row(String, Int)` has no definition, and `ASK_TREE` makes its tree from the struct.
+The small codes of this step are such made slots. The checker and the writer of LLVM then treat them as each other function.
+
+**The text.** Julia reads all these forms, and the printer writes the first form of each:
+
+| Form | Example |
+|---|---|
+| a default value | `function f(a::Int, b::Int = 2)` |
+| a keyword with a default value | `function draw(text::String; color::Int = 0, size::Int = 12)` |
+| a keyword without a default value | `function draw(text::String; size::Int)`. A call must give it. |
+| a call with keywords | `draw("b"; size = 14)`, also `draw("b", size = 14)` and `draw("b"; size)` |
+
+**The slots.** A method keeps its slot from the types of all its positional arguments, such as `draw(String)`. The store and the definition
+do not change.
+
+| Slot | What its code does |
+|---|---|
+| `f(Int, Int)`, the slot of `f(a::Int, b::Int = 2)` | the body, as today |
+| `default f(Int)` | a made method: it computes `b = 2` and calls `f(a, b)`. `list_methods` adds it, as it adds a default constructor, so the selection and `hasmethod` see it. A person sees it as `f(Int)`. |
+| `draw(String)`, the slot of the definition with keywords | the small code for a call without keywords: it computes each default value and calls the body |
+| `draw(String; color::Int, size::Int)` | the body: the positional arguments, then the keywords in the order of their names |
+| `draw(String; size::Int)` | the small code for a call that gives `size`: it computes `color` and calls the body |
+
+- **A call with keywords** first finds its method by the positional values, as a call without them. Then it calls the slot of that method
+  with the names of the keywords that it gives, in the order of the names, and with the types that the method declares. So the order of
+  the keywords in a call changes nothing, and the keywords do not select the method, as in Julia.
+- **The caller checks the keywords**, and an error has its place at the call: a keyword that the method does not have, a value of another
+  type, and a keyword without a default value that the call does not give.
+- **A small code computes the default values in the order of the definition,** so a default value can use each argument before it.
+- **A small code is never copied into its caller.** A copy makes the caller compile again when a default value changes.
+- **The definition is checked as the body.** So an error in the body or in a default value has its place in the definition, as today. The
+  small codes have no errors of their own.
+
+So a new default value changes only the small codes that compute it, and a new keyword changes the body and the small codes. A caller reads
+only the result type of the slot that it calls, so it compiles again only when that type changes.
+
+**Limits of this step.** A call with keywords or with fewer positional values, whose method only the run can select, is an error. A method
+with keywords or default values is no test, also when it has no positional argument. A method with keywords has no conditions yet.
+
+**The parts.** Each one ends with its tests green, the documents up to date, and one commit.
+
+- [x] **Part 1:** the text. The parser, the reader and the printer take the forms above, and `JuliaReader.jl` compares them with Julia. The
+  checker rejects them with the message that part 2 and part 3 remove. Done on 2026-12-20:
+  - **The tree.** A keyword is the new node `NODE_KEYWORD`. In a call, its name is the name of the keyword, and its child is the value. In a
+    definition, its name is 0, and its child is the typed name, with the default value as a second child or without one. A positional
+    argument with a default value is a typed name with the default value as its second child. `get_argument` gives the typed name of both.
+  - **The parser** takes the first `;` of a call or of a definition, and makes a keyword of each argument after it. A second `;`, and a `;`
+    with no keyword after it, are not in the language. Julia reads `f(a;)` as `f(a)`, but the printer can give only one text for a tree, so
+    the language takes one form.
+  - **The reader** makes a keyword of each `name = value` in a call, and gives `; size` the value of the variable `size`. It checks the order
+    of the arguments, the default values with the names of the arguments before them, the names of the keywords of a call, and a keyword of
+    a function of the language. A call with such an error gives one message and no message about its other parts.
+  - **The printer** writes each keyword after the `;`, so `f(a, b = 1)` prints as `f(a; b = 1)`, and `f(a; b = b)` prints as `f(a; b)`.
+  - **`JuliaReader.jl`** describes a keyword as `(kw name value)`. It rejects what Julia rejects later than its parser: a keyword without a
+    name, such as `; ::Int`, and an argument without a default value after one with a default value.
+  - **The tests.** All 39 files pass on the `main` of 2026-12-20 (d8cb361), with 70,518 checks. `LanguageText.jl` has 21 new pieces with
+    `;`, `=` and keywords. The comparison `reader` found 7 differences in 100 rounds, none with a keyword: they are the gaps of part 2 of
+    step 2, a text right after a field, and `..`, `%` and `~` as the name of a field. A first round found `; ::LlvmWriter`, which Julia
+    reads and then rejects, and `JuliaReader.jl` now rejects it too. The comparison `printer` gave no difference in 20 rounds.
+  - **SeedTest** needed 61 s before the rebase onto d8cb361, which splits the tests of a clone into three files. A measure of each step
+    gave the same 47 s for the first test set on `main` and on the branch, so part 1 adds no time to the start of a clone.
+- [x] **Part 2:** default values of positional arguments, with the made methods `default f(…)`. Done on 2026-12-20:
+  - **The methods of a call.** `list_call_methods(program, name, count)` gives the methods that a call with `count` values can call: the
+    methods with as many arguments, the made slot `default f(…)` of each method with more arguments whose other arguments all have a default
+    value, and the default constructor. It reads the trees only of the methods with more arguments, so an edit of another method changes no
+    selection. `compute_selection` and `find_possible_methods` use it. `list_methods` stays for the other questions: whether a function has a
+    method, and the methods that an error names.
+  - **The made tree.** `make_default_tree` finds the method in `ASK_METHODS`: the first one with more arguments whose first types are those of
+    the slot. Its tree has the first arguments, an assignment of each default value in the order of the definition, and the call with all
+    values: `return f(a, b)`, or `f(a, b)` alone when the method gives no value. An argument without a name gets the name `argument 1`, with
+    its place, which no text can have.
+  - **The checks.** The checker of the definition checks each default value with the arguments before it, and its type must fit the type of
+    its argument. A made method can not have the types of another method of the function, because Julia keeps only the later one of the two:
+    the message is ``the default value makes a second method f(Int)``. A made method with no argument is no test.
+  - **Two kinds of made slots.** `is_made_slot` says that a slot has no definition, and now includes `default f(…)`. The new `has_made_code`
+    says that the compiler makes the code from the slot itself, without a checked tree: a C function, a type, a slot of the selection and the
+    default constructor. The code for a traced run and the called slots of an explanation use it, so a method of default values has the code
+    and the calls of each other function there.
+  - **A change of the design.** A call with values of open types and fewer values works: the run selects the made method as each other
+    method, with the entries `open default f(…)` and `boxed default f(…)`. So the limit of this step holds only for keywords.
+  - **The tests.** All 39 files pass, with 70,514 checks. `CheckerTest` has the test "a default value gives a method of default values".
+    `LanguageProgram.gl` has `run_default_values`, which gives the result of stock Julia with and without copies, also for a call with a value
+    of an open type. The comparisons `language` 100, `questions` 20 and `memory` 10 gave no difference. `servers` 10 found 2 differences,
+    with the seeds 1003 and 1009, and `main` d8cb361 has the same two: an error about a `provides` that only the server in Julia gives.
+- [x] **Part 3:** keywords: the body, the small codes and the checks of the caller. Done on 2026-12-20.
+  - **Open question to the owner, 2026-12-20:** how a caller gets a keyword error at its call. The two sentences "a caller reads only the
+    result type of the slot that it calls" and "the caller checks the keywords" above can not both hold, because the caller then does not
+    know the keywords of the method. The proposal of the assistant: the slot of a call is named by the types of its values, also for the
+    keywords, as `draw(String; size::Int)` (decision 19). The result type of this slot is a type, or the text of the error for the call, such
+    as "draw(String) has no keyword weight". The four readers of `ASK_RESULT_TYPE` handle this text. Other ways: a new question with the
+    keywords of a method, which each call must read, or a stop of the run, as in Julia.
+  - **The answer of the owner, 2026-12-20:** "yes, the error in the result type of the slot".
+  - **The design of part 3.** These points are proposals of the assistant, written on 2026-12-20 after a read of the code and before the code:
+    - **The slot of a call** with keywords is `draw(String; size::Int)`: the types of the values before the `;`, then each keyword with the
+      type of its value, in the order of the call. A change of the design above: not in the order of the names. A small code calls the body
+      with a call of the same form, and with the order of the names, the small code of all keywords in another order than the definition
+      would call itself. Two calls that give the same keywords in two orders now have two small codes.
+    - **The three kinds of slots of a method with keywords.** The definition stays in `draw(String)`, and `ASK_TREE` and `ASK_FUNCTION` of
+      this slot are those of the whole definition, so its errors stay where the server and the tests read them. The code of `draw(String)` is
+      the small code for a call without keywords. The body is the slot with all keywords in the order of the definition and with their
+      declared types, `draw(String; color::Int, size::Int)`: its tree is that of the definition, and its `ASK_FUNCTION` is the answer of
+      `draw(String)`, so the body is checked once. Each other slot with the declared types of some keywords is a small code.
+    - **The result type of a slot with keywords** is the result type of the body, or `error: ` and the message, or `NO_FUNCTION` when the
+      call gives a value of another type that fits. Then the caller selects as for a call without keywords: `ASK_SELECTION` gives the slot
+      with the declared types, and the code makes a box where a keyword has an open type, as each other call does. So a caller reads two
+      answers, the result type of its slot and the selection, and none of them changes after an edit that keeps the result type and the
+      declared types.
+    - **The messages at the call:** "draw(String) has no keyword weight", "the keyword size of draw(String) needs Int, the call gives
+      Float64", and "draw(String) needs the keyword size". The last one is also the result type of `draw(String)` itself, so a call without
+      keywords gets it too.
+    - **A small code** has the arguments before the `;` and the keywords that the call gives as arguments, computes each other default value in
+      the order of the definition, and calls the body. No slot of a small code or of a body is copied into a caller.
+    - **Default values and keywords in one method,** such as `f(a, b = 1; k = 2)`: the slot `default f(Int; k::Int)` gives the keywords of the
+      call to `f(a, b; k = k)`, as in Julia, so the small code of `f(Int, Int)` computes the default values of the other keywords.
+    - **The limits of part 3:** a call with keywords takes values of exact types before the `;`, and a method with keywords has no conditions.
+      Each one is an error with a message. A method with keywords is no test, also when it has no argument before the `;`.
+  - **What the build found.** Built in the new file `Keyword.gl` of the compiler, with changes in `Reader.gl`, `Selection.gl`, `Checker.gl`,
+    `Question.gl`, `CodeText.gl` and `Summary.gl`, in `Explanation.gl` and `TestRun.gl` of the server, and in `Definition.jl`, `Reader.jl`
+    and `Questions.jl` of the package.
+    - **A change of the design: the answer of the definition.** The first build gave the body the answer of the definition. Then `ASK_CODE`
+      read the tree of each slot, to find the definition of a method with keywords and to check its small code. The test "a long chain of
+      calls" of `CheckerTest`, with 10,000 functions, then went over its limit of 3000 MB. `ASK_CODE` had 80,006 reads against 60,004 on
+      main, and the region of the program had 1373 MB against 1267 MB, because the compiler frees no parsed tree during a check. Now
+      `ASK_FUNCTION` of the definition `draw(String)` asks the answer of the body, which is checked in its own slot and finds the errors of
+      the definition. When the body is valid, the answer of the definition has the code of the small code for a call without keywords, and
+      the warnings and the uses of fields of the body, whose nodes are those of the definition. `ASK_CODE` reads only `ASK_FUNCTION`, as
+      before. The region now has 1295 MB, and `ASK_CODE` has 60,004 reads.
+    - **The result type of a slot with keywords** comes from the answer of the body. From the answer of the definition, the small code of a
+      method without a written result type waited for itself, and the check gave "shift_value(Int) calls itself and has no written result
+      type".
+    - **The errors of a check name the definition,** such as "down(Int) calls itself and has no written result type", and not the slot of
+      the body. In a circle the body has no answer yet, so the definition is checked in its own slot to give the error of the circle.
+    - **A keyword without a default value.** The small code of `frame_text(String)` calls `error("frame_text needs the keyword right")`,
+      because each definition must have a code. The first probe gave "there is no function" in the run. The checker gives the error at each
+      call that reaches this code.
+    - **A test.** The small code of `test_size(; size::Int = 1)` has no argument, and it gets no rule of a test.
+    - **The tests.** All 39 files pass, with 70,524 checks. `CheckerTest` has the test "a call with keywords calls the slot of the keywords
+      that it gives". `run_keywords` of `LanguageProgram.gl` gives `[5 7 2 6 6 3 13 5 1 10 16 1 20] / 0,6,3,4,<t>,[t],*t,7t,-t`, the result
+      of stock Julia, with copies and without them, and `run_default_values` too. The comparisons `language` 100, `questions` 20, `memory`
+      10, `reader` 4 and `printer` 4 gave no difference.
+- [x] **Part 4:** the proof. A test of the server shows each row of the table of section 6: what compiles after each edit. The random programs
+  get default values and keywords, and the comparisons `language`, `printer` and `reader` run. Decision 57 becomes "built". Done on
+  2026-12-20:
+  - **The test of the server** "an edit of a keyword compiles the body and the small codes, and no caller" of `LanguageServerTest` shows the
+    four rows. Another default value of `color` compiles `draw(String)` and `draw(String; size::Int)`, the two small codes that fill it in.
+    A new keyword compiles the new body and the three small codes. A change of the body compiles the body. A keyword less compiles the new
+    body and the small codes that remain, and the caller that gives the keyword gets "draw(String) has no keyword color". No edit compiles
+    a caller.
+  - **The random programs** of `RandomLanguageProgram.jl` give a quarter of the functions default values of their last arguments, and a
+    quarter of them one to three keywords, of which 30 % have no default value. A default value uses the arguments and the keywords before
+    it. A call gives some of the values with a default value, and the keywords in a random order, after a `;` or after a `,`. A run gives
+    its keywords in the short form `; k1`. A function whose methods have the types of another function gets another name.
+  - **The tests.** All 39 files pass, with 70,528 checks. The comparisons `language` 100, `memory` 10, `printer` 4, `reader` 4 and
+    `executables` 2 gave no difference. The reader pieces had default values and keywords since part 1.
+  - Decision 57 says "Built" since part 3, and now names these tests.

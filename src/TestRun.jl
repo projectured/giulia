@@ -15,15 +15,50 @@ are those of `Outcome` in `runtime/Runtime.h`.
 @enum TestOutcome passed failed stack_full time_over stopped crashed
 
 """
+Why a run stopped, as data: the kind of the fault, the slot of the method of a broken condition with the place of the condition in its part, and
+the text of the fault: that of `error`, the value of a broken `provides`, or what a fault of the language says. A run that did not stop has the
+kind 0 and no text.
+"""
+struct RunFault
+    kind::Int
+    slot::String
+    place::Int
+    text::String
+end
+
+const NO_FAULT = RunFault(0, "", 0, "")
+
+is_no_fault(fault::RunFault) = fault.kind == 0 && isempty(fault.text)
+
+"The fault from the numbers of an answer of a run process. `slots` gives the slot of each number of the program table."
+function read_run_fault(slots, kind::Integer, first_number::Integer, text::String)
+    Compiler.is_condition_fault(kind) || return RunFault(kind, "", 0, text)
+    return RunFault(kind, slots[mod(first_number, Compiler.CONDITION_PLACE_UNIT)], div(first_number, Compiler.CONDITION_PLACE_UNIT), text)
+end
+
+"Why a run stopped, with the long numbers of things that `show_names` turns into names. A broken condition has the text of the condition."
+function describe_run_fault(checked::CheckedProgram, fault::RunFault)
+    Compiler.is_condition_fault(fault.kind) || return fault.text
+    return @lock COMPILER_LOCK begin
+        questions = use_questions!(checked)
+        (; bound) = questions
+        definition = Compiler.show_definition(bound, Compiler.find_slot_thing(bound, Compiler.get_number!(questions.program.names, fault.slot)))
+        Compiler.describe_broken_condition(questions.program, definition, fault.slot, fault.kind, fault.place, fault.text)
+    end
+end
+
+"""
 The result of a test. `signal` is the signal of a crash, or 0. `used_slots` holds the function in each
-slot that ran for the test, also when the test did not end. `reason` says why a test stopped.
+slot that ran for the test, also when the test did not end. `selections` names each method that a call with values of open types
+selected, as `selected f(M)`. `fault` says why a test stopped.
 """
 struct TestResult
     test::String
     outcome::TestOutcome
     signal::Int
     used_slots::Set{String}
-    reason::String
+    selections::Set{String}
+    fault::RunFault
 end
 
 "The signature of a test: no argument, and a `Bool` as its result."
@@ -42,19 +77,37 @@ function run_tests(runtime_path::String, store::Store, code::CodeUse, tests::Vec
     header = [maximum(values(slot_numbers); init = 0), length(offsets), length(tests), only(code.callers),
               round(Int, time_limit * 1_000_000), copy_count]
     entries = [number for (slot, offset) in offsets for number in (slot_numbers[slot], offset)]
-    answer = run_process(`$runtime_path run-tests $(store.code_path)`, [header; entries; [slot_numbers[test] for test in tests]])
+    request = IOBuffer()
+    write(request, header, entries)
+    write_type_names(request, Pair{Int,String}[slot_numbers[slot] => name for (slot, name) in find_type_names(keys(offsets))])
+    write(request, [slot_numbers[test] for test in tests])
+    answer = run_process(`$runtime_path run-tests $(store.code_path)`, take!(request))
     numbers = collect(reinterpret(Int, answer))
     results = Dict{String,TestResult}()
     position = 1
     while position <= length(numbers)
-        test, outcome, signal, size, count = numbers[position:position+4]
-        used_slots = Set(slots[number] for number in numbers[position+5:position+4+count])
-        position += 5 + count
-        reason = String(reinterpret(UInt8, numbers[position:position+cld(size, 8)-1])[1:size])
-        results[slots[test]] = TestResult(slots[test], TestOutcome(outcome), signal, used_slots, reason)
+        test, outcome, signal, kind, first_number, _, size, count, selection_size = numbers[position:position+8]
+        used_slots = Set(slots[number] for number in numbers[position+9:position+8+count])
+        position += 9 + count
+        selections = read_selections(slots, numbers[position:position+selection_size-1])
+        position += selection_size
+        fault = read_run_fault(slots, kind, first_number, String(reinterpret(UInt8, numbers[position:position+cld(size, 8)-1])[1:size]))
+        results[slots[test]] = TestResult(slots[test], TestOutcome(outcome), signal, used_slots, selections, fault)
         position += cld(size, 8)
     end
     return [results[test] for test in tests]
+end
+
+"The names of the selections of a test, from the numbers of each row: the slot of `select`, the number of the types, and the types."
+function read_selections(slots::Dict{Int,String}, numbers::Vector{Int})
+    selections = Set{String}()
+    place = 1
+    while place <= length(numbers)
+        select, count = numbers[place], numbers[place+1]
+        push!(selections, make_selected_name(slots[select], [slots[type] for type in numbers[place+2:place+1+count]]))
+        place += 2 + count
+    end
+    return selections
 end
 
 describe_end(process::Base.Process) = process.termsignal == 0 ? "the exit code $(process.exitcode)" : "the signal $(process.termsignal)"

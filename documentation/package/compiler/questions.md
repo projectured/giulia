@@ -32,6 +32,8 @@ ASK_SOURCE ──> ASK_TREE ──> ASK_LAYOUT ──┐
 ASK_METHODS ──> ASK_SELECTION ──────────────────┘      ├──> ASK_COPY ──> ASK_CODE
 ASK_SETTING ───────────────────────────────────────────┘                    │
 ASK_LIBRARY ────────────────────────────────────────────────────────────────┘
+
+ASK_TREE, ASK_LAYOUT, ASK_SELECTION ──> ASK_LOCAL_FACTS ──> ASK_SUMMARY ──> ASK_FUNCTION of a method with a condition
 ```
 
 | Kind | Answer |
@@ -41,16 +43,18 @@ ASK_LIBRARY ──────────────────────�
 | `ASK_CONSTANTS` | the constants with a name. It is an input, and only the code of a function of C reads it. |
 | `ASK_NAME_ROLE` | what a name says to each other answer: if the program has the thing, and if it is the name of a test. Most new names change nothing here. |
 | `ASK_SETTING`, `ASK_LIBRARY` | a setting of the compiler; the version of a library of C. Both are inputs. |
-| `ASK_TREE` | the definition in a slot, without comments and places |
+| `ASK_TREE` | the definition in a slot, without comments and places. The compiler makes the tree of a default constructor `new Row(String, Int)` from the fields of its struct, and the tree of a method of default values `default f(Int)` and of a slot with keywords `draw(String; size::Int)` from the definition of its method. The tree of the body of a method with keywords is the definition. |
 | `ASK_LAYOUT` | the fields of a struct and its type in LLVM, or its errors |
-| `ASK_FUNCTION` | the result type, the called slots and the parts of the code of a function, or its errors |
-| `ASK_RESULT_TYPE` | only the type that a function gives. The answer is `-` for a slot without a function, and empty when an error hides the type. |
-| `ASK_SELECTION` | the methods that fit the slot of a call best, such as `width(Label)`: one method that wins, none when no method fits, or two and more without a winner. A call asks it only when no method has its exact types, so a new method changes only the calls where it wins ([decision 101](../../design/architecture-decisions.md#101-a-call-with-exact-types-gets-its-method-from-the-compiler)). |
+| `ASK_FUNCTION` | the result type, the called slots and the parts of the code of a function, or its errors; and its warnings, which block nothing: a call that can stop the run for two methods without a winner ([decision 112](../../design/architecture-decisions.md#112-a-call-that-can-stop-the-run-for-two-methods-without-a-winner-gets-a-warning)). The definition of a method with keywords, such as `draw(String)`, asks the answer of its body `draw(String; color::Int, size::Int)`, whose check finds the errors of the definition, so it is checked once. When the body is valid, the answer of the definition has the code of the small code for a call without keywords, and the warnings of the body. |
+| `ASK_RESULT_TYPE` | only the type that a function gives. The answer is `-` for a slot without a function, and empty when an error hides the type. An answer that starts with `error: ` is the error of each call of the slot, such as `error: draw(String) has no keyword weight`, and the caller gives it at its call. For a slot with keywords whose values have other types that fit, the answer is `-`, and the caller asks `ASK_SELECTION`. |
+| `ASK_SELECTION` | the methods that fit the slot of a call best, such as `width(Label)`: one method that wins, none when no method fits, or two and more without a winner. A call asks it only when no method has its exact types, so a new method changes only the calls where it wins ([decision 101](../../design/architecture-decisions.md#101-a-call-with-exact-types-gets-its-method-from-the-compiler)). A `hasmethod` asks it when the compiler knows each type, and the search for a warning asks it for the meets of a call with two methods. For a slot with keywords, the values before the `;` select the method, and the answer is the slot of this method with the declared type of each keyword whose value fits it. Its answer is also the key of a name `selected width(Label)` in the record of a test ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)). |
+| `ASK_LOCAL_FACTS` | the steps of the body of a method over its values, without the methods that it calls: what a value can be and hold, the changes, the calls, the result and the effects outside of the program |
+| `ASK_SUMMARY` | which objects of its arguments a method can change, which ones its result can be, which ones a new result can hold, and whether it has an effect outside of the program. It solves the local facts of each method that the method reaches, and reads no other summary ([decision 105](../../design/architecture-decisions.md#105-the-summary-of-a-method-comes-from-the-local-facts-of-each-method-that-it-reaches)). A condition that can change a value that existed before it gets an error. |
 | `ASK_COPY` | for a small function the answer of `ASK_FUNCTION`, and for each other function an empty text |
-| `ASK_CODE` | the slots whose numbers the code needs, and the whole text for LLVM of a function, with the copies of the small functions that it calls. For the slot of a C function, the text of the block that gives its address. For the slot of a type, the description of the type. |
+| `ASK_CODE` | the slots whose numbers the code needs, and the whole text for LLVM of a function, with the copies of the small functions that it calls. For the definition of a method with keywords, the small code for a call without keywords. For the slot of a C function, the text of the block that gives its address. For the slot of a type, the description of the type. For the four slots behind a call with values of open types and the block `has f(T)` of a `hasmethod`, their code or their block ([decision 106](../../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). |
 | `ASK_TRACED_CODE` | the text of a function for the report of a fault, which tells each call and each write |
 | `ASK_CALLER` | the text for LLVM of the code that calls a function of a signature from outside |
-| `ASK_REQUEST` | the answer about the code of a request of an instance: the variables that it gets and gives back, its value with the description of its type for the print, the offsets in its blocks, and its text for LLVM, or its errors |
+| `ASK_REQUEST` | the answer about the code of a request of an instance: the variables that it gets and gives back, its value with the slot of its type, whose description the print reads, the offsets in its blocks, and its text for LLVM, or its errors |
 | `ASK_COMPILER_PART`, `ASK_COMPILER_PARTS` | the version of one function of the compiler, which is an input; the versions of a set of them |
 
 The slot of a method has the name of its function and the types of its arguments, such as `wrap(Int)`. A C function has a slot such as
@@ -67,8 +71,8 @@ The slot of a method has the name of its function and the types of its arguments
    [StoredQuestion.gl](../../../server/StoredQuestion.gl)).
 4. **A computation** makes a new answer with a new record (`compute_record!`).
 
-The type of a function can depend on the next function, and so on. So the questions from `ASK_RESULT_TYPE` to `ASK_CODE` do not call each
-other. When such an answer is missing, the computation stops. A loop, `find_answer!`, computes the missing answer and then starts the computation
+The type of a function can depend on the next function, and so on. So the questions from `ASK_RESULT_TYPE` to `ASK_CODE`, `ASK_LOCAL_FACTS`
+and `ASK_SUMMARY` do not call each other. When such an answer is missing, the computation stops. A loop, `find_answer!`, computes the missing answer and then starts the computation
 again ([decision 27](../../design/architecture-decisions.md#27-a-question-that-waits-stops-and-a-loop-continues)). The loop also sees a circle: the
 missing question waits already. An answer from a circle of functions that call each other has no record, so the compiler computes it again each
 time that an edit can reach it.
@@ -118,11 +122,15 @@ for a program without a store.
 ## The settings of the compiler
 
 A setting is an input, `ASK_SETTING`, so an answer that read it has it in its record. Both servers take the settings from the environment
-variable `GIULIA_SETTINGS`, as `name=value`, with a `,` between two settings.
+variable `GIULIA_SETTINGS`, as `name=value`, with a `,` between two settings. A request of the server in the language can give the setting
+`safety level` another value with `--safety`, in the program of its own copy of the holder. The store keeps the readers of a setting, so that the
+input finds each stored answer that read it, and the request writes no answer of the check
+([decision 113](../../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)).
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `copy limit` | 20 | A function is small when its tree has at most this many nodes. A caller holds a copy of each small function that it calls ([decision 18](../../design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers)). With `copy limit=0`, no function holds a copy of another one, so a test can see which functions an edit alone compiles. |
+| `safety level` | 2 | The checks of the conditions that the code has: at 2 each one, at 1 each one with the level 1, and at 0 none. Only a method with a condition reads it: `write_conditions!` for its checks, and `compute_copy`, which does not count the nodes of a condition that does not run. So a method at level 0 has the code of the same method without its conditions. |
 
 ## The files
 
@@ -133,6 +141,7 @@ variable `GIULIA_SETTINGS`, as `name=value`, with a `,` between two settings.
 | [Layout.gl](../../../compiler/Layout.gl) | `ASK_LAYOUT`: the fields of a struct |
 | [Selection.gl](../../../compiler/Selection.gl) | `ASK_SELECTION`: the methods that fit a call best |
 | [Checker.gl](../../../compiler/Checker.gl) | `ASK_FUNCTION` and `ASK_RESULT_TYPE`: the types and the errors of a function |
+| [Summary.gl](../../../compiler/Summary.gl) | `ASK_LOCAL_FACTS` and `ASK_SUMMARY`, and the rule that a condition only reads |
 | [CodeText.gl](../../../compiler/CodeText.gl) | `ASK_COPY`, `ASK_CODE` and `ASK_TRACED_CODE` |
 | [Request.gl](../../../compiler/Request.gl) | `ASK_REQUEST` |
 

@@ -22,9 +22,12 @@ anything else.
 read_definitions(text::String) = @lock COMPILER_LOCK begin
     reading = Compiler.read_definitions(text, get_reader_names())
     isempty(reading.error_lines) || throw(ReadException(map(CodeError, reading.error_lines, reading.error_messages)))
-    return Definition[convert_definition(reading.names, definition, String(codeunits(text)[definition.first:definition.last]))
-                      for definition in reading.definitions]
+    return Definition[convert_definition(reading.names, definition, Compiler.get_read_definition_text(reading, index)) for (index, definition) in enumerate(reading.definitions)]
 end
+
+"The text of a definition with its conditions, as `compiler/Condition.gl` joins its parts."
+join_definition(content::String, requires::String, provides::String) =
+    isempty(requires) && isempty(provides) ? content : @lock COMPILER_LOCK Compiler.join_definition(get_reader_names(), content, requires, provides)
 
 # The names of the last texts. A program has many contents, and each one is a text, so they share one table. A table holds the memory of
 # each text that it read, so a new one comes after some texts.
@@ -51,5 +54,8 @@ function convert_definition(names::TextTable, definition::Compiler.Definition, t
     tree.kind == Compiler.NODE_CONSTANT && return ConstantDefinition(get_name(tree), get_line(tree), text)
     tree.kind == Compiler.NODE_FUNCTION_NAME && return FunctionName(get_name(tree), get_line(tree), text)
     result_type = tree.children[2].kind == Compiler.NODE_NONE ? nothing : get_name(tree.children[2])
-    return FunctionDefinition(get_name(tree), convert_names(tree.children[1].children), result_type, get_line(tree), text)
+    arguments = tree.children[1].children
+    positional = filter(argument -> argument.kind != Compiler.NODE_KEYWORD, arguments)
+    keywords = [Compiler.get_argument(argument) for argument in arguments if argument.kind == Compiler.NODE_KEYWORD]
+    return FunctionDefinition(get_name(tree), convert_names(positional), convert_names(keywords), result_type, get_line(tree), text)
 end

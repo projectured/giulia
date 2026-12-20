@@ -56,8 +56,35 @@ function describe(number::UInt32)
     return make_number_text(Int(number))
 end
 
+function describe(number::Int8)
+    return make_number_text(Int(number))
+end
+
+function describe(number::Int16)
+    return make_number_text(Int(number))
+end
+
+function describe(number::UInt16)
+    return make_number_text(Int(number))
+end
+
 function describe(number::UInt64)
     return combine_texts([make_number_text(Int(number >>> 1)), "*2+", make_number_text(Int(number & UInt64(1)))])
+end
+
+# A float as the text of its bits. Each `NaN` gives the text `NaN`, because two `NaN`s are equal in a comparison with Julia.
+function describe(number::Float64)
+    if number != number
+        return "NaN"
+    end
+    return describe(reinterpret(UInt64, number))
+end
+
+function describe(number::Float32)
+    if number != number
+        return "NaN32"
+    end
+    return describe(reinterpret(UInt32, number))
 end
 
 function describe(flag::Bool)
@@ -850,6 +877,206 @@ function run_boxes(text::String)
     return join_texts(texts, ", ")
 end
 
+function pick_shape(first::Shape, second::Box)
+    return "a shape and a box"
+end
+
+function pick_shape(first::Box, second::Shape)
+    return "a box and a shape"
+end
+
+function run_open_calls(text::String)
+    shapes = Shape[]
+    push!(shapes, Box(2, 3))
+    push!(shapes, Circle(2))
+    push!(shapes, Label("x"))
+    push!(shapes, Tag("t", [1]))
+    texts = String[]
+    for shape in shapes
+        push!(texts, describe(get_area(shape)))
+        push!(texts, get_kind(shape))
+        push!(texts, describe(combine_shapes(Box(1, 1), shape)))
+    end
+    values = Any[]
+    push!(values, 5)
+    push!(values, "text")
+    push!(values, nothing)
+    push!(values, Box(1, 1))
+    push!(values, Circle(1))
+    push!(values, Label("y"))
+    for value in values
+        push!(texts, get_kind(value))
+    end
+    holder = Holder(Label("in"), Circle(3))
+    push!(texts, get_kind(holder.first))
+    push!(texts, describe(get_area(holder.second)))
+    slot = Slot(Label("z"), 1)
+    push!(texts, get_kind(slot.label))
+    slot.label = nothing
+    push!(texts, get_kind(slot.label))
+    push!(texts, pick_shape(Box(1, 1), shapes[2]))
+    push!(texts, pick_shape(shapes[2], Box(1, 1)))
+    return join_texts(texts, ", ")
+end
+
+function fail_open_call(text::String)
+    values = Any[]
+    push!(values, Box(1, 2))
+    push!(values, Circle(1))
+    if text == "1"
+        push!(values, 5)
+    end
+    total = 0
+    for value in values
+        total = total + get_area(value)
+    end
+    shapes = Shape[]
+    push!(shapes, Box(1, 1))
+    push!(shapes, Box(2, 2))
+    if text == "2"
+        return pick_shape(shapes[1], shapes[2])
+    end
+    return describe(total)
+end
+
+# A method of a type stands beside the default constructor. A call selects from both, also with values of open types.
+function Box(size::Int)
+    return Box(size, size)
+end
+
+function Circle(box::Box)
+    return Circle(box.width)
+end
+
+function Holder(shape::Shape)
+    return Holder(nothing, shape)
+end
+
+function run_type_methods(text::String)
+    texts = String[]
+    push!(texts, describe(get_area(Box(3))))
+    push!(texts, describe(get_area(Box(2, 5))))
+    push!(texts, describe(get_area(Circle(Box(4)))))
+    push!(texts, describe(get_area(Circle(2))))
+    values = Any[]
+    push!(values, Box(4, 1))
+    push!(values, 3)
+    for value in values
+        push!(texts, describe(get_area(Circle(value))))
+    end
+    shapes = Shape[]
+    push!(shapes, Box(2))
+    push!(shapes, Circle(1))
+    for shape in shapes
+        holder = Holder(shape)
+        push!(texts, describe(holder.first === nothing))
+        push!(texts, describe(get_area(holder.second)))
+        other = Holder(values[1], shape)
+        push!(texts, get_kind(other.first))
+    end
+    return join_texts(texts, ", ")
+end
+
+function fail_type_method(text::String)
+    values = Any[]
+    push!(values, Box(1, 2))
+    push!(values, 3)
+    if text == "1"
+        push!(values, "x")
+    end
+    total = 0
+    for value in values
+        total = total + get_area(Circle(value))
+    end
+    return describe(total)
+end
+
+function is_same_open(first, second)
+    return first === second
+end
+
+# Each two of the values, with `===` on two values of open types: 1 when they are the same.
+function run_open_identity(text::String)
+    numbers = [1, 2]
+    label = Label("a")
+    values = Any[]
+    push!(values, 5)
+    push!(values, 5)
+    push!(values, Int32(5))
+    push!(values, UInt8(5))
+    push!(values, "text")
+    push!(values, combine_texts(["te", "xt"]))
+    push!(values, true)
+    push!(values, nothing)
+    push!(values, Box(1, 2))
+    push!(values, Box(1, 2))
+    push!(values, Box(2, 1))
+    push!(values, label)
+    push!(values, label)
+    push!(values, Label("a"))
+    push!(values, Tag("t", numbers))
+    push!(values, Tag(combine_texts(["", "t"]), numbers))
+    push!(values, Tag("t", [1, 2]))
+    push!(values, Holder(Box(1, 1), Circle(2)))
+    push!(values, Holder(Box(1, 1), Circle(2)))
+    push!(values, Holder(Box(1, 1), Circle(3)))
+    push!(values, numbers)
+    bytes = UInt8[]
+    for first in values
+        for second in values
+            if is_same_open(first, second)
+                push!(bytes, UInt8(49))
+            else
+                push!(bytes, UInt8(48))
+            end
+        end
+        push!(bytes, UInt8(32))
+    end
+    return make_text(bytes)
+end
+
+# `objectid` of a value of an open type is the number that the value has with its exact type, so two values agree where `===` says that they
+# are the same.
+function run_open_object_ids(text::String)
+    numbers = [1, 2]
+    label = Label("a")
+    values = Any[]
+    push!(values, 5)
+    push!(values, Int32(5))
+    push!(values, "text")
+    push!(values, combine_texts(["te", "xt"]))
+    push!(values, true)
+    push!(values, nothing)
+    push!(values, Box(1, 2))
+    push!(values, Box(2, 1))
+    push!(values, label)
+    push!(values, Label("a"))
+    push!(values, Tag("t", numbers))
+    push!(values, Tag("t", [1, 2]))
+    push!(values, Holder(Box(1, 1), Circle(2)))
+    push!(values, Holder(Box(1, 1), Circle(2)))
+    push!(values, numbers)
+    push!(values, typeof(label))
+    bytes = UInt8[]
+    for first in values
+        for second in values
+            if objectid(first) == objectid(second)
+                push!(bytes, UInt8(49))
+            else
+                push!(bytes, UInt8(48))
+            end
+        end
+        push!(bytes, UInt8(32))
+    end
+    answers = [make_text(bytes), describe(objectid(values[1]) == objectid(5)), describe(objectid(values[2]) == objectid(Int32(5))),
+               describe(objectid(values[4]) == objectid("text")), describe(objectid(values[5]) == objectid(true)),
+               describe(objectid(values[6]) == objectid(nothing)), describe(objectid(values[7]) == objectid(Box(1, 2))),
+               describe(objectid(values[9]) == objectid(label)), describe(objectid(values[10]) != objectid(label)),
+               describe(objectid(values[11]) == objectid(Tag("t", numbers))), describe(objectid(values[13]) == objectid(Holder(Box(1, 1), Circle(2)))),
+               describe(objectid(values[15]) == objectid(numbers)), describe(objectid(values[16]) == objectid(typeof(Label("b"))))]
+    return join_texts(answers, " ")
+end
+
 # ------------------------------------------------------------------------------------------------------------------- C functions
 
 function get_c_length(text::String)
@@ -884,4 +1111,251 @@ function run_c_calls_in_loops(text::String)
         ccall((:srand, LIBC), Cvoid, (UInt32,), UInt32(sum))
     end
     return describe(sum)
+end
+
+# A method that makes the value with `new` stands inside its struct, and the struct has no default constructor then.
+struct Count
+    value::Int
+    text::String
+
+    function Count(text::String)
+        return new(ncodeunits(text), text)
+    end
+
+    function Count(value::Int, text::String)
+        if value < 0
+            return new(0, text)
+        end
+        return new(value, text)
+    end
+end
+
+function run_inner_methods(text::String)
+    counts = Count[]
+    push!(counts, Count(text))
+    push!(counts, Count(-2, "b"))
+    push!(counts, Count(3, "cd"))
+    values = Any[]
+    push!(values, "xyz")
+    for value in values
+        push!(counts, Count(value))
+    end
+    texts = String[]
+    for count in counts
+        push!(texts, describe(count.value))
+        push!(texts, count.text)
+    end
+    return join_texts(texts, ", ")
+end
+
+function fail_inner_method(text::String)
+    values = Any[]
+    push!(values, "a")
+    if text == "1"
+        push!(values, 3)
+    end
+    total = 0
+    for value in values
+        total = total + Count(value).value
+    end
+    return describe(total)
+end
+
+# `hasmethod` asks whether one method takes each value of the types and wins. The compiler answers for written types and for `typeof` of a
+# value of an exact type, and the run process for `typeof` of a value of an open type.
+function get_corner(box::Box)
+    return box.width
+end
+
+function get_corner(round::Round)
+    return 0
+end
+
+function get_corner(shape::Shape, scale::Int)
+    return scale
+end
+
+function get_corner(box::Box, scale::Int)
+    return box.width * scale
+end
+
+function run_hasmethod(text::String)
+    flags = Bool[]
+    push!(flags, hasmethod(get_corner, Tuple{Box}))
+    push!(flags, hasmethod(get_corner, Tuple{Circle}))
+    push!(flags, hasmethod(get_corner, Tuple{Round}))
+    push!(flags, hasmethod(get_corner, Tuple{Shape}))
+    push!(flags, hasmethod(get_corner, Tuple{Label}))
+    push!(flags, hasmethod(get_corner, Tuple{Union{Box,Circle}}))
+    push!(flags, hasmethod(get_corner, Tuple{Shape, Int}))
+    push!(flags, hasmethod(get_corner, Tuple{Box, Int}))
+    push!(flags, hasmethod(get_corner, Tuple{Box, String}))
+    push!(flags, hasmethod(get_corner, Tuple{}))
+    push!(flags, hasmethod(get_kind, Tuple{Int}))
+    push!(flags, hasmethod(get_kind, Tuple{Any}))
+    push!(flags, hasmethod(Count, Tuple{String}))
+    push!(flags, hasmethod(Count, Tuple{Int}))
+    push!(flags, hasmethod(Count, Tuple{Int, String}))
+    box = Box(2, 3)
+    push!(flags, hasmethod(get_corner, Tuple{typeof(box)}))
+    push!(flags, hasmethod(get_corner, Tuple{typeof(box), typeof(text)}))
+    shapes = Shape[]
+    push!(shapes, Box(1, 2))
+    push!(shapes, Circle(3))
+    push!(shapes, Label("a"))
+    push!(shapes, Tag("t", Int[]))
+    for shape in shapes
+        push!(flags, hasmethod(get_corner, Tuple{typeof(shape)}))
+        push!(flags, hasmethod(get_corner, Tuple{typeof(shape), Int}))
+        push!(flags, hasmethod(get_corner, Tuple{typeof(shape), Bool}))
+        push!(flags, hasmethod(get_corner, Tuple{typeof(shape), Any}))
+        push!(flags, hasmethod(get_corner, Tuple{typeof(shape), typeof(text)}))
+    end
+    values = Any[]
+    push!(values, 1)
+    push!(values, "a")
+    push!(values, Circle(2))
+    push!(values, nothing)
+    push!(values, Label("b"))
+    for value in values
+        push!(flags, hasmethod(get_kind, Tuple{typeof(value)}))
+        push!(flags, hasmethod(get_area, Tuple{typeof(value)}))
+        push!(flags, hasmethod(get_corner, Tuple{typeof(value), Int}))
+        push!(flags, hasmethod(get_corner, Tuple{typeof(value), typeof(value)}))
+    end
+    return describe_flags(flags)
+end
+
+# A `hasmethod` that gives `false` leaves a row without a method in the table of selections, and a call with these types stops.
+function fail_hasmethod(text::String)
+    shapes = Shape[]
+    push!(shapes, Label("a"))
+    for shape in shapes
+        if hasmethod(get_corner, Tuple{typeof(shape)}) || text == "1"
+            return describe(get_corner(shape))
+        end
+    end
+    return "none"
+end
+
+# A default value can use the arguments before it. A call with fewer values calls a method of default values, which calls the function with all
+# values, so the method with the fewest types wins, as in Julia: `weigh(box)` calls `weigh(Shape, Int)`.
+function scale_value(value::Int, factor::Int = 2, offset::Int = factor + 1)
+    return value * factor + offset
+end
+
+function weigh(shape::Shape, factor::Any = 2)
+    return 1
+end
+
+function weigh(shape::Shape, factor::Int)
+    return factor * 10
+end
+
+function count_parts(::Label, parts::Int = ncodeunits(describe(parts_default())))
+    return parts
+end
+
+function parts_default()
+    return 123
+end
+
+function add_mark!(texts::Vector{String}, mark::String = "*")
+    push!(texts, mark)
+end
+
+function paint(box::Box, coats::Int = 1)
+    return coats
+end
+
+function paint(circle::Circle, coats::Int = 2, factor::Int = coats + 1)
+    return coats * factor
+end
+
+function run_default_values(text::String)
+    texts = String[]
+    add_mark!(texts)
+    add_mark!(texts, text)
+    shapes = Shape[]
+    push!(shapes, Box(1, 2))
+    push!(shapes, Circle(3))
+    for shape in shapes
+        push!(texts, describe(paint(shape)))
+        push!(texts, describe(paint(shape, 5)))
+    end
+    numbers = [scale_value(1), scale_value(1, 3), scale_value(1, 3, 4), weigh(Box(1, 2)), weigh(Box(1, 2), "x"), weigh(Circle(1), 4),
+               count_parts(Label("a")), count_parts(Label("b"), 2)]
+    flags = [hasmethod(scale_value, Tuple{Int}), hasmethod(scale_value, Tuple{}), hasmethod(weigh, Tuple{Circle}), hasmethod(count_parts, Tuple{Label}),
+             hasmethod(count_parts, Tuple{Box})]
+    return join_texts([describe(numbers), join_texts(texts, ","), describe_flags(flags)], " / ")
+end
+
+# A keyword does not select the method. A call that gives some keywords calls a small code, which computes the default values of the others in
+# the order of the definition and calls the body, so a default value can use each argument before it. The order of the keywords in a call
+# changes nothing, and a value goes into a box where its keyword has an open type.
+function shift_value(value::Int; factor::Int = 2, offset::Int = factor + value)
+    return value * factor + offset
+end
+
+function frame_text(text::String; left::String = "<", right::String)
+    return combine_texts([left, text, right])
+end
+
+function wrap_mark(text::String; mark = "*")
+    return combine_texts([describe_mark(mark), text])
+end
+
+function describe_mark(mark::String)
+    return mark
+end
+
+function describe_mark(mark::Int)
+    return describe(mark)
+end
+
+function grow_box(box::Box, step::Int = 1; times::Int = step + 1)
+    return Box(box.width + step * times, box.height)
+end
+
+function note_size(texts::Vector{String}; size::Int = length(texts), shape::Shape = Box(1, 1))
+    push!(texts, describe(size * paint(shape)))
+end
+
+function tint(box::Box; level::Int = 1)
+    return level
+end
+
+function tint(circle::Circle; level::Int = 2)
+    return level * 10
+end
+
+function sum_down(count::Int; total::Int = 0)::Int
+    if count == 0
+        return total
+    end
+    return sum_down(count - 1; total = total + count)
+end
+
+function run_keywords(text::String)
+    texts = String[]
+    note_size(texts)
+    note_size(texts; shape = Circle(1))
+    note_size(texts, size = 3)
+    size = 4
+    note_size(texts; size)
+    numbers = [shift_value(1), shift_value(1; factor = 3), shift_value(1; offset = 0), shift_value(1; offset = 5, factor = 1),
+               shift_value(1; factor = 1, offset = 5), grow_box(Box(1, 2)).width, grow_box(Box(1, 2), 3).width, grow_box(Box(1, 2); times = 4).width,
+               grow_box(Box(1, 2), 2; times = 0).width, sum_down(4), sum_down(3; total = 10)]
+    shapes = Shape[]
+    push!(shapes, Box(1, 2))
+    push!(shapes, Circle(3))
+    for shape in shapes
+        push!(numbers, tint(shape))
+    end
+    push!(texts, frame_text(text; right = ">"))
+    push!(texts, frame_text(text; right = "]", left = "["))
+    push!(texts, wrap_mark(text))
+    push!(texts, wrap_mark(text; mark = 7))
+    push!(texts, wrap_mark(text; mark = "-"))
+    return join_texts([describe(numbers), join_texts(texts, ",")], " / ")
 end

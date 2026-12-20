@@ -17,7 +17,7 @@ function load_in_julia(program; is_interpreted = false, start_call = nothing)
             type_definition = get(program.definitions, name, nothing)
             type_definition === nothing || load(type_definition)
         end
-        expression = Meta.parseall(definition.text)
+        expression = add_condition_checks(Meta.parseall(definition.text))
         if start_call !== nothing && definition isa FunctionDefinition
             body = only(filter(part -> Meta.isexpr(part, :function), expression.args)).args[2]
             pushfirst!(body.args, Expr(:call, start_call, get_slot(definition)))

@@ -30,8 +30,8 @@ function ask_about(text::String; settings...)
     foreach(((name, value),) -> Compiler.set_input!(program, Compiler.ASK_SETTING, Compiler.get_number!(names, replace(string(name), '_' => ' ')), string(value)), collect(settings))
     reading = Compiler.read_definitions(text, names)
     isempty(reading.error_lines) || error(join(("line $line: $message" for (line, message) in zip(reading.error_lines, reading.error_messages)), '\n'))
-    for definition in reading.definitions
-        Compiler.set_definition!(program, definition.slot, String(codeunits(text)[definition.first:definition.last]))
+    for (index, definition) in enumerate(reading.definitions)
+        Compiler.set_definition!(program, definition.slot, Compiler.get_read_definition_text(reading, index))
     end
     Compiler.update_program!(program)
     return program
@@ -107,6 +107,14 @@ function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_li
         write_number(get!(() -> length(program.slot_numbers) + 1, program.slot_numbers, slot))
         write_number(offset)
     end
+    # The output goes to the person, so each type has the name of the source.
+    type_slots = filter(Giulia.is_type_slot, collect(keys(program.offsets)))
+    write_number(length(type_slots))
+    for slot in type_slots
+        write_number(program.slot_numbers[slot])
+        type = Compiler.get_number!(program.questions.names, chopprefix(slot, Compiler.TYPE_SLOT_START))
+        write_text(Compiler.get_julia_type_name(program.questions, type))
+    end
     for (name, argument) in calls
         write_number(program.slot_numbers["$name(String)"])
         write_text(argument)
@@ -117,9 +125,18 @@ function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_li
         outcome = Giulia.TestOutcome(read(answer, Int64))
         signal = read(answer, Int64)
         used_slots = Set(slots[read(answer, Int64)] for _ in 1:read(answer, Int64))
-        text = String(read(answer, read(answer, Int64)))
+        kind, first, _ = read(answer, Int64), read(answer, Int64), read(answer, Int64)
+        text = describe_fault(program, slots, kind, first, String(read(answer, read(answer, Int64))))
         CallResult(outcome, signal == 0 ? text : "signal $signal", used_slots)
     end
+end
+
+"The reason of a fault, as a server writes it: a broken condition gets the text of its condition. `slots` has the slot of each number."
+function describe_fault(program::CompiledProgram, slots, kind, first, text)
+    Compiler.is_condition_fault(kind) || return text
+    slot = slots[mod(first, Compiler.CONDITION_PLACE_UNIT)]
+    definition = get_answer(program.questions, Compiler.ASK_SOURCE, slot)
+    return Compiler.describe_broken_condition(program.questions, definition, slot, kind, div(first, Compiler.CONDITION_PLACE_UNIT), text)
 end
 
 "What stock Julia gives for a call, in the form of a `CallResult`: the outcome and the text."
@@ -129,9 +146,15 @@ function run_in_julia(program_module::Module, name, argument)
     catch exception
         exception isa ErrorException && return Giulia.stopped, exception.msg
         exception isa BoundsError && return Giulia.stopped, "the index "
+        exception isa StringIndexError && return Giulia.stopped, "the byte "
+        exception isa Base.CodePointError && return Giulia.stopped, "the code point "
+        exception isa Base.InvalidCharError && return Giulia.stopped, "the character "
         exception isa DivideError && return Giulia.stopped, "a division by zero"
         exception isa InexactError && return Giulia.stopped, "the number "
-        exception isa ArgumentError && return Giulia.stopped, "`pop!`"
+        exception isa DomainError && return Giulia.stopped, occursin("sqrt", string(exception.msg)) ? "`sqrt` of the negative number " : "the negative exponent "
+        exception isa ArgumentError && return Giulia.stopped, startswith(exception.msg, "Symbol name") ? "the text of a symbol " : "`pop!`"
+        # The message reads the functions of the program, which are newer than the world of a test set.
+        exception isa MethodError && return Giulia.stopped, occursin("ambiguous", Base.invokelatest(sprint, showerror, exception)) ? "the call " : "no method fits"
         exception isa StackOverflowError && return Giulia.stack_full, ""
         rethrow()
     end
@@ -146,7 +169,7 @@ function define_in_julia(text::String; known = nothing, is_interpreted = false)
             Core.eval(program_module, :(const $name = $(getglobal(known, name))))
         end
     end
-    foreach(expression -> Core.eval(program_module, expression), Meta.parseall(text).args)
+    foreach(expression -> Core.eval(program_module, add_condition_checks(expression)), Meta.parseall(text).args)
     return program_module
 end
 

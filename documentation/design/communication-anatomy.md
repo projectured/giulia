@@ -24,7 +24,7 @@ Two forms cover each message:
 | server in Julia | compiler | a call of machine code in the same process | the arguments and the result of a function of the compiler ([CompilerMachine.c](../../src/CompilerMachine.c)) |
 | a server | LLVM, SQLite | the library, in the process | a text for LLVM and an object file; queries |
 | a server | `giulia run-tests`, `run-functions`, `compare-test-runs` | the input and the output of the new process | the header, a slot and a place for each entry of the program table, the tests; then an answer for each test |
-| run process | a copy for each test | `fork`, and memory that both share | the marks of the functions that ran, which are known after each outcome |
+| run process | a copy for each test | `fork`, and memory that both share | the marks of the functions that ran, and the new rows of the table of selections, which are known after each outcome |
 | a server | a program that runs | the connection of the command `giulia run`, which stays open | at the start the state and the code file; then a message for each new program, with the entries that changed. The program answers each message with one byte. |
 | a server | git | processes of the command `git` | commits and files, for `load` |
 
@@ -38,7 +38,7 @@ Only the server in the language has the next ways:
 | request | compile processes | `fork` | a share of the functions for each process. The blocks go into the code file. |
 | request | instance | the socket file `instances/<name>` | a request of the instance, and its answer. One connection at a time. ([InstanceRun.c](../../runtime/InstanceRun.c)) |
 | instance | the copy of the holder of the request | the same connection | during the code, a question of a tool with the words of a command, and its answer with JSON; after the answer of a request with an edit, the word `KEEP` or `DROP` of the copy ([instance.md](../package/runtime/instance.md#code-that-reads-and-changes-the-program)) |
-| instance | its backup | `fork`, and a pipe | `d` when the code ended well, or `f` with the outcome, the time and the reason; `w` before the answer of a request with an edit |
+| instance | its backup | `fork`, and a pipe | `d` when the code ended well, or `f` with the outcome, the time and the fault: its kind, two numbers and a text; `w` before the answer of a request with an edit |
 | server | instance | a pair of sockets | the end of the instance |
 | a request that adds or moves a branch | each request of `run` | the file `news`, which the requests watch | one byte: "look at your branch" |
 | keeper | the store | a watch of the file `store.sqlite-wal` | 10 s after a change, the keeper brings the log into the database |

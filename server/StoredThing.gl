@@ -22,7 +22,7 @@ end
 function get_stored_thing!(bound::BoundProgram, index::Int)
     link = bound.program.store
     while length(link.things) < index
-        push!(link.things, StoredThing(0, false, false, false, 0, 0, 0, "", "", KIND_NONE, 0, 0))
+        push!(link.things, StoredThing(0, false, false, false, 0, 0, 0, "", "", "", "", KIND_NONE, 0, 0))
     end
     return link.things[index]
 end
@@ -68,9 +68,19 @@ function read_thing!(bound::BoundProgram, index::Int, stored::StoredThing)
     end
     content = read_version(link, stored.number, PART_CONTENT)
     if content != 0
+        requires_version = read_version(link, stored.number, PART_REQUIRES)
+        provides_version = read_version(link, stored.number, PART_PROVIDES)
         thing.content = read_text(link.store, content)
         stored.content = thing.content
-        read_links!(bound, thing, content)
+        if requires_version != 0
+            thing.requires = read_text(link.store, requires_version)
+            stored.requires = thing.requires
+        end
+        if provides_version != 0
+            thing.provides = read_text(link.store, provides_version)
+            stored.provides = thing.provides
+        end
+        read_links!(bound, thing, content, requires_version, provides_version)
     else
         thing.owner = find_struct!(bound, index, stored.number)
     end
@@ -97,12 +107,14 @@ function load_names!(program::Program, numbers::Vector{Int})
     return names
 end
 
-# What a content says. The request that made it wrote this, so nobody reads the content again.
-function read_links!(bound::BoundProgram, thing::Thing, content::Int)
+# What a content with its conditions says. The request that made it wrote this, so nobody reads the definition again.
+function read_links!(bound::BoundProgram, thing::Thing, content::Int, requires_version::Int, provides_version::Int)
     program = bound.program
-    statement = prepare_query!(program.store.store, QUERY_CONTENT,
-                               "SELECT kind, slot, owner, has_open_field, uses, members, open_names FROM contents WHERE content = ?")
+    statement = prepare_query!(program.store.store, QUERY_CONTENT, "SELECT kind, slot, owner, has_open_field, uses, members, open_names FROM contents
+                               WHERE content = ? AND requires = ? AND provides = ?")
     bind_number!(statement, 1, content)
+    bind_number!(statement, 2, requires_version)
+    bind_number!(statement, 3, provides_version)
     if !next_row!(statement)
         error("the store does not know what a content says")
     end
@@ -155,7 +167,8 @@ end
 function load_members!(bound::BoundProgram, index::Int)
     thing = load_thing!(bound, index)
     stored = get_stored_thing!(bound, index)
-    if !stored.has_members && (thing.kind == NODE_FUNCTION_NAME || thing.kind == KIND_GROUP)
+    # The fields of a struct come with its content, and its methods from the store.
+    if !stored.has_members && (thing.kind == NODE_FUNCTION_NAME || thing.kind == KIND_GROUP || is_struct_thing(thing))
         stored.has_members = true
         known = copy(thing.members)
         candidates = Int[]
@@ -167,7 +180,7 @@ function load_members!(bound::BoundProgram, index::Int)
         for other in candidates
             member = load_thing!(bound, other)
             is_member = member.group == index
-            if thing.kind == NODE_FUNCTION_NAME
+            if thing.kind != KIND_GROUP
                 is_member = member.owner == index && member.kind == NODE_FUNCTION
             end
             if is_member && !has_number(known, other)

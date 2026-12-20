@@ -1,7 +1,10 @@
 # A call selects its method when the program runs
 
-> **Status (2026-12-19):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1, the probe, is
-> done. Parts 1 and 2 of step 2 are done: abstract types, unions, `nothing`, the boxes and the selection of a method in the compiler. Part 3 is next. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
+> **Status (2026-12-20):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1, the probe, is
+> done. Parts 1 to 3 of step 2 are done: abstract types, unions, `nothing`, the boxes, the selection of a method in the compiler, and the calls
+> that select their method when the program runs, with the record of a test and `===` of two values of open types. Part 4 is done: the methods of a type, the default
+> constructor as a method, and a method inside its struct. Part 5.1, `hasmethod`, and part 5.2, the warning for two methods without a
+> winner, are done, and main is merged in (2026-12-20). Part 5.3, an instance with open values, is done with option B, which the owner chose on 2026-12-20, and each run process has the names of the types beside its table. Main is merged in again after 5.3. Next is 5.4: the report of a fault with open values. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
 > after the server is a Giulia program. [Section 16](#16-the-order-of-the-language-plans) has the reason and the order of all language plans.
 
 ## 1. The goal
@@ -545,9 +548,52 @@ Step 2 gives the same to five other things. So the record of a test, the code fi
     - `Base.return_types` of Julia gives one type for each method that can fit, so for a method with an abstract argument it gives more than one. The
       checker test of the selection compares with written types.
     - A struct of the Julia side of the tests names its supertype, so the helpers of the tests find each name in the text of a type, also in a union.
-- [ ] **Part 3:** the calls that select when the program runs: the table, the lists, the entries, and the record of a test.
-- [ ] **Part 4:** methods of a type, and `new`.
+- [x] **Part 3:** the calls that select when the program runs: the table, the lists, the entries, and the record of a test. Done on 2026-12-19.
+  The design is below, in "The design of part 3".
+  - [x] The compiler: the methods that can fit a call with open values, the result type of such a call, and the code of the four slots. Done on 2026-12-19.
+    - `compiler/SelectionCode.gl` makes the code of the four slots. The block of `methods` is a constant: the number of the methods, the number of the open
+      places, the place of the names; then for each method its entry and, for each open place, the number of the accepted types (0 is `Any`) and their type
+      numbers; then one row of bits for each method, which says which other methods it accepts fewer types than; then the names, the call first.
+    - A message about the result of such a call names the call, `g(Shape) gives Any`, and not its slot.
+  - [x] The run process: the table of selections, `select_method`, and the faults. A run of a function and an executable use them. Done on 2026-12-19.
+    - The code is in `runtime/Machine.c`, because the machine of the compiler in Julia includes this file too.
+    - The key of a row is the address of the block of `methods` and the types. An edit puts a new block at a new address, so a row of an old block is not used
+      again. A new code file can put a block at an old address, so `replace_code` empties the table.
+    - The messages are "no method fits the call f(Shape) with the types of its values" and "the call f(Shape, Shape) fits f(Shape, Box) and f(Box, Shape)
+      with the types of its values, and none of them accepts fewer types". The test of the language maps a `MethodError` of stock Julia to these two.
+    - The language has no `T[a, b]`, so the new functions of `test/LanguageProgram.gl` fill their arrays with `push!`.
+  - [x] `===` with two values of open types, which part 2 gave to this part: the run process compares two values by their descriptions. Done on
+    2026-12-19.
+    - A box comes from memory that can hold old bytes, and a store of a struct does not write its padding. So the run process can not compare a whole
+      box byte by byte. A description has two more parts after its supertypes: how `===` compares two values of the type, by their addresses or by
+      their contents, and the place and the size of each part that is no pointer. The new function `is_same_value` of the run process compares the
+      parts byte by byte, and the values at the pointers with itself.
+    - The search for free memory reads nothing after the places, so it does not change.
+    - In the compiler, `Any` and `String` are plain types too, so the parts test for a pointer first. The test of the language found this: a struct
+      with a field of type `Any` was not the same as its copy.
+  - [x] The record of a test in both servers: the rows of a run, their names, and their keys. Done on 2026-12-19.
+    - The code of `select` gives the run process the types of all places of the call: the type in each open value, and the type of the call at each
+      other place. So a row holds the whole call, and each server makes the name `selected f(M)` from the texts of the slots alone. The block of
+      `methods` has the accepted types for each place.
+    - A copy of a test writes each new row into memory that it shares with the process of the tests, after the marks. A test that needs more than
+      1,048,576 numbers stops with "the test selected more methods than its record holds".
+    - The store keeps the names of the rows with the used slots of a run, so its tables do not change. In the memory, a result has a field
+      `selections` of its own, so the code that reads the used slots as code stays as it is.
+    - The key of `selected f(M)` is the answer of `ASK_SELECTION` for `f(M)`: in the server in Julia the hash of the name and the answer, in the server
+      in the language the number of the answer in the store. An edit in the server in Julia compares these keys of the kept results in both programs.
+    - The slots `select`, `open` and `boxed` write their marks, so they are used slots of a test. The server in Julia gives a slot without a definition
+      a check with the called slots of its code, so the slots behind `select` get keys and code. The collect of the server in the language keeps the
+      code of these slots, and the results whose runs name them.
+  - [x] Tests that compare with stock Julia, a test that a new method runs again only the tests whose selection it changes, and the documents. Done on
+    2026-12-19: decisions 106 to 108, and the documents of the parts in the structure that `main` has now.
+    - The key of a row by the address of its block also covers an edit of a program that runs: its new block has a new address. Part 5 keeps the
+      other half of that point: the program that runs takes the new entries.
+  - A fact found on 2026-12-19: `ExplanationTest` is at the memory limit of the runner, 3000 MB, on `main` too. At its end its process holds 3026 MB on
+    `main` (Pss_Anon, the count of the runner) and 3081 MB on this branch. The runner passes `main` because its samples miss the end. With 8 files at the
+    same time, the branch goes over the limit in each run. The number of test copies does not change it: 12 copies in place of 32 give the same memory.
+- [x] **Part 4:** methods of a type, and `new`. The design is below, in "The design of part 4". Done on 2026-12-19 (decisions 109 and 110).
 - [ ] **Part 5:** `hasmethod`, the message for two methods without a winner, a program that runs, and the report of a fault with open values.
+  The design is below, in "The design of part 5".
 - [ ] **Part 6:** random programs and the comparisons with stock Julia, the rows of section 10 from the real server, and the limits of section 13 that step 2 can reach.
 
 ### The design of part 2
@@ -604,3 +650,336 @@ most four times.
 **A call with exact types** asks the new question `ASK_SELECTION` for its slot, such as `width(Label)`. The answer is the slot of the method, or an error. So a new method of
 `width` changes the answer only for the slots where it wins, and the callers of the other slots do not compile again (the row "a second method" of section 10). The method
 with exactly the types of the call wins without the question. The caller gives each argument the type of the method, so a value gets a box where the method has an open type.
+
+### The design of part 3
+
+These points are proposals of the assistant, written on 2026-12-19 before the code. They follow section 6 and section 17.
+
+**A call with a value of an open type.** `width(row.item)` with `item::Item` calls the slot `select width(Item)`, which holds the types that the caller knows.
+Four kinds of slots without a definition stand behind it:
+
+| Slot | What it is | Its answer reads |
+|---|---|---|
+| `select width(Item)` | the code behind the call: it reads the type of each open value, asks the table of selections, and calls the entry that the table gives | the number of the arguments, which of them are open, and the result type |
+| `methods width(Item)` | data: the methods that can fit the call, the types that each method accepts at each place, which method accepts fewer types than which other one, and the entry of each method | the methods of `width`, the types above each type, and the result types of these methods |
+| `open width(Label)` | the second entry of the method `width(Label)`: it gets each argument as a pointer, reads the values, calls the method, and gives its result as it is | the types of the method |
+| `boxed width(Label)` | the same entry, but it gives its result in a box when the result is no address | the types of the method |
+
+- **A method can fit a call** when, at each place, an exact type is below the type of the call and below the type of the method. When no method can fit, the
+  checker gives an error, as for a call with exact types.
+- **The result type of the call** is the join of the result types of the methods that can fit. Two different exact types give `Any`. When all methods give the
+  same exact type, the block of `methods` names the `open` entries, and else the `boxed` entries.
+- **The caller gives each argument as one pointer,** as section 6 says. A value that is no address gets a box.
+- **A new method** changes the block of `methods width(Item)`, and no caller, while the result type of the call stays.
+
+**The table of selections** lies in the memory of the run process, outside the pages of the values, so the search does not see it. A row holds the slot of
+`select`, the types of the open values, and the slot of the entry. A test runs in a new copy of the process of the tests, which calls no function, so its
+table starts empty.
+
+- **On a miss,** the new function `select_method` of the run process reads the block of `methods`. A method fits when each open value has a type that the method
+  accepts at its place: the type itself, a type above it, or `Any`. Of the methods that fit, the one wins that accepts fewer types than each other one. The compiler writes
+  this order into the block, so the run process does not compare the types of two methods.
+- **When no method fits, or two fit without a winner,** the run stops with the outcome `stopped` and a message that names the call and the methods, as the table
+  of section 6 says.
+- **The rule is that of `ASK_SELECTION`.** Part 6 compares the two with random programs.
+
+**The record of a test.** A copy of a test writes each new row into memory that it shares with the process of the tests, as it does with the marks. The answer of
+the run gives the rows after the used slots. The server names a row `selected width(Label)`: the name of the function and the types of the call when it ran. The
+key of this name is the answer of `ASK_SELECTION` for `width(Label)`. The store keeps the names with the used slots, so a result holds when each slot and each row
+has its key. A new method then runs again only the tests whose selection it changes.
+
+**Not in part 3:** the traced code of the report of a fault and `hasmethod` (part 5), an edit of a program that runs, which must empty its table (part 5), and a
+lookup in the code of the caller, which saves the call of `select_method` (part 6 measures if it is needed).
+
+### The design of part 4
+
+These points are proposals of the assistant, written on 2026-12-19 before the code. They start from the store, as the owner asked on 2026-12-19:
+first the fields of the things, then the questions, and the text last.
+
+**In the store.**
+
+- **A method of a type is a method of the struct.** `function Row(item::Label)` is a method thing whose owner is the struct thing `Row`, as a field
+  is. So the name `Row` stays in one thing, and the struct thing has its fields and its methods as members. The error "Row is also the name of a
+  struct" goes away.
+- **A method that calls `new` is an inner method.** In Julia, only a method inside its struct can call `new`, and each such method makes the value
+  with `new` or calls another one that does. So the content says which method is inner, and the store needs no new field. A first design gave
+  the method thing a new field. It was changed before the code, because the content already holds the fact.
+- **The default constructor** has no thing. A struct without an inner method has it: one method with the types of the fields, as in Julia.
+
+**In the compiler.**
+
+- **The slot `new Row(String, Int)`** is the default constructor. It is a made slot, as `select f(T)` is. Its tree is
+  `function Row(text::String, count::Int) return new(text, count) end`, which the compiler makes from the fields. So the checker, the code, the
+  selection and the record of a test treat it as each other method.
+- **The methods of `Row`** are those of `ASK_METHODS` and the default constructor. A call `Row(x)` selects its method from them, as each other
+  call does: the compiler for exact types, and the run process for values of open types. When the compiler selects the default constructor,
+  the code makes the value in place, as today.
+- **`new(...)`** is a function of the language. In a method of a struct, it makes the value from the fields, with the checks of the default
+  constructor today.
+- **The refusals** of section 17 stay: `new` outside of a method of a struct, a method with exactly the types of the fields that does not call
+  `new`, and an argument of exact type that Julia would convert for the default constructor, such as an `Int32` for a field `Int`.
+
+**In the text.** Julia writes an inner method inside its struct. The parser reads a method inside a struct, and the reader makes a definition
+of it. The printer writes each method that calls `new` inside its struct, after the fields. A method inside a struct that does not call `new`
+goes after the struct, where Julia gives it the same meaning.
+
+**Two sub-parts:**
+
+- [x] **4.1:** a method of a type outside of its struct, the default constructor as a method, `new` in the checker and the code, and the
+  method of a struct in the store. Julia already reads this text, so the parser and the printer do not change. Done on 2026-12-19
+  (decision 109). Facts of the work:
+    - `new` is a fixed name before `ccall`, so the numbers of the names after it grew by one. A program can not have a function `new`. Julia
+      allows one outside of a struct, so this is a limit in [language.md](../../documentation/package/compiler/language.md). The program of the
+      test "how two programs differ" of `QueryTest.jl` had a function `new()`, which is `other()` now.
+    - A call of a struct finds the types of its values first. With a value of an open type, it goes to `select Row(T)`, also when the struct has no
+      method of its own. Without such a value and without a method, it keeps the checks of the fields and their messages.
+    - The store needs two lists: `list_struct_fields` and `list_thing_methods`. The database store writes only the fields with the content of a
+      struct, and it loads the methods of a struct from the users of its number, as for a function.
+    - The binder takes a method of a struct that the text defines after all other definitions, so that it finds the struct. A text of a whole
+      program has one part for each group, so the names of the structs come from all parts. In a whole text, a method belongs to the struct of
+      the text, or to a function, or to a struct in a group that the text does not cover.
+    - The load gives names to the types first and to the methods after them. A struct has its own text, so it gets no line of a function.
+    - The random merges of `MergeTest.jl` found that a merge made the line `function Row end` of a struct that one side deleted and to which the other
+      side gave a method. A struct now stays while it has a method, as a function does, and the rule of the comparison says it too.
+    - The new test of a whole text found that a struct moved into the group of its first method at each whole text, as the line of a function does.
+      Only a function has such a line now.
+    - The random comparisons `servers` and `store` found a fault of the compiler: while more than one thing changed, two methods of a struct had
+      the same types for a moment, and the delete of one of them also took the fields, which have no slot, as such methods. The functions that
+      compare slots or names of members now take only the methods or only the fields of a struct.
+    - The random comparison `queries` found two more faults. A method of a struct said the change of its struct in `compare`, as a method says
+      that of its function; but a struct has a text of its own, so it is in the answer now. And `uses` of a method of a struct counted the name of
+      the struct as a type and each call of the default constructor; now only a call that selects the method counts.
+- [x] **4.2:** the text: a method inside a struct in the parser, the reader, the comments and the printer. The points below are proposals
+  of the assistant, written on 2026-12-19 before the code. The store does not change. Done on 2026-12-19 (decision 110).
+    - **The parser** reads `function ... end` in the body of a struct as a method. Each other statement stays a field or an error. A function
+      inside a function stays "not in the language".
+    - **The reader** keeps the methods in the tree of the struct while it reads the comments, so each comment goes to its node in the order of the
+      text. Then it makes a definition of each method, after the definition of the struct. The nodes of a method have one range of numbers, so
+      its notes go with it, and the notes of the struct after a method move down by the size of the method. A comment above a method belongs to
+      the method; a comment after the last method belongs to the last lines of the struct.
+    - **The text of a struct** has its inner methods inside it: the fields, an empty line and each method that calls `new` and lies in the group
+      of the struct, and then the comment of the last lines. This holds for `show`, for the text of a group and for the files of a program. The
+      text of a group does not write such a method again at its own place.
+    - **An inner method in another group than its struct** stays alone in its group, so each file gives each thing its group again. The language
+      reads this text, and Julia does not: a limit. A new method of a struct goes into the group of the struct, so only a `move` or a merge
+      makes such a method.
+    - **A method inside a struct that does not call `new`** is read as each other method of the struct. The printer writes it after the struct.
+    - Facts of the work: the code of the tests, the build of the compiler and the build of the server took the text of a definition as a part of
+      the text, which holds the methods of a struct. The new function `get_read_definition_text` of the reader gives the print for such a definition,
+      and the seven places use it. A function of the compiler that calls itself needs a written result type, so `make_shown_definition` and
+      `keep_thing_text!` have one now. Julia gives a struct with any method inside it no default constructor; the language keeps it for a
+      struct whose methods inside do not call `new`. This is a limit in [language.md](../../documentation/package/compiler/language.md).
+
+**A limit that stays:** a value of an open type that Julia would convert for the default constructor stops the run, because no method fits.
+
+### The design of part 5
+
+These points are proposals of the assistant, written on 2026-12-19 before the code. Part 5 has four sub-parts, and each one ends with its tests
+green, the documents up to date, and one commit.
+
+**What stock Julia does,** in a probe with Julia 1.14 on 2026-12-19:
+
+| Question | Julia |
+|---|---|
+| `hasmethod(width, Tuple{Label})` with `width(::Label)` | `true` |
+| `hasmethod(width, Tuple{Item})` with `width(::Label)` and `width(::Icon)` | `false`: no one method takes each `Item` |
+| `hasmethod(width, Tuple{Union{Label,Icon}})` with the same methods | `false` |
+| `hasmethod(f, Tuple{Label, Label})` with `f(::Item, ::Label)` and `f(::Label, ::Item)` | `false`: none of the two wins |
+| `hasmethod(g, Tuple{Item})` with `g(::Any)` | `true` |
+| `hasmethod(Label, Tuple{String})` for `struct Label size::Int end` | `true`: the default constructor converts each value |
+
+So `hasmethod(f, Tuple{T...})` is true when the methods whose types are above `T` at each place have one that wins. This is the answer of
+`ASK_SELECTION` for the slot `f(T...)`: one line.
+
+- [x] **5.1: `hasmethod`.** Done on 2026-12-19 (decision 111).
+  - **The form** is `hasmethod(f, Tuple{T1, ..., Tn})`. `f` is the name of a function, or of a struct with an inner method. Each `Ti` is a written
+    type or `typeof(x)` of a variable. The reader refuses each other form with a message. A function as a value comes with step 3, and a type as a
+    value with step 4. `hasmethod` is a function of the language; `Tuple` is a name only in this place, as `GC` is in `GC.gc()`.
+  - **A struct with the default constructor** is refused: Julia gives `true` for each type that the default constructor converts, and the
+    language has no conversion. A limit in [language.md](../../documentation/package/compiler/language.md).
+  - **The name `f`** is a use of the function with the role `USE_NAME`, as a type as a value is. So the binder, `rename` and `uses` see it.
+  - **When the compiler knows each type** (a written type, or `typeof(x)` of a value of an exact type), the checker asks `ASK_SELECTION`. One line
+    gives `true`, and no line gives `false`. Two lines give an error that names both methods, as for a call with exact types. The value is a
+    constant, so a new method changes the code of the caller only where it changes the answer.
+  - **With `typeof(x)` of a value of an open type,** the run process answers. The code reads the type of each such value as `select` does, and calls
+    the new function `has_method` of the run process with the block of `methods f(T)`, which a call `f(x)` also uses. `has_method` finds the
+    winner as `select_method` does. When no method fits, it gives `false`, and the table gets a row without an entry. A later call with these
+    types finds this row and stops with "no method fits". Two methods without a winner stop the run with the message of a call.
+  - **The record of a test** gets each new row of `has_method` too, also a row without an entry. So a new method runs the test again when it
+    changes the answer, as section 6 says.
+  - **A limit:** for two methods without a winner, stock Julia gives `false`, and the language stops the run. The rule of the language finds no
+    winner for some pairs where Julia finds one (section 3), so it can not give `false` there.
+  - **The tests:** functions of `LanguageProgram.gl` that compare with stock Julia (written types, open types, `typeof` of open values, a struct
+    with an inner method), the refusals in the tests of the reader and of the checker, and a test that a new method runs again a test whose
+    `hasmethod` it changes.
+  - Facts of the work:
+    - **The block is `has f(T)`, and not `methods f(T)`.** The point above was changed in the code: the code of `methods f(T)` needs the result
+      type of each method and makes the entries `open` and `boxed`, and a question needs neither. `has f(T)` has the same form, with the place
+      of each method in place of its entry, so `has_method` and `select_method` share the table and the search for the winner. A fifth kind of
+      made slot follows from this.
+    - The types of a question that the run process answers lie in memory at the start of the function, `%question`, because an `alloca` in a
+      loop grows the stack at each pass. The checker counts the most types of such a question in the new field `question_size`.
+    - `find_call` of the code of the callers skips a `hasmethod`, which names the block in its slot but calls nothing.
+    - `hasmethod` is a fixed name after `objectid`, so the numbers of `new` and of each later name grew by one.
+    - The test of the language found that the message of a `MethodError` of stock Julia read the functions of the program in the world of the
+      test set, which is older than them. Julia 1.12 warns about this, so the test helper reads the message in the newest world.
+- [x] **5.2: the message for two methods without a winner,** the second row of the table in section 6, in the answer to an edit. Done on
+  2026-12-19 (decision 112).
+  - **Where:** at a call that selects when the program runs. A list of exact types that the caller can have can fit two methods, and none of
+    the methods that fit accepts fewer types than each other one. The run stops for such values, so the agent gets the message before a test
+    runs into it.
+  - **How the checker finds it:** for each pair of methods that can fit the call and of which none accepts fewer types than the other, the meet
+    of the three types at each place: the call, the first method and the second one. A type has one chain of supertypes, so the meet of two
+    types is the lower one, and a union gives the meets of its members. The meets at the places make lists of types in a fixed order, and the
+    checker asks `ASK_SELECTION` for each list. The first list with two or more lines gives the message. At most 64 lists for each call, so the
+    check has a bound: a limit.
+  - **The message** names the call, the methods and the list: "the call `width(Item)` fits `width(A)` and `width(B)` for values of the types
+    `(C)`, and none of them accepts fewer types". It does not block the function: the program runs.
+  - **In the store:** the answer of `ASK_FUNCTION` gets the list of these warnings beside the errors, with their nodes. The answer of an edit gets a
+    field `warnings` beside `errors`, with the slot, the line and the message of each warning, in both servers. This is a new field, which the plan
+    asks for ("a message that names both"). The word of these messages is **warning**, as a fact below says.
+  - Facts found before the code, on 2026-12-19:
+    - **The list is the meets, and not the exact types below them.** The first text of the point above made lists of the exact types below the
+      meets. The store has no question for the exact types below an abstract type, and such a question would check each caller again at each
+      new struct. The meets find each list of exact types without a winner: when such a list fits two methods `A` and `B` and none of the
+      methods that fit it accepts fewer types than `A` or `B`, the meets of the call, `A` and `B` are above the list, `A` and `B` fit them, and
+      no method that fits them accepts fewer types than `A` or `B`. So `ASK_SELECTION` of the meets has two lines or more. A warning can also name
+      meets where a third method wins for each list of exact types below them. Julia does the same: `Test.detect_ambiguities` reports a pair
+      when no one method covers the meet of the two, as the 249 pairs of section 3 show.
+    - **A `hasmethod` that the run process answers** gets the warning too, because `has_method` stops the run for two methods without a winner
+      as a call does.
+    - **The server in the language** finds the functions with warnings in a new list of the store, `LIST_WARNINGS`, as it finds those with
+      errors in `LIST_ERRORS`. The list holds each question whose answer has a warning.
+    - **The answers with `warnings`** are the ones with `errors` of the whole program: `edit`, and `load`. The field is there only when the
+      program has a warning, as `same_names` and `skipped`. The answer of `show` keeps the errors of one thing only.
+  - Facts of the work:
+    - **The word is "warning", and not "note".** A note is a comment or the spelling of a number beside the tree (`Note.gl`), and `note` is
+      a field of the answer of an instance and of a fault report. A warning is a message of the compiler that blocks nothing, as for a
+      compiler of C.
+    - **The order of the methods in a message** is the order of the texts of their slots, and in a server these texts hold the long numbers
+      of the things, which a new store draws by chance. So the order is the same in one store, and it can differ in another one. The messages
+      of part 2 have the same order. The tests of the servers take both orders.
+    - The random programs of the comparisons have no abstract type yet, so the comparison of the two servers does not reach a warning. Part 6
+      adds random programs with open types.
+- [x] **The merge of main, after part 5.2** (2026-12-20). **The owner** said yes to the merge. Main brought the conditions of a method and the
+  summary of a method. Facts of the work:
+  - Main has decisions 103 to 105, so the decisions of this plan are now 106 to 112. `requires` and `provides` are the fixed names 68 and 69.
+  - Main and this plan each made a function `get_definition_text` of two arguments, with two meanings. The compiler in Julia makes one function
+    for each name and count of arguments, so the function of the reader is now `get_read_definition_text`.
+  - The random programs of main have conditions, so the random comparisons made other programs. They found gaps that are older than the
+    merge:
+    - A whole text that drops a struct and keeps a method with the number of the struct kept the struct, and a load of such files kept it too.
+      A whole text that keeps the method without the number made a new function, so the method lost its number. Now the thing of the struct
+      is a function in each of these cases, with its name, its number and the methods (decision 109).
+    - A method without a number in a whole text that defines a struct with its name belongs to the struct, also when another thing is a
+      function with this name. The check of numbers of `WholeTextComparison.jl` was older than decision 109, and it knows this rule now.
+    - A condition asks the summary of the methods that it calls, so `ASK_LOCAL_FACTS` runs the checker again. It reads the name of a field
+      that a use names without its number, as `ASK_FUNCTION` does. The test of `BinderTest.jl` now lets both questions do it.
+    - The parser of Julia reads `global` as the type of a field. The reader comparison counts this text as one where the reader is stricter,
+      as it counts `break` and the other keywords.
+- [x] **5.3: a program that runs,** which is an instance. Done on 2026-12-20 (decision 114).
+  - A request can give back a value of an open type, `nothing` and a value of `DataType`, and `objectid` takes a value of an open type. The
+    print reads the type in the 8 bytes before the value. The details of the print come before the code of 5.3.
+  - A variable of an open type can hold each struct below its type, so `update` is refused when one of these structs changed.
+  - After `update`, a call that selects uses the methods of the new program. A new block of `methods` has a new address, so it gets new rows,
+    and a row of a block that stays names the slot of its entry, which the program table of the new program gives. A test of an instance shows
+    it: a new method that wins changes the answer of the next request.
+  - **The details of the print.** **The owner** chose on 2026-12-19 that the description of each type in the run process holds what the
+    print needs (option A). The other option was a list of all the types of the program in the description of each request, from a new
+    question. The points below are proposals of the assistant. Option B of 2026-12-20, below, takes the names out of the part for Julia.
+    - **The part for Julia** comes after the parts of `===` in the description that `Description.gl` writes: the kind of the value for the
+      print, with three new kinds (`nothing`, a type, an open type); the number with which `objectid` starts for the type; the place and the
+      size of the name that Julia prints; for an array the type number of its elements; for a struct the count of its fields, and for each
+      field its offset, the type number of its type, and the place and the size of its name. The bytes of the names follow. A place counts
+      from the start of the description. The description names the slots of the types of its fields and of its elements, so the code of a
+      request that reaches a type reaches each type that the print can meet.
+    - **A union** gets a description of the kind of an abstract type, with its name, so that a field and an array of a union type have the
+      type number of a description.
+    - **The print** reads only these descriptions, through the program table. It reads the type number of a value in a place of an open type
+      in the 8 bytes before the value. The text of the description of a request goes away: the answer of a request names the slot of the type
+      of its value, and the request sends its number to the instance. The names in a stored program are the long numbers of the things, and
+      the server shows the names, as before.
+    - **`nothing`** prints `nothing`, and a type prints its name, as `repr` of Julia.
+    - **`objectid` of a value of an open type** calls the new function `compute_open_object_id` of the run process. It reads the description of
+      the type of the value and gives the number that the code of the exact type gives: the hash of a text, the number of an array or of a
+      struct that can change, and for each other value the mix of its parts with the number of its type. A field of an open type in a struct
+      that can not change uses it too.
+    - **`update`** goes into each struct of the program of the instance that is below the type of a variable, or of a field, of an open type.
+    - **The owner chose option B on 2026-12-20** ("I agree with your option B suggestion"). The first code of 5.3 put the names of the types
+      into the descriptions. These names are the long numbers of the things, and `objectid` started from the hash of such a name. So two
+      stores gave one program other bytes, against decision 81, and `SeedTest.jl` failed. The other choices were: (A) the print writes a mark
+      of the slot, and the server writes the name there; (C) the descriptions keep the long numbers, and decision 81 changes.
+    - The design of option B (proposals of the assistant):
+      - The part for Julia of a description holds the kind of the value, its own type number, the seed of `objectid`, and then the type number of
+        the elements of an array, or the count of the fields of a struct and the offset and the type number of each field. It holds no name.
+      - The seed is the number of the name of a plain type, the own type number of a struct that can not change, or 0. So `objectid` of a struct
+        starts from the number of its slot, in the code (`write_object_id!`) and in the machine (`compute_open_object_id`) alike. The number of
+        a slot can be other in another store, and the bytes of the code stay the same, because the link writes the numbers of the slots.
+      - The program of a run process has a name for each slot of a type, beside its table. The machine reaches them, so the print reads the
+        name of a type by its slot. A name is the one that Julia prints.
+      - The server writes the names after the table entries: a count, then the slot, the size and the bytes of each name. The instance gets
+        them with each request, for the types that the code of the request reaches.
+      - The server shows the answer of the instance with `show_names`, which changes each long number of a thing into its name of now. So
+        the instance gets the names with the long numbers. A rename changes no long number, so `update` gives no names.
+      - `update` goes from each variable through the fields and below each open type, and refuses an update when a struct changed that a value
+        can be.
+      - The record of a broken `provides` holds the type number of the type of the value, so the machine prints the value from the table.
+    - Facts of the work so far:
+      - The layout of a request in memory gave `Nothing` 8 bytes and asked for the layout of an open type, which has none. LLVM gives `Nothing`
+        no bytes and a value of an open type 8 bytes. So a request whose value was a struct with a field of an open type stopped the compiler.
+        `compute_memory_layout` now follows LLVM.
+      - `objectid` of a type and of `nothing` wrote a text that LLVM refuses (`zext` of `ptr` and of `{}`). A type now gives the address of its
+        description as its bits, and `nothing` gives no bits, as `compute_open_object_id` does.
+      - The descriptions name the slots of the types of their fields and of their elements, so a program reaches more slots of types. The
+        checker test of the types of arrays now reaches `type UInt32` through `Vector{UInt32}`.
+      - The machine has 21 addresses, and the code has 28 helpers. The table of the machine in `machine-code.md` lacked the rows of
+        `select_method`, `is_same_value` and `has_method`; it has them now.
+      - The walk of `update` loads all things of the program of the instance when it meets `Any` or an abstract type, because a struct below it
+        can be in each group.
+      - The language has no array literal with a type and values, such as `Shape[Box(1)]`. The tests make such arrays with `push!`.
+      - Option B was built for the instance first, and its tests passed. Then a fact: each other run process prints the value of a broken
+        `provides` too, and it had no names of the types. These are the run of tests, of a program, of functions, the server in the language,
+        an executable, the machine of the compiler in Julia, and the traced run of an explanation. The traced run also had no entries for the
+        slots of the types, because the server gives it only the functions that ran. So `ExplanationTest.jl` failed: the record of a broken
+        `provides` holds a type number now, and the traced run stopped with a segmentation fault when it read the description.
+      - **The owner chose on 2026-12-20** that each run process gets the names beside its table ("yes, give each run process the names
+        beside its table"). The other way was the names only in the instance, and a mark of the slot in the print of the other processes,
+        which the server changes into the name. Each sender writes the names of the types among its entries after the entries, in the same
+        form as for the instance. The traced run also gets the entries of the types that the code of its functions reaches.
+      - Which names each run process gets (a proposal of the assistant): the server shows the output of the instance, of a run of tests and
+        of a traced run with `show_names`, so these get the names with the long numbers, which `get_julia_type_name` gives. A kept test result
+        then stays right after a rename. The run of a program, an executable and the seed of the server print for the person, so they get the
+        names that the person sees (`show_type_names` in `Code.gl`, `show_type_names` in `ProgramRun.jl`).
+      - A fact: the first code of this way gave the instance new names at `update`. The test "the print of an instance names each type as the
+        program names it now" passed with it and failed without it. Then the server showed the answer with `show_names`, and the test passed
+        without the names at `update`, so they are not in the code.
+      - The Julia server gives the names with `find_type_names` and `write_type_names` of `Questions.jl`. Its program names are the long numbers
+        too, so its test run and its traced run send the names as `get_julia_type_name` gives them, and its run of a program shows them first.
+        The build of the server for the tests writes the names of the source into the seed table.
+      - A fact: the table of the seed has a new form, so the run process of this commit can not read the old seed in git, and `SeedTest.jl`
+        failed. A clone started from the seed of the build, and its `write-seed server` gave the new seed, the same in two writes. The seed
+        and the build guide now describe this case: one commit has the change and the new seed.
+      - A fact: a walk that follows only the slots of types misses a description that a block of a selection reads. So the traced program of
+        the server in the language takes the types among all the slots that the functions that ran reach, as the server in Julia does.
+      - Tests of a broken `provides` with a struct value: the run of functions against stock Julia without its module names, `test` and
+        `explain` of both servers before and after a rename, the run of a program of both servers, an executable, and a request of an
+        instance before and after a rename.
+      - The checks before the commit: all 37 test files, the documents and the 20 comparisons pass. Of 60 random faults in `Description.gl`,
+        the tests missed 8. Two are in the code of 5.3, and a program can see neither: a slot that `add_type_slot!` adds again gives the same
+        `$n` slot, and nothing reads the seed of a struct that can change, because its `objectid` is the number of its address.
+      - The merge of main after 5.3 (2026-12-20) brought the values of step 2 of the plan of the values (floats, characters, symbols, and whole
+        numbers of 8 and 16 bits), the safety levels and the checks of the thread. What the merge decided (proposals of the assistant):
+        - The kinds of the part for Julia follow the list of `main`: the plain types 1 to 15 by their place in `get_value_kind`, then an array,
+          a struct and a struct that can change, and the three kinds of 5.3 after them. The print of `main` for the new kinds reads the part.
+        - `objectid` of an open value reads the bits of a new kind as the code for the exact type does: a float by its bits, and a symbol by
+          the hash of its text.
+        - `compute_open_object_id` is entry 27 of the machine and helper 43, after the entries and the helpers of `main`.
+        - `main` has a decision 113 of its own, so the decision of 5.3 is 114.
+        - The executable has the names after its entries, then the source and the conditions of `main`. Its reason of a broken `provides` now
+          has the names of the program, so the test of the executable takes that form.
+        - The start of an instance has the level of `main` as its eighth word, and then the count of the names.
+        - A new seed from a clone of the merged build: 2,000 functions.
+- [ ] **5.4: the report of a fault with open values.**
+  - The traced code of `select`, `open` and `boxed`, and the comparison and the description of a value of an open type: two values are the same
+    when they have one type and the same value of this type. The server gives the comparison the type of each slot `type X` of the program,
+    because a value of an open type can have each of them. The details come before the code of 5.4.

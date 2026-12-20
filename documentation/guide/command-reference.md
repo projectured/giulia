@@ -22,10 +22,10 @@ of the edits by text. Both servers answer the same commands in the same way, but
 | `giulia delete <branch> --from <program> <thing>` | removes a thing; a function goes with its methods |
 | `giulia bind <branch> --from <program> <thing> <thing>` | lets each use of the first thing mean the second one |
 | `giulia delete-branch <branch>` | removes a branch, when no program runs with it and it is not the only branch, and stops its instances |
-| `giulia test <branch>` | gives the result of each test, and says what compiled and what ran |
-| `giulia explain <branch> <test>` | says why a test does not pass |
-| `giulia run <branch> [<milliseconds>]` | runs the program until the command ends, and prints each state and each edit that it takes |
-| `giulia start <branch> <name> [--no-backup]` | starts an instance: a process with the program of the branch that keeps variables between requests; only the server in the language |
+| `giulia test <branch> [--safety <level>]` | gives the result of each test, and says what compiled and what ran |
+| `giulia explain <branch> <test> [--safety <level>]` | says why a test does not pass |
+| `giulia run <branch> [<milliseconds>] [--safety <level>]` | runs the program until the command ends, and prints each state and each edit that it takes |
+| `giulia start <branch> <name> [--no-backup] [--safety <level>]` | starts an instance: a process with the program of the branch that keeps variables between requests; only the server in the language |
 | `giulia evaluate <name> <code> [--time <seconds>]` | runs code in an instance, with `-` for the input as the code; the code stops after 10 s of processor time, or after the seconds of `--time` |
 | `giulia update <name>` | gives an instance the newest program of its branch |
 | `giulia forget <name> <variable>...` | removes variables from an instance |
@@ -36,7 +36,32 @@ of the edits by text. Both servers answer the same commands in the same way, but
 | `giulia load <folder> <branch> [<commit>]` | lets a branch have the program of a commit, which is `HEAD` when the command names none |
 | `giulia collect` | deletes what no branch, no file in git and no process needs |
 | `giulia write-seed <branch> <folder>` | writes the seed of a branch into a folder; only the server in the language |
-| `giulia build <branch> <function> <file>` | writes a file that runs a function with the arguments of its command line; only the server in the language |
+| `giulia build <branch> <function> <file> [--safety <level>]` | writes a file that runs a function with the arguments of its command line; only the server in the language |
+
+## The safety level
+
+`--safety <level>` says which checks of the conditions run ([decision 113](../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)).
+The option can stand at each place after the command. Without it, the level is 2. Only the server in the language takes it; the server in Julia
+runs at the level of the setting `safety level` in `GIULIA_SETTINGS`.
+
+| Level | The conditions that run | Use |
+|---|---|---|
+| 2 | each condition | the default of each run |
+| 1 | each condition with the level 1 | a program for a user |
+| 0 | none | a measure of speed |
+
+A condition has the level 1 for a `requires` and 2 for a `provides`, unless the text gives another one: `requires(is_sorted(values), 2)`. The checks
+of the language, such as an index outside of an array or a division by zero, run at each level. A test result is kept under the keys of the code that
+ran, so the results of two levels are apart. An instance keeps the level of its start, and `instances` shows it. A build below level 2 runs the tests
+at its level first, and its answer has their results under `tests`. An executable has the texts of the conditions that its code checks, with the names
+of the program of its build:
+
+```
+$ giulia build main 'show_share(Vector{String})' share --safety 1
+$ ./share x
+share: the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`
+share: made from program 2 of main
+```
 
 ## An edit names the program that it was made from
 
@@ -83,12 +108,14 @@ giulia compare main agent-a
 ```
 
 - **`uses`** gives a call with all its lines. The name of a function means all its methods. `wrap(Int)` means one method, and then only the calls of this method count. A
-  call with an error counts for each method, because the checker does not know which one it means. When a name means more than one thing, the answer has an entry for each one. Under `unbound` are
+  call with an error counts for each method, because the checker does not know which one it means. A method of a struct, such as `Row(String)`, counts only the calls that
+  select it: the name `Row` as a type and a call of the default constructor use the struct. The name of a function in `hasmethod` uses the function, and no method of it. When a name means more than one thing, the answer has an entry for each one. Under `unbound` are
   the definitions where the same name has no thing yet.
 - **`list`** with a text searches the definitions with their comments, and the comments of the groups. The text is a part of one line.
 - **`compare`** says for each thing one of these: `added` and `removed`, with the whole text; `changed`, with the lines; `bound`, when the text is equal and a name in it means another thing;
   `renamed`, `moved` and `renumbered`. `line` is the line in the first branch. The definitions that only use a renamed thing are not in the answer. A removed
-  thing has the name of the first branch.
+  thing has the name of the first branch. The line of a function is in the answer only when its methods do not say the same change, or when its comment changed. A struct
+  has a text of its own, so it is in the answer also when its methods changed in the same way.
 - **The limit.** The entries of an answer of `uses`, `list` and `compare` have at most 10,000 characters together. `left_out` is the number of the entries that did not fit, and `--all` gives
   each entry. `show` has no limit, because an agent changes its text and sends it back.
 
@@ -108,6 +135,15 @@ giulia set main --from 2 < new-text      # a `wrap` with another limit
 The changes come in the order of their slots. Two changes with one slot, such as a method that went away and a new one, come in the order of the long numbers of their
 things, so each server gives the same answer. `compiled_count` and `ran_count` are numbers, because an agent seldom needs the names. `giulia test` gives them. `rename` and `move` run no test, because they change no
 result. A new name can make a function a test, such as `test_wrap` for `check_wrap`, and `giulia test` then runs it. The exit code is 0 when the edit is stored, also when a test does not pass. When an agent ends the command in a test, the edit stays.
+
+`errors` holds each error of the program, and `blocked_count` is the number of the other functions that can not run because of them. `load` gives both too. When a
+call with values of open types can fit two methods without a winner, the answer has the field `warnings` after `blocked_count`, in the form of `errors`. A warning
+blocks nothing, but the run stops at such a call for such values:
+
+```
+"warnings": [{"slot": "combine_all(Shape, Shape)", "line": 2, "message": "the call combine(Shape, Shape) fits combine(Box, Shape) and combine(Shape, Box) for values
+ of the types (Box, Box), and none of them accepts fewer types, so the run stops for them; write a method for combine(Box, Box), or make one of them narrower"}]
+```
 
 `show` prints a whole program as one text. Its first line is `# program 3, groups: …` with the number for `--from`, and `set` ignores this line. Then each group starts with a line of its own, and
 the comment of the group is directly below it:

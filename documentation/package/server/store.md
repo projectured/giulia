@@ -27,13 +27,15 @@ database. A server refuses a store with another form, because there is no way ye
 
 - **A slot** has a number that is the same in each program of the store and never changes. Its name says what the caller knows, such as
   `~k3f9a2m7qd(Int)` ([decision 19](../../design/architecture-decisions.md#19-a-slot-is-named-by-what-the-caller-knows)).
-- **A program** is a row with its parent. The store keeps only what a program changes against its parent: a thing, one of its four parts, and the
+- **A program** is a row with its parent. The store keeps only what a program changes against its parent: a thing, one of its parts, and the
   new version of the part ([program.md](../compiler/program.md)). So a program can come from each other one: the store reads only the parts that
   changed between the two.
 - **A branch** is a name and the program that it points to.
 - **A block of machine code** has a key, and a place, a size and a hash in the code file. When a server opens the store, it removes each block
   whose bytes do not have their hash. The compiler makes such a block again.
-- **A result of a test** holds for one set of slots that ran, with the keys of the code in these slots.
+- **A result of a test** holds for one set of slots that ran, with the keys of the code in these slots. The set also has a name `selected f(M)` for
+  each method that a call with values of open types selected, with the answer of `ASK_SELECTION` for `f(M)` as its key
+  ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)).
 - **The store keeps no history** of who edited what ([decision 33](../../design/architecture-decisions.md#33-the-store-keeps-no-history)). Git
   has the history ([git.md](git.md)).
 
@@ -48,12 +50,12 @@ memory, and not in the store.
 | `contents` | one content, under its hash |
 | `programs` | a program, with its parent |
 | `origins` | a program, and one program that it was made from: its parent, or the second program of a merge |
-| `changes` | what a program changes against its parent: a thing, one of its parts, and the new version of it. This is a name, a place, the hash of a content, a short number, or nothing. |
+| `changes` | what a program changes against its parent: a thing, one of its parts, and the new version of it. This is a name, a place, the hash of a content, a short number, the text of the conditions of one kind, or nothing. |
 | `branches` | a name, and the program that it points to |
 | `saves` | the hash of the files that `giulia save` wrote or that `giulia load` read, and the program that they have |
 | `commits` | a commit of git, a folder in its repository, and the program that it has there |
 | `code` | a key, and the place, the size and the hash of its block in the code file |
-| `test_runs` | the key of a test, and one set of slots that ran for it |
+| `test_runs` | the key of a test, and one set of slots that ran for it, with its selections |
 | `results` | one such set, a hash of the keys in these slots and of the run process, and the outcome |
 
 ## The store of the server in the language
@@ -81,12 +83,12 @@ its text. A thing is the number of its long number. The number of a question is 
 | `checks` | what a compiler knows about a program; `parent` is the check that it was made from |
 | `states` | the record and the answer of a question from a check on |
 | `records` | all known answers: what a question read, with the answers, and what it gives |
-| `readers` | which question read another one, in any program |
-| `lists` | what a request must find without a name, in any program: the groups, the things with an open use of a field, the questions with an error, the slots that can be tests, the files of libraries, and one item for each `collect` |
+| `readers` | which question read another one, in any program: a stored question, or a setting ([decision 113](../../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)) |
+| `lists` | what a request must find without a name, in any program: the groups, the things with an open use of a field, the questions with an error, the questions with a warning, the slots that can be tests, the files of libraries, and one item for each `collect` |
 | `compilers` | the hash of all functions and settings of a compiler |
 | `code` | the answer `ASK_CODE` or `ASK_CALLER` and the machine of a block, and its place, its size and its hash in the code file |
 | `code_file` | the number of the code file |
-| `runs` | a test, and one set of slots that ran for it |
+| `runs` | a test, and one set of slots that ran for it, with its selections |
 | `results` | one such set, the codes in these slots, and the outcome |
 | `libraries` | the path of a C library, the size and the time of its file, and its version, which is the hash of the file. So a request reads the file of a library again only when its size or its time changed. |
 

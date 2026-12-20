@@ -1,10 +1,23 @@
 # The commands of an agent. An answer is JSON, or a text: the text of a program or of a group, or the help after a wrong command. A request names a thing as
 # `compiler/Edit.gl` says, and an answer has names and no long numbers of things.
 
+const SAFETY_OPTION = "--safety"
+const PROCESS_LEVEL = -1                     # a request without `--safety` runs at the safety level of its process
+const WRONG_LEVEL = -2
+
 # Answer one request. A request that fails changes nothing.
 function answer_request(store::Store, holder::Holder, arguments::Vector{String}, input::String)
     command = get_parameter(arguments, 1, "")
     parameters = get_texts_behind(arguments, 1)
+    level = PROCESS_LEVEL
+    if takes_safety_option(command)
+        option = read_safety_option(parameters)
+        if option.level == WRONG_LEVEL
+            refuse_request(store, "the option --safety takes the level 0, 1 or 2")
+        end
+        level = option.level
+        parameters = option.parameters
+    end
     count = length(parameters)
     if command == "branch" && count == 2
         return answer_branch(store, parameters[1], parameters[2])
@@ -14,7 +27,7 @@ function answer_request(store::Store, holder::Holder, arguments::Vector{String},
         words = get_texts_behind(parameters, 1)
         return answer_show(store, holder, parameters[1], remove_text(words, "--numbers"), has_text(words, "--numbers"))
     elseif command == "test" && count == 1
-        return answer_tests(store, holder, parameters[1])
+        return answer_tests(store, holder, parameters[1], level)
     elseif (command == "uses" || command == "list" || command == "compare") && count >= 1
         query = read_query_parameters(get_texts_behind(parameters, 1))
         references = length(query.references)
@@ -29,9 +42,9 @@ function answer_request(store::Store, holder::Holder, arguments::Vector{String},
             return answer_compare(store, holder, parameters[1], query.references[1], query)
         end
     elseif command == "run" && (count == 1 || count == 2)
-        return answer_run(store, parameters[1], get_parameter(parameters, 2, "100"))
+        return answer_run(store, parameters[1], get_parameter(parameters, 2, "100"), level)
     elseif command == "start" && (count == 2 || count == 3 && parameters[3] == "--no-backup")
-        return answer_start(store, holder, parameters[1], parameters[2], count == 2)
+        return answer_start(store, holder, parameters[1], parameters[2], count == 2, level)
     elseif command == "evaluate" && (count == 2 || count == 4 && parameters[3] == "--time" && read_time_limit(parameters[4]) > 0)
         code = parameters[2]
         if code == "-"
@@ -51,13 +64,13 @@ function answer_request(store::Store, holder::Holder, arguments::Vector{String},
     elseif command == "instances" && count == 0
         return answer_instances(store)
     elseif command == "explain" && count == 2
-        return answer_explanation(store, holder, parameters[1], parameters[2])
+        return answer_explanation(store, holder, parameters[1], parameters[2], level)
     elseif command == "save" && count == 2
         return answer_save(store, holder, parameters[1], parameters[2])
     elseif command == "write-seed" && count == 2
         return answer_write_seed(store, parameters[1], parameters[2])
     elseif command == "build" && count == 3
-        return answer_build(store, parameters[1], parameters[2], parameters[3])
+        return answer_build(store, parameters[1], parameters[2], parameters[3], level)
     elseif command == "collect" && count == 0
         return answer_collect(store)
     elseif command == "load" && (count == 2 || count == 3)
@@ -80,6 +93,41 @@ function answer_request(store::Store, holder::Holder, arguments::Vector{String},
         end
     end
     return Answer(false, write_usage())
+end
+
+# Whether a command runs code of the program, and so takes the option `--safety <level>`.
+function takes_safety_option(command::String)
+    return command == "test" || command == "run" || command == "start" || command == "build" || command == "explain"
+end
+
+# The safety level that the option `--safety <level>` of a command gives, and the other words of the command. The option can stand at each place after
+# the command. Without it, the level is `PROCESS_LEVEL`, and a wrong one gives `WRONG_LEVEL`.
+struct SafetyOption
+    level::Int
+    parameters::Vector{String}
+end
+
+function read_safety_option(parameters::Vector{String})
+    level = PROCESS_LEVEL
+    others = String[]
+    index = 1
+    while index <= length(parameters)
+        if parameters[index] == SAFETY_OPTION
+            if level != PROCESS_LEVEL || index == length(parameters)
+                return SafetyOption(WRONG_LEVEL, others)
+            end
+            word = parameters[index + 1]
+            if word != "0" && word != "1" && word != "2"
+                return SafetyOption(WRONG_LEVEL, others)
+            end
+            level = get_byte(word, 1) - 48
+            index = index + 2
+        else
+            push!(others, parameters[index])
+            index = index + 1
+        end
+    end
+    return SafetyOption(level, others)
 end
 
 # The texts of a list that are not equal to `removed`.

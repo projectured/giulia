@@ -22,7 +22,7 @@ A test that fails says only that it fails. The report says which call gives anot
 | `passed_in` | the number of the last program of the branch where the test passed, or `null` |
 | `first_difference` | the first call that gives something else than in that program. `place` is `result`, or a way such as `table.counts[2]` from an argument. |
 | `callers` | the calls that wait for it, the innermost one first, with the expression that each one computes. The list ends after some calls, and `more_callers` is the number of the others. |
-| `ended` | where the run ended, when it gave no result, with the reason |
+| `ended` | where the run ended, when it gave no result, with the reason. A fault in a condition names this condition. |
 | `last_calls` | the calls of the test itself with their results, when no call in the test differs or the test never passed |
 | `note` | why there is no difference, such as a C function that can give something else each time |
 
@@ -69,7 +69,7 @@ table and memory of its own.
 
 | File | What it does |
 | --- | --- |
-| [TracedRun.c](../../../runtime/TracedRun.c), [TracedRun.h](../../../runtime/TracedRun.h) | the two runs, each with a stack, a program table and memory of its own, and the switch between them at the start and at the end of a changed call |
+| [TracedRun.c](../../../runtime/TracedRun.c), [TracedRun.h](../../../runtime/TracedRun.h) | the two runs, each with a stack, a program table and memory of its own, the switch between them at the start and at the end of a changed call, and the fault of a stopped run as data |
 | [Comparison.c](../../../runtime/Comparison.c) | compares the arguments, the result and the written places of a call in both runs, and writes the way to the first place that differs |
 | [LlvmText.gl](../../../compiler/LlvmText.gl) | the traced code |
 | [Explanation.gl](../../../server/Explanation.gl), [Explanation.jl](../../../src/Explanation.jl) | the command `explain` in each server: the search for the last program where the test passed, the request of the comparison, and the JSON |

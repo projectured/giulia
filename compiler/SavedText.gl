@@ -81,7 +81,7 @@ end
 
 function get_kept_text!(texts::Vector{SavedText}, index::Int)
     while length(texts) < index
-        push!(texts, SavedText("", 0, Int[], 0, ""))
+        push!(texts, SavedText("", "", "", 0, Int[], 0, ""))
     end
     return texts[index]
 end
@@ -116,18 +116,6 @@ function get_group_text!(bound::BoundProgram, group::Int, first_methods::Vector{
     return saved.text
 end
 
-function has_same_numbers(numbers::Vector{Int}, others::Vector{Int})
-    if length(numbers) != length(others)
-        return false
-    end
-    for index in 1:length(numbers)
-        if numbers[index] != others[index]
-            return false
-        end
-    end
-    return true
-end
-
 # Whether a thing of a group has a text in its file. A function without a comment that stands directly before its first method has none, and
 # then the load puts it there.
 function has_line(bound::BoundProgram, members::Vector{Int}, place::Int, first_methods::Vector{Int})
@@ -150,10 +138,17 @@ function print_group(bound::BoundProgram, group::Int, things::Vector{Int}, is_fo
         end_line!(printer)
     end
     is_after_constant = false
+    shown = Int[]
     for index in things
+        # The text of its struct has an inner method.
+        if !is_inner_method(bound, index)
+            push!(shown, index)
+        end
+    end
+    for index in shown
         text = show_thing(bound, index, is_for_file)
         is_constant = load_thing!(bound, index).kind == NODE_CONSTANT
-        if index != things[1] && (!is_after_constant || !is_constant || peek_byte(text, 1) == 35)
+        if index != shown[1] && (!is_after_constant || !is_constant || peek_byte(text, 1) == 35)
             end_line!(printer)
         end
         print!(printer, text)
@@ -185,42 +180,41 @@ function show_thing(bound::BoundProgram, index::Int, is_for_file::Bool)
 end
 
 # The text of a thing in one of two forms. `texts` has the last one that was made.
-function keep_thing_text!(bound::BoundProgram, texts::Vector{SavedText}, index::Int, is_for_file::Bool)
+function keep_thing_text!(bound::BoundProgram, texts::Vector{SavedText}, index::Int, is_for_file::Bool)::SavedText
+    sources = list_text_sources(bound, texts, index, is_for_file)
     saved = get_kept_text!(texts, index)
-    if saved.version == 0 || !is_text_right(bound, index, saved)
-        saved.content = load_thing!(bound, index).content
-        saved.answer = get_method_answer(bound, index)
-        saved.sources = Int[]
-        place = 1
-        while get_named_thing(bound, index, place) != 0
-            named = get_named_thing(bound, index, place)
-            push!(saved.sources, load_thing!(bound, named).name)
-            push!(saved.sources, load_thing!(bound, named).short_number)
-            push!(saved.sources, count_name_parts(bound, named))
-            place = place + 1
-        end
+    thing = load_thing!(bound, index)
+    answer = get_method_answer(bound, index)
+    if saved.version == 0 || saved.content != thing.content || saved.requires != thing.requires || saved.provides != thing.provides ||
+       saved.answer != answer || !has_same_numbers(saved.sources, sources)
+        saved.content = thing.content
+        saved.requires = thing.requires
+        saved.provides = thing.provides
+        saved.answer = answer
+        saved.sources = sources
         definition = make_shown_definition(bound, index, is_for_file)
         set_kept_text!(bound, saved, print_content(bound.program.names, definition.tree, definition.notes))
     end
     return saved
 end
 
-# Whether a text was made from what the program has now.
-function is_text_right(bound::BoundProgram, index::Int, saved::SavedText)
-    if saved.content != load_thing!(bound, index).content || saved.answer != get_method_answer(bound, index)
-        return false
-    end
+# What the text of a thing shows besides its content: the name, the short number and the parts of the name of each thing that it names, and
+# the text of each method inside a struct.
+function list_text_sources(bound::BoundProgram, texts::Vector{SavedText}, index::Int, is_for_file::Bool)
+    sources = Int[]
     place = 1
     while get_named_thing(bound, index, place) != 0
         named = get_named_thing(bound, index, place)
-        last = 3 * place
-        if last > length(saved.sources) || saved.sources[last - 2] != load_thing!(bound, named).name || saved.sources[last - 1] != load_thing!(bound, named).short_number ||
-           saved.sources[last] != count_name_parts(bound, named)
-            return false
-        end
+        push!(sources, load_thing!(bound, named).name)
+        push!(sources, load_thing!(bound, named).short_number)
+        push!(sources, count_name_parts(bound, named))
         place = place + 1
     end
-    return length(saved.sources) == 3 * (place - 1)
+    for method in list_inner_methods(bound, index)
+        push!(sources, method)
+        push!(sources, keep_thing_text!(bound, texts, method, is_for_file).version)
+    end
+    return sources
 end
 
 # 1 when the name of a thing is enough, and 2 when a use needs its number too.
@@ -241,6 +235,8 @@ function get_named_thing(bound::BoundProgram, index::Int, place::Int)
         return index
     elseif place <= length(thing.uses) + 1
         return thing.uses[place - 1]
+    elseif is_struct_thing(thing)
+        return get_entry(list_struct_fields(bound, index), place - 1 - length(thing.uses))
     elseif thing.kind != NODE_FUNCTION_NAME
         return get_entry(load_members!(bound, index), place - 1 - length(thing.uses))
     end
@@ -278,7 +274,7 @@ function print_numbers(bound::BoundProgram, groups::Vector{GroupFile})
                 append_text!(bytes, find_file_name(groups, index))
             end
             append_byte!(bytes, 10)
-            if thing.kind == NODE_FUNCTION_NAME
+            if thing.kind == NODE_FUNCTION_NAME || is_struct_thing(thing)
                 append_methods!(bytes, bound, index)
             end
         end
@@ -306,7 +302,7 @@ end
 
 function append_methods!(bytes::Vector{UInt8}, bound::BoundProgram, function_index::Int)
     owner = load_thing!(bound, function_index)
-    methods = load_members!(bound, function_index)
+    methods = list_thing_methods(bound, function_index)
     if length(methods) == 1
         append_method!(bytes, bound, owner, methods[1])
         return

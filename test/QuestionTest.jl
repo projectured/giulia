@@ -78,8 +78,51 @@ with_plain_server(action) = withenv(() -> with_server(action), "GIULIA_SETTINGS"
     end
 end
 
+@testset "an edit that lets a function write reaches only the conditions that can call it" begin
+    reader = "function get_count(values::Vector{Int})\n return length(values)\nend\n"
+    others = "function f(values::Vector{Int})\n requires(get_count(values) > 0)\n return 1\nend\n" *
+             "function g(values::Vector{Int})\n return get_count(values)\nend\n" *
+             "function h(values::Vector{Int})\n requires(length(values) > 0)\n return get_count(values)\nend\n" *
+             "function is_full(values::Vector{Int})\n return get_count(values) > 10\nend\n" *
+             "function k(values::Vector{Int})\n requires(is_full(values))\n return 1\nend\n"
+    questions = Giulia.Questions()
+    "Check a program after the one before, and return the functions that the compiler analysed again, and the errors."
+    function check_edit(text)
+        program = make_program(text * others)
+        return @lock Giulia.COMPILER_LOCK begin
+            empty!(questions.program.computed)
+            Giulia.use_program!(questions, program)
+            checks = Dict(slot => Giulia.make_check(questions, slot) for slot in keys(program.definitions))
+            (; names) = questions.program
+            analysed = Set(names.texts[question.name] for question in questions.program.questions[questions.program.computed]
+                           if question.kind == Compiler.ASK_FUNCTION)
+            (; analysed, errors = Dict(slot => [(error.line, error.message) for error in check.errors] for (slot, check) in checks if !is_valid(check)))
+        end
+    end
+    vector_slots(names...) = Set("$name(Vector{Int})" for name in names)
+    @test check_edit(reader) == (; analysed = vector_slots("get_count", "f", "g", "h", "is_full", "k"), errors = Dict())
+    writer = replace(reader, " return length" => " push!(values, 0)\n return length")
+    @test check_edit(writer) == (; analysed = vector_slots("get_count", "f", "k"),
+                                 errors = Dict("f(Vector{Int})" => [(2, "a `requires` only reads, get_count(Vector{Int}) can change values")],
+                                               "k(Vector{Int})" => [(2, "a `requires` only reads, is_full(Vector{Int}) can change values")]))
+    # The answers about the first program are known again.
+    @test check_edit(reader) == (; analysed = Set{String}(), errors = Dict())
+    # A new body that writes no more than the one before reaches no condition.
+    @test check_edit(replace(reader, "length(values)" => "length(values) + 1")) == (; analysed = vector_slots("get_count"), errors = Dict())
+end
+
 @testset "a kept answer is the one of a new computation" begin
     @test compare_questions(MersenneTwister(3), 500).different == 0
+end
+
+"The access that the system gives to the page at an address of this process, as `/proc/self/maps` writes it, or `nothing` without a mapping."
+function get_access(address::Ptr{UInt8})
+    for line in eachline("/proc/self/maps")
+        range, access = split(line)
+        start, stop = (parse(UInt, bound; base = 16) for bound in split(range, '-'))
+        start <= UInt(address) < stop && return access
+    end
+    return nothing
 end
 
 @testset "the questions start again when they use too much memory" begin
@@ -91,8 +134,12 @@ end
     edited = Giulia.Program(definitions)
     known = make_checked_program(edited, first_check)
     old_program, questions.size_limit = questions.program, 0
+    old_region = Giulia.CompilerMemory.get_region(old_program)
     checked = make_checked_program(edited, known)
     @test questions.program !== old_program && 0 < Giulia.get_used_size(questions) < questions.size_limit
+    # The memory of the old questions goes back to the system at once. Its addresses stay taken, and give no access.
+    @test Giulia.CompilerMemory.get_used_size(old_region) == 0
+    @test get_access(old_region.start) == "---p"
     @test checked.keys == known.keys
     describe_checks(checks) = Dict(slot => [getfield(check, name) for name in fieldnames(typeof(check))] for (slot, check) in checks)
     @test describe_checks(checked.checks) == describe_checks(known.checks)

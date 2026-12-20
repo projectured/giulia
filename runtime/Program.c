@@ -25,6 +25,12 @@ static void make_table(Program *program, int64_t slot_count) {
     program->marks_size = round_to_pages(slot_count + 1);
     program->marks = map_memory(compute_table_size(program), PROT_READ | PROT_WRITE, MAP_PRIVATE);
     program->table = (char **)(program->marks + program->marks_size);
+    program->names = allocate(slot_count + 1, sizeof(Text *));
+}
+
+static void free_program_names(Program *program) {
+    for (int64_t slot = 0; slot <= program->slot_count; slot++) free(program->names[slot]);
+    free(program->names);
 }
 
 Program open_program(const char *code_path, int64_t slot_count) {
@@ -57,13 +63,21 @@ void replace_code(Program *program, const char *code_path, int64_t slot_count) {
     *program = open_program(code_path, slot_count);
     munmap((void *)old.code, CODE_SPACE);
     munmap(old.marks, compute_table_size(&old));
+    free_program_names(&old);
     close(old.code_file);
+    clear_selections();
 }
 
-// The same code with an empty table of its own.
+// The same code and the same names, with an empty table of its own.
 Program copy_program(const Program *program) {
     Program copy = *program;
     make_table(&copy, program->slot_count);
+    for (int64_t slot = 1; slot <= program->slot_count; slot++) {
+        const Text *name = program->names[slot];
+        if (!name) continue;
+        copy.names[slot] = allocate(1, sizeof *name + name->count + 1);
+        memcpy(copy.names[slot], name, sizeof *name + name->count);
+    }
     return copy;
 }
 
@@ -73,7 +87,9 @@ void grow_table(Program *program, int64_t slot_count) {
     Program old = *program;
     make_table(program, slot_count);
     memcpy(program->table, old.table, (old.slot_count + 1) * sizeof(char *));
+    memcpy(program->names, old.names, (old.slot_count + 1) * sizeof(Text *));
     munmap(old.marks, compute_table_size(&old));
+    free(old.names);
 }
 
 // Reads a slot and an offset for each entry, and writes them into the table.
@@ -86,6 +102,27 @@ void read_entries(Program *program, int file, int64_t entry_count) {
         program->table[slot] = (char *)get_code(program, entries[2 * index + 1]);
     }
     free(entries);
+}
+
+// Gives a slot the name of its type, in place of the one that it had.
+void set_name(Program *program, int64_t slot, Text *name) {
+    free(program->names[slot]);
+    program->names[slot] = name;
+}
+
+// Reads the names of the types after the entries: their count, and the slot and the text of each one.
+void read_names(Program *program, int file) {
+    int64_t count;
+    if (!read_bytes(file, &count, sizeof count) || count < 0) fail("the request is not complete");
+    for (int64_t index = 0; index < count; index++) {
+        int64_t words[2];
+        if (!read_bytes(file, words, sizeof words) || words[1] < 0) fail("the request is not complete");
+        if (words[0] < 1 || words[0] > program->slot_count) fail("a name is outside the table");
+        Text *name = allocate(1, sizeof *name + words[1] + 1);
+        name->count = words[1];
+        if (!read_bytes(file, name->bytes, words[1])) fail("the request is not complete");
+        set_name(program, words[0], name);
+    }
 }
 
 // Whether an offset lies in the code file.

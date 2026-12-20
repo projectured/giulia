@@ -61,7 +61,7 @@ function print_name!(printer::Printer, name::Int)
     append_text!(printer.bytes, get_printed_name(printer.names, name))
 end
 
-# A name or a type as the text has it. The long number of a thing is in quotes.
+# A name or a type as the text has it. The long number of a thing and the mark of an argument are in quotes.
 function get_printed_name(names::TextTable, name::Int)::String
     text = get_text(names, name)
     if is_vector_type(names, name)
@@ -72,7 +72,7 @@ function get_printed_name(names::TextTable, name::Int)::String
             push!(members, get_printed_name(names, member))
         end
         return combine_texts(["Union{", join_texts(members, ","), "}"])
-    elseif is_thing_number(text)
+    elseif is_thing_number(text) || is_argument_mark(text)
         return combine_texts(["var\"", text, "\""])
     end
     return text
@@ -222,9 +222,26 @@ function print_simple_statement!(printer::Printer, node::Node)
         print!(printer, "break")
     elseif node.kind == NODE_CONTINUE
         print!(printer, "continue")
+    elseif node.kind == NODE_REQUIRES || node.kind == NODE_PROVIDES
+        print_condition!(printer, node)
     else
         print_value!(printer, node, false, 0)
     end
+end
+
+# Print a condition of a method as a call with the condition, and the level when it is not the default. The name of the result stands before an arrow.
+function print_condition!(printer::Printer, node::Node)
+    if node.kind == NODE_REQUIRES
+        print!(printer, "requires(")
+    else
+        print!(printer, "provides(")
+    end
+    if node.name != 0
+        print_name!(printer, node.name)
+        print!(printer, " -> ")
+    end
+    print_list!(printer, node.children, 1, 1)
+    print!(printer, ")")
 end
 
 # Print `condition || statement`. A statement that does not fit into this line starts a new one.
@@ -269,6 +286,10 @@ end
 function print_block!(printer::Printer, block::Node)
     printer.indent = printer.indent + 4
     for statement in block.children
+        # A method inside a struct has an empty line before it.
+        if statement.kind == NODE_FUNCTION
+            end_line!(printer)
+        end
         print_statement!(printer, statement)
     end
     print_note_lines!(printer, block, NOTE_LAST)
@@ -389,7 +410,11 @@ function print_list!(printer::Printer, nodes::Vector{Node}, first::Int, rest::In
         if index == length(nodes)
             size = rest
         end
-        if index == first
+        # A `;` comes before the first keyword.
+        if nodes[index].kind == NODE_KEYWORD && (index == first || nodes[index - 1].kind != NODE_KEYWORD)
+            print!(printer, ";")
+            print_next_value!(printer, nodes[index], false, size, " ", column)
+        elseif index == first
             print_next_value!(printer, nodes[index], false, size, "", column)
         else
             print!(printer, ",")
@@ -410,6 +435,13 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         else
             print!(printer, digits)
         end
+    elseif node.kind == NODE_FLOAT
+        print!(printer, get_text(printer.names, node.name))
+    elseif node.kind == NODE_CHARACTER
+        print_quoted_character!(printer, node.name)
+    elseif node.kind == NODE_SYMBOL
+        print!(printer, ":")
+        print!(printer, get_text(printer.names, node.name))
     elseif node.kind == NODE_BOOL
         if node.name == 1
             print!(printer, "true")
@@ -443,12 +475,23 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print!(printer, "[]")
     elseif node.kind == NODE_LIST
         print_type_list!(printer, node.children, rest)
+    elseif node.kind == NODE_PARAMETERS
+        print_name!(printer, node.name)
+        print!(printer, "{")
+        print_list!(printer, node.children, 1, rest + 1)
+        print!(printer, "}")
     elseif node.kind == NODE_C_CALL
         print_c_call!(printer, node, rest)
     elseif node.kind == NODE_CALL
         print_call!(printer, node, rest)
     elseif node.kind == NODE_TYPED_NAME
         print_typed_name!(printer, node)
+        if length(node.children) == 2
+            print!(printer, " = ")
+            print_value!(printer, node.children[2], false, rest)
+        end
+    elseif node.kind == NODE_KEYWORD
+        print_keyword!(printer, node, rest)
     else
         print_name!(printer, node.name)
     end
@@ -466,8 +509,26 @@ function print_typed_name!(printer::Printer, node::Node)
     end
 end
 
+# A keyword of a definition is its typed name. One of a call is `name = value`, or only `name` when the value is a variable with this name.
+function print_keyword!(printer::Printer, node::Node, rest::Int)
+    if node.name == 0
+        print_parts!(printer, node.children[1], false, rest)
+        return
+    end
+    print_name!(printer, node.name)
+    if length(node.children) == 1 && (node.children[1].kind != NODE_NAME || node.children[1].name != node.name)
+        print!(printer, " = ")
+        print_value!(printer, node.children[1], false, rest)
+    end
+end
+
 function print_call!(printer::Printer, node::Node, rest::Int)
-    if is_operation(node)
+    if node.name == NAME_MINUS && length(node.children) == 1
+        # `-1` is a number, and `-(1)` is the minus before a number.
+        value = node.children[1]
+        print!(printer, "-")
+        print_value!(printer, value, is_operation(value) || value.kind == NODE_INTEGER || value.kind == NODE_FLOAT, rest)
+    elseif is_operation(node)
         print_operation!(printer, node, rest)
     elseif node.name == NAME_NOT
         print!(printer, "!")
@@ -491,12 +552,12 @@ function print_operation!(printer::Printer, node::Node, rest::Int)
         print_value!(printer, right, is_operation(right), rest)
         return
     end
-    print_value!(printer, node.children[1], needs_parentheses(node, node.children[1], true), 1 + ncodeunits(operator))
+    print_value!(printer, node.children[1], needs_left_parentheses(printer, node, node.children[1]), 1 + ncodeunits(operator))
     print!(printer, " ")
     print!(printer, operator)
     # All values of `a || b || c` are parts of one list.
     while is_operation(right) && right.name == node.name && !needs_parentheses(node, right, false)
-        print_next_value!(printer, right.children[1], needs_parentheses(node, right.children[1], true), 1 + ncodeunits(operator), " ", column)
+        print_next_value!(printer, right.children[1], needs_left_parentheses(printer, node, right.children[1]), 1 + ncodeunits(operator), " ", column)
         print!(printer, " ")
         print!(printer, operator)
         right = right.children[2]
@@ -557,6 +618,39 @@ function print_quoted_text!(printer::Printer, text::String)
     append_byte!(printer.bytes, 34)
 end
 
+# Print a character in quotes, with the signs that `read_quoted_character` reads. Its bytes are those of its bits, from the highest one,
+# without the bytes 0 at the end.
+function print_quoted_character!(printer::Printer, bits::Int)
+    append_byte!(printer.bytes, 39)
+    letter = find_escape_letter(bits >>> 24)
+    if letter != 0
+        append_byte!(printer.bytes, 92)
+        append_byte!(printer.bytes, letter)
+    else
+        for index in 1:4
+            byte = (bits >>> (32 - 8 * index)) & 255
+            if index == 1 || byte != 0
+                append_byte!(printer.bytes, byte)
+            end
+        end
+    end
+    append_byte!(printer.bytes, 39)
+end
+
+# The letter after the `\` that a character in quotes has for its first byte, or 0.
+function find_escape_letter(byte::Int)
+    if byte == 10
+        return 110
+    elseif byte == 9
+        return 116
+    elseif byte == 13
+        return 114
+    elseif byte == 92 || byte == 39
+        return byte
+    end
+    return 0
+end
+
 # Whether a node has an operator between two values.
 function is_operation(node::Node)
     return node.kind == NODE_CALL && get_rank(node.name) > 0
@@ -581,7 +675,20 @@ function needs_parentheses(node::Node, value::Node, is_left::Bool)
     if rank != value_rank
         return value_rank < rank
     end
-    return rank == RANK_COMPARISON || is_left == (rank <= RANK_AND)
+    return rank == RANK_COMPARISON || is_left == (rank <= RANK_AND || rank == RANK_POWER)
+end
+
+# Whether the value before an operator is in parentheses. Julia reads `-2 ^ 2` as `-(2 ^ 2)`, so a number with a sign before `^` is in them.
+function needs_left_parentheses(printer::Printer, node::Node, value::Node)
+    if needs_parentheses(node, value, true)
+        return true
+    elseif node.name != NAME_POWER
+        return false
+    elseif value.kind == NODE_INTEGER
+        digits = find_note(printer, value, NOTE_DIGITS)
+        return value.name < 0 || digits != "" && get_byte(digits, 1) == 43
+    end
+    return value.kind == NODE_FLOAT && is_byte_in(get_byte(get_text(printer.names, value.name), 1), "+-")
 end
 
 function is_bit_operator(name::Int)

@@ -119,6 +119,20 @@ make_ends_program(library) = """
         return ncodeunits(arguments[5])
     end
 
+    struct Mark
+        place::Int
+        notes::Vector{String}
+    end
+
+    function make_mark(place::Int)
+        provides(mark -> mark.place < 3)
+        return Mark(place, ["far"])
+    end
+
+    function break_provides()::Int
+        return make_mark(5).place
+    end
+
     # LLVM makes a loop of `go_deep(depth + 1) + 1`, because an addition is associative and commutative. A subtraction keeps the calls.
     function go_deep(depth::Int)::Int
         return depth - go_deep(depth + 1)
@@ -165,9 +179,9 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 code, answer = send("build", "main", "count_words(Vector{String})", path)
                 @test code == 0
                 @test contains(answer, "\"file\": \"$path\"") && contains(answer, "\"libraries\": [\"libc.so.6\"]")
-                # Four functions of the program, four of the C library, and the descriptions of `Vector{UInt8}` and `String`, whose values the
-                # program makes.
-                @test read_number_field(answer, "functions") == 4 + 4 + 2
+                # Four functions of the program, four of the C library, the descriptions of `Vector{UInt8}` and `String`, whose values the
+                # program makes, and the description of `UInt8`, which the description of `Vector{UInt8}` names for the print.
+                @test read_number_field(answer, "functions") == 4 + 4 + 3
                 @test read_number_field(answer, "size") == filesize(path)
                 notes = joinpath(folder, "notes.txt")
                 write(notes, NOTES)
@@ -178,6 +192,49 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 process = run(pipeline(ignorestatus(`$path`); stdout = output))
                 @test (process.exitcode, String(take!(output))) == (2, "give one file\n")
                 @test success(`$(get_server_program()) runtime-version`)
+            end
+        end
+    end
+
+    @testset "an executable checks the conditions of its safety level, with their texts from the build" begin
+        share = """
+            function get_share(part::Int, whole::Int)
+                requires(0 <= part && part <= whole)
+                provides(share -> 0 <= share && share <= 100)
+                if part > 40 && part < 100
+                    return 500
+                end
+                return div(part * 100, whole)
+            end
+            function show_share(arguments::Vector{String})::Int
+                if length(arguments) == 1
+                    return get_share(500, 100)
+                end
+                return get_share(50, 100)
+            end
+            function test_share()
+                return get_share(50, 100) == 50
+            end
+            """
+        requires = "the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`"
+        provides = "`get_share(Int, Int)` broke its `0 <= share && share <= 100`, with share = 500"
+        too_large = "the exit code 500 is not from 0 to 255"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                send("set", "main"; input = share)
+                for (level, broken_requires, broken_provides) in (("2", requires, provides), ("1", requires, too_large), ("0", too_large, too_large))
+                    path = joinpath(folder, "share-$level")
+                    code, answer = send("build", "main", "show_share(Vector{String})", path, "--safety", level)
+                    @test code == 0 && contains(answer, "\"safety\": $level")
+                    # A build below level 2 runs the tests at its level first, and writes the file also when a test does not pass.
+                    @test contains(answer, "\"tests\": ") == (level != "2")
+                    made = "share-$level: made from program 2 of main\n"
+                    @test run_file(`$path x`) == (1, "", "share-$level: $broken_requires\n$made")
+                    @test run_file(`$path`) == (1, "", "share-$level: $broken_provides\n$made")
+                end
+                # The file has the names of the program of its build.
+                send("rename", "main", "--from", "2", "get_share", "compute_share")
+                @test run_file(`$(joinpath(folder, "share-1")) x`)[3] == "share-1: $requires\nshare-1: made from program 2 of main\n"
             end
         end
     end
@@ -238,7 +295,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test first(send("set", "main"; input = COUNT_WORDS)) == 0
                 paths = [joinpath(folder, "count-words-$number") for number in 1:3]
                 code, answer = send("build", "main", "count_words(Vector{String})", paths[1])
-                @test code == 0 && read_number_field(answer, "compiled") == 4 + 4 + 2
+                @test code == 0 && read_number_field(answer, "compiled") == 4 + 4 + 3
                 code, answer = send("build", "main", "count_words(Vector{String})", paths[2])
                 @test code == 0 && read_number_field(answer, "compiled") == 0
                 @test read(paths[1]) == read(paths[2])
@@ -303,6 +360,8 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test run_file(`$path`) == (1, "", "stop_with_error: the notes are missing\0!\n" * origin)
                 path, origin = build("read_outside(Vector{String})")
                 @test run_file(`$path notes`) == (1, "", "read_outside: the index 5 is outside, the number of elements is 1\n" * origin)
+                path, origin = build("break_provides()")
+                @test run_file(`$path`) == (1, "", "break_provides: `make_mark(Int)` broke its `mark.place < 3`, with mark = Mark(5, [\"far\"])\n" * origin)
                 path, origin = build("fill_stack()")
                 @test run_file(`$path`) == (1, "", "fill_stack: the stack is full\n" * origin)
                 # The region gets the half of the largest size that the limit gives: more than a quarter of the limit, and at most its half.
@@ -336,12 +395,12 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 code, answer = send("collect")
                 count_code(part) = parse(Int, match(Regex("\"$part\": \\{[^}]*\"code\": (\\d+)"), answer)[1])
                 # Only the old code of is_space goes away. The C functions and the types are slots without a thing, and their code stays too.
-                @test code == 0 && (count_code("deleted"), count_code("kept")) == (1, 4 + 4 + 2 + 1)
+                @test code == 0 && (count_code("deleted"), count_code("kept")) == (1, 4 + 4 + 3 + 1)
                 code, answer = send("build", "main", "count_words(Vector{String})", paths[2])
                 @test code == 0 && read_number_field(answer, "compiled") == 0
                 @test read(paths[1]) == read(paths[2])
                 code, answer = send("collect")
-                @test code == 0 && (count_code("deleted"), count_code("kept")) == (0, 4 + 4 + 2 + 1)
+                @test code == 0 && (count_code("deleted"), count_code("kept")) == (0, 4 + 4 + 3 + 1)
             end
         end
     end

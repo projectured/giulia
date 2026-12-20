@@ -146,6 +146,47 @@ const MOTION = """
         @test startswith(refuse(checked, "set"; input = "struct P\n x::Int\nend"), "more than one thing has the name x: xₙ, xₙ")
     end
 
+    @testset "a method of a struct" begin
+        # The method belongs to the thing of the struct, also when it stands before the struct in a text.
+        method = "function Car(fast::Bool)\n return Car(1)\nend"
+        for checked in (set(start_program(MOTION), method), start_program(method * "\n" * MOTION))
+            @test isempty(get_errors(checked))
+            @test length(Giulia.find_things(checked, "Car")) == 1
+            @test show_thing(checked, "Car(Bool)") == "function Car(fast::Bool)\n    return Car(1)\nend"
+            renamed = first(change(checked, "rename", "Car", "Auto"))
+            @test show_thing(renamed, "Auto(Bool)") == "function Auto(fast::Bool)\n    return Auto(1)\nend"
+            @test show_thing(renamed, "move(Auto, Boat)") == "function move(car::Auto, boat::Boat)\n    return slow(car.speed) + boat.speed + LIMIT\nend"
+            # The struct goes with its methods.
+            deleted = first(change(checked, "delete", "Car"))
+            @test isempty(Giulia.find_things(deleted, "Car(Bool)")) && isempty(Giulia.find_things(deleted, "Car"))
+        end
+        # A method that makes the value with `new` stands inside its struct. One that does not stands after it, where Julia gives it the same meaning.
+        inner = "struct Box\n    size::Int\n\n    function Box(text::String)\n        return new(ncodeunits(text))\n    end\nend"
+        outer = "function Box(fast::Bool)\n    return Box(\"a\")\nend"
+        checked = start_program(replace(inner, "\n\n" => "\n" * replace(outer, "\n" => "\n    ") * "\n"))
+        @test isempty(get_errors(checked)) && show_thing(checked, "Box") == inner && show_thing(checked, "Box(Bool)") == outer
+        @test Giulia.write_program(checked) == "# group main.gl\n\n" * inner * "\n\n" * outer * "\n"
+        @test show_thing(checked, "Box(String)") == "function Box(text::String)\n    return new(ncodeunits(text))\nend"
+        # A whole text keeps the method, and the next one without it deletes it.
+        checked = start_program(MOTION * "\n" * method)
+        @test show_thing(set(checked, MOTION * "\n" * method), "Car(Bool)") == show_thing(checked, "Car(Bool)")
+        # While more than one thing changes, a new method can have the types of the method that goes away. The struct then has both, and its fields
+        # come after them when the struct gets another content. A field has no slot, so it is no method with these types.
+        before = start_program(MOTION * "\n" * method)
+        after = set(first(change(before, "delete", "Car(Bool)")), "struct Car\n speed::Int\n size::Int\nend\nfunction Car(fast::Bool)\n return Car(1, 2)\nend")
+        old_method, new_method = only(Giulia.find_things(before, "Car(Bool)")), only(Giulia.find_things(after, "Car(Bool)"))
+        order = [new_method, only(Giulia.find_things(after, "Car")), old_method]
+        changed = Giulia.find_changed_things(before.program, after.program)
+        @test old_method != new_method && issubset(order, changed)
+        questions = Giulia.use_program!(Giulia.Questions(), before.program)
+        foreach(thing -> Giulia.set_thing!(questions.bound, after.program, thing), [order; collect(setdiff(changed, order))])
+        Giulia.set_known!(questions, after.program, changed)
+        Compiler.update_program!(questions.program)
+        slot = only(filter(slot -> endswith(slot, "(Bool)"), keys(after.checks)))
+        check = Giulia.make_check(questions, slot)
+        @test isempty(check.errors) && check.result_type == after.checks[slot].result_type
+    end
+
     @testset "a name that no thing has" begin
         checked = start_program("function use(a::Int)\n return add(a) + LATER + a.count\nend\nfunction other(p::Pair)\n return p.first\nend")
         @test length(get_errors(checked)) == 4
@@ -257,6 +298,43 @@ end
     @test count_answers("call_type", "test_type") == 1                                       # a test has a rule of its own
 end
 
+@testset "the parts of a method with conditions" begin
+    method = """
+        function get_share(part::Int, whole::Int)
+            requires(0 <= part && part <= whole)
+            provides(share -> 0 <= share && share <= LIMIT)
+            return div(part * LIMIT, whole)
+        end"""
+    parts(edited) = sort!([change.part for change in edited.changes])
+    start = start_program("const LIMIT = 100\n\n" * method)
+    thing = only(Giulia.find_things(start, "get_share(Int, Int)"))
+    @test show_thing(start, "get_share(Int, Int)") == method
+    # The content holds no condition, and a condition names an argument by its place.
+    @test !contains(start.program.contents[thing].text, "requires") && !contains(start.program.contents[thing].text, "provides")
+    @test start.program.requires[thing] == "    requires(0 <= var\"#1\" && var\"#1\" <= var\"#2\")"
+    @test startswith(start.program.provides[thing], "    provides(share -> 0 <= share && share <= var\"~")
+    @test isempty(change(start, "set"; input = method)[2].changes)
+    # Each edit of the table of the plan gives a new version to the parts that the table says.
+    edit_parts(old, new) = parts(change(start, "set"; input = replace(method, old => new))[2])
+    @test edit_parts("part * LIMIT", "LIMIT * part") == [Giulia.PART_CONTENT]
+    @test edit_parts("share <= LIMIT", "share < LIMIT") == [Giulia.PART_PROVIDES]
+    @test edit_parts("    requires(0 <= part && part <= whole)\n", "") == [Giulia.PART_REQUIRES]
+    @test edit_parts("    requires(", "    # what the caller gives\n    requires(") == [Giulia.PART_REQUIRES]
+    @test edit_parts("part", "piece") == [Giulia.PART_CONTENT]
+    # A comment above a condition belongs to its part, also a comment of two lines with a quote in it.
+    noted = set(start, replace(method, "    requires(" => "    #= what the \"caller\n    gives =#\n    requires("))
+    shown = show_thing(noted, "get_share(Int, Int)")
+    @test contains(shown, "    # what the \"caller\n    # gives\n    requires(0 <= part && part <= whole)\n") && isempty(change(noted, "set"; input = shown)[2].changes)
+    renamed, edited = change(start, "rename", "LIMIT", "CAP")
+    @test parts(edited) == [Giulia.PART_NAME]
+    @test show_thing(renamed, "get_share(Int, Int)") == replace(method, "LIMIT" => "CAP")
+    # A method without a body can have conditions. A use in a condition is a use of the method, so a deleted thing gives the method an error.
+    empty = "function check(part::Int)\n    requires(part <= LIMIT)\nend"
+    @test show_thing(set(start, empty), "check(Int)") == empty
+    deleted, _ = change(set(start_program("const LIMIT = 100"), empty), "delete", "LIMIT")
+    @test get_errors(deleted) == ["LIMITₙ was deleted"]
+end
+
 @testset "the commands" begin
     @testset "each edit of the table of the plan" begin
         with_server() do server
@@ -356,7 +434,7 @@ end
         texts = [
             "const slow = 1" => "slow is a function, and the text has a constant with this name",
             "struct STEP\n x::Int\nend" => "STEP is a constant, and the text has a struct with this name",
-            "function Car(x::Bool)\n return 1\nend" => "Car is a struct, and the text has a function with this name",
+            "function Car end" => "Car is a struct, and the text has a function with this name",
             "const A = 1\nconst B = 2\nfunction f(c::Car)\n return 1\nend\nfunction f(car::Car)\n return 1\nend" => "the text defines f(Car) two times",
             "function f()\n return f₄₁₂()\nend" => "there is no thing with the number of fₙ",
             "function f()\n return f₀()\nend" => "there is no thing with the number of fₙ",

@@ -45,7 +45,9 @@ static struct {
 
 static void compute_size(SideInput *input, Type *type) {
     static const int64_t SIZES[] = {[TYPE_NOTHING] = 0, [TYPE_INT] = 8, [TYPE_UINT8] = 1, [TYPE_INT32] = 4, [TYPE_UINT32] = 4, [TYPE_UINT64] = 8,
-                                    [TYPE_BOOL] = 1, [TYPE_TEXT] = 8, [TYPE_POINTER] = 8, [TYPE_ARRAY] = 8, [TYPE_MUTABLE_STRUCT] = 8};
+                                    [TYPE_INT8] = 1, [TYPE_INT16] = 2, [TYPE_UINT16] = 2, [TYPE_FLOAT64] = 8, [TYPE_FLOAT32] = 4, [TYPE_CHAR] = 4, [TYPE_SYMBOL] = 8,
+                                    [TYPE_BOOL] = 1,
+                                    [TYPE_TEXT] = 8, [TYPE_POINTER] = 8, [TYPE_ARRAY] = 8, [TYPE_MUTABLE_STRUCT] = 8};
     if (type->alignment != 0) return;
     type->alignment = 1;
     int64_t offset = 0;
@@ -387,6 +389,31 @@ static void add_value(Description *description, const SideInput *input, int64_t 
     case TYPE_INT32: add_format(description, "Int32(%" PRId32 ")", *(int32_t *)value); break;
     case TYPE_UINT32: add_format(description, "UInt32(%" PRIu32 ")", *(uint32_t *)value); break;
     case TYPE_UINT64: add_format(description, "UInt64(%" PRIu64 ")", *(uint64_t *)value); break;
+    case TYPE_INT8: add_format(description, "Int8(%d)", *(int8_t *)value); break;
+    case TYPE_INT16: add_format(description, "Int16(%d)", *(int16_t *)value); break;
+    case TYPE_UINT16: add_format(description, "UInt16(%d)", *(uint16_t *)value); break;
+    case TYPE_FLOAT64: case TYPE_FLOAT32: {
+        char number[40];
+        double float_value = type->kind == TYPE_FLOAT64 ? *(double *)value : *(float *)value;
+        number[write_float_text(number, float_value, type->kind == TYPE_FLOAT32, true, type->kind == TYPE_FLOAT32 ? 'f' : 'e')] = 0;
+        add_format(description, "%s", number);
+        break;
+    }
+    case TYPE_CHAR: {
+        char character[24];
+        uint32_t bits;
+        memcpy(&bits, value, sizeof bits);
+        character[write_character_text(character, bits)] = 0;
+        add_format(description, "%s", character);
+        break;
+    }
+    case TYPE_SYMBOL: {
+        size_t size;
+        char *symbol = make_symbol_text(*(const Text **)value, &size);
+        add_format(description, "%.*s", (int)size, symbol);
+        free(symbol);
+        break;
+    }
     case TYPE_BOOL: add_format(description, *value ? "true" : "false"); break;
     case TYPE_POINTER: add_format(description, "Ptr{UInt8}(0x%" PRIx64 ")", *(uint64_t *)value); break;
     case TYPE_TEXT: add_literal(description, (*(Text **)value)->bytes, (*(Text **)value)->count, 0, room, true); break;

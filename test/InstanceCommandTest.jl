@@ -200,6 +200,46 @@ const LONG_PRINT_PROGRAM = """
     end
     """
 
+"A program whose variables can hold values of open types: a variable or a field of an open type can hold each struct below its type."
+const OPEN_PLACES_PROGRAM = """
+    abstract type Shape end
+
+    struct Box <: Shape
+        side::Int
+    end
+
+    struct Round <: Shape
+        radius::Int
+    end
+
+    struct Label
+        text::String
+    end
+
+    mutable struct Holder
+        item::Any
+    end
+
+    function make_round(radius::Int)::Shape
+        return Round(radius)
+    end
+
+    function find_label(labels::Vector{Label})::Union{Nothing,Label}
+        for label in labels
+            return label
+        end
+        return nothing
+    end
+
+    function describe_shape(shape::Shape)
+        return 1
+    end
+
+    function describe_shape(box::Box)
+        return 2
+    end
+    """
+
 "The program of the second example of section 3 of the plan: 40 functions call `sum_column`, and the code of a request changes each call."
 const CALLERS_PROGRAM = """
     mutable struct Table
@@ -538,6 +578,10 @@ end
             @test value("repeat_text(\"a\", 9999)") == "\"" * "a"^4999 * " ⋯ 51 bytes ⋯ " * "a"^4949 * "\""
             # The start and the end hold only whole characters.
             @test value("repeat_text(\"é\", 6000)") == "\"" * "é"^2499 * " ⋯ 2054 bytes ⋯ " * "é"^2474 * "\""
+            # The instance sends a print of at most 110,044 bytes whole, and a longer one as its start and its end.
+            for count in (40000, 100000)
+                @test value("repeat_text(\"ab\", $count)") == cut_answer_text(repr("ab"^count))
+            end
             variables() = sort([variable["name"] for variable in only(ask_json(send, "instances")["instances"])["variables"]])
             answer = ask_json(send, "evaluate", "a", "node = make_shared_node(60)\nnode", "--time", "1")
             @test (answer["code"], answer["outcome"], haskey(answer, "value")) == (1, "time_over", false)
@@ -548,6 +592,27 @@ end
             @test 900 <= answer["milliseconds"] < 5000
             @test variables() == ["kept", "program"]
             @test value("length(kept.next)") == "2"
+        end
+    end
+
+    @testset "a long print shows the names that the program has now" begin
+        with_instance_server(; program = LONG_PRINT_PROGRAM) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            value(code) = ask_json(send, "evaluate", "a", code)["value"]
+            # The print of `make_shared_node(levels)` in Julia, with `name` as the name of the struct.
+            show_node(name, levels) = levels == 0 ? "$name($name[])" : (inner = show_node(name, levels - 1); "$name($name[$inner, $inner])")
+            @test value("kept = make_shared_node(13)\nkept") == cut_answer_text(show_node("Node", 13))
+            old_name = "Node"
+            # The print of the instance has a long number of 11 bytes for each name, so the first name is shorter than it, and the second one longer.
+            for name in ("N", "NodeWithALongName")
+                @test ask_json(send, "rename", "main", old_name, name)["code"] == 0
+                @test ask_json(send, "update", "a")["code"] == 0
+                old_name = name
+                for levels in (8, 10, 11, 13)
+                    @test value("make_shared_node($levels)") == cut_answer_text(show_node(name, levels))
+                end
+                @test value("kept") == cut_answer_text(show_node(name, 13))
+            end
         end
     end
 
@@ -657,6 +722,65 @@ end
             answer = ask_json(send, "update", "a")
             @test (answer["code"], answer["program"]) == (0, newest)
             @test ask_json(send, "evaluate", "a", "length(node.next) + count + Point(1, 2).y")["value"] == "7"
+        end
+    end
+
+    @testset "after update a call with an open value takes the new method that wins, and update is refused for a struct below an open type" begin
+        with_instance_server(; program = OPEN_PLACES_PROGRAM) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            code = "shape = make_round(1)\nlabel = find_label(Label[])\nholder = Holder(Box(2))\ncount = 4"
+            @test ask_json(send, "evaluate", "a", code)["code"] == 0
+            @test [ask_json(send, "evaluate", "a", name)["value"] for name in ("shape", "label", "holder")] == ["Round(1)", "nothing", "Holder(Box(2))"]
+            @test ask_json(send, "evaluate", "a", "describe_shape(shape)")["value"] == "1"
+            # A new method changes no struct, so the update takes place, and the next call with the value selects it.
+            newer = set_program!(send, OPEN_PLACES_PROGRAM * "\nfunction describe_shape(round::Round)\n    return 3\nend\n")
+            @test ask_json(send, "update", "a")["code"] == 0
+            @test ask_json(send, "evaluate", "a", "describe_shape(shape)")["value"] == "3"
+            changed = replace(OPEN_PLACES_PROGRAM, "radius::Int\n" => "radius::Int\n    width::Int\n", "Round(radius)" => "Round(radius, 0)",
+                              "text::String\n" => "text::String\n    size::Int\n")
+            newest = set_program!(send, changed)
+            answer = ask_json(send, "update", "a")
+            @test (answer["code"], answer["program"], answer["newest"]) == (1, newer, newest)
+            @test sort([(value["variable"], value["way"], value["struct"]) for value in answer["old_values"]]) ==
+                  [("holder", "holder.item", "Label"), ("holder", "holder.item", "Round"), ("label", "label", "Label"), ("shape", "shape", "Round")]
+            @test sort(ask_json(send, "forget", "a", "shape", "label", "holder")["forgotten"]) == ["holder", "label", "shape"]
+            answer = ask_json(send, "update", "a")
+            @test (answer["code"], answer["program"]) == (0, newest)
+            @test ask_json(send, "evaluate", "a", "count + Round(1, 2).width")["value"] == "6"
+        end
+    end
+
+    @testset "the print of an instance names each type as the program names it now" begin
+        with_instance_server(; program = OPEN_PLACES_PROGRAM) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            @test ask_json(send, "evaluate", "a", "shape = make_round(1)")["value"] == "Round(1)"
+            @test ask_json(send, "rename", "main", "Round", "Circle")["code"] == 0
+            @test ask_json(send, "rename", "main", "Shape", "Form")["code"] == 0
+            @test ask_json(send, "update", "a")["code"] == 0
+            answers = [ask_json(send, "evaluate", "a", code) for code in ("shape", "forms = Form[]\npush!(forms, shape)\nforms", "typeof(shape)")]
+            @test [get(answer, "value", answer) for answer in answers] == ["Circle(1)", "Form[Circle(1)]", "Circle"]
+        end
+    end
+
+    @testset "a broken `provides` in a request names the struct of its value as the program names it now" begin
+        program = """
+            struct Mark
+                place::Int
+                notes::Vector{String}
+            end
+            function make_mark(place::Int)
+                provides(mark -> mark.place < 3)
+                return Mark(place, ["far"])
+            end
+            """
+        with_instance_server(; program) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            answer = ask_json(send, "evaluate", "a", "make_mark(5)")
+            @test (answer["code"], answer["outcome"]) == (1, "stopped") && endswith(answer["reason"], "with mark = Mark(5, [\"far\"])")
+            @test ask_json(send, "rename", "main", "Mark", "Spot")["code"] == 0
+            @test ask_json(send, "update", "a")["code"] == 0
+            answer = ask_json(send, "evaluate", "a", "make_mark(5)")
+            @test (answer["code"], answer["outcome"]) == (1, "stopped") && endswith(answer["reason"], "with mark = Spot(5, [\"far\"])")
         end
     end
 

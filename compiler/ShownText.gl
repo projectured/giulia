@@ -27,7 +27,7 @@ function is_name_enough(bound::BoundProgram, index::Int)
         entry = get_named_things!(bound, thing.name)
         return length(entry.things) == 1
     elseif is_field(thing)
-        for other in load_members!(bound, thing.owner)
+        for other in list_struct_fields(bound, thing.owner)
             if other != index && load_thing!(bound, other).name == thing.name
                 return false
             end
@@ -77,19 +77,59 @@ end
 
 # The definition of a thing with names in the place of numbers. The numbers of its nodes are those of the content. In a file of git, what the text
 # defines has its number.
-function make_shown_definition(bound::BoundProgram, index::Int, is_for_file::Bool)
+function make_shown_definition(bound::BoundProgram, index::Int, is_for_file::Bool)::Definition
     unfit = Int[]
     if load_thing!(bound, index).kind == NODE_FUNCTION
         answer = read_method_answer(bound, index)
         unfit = answer.field_nodes
     end
-    return show_names!(bound, read_content(bound, index), unfit, is_for_file)
+    definition = show_names!(bound, read_content(bound, index), unfit, is_for_file)
+    for method in list_inner_methods(bound, index)
+        add_inner_method!(definition, make_shown_definition(bound, method, is_for_file))
+    end
+    return definition
+end
+
+# The methods that the text of a struct has inside it, in the order of the group: those that make the value with `new` and lie in the group of
+# the struct, as Julia reads them only there.
+function list_inner_methods(bound::BoundProgram, index::Int)
+    thing = load_thing!(bound, index)
+    methods = Int[]
+    if !is_struct_thing(thing)
+        return methods
+    end
+    for member in list_thing_methods(bound, index)
+        method = load_thing!(bound, member)
+        if method.kind == NODE_FUNCTION && method.group == thing.group && calls_new(ask_tree(bound.program, method.slot))
+            push!(methods, member)
+        end
+    end
+    return sort_things(bound, methods)
+end
+
+# Whether a method stands inside the text of its struct.
+function is_inner_method(bound::BoundProgram, index::Int)
+    thing = load_thing!(bound, index)
+    return thing.kind == NODE_FUNCTION && has_number(list_inner_methods(bound, thing.owner), index)
+end
+
+# Put a method into the tree of its struct, after the fields. Its nodes get the numbers after those of the struct.
+function add_inner_method!(definition::Definition, method::Definition)
+    offset = get_last_number(definition.tree)
+    push!(definition.tree.children, method.tree)
+    number_nodes!(method.tree, offset + 1)
+    for note in method.notes
+        push!(definition.notes, Note(note.node + offset, note.kind, note.text))
+    end
 end
 
 # Put names into a definition. `unfit` are the nodes with the uses of fields that do not fit their objects.
 function show_names!(bound::BoundProgram, definition::Definition, unfit::Vector{Int}, is_for_file::Bool)
     names = bound.program.names
     variables = collect_definition_variables(definition.tree)
+    for name in collect_result_names(definition.tree)
+        push!(variables, name)
+    end
     for use in collect_uses(names, definition.tree)
         name = get_used_name(names, use)
         if is_thing_number(get_text(names, name))
@@ -123,8 +163,13 @@ function find_shown_expression(bound::BoundProgram, index::Int, node::Int)
     return get_text_part(text, found.first, found.last)
 end
 
+# The tree of the shown text of a thing. The text of a struct has its inner methods after the struct.
 function read_shown_tree(bound::BoundProgram, text::String)
-    tree = read_source(bound.program, text)
+    reading = read_definitions(text, bound.program.names)
+    if length(reading.error_lines) > 0
+        error("a shown text is not a definition")
+    end
+    tree = reading.definitions[1].tree
     number_nodes!(tree, 1)
     return tree
 end

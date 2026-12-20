@@ -47,7 +47,7 @@ const char *get_executable_run_process(int64_t *size) {
 
 static void describe_fault(enum Outcome outcome) {
     int64_t size;
-    const char *text = get_fault(&size);
+    const char *text = get_fault_reason(&size);
     if (outcome == STACK_FULL) fprintf(stderr, "the stack is full");
     else fwrite(text, 1, size, stderr);
     fflush(stderr);
@@ -78,6 +78,7 @@ static void open_code(void) {
     snprintf(path, sizeof path, "%scode", code_folder);
     program = open_program(path, header.slot_count);
     read_entries(&program, table, header.entry_count);
+    read_names(&program, table);
     close(table);
 }
 

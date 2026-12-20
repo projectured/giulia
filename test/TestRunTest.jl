@@ -6,7 +6,8 @@ function run_branch_tests(store, text; tests = nothing, runtime_path = get_runti
     checked = get_checked_program(store, "main")
     names = make_shown_slots(checked, keys(checked.checks))
     chosen = filter(slot -> tests === nothing ? is_test(checked.program, slot) : names[slot] in tests, collect(keys(names)))
-    return Dict(names[result.test] => (; result.outcome, result.signal, result.reason, used_slots = Set(names[slot] for slot in result.used_slots))
+    return Dict(names[result.test] => (; result.outcome, result.signal, reason = Giulia.describe_run_fault(checked, result.fault),
+                                         used_slots = Set(names[slot] for slot in result.used_slots))
                 for result in compile_and_run_tests(runtime_path, store, checked, chosen; options...))
 end
 
@@ -185,12 +186,14 @@ make_deep_test(depth) = """
             run_branch_tests(store, EXAMPLE)
             run(numbers; path = store.code_path) = Giulia.run_process(`$(get_runtime_path()) run-tests $path`, numbers)
             header = [2, 1, 1, 0, 1000, 1]
-            for (request, message) in ([header; 1; 0] => "the request is not complete", [header; 3; 0; 1] => "a slot is outside the table",
-                                       [header; 1; 1 << 40; 1] => "an offset is outside the code file", [header; 1; 0; 2] => "a test has no code",
+            # After the entries come the names of the types, here none, and then the tests.
+            for (request, message) in ([header; 1; 0; 0] => "the request is not complete", [header; 3; 0; 0; 1] => "a slot is outside the table",
+                                       [header; 1; 0; 1; 3; 0; 1] => "a name is outside the table", [header; 1; 0; 1; 1; 8] => "the request is not complete",
+                                       [header; 1; 1 << 40; 0; 1] => "an offset is outside the code file", [header; 1; 0; 0; 2] => "a test has no code",
                                        [2, 1, 1, 0, 0, 1] => "the request has no limit", [2, 1 << 62, 1, 0, 1000, 1] => "cannot get memory")
                 @test_throws message run(request)
             end
-            @test_throws "cannot open the code file: No such file or directory" run([header; 1; 0; 1]; path = "/none")
+            @test_throws "cannot open the code file: No such file or directory" run([header; 1; 0; 0; 1]; path = "/none")
             killed = make_changed_runtime(dirname(store.code_path), "kill -9 \$\$")
             @test_throws "the run process stopped with the signal 9" run_branch_tests(store, EXAMPLE; runtime_path = killed)
         end

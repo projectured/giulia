@@ -61,21 +61,23 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | --- | --- |
 | [Text.gl](../../../compiler/Text.gl), [TextTable.gl](../../../compiler/TextTable.gl) | texts as bytes; a table that gives each text a number |
 | [FixedNames.gl](../../../compiler/FixedNames.gl) | the names that the compiler knows |
-| [Token.gl](../../../compiler/Token.gl), [Node.gl](../../../compiler/Node.gl), [Type.gl](../../../compiler/Type.gl), [Note.gl](../../../compiler/Note.gl), [Parser.gl](../../../compiler/Parser.gl) | a text to tokens; a tree and its text; a type as a name, with the arrays and the unions; the comments and the spelling of the numbers, which stand beside the tree; tokens to trees |
+| [Token.gl](../../../compiler/Token.gl), [Node.gl](../../../compiler/Node.gl), [FloatBits.gl](../../../compiler/FloatBits.gl), [Type.gl](../../../compiler/Type.gl), [Note.gl](../../../compiler/Note.gl), [Parser.gl](../../../compiler/Parser.gl) | a text to tokens; a tree and its text; the bits of a written float, exactly rounded, which the compiler computes with whole numbers; a type as a name, with the arrays and the unions; the comments and the spelling of the numbers, which stand beside the tree; tokens to trees |
 | [JuliaNames.gl](../../../compiler/JuliaNames.gl) | the names that Julia has already |
-| [Reader.gl](../../../compiler/Reader.gl) | the rules of one definition alone |
+| [Reader.gl](../../../compiler/Reader.gl) | the rules of one definition alone; a definition of each method inside a struct, and the text of each definition |
 | [Printer.gl](../../../compiler/Printer.gl) | a tree and its notes to a text. It decides each line end and each space of a content. |
 | [Field.gl](../../../compiler/Field.gl), [Question.gl](../../../compiler/Question.gl) | the parts of an answer; the questions, the records, and the way of an edit |
 | [Layout.gl](../../../compiler/Layout.gl) | the answers about structs and abstract types |
-| [Subtype.gl](../../../compiler/Subtype.gl), [Selection.gl](../../../compiler/Selection.gl) | the open types, the boxes and the rule of the subtypes; the method that a call with exact types calls |
+| [Subtype.gl](../../../compiler/Subtype.gl), [Selection.gl](../../../compiler/Selection.gl) | the open types, the boxes and the rule of the subtypes; the method that a call with exact types calls; the methods of a name with the default constructor of a struct; the methods that can fit a call with values of open types, and the names of the record of a test |
+| [Keyword.gl](../../../compiler/Keyword.gl) | the keywords of a call and of a method: the slots with keywords, their result types and their selection, the trees of the body and of the small codes, and the answer about the definition |
+| [SelectionCode.gl](../../../compiler/SelectionCode.gl) | the code of the slots behind a call with values of open types: `select`, the block `methods`, and the entries `open` and `boxed`; the block `has` of a `hasmethod` that the run process answers |
 | [Checker.gl](../../../compiler/Checker.gl) | the answer about the types of a function |
 | [LlvmHelper.gl](../../../compiler/LlvmHelper.gl), [LlvmText.gl](../../../compiler/LlvmText.gl), [LlvmOperation.gl](../../../compiler/LlvmOperation.gl), [CFunction.gl](../../../compiler/CFunction.gl) | the code that each function can use, such as the check of an index; the code of statements and calls; of operators and functions of the language; of C functions |
-| [Description.gl](../../../compiler/Description.gl) | the description of a type: its kind, its size, the place of each pointer in it, and the abstract types above it |
+| [Description.gl](../../../compiler/Description.gl) | the description of a type: its kind, its size, the place of each pointer in it, the abstract types above it, how `===` compares two of its values, and the kind, the name and the fields that the print and `objectid` read |
 | [CodeText.gl](../../../compiler/CodeText.gl) | the whole text of a function, with its copies |
-| [Request.gl](../../../compiler/Request.gl) | a request of an instance as a function: its reader, its check, its blocks in memory, and the description of a type for the print |
+| [Request.gl](../../../compiler/Request.gl) | a request of an instance as a function: its reader, its check, its blocks in memory, and the slot of the type of its value |
 | [Place.gl](../../../compiler/Place.gl), [Use.gl](../../../compiler/Use.gl), [Thing.gl](../../../compiler/Thing.gl) | the keys of the places; the uses in a tree; the things of a program with their parts, and which thing uses which other one |
 | [Binder.gl](../../../compiler/Binder.gl), [Edit.gl](../../../compiler/Edit.gl) | puts a text into a program; the edits without a text, such as another name |
-| [ShownText.gl](../../../compiler/ShownText.gl) | the names that an agent sees |
+| [ShownText.gl](../../../compiler/ShownText.gl) | the names that an agent sees, and the inner methods in the text of a struct |
 | [SavedText.gl](../../../compiler/SavedText.gl) | the text of each thing and of each group, for an agent and for git, which is made again only when a part of it changed |
 | [Query.gl](../../../compiler/Query.gl) | where a thing is used, what the groups hold, where a text stands, and which lines of a text are new |
 | [Load.gl](../../../compiler/Load.gl) | the way back from the files to the things |

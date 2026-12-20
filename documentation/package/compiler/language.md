@@ -15,7 +15,8 @@ A program holds structs, abstract types, functions and constants. The top level 
 | a struct that can not change | `struct Name` … `end` or `struct Name <: Supertype` … `end`, with one field in each line |
 | a struct that can change | `mutable struct Name` … `end`, also with `<: Supertype` |
 | an abstract type | `abstract type Name end`, or `abstract type Name <: Supertype end` |
-| a method | `function name(argument::Type)` … `end`, with an optional `::Type` after the arguments. An argument without a type has the type `Any`. An argument can be without a name, as `::Label`. |
+| a method | `function name(argument::Type)` … `end`, with an optional `::Type` after the arguments. An argument without a type has the type `Any`. An argument can be without a name, as `::Label`. The last arguments can have a default value, as `b::Int = 2`. The arguments after a `;` are keywords, with a default value or without one, as `; color::Int = 0, size::Int`. |
+| a method of a type | `function Name(argument::Type)` … `end`, where `Name` is a struct. A method that calls `new(...)` is an inner method, and it stands inside its struct, after the fields. |
 | a function without a method | `function name end` |
 | a constant | `const NAME = value`, where the value is an integer, `true`, `false` or a text |
 
@@ -23,13 +24,33 @@ A function can have many methods. A method fits a call when each type of the cal
 methods that fit, the one wins that accepts the fewest types. The compiler selects it before the program runs
 ([decision 101](../../design/architecture-decisions.md#101-a-call-with-exact-types-gets-its-method-from-the-compiler)). Two methods that fit without a winner are an error that names both, also when Julia selects one of them.
 
+A default value can use the arguments before it, and its type must fit the type of its argument. A method with default values is also a method
+for each shorter list of values: `f(a::Int, b::Int = 2)` is also the method `f(Int)`, whose code computes `b = 2` and calls `f(a, b)`. So
+the call selects its method as in Julia, and the method with the fewest types wins. Such a method can not have the types of another method of
+the function, because Julia keeps only the later one of the two.
+
+A call gives a keyword as `draw(text; size = 14)`, as `draw(text, size = 14)` or as `draw(text; size)`, which gives the variable `size`. The
+values before the `;` select the method, and the keywords do not, as in Julia. A keyword that the call does not give gets its default value,
+which can use each argument before it. A call that gives a keyword that the method does not have, a value that does not fit the type of its
+keyword, or no value for a keyword without a default value is an error at the call. The order of the keywords in a call changes nothing.
+
+A struct without an inner method has a default constructor: a method with the types of the fields, as in Julia. A call of a struct selects from
+its methods and the default constructor, as each other call does
+([decision 109](../../design/architecture-decisions.md#109-a-method-of-a-type-is-a-method-of-its-struct-and-the-default-constructor-is-one-of-them)).
+A method with exactly the types of the fields takes the place of the default constructor, so it must call `new`. The text of a struct holds its
+inner methods after the fields, as Julia reads them, and a method inside a struct that does not call `new` stands after the struct
+([decision 110](../../design/architecture-decisions.md#110-a-method-that-calls-new-stands-inside-its-struct-in-the-text)).
+
 A function whose name starts with `test_` and that has no argument is a test. A test must give a `Bool`.
 
 ## The types
 
 | Type | What it is |
 | --- | --- |
-| `Int`, `UInt8`, `Int32`, `UInt32`, `UInt64` | the five types of numbers |
+| `Int`, `Int32`, `Int16`, `Int8`, `UInt64`, `UInt32`, `UInt16`, `UInt8` | the eight types of whole numbers. `Int8` and `Int16` print as a number, `UInt8` and `UInt16` as `0x05` and `0x0005`, as in Julia. |
+| `Float64`, `Float32` | the two types of floats. A float has the bits that Julia gives it ([decision 58](../../design/architecture-decisions.md#58-a-float-has-the-bits-that-it-has-in-julia)). `Inf`, `NaN`, `Inf32` and `NaN32` are values of the language. |
+| `Char` | a character, with the 32 bits of `Char` in Julia: the bytes of its UTF-8 from the highest byte on. So a character can hold bytes that are no UTF-8, as in Julia. It prints as `repr` of Julia, such as `'a'`, `'\n'` and `'\xff'`. |
+| `Symbol` | a name as a value, such as `:size`. Two symbols are equal when their texts are equal. A symbol prints as `repr` of Julia, such as `:size`, `:(==)` and `Symbol("a b")`. |
 | `Bool` | `true` or `false` |
 | `String` | a text. Its bytes do not change. |
 | `Ptr{UInt8}` | an address for C |
@@ -43,7 +64,13 @@ A function whose name starts with `test_` and that has no argument is a test. A 
 | `Cvoid` | only as the result type of a `ccall` |
 
 `Any`, an abstract type and a union are *open* types: their values can have more than one type. Each other type is *exact*. An operation, a
-field and a call need a value of an exact type. So a program tests a value of an open type before it uses it. The checker knows the type of a
+field need a value of an exact type. So a program tests a value of an open type before it uses it. A call with a value of an open type selects
+its method when the program runs
+([decision 106](../../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). When
+such a call can fit two methods without a winner, the answer of an edit has a warning, and the run stops there for such values
+([decision 112](../../design/architecture-decisions.md#112-a-call-that-can-stop-the-run-for-two-methods-without-a-winner-gets-a-warning)).
+`===` compares two values of open types as Julia does
+([decision 108](../../design/architecture-decisions.md#108--with-two-values-of-open-types-compares-them-by-the-descriptions-of-their-types)). The checker knows the type of a
 variable behind a test: `isa`, `=== nothing`, `!`, `&&`, `||`, and a guard such as `x isa Label || return 0`
 ([decision 102](../../design/architecture-decisions.md#102-the-checker-knows-the-type-of-a-variable-behind-a-test)).
 
@@ -60,7 +87,7 @@ place of an open type is an address also, and a number there gets a box
 | --- | --- |
 | an assignment | `name = value`, `value.field = other`, `values[index] = other` |
 | a condition | `if` … `elseif` … `else` … `end`. An `if` is a statement and gives no value. |
-| a loop | `for name in first:last`, `for name in values`, `while condition` |
+| a loop | `for name in first:last`, `for name in values`, `for character in text`, `while condition` |
 | the end of a pass or of a loop | `continue`, `break` |
 | the end of a function | `return value`, or a plain `return` in a function that gives no value |
 | a call | each call can be a statement, such as `push!(values, 1)` |
@@ -69,15 +96,18 @@ place of an open type is an address also, and a number there gets a box
 
 | Expression | Form |
 | --- | --- |
-| a number, a `Bool`, a text | `12`, `1_000`, `true`, `"text"`. A text has `\n`, `\t`, `\r`, `\\`, `\"` and `\$` as the only signs that start with `\`. |
-| an operator | `+`, `-`, `*`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `&&`, `\|\|`, `!`, `&`, `\|`, `<<`, `>>>` |
-| a function for numbers | `div`, `rem`, `xor` |
-| a change of the type of a number | the type as a function, such as `Int(x)` and `UInt8(x)`. A number that does not fit ends the run. |
-| a new struct | the name of the struct with a value for each field |
+| a number, a `Bool`, a text | `12`, `1_000`, `1.5`, `-1.5e3`, `1.5f0`, `true`, `"text"`. A number has decimal digits. A text has `\n`, `\t`, `\r`, `\\`, `\"` and `\$` as the only signs that start with `\`. |
+| a character | `'a'`, `'é'`, `'\n'`. A character has one letter, or one of the signs of a text that start with `\`, or `\'`. `'''` is the quote too, as in Julia. |
+| a symbol | `:name`, where the name is no keyword, and `Symbol(text)`. `==`, `!=`, `===` and `!==` compare two symbols, and `objectid` of a symbol comes from its text. |
+| an operator | `+`, `-`, `-x`, `*`, `/`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `&&`, `\|\|`, `!`, `&`, `\|`, `<<`, `>>>` |
+| a function for numbers | `div`, `rem`, `xor`; `sqrt(x)` and `round(x)` of a float; `round(T, x)`, which gives a whole number of the type `T`; `reinterpret(T, x)` with a number of the same size |
+| a change of the type of a number | the type as a function, such as `Int(x)`, `UInt8(x)` and `Float64(x)`. A number that does not fit ends the run, as does a float with a fraction for a type of whole numbers. A character is its code point here: `Int(c)`, `UInt32(c)` and `Float64(c)` give it, and `Char(n)` gives the character of the code point `n`. |
+| a new struct | the name of the struct with a value for each field, or with the values of one of its methods; `new(...)` with a value for each field in a method of the struct |
 | a type | `value isa Label`, `typeof(value)`, and the value `nothing` with the test `value === nothing` |
+| the question for a method | `hasmethod(f, Tuple{T...})` with the name of a function or of a struct with an inner method, and with written types or `typeof(x)` of a variable ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)) |
 | a field | `value.field` |
 | an array | `T[]`, `[a, b]`, `values[index]`, `length`, `push!`, `pop!`, `copy` |
-| a text | `codeunit`, `ncodeunits`, `==`, and `String(copy(bytes))` |
+| a text | `codeunit`, `ncodeunits`, `==`, `String(copy(bytes))`, `text[index]`, which gives the character that starts at the byte `index`, and `for character in text` |
 | an error | `error(text)` ends the run |
 | a call of C | `ccall((:name, LIBRARY), Result, (Type,), value)`, where `LIBRARY` is a constant with the name of the library |
 | the memory | `GC.gc()`, `objectid(value)`, `fix_address!(value)`, `free_address!(value)` ([memory.md](../runtime/memory.md)) |
@@ -90,6 +120,25 @@ they only keep the value alive ([decision 93](../../design/architecture-decision
 ## The cases where the result of Julia needs care
 
 - An index outside an array, a division by zero, a number that does not fit and a `pop!` of an empty array end the run in both systems.
+- `/` of two whole numbers gives a `Float64`. So does `x ^ -2` of a whole number `x`, where the exponent is a written negative number, as
+  `literal_pow` of Julia does. A negative exponent in a variable ends the run, but for the base 1 or -1.
+- `sqrt` of a negative number ends the run in both systems.
+- `text[index]` counts bytes, as in Julia. An index in the middle of a character ends the run, as `StringIndexError` does in Julia, and an
+  index outside ends it as `BoundsError` does.
+- A byte that continues no character, and the first bytes of a character without their end, are a character of their own in `text[index]`
+  and in `for character in text`, as in Julia. Such a character has no code point, so `Int(c)` ends the run, as `InvalidCharError` does. An
+  overlong form, such as `0xc0 0x80`, has a code point, as in Julia 1.14.
+- `Char(n)` of a code point from 2,097,152 on ends the run, as `CodePointError` does. A negative number, or a float with a fraction, ends the
+  run as a number that does not fit into `UInt32`.
+- `<`, `<=`, `>` and `>=` compare two characters by their bits, so a character with more bytes comes later, as in Julia.
+- `Symbol(text)` of a text with the byte 0 ends the run, as `ArgumentError` does in Julia. The message gives the place of the byte.
+- A minus before a value takes the whole power, as in Julia: `-x ^ 2` is `-(x ^ 2)`, and `-2 ^ 2` is -4. `^` takes the rest first:
+  `2 ^ 3 ^ 2` is `2 ^ (3 ^ 2)`.
+- `^` of a float with an exponent outside of -4,096 to 24,576 ends the run. Julia computes this power with `log` and `exp`, which the language
+  does not have.
+- An operation that makes a `NaN` can give it other bits than Julia does. LLVM gives `0.0 / 0.0` a positive `NaN` and the processor a
+  negative one. So `===` of two `NaN`s can differ from Julia, and a comparison with Julia takes two `NaN`s as equal
+  ([decision 58](../../design/architecture-decisions.md#58-a-float-has-the-bits-that-it-has-in-julia)).
 - A loop has its own variables, as in Julia. A name that the function or a loop around assigns outside its own loops is the variable of
   that scope, also when a loop assigns it first. Any other name that a loop assigns is a new variable in each pass, and the variable of a
   `for` is always a new one. The compiler rejects a read of a variable of a loop after the loop.
@@ -105,7 +154,24 @@ no error of its own, and it can not run.
 
 | Message | When |
 | --- | --- |
-| `this is not in the language` | a construct of Julia that the language does not have |
+| `this is not in the language` | a construct of Julia that the language does not have, such as a second `;` in the arguments or a `;` with no keyword after it |
+| ``the default value makes a second method f(Int)`` | a default value that gives a method with the types of another method of the function |
+| ``draw(String) has no keyword weight`` | a keyword of a call that the method does not have |
+| ``the keyword size of draw(String) needs Int, the call gives Float64`` | a value of a keyword that does not fit the type of the keyword |
+| ``draw(String) needs the keyword size`` | a call that gives no value for a keyword without a default value |
+| ``the keyword size needs Int, color gives Float64`` | a default value of a keyword that does not fit the type of the keyword |
+| ``a call with keywords needs a value of an exact type, shape gives Shape; test it with `isa` first`` | a value of an open type before the `;` of a call with keywords |
+| ``a condition of a method with keywords is not in the language yet`` | a `requires` or a `provides` of a method with keywords |
+| ``write `*` between a number or a text and the value after it`` | a value right after a number or a text, which Julia reads as a product, such as `2x`, `1.5e` or `1e1_0` |
+| ``write a number with decimal digits, such as `16` or `1.5` `` | a number such as `0x10`, `0b1` or `0x1p3` |
+| ``write a digit after the point of a number, such as `1.0`, and no point right after a number`` | a point that Julia does not read as a part of the number, as in `1.+x` and `1.5.x` |
+| ``the number does not fit into a `Float64` `` | a float that is too large for its type, such as `1e309`, and the same for `Float32` |
+| ``a character has the form `'a'`, with one letter, or with one of …`` | another form of character, such as `''`, `'ab'`, `'\x41'` or `'\u41'` |
+| ``a symbol has the form `:name`, where the name is no keyword, or `Symbol(text)` `` | another form of symbol, such as `:end`, `:+`, `:(a)` or `:1` |
+| ``Inf is a value of the language`` | a definition with the name of a value of the language, such as `const NaN = 1.0`, and a variable with such a name |
+| ``` `round` needs 1 or 2 values, …``` | `round` with no value or with more than 2 values |
+| ``` `sqrt` needs a float, … gives …; write `Float64(x)` first``` | `sqrt` or `round` of a whole number |
+| ``the characters of a text can not change; make a new text`` | `text[index] = character` |
 | ``the top level holds only `struct`, `abstract type`, `function` and `const` `` | another construct at the top level |
 | ``write a struct as `struct Name` or `struct Name <: Supertype`, …`` | another form of struct |
 | ``write an abstract type as `abstract type Name end` or …`` | another form of abstract type |
@@ -114,8 +180,14 @@ no error of its own, and it can not run.
 | ``write a constant as `const NAME = value`, …`` | a constant with a computed value |
 | ``write a loop as `for name in first:last`, …`` | another form of loop |
 | ``write a call of C as `ccall((:name, LIBRARY), …)`, …`` | another form of `ccall` |
+| ``write `hasmethod(f, Tuple{T...})` with the name of a function …`` | another form of `hasmethod` |
 | ``write a function as `function name(argument::Type)`, …`` | a function without a name, a name with a module such as `Base.f`, or `where` |
-| ``write each argument as `name` or as `name::Type` `` | a default value, `...` or a keyword in the arguments |
+| ``write each argument as `name` or as `name::Type` `` | `...` or another value in the place of an argument |
+| ``write the arguments with a default value after the others`` | an argument without a default value after one with a default value, as in `f(a::Int = 1, b::Int)` |
+| ``write a keyword of a call as `name = value` `` | a typed name or another form after the `;` of a call, as in `f(a; b::Int = 1)` |
+| ``` `length` takes no keyword``` | a keyword in a call of a function of the language |
+| ``the call gives the keyword b two times`` | the same keyword two times in one call |
+| ``write the keywords of a call after its other values`` | a value after a keyword, as in `f(b = 1, a)` |
 | ``… needs a value of an exact type, … gives …; test it with `isa` first`` | a use of a value of an open type without a test |
 | ``a type is `Int`, `UInt8`, …`` | another type |
 | ``C takes and gives only numbers, `Bool` and `Ptr{UInt8}`; …`` | another type in a `ccall` |
@@ -125,15 +197,15 @@ messages about types come from [Checker.gl](../../../compiler/Checker.gl).
 
 ## What the language does not have
 
-The language has no macros, no global state, no closures, no type parameters of the program, no `try`, no tasks, no floats and no `Dict`.
+The language has no macros, no global state, no closures, no type parameters of the program, no `try`, no tasks and no `Dict`.
 Each of them has a plan:
 
 | Not in the language | Plan |
 | --- | --- |
-| a call that selects its method in the run, methods of a type, `hasmethod`, closures, type parameters | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
+| closures, type parameters, a function as a value | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
 | a field by its name on a value of an open type | [a-field-is-found-by-its-name.md](../../../plan/pending/a-field-is-found-by-its-name.md) |
 | macros | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
-| floats, dictionaries, exceptions, closures, keywords and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
+| tuples, dictionaries, exceptions, closures, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
 | tasks, files and processes | [a-program-has-tasks-files-and-processes.md](../../../plan/pending/a-program-has-tasks-files-and-processes.md) |
 | weak references | [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) |
 
@@ -141,7 +213,37 @@ Each of them has a plan:
 
 ## Limits of today
 
-- A call, `===` with two values, and `objectid` need values of exact types. The planned part 3 of
-  [the plan of the calls](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) selects the method of a call with a value of an open type when the program runs.
-- A request of an instance gives back no value of an open type, of `Nothing` or of `DataType`.
+- A call with keywords needs values of exact types before the `;`, because only the compiler selects its method. Julia also selects it when
+  the program runs.
+- A method with keywords has no conditions, and it is no test, also when it has no argument before the `;`.
+- `f(items...)` and `draw(text; options...)` are not in the language yet, because they need tuples.
+- A default value that does not fit the type of its argument is an error, also when another method of the function takes it. Julia
+  then calls the other method.
+- `sqrt` and `round` take only a float. Julia also takes a whole number. `round` has no rounding mode and no digits.
+- A float is written with decimal digits. Julia also reads `0x1p3`.
+- A character is written with a letter or with the signs of a text that start with `\`. Julia also reads `'\x41'`, `'\u41'`, `'\0'`, `'\e'`
+  and the other forms of `\`.
+- A text has no `length`, and a character is no value of a call of C and of `reinterpret`.
+- A symbol is written as `:name` with a name of the language, or as `Symbol(text)`. Julia also reads a keyword, an operator, a number and a
+  value in brackets after `:`, such as `:end`, `:+`, `:1` and `:(a)`.
+- Two symbols have no `<`, and a symbol has no `string` and no `hash`. Julia orders two symbols by their texts.
+- An inner method in another group than its struct stands alone in the text of its group. The language reads this text, and Julia does not.
+  Only a `move` or a merge puts an inner method there, because a new method of a struct goes into the group of the struct.
+- A method inside a struct that does not call `new` is a method of the struct as one outside of it, so the struct keeps its default constructor.
+  Julia gives such a struct no default constructor, so only a call that stops in Julia gives another result.
+- A program can not have a function with the name `new`, because `new` is a function of the language. Julia allows it outside of a struct.
+- The default constructor takes a value of an open type only when its type is that of the field. Julia converts such a value, such as an
+  `Int32` for a field `Int`, and the run then stops, because no method fits.
+- A call with values of open types calls the run process each time, also when its table has the row. Part 6 of
+  [the plan of the calls](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) measures whether the code of the caller must
+  read the table itself.
+- `hasmethod` stops the run for two methods without a winner, where Julia gives `false`. The rule of the language finds no winner for some pairs
+  where Julia finds one, so it does not give `false`. With written types, the compiler refuses such a question.
+- `hasmethod` of a struct with the default constructor is refused. Julia gives `true` for each type that the default constructor converts.
+- A `hasmethod` with `typeof` of a value of an open type takes no union at another place.
+- A warning for two methods without a winner comes from the meets of the call and two methods. It can name meets where a third method wins
+  for each list of exact types below them, as `Test.detect_ambiguities` of Julia does. A call gets warnings for at most 64 lists of meets.
+- `giulia explain` has no traced code of the slots behind a call with values of open types. Part 5 of the same plan adds it.
+- The print of a union names its members with `Nothing` first and the others in the order of their names. Julia puts the types without fields
+  first, then the types whose values hold no pointer, and then the others, each group in the order of the names.
 - The language takes no union that a variable makes from two types, except a union with `Nothing`.

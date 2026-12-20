@@ -78,6 +78,8 @@ const USAGE = """
     When the branch has a newer program, the edit is merged into it. When another agent changed the same part of a
     definition, nothing changes, and the answer has the texts of both under "conflicts".
     The answers of set, delete, bind and merge also have the results of the tests.
+    With --safety <level>, test, explain, run, start and build run at a safety level: 2 checks each condition of a
+    method, 1 each one with the level 1, and 0 none. The level is 2 without it. A build below 2 runs the tests first.
     <thing> is a name, such as wrap, 'wrap(Int)' or State.speed. When more than one thing has the name, the answer
     lists them with their numbers, such as wrap₄₁₂. A definition with a number in the input of set is this thing,
     also when the name before the number is a new one.
@@ -104,6 +106,9 @@ end
 
 function answer_command!(server::Server, arguments::Vector{String}, input::String)
     command, parameters = isempty(arguments) ? ("", String[]) : (arguments[1], arguments[2:end])
+    # This server runs at the safety level of `GIULIA_SETTINGS`.
+    command in ("test", "explain", "run", "start", "build") && "--safety" in parameters &&
+        throw(RequestException("only the server in the language takes --safety"))
     if command == "branch" && length(parameters) == 2
         return answer_branch!(server, parameters...)
     elseif command == "delete-branch" && length(parameters) == 1
@@ -294,11 +299,17 @@ function describe_edit(before::CheckedProgram, state::BranchState, edited::Edite
     return isempty(same_names) ? answer : (; answer..., same_names)
 end
 
-"The errors in a program, and the number of the other functions that can not run because of them."
+"""
+The errors in a program, and the number of the other functions that can not run because of them. The warnings of the functions follow when there
+are some.
+"""
 function describe_faults(checked::CheckedProgram)
     errors = [(; error.slot, error.line, error.message) for (slot, check) in checked.checks if !isempty(check.errors) for error in describe_errors(checked, slot)]
     blocked_count = length(find_obstacles(checked)) - count(check -> check isa FunctionCheck && !isempty(check.errors), values(checked.checks))
-    return (; errors = sort!(errors; by = Tuple), blocked_count)
+    faults = (; errors = sort!(errors; by = Tuple), blocked_count)
+    warnings = [warning for (slot, check) in checked.checks if check isa FunctionCheck && !isempty(check.warnings)
+                for warning in describe_warnings(checked, slot)]
+    return isempty(warnings) ? faults : (; faults..., warnings = sort!(warnings; by = Tuple))
 end
 
 """
@@ -323,7 +334,8 @@ function find_change_kinds(before::CheckedProgram, after::CheckedProgram, edited
     kinds = map(things) do thing
         (old_content, new_content), (old_name, new_name), (old_number, new_number) = (versions(thing, part) for part in (PART_CONTENT, PART_NAME, PART_SHORT_NUMBER))
         change = old_content === nothing && new_content !== nothing ? "added" : old_content !== nothing && new_content === nothing ? "removed" :
-                 old_content != new_content ? (thing in edited.given ? "changed" : "bound") :
+                 old_content != new_content || any(part -> !=(versions(thing, part)...), (PART_REQUIRES, PART_PROVIDES)) ?
+                     (thing in edited.given ? "changed" : "bound") :
                  old_name != new_name ? (old_name !== nothing !== new_name ? "renamed" : "") :
                  !=(versions(thing, PART_PLACE)...) ? "moved" :
                  # Two branches can make the same group, each with a number of its own. This says nothing to an agent.
@@ -332,8 +344,10 @@ function find_change_kinds(before::CheckedProgram, after::CheckedProgram, edited
         return (; thing, slot, change)
     end
     # A field that is new or that goes away is in the content of its struct. A method says the change of its function too, but not the comment of the function.
+    # A struct has a text of its own, so a method does not say its change.
+    is_function(thing) = (content = get_content(after, before, thing); content !== nothing && content.definition === nothing && !is_group(content))
     said = Set((get_thing(content.definition), change) for (; thing, change) in kinds for content in (get_content(after, before, thing),)
-               if content !== nothing && content.definition isa FunctionDefinition)
+               if content !== nothing && content.definition isa FunctionDefinition && is_function(get_thing(content.definition)))
     has_comment(thing) = startswith(get_content(after, before, thing).text, '#')
     is_said(thing, change) = change != "changed" && (thing, change) in said && !(change in ("added", "removed") && has_comment(thing))
     # Two things can have the same slot, such as a method that went away and a new one. Then the long numbers give the order.
@@ -372,20 +386,26 @@ get_result_type(check::FunctionCheck) = check.result_type
 get_result_type(::Union{StructCheck,Nothing}) = nothing
 
 "The errors of the definition in a slot. The lines are those of the text that an agent reads."
-function describe_errors(checked::CheckedProgram, slot::String)
-    isempty(checked.checks[slot].errors) && return []
+describe_errors(checked::CheckedProgram, slot::String) = describe_messages(checked, slot, checked.checks[slot].errors, answer -> answer.error_nodes)
+
+"The warnings of the function in a slot, as its errors."
+describe_warnings(checked::CheckedProgram, slot::String) =
+    describe_messages(checked, slot, checked.checks[slot].warnings, answer -> answer.warning_nodes)
+
+function describe_messages(checked::CheckedProgram, slot::String, messages::Vector{CodeError}, get_nodes)
+    isempty(messages) && return []
     lines = @lock COMPILER_LOCK begin
         questions = use_questions!(checked)
         (; bound, program) = questions
         number = Compiler.get_number!(program.names, slot)
-        nodes = get_error_nodes(questions, slot)
+        nodes = get_nodes(read_answer(questions, slot))
         Compiler.find_shown_lines(bound, Compiler.find_slot_thing(bound, number), nodes)
     end
-    return show_names(checked, [(; slot, line, error.message) for (line, error) in zip(lines, checked.checks[slot].errors)])
+    return show_names(checked, [(; slot, line, message.message) for (line, message) in zip(lines, messages)])
 end
 
 describe_conflict(conflict::MergeConflict) =
-    (; conflict.slot, part = ("name", "place", "content")[conflict.part], from = conflict.source, into = conflict.target)
+    (; conflict.slot, part = ("name", "place", "content", "number", "requires", "provides")[conflict.part], from = conflict.source, into = conflict.target)
 
 "Show a program, a group, or definitions. The first line of a text, and the JSON of a definition, have the number of the program."
 function answer_text!(server::Server, branch::String, references::Vector{String}, has_numbers::Bool)
@@ -453,6 +473,6 @@ end
 
 function describe_problem(checked::CheckedProgram, result::TestResult)
     outcome, used = string(result.outcome), sort_by_names!(checked, collect(result.used_slots))
-    result.outcome == stopped && return (; result.test, outcome, result.reason, used)
+    result.outcome == stopped && return (; result.test, outcome, reason = describe_run_fault(checked, result.fault), used)
     return (; result.test, outcome, result.signal, used)
 end

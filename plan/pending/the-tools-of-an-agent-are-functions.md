@@ -1218,10 +1218,10 @@ each value. Code keeps Julia's result.
   ends stops so, as Ctrl-C stops the print in the REPL.
 - [x] 3. The server puts the shown names into the description of the types, before it sends the description to the instance. The instance then
   prints the shown names, and the server does not change the printed text. This is the lookup of each name once, and the server can no longer
-  change a text of the program that only looks like a thing number.
+  change a text of the program that only looks like a thing number. **Changed at the merge with `main`, below: option D.**
 - [x] 4. The comparison `instances` cuts Julia's text by the same rule. Decision 114 and
   [instance.md](../../documentation/package/runtime/instance.md) describe the limit. Decision 114 has its number because other branches have the
-  decisions up to 113.
+  decisions up to 113. **At the merge with `main` it became decision 116.**
 
 **The tests.** InstanceCommandTest: a text of 10,000 bytes stays whole; one of 10,001 bytes gets the cut, with 51 bytes between; a text of `é`
 gets its cut at the start of a character; a value with 2^60 parts stops at `--time 1` with `time_over`, and the instance keeps its variables. Then
@@ -1263,6 +1263,40 @@ seed 1108 eight times, the proof of 200 rounds, and the 38 files.
 
 `long_prints` counts only the value of a request, and no request of the proof ends with a value whose print has more than 20 MB. In seed 1108,
 a variable holds the long value: a run before a fix of the type of the kept texts stopped at the `LongPrint` of a variable.
+
+**The merge with `main`, 2026-12-20.** SeedTest went over its limit of 60 s on the branch, and `main` has the split of the clone tests in three
+files (d8cb361). The merge of `origin/main` at 95e583e had conflicts in 10 files:
+
+- `main` changed the print: a type is the number of its slot, whose description lies in the table, and the names of the types lie beside the
+  table, with the long numbers of things (decision 114 of `main`). The bound of the answer went into this print as `print_answer_value`, beside
+  `print_value` of `main`, which prints the value of a broken `provides` whole for the fault.
+- Under the loop rule of 10.9, `check_function_once` of `main` used `type` for an `Int` in a loop and for a `String` after it. As in Julia, this
+  is one variable, so the compiler rejected its own function. The second one is now `result_name`.
+- `check_result_conditions!` of `main` gives the checker a short list of variables for a `provides`. It now gives `variable_depths` the same
+  length.
+- The decision of this plan has the number 116, because `main` has the decisions up to 115.
+- **The names.** Decision 114 of `main` gives the instance the names with the long numbers, and the server shows them in the names of now, so a
+  rename needs no names in `update`. Item 3 above broke the test "the print of an instance names each type as the program names it now": after a
+  rename and `update`, the request `shape` reaches only the slot of `Shape`, and the slot of `Round` kept the name of an earlier request. The
+  assistant proposed options A to C, and then D on the question of the owner which one is the more correct and future proof one. The owner
+  agreed on 2026-12-20 ("yes") to option D:
+  - The instance keeps the long numbers. It keeps the first and the last 55,022 bytes of the print: a long number has 11 bytes and a name at
+    least 1 byte, so these parts hold 5,001 and 4,950 bytes with names. It sends them with the bytes of the whole print, and with each name of a
+    type that the print wrote and how often it wrote it. The server shows the names in the two parts, finds the size of the whole print with names
+    from the counts, and cuts. Each name is looked up once.
+  - Rejected: A, the names that the agent sees in the instance, which `update` sends again for each type of its walk; B, the same names for each
+    type that the variables can hold, with each request; C, the whole print to the server. With A and B, a kept result keeps the names of its run,
+    and each new kind of value that prints a name needs its own way into the instance.
+  - Against item 3, the server again shows the names in a printed text, as for each run process of `main`. So a text of the program that looks
+    like the long number of a thing changes in the start and the end of a print.
+- The tests: "a long print shows the names that the program has now" renames the struct of a print of 2^8 to 2^13 nodes to `N` and to
+  `NodeWithALongName`, shorter and longer than a long number. Texts of 80,000 and 200,000 bytes reach the server whole, and as their start and
+  end. InstanceCommandTest and InstanceTest pass with 2,666 checks.
+
+- [x] The merge of `origin/main` at 95e583e.
+- [ ] The merge of `origin/main` at 20596cc, which came during the first merge.
+- [ ] The 40 files, with the memory limit of 3,500 MB.
+- [ ] The proof of 200 rounds of the comparison `instances`, because the print of the instance changed.
 
 ## 11. The proof and the measures
 

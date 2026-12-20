@@ -8,6 +8,8 @@
 // directly before the table. The first slot is 1, and the entry of the slot 0 holds the machine of
 // `Machine.c`.
 
+#pragma once
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -20,6 +22,7 @@ typedef struct {
     int64_t slot_count;
     char *marks;                        // the first page of the marks
     size_t marks_size;
+    struct Text **names;                // for each slot of a type that has one, the name that Julia prints of the type; the server gives it
 } Program;
 
 // A struct that can change, an array and a text is the address of its data. The 8 bytes before the data start with 4 bytes with the number of
@@ -28,9 +31,12 @@ typedef struct {
 // of the type of the array as a negative number, the block starts with the number of elements that have room, and the elements follow.
 enum { HEADER_SIZE = 8, ELEMENTS_START = 16 };
 
-// The entry of the slot of a type is its description. `compiler/Description.gl` writes it. The supertypes of the type follow the places, and
-// only the code of `isa` reads them. No value has the type of a description of the kind `DESCRIPTION_ABSTRACT`.
+// The entry of the slot of a type is its description. `compiler/Description.gl` writes it. The supertypes of the type follow the places: their
+// number and their type numbers. Then come how `===` compares two values, the number of the parts of a value that are no pointers, and the
+// place and the size of each part. Only `isa`, a call with values of open types and `===` read what follows the places. No value has the type
+// of a description of the kind `DESCRIPTION_ABSTRACT`.
 enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TEXT, DESCRIPTION_ABSTRACT };
+enum Identity { IDENTITY_ADDRESS, IDENTITY_CONTENTS };
 typedef struct {
     int64_t kind;
     int64_t size;                       // of a struct or a box, or of one element of an array
@@ -38,8 +44,31 @@ typedef struct {
     int64_t places[];                   // the places of the pointers in a struct, or in one element
 } TypeDescription;
 
-// A text of the language. A zero byte is after the bytes.
+// The part for Julia of a description, which the print and `objectid` read. It follows the parts of `===`, and `compiler/Description.gl` writes it.
+// It holds no name: the print reads the name of a type in the names of the program, by the type number.
+enum ValueKind {
+    VALUE_INT = 1, VALUE_BOOL, VALUE_UINT8, VALUE_INT32, VALUE_UINT32, VALUE_UINT64, VALUE_TEXT, VALUE_POINTER, VALUE_INT8, VALUE_INT16,
+    VALUE_UINT16, VALUE_FLOAT64, VALUE_FLOAT32, VALUE_CHAR, VALUE_SYMBOL, VALUE_ARRAY, VALUE_STRUCT, VALUE_MUTABLE_STRUCT, VALUE_NOTHING,
+    VALUE_DATA_TYPE,                    // the address of a description
+    VALUE_OPEN                          // an abstract type, `Any` or a union: an address with the type number of the value before it
+};
 typedef struct {
+    int64_t kind;
+    int64_t type;                       // the type number of the type itself
+    int64_t seed;                       // the number with which `objectid` starts for the type
+    int64_t count;                      // for an array the type number of its elements; for a struct the count of its fields
+    int64_t fields[];                   // for each field: its offset, and the type number of its type
+} JuliaPart;
+
+static inline const JuliaPart *find_julia_part(const TypeDescription *description) {
+    const int64_t *word = description->places + description->place_count;
+    word += 1 + word[0];                // the supertypes
+    word += 2 + 2 * word[1];            // how `===` compares, and the parts
+    return (const JuliaPart *)word;
+}
+
+// A text of the language. A zero byte is after the bytes.
+typedef struct Text {
     int64_t count;
     char bytes[];
 } Text;
@@ -80,15 +109,49 @@ typedef struct {
     void (*note_c_address)(char **table, char *value);
     // `objectid` of an array or of a struct that can change uses this one.
     int64_t (*compute_object_number)(char **table, char *value);
+    // A call with values of open types uses this one. It gives the entry of the method that wins for the types of the values.
+    char *(*select_method)(char **table, int64_t select, int64_t methods, const int64_t *types, int64_t count);
+    // `===` with two values of open types uses this one.
+    bool (*is_same_value)(char **table, const char *value, const char *other);
+    // `hasmethod` with `typeof` of a value of an open type uses this one. It says whether a method wins for the types.
+    bool (*has_method)(char **table, int64_t select, int64_t methods, const int64_t *types, int64_t count);
+    // `^` of a `Float64`, of a `Float32` and of a whole number with `bits` bits uses these three, but for some exponents that are written as
+    // numbers. They end the run for an exponent that the language does not compute.
+    double (*compute_float_power)(char **table, double x, int64_t n);
+    float (*compute_single_power)(char **table, float x, int64_t n);
+    int64_t (*compute_whole_power)(char **table, int64_t x, int64_t n, int64_t bits);
+    // A symbol, `:name` or `Symbol(text)`, uses this one. It gives the symbol of a text, or ends the run for a text with a byte 0.
+    const Text *(*find_symbol)(char **table, const Text *text);
+    // Each check of the code counts down the word, and calls the function when the word goes below 0.
+    int64_t checks_left;
+    void (*arrive_at_check)(char **table);
+    // `objectid` of a value of an open type uses this one.
+    int64_t (*compute_open_object_id)(char **table, char *value);
     // Only the process uses the rest.
+    Text **names;                       // those of the program that runs, which the print reads
     char *region;
     void (*leave)(void);
     uint32_t object_count;              // the last number of `objectid` that the run gave, or 0
 } Machine;
 
-// `compiler/LlvmHelper.gl` has the same numbers for the first five.
-enum Fault { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_MEMORY, FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION,
-             FAULT_NOT_FIXED };
+// `compiler/LlvmHelper.gl` has the same numbers for the first seven, for `FAULT_FLOAT` and `FAULT_SQRT`, and for the three before
+// `FAULT_SYMBOL`. The first number of `FAULT_FLOAT` and `FAULT_SQRT` is the bits of a float as a `Float64`, and the second is 1 for a
+// `Float32`. `FAULT_EXPONENT` has the exponent, and 1 for a float. `FAULT_CODE_POINT` has the code point, `FAULT_CHARACTER` the bits of the
+// character, `FAULT_TEXT_INDEX` the index, and `FAULT_SYMBOL` the place of the byte 0 in the text.
+enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_REQUIRES, FAULT_PROVIDES, FAULT_MEMORY,
+             FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT, FAULT_CODE_POINT, FAULT_CHARACTER,
+             FAULT_TEXT_INDEX, FAULT_SYMBOL };
+
+// The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number.
+#define CONDITION_PLACE_UNIT ((int64_t)1 << 32)
+
+// Why the last run ended, as data: the kind of the fault, two numbers, and a text. The text is that of `error`, the value of a broken `provides`,
+// or what a fault of the language says. Whoever shows the fault writes its reason from this data, with the names of the program that it has.
+typedef struct {
+    int64_t kind, first, second;
+    const char *text;
+    int64_t size;
+} Fault;
 
 // Calls a function of one signature from outside of the language.
 typedef void SignatureCode(char **table, const char *function, void *result, const void *arguments);
@@ -112,6 +175,8 @@ Program copy_program(const Program *program);
 void replace_code(Program *program, const char *code_path, int64_t slot_count);
 void grow_table(Program *program, int64_t slot_count);
 void read_entries(Program *program, int file, int64_t entry_count);
+void set_name(Program *program, int64_t slot, Text *name);
+void read_names(Program *program, int file);
 bool has_code(Program *program, int64_t offset);
 const char *get_code(Program *program, int64_t offset);
 
@@ -131,12 +196,38 @@ void keep_region(void);
 void hold_words(const char *words, int64_t size);
 size_t get_used_memory(void);
 int64_t get_fixed_count(void);
-const char *get_fault(int64_t *size);
+const Fault *get_fault(void);
+// The reason of the last fault for a process that has no names of the program: a broken condition names the slot of its method and the place
+// of the condition.
+const char *get_fault_reason(int64_t *size);
 
 void run_tests(const char *code_path);
 void run_functions(const char *code_path);
 void run_instance(const char *code_path);
-bool print_value(const char *description, const char *value, int64_t time_end, char **text, size_t *size);
+void print_value(char **table, int64_t type, const char *value, char **text, size_t *size);
+// The print of the value of a request, which the server cuts after it shows the names that the agent sees: the first and the last bytes of the
+// print, the bytes of the whole print, and for each slot how often the print wrote the name of its type.
+typedef struct {
+    char *start, *end;
+    size_t start_size, end_size, size;
+    int64_t *name_counts;
+} AnswerPrint;
+bool print_answer_value(char **table, int64_t slot_count, int64_t type, const char *value, int64_t time_end, AnswerPrint *print);
+void free_answer_print(AnswerPrint *print);
+// The shortest text of a float that reads back as the float, as `show` of Julia writes it with `is_typed`, and as `string` without it. A
+// `Float32` has the value of `value`, and its exponent comes after `exponent_mark`. The text has at most 32 bytes.
+size_t write_float_text(char *bytes, double value, bool is_single, bool is_typed, char exponent_mark);
+// `rem(x, y)` of Julia for two floats, as `fmod` of C: `x - n * y`, where `n` is `x / y` without its fraction. The result is exact.
+double compute_remainder(double x, double y);
+// The text of a character with the 32 bits of `Char` in Julia, as `show` writes it, such as `'a'`, `'\n'`, `'\u200b'` and `'\xc0\x80'`. The
+// text has at most 18 bytes.
+size_t write_character_text(char *bytes, uint32_t bits);
+// The text of a symbol, which is the address of its record, as `show` writes it, such as `:size`, `:+`, `:(==)` and `Symbol("a b")`. The text
+// lies in memory of `reallocate`.
+char *make_symbol_text(const Text *symbol, size_t *size);
+double compute_float_power(double x, int64_t n);
+float compute_single_power(float x, int64_t n);
+int64_t compute_whole_power(int64_t x, int64_t p);
 void compare_test_runs(const char *code_path);
 int run_client(int argument_count, char **arguments);
 _Noreturn void run_program(int connection, const char *folder);
@@ -153,3 +244,5 @@ void *allocate(size_t count, size_t size);
 void *reallocate(void *memory, size_t size);
 void *map_memory(size_t size, int protection, int flags);
 _Noreturn void fail(const char *message);
+void clear_selections(void);
+void record_selections(int64_t *record, int64_t size);

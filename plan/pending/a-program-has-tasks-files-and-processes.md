@@ -1,7 +1,10 @@
 # A program has tasks, files and processes
 
-> **Status (2026-12-17):** approved by the owner, who decided its main points in a discussion on the same day. No step is done. It is the last of
-> five language plans for the port of the projectured editor. The steps start after the steps of other plans that section 13 names.
+> **Status (2026-12-20):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1, the probe, is done: measures 1 to 4 hold, and
+> [section 18](#18-the-probe-of-step-1) has the numbers. The owner accepted its proposal on 2026-12-20: a check counts down a word of the thread. Part 1 of step 2, the checks,
+> is done and on `main` since 2026-12-20. The owner accepted one change of point 2 of section 6 with it: a function that calls no function has no check at
+> its start ([section 19](#19-the-checks-part-1-of-step-2)). The other parts of step 2 need the closures of plan B and the exceptions and scoped values of plan C, which are not built
+> yet. It is the last of five language plans for the port of the projectured editor.
 
 ## 1. The goal
 
@@ -37,7 +40,7 @@ The owner agreed to each of these points on 2026-12-17.
 | | Decision |
 |---|---|
 | 1 | Tasks run as in Julia: many tasks on a few threads, with shared memory. |
-| 2 | A thread checks for a stop at the start of each function, in each loop, and when it takes memory. A short loop without calls checks after each 1,024 passes. |
+| 2 | A thread checks for a stop at the start of each function, in each loop, and when it takes memory. A short loop without calls checks after each 1,024 passes. On 2026-12-20 the owner accepted that a function that calls no function has no check at its start ([section 19](#19-the-checks-part-1-of-step-2)). |
 | 3 | The search for free memory and the stop by a person use the same checks. A thread inside a C function counts as stopped for the search, and waits when it comes back. |
 | 4 | A stop by a person is an `InterruptException` at the next check. Each `finally` runs. Inside `disable_sigint() do ... end` the stop waits until the end of the block. |
 | 5 | Before a request of an agent, all tasks of the instance stop, the process makes its backup, and then the tasks continue. So a request can wait for a background task. |
@@ -158,8 +161,10 @@ for i in 1:length(samples)
 end
 ```
 
-- **A check reads one word of memory.** When it is not 0, the thread saves its registers on the stack of its task and calls the run process.
-- **Four things set the word:** a search for free memory, the copy for a backup, the check before an update, and a stop of a task.
+- **A check counts down a word of the thread.** When the word goes below 0, the thread saves its registers on the stack of its task and calls the run process. Outside of a test
+  the word is large, and in a test it is 10,000 at the start of each turn, so the run process counts the turns and not each check. A stop writes 0 into the word of each thread that
+  runs, again and again until the thread stops, because the thread can write over it once (the owner, 2026-12-20, after the probe of step 1).
+- **Four things write 0 into the word:** a search for free memory, the copy for a backup, the check before an update, and a stop of a task.
 - **The compiler places the checks from the text of the function,** and not LLVM. So the code for the report of a fault has the same checks as the normal code.
 - **A thread that calls C** first writes the end of its stack to a known place. From then on, it counts as stopped. The search sees all values that the call got, because they are on the stack of the caller.
 - **A stop of one task** does not stop the others. If the task waits, its wait ends with the exception. If it is inside a C function, the exception comes after the function.
@@ -332,12 +337,17 @@ The table says what must occur. Step 7 compares it with the real server. 100 tes
 
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit.
 
-- [ ] **Step 1: the probe.** A small C program without the compiler: tasks with stacks, checks, the list of waits with a timer, a pipe, a program and a watched file, the fixed order with the test clock, and a backup that continues
+- [x] **Step 1: the probe.** A small C program without the compiler: tasks with stacks, checks, the list of waits with a timer, a pipe, a program and a watched file, the fixed order with the test clock, and a backup that continues
   tasks in each state of section 10.
   *Done when* this plan has the numbers for measures 1 to 4 of section 14. **If one of them does not hold, the plan stops for a decision of the owner.**
+  **Done on 2026-12-19** with [task-system.c](../../probe/task-system.c). Measures 1 to 4 hold. [Section 18](#18-the-probe-of-step-1) has the numbers.
 - [ ] **Step 2: tasks on one thread.** The checks, `@async`, locks, channels, timers and the stop of a task.
   *Done when* each part has a test that compares with stock Julia, and a loop without calls stops.
-  *Needs* the closures of plan B, and the exceptions and scoped values of plan C.
+  *Needs* the closures of plan B, and the exceptions and scoped values of plan C, except for part 1.
+  - [x] **Part 1: the checks.** The compiler places them, and the run process gets the word and the function that a check calls. [Section 19](#19-the-checks-part-1-of-step-2)
+    has the design. **Done on 2026-12-20**, with a new seed in a commit of its own. The owner accepted the rule for the start of a function and the land on the
+    same day.
+  - [ ] **Part 2:** `@async`, locks, channels, timers and the stop of a task.
 - [ ] **Step 3: the deterministic tests.** Section 9, but for processes and sockets: the order, the clock, the random numbers, files as inputs, the temporary folder and `allow_outside!`.
   *Done when* the first part of the proof holds for tasks on one thread, and the rows of section 12 come from the real server.
   Reads and writes of files come in this step.
@@ -373,7 +383,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 | 7 | 1,000 tests that each call `sleep(10)` | 1 s in all |
 | 8 | the look at 100 files of 100 KB each, before the server uses kept results | 20 ms |
 
-If a limit does not hold, the report names the cause. The owner then decides how to continue.
+If a limit does not hold, the report names the cause. The owner then decides how to continue. Step 1 measured 1 to 4 and 7 in C, without the compiler:
+[section 18](#18-the-probe-of-step-1).
 
 ## 15. What changes in the system
 
@@ -405,3 +416,251 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **A C library with threads of its own** loses them in the backup. [The tools of an agent](the-tools-of-an-agent-are-functions.md) already names this limit.
 - **A stop in the middle of a change.** Code without `disable_sigint` can leave its data half changed. The stop undoes nothing. An agent has the backup, and a person who uses the editor does not.
 - **Faults of threads in the run process** come rarely and are hard to find. The second part of the proof looks for them with many more searches than a real program has.
+
+## 18. The probe of step 1
+
+**Done on 2026-12-19.** [task-system.c](../../probe/task-system.c) has the tasks of the run process in C, without the compiler. Measures 1 to 4 hold.
+The probe has four parts, and each is a word of its command line:
+
+| Part | What it does |
+|---|---|
+| `costs` | the nine costs of [task-costs.jl](../../probe/task-costs.jl), with 4 threads |
+| `stop` | 1,000 stops of 4 threads that compute: first where Linux puts the threads, then with each thread on a processor of its own |
+| `order` | random programs run as tests, 10 times each; the example of section 9; 1,000 tests that sleep 10 s; a test that starts a program; a test whose tasks wait for each other; the cost of a check |
+| `backup` | an instance with 150 MB, 8 threads and 20 tasks in each state of section 10 fails a request, and its backup continues the tasks |
+
+**What the probe has:**
+
+- **A task** has a stack of 4 MB of addresses, with a closed page behind its end. It gets the stack when it runs for the first time: the stack of the last task that ended on its
+  thread, or one from a pool.
+- **A switch of tasks** saves six registers, the stack pointer and the address where the task continues, in about 20 instructions of the machine. The shadow stack of the
+  processor does not allow such a switch, so the probe is compiled with `-fcf-protection=none`.
+- **A check** reads one word. A thread inside a C function, or in a wait of Linux, counts as stopped. When it comes back while a stop lasts, it waits and changes nothing.
+- **The list of waits** is one list of `epoll`. The time of the next timer is the limit of `epoll_pwait2`, `pidfd_open` gives the end of a program, and `inotify` gives the change of a
+  file. One thread waits in the list, and the other threads without a task sleep.
+- **A test** runs on one thread. Its tasks stand in a line, a turn ends after 10,000 checks, and the clock of the test jumps to the next timer when all tasks wait.
+- **The backup** works as in the run process of today: a `fork` before the request, and a pipe that says how the request ended. The copy then makes a new list of waits, gives an
+  exception to each task in a C function and to each task that waits for a program, and starts new threads.
+
+### The measures
+
+The processors were those of one group of cores (9 to 12, 14 and 15), and no other work ran on them. A cost is the median of 9 rounds, and the table gives the range of
+3 runs. The column "Julia" is [task-costs.jl](../../probe/task-costs.jl) on the same processors, 3 runs.
+
+| | Measure | Limit | Probe | Julia |
+|---|---|---|---|---|
+| 1 | start of a task and the wait for it, on the same thread | 0.48 µs | 0.07 to 0.11 µs | 0.43 to 0.47 µs |
+| 1 | the same for a task of `@spawn`; for a task on a given other thread | 1.5 µs | 0.48 to 0.54 µs; 0.38 to 0.40 µs | 0.71 to 0.74 µs |
+| 2 | a value to another task of the same thread and back | 1.4 µs | 0.05 to 0.07 µs | 1.28 to 1.38 µs |
+| 2 | a free lock | 12 ns | 9 to 10 ns | 11 to 12 ns |
+| 2 | a program that does nothing | 0.19 ms | 0.16 to 0.17 ms | 0.17 to 0.19 ms |
+| 3 | the stop of all threads, 4 threads that compute, each on a processor of its own; median and most of 1,000 stops, 3 runs | 1 ms | 1.2 µs; 1.7 to 302 µs | |
+| 4 | from the failure of a request to the moment when 20 tasks continue in the backup, 150 MB; median and most of 100 runs | 20 ms | 0.35 ms; 4.2 ms | |
+| 7 | 1,000 tests that each call `sleep(10)` | 1 s | 0.1 ms | |
+
+**A program that does nothing** costs about the same in all three ways: 0.16 to 0.17 ms in the probe, 0.17 to 0.19 ms in Julia, and 0.15 to 0.16 ms with only `posix_spawn` and
+`waitpid`. Linux starts the program, and this is nearly all of the time. While other work ran on the machine, the probe gave 0.17 to 0.20 ms.
+
+**Other costs, which have no limit:**
+
+| Work | Probe | Julia |
+|---|---|---|
+| start 10,000 tasks, then wait for all, for each task | 0.39 to 0.43 µs; 0.11 µs with one thread | 0.15 to 0.16 µs |
+| put a value into a channel with room and take it | 11 to 12 ns | 36 to 37 ns |
+| `sleep(0.001)` | 1.06 to 1.07 ms | 2.09 to 2.36 ms |
+| run a program and read its text | 0.73 to 0.76 ms | 0.76 to 0.80 ms |
+| the copy before a request: the stop of 8 threads, and `fork` of 150 MB; median of 100 runs | 1 µs, and 2.6 ms | |
+
+### The fixed order of a test
+
+1,000 random programs ran 10 times each, the last 5 times while 32 threads of other work took the processors of the job. Each program has 2 to 6 tasks with random steps: calls,
+loops, two locks, two channels, timers, yields, tasks that a task starts and waits for, and reads of the clock.
+
+- **No run differed** from the first run of its program, in the result, the order of the tasks, the clock and the list of the tasks that wait.
+- **454 programs ended with `done`, and 546 with `stopped`,** because all their tasks waited for each other. The answer lists each task with what it waits for, for example
+  "task 1 waits for a task; task 2 waits for a channel; task 3 waits for a lock".
+- **4,307 turns ended after 10,000 checks,** and the clock jumped 8,474 times. The clocks of the tests counted 43,893 s, in 3.1 s of real time.
+- **The example of section 9** ends with `done` after 0.2 s of its clock, in 0.001 ms of real time.
+- **A test that starts a program** fails with `{"use": "starts the program /usr/bin/true", "function": "test_program()"}`. With `allow_outside!`, it runs and the program ends with 0.
+
+### The backup
+
+100 runs, each with 20 tasks in 11 states. Each of the 2,000 tasks had the outcome of its row in section 10:
+
+| In the backup, a task that | does this | Right |
+|---|---|---|
+| computed, and was at a check | continues after its check | 300 of 300 |
+| held a lock and waited for a timer | the timer ends at the same time, at most 0.32 ms late | 100 of 100 |
+| waited for a lock, a channel or another task | waits again, and gets the lock, the value or the result | 500 of 500 |
+| waited for a timer | the timer ends at the same time; a task that only sleeps woke at most 0.10 ms late | 300 of 300 |
+| waited for data of a pipe, or for the change of a file | waits again, and gets the data or the change that came after the failure | 400 of 400 |
+| was inside a C function (`read`) | gets an exception from this call | 200 of 200 |
+| waited for the end of a program that it started | gets an exception | 200 of 200 |
+
+A wait for a lock, a channel or a task needs nothing in the backup, because its list is in the memory of the copy.
+
+### What the probe found
+
+1. **Linux can put two threads of the process on one processor.** A run with a record of the processors showed that Linux started the four threads that compute and the thread that
+   stops them on one processor, though the job had five, and moved them only slowly. A stop then waited up to 3 ms for a thread that Linux did not run, and 194 of 1,000 stops took
+   longer than 1 ms. With each thread on a processor of its own, a stop takes 1.2 µs in the median. So a stop takes as long as Linux waits before it runs the last thread. Julia
+   does not fix its threads on processors either.
+2. **A check in a test costs 1.3 ns.** In a test, the word is set during the whole run, and each check calls the run process, which counts it. A call of a small function then
+   takes 2.30 ns in a test and 1.02 ns outside of one. A check that counts down a word of the thread costs 1.17 ns in a test and 1.02 ns outside of one. Proposal 1 is about this.
+3. **A task gets its stack when it runs for the first time.** When a task got its stack when it was made, the start of 10,000 tasks took 0.41 µs for each task with one thread, because
+   each task used a stack that was not in the cache. With the stack at the first run, the tasks use the stack of the task before, and it takes 0.11 µs. Section 5 already says this.
+4. **One lock for all lines of tasks costs with more threads.** The probe has one lock for the line of each thread, the list of the timers and the waits for a lock or a channel.
+   With 4 threads on free processors, the start of 10,000 tasks takes 0.39 to 0.43 µs for each task, against 0.11 µs with one thread and 0.15 µs in Julia. While other work ran on
+   the machine, it took up to 0.81 µs, and a task on a given other thread up to 1.4 µs. Step 5 decides the lines of the threads; Julia has one line for each thread.
+5. **The copy shares the list of waits with the instance.** A list of `epoll` stays one list after `fork`, so the instance can change the list of the backup. The backup makes a new list
+   from the wait that each task notes. The thread of the list can hold events at the time of the copy. They are not lost: data stays in a pipe until a read, and the end of a program and
+   the change of a file also stay until a read.
+6. **`sleep(0.001)` takes 1.06 ms,** and 2.06 ms in Julia, because libuv counts the time of a timer in whole milliseconds.
+
+### Proposals for the owner
+
+1. **The check counts down a word of the thread,** in place of a read of one word of the process. **Accepted by the owner on 2026-12-20.** Outside of a test the word is large, and in a test it is 10,000 at the start of each
+   turn. A stop writes 0 into the word of each thread that runs, again and again until the thread stops, because the thread can write over it once. This changes section 6 and
+   decision 59, which say that a check reads one word. In 3 runs of 1,000 stops, the stop with this check took 3.3 µs in the median and 249 µs at most; with a check that
+   reads one word, 1.2 µs and 302 µs. Both are far below the limit of 1 ms. The cause of the 2 µs more was not looked for.
+
+## 19. The checks: part 1 of step 2
+
+The compiler places the checks of section 6, and the run process gets the word and the function that a check calls. No stop uses them yet: the stops come with the tasks,
+the backup and the update. In this part, a check can only start a search, with a setting of the tests. The points below are proposals of the assistant, except where they
+name the owner.
+
+### The word and the call
+
+The machine of the process gets two more entries: 25 is `checks_left`, the word, and 26 is `arrive_at_check(table)`, the function that a check calls when the word goes below 0.
+The code reaches both through the entry of the slot 0, as it reaches the room. A run has one thread, so the machine is that of the thread. When step 5 gives each thread a room
+of its own, the thread gets its word in the same way. The old entries keep their places, so the code of the seed in git runs with the new run process.
+
+**Rejected:** the word in a slot of its own. All threads share the table, so the word would be one of the process.
+
+### The places
+
+```julia
+function add_numbers(count::Int)     # a check at the start, because the function calls `add_small`
+    total = 0
+    for number in 1:count            # a check after each block of 1,024 passes, when more passes follow
+        total = add_small(total, number)
+    end
+    return total
+end
+
+function add_small(first::Int, second::Int)    # no check: the function calls no function
+    return first + second
+end
+```
+
+- **At the start of each function that calls a function of the program,** after its mark. This changes point 2 of section 6, where the owner said "at the start of each
+  function". The assistant proposed it, and the owner accepted it on 2026-12-20 with the land. A function that calls none does a bounded number of steps between the checks of its
+  loops, so it needs no check at its start. A call of the run process, of a C function or of the constructor of a struct does not count. A function in a cycle of calls calls a
+  function, so each pass of a recursion checks. The rule reads only the text of the function, so a copy of a small function and the code for a traced run have the checks of the
+  function. So the number of the checks depends only on the program and its inputs, and not on the copy limit or on the kind of the run. The code of a request follows the
+  same rule.
+- **In each loop.** A loop runs in blocks of 1,024 passes, and it checks after each block. A `for` loop knows its last pass, so it checks only when more passes follow. A
+  `while` loop and a loop over the characters of a text count the passes that their block has left in a `phi` value at their head, so they need no
+  variable. A loop over a text checks only when more characters follow. The passes of a block hold no call.
+- **When the code takes memory.** The code calls `allocate` of the machine when the room is full, so the run process gets control there already, and the place needs no check
+  of its own.
+
+**Rejected:** a check at the start of each function. It was the second form that was built. Each copy of a small function in a loop then counted down the word in memory and
+had a call on a rare path, so LLVM could not keep the sum in a register: a loop that adds the elements of an array with a call of a small function took 0.816 ns for each element
+in place of 0.224 ns. The server in the language became slower too: the query `list main` took 3.6 ms in place of 1.3 ms, `compare` of two versions 15.2 ms in place of
+7.4 ms, and the code file of a program of 10,000 functions had 1,407 kB in place of 782 kB. A function that calls no function can not make the time between two checks
+long, so its check gives no place to stop that the checks of its caller and of its loops do not give.
+
+**Rejected:** one count of the passes of all loops of a function, with a check after each 1,024 passes. It was the first form that was built. A loop then has a call on a rare path
+in each pass, and LLVM can not use vector instructions in it or keep what it reads in a register. The sum of an array took 0.336 ns for each element in place of 0.024 ns, and a
+`while` loop 0.803 ns for each pass in place of 0.104 ns. **Rejected:** a check in each pass of a loop without calls. Decision 59 says that it makes a sum of integers 10 times
+slower.
+
+### The check in LLVM
+
+`@count_down(table)` reads the word with an atomic load, writes it less 1 with an atomic store, both `monotonic`, and calls `arrive_at_check` when the result is below 0. The
+atomic forms keep LLVM from holding the word in a register through a loop, so a 0 from another thread or from a signal handler reaches the next check. The call has the
+attribute `cold`, so LLVM puts it out of the way of the code that runs.
+
+### The run process
+
+`arrive_at_check` gives the word its large value again, 2^62, which a run does not count down in a hundred years. With the setting `GIULIA_SEARCH_EACH_CHECKS=n`, it starts a search
+at each n-th check, or after as many checks as values were alive after the last search when this is more, as `GIULIA_SEARCH_EACH` does with values. A traced run has no search, so
+there `arrive_at_check` only gives the word its large value again.
+
+The test of the checks and the random comparison `memory` set it to 1. They show that a search at a check finds each value that lives: a value that the code holds in a register at
+a check must be on the stack or in a register that the search reads. The tests do not set it for each run, as the first design said. With 100, 8 of 37 test files failed: a
+deep recursion reached its time limit before its stack was full, because each search reads the whole stack, and the server in the language compiled too slowly for the limits
+of the files.
+
+### What part 1 does not do
+
+The turns of 10,000 checks in a test, the stop of a task, a thread in a C function, `finally` and Ctrl-C come with the tasks and the exceptions. The time limit of a run still
+stops the thread with a signal at any instruction.
+
+### Done when
+
+1. A test of the text shows the check at the start of a function that calls a function, of its copy and of the code for a traced run, no check in a function that calls none,
+   and the checks after the blocks of each kind of loop.
+2. All tests pass, and the language program and the random programs of the language give the result of stock Julia with a search at each check.
+3. This section has the time of a small call and of four loops, before and after the change.
+
+### The result
+
+- The test of the checks passes for the code, the code for a traced run and the copy limit 0.
+- 36 of the 37 test files pass. SeedTest goes over its limit of 60 s in a run of all files on 6 processors: 61.2 s. `main` at 5891cab does the same on the same
+  processors: 60.4 s. Alone, SeedTest takes 47 to 50 s on `main` and 51 s on the branch, because each clone compiles the whole server, and the checks give LLVM
+  more text.
+- The random comparisons give no difference: `memory` with a search at each check, 200 rounds and 24,000 calls; `language`, 200 rounds and 24,000 calls;
+  `executables`, 10 rounds and 1,200 calls; `proof`, 10 rounds and 1,000 edits, with no crash.
+- `main` got the values of step 2 of plan A and the selection at run time of plan B while this part was built. The merge put the two entries of the checks
+  after theirs, at 25 and 26, and gave the new loop over the characters of a text its blocks and its check. The test of the checks has such a loop.
+- The seed in git has the checks. A clone of the branch gets ready in round 2, and its `write-seed` gives the same bytes. The code of the seed has 1,345,531 bytes
+  in place of 1,033,083.
+
+### The measures
+
+The time of a function of the language in the run process, the least of 7 runs, on 2 processors (11 and 12) while the machine had a load of about 8 of 32. Both checkouts ran
+in the same job, one after the other. The counts come from the argument, so that LLVM can not compute a loop before the run. The code before is that of `main` at 5891cab.
+
+| Function | Before | After |
+|---|---|---|
+| a small call: `add_fibonacci(35)`, 29.9 million calls | 0.583 ns for each call | 0.655 ns |
+| `for` over 300 million numbers that mixes them | 0.129 ns for each pass | 0.129 ns |
+| `for` over an array of 1,000 numbers, 300,000 times, that adds them | 0.023 ns for each element | 0.023 ns |
+| the same loop, with a call of a small function that adds | 0.227 ns for each element | 0.418 ns |
+| `while` over 300 million numbers that mixes them | 0.104 ns for each pass | 0.217 ns |
+
+The `while` loop has two ways out after the change: its condition and the end of a block. LLVM unrolled the loop eight times before, and does not unroll it now. A probe in C
+with clang gave the same three numbers: 0.102 ns without a check, 0.821 ns with a count in each pass, and 0.221 ns with blocks.
+
+The loop over an array with a call costs more because the copy of the small function writes its mark in each pass. LLVM then can not show that the array stays the same, so
+it reads the length of the array in each pass, before and after the change. After the change, each pass also takes the least of the length and the end of the block: 10
+instructions for each pass in place of 7. Without the mark, LLVM reads the length once, and the least once for each block. A probe in C with clang compared three forms of the
+loop over an array, in ns for each element:
+
+| Form | With the mark in each pass | Without the mark |
+|---|---|---|
+| no check | 0.220 | 0.026 |
+| the least of the length and the end of the block, as built | 0.295 | 0.026 |
+| a count of the passes that the block has left, as in a `while` loop | 0.226 | 0.203 |
+
+**Rejected:** the count of the passes left for a loop over an array. It costs almost nothing in a loop with a call, but a loop with two ways out loses the vector instructions,
+so a loop without calls becomes 8 times slower. The form as built has the same 10 instructions in C and in the language, so the text for LLVM does not explain the difference between
+0.295 ns and 0.418 ns. The probe did not find its cause.
+
+**The server in Julia.** `test/run-measures.jl` ran for both checkouts in one job, on 4 processors (9 to 12) while the machine had a load of 5 to 7 of 32. Each number
+stays in its limit, and most stay near their old value. The numbers that moved:
+
+| Measure | Before | After |
+|---|---|---|
+| the code file of a program of 10,000 small functions | 782 kB | 1,250 kB |
+| `list main`, 10,000 functions | 1.2 ms | 1.4 ms |
+| `compare main other`, 10,000 functions | 8.2 ms | 8.9 ms |
+
+Each small function that calls a function gets about 47 bytes: the check, and its call on the rare path. With a check at the start of each function, the code file had 1,407 kB.
+
+**The checks reach the run process.** A loop of 2,000,000 passes without calls ran with `GIULIA_SEARCH_EACH_CHECKS=1`. `strace` counted 1,956 opens of `/proc/self/pagemap`,
+one for each search: the check at the start, 1,953 checks after the blocks of the loop, and 2 checks in the functions that write the result. Without the setting, it
+counted none. The count stayed the same with the rule that a function that calls no function has no check at its start.

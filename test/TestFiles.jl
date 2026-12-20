@@ -1,7 +1,7 @@
 # The test files, and the process that runs one of them.
 
 # The file that takes the longest comes first.
-const TEST_FILES = ["SeedTest", "ExplanationTest", "QuestionTest", "ProgramRunTest", "WorkersTest", "ManyAgentsTest", "FaultsTest", "SelfCompileTest", "ProofTest",
+const TEST_FILES = ["CloneTest", "SeedTest", "ExplanationTest", "QuestionTest", "ProgramRunTest", "WorkersTest", "ManyAgentsTest", "FaultsTest", "CloneErrorTest", "SelfCompileTest", "ProofTest",
                     "CollectTest", "LanguageServerTest", "CodeTest", "LanguageTest", "CheckerTest", "QueryTest", "WholeTextTest", "ServerTest", "MergeTest", "BinderTest",
                     "SaveTest", "LoadTest", "TestRunTest", "PrinterTest", "ReaderComparisonTest", "LibraryTest", "StoreTest", "CheckedProgramTest", "MutationTest",
                     "NamesTest", "DocumentationTest", "ReaderTest", "NewServerTest", "HolderTest", "BuildTest", "RequestTest", "InstanceTest",

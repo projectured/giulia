@@ -54,7 +54,8 @@ function find_uses(bound::BoundProgram, index::Int, groups::Vector{Int}, size_li
     slot = 0
     if load_thing!(bound, index).kind == NODE_FUNCTION
         used = load_thing!(bound, index).owner
-        if length(load_members!(bound, used)) > 1
+        # A struct has its default constructor beside its methods.
+        if length(load_members!(bound, used)) > 1 || is_struct_thing(load_thing!(bound, used))
             slot = load_thing!(bound, index).slot
         end
     end
@@ -118,19 +119,26 @@ function find_used_nodes(bound::BoundProgram, index::Int, searched::SearchedName
     slot = load_thing!(bound, index).slot
     tree = ask_tree(program, slot)
     called_slots = Int[]
+    has_error = true
     # A struct with an error can have a function in the place of a type.
     if searched.slot != 0 && tree.kind == NODE_FUNCTION
         checker = check_function(program, slot, tree)
         called_slots = checker.called_slots
+        has_error = length(checker.error_nodes) > 0
     end
     nodes = Int[]
     for use in collect_uses(program.names, tree)
         node = use.node
         is_found = use.role != USE_OWNER && use.role != USE_MEMBER && get_used_name(program.names, use) == searched.name
         is_found = is_found && (use.role == USE_FIELD) == searched.is_field
-        # The checker does not know the method when an argument has an error.
+        # A method of a struct is used only by a call. The name of the struct as a type uses the struct.
+        is_found = is_found && (searched.slot == 0 || use.role == USE_CALL)
+        # The checker does not know the method when an argument has an error. Without an error, a call without a method is the default constructor
+        # of a struct, whose value the code makes in place.
         if is_found && searched.slot != 0 && node.target != 0
             is_found = called_slots[node.target] == searched.slot
+        elseif is_found && searched.slot != 0
+            is_found = has_error
         end
         if is_found
             push!(nodes, node.number)

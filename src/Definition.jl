@@ -36,11 +36,13 @@ struct ConstantDefinition <: Definition
 end
 
 """
-A function. `result_type` is the written one, or `nothing`. Its body is in the text.
+A function. `arguments` are those before the `;`, which give its slot, and `keywords` those after it. `result_type` is the written one, or
+`nothing`. Its body is in the text.
 """
 struct FunctionDefinition <: Definition
     name::String
     arguments::Vector{TypedName}
+    keywords::Vector{TypedName}
     result_type::Union{String,Nothing}
     line::Int
     text::String
@@ -69,6 +71,6 @@ The place of a definition in a program: `State` for a struct, `LIMIT` for a cons
 get_slot(definition::Union{StructDefinition,AbstractTypeDefinition,ConstantDefinition,FunctionName}) = definition.name
 get_slot(definition::FunctionDefinition) = make_slot(definition.name, [argument.type for argument in definition.arguments])
 
-"Whether a definition is a test: a function without arguments whose name starts with `test_`. `name` is the name that a person sees."
+"Whether a definition is a test: a function without arguments and keywords whose name starts with `test_`. `name` is the name that a person sees."
 is_test(definition::Definition, name::String = definition.name) =
-    definition isa FunctionDefinition && startswith(name, "test_") && isempty(definition.arguments)
+    definition isa FunctionDefinition && startswith(name, "test_") && isempty(definition.arguments) && isempty(definition.keywords)

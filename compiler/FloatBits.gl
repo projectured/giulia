@@ -1,0 +1,275 @@
+# The bits of a float from its decimal text, such as `1.5e3`, `-.5` or `1.5f0`. The compiler has no floats, so it computes with whole numbers: the
+# exact value of the text as a fraction of two large numbers, rounded to the nearest float, ties to even. Each correct read gives these bits, so
+# they are those of the parser of Julia, which calls `strtod` of C.
+
+# A large number is a list of limbs of 32 bits, the lowest limb first.
+const LIMB_MASK = 4294967295
+
+# A larger exponent of ten than this one gives the same float.
+const LARGEST_DECIMAL_EXPONENT = 100000
+
+# The bits of the float that the text from `first` to `last` gives. A `-` or a `+` can be before the digits, and `_` between them. A text with
+# an `f` gives the 32 bits of a `Float32`, and each other text the 64 bits of a `Float64`. A value that is too large gives the bits of `Inf`.
+function read_float_bits(text::String, first::Int, last::Int)::Int
+    limbs = Int[]
+    push!(limbs, 0)
+    digit_count = 0                        # the digits from the first one that is not zero
+    exponent = 0                           # the value is the digits times ten to this exponent
+    is_after_point = false
+    is_single = false
+    is_negative = get_byte(text, first) == 45
+    place = first
+    while place <= last
+        byte = get_byte(text, place)
+        if is_digit(byte)
+            if digit_count > 0 || byte != 48
+                digit_count = digit_count + 1
+            end
+            multiply_limbs!(limbs, 10, byte - 48)
+            if is_after_point
+                exponent = exponent - 1
+            end
+        elseif byte == 46
+            is_after_point = true
+        elseif byte == 101 || byte == 69 || byte == 102
+            is_single = byte == 102
+            exponent = exponent + read_decimal_exponent(text, place + 1, last)
+            place = last
+        end
+        place = place + 1
+    end
+    if is_single
+        return compute_float_bits(limbs, digit_count, exponent, is_negative, 24, 127, 32)
+    end
+    return compute_float_bits(limbs, digit_count, exponent, is_negative, 53, 1023, 64)
+end
+
+# Whether the text of a float gives a `Float32`.
+function is_single_float_text(text::String, first::Int, last::Int)
+    for index in first:last
+        if get_byte(text, index) == 102
+            return true
+        end
+    end
+    return false
+end
+
+# The exponent after `e` or `f`, with its sign. A larger one than `LARGEST_DECIMAL_EXPONENT` gives this one.
+function read_decimal_exponent(text::String, first::Int, last::Int)
+    number = 0
+    for index in first:last
+        byte = get_byte(text, index)
+        if is_digit(byte) && number < LARGEST_DECIMAL_EXPONENT
+            number = number * 10 + byte - 48
+        end
+    end
+    if get_byte(text, first) == 45
+        return 0 - number
+    end
+    return number
+end
+
+# The bits of the float nearest to `limbs` times ten to `exponent`. A format has `precision` bits with the first one, the exponent `bias` for 1,
+# which is also its largest exponent, and `width` bits.
+function compute_float_bits(limbs::Vector{Int}, digit_count::Int, exponent::Int, is_negative::Bool, precision::Int, bias::Int, width::Int)::Int
+    sign = 0
+    if is_negative
+        sign = 1 << (width - 1)
+    end
+    infinity = sign | ((2 * bias + 1) << (precision - 1))
+    if digit_count == 0 || digit_count + exponent < -330
+        return sign
+    elseif digit_count - 1 + exponent > 309
+        return infinity
+    end
+    numerator = limbs
+    denominator = Int[]
+    push!(denominator, 1)
+    for step in 1:exponent
+        multiply_limbs!(numerator, 10, 0)
+    end
+    for step in 1:(0 - exponent)
+        multiply_limbs!(denominator, 10, 0)
+    end
+    # The quotient gets `precision + 2` or `precision + 3` bits: the bits of the float, a bit for the rounding, and one more.
+    shift = precision + 2 - count_limb_bits(numerator) + count_limb_bits(denominator)
+    if shift > 0
+        numerator = shift_limbs(numerator, shift)
+    else
+        denominator = shift_limbs(denominator, 0 - shift)
+    end
+    quotient = 0
+    for step in 0:(precision + 3)
+        place = precision + 3 - step
+        part = shift_limbs(denominator, place)
+        if compare_limbs(numerator, part) >= 0
+            subtract_limbs!(numerator, part)
+            quotient = quotient | (1 << place)
+        end
+    end
+    is_inexact = count_limb_bits(numerator) > 0
+    if quotient >= 1 << (precision + 2)
+        is_inexact = is_inexact || quotient & 1 == 1
+        quotient = quotient >>> 1
+        shift = shift - 1
+    end
+    # The highest bit of the quotient has the value 2 to `leading`. A float below the smallest normal one loses its lowest bits.
+    leading = precision + 1 - shift
+    smallest = 1 - bias
+    if leading < smallest
+        distance = smallest - leading
+        if distance > precision + 2
+            distance = precision + 2
+        end
+        for step in 1:distance
+            is_inexact = is_inexact || quotient & 1 == 1
+            quotient = quotient >>> 1
+        end
+        leading = smallest
+    end
+    bits = quotient >>> 2
+    if quotient & 2 == 2 && (is_inexact || quotient & 1 == 1 || bits & 1 == 1)
+        bits = bits + 1
+    end
+    if bits == 1 << precision
+        bits = bits >>> 1
+        leading = leading + 1
+    end
+    if leading > bias
+        return infinity
+    elseif bits < 1 << (precision - 1)
+        return sign | bits
+    end
+    return sign | ((leading + bias) << (precision - 1)) | (bits - (1 << (precision - 1)))
+end
+
+# Multiply a large number by `factor` and add `addend`. Both are below 2^31.
+function multiply_limbs!(limbs::Vector{Int}, factor::Int, addend::Int)
+    carry = addend
+    for index in 1:length(limbs)
+        product = limbs[index] * factor + carry
+        limbs[index] = product & LIMB_MASK
+        carry = product >>> 32
+    end
+    if carry != 0
+        push!(limbs, carry)
+    end
+end
+
+# A large number times 2 to `distance`.
+function shift_limbs(limbs::Vector{Int}, distance::Int)::Vector{Int}
+    result = Int[]
+    for step in 1:div(distance, 32)
+        push!(result, 0)
+    end
+    bits = rem(distance, 32)
+    carry = 0
+    for index in 1:length(limbs)
+        value = limbs[index] << bits
+        push!(result, (value & LIMB_MASK) | carry)
+        carry = value >>> 32
+    end
+    if carry != 0
+        push!(result, carry)
+    end
+    return result
+end
+
+# The number of bits of a large number, without the zeros before its highest one.
+function count_limb_bits(limbs::Vector{Int})
+    index = length(limbs)
+    while index > 0 && limbs[index] == 0
+        index = index - 1
+    end
+    if index == 0
+        return 0
+    end
+    count = 32 * (index - 1)
+    top = limbs[index]
+    while top > 0
+        count = count + 1
+        top = top >>> 1
+    end
+    return count
+end
+
+# -1, 0 or 1, as the first large number is smaller, equal or larger.
+function compare_limbs(left::Vector{Int}, right::Vector{Int})
+    index = length(left)
+    if length(right) > index
+        index = length(right)
+    end
+    while index > 0
+        left_limb = get_limb(left, index)
+        right_limb = get_limb(right, index)
+        if left_limb < right_limb
+            return -1
+        elseif left_limb > right_limb
+            return 1
+        end
+        index = index - 1
+    end
+    return 0
+end
+
+function get_limb(limbs::Vector{Int}, index::Int)
+    if index > length(limbs)
+        return 0
+    end
+    return limbs[index]
+end
+
+# Subtract a large number from a larger one.
+function subtract_limbs!(limbs::Vector{Int}, other::Vector{Int})
+    borrow = 0
+    for index in 1:length(limbs)
+        value = limbs[index] - borrow - get_limb(other, index)
+        borrow = 0
+        if value < 0
+            value = value + LIMB_MASK + 1
+            borrow = 1
+        end
+        limbs[index] = value
+    end
+end
+
+# Whether the bits of a float are those of an infinity. `width` is 32 or 64.
+function is_infinity_bits(bits::Int, width::Int)
+    if width == 32
+        return bits & 2147483647 == 2139095040
+    end
+    return bits & 9223372036854775807 == 9218868437227405312
+end
+
+# The bits of the `Float64` with the value of the `Float32` with the bits `bits`. Each `Float32` is also a `Float64`.
+function widen_single_bits(bits::Int)::Int
+    sign = (bits >>> 31) & 1
+    exponent = (bits >>> 23) & 255
+    fraction = bits & 8388607
+    if exponent == 255
+        return (sign << 63) | (2047 << 52) | (fraction << 29)
+    elseif exponent == 0 && fraction == 0
+        return sign << 63
+    elseif exponent == 0
+        # A number below the smallest normal `Float32` is a normal `Float64`.
+        exponent = 1
+        while fraction & 8388608 == 0
+            fraction = fraction << 1
+            exponent = exponent - 1
+        end
+        fraction = fraction & 8388607
+    end
+    return (sign << 63) | ((exponent - 127 + 1023) << 52) | (fraction << 29)
+end
+
+# A float as LLVM reads it: the 16 digits with the base 16 of the bits of a `Float64`, also for a `Float32`.
+function make_float_constant_text(bits::Int)::String
+    digits = "0123456789ABCDEF"
+    bytes = UInt8[]
+    append_byte!(bytes, 48)
+    append_byte!(bytes, 120)
+    for step in 1:16
+        append_byte!(bytes, get_byte(digits, ((bits >>> (64 - 4 * step)) & 15) + 1))
+    end
+    return make_text(bytes)
+end

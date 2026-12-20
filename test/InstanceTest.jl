@@ -12,6 +12,19 @@ const INSTANCE_PROGRAM = """
     end
     struct Empty
     end
+    struct Measure
+        flag::Bool
+        size::Float64
+        part::Float32
+    end
+    struct Lettered
+        letter::Char
+        code::Int
+    end
+    struct Named
+        name::Symbol
+        code::Int
+    end
     struct Wide
         small::Int32
         byte::UInt8
@@ -26,6 +39,54 @@ const INSTANCE_PROGRAM = """
     end
     mutable struct Tree
         children::Vector{Tree}
+    end
+    abstract type Shape end
+    struct Box <: Shape
+        side::Int
+    end
+    struct Round <: Shape
+        radius::Int
+    end
+    struct Label
+        text::String
+    end
+    struct Row
+        shape::Shape
+        flag::Any
+        label::Union{Nothing,Label}
+    end
+    mutable struct Holder
+        item::Any
+    end
+    function make_values()
+        values = Any[]
+        push!(values, 1)
+        push!(values, "a")
+        push!(values, true)
+        push!(values, nothing)
+        push!(values, UInt8(3))
+        push!(values, Box(1))
+        push!(values, [true])
+        push!(values, typeof(Box(1)))
+        push!(values, typeof([1]))
+        return values
+    end
+    function make_shapes()
+        shapes = Shape[]
+        push!(shapes, Box(1))
+        push!(shapes, Round(2))
+        return shapes
+    end
+    function make_labels()
+        labels = Union{Nothing,Label}[]
+        push!(labels, nothing)
+        push!(labels, Label("a"))
+        return labels
+    end
+    function make_holder()
+        holder = Holder(nothing)
+        holder.item = holder
+        return holder
     end
     function make_table(count::Int)
         rows = Int[]
@@ -98,6 +159,44 @@ const INSTANCE_PROGRAM = """
             push!(bytes, UInt8(rem(div(state, 256), 256)))
         end
         return String(copy(bytes))
+    end
+    function make_characters(first::Int, last::Int)
+        characters = Char[]
+        for code in first:last
+            push!(characters, Char(code))
+        end
+        return characters
+    end
+    function make_byte_characters(seed::Int, count::Int)
+        characters = Char[]
+        for character in make_bytes(seed, count)
+            push!(characters, character)
+        end
+        return characters
+    end
+    function get_symbol_pieces()
+        return ["a", "Z", "_", "1", "!", "+", "-", "=", "<", ">", ".", ":", "'", "%", "&", "|", "~", "^", "?", "\\\$", "\\"", "\\\\", " ", "\\n",
+                "é", "π", "′", "₁", "∘", "−", "÷", "→", "√", "≔", "end", "true", "in", String(copy([UInt8(255)])), String(copy([UInt8(226), UInt8(136)]))]
+    end
+    function make_symbol_text(seed::Int, count::Int)
+        pieces = get_symbol_pieces()
+        bytes = UInt8[]
+        state = seed
+        for index in 1:count
+            state = rem(state * 1103515245 + 12345, 2147483648)
+            piece = pieces[rem(div(state, 256), length(pieces)) + 1]
+            for place in 1:ncodeunits(piece)
+                push!(bytes, codeunit(piece, place))
+            end
+        end
+        return String(copy(bytes))
+    end
+    function make_symbols(seed::Int, count::Int)
+        symbols = Symbol[]
+        for index in 1:count
+            push!(symbols, Symbol(make_symbol_text(seed * 100 + index, rem(index, 4) + 1)))
+        end
+        return symbols
     end
     function make_values(count::Int)
         values = Int[]
@@ -193,16 +292,26 @@ function start_instance(compiled::CompiledProgram; has_backup = true, memory_lim
     process = run(command, input, output, stderr, (control === nothing ? () : (RawFD(control),))...; wait = false)
     close(input.out)
     close(output.in)
-    header = Int64[length(compiled.slot_numbers), length(compiled.offsets), memory_limit, has_backup, control === nothing ? -1 : 3, 1, 1]
+    # The program 1 of the code file 1, and the safety level 2, which only the server reads.
+    header = Int64[length(compiled.slot_numbers), length(compiled.offsets), memory_limit, has_backup, control === nothing ? -1 : 3, 1, 1, 2]
     for (slot, offset) in compiled.offsets
         push!(header, compiled.slot_numbers[slot], offset)
     end
+    type_slots = filter(slot -> startswith(slot, Compiler.TYPE_SLOT_START), collect(keys(compiled.offsets)))
+    push!(header, length(type_slots))
     write(input, header)
+    foreach(slot -> (write(input, Int64(compiled.slot_numbers[slot])); write_instance_text(input, get_type_name(compiled, slot))), type_slots)
     foreach(text -> write_instance_text(input, text), (path, name, branch))
     close(input)
     @test read(output, UInt8) == UInt8('r')
     close(output)
     return TestInstance(compiled, process, getpid(process), path, Sockets.connect(path), String[], String[], Set(keys(compiled.offsets)))
+end
+
+"The name that Julia prints of the type of a slot `type X`, which the print of the instance reads."
+function get_type_name(compiled::CompiledProgram, slot)
+    program = compiled.questions
+    return Compiler.get_julia_type_name(program, Compiler.get_number!(program.names, chopprefix(slot, Compiler.TYPE_SLOT_START)))
 end
 
 "Close the connection of an instance, and open a new one."
@@ -215,12 +324,12 @@ number_slot!(compiled::CompiledProgram, slot) = get!(() -> length(compiled.slot_
 
 """
 Compile each made slot that a request uses and that the instance does not have, with the slots that their code uses, and add each to the slots of
-the instance. Return a number and an offset for each.
+the instance. Return a number and an offset for each, and the number and the name that Julia prints for each type among them.
 """
 function add_needed_slots!(instance::TestInstance, slots)
     compiled = instance.compiled
     program = compiled.questions
-    entries, waiting = Int[], collect(slots)
+    entries, names, waiting = Int[], Tuple{Int,String}[], collect(slots)
     while !isempty(waiting)
         slot = pop!(waiting)
         (slot in instance.slots || !Giulia.is_made_slot(slot)) && continue
@@ -233,9 +342,10 @@ function add_needed_slots!(instance::TestInstance, slots)
         end
         push!(instance.slots, slot)
         push!(entries, compiled.slot_numbers[slot], compiled.offsets[slot])
+        startswith(slot, Compiler.TYPE_SLOT_START) && push!(names, (compiled.slot_numbers[slot], get_type_name(compiled, slot)))
         append!(waiting, ADDED_SLOT_USES[(compiled.code_path, slot)])
     end
-    return entries
+    return entries, names
 end
 
 "Put a block of code at the end of the code file, and return its offset."
@@ -286,19 +396,20 @@ function evaluate!(instance::TestInstance, code; time_limit = 10.0, names = inst
     code_text = Compiler.read_code(program, answer.code)
     used_slots = [program.names.texts[slot] for slot in code_text.slots[2:end]]
     numbers = [0; [number_slot!(instance.compiled, slot) for slot in used_slots]]
-    entries = add_needed_slots!(instance, used_slots)
+    entries, type_names = add_needed_slots!(instance, used_slots)
     offset = add_code_block!(instance.compiled, Compiler.fill_slot_numbers(code_text.text, numbers))
     layout = answer.layout
     message = IOBuffer()
-    write(message, Int64[1, length(instance.compiled.slot_numbers), length(entries) ÷ 2, entries..., offset, round(Int, 1e6 * time_limit),
-                         layout.argument_size, length(answer.arguments)])
+    write(message, Int64[1, length(instance.compiled.slot_numbers), length(entries) ÷ 2, entries..., length(type_names)])
+    foreach(((number, name),) -> (write(message, Int64(number)); write_instance_text(message, name)), type_names)
+    write(message, Int64[offset, round(Int, 1e6 * time_limit), layout.argument_size, length(answer.arguments)])
     for (index, variable) in enumerate(answer.arguments)
         write_instance_text(message, names[variable])
         write_instance_text(message, types[variable])
         write(message, Int64[layout.argument_offsets[index], layout.argument_sizes[index]])
     end
     write(message, Int64(layout.value_size))
-    write_instance_text(message, answer.description)
+    write(message, Int64(answer.value_type == 0 ? 0 : number_slot!(instance.compiled, Compiler.TYPE_SLOT_START * program.names.texts[answer.value_type])))
     write(message, Int64[layout.result_size, length(answer.result_names)])
     result_types = Dict{String,String}()
     for (index, name) in enumerate(answer.result_names)
@@ -315,6 +426,7 @@ function evaluate!(instance::TestInstance, code; time_limit = 10.0, names = inst
         index = findfirst(==(name), instance.names)
         index === nothing ? (push!(instance.names, name); push!(instance.types, result_types[name])) : (instance.types[index] = result_types[name])
     end
+    read(io, Int64), read(io, Int64), read(io, Int64)          # the kind of the fault and its two numbers
     return InstanceAnswer(outcome == -1 ? :refused : Giulia.TestOutcome(outcome), process, microseconds, changed, read_instance_text(io))
 end
 
@@ -336,10 +448,10 @@ end
 function get_state(instance::TestInstance)
     io = request!(instance, collect(reinterpret(UInt8, Int64[3])))
     io === nothing && return nothing
-    process, memory, program, code_file, age, backup = (read(io, Int64) for _ in 1:6)
+    process, memory, program, code_file, age, backup, safety_level = (read(io, Int64) for _ in 1:7)
     name, branch = read_instance_text(io), read_instance_text(io)
     variables = [read_instance_text(io) => read_instance_text(io) for _ in 1:read(io, Int64)]
-    return (; process, memory, program, code_file, age, has_backup = backup == 1, name, branch, variables)
+    return (; process, memory, program, code_file, age, has_backup = backup == 1, safety_level, name, branch, variables)
 end
 
 "Give an instance the number of a newer program. Return the outcome, 0 or -1, the process and the reason of a refusal, or `nothing` when it is gone."
@@ -606,12 +718,25 @@ end
 
     @testset "the print is the one of Julia" begin
         instance = start_instance(compiled)
-        codes = ["5", "Int32(-5)", "UInt8(7)", "UInt32(9)", "UInt64(11)", "true", "[true, false]", "UInt8[]", "[UInt8(1), UInt8(255)]", "[[1, 2], Int[]]",
+        codes = ["5", "Int32(-5)", "UInt8(7)", "UInt32(9)", "UInt64(11)", "Int8(-5)", "Int16(-300)", "UInt16(7)", "[Int8(1), Int8(-128)]",
+                 "[UInt16(65535)]", "true", "[true, false]", "UInt8[]", "[UInt8(1), UInt8(255)]", "[[1, 2], Int[]]",
                  "[Int[]]", "Vector{Int}[]", "[[UInt8(1)]]", "[Int32(1)]", "[UInt64(1)]", "make_wide()", "[make_wide(), make_wide()]", "Empty()",
                  "[Empty(), Empty()]", "Empty[]", "Point(1, -2)", "[Point(1, 2)]", "[[Point(1, 2)]]", "make_table(0)", "make_table(25)",
                  "make_table(25).rows", "make_table(21).rows", "make_table(20).rows", "[make_table(2), make_table(1)]", "make_tree()",
                  "[make_tree()]", "\"\"", "\"a\\\$b\\\"c\\\\d\"", "make_code_points(0, 127)", "make_nul_before_digit()",
-                 "[make_code_points(1, 2), \"\"]", "String[]", "[[\"a\"]]"]
+                 "[make_code_points(1, 2), \"\"]", "String[]", "[[\"a\"]]", "Box(2)", "make_shapes()", "make_shapes()[2]",
+                 "make_values()", "make_labels()", "[nothing, nothing]", "Nothing[]", "x = nothing\nx", "Row(Box(1), true, nothing)",
+                 "Row(Round(1), 2, Label(\"x\"))", "[Row(Box(1), [1], nothing)]", "typeof(Box(1))", "typeof([Box(1)])", "[typeof(Box(1))]",
+                 "Vector{Shape}[]", "make_holder()", "[make_holder()]",
+                 "1.5", "-0.0", "0.1 + 0.2", "1.0e16", "1.0e15", "123456.0", "1234567.0",
+                 "0.0001", "0.00001", "-1.5e-7", "5.0e-324", "1.7976931348623157e308", "NaN", "-Inf", "[1.5, 2.0]", "[[1.5], Float64[]]", "Float64[]",
+                 "1.5f0", "Float32(0.1)", "1.0f10", "-1.0f-45", "Inf32", "NaN32", "[1.5f0, 2.0f0]", "[NaN32, -Inf32, 3.0f7]", "Float32[]",
+                 "Measure(true, 1.5, 2.5f0)", "[Measure(false, -0.0, 1.0f10)]", "'a'", "'\\n'", "'\\\\'", "'\\''", "'\"'", "'\\\$'", "'é'", "'😀'",
+                 "Char(0)", "Char(7)", "Char(27)", "Char(127)", "Char(160)", "Char(173)", "Char(8203)", "Char(55296)", "Char(65535)", "Char(1114111)",
+                 "Char(1114112)", "Char(2097151)", "['a', 'b']", "Char[]", "[['a'], Char[]]", "Lettered('x', 2)", "[Lettered('\\t', 9)]",
+                 "make_characters(1114100, 1114200)", ":size", ":push!", ":nothing", "Symbol(\"a b\")", "Symbol(\"\")", "Symbol(\"+\")",
+                 "Symbol(\"==\")", "Symbol(\"'\")", "Symbol(\"end\")", "Symbol(\"true\")", "Symbol(\"é\")", "[:a, :b]", "Symbol[]",
+                 "[[:a], Symbol[]]", "Named(:x, 2)", "[Named(Symbol(\"a b\"), 1)]"]
         for code in codes
             answer = evaluate!(instance, code)
             @test (code, answer isa InstanceAnswer ? answer.text : answer) == (code, repr_in_julia(program_module, code))
@@ -624,6 +749,22 @@ end
         end
         for seed in 1:200
             code = "make_bytes($seed, $(rem(seed, 40) + 1))"
+            @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
+        end
+        # A variable of an open type keeps its value, which carries its type.
+        @test evaluate!(instance, "shape = make_shapes()[2]").changed == ["shape"]
+        @test evaluate!(instance, "shape").text == "Round(2)"
+        @test evaluate!(instance, "objectid(shape) == objectid(Round(2))").text == "true"
+        for first in 0:16384:0x10ffff
+            code = "make_characters($first, $(first + 1023))"
+            @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
+        end
+        for seed in 1:100
+            code = "make_byte_characters($seed, $(rem(seed, 40) + 1))"
+            @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
+        end
+        for seed in 1:300
+            code = "make_symbols($seed, 8)"
             @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
         end
         stop_instance(instance)
