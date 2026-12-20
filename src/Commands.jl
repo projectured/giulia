@@ -301,11 +301,12 @@ end
 
 """
 The errors in a program, and the number of the other functions that can not run because of them. The warnings of the functions follow when there
-are some.
+are some. A slot that the compiler makes, such as `boxed f(T)` behind a call with values of open types, is no function of the program, so it does not count.
 """
 function describe_faults(checked::CheckedProgram)
     errors = [(; error.slot, error.line, error.message) for (slot, check) in checked.checks if !isempty(check.errors) for error in describe_errors(checked, slot)]
-    blocked_count = length(find_obstacles(checked)) - count(check -> check isa FunctionCheck && !isempty(check.errors), values(checked.checks))
+    is_blocked(slot) = haskey(checked.program.definitions, slot) && isempty(checked.checks[slot].errors)
+    blocked_count = count(is_blocked, keys(find_obstacles(checked)))
     faults = (; errors = sort!(errors; by = Tuple), blocked_count)
     warnings = [warning for (slot, check) in checked.checks if check isa FunctionCheck && !isempty(check.warnings)
                 for warning in describe_warnings(checked, slot)]

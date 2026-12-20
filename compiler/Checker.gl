@@ -414,6 +414,24 @@ function find_type!(checker::FunctionChecker, type::Int, node::Node)::Int
     return type
 end
 
+# Whether a value of a type that exists can exist, as `find_type!` finds it: no struct and no abstract type in it has an error or an obstacle.
+function can_have_values(checker::FunctionChecker, type::Int)::Bool
+    names = checker.program.names
+    if is_plain_type(type)
+        return true
+    elseif is_vector_type(names, type)
+        return can_have_values(checker, get_element_type(names, type))
+    elseif is_union_type(names, type)
+        for member in get_member_types(names, type)
+            if !can_have_values(checker, member)
+                return false
+            end
+        end
+        return true
+    end
+    return is_layout_valid(get_layout!(checker, type))
+end
+
 # The layout of a struct that exists.
 function get_layout!(checker::FunctionChecker, name::Int)
     for index in 1:length(checker.layout_names)
@@ -638,9 +656,9 @@ function set_test_types!(checker::FunctionChecker, node::Node, is_true::Bool)
     end
 end
 
-# A type that does not exist narrows nothing: the check of `isa` gives its error.
+# A type that does not exist, or of which no value can exist, narrows nothing: the check of `isa` gives its error or its obstacle.
 function set_tested_type!(checker::FunctionChecker, value::Node, test::Int, is_true::Bool)
-    if value.kind != NODE_NAME || value.target == 0 || value.type == 0 || !has_type(checker.program, test)
+    if value.kind != NODE_NAME || value.target == 0 || value.type == 0 || !has_type(checker.program, test) || !can_have_values(checker, test)
         return
     end
     if is_true

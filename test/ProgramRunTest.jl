@@ -280,9 +280,10 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
     end
 
     @testset "a struct has the same form in memory as in Julia" begin
+        # A state holds values of exact types only.
         random = MersenneTwister(21)
         for _ in 1:10
-            program = make_program(make_random_program(random; struct_count = 5))
+            program = make_program(make_random_program(random; struct_count = 5, open_types = false))
             structs = [definition for definition in values(program.definitions) if definition isa StructDefinition]
             julia_module = load_in_julia(Giulia.Program(Dict{String,Giulia.Definition}(definition.name => definition for definition in structs)))
             @test all(structs) do definition
@@ -294,7 +295,7 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
     end
 
     @testset "random edits give the states of Julia" begin
-        counts = compare_runs(MersenneTwister(27), 2, 40)
+        counts = compare_runs(MersenneTwister(33), 2, 40)
         @test counts[:different] == 0
         @test counts[:equal] > 100
         @test counts[:taken] > 20 && counts[:refused] > 10

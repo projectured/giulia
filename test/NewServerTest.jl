@@ -367,6 +367,32 @@ end
         end
     end
 
+    @testset "a call with an open value that can reach a method with an error blocks its function, as in the server in Julia" begin
+        # The written result type keeps the result of `select f(Any)` known, so the block `methods f(Any)` holds the entries of `f(Int)`. They are
+        # slots that the compiler makes: no test and no function that the count names.
+        program = """
+            function f(x::Int)::Union{Nothing,Int}
+                return x + true
+            end
+
+            function g(x)
+                return f(x)
+            end
+
+            function test_g()
+                return g(1) === 1
+            end
+            """
+        julia_answer = with_server(server -> ask_server(server, "set", "main"; input = program).text)
+        @test contains(julia_answer, """"blocked_count": 2, "tests": {"passed": 0, "problems": [], "blocked": [{"test": "test_g()", "error_in": "f(Int)"}]""")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = program)
+                @test code == 0 && chomp(answer) == chomp(julia_answer)
+            end
+        end
+    end
+
     @testset "a struct keeps its methods when the server checks a program again with other settings" begin
         # No check of the program asks for the methods of `Span`, because the body of its method calls no `Span`. The check with the other settings must
         # bring them into its line all the same, or the next call of `Span(Int)` finds only the fields.

@@ -1555,12 +1555,14 @@ it also fits each other one.
 - **The type of now** comes from the last assignment and from the tests: in the branch where `x isa T` holds, `x` has the type `T`, or its own type when that is narrower. In the
   other branch, a union loses its members of the type `T`. `x === nothing` is `x isa Nothing`, and `!`, `&&`, `||` and a guard such as `x isa Label || return 0` combine
   the tests. After an `if`, the branches that reach its end join. A loop gives each variable that it assigns its whole type.
+- **A test that narrows nothing:** a type that does not exist, and a type of which no value can exist, such as a struct with an error, narrow nothing. The check of
+  `isa` gives the error or the obstacle of the type, so no check reads the fields of such a type. Found by the random programs of part 6.2 of plan B.
 - **The check runs again** while the whole type of a variable grew after a read, at most four times.
 - **Why:** a Julia program tests a value with `isa` or `=== nothing`, and then uses it without a cast. Julia finds the same types.
 - **Rejected:** the type of a variable from its first value only. `best = nothing` and then `best = label` is a common form in Julia.
 - **Cost:** the check of a function with a loop can run up to four times.
-- **Shown by:** the test "a value of an open type needs a test with `isa`" of [CheckerTest.jl](../../test/CheckerTest.jl), and `run_nothing` of
-  [LanguageProgram.gl](../../test/LanguageProgram.gl).
+- **Shown by:** the tests "a value of an open type needs a test with `isa`" and "a type exists, and a struct does not hold itself" of
+  [CheckerTest.jl](../../test/CheckerTest.jl), and `run_nothing` of [LanguageProgram.gl](../../test/LanguageProgram.gl).
 
 ## 103. The conditions of a method are two parts of its thing
 
@@ -1689,6 +1691,10 @@ entries `open width(M)` and `boxed width(M)` of each method `width(M)` that can 
 - **No method, or two without a winner,** stop the run with "no method fits the call f(Shape) with the types of its values" or "the call
   f(Shape, Shape) fits f(Shape, Box) and f(Box, Shape) with the types of its values, and none of them accepts fewer types". Julia gives a
   `MethodError` in both cases.
+- **An error in a method that can fit** blocks each function that calls `select f(T)`, as an error blocks each caller of a call with exact types.
+  The server in Julia follows the checks of the four slots. The server in the language finds the methods that can fit the call, because no
+  question of the slots leads back to the function. The four slots are no test, and `blocked_count` does not count them. Found by the random
+  programs of part 6.2 of the plan.
 - **Why:** a new method changes only the block of `methods`, and no caller, while the result type of the call stays. An edit puts a new block at a
   new address, so a row of an old block is not used again. A new code file can put a block at an old address, so the table is empty after it.
 - **Rejected:** the list of the methods in the code of each caller. A new method then compiles each caller again.
@@ -1696,8 +1702,9 @@ entries `open width(M)` and `boxed width(M)` of each method `width(M)` that can 
 - **Cost:** a call of the run process and a search in its table at each call with values of open types, and a box for each number among the
   arguments.
 - **Shown by:** `run_open_calls` and `fail_open_call` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which give the result of stock Julia,
-  also for the two faults, and the test "a call with a value of an open type selects its method when the program runs" of
-  [CheckerTest.jl](../../test/CheckerTest.jl).
+  also for the two faults, the test "a call with a value of an open type selects its method when the program runs" of
+  [CheckerTest.jl](../../test/CheckerTest.jl), and the test "a call with an open value that can reach a method with an error blocks its function,
+  as in the server in Julia" of [NewServerTest.jl](../../test/NewServerTest.jl).
 
 ## 107. The record of a test names each method that a call with values of open types selected
 

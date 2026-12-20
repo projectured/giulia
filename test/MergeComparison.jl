@@ -21,15 +21,16 @@ place or of conditions.
 function is_version(program, version, old)
     get_hash(version) == get_hash(old) && return true
     version isa Giulia.Content && old isa Giulia.Content || version isa String && old isa String || return false
-    names, old_names = find_content_names(version), find_content_names(old)
-    length(names) == length(old_names) && hide_names(version) == hide_names(old) || return false
+    text, old_text = (sort_union_members(program.names, value isa String ? value : value.text) for value in (version, old))
+    names, old_names = find_content_names(text), find_content_names(old_text)
+    length(names) == length(old_names) && hide_names(text) == hide_names(old_text) || return false
     return all(zip(names, old_names)) do (name, old_name)
         name == old_name || !contains(old_name, '~') && contains(name, '~') && get(program.names, match(r"~\w+", name).match, nothing) == lstrip(old_name, '.')
     end
 end
 
-"The types of the arguments of a method in a text. A struct and a constant have none."
-get_head(text) = (line = match(r"^function .*"m, text); line === nothing ? [] : [match[1] for match in eachmatch(r"::([^,)]*)", line.match)])
+"The types of the arguments of a method in a text, also a union with its members. A struct and a constant have none."
+get_head(text) = (line = match(r"^function .*"m, text); line === nothing ? [] : [match[1] for match in eachmatch(r"::((?:[^,(){}]|\{[^{}]*\})*)", line.match)])
 
 "Whether something in a program needs a function or a group."
 has_members(program, thing) = any(content -> is_method(content) && content.definition.name == thing, values(program.contents)) ||

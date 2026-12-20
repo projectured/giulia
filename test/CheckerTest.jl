@@ -426,6 +426,13 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         # A test with a type that does not exist narrows nothing.
         @test find_check_errors("function f(x)\n x isa A || return 0\n return x.size\nend") == Dict("f(Any)" => [(2, "there is no type A"),
               (3, "the field size needs a value of an exact type, x gives Any; test it with `isa` first")])
+        # A test with a type of which no value can exist narrows nothing too, so no check reads the fields of the type, and the method has its
+        # obstacle.
+        box = "struct Box\n part::Part\nend\n"
+        @test find_check_errors(box * "function f(x)\n if x isa Box\n  return x === x\n end\n return false\nend") ==
+              Dict("Box" => [(2, "there is no type Part")], "f(Any)" => "Box")
+        @test find_check_errors(box * "function f(x::Int)\n provides(result -> result == Box)\n if x isa Box\n  return x\n end\n return 8\nend") ==
+              Dict("Box" => [(2, "there is no type Part")], "f(Int)" => "Box")
         @test find_check_errors("struct A\n x::Int\n b::B\nend") == Dict("A" => [(3, "there is no type B")])
         @test find_check_errors("struct A\n a::A\nend") == Dict("A" => [(1, "A holds itself")])
         @test find_check_errors("struct A\n b::B\nend\nstruct B\n a::A\nend\nstruct C\n a::A\nend\nstruct D\n x::Int\nend\nfunction f(c::C)\n return 1\nend") ==
