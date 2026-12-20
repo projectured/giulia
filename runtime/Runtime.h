@@ -22,6 +22,7 @@ typedef struct {
     int64_t slot_count;
     char *marks;                        // the first page of the marks
     size_t marks_size;
+    struct Text **names;                // for each slot of a type that has one, the name that Julia prints of the type; the server gives it
 } Program;
 
 // A struct that can change, an array and a text is the address of its data. The 8 bytes before the data start with 4 bytes with the number of
@@ -43,8 +44,31 @@ typedef struct {
     int64_t places[];                   // the places of the pointers in a struct, or in one element
 } TypeDescription;
 
-// A text of the language. A zero byte is after the bytes.
+// The part for Julia of a description, which the print and `objectid` read. It follows the parts of `===`, and `compiler/Description.gl` writes it.
+// It holds no name: the print reads the name of a type in the names of the program, by the type number.
+enum ValueKind {
+    VALUE_INT = 1, VALUE_BOOL, VALUE_UINT8, VALUE_INT32, VALUE_UINT32, VALUE_UINT64, VALUE_TEXT, VALUE_POINTER, VALUE_ARRAY, VALUE_STRUCT,
+    VALUE_MUTABLE_STRUCT, VALUE_NOTHING,
+    VALUE_DATA_TYPE,                    // the address of a description
+    VALUE_OPEN                          // an abstract type, `Any` or a union: an address with the type number of the value before it
+};
 typedef struct {
+    int64_t kind;
+    int64_t type;                       // the type number of the type itself
+    int64_t seed;                       // the number with which `objectid` starts for the type
+    int64_t count;                      // for an array the type number of its elements; for a struct the count of its fields
+    int64_t fields[];                   // for each field: its offset, and the type number of its type
+} JuliaPart;
+
+static inline const JuliaPart *find_julia_part(const TypeDescription *description) {
+    const int64_t *word = description->places + description->place_count;
+    word += 1 + word[0];                // the supertypes
+    word += 2 + 2 * word[1];            // how `===` compares, and the parts
+    return (const JuliaPart *)word;
+}
+
+// A text of the language. A zero byte is after the bytes.
+typedef struct Text {
     int64_t count;
     char bytes[];
 } Text;
@@ -91,7 +115,10 @@ typedef struct {
     bool (*is_same_value)(char **table, const char *value, const char *other);
     // `hasmethod` with `typeof` of a value of an open type uses this one. It says whether a method wins for the types.
     bool (*has_method)(char **table, int64_t select, int64_t methods, const int64_t *types, int64_t count);
+    // `objectid` of a value of an open type uses this one.
+    int64_t (*compute_open_object_id)(char **table, char *value);
     // Only the process uses the rest.
+    Text **names;                       // those of the program that runs, which the print reads
     char *region;
     void (*leave)(void);
     uint32_t object_count;              // the last number of `objectid` that the run gave, or 0
@@ -134,6 +161,8 @@ Program copy_program(const Program *program);
 void replace_code(Program *program, const char *code_path, int64_t slot_count);
 void grow_table(Program *program, int64_t slot_count);
 void read_entries(Program *program, int file, int64_t entry_count);
+void set_name(Program *program, int64_t slot, Text *name);
+void read_names(Program *program, int file);
 bool has_code(Program *program, int64_t offset);
 const char *get_code(Program *program, int64_t offset);
 
@@ -160,7 +189,7 @@ const char *get_fault_reason(int64_t *size);
 void run_tests(const char *code_path);
 void run_functions(const char *code_path);
 void run_instance(const char *code_path);
-void print_value(const char *description, const char *value, char **text, size_t *size);
+void print_value(char **table, int64_t type, const char *value, char **text, size_t *size);
 void compare_test_runs(const char *code_path);
 int run_client(int argument_count, char **arguments);
 _Noreturn void run_program(int connection, const char *folder);

@@ -1008,6 +1008,48 @@ function run_open_identity(text::String)
     return make_text(bytes)
 end
 
+# `objectid` of a value of an open type is the number that the value has with its exact type, so two values agree where `===` says that they
+# are the same.
+function run_open_object_ids(text::String)
+    numbers = [1, 2]
+    label = Label("a")
+    values = Any[]
+    push!(values, 5)
+    push!(values, Int32(5))
+    push!(values, "text")
+    push!(values, combine_texts(["te", "xt"]))
+    push!(values, true)
+    push!(values, nothing)
+    push!(values, Box(1, 2))
+    push!(values, Box(2, 1))
+    push!(values, label)
+    push!(values, Label("a"))
+    push!(values, Tag("t", numbers))
+    push!(values, Tag("t", [1, 2]))
+    push!(values, Holder(Box(1, 1), Circle(2)))
+    push!(values, Holder(Box(1, 1), Circle(2)))
+    push!(values, numbers)
+    push!(values, typeof(label))
+    bytes = UInt8[]
+    for first in values
+        for second in values
+            if objectid(first) == objectid(second)
+                push!(bytes, UInt8(49))
+            else
+                push!(bytes, UInt8(48))
+            end
+        end
+        push!(bytes, UInt8(32))
+    end
+    answers = [make_text(bytes), describe(objectid(values[1]) == objectid(5)), describe(objectid(values[2]) == objectid(Int32(5))),
+               describe(objectid(values[4]) == objectid("text")), describe(objectid(values[5]) == objectid(true)),
+               describe(objectid(values[6]) == objectid(nothing)), describe(objectid(values[7]) == objectid(Box(1, 2))),
+               describe(objectid(values[9]) == objectid(label)), describe(objectid(values[10]) != objectid(label)),
+               describe(objectid(values[11]) == objectid(Tag("t", numbers))), describe(objectid(values[13]) == objectid(Holder(Box(1, 1), Circle(2)))),
+               describe(objectid(values[15]) == objectid(numbers)), describe(objectid(values[16]) == objectid(typeof(Label("b"))))]
+    return join_texts(answers, " ")
+end
+
 # ------------------------------------------------------------------------------------------------------------------- C functions
 
 function get_c_length(text::String)

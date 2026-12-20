@@ -73,7 +73,7 @@ function answer_start(store::Store, holder::Holder, branch::String, name::String
     started = start_instance_process(make_code_path(file), pair[2])
     close_file(pair[2])
     bytes = UInt8[]
-    for word in [0, 0, INSTANCE_MEMORY_LIMIT, make_flag(has_backup), INSTANCE_CONTROL, program, file]
+    for word in [0, 0, INSTANCE_MEMORY_LIMIT, make_flag(has_backup), INSTANCE_CONTROL, program, file, 0]
         append_word!(bytes, word)
     end
     append_instance_text!(bytes, make_instance_path(name))
@@ -299,7 +299,7 @@ function answer_update(store::Store, holder::Holder, name::String)
     newest = open_program(store, merged)
     old_values = OldValue[]
     for index in 1:length(state.names)
-        find_old_values!(old_values, String[], bound.program, newest.program, state.names[index], state.types[index], state.names[index])
+        find_old_values!(old_values, String[], bound, newest.program, state.names[index], state.types[index], state.names[index])
     end
     if length(old_values) > 0
         close_file(connection)
@@ -372,16 +372,23 @@ struct OldValue
 end
 
 # Walk a type of a variable in the program of an instance and in a newer program, and add each struct that changed, with the way from the variable to
-# it. `walked` has each type that the walk went into, so a struct that holds itself ends the walk.
-function find_old_values!(found::Vector{OldValue}, walked::Vector{String}, old::Program, new::Program, variable::String, type::String, way::String)
+# it. `walked` has each type that the walk went into, so a struct that holds itself ends the walk. A place of an open type can hold each struct
+# below its type, so the walk goes into each of them with the same way.
+function find_old_values!(found::Vector{OldValue}, walked::Vector{String}, bound::BoundProgram, new::Program, variable::String, type::String, way::String)
     if has_text(walked, type)
         return
     end
     push!(walked, type)
+    old = bound.program
     old_type = get_number!(old.names, type)
     if is_vector_type(old.names, old_type)
         element = get_text(old.names, get_element_type(old.names, old_type))
-        find_old_values!(found, walked, old, new, variable, element, combine_texts([way, "[...]"]))
+        find_old_values!(found, walked, bound, new, variable, element, combine_texts([way, "[...]"]))
+        return
+    elseif is_open_type(old, old_type)
+        for below in list_types_below!(bound, old_type)
+            find_old_values!(found, walked, bound, new, variable, get_text(old.names, below), way)
+        end
         return
     end
     if is_plain_type(old_type) || old_type == NAME_STRING || !has_layout(old, old_type)
@@ -395,8 +402,25 @@ function find_old_values!(found::Vector{OldValue}, walked::Vector{String}, old::
     end
     for index in 1:length(layout.field_types)
         field_way = combine_texts([way, ".", get_text(old.names, layout.field_names[index])])
-        find_old_values!(found, walked, old, new, variable, get_text(old.names, layout.field_types[index]), field_way)
+        find_old_values!(found, walked, bound, new, variable, get_text(old.names, layout.field_types[index]), field_way)
     end
+end
+
+# The types that a value in a place of an open type can have and that can hold a struct: the members of a union, or each struct of the program
+# below an abstract type or `Any`.
+function list_types_below!(bound::BoundProgram, type::Int)
+    program = bound.program
+    if is_union_type(program.names, type)
+        return get_member_types(program.names, type)
+    end
+    below = Int[]
+    for index in 1:load_things!(bound)
+        thing = bound.things[index]
+        if is_struct_thing(thing) && is_subtype(program, thing.number, type)
+            push!(below, thing.number)
+        end
+    end
+    return below
 end
 
 # Whether a struct has the same fields in two programs: the same flag `mutable`, and the same names and types in the same order.
@@ -658,8 +682,9 @@ function bind_request_code!(bound::BoundProgram, state::InstanceState, code::Str
     return make_text(bytes)
 end
 
-# The request `evaluate` for the instance: the table entries of each slot that the code reaches, and the code. The code of the request is a block in the code
-# file whose key is the number of its text for LLVM, so the same code with the same types of variables compiles one time.
+# The request `evaluate` for the instance: the table entries of each slot that the code reaches, the names of the types among them, and the code. The code of
+# the request is a block in the code file whose key is the number of its text for LLVM, so the same code with the same types of variables compiles one time.
+# The value has the number of the slot of its type, whose description the print reads.
 function make_evaluation(store::Store, program::Program, state::InstanceState, request::RequestAnswer, time_limit::Int)
     code = read_code(program, request.code)
     used = Int[]
@@ -694,6 +719,7 @@ function make_evaluation(store::Store, program::Program, state::InstanceState, r
         append_word!(bytes, use.numbers[index])
         append_word!(bytes, use.places[index])
     end
+    append_type_names!(bytes, make_type_names(program, reached, use.numbers))
     for word in [place, time_limit, layout.argument_size, length(request.arguments)]
         append_word!(bytes, word)
     end
@@ -704,7 +730,11 @@ function make_evaluation(store::Store, program::Program, state::InstanceState, r
         append_word!(bytes, layout.argument_sizes[index])
     end
     append_word!(bytes, layout.value_size)
-    append_instance_text!(bytes, request.description)
+    if request.value_type == 0
+        append_word!(bytes, 0)
+    else
+        append_word!(bytes, find_slot_number(use, reached, get_type_slot(program.names, request.value_type)))
+    end
     append_word!(bytes, layout.result_size)
     append_word!(bytes, length(request.result_names))
     for index in 1:length(request.result_names)

@@ -148,7 +148,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [Runtime.h](../../../runtime/Runtime.h) | what the C files share: the program table, the layout of a value, the description of a type, the outcomes, and the functions of each file |
 | [Process.c](../../../runtime/Process.c) | the helpers of each run process: reads, writes, the memory of C, and `fail`, which prints a line and ends the process with the exit code 100 |
 | [Client.c](../../../runtime/Client.c) | sends a command and prints the answer |
-| [Program.c](../../../runtime/Program.c) | maps the code file and holds the program table |
+| [Program.c](../../../runtime/Program.c) | maps the code file, and holds the program table and the names of the types beside it |
 | [Call.c](../../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit |
 | [Machine.c](../../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, the table of selections, `===` of two values of open types, and a way to end the run with a fault as data; the pages, the search for free memory, and the check of the memory |
 | [TestRun.c](../../../runtime/TestRun.c) | `giulia run-tests`: runs each test in a copy of the process, gives the fault of a stopped test as data: its kind, two numbers and a text, and the rows that each test added to the table of selections |
@@ -156,7 +156,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [TracedRun.c](../../../runtime/TracedRun.c), [TracedRun.h](../../../runtime/TracedRun.h), [Comparison.c](../../../runtime/Comparison.c) | `giulia compare-test-runs`: runs a test in two programs side by side, and finds the first call that gives something else |
 | [ProgramRun.c](../../../runtime/ProgramRun.c) | runs a program, and takes its edits between two steps |
 | [InstanceRun.c](../../../runtime/InstanceRun.c) | `giulia run-instance`: an instance; `giulia_send_question` and `giulia_read_answer`, which the tools of an agent call to ask the server, and the word that keeps or drops the edit of a request |
-| [Print.c](../../../runtime/Print.c), [Printable.h](../../../runtime/Printable.h) | prints the value of a request, and the value of a broken `provides`, as `repr` of Julia does, with the characters that `isprint` of Julia accepts |
+| [Print.c](../../../runtime/Print.c), [Printable.h](../../../runtime/Printable.h) | prints the value of a request, and the value of a broken `provides`, as `repr` of Julia does, from the descriptions in the program table and the names of the types beside it, with the characters that `isprint` of Julia accepts |
 | [Server.c](../../../runtime/Server.c) | `giulia start`: loads the code of the server in the language from the store or from a seed, and runs it |
 | [Executable.c](../../../runtime/Executable.c) | finds a program behind the end of its own file, and runs it with the arguments of the command line |
 | [ExecutableMain.c](../../../runtime/ExecutableMain.c), [ExecutableBytes.S](../../../runtime/ExecutableBytes.S) | the start of the small run process, and its bytes inside `giulia` |

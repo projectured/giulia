@@ -44,7 +44,8 @@ function start_run!(store::Store, branch::String, number::Int, checked::CheckedP
     name = basename(store.code_path)
     write(start, pause, round(Int, time_limit * 1_000_000), compute_layout(structs, state_type).size, length(places), text.size, ncodeunits(name), places,
           take!(text), name)
-    write_message(start, store, code.offsets, (; program = number, changed = list_changed(checked, code.offsets)))
+    names = show_type_names(store, checked, code.offsets)
+    write_message(start, store, code.offsets, names, (; program = number, changed = list_changed(checked, code.offsets)))
     return ProgramRun(branch, state_type, compute_key(advance_signature), take!(start), [code], Channel{Nothing}(1), Base.Event(true), number)
 end
 
@@ -61,7 +62,9 @@ function make_update!(store::Store, run::ProgramRun, checked::CheckedProgram)
         code = use_code!(store, checked, find_reached_slots(checked.checks, [advance_slot]), [signature])
         old_offsets = last(run.uses).offsets
         changed = filter(((slot, offset),) -> get(old_offsets, slot, nothing) != offset, code.offsets)
-        message = make_message(store, changed, (; program = run.number, changed = list_changed(checked, changed)))
+        # A rename changes the name of a type and keeps its code, so each message gives the names of all the types that the run reaches.
+        names = show_type_names(store, checked, code.offsets)
+        message = make_message(store, changed, names, (; program = run.number, changed = list_changed(checked, changed)))
         push!(run.uses, code)
         return message
     catch exception
@@ -70,7 +73,16 @@ function make_update!(store::Store, run::ProgramRun, checked::CheckedProgram)
     end
 end
 
-make_refusal(store::Store, run::ProgramRun, reason::String) = make_message(store, Dict{String,Int}(), (; program = run.number, refused = reason))
+make_refusal(store::Store, run::ProgramRun, reason::String) =
+    make_message(store, Dict{String,Int}(), Pair{Int,String}[], (; program = run.number, refused = reason))
+
+"The names of the types that a run reaches, as the program shows them, because the process of a run prints for the person itself."
+function show_type_names(store::Store, checked::CheckedProgram, offsets::Dict{String,Int})
+    names = collect(find_type_names(keys(offsets)))
+    shown = isempty(names) ? String[] : show_names(checked, last.(names))
+    numbers = @lock store.lock [get_slot_number!(store, slot) for slot in first.(names)]
+    return Pair{Int,String}[numbers[index] => shown[index] for index in eachindex(names)]
+end
 
 list_changed(checked::CheckedProgram, offsets::Dict{String,Int}) = sort!(show_names(checked, collect(keys(offsets))))
 
@@ -106,18 +118,19 @@ function find_advance_slot(checked::CheckedProgram, state_type::String)
     return slot
 end
 
-function make_message(store::Store, entries::Dict{String,Int}, line::NamedTuple)
+function make_message(store::Store, entries::Dict{String,Int}, names::Vector{Pair{Int,String}}, line::NamedTuple)
     message = IOBuffer()
-    write_message(message, store, entries, line)
+    write_message(message, store, entries, names, line)
     return take!(message)
 end
 
-function write_message(io::IO, store::Store, entries::Dict{String,Int}, line::NamedTuple)
+function write_message(io::IO, store::Store, entries::Dict{String,Int}, names::Vector{Pair{Int,String}}, line::NamedTuple)
     slot_numbers = @lock store.lock [get_slot_number!(store, slot) for slot in keys(entries)]
     text = sprint(write_json, line)
     # The code file stays the same, so a message names no new one, and no code that calls `advance` in it.
     write(io, maximum(slot_numbers; init = 0), length(entries), ncodeunits(text), 0, 0)
     foreach((number, offset) -> write(io, number, offset), slot_numbers, values(entries))
+    write_type_names(io, names)
     write(io, text)
 end
 

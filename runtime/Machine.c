@@ -44,11 +44,14 @@ static Machine *get_machine(char **table) { return (Machine *)table[0]; }
 static size_t get_memory_size(const Machine *run);
 static char *allocate_in_pages(char **table, int64_t size);
 
-// The value of a broken `provides` lies at `record + 8`, and the description of its type for `print_value` is the text at `record`.
-static void print_result(const char *record) {
-    const Text *description = *(const Text **)record;
+// The value of a broken `provides` lies at `record + 8`, and the type number of its type is at `record`. The code of the compiler in Julia gives
+// each type the number 0 and has no descriptions, so its fault has no value.
+static void print_result(char **table, const char *record) {
+    int64_t type;
+    memcpy(&type, record, sizeof type);
+    if (type <= 0) return;
     size_t size;
-    print_value(description->bytes, record + 8, &printed_value, &size);
+    print_value(table, type, record + 8, &printed_value, &size);
     fault.text = printed_value;
     fault.size = (int64_t)size;
 }
@@ -74,7 +77,7 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
     case FAULT_EMPTY_ARRAY: set_fault(sprintf(fault_text, "`pop!` of an array without elements")); break;
     case FAULT_REQUIRES: break;
     case FAULT_PROVIDES:
-        if (second) print_result((const char *)second);
+        if (second) print_result(table, (const char *)second);
         fault.second = 0;
         break;
     case FAULT_MEMORY: set_fault(sprintf(fault_text, "the run used %zu bytes of memory", get_memory_size(machine))); break;
@@ -441,6 +444,71 @@ static bool is_same_value(char **table, const char *value, const char *other) {
     return true;
 }
 
+// ------------------------------------------------------------------------------------------------------------- `objectid` of an open value
+//
+// The code of `objectid` for an exact type computes the number from the type that the compiler knows. A value of an open type carries its type
+// in the 8 bytes before it, so these functions read the part for Julia of its description and give the number that the code for this type gives.
+
+// The hash of Fowler, Noll and Vo of the bytes of a text, with a last step that brings the high bits down, as the helper `compute_text_hash`.
+static uint64_t compute_text_hash(const Text *text) {
+    uint64_t hash = 1469598103934665603u;
+    for (int64_t index = 0; index < text->count; index++) hash = (hash ^ (uint8_t)text->bytes[index]) * 1099511628211u;
+    return hash ^ (hash >> 32);
+}
+
+// The last step of SplitMix64 on the bits of a value and a seed, as the helper `mix_object_id`.
+static uint64_t mix_object_id(uint64_t bits, uint64_t seed) {
+    uint64_t mixed = bits + seed * 0x9e3779b97f4a7c15u;
+    mixed = (mixed ^ (mixed >> 30)) * 0xbf58476d1ce4e5b9u;
+    mixed = (mixed ^ (mixed >> 27)) * 0x94d049bb133111ebu;
+    return mixed ^ (mixed >> 31);
+}
+
+static int64_t compute_open_object_id(char **table, char *value);
+
+// `objectid` of the value at `value`, which has the type with the number `type`. A text, an array and a struct that can change are an address
+// at `value`. A struct that can not change mixes the numbers of its fields into the number with which its type starts.
+static uint64_t compute_value_id(char **table, int64_t type, char *value) {
+    const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
+    uint64_t bits = 0;
+    switch ((enum ValueKind)part->kind) {
+    case VALUE_OPEN: return compute_open_object_id(table, *(char **)value);
+    case VALUE_TEXT: return compute_text_hash(*(const Text **)value);
+    case VALUE_ARRAY:
+    case VALUE_MUTABLE_STRUCT: return compute_object_number(table, *(char **)value);
+    case VALUE_STRUCT: {
+        uint64_t id = part->seed;
+        for (int64_t field = 0; field < part->count; field++)
+            id = mix_object_id(compute_value_id(table, part->fields[2 * field + 1], value + part->fields[2 * field]), id);
+        return id;
+    }
+    case VALUE_INT:
+    case VALUE_UINT64:
+    case VALUE_POINTER:
+    case VALUE_DATA_TYPE: memcpy(&bits, value, sizeof bits); break;
+    case VALUE_INT32:
+    case VALUE_UINT32: {
+        uint32_t number;
+        memcpy(&number, value, sizeof number);
+        bits = number;
+        break;
+    }
+    case VALUE_UINT8: bits = *(const uint8_t *)value; break;
+    case VALUE_BOOL: bits = *value & 1; break;
+    case VALUE_NOTHING: break;
+    }
+    return mix_object_id(bits, part->seed);
+}
+
+// `objectid` of a value of an open type, at the address `value`. A text, an array and a struct that can change are this address, and another
+// value is in a box at it.
+static int64_t compute_open_object_id(char **table, char *value) {
+    int32_t type = get_type(value);
+    int64_t kind = find_julia_part((const TypeDescription *)table[type])->kind;
+    if (kind == VALUE_TEXT || kind == VALUE_ARRAY || kind == VALUE_MUTABLE_STRUCT) return compute_value_id(table, type, (char *)&value);
+    return compute_value_id(table, type, value);
+}
+
 // A new code file can put another block at the address of an old one, so its program starts with an empty table of selections.
 void clear_selections(void) {
     free(selections);
@@ -493,6 +561,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .make_text = make_text, .compare = memcmp, .find_c_function = find_c_function, .fix_address = fix_address,
                      .free_address = free_address, .search = search_on_request, .note_c_address = note_c_address,
                      .compute_object_number = compute_object_number, .select_method = select_method, .is_same_value = is_same_value, .has_method = has_method,
+                     .compute_open_object_id = compute_open_object_id,
                      .region = region, .leave = leave};
 }
 
@@ -1148,6 +1217,7 @@ void keep_region(void) { is_region_kept = true; }
 // the stack of the run.
 void start_run(Program *program, const char *stack_end) {
     program->table[0] = (char *)&machine;
+    machine.names = program->names;
     clear_fault();
     if (is_region_kept && has_kept_run) {
         memory.stack_end = stack_end;

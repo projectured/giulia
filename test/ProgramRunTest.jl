@@ -125,6 +125,17 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
         end
     end
 
+    @testset "a broken `provides` names the struct of its value" begin
+        with_open_server() do server, send
+            send("set", "main"; input = replace(EXAMPLE, "function make_state()\n" => "function make_state()\n    provides(state -> state.speed > 2)\n"))
+            with_run(server, "main") do process
+                @test startswith(readline(process), "{\"program\": 2")
+                line = readline(process)
+                @test startswith(line, "{\"step\": 0, \"fault\": \"stopped\"") && endswith(line, "with the value State(0, 2)\"}")
+            end
+        end
+    end
+
     @testset "the program table grows with the program" begin
         with_open_server() do server, send
             send("set", "main"; input = "function make_state()\n return 1\nend\nfunction keep(x::Int)\n return x\nend\nfunction advance(state::Int)\n return keep(state)\nend")

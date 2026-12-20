@@ -54,7 +54,7 @@ ASK_TREE, ASK_LAYOUT, ASK_SELECTION ──> ASK_LOCAL_FACTS ──> ASK_SUMMARY 
 | `ASK_CODE` | the slots whose numbers the code needs, and the whole text for LLVM of a function, with the copies of the small functions that it calls. For the slot of a C function, the text of the block that gives its address. For the slot of a type, the description of the type. For the four slots behind a call with values of open types and the block `has f(T)` of a `hasmethod`, their code or their block ([decision 106](../../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). |
 | `ASK_TRACED_CODE` | the text of a function for the report of a fault, which tells each call and each write |
 | `ASK_CALLER` | the text for LLVM of the code that calls a function of a signature from outside |
-| `ASK_REQUEST` | the answer about the code of a request of an instance: the variables that it gets and gives back, its value with the description of its type for the print, the offsets in its blocks, and its text for LLVM, or its errors |
+| `ASK_REQUEST` | the answer about the code of a request of an instance: the variables that it gets and gives back, its value with the slot of its type, whose description the print reads, the offsets in its blocks, and its text for LLVM, or its errors |
 | `ASK_COMPILER_PART`, `ASK_COMPILER_PARTS` | the version of one function of the compiler, which is an input; the versions of a set of them |
 
 The slot of a method has the name of its function and the types of its arguments, such as `wrap(Int)`. A C function has a slot such as

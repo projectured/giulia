@@ -476,6 +476,23 @@ end
         end
     end
 
+    @testset "a broken `provides` in a run names the struct of its value" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                send("set", "main"; input = replace(EXAMPLE, "function make_state()\n" => "function make_state()\n    provides(state -> state.speed > 2)\n"))
+                process = open(pipeline(ignorestatus(`$(joinpath(folder, "giulia")) run main 10`); stderr = devnull))
+                try
+                    @test startswith(readline(process), "{\"program\": ")
+                    line = readline(process)
+                    @test startswith(line, "{\"step\": 0, \"fault\": \"stopped\"") && endswith(line, "with the value State(0, 2)\"}")
+                finally
+                    kill(process, Base.SIGKILL)
+                    wait(process)
+                end
+            end
+        end
+    end
+
     @testset "a program runs, takes each new program of its branch, and refuses another state" begin
         mktempdir() do folder
             errors = IOBuffer()
@@ -564,13 +581,30 @@ end
             function test_second()
                 return get_second([50], 2) == 50
             end
+            struct Mark
+                place::Int
+                notes::Vector{String}
+            end
+            function make_mark(place::Int)
+                provides(mark -> mark.place < 3)
+                return Mark(place, ["far"])
+            end
+            function test_mark()
+                return make_mark(5).place == 5
+            end
             """
+        # A result of a test holds the long number of a struct, so after a rename it names the struct with its new name.
         function ask_all(ask)
             ask("set", "main"; input = program)
-            return chomp.([ask("test", "main"); [ask("explain", "main", test) for test in ("test_requires()", "test_provides()", "test_second()")]])
+            tests = ("test_requires()", "test_provides()", "test_second()", "test_mark()")
+            answers = [ask("test", "main"); [ask("explain", "main", test) for test in tests]]
+            ask("rename", "main", "Mark", "Spot")
+            return chomp.([answers; ask("test", "main"); ask("explain", "main", "test_mark()")])
         end
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
-        @test all(contains.(julia_answers[2:4], ("the caller broke", "broke its", "in the `requires`")))
+        @test all(contains.(julia_answers[2:5], ("the caller broke", "broke its", "in the `requires`", "with mark = Mark(5, [\\\"far\\\"])")))
+        @test contains(julia_answers[1], "with mark = Mark(5, [\\\"far\\\"])")
+        @test all(answer -> contains(answer, "with mark = Spot(5, [\\\"far\\\"])") && !contains(answer, "Mark("), julia_answers[6:7])
         mktempdir() do folder
             with_new_server(folder) do send
                 @test ask_all((arguments...; input = "") -> last(send(arguments...; input))) == julia_answers

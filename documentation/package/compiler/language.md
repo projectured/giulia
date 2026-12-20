@@ -156,7 +156,6 @@ Each of them has a plan:
 
 ## Limits of today
 
-- `objectid` needs a value of an exact type.
 - An inner method in another group than its struct stands alone in the text of its group. The language reads this text, and Julia does not.
   Only a `move` or a merge puts an inner method there, because a new method of a struct goes into the group of the struct.
 - A method inside a struct that does not call `new` is a method of the struct as one outside of it, so the struct keeps its default constructor.
@@ -174,5 +173,6 @@ Each of them has a plan:
 - A warning for two methods without a winner comes from the meets of the call and two methods. It can name meets where a third method wins
   for each list of exact types below them, as `Test.detect_ambiguities` of Julia does. A call gets warnings for at most 64 lists of meets.
 - `giulia explain` has no traced code of the slots behind a call with values of open types. Part 5 of the same plan adds it.
-- A request of an instance gives back no value of an open type, of `Nothing` or of `DataType`.
+- The print of a union names its members with `Nothing` first and the others in the order of their names. Julia puts the types without fields
+  first, then the types whose values hold no pointer, and then the others, each group in the order of the names.
 - The language takes no union that a variable makes from two types, except a union with `Nothing`.

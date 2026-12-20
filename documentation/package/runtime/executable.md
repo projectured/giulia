@@ -18,6 +18,7 @@ The file is the small run process with a program behind its end:
 | --- | --- |
 | the run process | the bytes of the small run process that `giulia` carries: only the code of a run |
 | the list | eight 64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function, the form, the place and the size of the code, and the size of the source. Then a slot and a place for each block. |
+| the names | the count of the names of the types, and for each its slot, its size and its bytes, as the program shows the name |
 | the source | the lines `branch main`, `program 12` and `function count_words(Vector{String})`, and the line `llvm` with the version of LLVM |
 | the code | from the next full page: the blocks in the order of their slots, and then the code that calls the start function |
 | the end | the place of the list, and the 8 bytes `giulia:1` |
@@ -34,7 +35,8 @@ The errors come before the form, because the result type of a function with an e
 
 The file has the code of each x86-64 processor, and the calls go through the program table, as in a test
 ([decision 67](../../design/architecture-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests)). The store keeps this code, also after `collect`, so a second build compiles
-only the functions that changed. The blocks keep the numbers of their slots, and the table has empty places for the other slots. The file holds no time and no
+only the functions that changed. The blocks keep the numbers of their slots, and the table has empty places for the other slots. After the entries of the
+table, the file holds the name of each type that the code reaches, for the print of a value. The file holds no time and no
 path, so one program gives the same bytes. The answer gives the program, the count of the functions and of those that the build compiled, the size, and
 the C libraries:
 
@@ -69,7 +71,7 @@ the largest size that the system gives. The other half is for the stack, the C l
 | the function gives `nothing` | 0 |
 | the function gives another number | 1, `count-words: the exit code 256 is not from 0 to 255` |
 | a fault, such as `error` or an index outside of an array | 1, `count-words: the index 5 is outside, the number of elements is 1` |
-| a broken condition | 1, ``count-words: the caller broke the `requires` 1 of the function in the slot 5``: the executable has no names of the program yet |
+| a broken condition | 1, ``count-words: the caller broke the `requires` 1 of the function in the slot 5``, or ``count-words: the function in the slot 7 broke its `provides` 1, with the value Mark(5, ["far"])``: the executable has the names of the types, but not those of the functions |
 | a full stack, or the end of the region | 1, `count-words: the stack is full`, or `count-words: the run used 268435456 bytes of memory` |
 | a missing C library, at the first call that needs it | 1, `count-words: libSDL2-2.0.so.0: cannot open shared object file: No such file or directory` |
 | a crash in a C library | the signal, such as `SIGSEGV`; the process has no control after it |

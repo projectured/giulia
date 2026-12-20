@@ -8,11 +8,12 @@ const KIND_STRUCT = 11
 const KIND_MUTABLE_STRUCT = 12
 const ELLIPSIS = 8230                        # the character at the end of a text that is too long
 
-# One of the two programs, with the functions that ran in the test, as texts in their order.
+# One of the two programs, with the functions that ran in the test, as texts in their order, and the slots `type X` that their code reaches.
 struct TracedProgram
     bound::BoundProgram
     slots::Vector{String}
     is_used::NumberMap                       # 1 for the name of each of them
+    types::Vector{String}
 end
 
 # The last program before another one where a test passed, or one with the number 0.
@@ -143,7 +144,14 @@ function make_traced_program(bound::BoundProgram, used::Vector{Int})
         push!(texts, get_text(bound.program.names, slot))
         set_value!(is_used, slot, 1)
     end
-    return TracedProgram(bound, sort_shown_texts(texts), is_used)
+    # The descriptions that the code of the functions that ran can read.
+    types = String[]
+    for slot in find_reached_slots(bound.program, used)
+        if is_type_slot(bound.program.names, slot)
+            push!(types, get_text(bound.program.names, slot))
+        end
+    end
+    return TracedProgram(bound, sort_shown_texts(texts), is_used, types)
 end
 
 function get_slot_name(program::TracedProgram, slot::String)
@@ -285,7 +293,15 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
             if result.outcome == OUTCOME_FAILED
                 traced = find_traced_slots(program, changed, test)
             end
-            normal_use = use_code!(program.bound.program, list_slot_names(program, normal), [TEST_SIGNATURE])
+            # A type has only normal code: its description.
+            normal_slots = String[]
+            for slot in normal
+                push!(normal_slots, slot)
+            end
+            for slot in program.types
+                push!(normal_slots, slot)
+            end
+            normal_use = use_code!(program.bound.program, list_slot_names(program, normal_slots), [TEST_SIGNATURE])
             if normal_use.fault != ""
                 error(normal_use.fault)
             end
@@ -299,7 +315,7 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
             push!(files, normal_use.file)
             push!(files, traced_use.file)
             start_writing!(store)
-            write_traced_program!(request, programs, program, traced, make_place_map(program, normal), normal_use, make_place_map(program, traced), traced_use,
+            write_traced_program!(request, programs, program, traced, make_place_map(program, normal_slots), normal_use, make_place_map(program, traced), traced_use,
                                   make_place_map(program, changed))
             end_writing!(store)
         end
@@ -397,14 +413,14 @@ function find_code_place_of(places::NumberMap, use::CodeUse, slot::Int)
     return use.places[place]
 end
 
-# Write what the request says about one program: the code of each slot that ran, the types, and the functions with traced code. Only a request that writes can
-# call this.
+# Write what the request says about one program: the code of each slot that ran and of each type that its code reaches, the types, the functions with traced
+# code, and the names of the types for the print. Only a request that writes can call this.
 function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProgram}, traced_program::TracedProgram, traced::Vector{String}, normal_places::NumberMap,
                                normal_use::CodeUse, traced_places::NumberMap, traced_use::CodeUse, changed_places::NumberMap)
     bound = traced_program.bound
     program = bound.program
     names = program.names
-    append_word!(bytes, length(traced_program.slots))
+    append_word!(bytes, length(traced_program.slots) + length(traced_program.types))
     for slot in traced_program.slots
         name = get_slot_name(traced_program, slot)
         append_word!(bytes, get_slot_number!(program, name))
@@ -415,6 +431,16 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
         else
             append_word!(bytes, 0)
         end
+    end
+    type_names = TypeNames(Int[], String[])
+    for slot in traced_program.types
+        name = get_slot_name(traced_program, slot)
+        number = get_slot_number!(program, name)
+        for word in [number, find_code_place_of(normal_places, normal_use, name), 0 - 1, 0]
+            append_word!(bytes, word)
+        end
+        push!(type_names.numbers, number)
+        push!(type_names.texts, get_julia_type_name(program, get_slot_type(names, name)))
     end
     functions = Int[]
     types = Int[]
@@ -468,6 +494,7 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
             append_word!(bytes, get_slot_number!(program, argument.children[1].name))
         end
     end
+    append_type_names!(bytes, type_names)
 end
 
 # Add a type, and each type that a value of it can hold.

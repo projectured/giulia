@@ -3,8 +3,8 @@
 # number of the pointers, the place of each pointer in a value or in one element, the number of the abstract types above the type, and the
 # type number of each one, from the next one up to the one below `Any`. Then how `===` compares two values of the type, the number of the parts
 # of a value that are no pointers, and the place and the size of each part. A struct that lies inside another value adds its pointers and its
-# parts to those of the value. `runtime/Runtime.h` has the same numbers, and the search for free memory reads only the parts before the
-# supertypes.
+# parts to those of the value. Then the part for Julia, which the print and `objectid` read: see `make_julia_part`. `runtime/Runtime.h` has the
+# same numbers, and the search for free memory reads only the parts before the supertypes.
 #
 # The description is a constant in a text for LLVM, so its block comes from LLVM as the code of a function does. LLVM computes the places
 # from the types of the fields, so they are the places that the code uses.
@@ -12,10 +12,26 @@
 const DESCRIPTION_STRUCT = 1                 # a value in memory of its own: a struct that can change, or a box
 const DESCRIPTION_ARRAY = 2                  # the size is that of one element, and the places are those in one element
 const DESCRIPTION_TEXT = 3
-const DESCRIPTION_ABSTRACT = 4               # an abstract type, or `Any`: no value has it
+const DESCRIPTION_ABSTRACT = 4               # an abstract type, `Any` or a union: no value has it
 
 const IDENTITY_ADDRESS = 0                   # `===` compares two values by their addresses: a struct that can change, an array, or no value
 const IDENTITY_CONTENTS = 1                  # by their parts and by the values at their pointers: a number, `Nothing` and a struct that can not change
+
+# The kinds of a value for the print and for `objectid`. `runtime/Runtime.h` has the same numbers.
+const VALUE_INT = 1
+const VALUE_BOOL = 2
+const VALUE_UINT8 = 3
+const VALUE_INT32 = 4
+const VALUE_UINT32 = 5
+const VALUE_UINT64 = 6
+const VALUE_TEXT = 7
+const VALUE_POINTER = 8
+const VALUE_ARRAY = 9
+const VALUE_STRUCT = 10
+const VALUE_MUTABLE_STRUCT = 11
+const VALUE_NOTHING = 12
+const VALUE_DATA_TYPE = 13                   # the address of a description
+const VALUE_OPEN = 14                        # an abstract type, `Any` or a union: an address with the number of the type of the value before it
 
 # Whether a slot is that of a type, such as `type State`.
 function is_type_slot(names::TextTable, slot::Int)
@@ -34,8 +50,8 @@ function get_slot_type(names::TextTable, slot::Int)
     return get_number!(names, get_text_part(text, ncodeunits(TYPE_SLOT_START) + 1, ncodeunits(text)))
 end
 
-# The code of the description of the type of a slot, with the slots of its supertypes, or "" when the type has none: a union, or a type
-# with an error.
+# The code of the description of the type of a slot, with the slots of its supertypes and of the types that its part for Julia names, or "" when
+# the type has an error.
 function compute_description(program::Program, slot::Int)
     names = program.names
     type = get_slot_type(names, slot)
@@ -56,7 +72,7 @@ function compute_description(program::Program, slot::Int)
         else
             add_places!(program, places, element_type, llvm_type, "i32 0")
         end
-    elseif type == NAME_ANY || is_abstract_type(program, type)
+    elseif type == NAME_ANY || is_union_type(names, type) || is_abstract_type(program, type)
         kind = DESCRIPTION_ABSTRACT
         llvm_type = "{}"
     elseif is_plain_type(type)
@@ -86,13 +102,105 @@ function compute_description(program::Program, slot::Int)
         push!(slots, get_type_slot(names, supertype))
         push!(supertypes, combine_texts(["i64 \$", make_number_text(length(slots) - 1)]))
     end
+    julia = make_julia_part(program, type, slots, llvm_type)
     if program.needed != 0
         return ""
     end
+    julia_types = String[]
+    julia_values = String[]
+    for word in julia
+        push!(julia_types, "i64")
+        push!(julia_values, combine_texts(["i64 ", word]))
+    end
     return write_code(program, slots, combine_texts(["; the description of ", get_text(names, type), "\n@f\$0 = constant { i64, i64, i64, ",
-        write_list_type(places), ", i64, ", write_list_type(supertypes), ", i64, i64, ", write_list_type(parts), " } { i64 ", make_number_text(kind),
-        ", ", write_size(llvm_type), ", i64 ", make_number_text(length(places)), ", ", write_list(places), ", i64 ", make_number_text(length(supertypes)), ", ",
-        write_list(supertypes), ", i64 ", make_number_text(identity), ", i64 ", make_number_text(div(length(parts), 2)), ", ", write_list(parts), " }, align 8\n"]))
+        write_list_type(places), ", i64, ", write_list_type(supertypes), ", i64, i64, ", write_list_type(parts), ", ", join_texts(julia_types, ", "),
+        " } { i64 ", make_number_text(kind), ", ", write_size(llvm_type), ", i64 ", make_number_text(length(places)), ", ", write_list(places),
+        ", i64 ", make_number_text(length(supertypes)), ", ", write_list(supertypes), ", i64 ", make_number_text(identity), ", i64 ",
+        make_number_text(div(length(parts), 2)), ", ", write_list(parts), ", ", join_texts(julia_values, ", "), " }, align 8\n"]))
+end
+
+# The words of the part of a description for the print and for `objectid`, each a constant of LLVM without its type: the kind of a value, the
+# type number of the type itself, the number with which `objectid` starts for the type, and then for an array the type number of its
+# elements, or for a struct the count of its fields and, for each field, its offset and the type number of its type. It holds no name: the
+# print reads the names of the types in the names of the program. The type numbers are slots that it adds to `slots`, so a code that reaches
+# a type reaches each type that the print of its values can meet. `slots` starts with the slot of the type itself.
+function make_julia_part(program::Program, type::Int, slots::Vector{Int}, llvm_type::String)
+    names = program.names
+    kind = get_value_kind(program, type)
+    part = [make_number_text(kind), "\$0", compute_object_seed(program, type)]
+    if kind == VALUE_ARRAY
+        push!(part, add_type_slot!(names, slots, get_element_type(names, type)))
+    elseif kind == VALUE_STRUCT || kind == VALUE_MUTABLE_STRUCT
+        layout = ask_layout(program, type)
+        push!(part, make_number_text(length(layout.field_types)))
+        for index in 1:length(layout.field_types)
+            push!(part, combine_texts(["ptrtoint (ptr getelementptr (", llvm_type, ", ptr null, i32 0, i32 ", make_number_text(index - 1), ") to i64)"]))
+            push!(part, add_type_slot!(names, slots, layout.field_types[index]))
+        end
+    else
+        push!(part, "0")
+    end
+    return part
+end
+
+# The type number of a type in a description, as `$n` of the slot of the type in `slots`, which gets it when it is not there.
+function add_type_slot!(names::TextTable, slots::Vector{Int}, type::Int)
+    slot = get_type_slot(names, type)
+    place = find_number_place(slots, slot)
+    if place == 0
+        push!(slots, slot)
+        place = length(slots)
+    end
+    return combine_texts(["\$", make_number_text(place - 1)])
+end
+
+# The number with which `objectid` of a value of a type starts, as a constant of LLVM in the description of the type: the number of the name of
+# a plain type, the type number of a struct that can not change, or 0 for a value whose `objectid` is the number of its address or the hash of
+# its text. `write_object_id!` starts from the same numbers.
+function compute_object_seed(program::Program, type::Int)
+    if is_plain_type(type)
+        return make_number_text(type)
+    elseif is_vector_type(program.names, type) || is_union_type(program.names, type) || is_abstract_type(program, type) ||
+           ask_layout(program, type).is_mutable
+        return "0"
+    end
+    return "\$0"
+end
+
+function get_value_kind(program::Program, type::Int)
+    plain = [NAME_INT, NAME_BOOL, NAME_UINT8, NAME_INT32, NAME_UINT32, NAME_UINT64, NAME_STRING, NAME_POINTER]
+    place = find_number_place(plain, type)
+    if place != 0
+        return place
+    elseif type == NAME_NOTHING_TYPE
+        return VALUE_NOTHING
+    elseif type == NAME_DATA_TYPE
+        return VALUE_DATA_TYPE
+    elseif is_vector_type(program.names, type)
+        return VALUE_ARRAY
+    elseif is_open_type(program, type)
+        return VALUE_OPEN
+    elseif ask_layout(program, type).is_mutable
+        return VALUE_MUTABLE_STRUCT
+    end
+    return VALUE_STRUCT
+end
+
+# The name of a type as Julia prints it, with the names of the store. The server gives it to a run process with `show_names`.
+function get_julia_type_name(program::Program, type::Int)::String
+    names = program.names
+    if type == NAME_INT
+        return "Int64"
+    elseif is_vector_type(names, type)
+        return combine_texts(["Vector{", get_julia_type_name(program, get_element_type(names, type)), "}"])
+    elseif is_union_type(names, type)
+        texts = String[]
+        for member in get_member_types(names, type)
+            push!(texts, get_julia_type_name(program, member))
+        end
+        return combine_texts(["Union{", join_texts(texts, ", "), "}"])
+    end
+    return get_text(names, type)
 end
 
 # The size of a value of a type in LLVM, as a number of 8 bytes in a constant.

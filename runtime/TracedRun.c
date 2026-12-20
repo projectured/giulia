@@ -9,9 +9,10 @@
 // The request and the answer are 64-bit numbers and texts. A text is the number of its bytes and then the bytes. The request:
 //   the header
 //   for each program: the number of slots, with the slot, the offsets of the normal code and of the traced code (-1 for code that is not
-//     needed), and whether it changed;
+//     needed), and whether it changed; a slot of a type has only normal code, its description;
 //     the number of types, with the number, the name, the kind, the type of the elements, and the fields;
-//     the number of functions with traced code, with the slot, the type of the result, and the arguments as the fields of a struct
+//     the number of functions with traced code, with the slot, the type of the result, and the arguments as the fields of a struct;
+//     the number of the names of the types for the print, with the slot and the text of each one
 // Fields are their number, and then a name and a type for each. With one program, the report has no difference.
 //
 // The answer:
@@ -244,6 +245,7 @@ static void make_side_machine(SideMachine *side_machine, Side *side, Program *ta
     machine.start_call = start_call;
     machine.end_call = end_call;
     machine.note_write = note;
+    machine.names = table->names;
     *side_machine = (SideMachine){machine, side};
     table->table[0] = (char *)side_machine;
 }
@@ -420,6 +422,8 @@ static void read_input(SideInput *input) {
         signature->result = read_number();
         read_fields(&signature->arguments);
     }
+    // A name depends only on the slot, so both programs give the names of the process, which the tables of both sides copy.
+    read_names(&program, STDIN_FILENO);
     prepare_types(input, header.slot_count);
 }
 

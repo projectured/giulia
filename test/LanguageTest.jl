@@ -176,6 +176,37 @@ end
     end
 end
 
+@testset "a broken `provides` prints a struct value as stock Julia prints it" begin
+    text = """
+    struct Part
+        size::Int
+    end
+
+    struct Share
+        part::Part
+        notes::Vector{String}
+        other::Any
+    end
+
+    function make_share(size::Int)
+        provides(share -> share.part.size < 3)
+        return Share(Part(size), ["a", "b"], Part(1))
+    end
+
+    function run_share(text::String)
+        share = make_share(ncodeunits(text))
+        return "made"
+    end
+    """
+    calls = ["run_share" => "ab", "run_share" => "abc"]
+    results = run_calls(compile_program(text), calls)
+    program_module = define_in_julia(text)
+    # The language has no modules, so its print names no module.
+    expected = [(outcome, replace(reason, "Main.Program." => "")) for (outcome, reason) in (run_in_julia(program_module, call...) for call in calls)]
+    @test all(is_same.(expected, results))
+    @test endswith(results[2].text, "with share = Share(Part(3), [\"a\", \"b\"], Part(1))")
+end
+
 # The limits of each type of a number, as texts in the language.
 const LIMIT_VALUES = Dict(
     "Int" => ["0", "1", "-1", "2", "-3", "7", "100", "9223372036854775807", "(-9223372036854775807 - 1)", "2147483648", "-2147483649", "255", "256"],

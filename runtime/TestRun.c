@@ -1,7 +1,8 @@
 // Runs tests. Each test runs in a copy of this process, so a test that crashes stops alone.
 //
 // The request and the answers are 64-bit numbers:
-//   request: the header, then a slot and an offset for each entry, then the slot of each test
+//   request: the header, then a slot and an offset for each entry, then the names of the types among them (their count, and the slot, the
+//   size and the bytes of each name), then the slot of each test
 //   answer, one for each test when it ends: slot, outcome, signal, the kind of the fault and its two numbers, size of the text of the fault,
 //   number of marks, number of the numbers of the selections, marked slots, the selections, and then the text of the fault, as bytes that
 //   fill whole numbers. A test that did not stop has no fault, of the kind 0.
@@ -102,6 +103,7 @@ void run_tests(const char *code_path) {
     if (header.copy_count < 1 || header.time_limit < 1) fail("the request has no limit");
     program = open_program(code_path, header.slot_count);
     read_entries(&program, STDIN_FILENO, header.entry_count);
+    read_names(&program, STDIN_FILENO);
     int64_t *tests = allocate(header.test_count, sizeof *tests);
     if (!read_bytes(STDIN_FILENO, tests, header.test_count * sizeof *tests)) fail("the request is not complete");
 

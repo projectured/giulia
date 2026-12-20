@@ -1,6 +1,7 @@
 // Starts an executable: the small run process with a program of the language behind the end of its file, which `giulia build`
 // (`server/Build.gl`) writes. The last 16 bytes of the file are the place of the list and the mark. The list has the header, a slot and a
-// place for each block, and the source. The code starts at a full page. A file without the mark has no program.
+// place for each block, the names of the types for the print, and the source. The code starts at a full page. A file without the mark has
+// no program.
 
 #include "Runtime.h"
 #include <fcntl.h>
@@ -127,6 +128,9 @@ void run_executable(int argument_count, char **arguments) {
         program.table[slot] = (char *)program.code + place;
     }
     free(entries);
+    if (lseek(file, list + sizeof header + header.entry_count * 2 * sizeof(int64_t), SEEK_SET) < 0) fail("cannot read the program of this executable");
+    read_names(&program, file);
+    int64_t source_place = lseek(file, 0, SEEK_CUR);
     prepare_calls(find_region_size());
 
     const char *name = strrchr(arguments[0], '/') ? strrchr(arguments[0], '/') + 1 : arguments[0];
@@ -134,7 +138,6 @@ void run_executable(int argument_count, char **arguments) {
     int64_t result = 0;
     enum Outcome outcome = call_function(&program, header.start_caller, header.start_slot, &result,
                                          header.form & TAKES_ARGUMENTS ? &values : NULL, 0);
-    int64_t source_place = list + sizeof header + header.entry_count * 2 * sizeof(int64_t);
     if (outcome != COMPLETE) {
         int64_t size;
         const char *reason = outcome == STACK_FULL ? "the stack is full" : get_fault_reason(&size);

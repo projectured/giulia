@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 20 addresses:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 21 addresses:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -25,6 +25,8 @@
 #   18     select_method(table, select, methods, types, count)   gives the entry of the method that wins for the types, or ends the run
 #   19     is_same_value(table, value, other)            whether two values are the same, as `===` says
 #   20     has_method(table, select, methods, types, count)      whether a method wins for the types, or ends the run when two fit and none wins
+# `objectid` of a value of an open type uses the last one:
+#   21     compute_open_object_id(table, value)          gives the number that the code for the type of the value gives
 # `runtime/Machine.c` has these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -74,13 +76,14 @@ const HELPER_HAS_SUPERTYPE = 24
 const HELPER_SELECT_METHOD = 25
 const HELPER_IS_SAME_VALUE = 26
 const HELPER_HAS_METHOD = 27
-const HELPER_COUNT = 27
+const HELPER_COMPUTE_OPEN_OBJECT_ID = 28
+const HELPER_COUNT = 28
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@remove_element", "@copy_array", "@make_text",
              "@equal_texts", "@shift_left", "@shift_right", "@start_call", "@end_call", "@note_write", "@fix_address", "@free_address", "@search",
              "@note_c_address", "@compute_object_number", "@compute_text_hash", "@mix_object_id", "@has_supertype", "@select_method",
-             "@is_same_value", "@has_method"]
+             "@is_same_value", "@has_method", "@compute_open_object_id"]
     return names[helper]
 end
 
@@ -151,6 +154,9 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_HAS_METHOD
         return combine_texts(["define internal i1 @has_method(ptr %table, i64 %select, i64 %methods, ptr %types, i64 %count) alwaysinline #0 {\n",
             read_machine(20), "  %has = call i1 %f(ptr %table, i64 %select, i64 %methods, ptr %types, i64 %count)\n  ret i1 %has\n}\n"])
+    elseif helper == HELPER_COMPUTE_OPEN_OBJECT_ID
+        return combine_texts(["define internal i64 @compute_open_object_id(ptr %table, ptr %value) alwaysinline #0 {\n", read_machine(21),
+            "  %number = call i64 %f(ptr %table, ptr %value)\n  ret i64 %number\n}\n"])
     end
     return write_trace_helper(helper)
 end
