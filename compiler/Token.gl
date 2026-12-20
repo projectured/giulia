@@ -316,6 +316,8 @@ end
 
 # Go over a text in quotes. Return whether it has an end. The code in `\$(…)` can hold other texts.
 function skip_quoted!(lexer::Lexer)::Bool
+    requires(peek(lexer, 0) == 34 || peek(lexer, 0) == 96)
+    provides(result -> lexer.place >= 1 && lexer.place <= ncodeunits(lexer.text) + 1)
     quote_byte = peek(lexer, 0)
     size = 1
     if peek(lexer, 1) == quote_byte && peek(lexer, 2) == quote_byte
@@ -325,7 +327,9 @@ function skip_quoted!(lexer::Lexer)::Bool
     while peek(lexer, 0) != -1
         if peek(lexer, 0) == 92
             lexer.place = lexer.place + 1
-            skip_byte!(lexer)
+            if peek(lexer, 0) != -1
+                skip_byte!(lexer)
+            end
         elseif peek(lexer, 0) == 36 && peek(lexer, 1) == 40
             if !skip_code!(lexer)
                 return false
@@ -372,7 +376,7 @@ function read_single_quote!(lexer::Lexer)
         return
     end
     lexer.place = first + 1
-    if peek(lexer, 0) == 92
+    if peek(lexer, 0) == 92 && peek(lexer, 1) != -1
         lexer.place = lexer.place + 2
     elseif peek(lexer, 0) == 39 && peek(lexer, 1) == 39
         lexer.place = lexer.place + 1

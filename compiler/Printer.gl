@@ -85,6 +85,8 @@ function print_spaces!(printer::Printer, count::Int)
 end
 
 function end_line!(printer::Printer)
+    provides(printer.line_start == length(printer.bytes))
+    provides(printer.bytes[length(printer.bytes)] == UInt8(10))
     append_byte!(printer.bytes, 10)
     printer.line_start = length(printer.bytes)
 end
@@ -103,6 +105,8 @@ end
 
 # Remove what was printed after the first `count` bytes, which is in the last line.
 function remove_bytes!(printer::Printer, count::Int)
+    requires(count >= 0)
+    provides(length(printer.bytes) <= count)
     while length(printer.bytes) > count
         pop!(printer.bytes)
     end
@@ -577,6 +581,9 @@ function print_type_list!(printer::Printer, types::Vector{Node}, rest::Int)
 end
 
 function print_c_call!(printer::Printer, node::Node, rest::Int)
+    requires(node.kind == NODE_C_CALL)
+    requires(rest >= 0)
+    requires(length(node.children) >= 1)
     print!(printer, "ccall(")
     column = get_next_column(printer)
     print!(printer, "(:")

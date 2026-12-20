@@ -121,6 +121,8 @@ end
 
 # The helpers that a helper calls.
 function get_needed_helpers(helper::Int)
+    requires(helper >= 1 && helper <= HELPER_COUNT)
+    provides(result -> !has_number(result, helper))
     if helper == HELPER_CHECK
         return [HELPER_STOP]
     elseif helper == HELPER_CHECK_INDEX || helper == HELPER_REMOVE_ELEMENT

@@ -39,9 +39,10 @@ of the same plan).
 edit, the instances with their update, and code of an agent that reads and changes the program through the variable `program`
 ([the-tools-of-an-agent-are-functions.md](../../plan/pending/the-tools-of-an-agent-are-functions.md), steps 1 to 6).
 
-**The conditions of a method.** A method says what it requires and what it provides. A broken condition ends the run, and names the condition
-and the side that broke it. A condition only reads, and the text of a condition or the option `--safety` sets one of three levels of checks
-([a-method-says-what-it-requires-and-provides.md](../../plan/pending/a-method-says-what-it-requires-and-provides.md), steps 1 to 5).
+**The conditions of a method.** A method says what it requires and what it provides. A broken condition ends the run, and names the condition,
+the side that broke it and its values. A condition only reads, and the text of a condition or the option `--safety` sets one of three levels of
+checks. An executable keeps the checks of its level, and the compiler checks the conditions of its own source
+([a-method-says-what-it-requires-and-provides.md](../../plan/done/a-method-says-what-it-requires-and-provides.md)).
 
 **A server without Julia.** The server is a program of the language. A clone starts it from a seed, and each request has a process of its own
 ([the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md), step 6 without its last item;
@@ -76,7 +77,6 @@ Each line names the plan that carries it, and how far the plan is.
 | Floats, characters, symbols, tuples, keywords, and a library in our own code | [the-language-gets-the-values-of-julia.md](../../plan/pending/the-language-gets-the-values-of-julia.md) | step 1 of 6, the probe; parts 1 to 5 of the 7 parts of step 2: whole numbers of 8 and 16 bits, floats, characters and symbols; parts 1 to 4 of step 3: default values and keywords. Tuples and named tuples, which are part 6 of step 2, and the two rows of step 3 that need them, wait for the type parameters of step 4 of the plan of the calls. |
 | Tasks, files, processes and threads, with deterministic tests | [a-program-has-tasks-files-and-processes.md](../../plan/pending/a-program-has-tasks-files-and-processes.md) | step 1 of 7, the probe, and part 1 of step 2: the checks, the places where a task can stop. Part 2 of step 2 waits for the closures of the plan of the calls, and for the exceptions and scoped values of the plan of the memory. |
 | The editor as an executable | [a-program-becomes-an-executable.md](../../plan/pending/a-program-becomes-an-executable.md) | 4 steps of 5. The last one waits for the plans of the language. |
-| A method says what it requires and provides, and a condition only reads | [a-method-says-what-it-requires-and-provides.md](../../plan/pending/a-method-says-what-it-requires-and-provides.md) | 5 steps of 6. Step 6, the proof and the measures, is in work on a branch. |
 
 ## Next
 

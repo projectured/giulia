@@ -40,6 +40,7 @@ end
 
 # The marks of the functions of the compiler that started since the last `clear_marks!`.
 function copy_marks(program::Program)
+    provides(result -> length(result) == length(program.part_marks))
     return copy(program.part_marks)
 end
 

@@ -267,6 +267,11 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test occursin("line 1: ", sprint(showerror, ReadException(find_read_errors("x = 1"))))
     end
 
+    @testset "a `\\` as the last byte of the text leaves a text or a letter in quotes without an end" begin
+        @test is_rejected("const A = \"a\\", 1, "this text has no end")
+        @test is_rejected("const A = '\\", 1, "this letter in quotes has no end")
+    end
+
     @testset "a definition keeps its comments" begin
         text = """
         # the head of the text

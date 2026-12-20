@@ -49,6 +49,8 @@ end
 # the edit is refused.
 function merge_things!(bound::BoundProgram, numbers::Vector{String}, versions::Vector{String}, base_count::Int, is_request::Bool,
                        removed::Vector{String}, text::String)
+    requires(base_count >= 0)
+    provides(result -> length(result) == 0 || bound.fault == "")
     places = Int[]
     for number in numbers
         push!(places, get_thing!(bound, get_number!(bound.program.names, number)))

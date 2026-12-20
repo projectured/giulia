@@ -1221,7 +1221,7 @@ each value. Code keeps Julia's result.
   change a text of the program that only looks like a thing number. **Changed at the merge with `main`, below: option D.**
 - [x] 4. The comparison `instances` cuts Julia's text by the same rule. Decision 114 and
   [instance.md](../../documentation/package/runtime/instance.md) describe the limit. Decision 114 has its number because other branches have the
-  decisions up to 113. **At the merge with `main` it became decision 116.**
+  decisions up to 113. **At the merges with `main` it became decision 116, and then 117.**
 
 **The tests.** InstanceCommandTest: a text of 10,000 bytes stays whole; one of 10,001 bytes gets the cut, with 51 bytes between; a text of `é`
 gets its cut at the start of a character; a value with 2^60 parts stops at `--time 1` with `time_over`, and the instance keeps its variables. Then
@@ -1295,6 +1295,7 @@ files (d8cb361). The merge of `origin/main` at 95e583e had conflicts in 10 files
 
 - [x] The merge of `origin/main` at 95e583e.
 - [x] The merge of `origin/main` at 20596cc, which came during the first merge. Its decision 115 comes before 116.
+- [x] The merge of `origin/main` at 2b3d62c, with step 6 of the conditions. Its decision 116 comes first, so the decision of this plan is 117.
 - [ ] The 40 files, with the memory limit of 3,500 MB. The run of 2026-12-20 with 6 processes: 39 pass with 71,968 checks. ExplanationTest
   stays below 3,500 MB, and SeedTest and the clone tests pass. Two faults of `main` came up:
   - The runner crashed with `EPIPE` in a run with 2 processes on 2 cores: after a file went over its time, [Workers.jl](../../test/Workers.jl)

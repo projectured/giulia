@@ -333,6 +333,7 @@ function find_type_start(text::String, first::Int, last::Int)
 end
 
 function check_definition!(reading::Reading, node::Node)
+    requires(node.name >= 1 && node.name <= length(reading.names.texts))
     if node.kind == NODE_OTHER
         add_code_error!(reading, node, get_text(reading.names, node.name))
         return
@@ -412,6 +413,8 @@ end
 
 # Whether a name has the same meaning in Julia.
 function check_name!(reading::Reading, name::Int, line::Int)
+    requires(name >= 1 && name <= length(reading.names.texts))
+    requires(line >= 0)
     text = get_text(reading.names, name)
     is_name = false
     for index in 1:ncodeunits(text)
@@ -990,6 +993,8 @@ function get_argument_count(name::Int)
 end
 
 function check_c_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    requires(node.kind == NODE_C_CALL)
+    requires(length(node.children) >= 3)
     library = node.children[1]
     check_name!(reader.reading, library.name, library.line)
     check_not_variable!(reader, library.name, library)
