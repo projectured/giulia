@@ -2040,6 +2040,52 @@ compiler in Julia runs them: a proposal.**
 - **Shown by:** "the compiler compiles itself" in [SelfCompileTest.jl](../../test/SelfCompileTest.jl), which compiles the source with its
   conditions, and each test file, which runs the machine code of the compiler with its checks.
 
+## 121. A measure is a row of one table in git, and an exact row keeps its record
+
+**Built** by steps 2 to 5 of [the system is as good as Julia](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md).
+**That an exact run guards each land and a run of the times each day: the owner (decision 3 of the plan). The table, the kinds, the record and
+the history: proposals P2, P3, P4, P7 and P11 of the plan, which the owner approved with the plan.**
+
+- **The table:** [record.tsv](../../measure/record.tsv) has a row for each number: its name, unit, kind, limit, step, record and reason. A
+  smaller value is better in each row.
+- **The kinds:** an `exact` row has a count of instructions in user mode, a size in bytes or in kB, or a count. Each other row is a `time`. An
+  exact run gives the counted server and each executable fixed addresses, and runs three groups at a time.
+- **The record** moves in one direction without a word: a value better than the record by more than the step must become the new record, and
+  a worse one needs the word of the owner and a reason.
+- **The history** of each result is outside of git, in `~/.local/state/giulia-measures/`.
+- **Each plan that states a limit** adds its measure to the table in the step that builds it.
+- **Why:** a count of instructions holds under the load of the machine, so an agent can check it before each land. A record in git shows each
+  move of a number in the diff of the branch.
+- **Rejected:** times before a land, because the load moves a time. A run of `main` beside each branch, which takes two times as long. A record
+  outside of git, which a branch can not show. The history in git, which each land changes and each merge must join.
+- **Cost:** about 90 s for each land on 8 cores. A record holds for one configuration: the processor and the versions of LLVM, of the C
+  compiler, of the C library and of Julia. A new version is a commit of its own with the new records.
+- **Shown by:** [MeasureTableTest.jl](../../test/MeasureTableTest.jl), which checks each rule with made rows, and the proof of step 5 of the
+  plan: 20 exact runs of one commit, and ten changes with a known cost.
+
+## 122. The programs of the measure run in Giulia and in stock Julia, and a round costs the difference of two runs
+
+**Built** by step 3 of [the system is as good as Julia](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md).
+**That the programs are the compiler of Giulia and about ten small ones, and that stock Julia gives the numbers: the owner (decision 2 of the
+plan). The sources of the programs, the cost of a round and the rule of the target: proposals P1, P5 and P6 of the plan, which the owner
+approved with the plan.**
+
+- **The programs** are in [measure/](../../measure/). Each one does one kind of work a given number of rounds, and writes a number that
+  depends on each result. The micro benchmarks of Julia, `BaseBenchmarks.jl` and `GCBenchmarks` are their models. `CompilerRounds.gl`
+  compiles the source of the compiler.
+- **Stock Julia runs the same files,** with the checks of the conditions, and must write the same number.
+- **The cost of a round** is the cost of a run with 2R rounds, less that of a run with R rounds, divided by R. The start of a process and the
+  compile in Julia drop out. **The memory of the work** is the largest memory of a run with R rounds, less that of a run with no round.
+- **The target** is a processor time and a memory of the work of at most those of stock Julia. The count of instructions keeps the state
+  between two runs of the times.
+- **Why:** both systems do the same work, so the ratio says how far Giulia is from Julia. The difference of two runs needs no clock inside
+  the program and no harness that only Julia has.
+- **Rejected:** only programs of our own design; the projectured editor as a program of the measure, because the measures must not depend on
+  it (decision 2 of the plan); the count of instructions as the target, because two programs with equal counts can need different times.
+- **Cost:** a run of the times runs each program 15 times in each system. The 11 programs need about 35 s in an exact run.
+- **Shown by:** [MeasureProgramTest.jl](../../test/MeasureProgramTest.jl), which checks that each program writes the same number in both
+  systems, and the check of each run of the times that a round from 2R to 4R costs what a round from R to 2R costs.
+
 ## Open decisions
 
 | Question | Used now |

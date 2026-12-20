@@ -242,7 +242,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   (section 18).
 - [ ] **Step 5: the guard before each land.** The rule in `CLAUDE.md` and in the testing guide, and the proof of section 11.
   *Done when* measures 1 to 3 hold.
-  In work (section 19): the counted server of an exact run has fixed addresses, and an exact run runs three groups at a time.
+  In work (section 19): the counted server of an exact run has fixed addresses, and an exact run runs three groups at a time. The rule is in
+  `CLAUDE.md` and in the testing guide, with decisions 121 and 122 and the requirement `GR-KEPT-GAIN`. The proof of measures 2 and 3 is open.
 - [ ] **Step 6: the guard of each day.** The timer, the wait for a quiet machine, the finding and the report.
   *Done when* measures 4 to 6 hold, and the history has five quiet runs.
 - [ ] **Step 7: the rounds to the target.** Rounds by section 9, until each limit holds or has a reason with the word of the owner, and each
@@ -647,3 +648,18 @@ so it waits for the word of the owner. The other rows of step 4 are done.
   300 instructions. No record moved out of its step.
 - **An exact run runs three groups at a time.** A whole exact run took 173 s on 8 cores at a load of 3 to 8 with one group at a time, and
   91 s at a load of 7 to 9 with three. A run of the times keeps one group at a time.
+- **The rule before a land** is in `CLAUDE.md` and in the section "Before a land" of the testing guide.
+- **The proposals of section 2 became two decisions:** 121 for the table, the kinds, the record, the history and the measures of each plan
+  (P2, P3, P4, P7, P11), and 122 for the programs and the cost of a round (P1, P5, P6). P12 is the requirement `GR-KEPT-GAIN`. P8 to P10 get
+  their decision with steps 6 and 7, which build them. The numbers 117 to 120 are in use on other branches, so the decisions start at 121.
+- **The guide of the measures** of section 12 comes with step 6, which adds the findings that it describes.
+
+### 19.2 The proof, open
+
+- **Measure 1** held in one run: 91 s on 8 cores at a load of 7 to 9.
+- **Measure 2:** the first two of the 20 exact runs of b4b62e7 ended with each rule held. The owner asked to stop at a safe point, so the run
+  stopped there. [proof-runs.sh] runs 10 exact runs alone and 10 beside a loop of all test files.
+- **Measure 3:** ten changes with a known cost, two of each kind of section 11, are written and apply to b4b62e7, one at a time in a detached
+  worktree: LLVM with `default<O1>`; 40 more steps in each new value in pages; the reader and the text for LLVM each two times; a count of
+  `texts` in each request and of `records` in each edit; a table of 4,096 bytes in the small run process and one more page before the code of
+  an executable; the first search after 320 MB; 8 MB that an executable writes at its start. No run of them started yet.

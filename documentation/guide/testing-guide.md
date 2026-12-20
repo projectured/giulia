@@ -229,6 +229,19 @@ of LLVM, the C compiler, the C library and Julia. The variable `GIULIA_MEASURES_
 another configuration is not compared with the record. The exit code is 1 when a rule of the table does not hold, when a result has no row,
 or when a measure finds a fault in the work of the server, such as a rename that compiles a function.
 
+### Before a land
+
+The exact run is the guard of the numbers before a land, as the test files are the guard of the results
+([decision 121](../design/architecture-decisions.md#121-a-measure-is-a-row-of-one-table-in-git-and-an-exact-row-keeps-its-record)).
+
+1. Run `julia --project test/run-measures.jl exact` in a job with 8 cores. It takes about 90 s.
+2. If a value is better than its record by more than the step, write the new record: `run-measures.jl record <measure>`. Then the gain stays.
+3. If a value is worse than its record by more than the step, correct the change. If the loss is the price of the change, ask the owner. With
+   the word of the owner, write `record <measure> --reason <text>`.
+4. Name each record that moved in the report of the land.
+5. After a merge of `main` into the branch, run the exact run again. A conflict in `measure/record.tsv` says that two branches moved one number,
+   so measure the merged code again and write the record of the merged code.
+
 ## The variables of the tests
 
 | Variable | What it does |
