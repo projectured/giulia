@@ -539,37 +539,57 @@ of its own, the thread gets its word in the same way. The old entries keep their
 ### The places
 
 ```julia
-function add_numbers(count::Int)     # a check at the start
+function add_numbers(count::Int)     # a check at the start, because the function calls `add_small`
     total = 0
-    for number in 1:count            # a check after each 1,024 passes of the loops of the function
-        total = total + number
+    for number in 1:count            # a check after each block of 1,024 passes, when more passes follow
+        total = add_small(total, number)
     end
     return total
 end
+
+function add_small(first::Int, second::Int)    # no check: the function calls no function
+    return first + second
+end
 ```
 
-- **At the start of each function,** after its mark. A copy of a small function keeps its check, and so does the code for a traced run. So the number of the checks depends only
-  on the program and its inputs, and not on the copy limit or on the kind of the run. A request of an instance has a check at its start too.
-- **In each loop.** A function counts the passes of all its loops in one variable, and it counts down the word after each 1,024 passes. LLVM keeps the variable in a register.
-  A loop with calls counts its passes too, so the compiler does not need to know which loop has a call.
+- **At the start of each function that calls a function of the program,** after its mark. This changes point 2 of section 6, where the owner said "at the start of each
+  function". It is a proposal of the assistant, and the owner must agree to it before the land. A function that calls none does a bounded number of steps between the checks of its
+  loops, so it needs no check at its start. A call of the run process, of a C function or of the constructor of a struct does not count. A function in a cycle of calls calls a
+  function, so each pass of a recursion checks. The rule reads only the text of the function, so a copy of a small function and the code for a traced run have the checks of the
+  function. So the number of the checks depends only on the program and its inputs, and not on the copy limit or on the kind of the run. The code of a request follows the
+  same rule.
+- **In each loop.** A loop runs in blocks of 1,024 passes, and it checks after each block. A `for` loop knows its last pass, so it checks only when more passes follow. A
+  `while` loop counts the passes that its block has left in a `phi` value at its head, so it needs no variable. The passes of a block hold no call.
 - **When the code takes memory.** The code calls `allocate` of the machine when the room is full, so the run process gets control there already, and the place needs no check
   of its own.
 
-**Rejected:** a count for each loop. It needs a variable for each loop and gives no other result. **Rejected:** a check in each pass of a loop without calls. Decision 59 says that
-it makes a sum of integers 10 times slower.
+**Rejected:** a check at the start of each function. It was the second form that was built. Each copy of a small function in a loop then counted down the word in memory and
+had a call on a rare path, so LLVM could not keep the sum in a register: a loop that adds the elements of an array with a call of a small function took 0.816 ns for each element
+in place of 0.224 ns. The server in the language became slower too: the query `list main` took 3.6 ms in place of 1.3 ms, `compare` of two versions 15.2 ms in place of
+7.4 ms, and the code file of a program of 10,000 functions had 1,407 kB in place of 782 kB. A function that calls no function can not make the time between two checks
+long, so its check gives no place to stop that the checks of its caller and of its loops do not give.
+
+**Rejected:** one count of the passes of all loops of a function, with a check after each 1,024 passes. It was the first form that was built. A loop then has a call on a rare path
+in each pass, and LLVM can not use vector instructions in it or keep what it reads in a register. The sum of an array took 0.336 ns for each element in place of 0.024 ns, and a
+`while` loop 0.803 ns for each pass in place of 0.104 ns. **Rejected:** a check in each pass of a loop without calls. Decision 59 says that it makes a sum of integers 10 times
+slower.
 
 ### The check in LLVM
 
 `@count_down(table)` reads the word with an atomic load, writes it less 1 with an atomic store, both `monotonic`, and calls `arrive_at_check` when the result is below 0. The
-atomic forms keep LLVM from holding the word in a register through a loop, so a 0 from another thread or from a signal handler reaches the next check. `@count_pass(table, passes)`
-adds 1 to the count of the passes, and calls `@count_down` when the count is a multiple of 1,024.
+atomic forms keep LLVM from holding the word in a register through a loop, so a 0 from another thread or from a signal handler reaches the next check. The call has the
+attribute `cold`, so LLVM puts it out of the way of the code that runs.
 
 ### The run process
 
 `arrive_at_check` gives the word its large value again, 2^62, which a run does not count down in a hundred years. With the setting `GIULIA_SEARCH_EACH_CHECKS=n`, it starts a search
-at each n-th check, as `GIULIA_SEARCH_EACH` does at each n-th value. The tests set it to 100. So each test also shows that a search at a check finds each value that lives: a value
-that the code holds in a register at a check must be on the stack or in a register that the search reads. A traced run has no search, so there `arrive_at_check` only gives the
-word its large value again.
+at each n-th check, or after as many checks as values were alive after the last search when this is more, as `GIULIA_SEARCH_EACH` does with values. A traced run has no search, so
+there `arrive_at_check` only gives the word its large value again.
+
+The test of the checks and the random comparison `memory` set it to 1. They show that a search at a check finds each value that lives: a value that the code holds in a register at
+a check must be on the stack or in a register that the search reads. The tests do not set it for each run, as the first design said. With 100, 8 of 37 test files failed: a
+deep recursion reached its time limit before its stack was full, because each search reads the whole stack, and the server in the language compiled too slowly for the limits
+of the files.
 
 ### What part 1 does not do
 
@@ -578,6 +598,53 @@ stops the thread with a signal at any instruction.
 
 ### Done when
 
-1. A test of the text shows the check at the start of a function, of a copy and of the code for a traced run, and the count of the passes in each kind of loop.
-2. All tests pass with a search at each 100th check, and the random programs of the language give the result of stock Julia with a search at each check.
-3. This section has the time of a small call and of three loops, before and after the change.
+1. A test of the text shows the check at the start of a function that calls a function, of its copy and of the code for a traced run, no check in a function that calls none,
+   and the checks after the blocks of each kind of loop.
+2. All tests pass, and the language program and the random programs of the language give the result of stock Julia with a search at each check.
+3. This section has the time of a small call and of four loops, before and after the change.
+
+### The measures
+
+The time of a function of the language in the run process, the least of 7 runs, on 2 processors (11 and 12) while the machine had a load of about 8 of 32. Both checkouts ran
+in the same job, one after the other. The counts come from the argument, so that LLVM can not compute a loop before the run. The code before is that of `main` at 5891cab.
+
+| Function | Before | After |
+|---|---|---|
+| a small call: `add_fibonacci(35)`, 29.9 million calls | 0.583 ns for each call | 0.655 ns |
+| `for` over 300 million numbers that mixes them | 0.129 ns for each pass | 0.129 ns |
+| `for` over an array of 1,000 numbers, 300,000 times, that adds them | 0.023 ns for each element | 0.023 ns |
+| the same loop, with a call of a small function that adds | 0.227 ns for each element | 0.418 ns |
+| `while` over 300 million numbers that mixes them | 0.104 ns for each pass | 0.217 ns |
+
+The `while` loop has two ways out after the change: its condition and the end of a block. LLVM unrolled the loop eight times before, and does not unroll it now. A probe in C
+with clang gave the same three numbers: 0.102 ns without a check, 0.821 ns with a count in each pass, and 0.221 ns with blocks.
+
+The loop over an array with a call costs more because the copy of the small function writes its mark in each pass. LLVM then can not show that the array stays the same, so
+it reads the length of the array in each pass, before and after the change. After the change, each pass also takes the least of the length and the end of the block: 10
+instructions for each pass in place of 7. Without the mark, LLVM reads the length once, and the least once for each block. A probe in C with clang compared three forms of the
+loop over an array, in ns for each element:
+
+| Form | With the mark in each pass | Without the mark |
+|---|---|---|
+| no check | 0.220 | 0.026 |
+| the least of the length and the end of the block, as built | 0.295 | 0.026 |
+| a count of the passes that the block has left, as in a `while` loop | 0.226 | 0.203 |
+
+**Rejected:** the count of the passes left for a loop over an array. It costs almost nothing in a loop with a call, but a loop with two ways out loses the vector instructions,
+so a loop without calls becomes 8 times slower. The form as built has the same 10 instructions in C and in the language, so the text for LLVM does not explain the difference between
+0.295 ns and 0.418 ns. The probe did not find its cause.
+
+**The server in Julia.** `test/run-measures.jl` ran for both checkouts in one job, on 4 processors (9 to 12) while the machine had a load of 5 to 7 of 32. Each number
+stays in its limit, and most stay near their old value. The numbers that moved:
+
+| Measure | Before | After |
+|---|---|---|
+| the code file of a program of 10,000 small functions | 782 kB | 1,250 kB |
+| `list main`, 10,000 functions | 1.2 ms | 1.4 ms |
+| `compare main other`, 10,000 functions | 8.2 ms | 8.9 ms |
+
+Each small function that calls a function gets about 47 bytes: the check, and its call on the rare path. With a check at the start of each function, the code file had 1,407 kB.
+
+**The checks reach the run process.** A loop of 2,000,000 passes without calls ran with `GIULIA_SEARCH_EACH_CHECKS=1`. `strace` counted 1,956 opens of `/proc/self/pagemap`,
+one for each search: the check at the start, 1,953 checks after the blocks of the loop, and 2 checks in the functions that write the result. Without the setting, it
+counted none. The count stayed the same with the rule that a function that calls no function has no check at its start.

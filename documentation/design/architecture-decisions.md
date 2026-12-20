@@ -794,9 +794,12 @@ are equal in a comparison with Julia, and a `NaN` with other bits shows in a cou
 
 ## 59. A thread stops at a check
 
-**Planned** in [a program has tasks, files and processes](../../plan/pending/a-program-has-tasks-files-and-processes.md). **The owner.** A thread looks for a stop at the start of each function, in each loop, and when it takes memory. A
-short loop without calls looks after each 1,024 passes. The search for free memory, the backup, an update and the stop by a person use the same places. A stop by a person is an `InterruptException`, and
-`disable_sigint` protects a part of the code.
+**Built in part** for [a program has tasks, files and processes](../../plan/pending/a-program-has-tasks-files-and-processes.md): the compiler places the checks, and no stop uses them yet. **The owner.** A thread looks for a
+stop at the start of each function, in each loop, and when it takes memory. A short loop without calls looks after each 1,024 passes. The search for free memory, the backup, an update and the stop by a
+person use the same places. A stop by a person is an `InterruptException`, and `disable_sigint` protects a part of the code. A check counts down a word of the thread, and a stop writes 0 into
+the word (the owner, 2026-12-20, after the probe). The compiler checks at the start of a function only when the function calls a function, because a function that calls
+none can not make the time between two checks long (a proposal of the assistant, 2026-12-20, open for the owner). [machine-code.md](../package/compiler/machine-code.md#the-checks)
+has the places.
 
 - **Why:** Julia can not stop code that computes. A thread in a long loop also holds each search for memory.
 - **Rejected:** a signal that stops a thread at any instruction. An exception could then come in the middle of a change of a dictionary.

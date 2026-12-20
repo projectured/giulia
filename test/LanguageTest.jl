@@ -11,9 +11,14 @@ const LANGUAGE_ARGUMENTS = Dict(
     "fail_error" => ["", "a reason", "héllo\n"],
     "fail_in_order" => string.(1:9))
 
-@testset "the language" begin
+"The calls of the functions of the language program that get a text."
+function make_language_calls()
     names = [String(m.captures[1]) for m in eachmatch(r"^function ((?:run|fail)_\w+)\(text::String\)"m, LANGUAGE_PROGRAM)]
-    calls = [name => argument for name in names for argument in get(LANGUAGE_ARGUMENTS, name, [""])]
+    return [name => argument for name in names for argument in get(LANGUAGE_ARGUMENTS, name, [""])]
+end
+
+@testset "the language" begin
+    calls = make_language_calls()
     for copy_limit in (Compiler.COPY_LIMIT, 0)
         @test find_differences(LANGUAGE_PROGRAM, calls; copy_limit) == []
     end
@@ -276,6 +281,68 @@ end
     @test (moved.outcome, moved.text) == (Giulia.passed, "1")
 end
 
+"The lines of each function in a text for LLVM, by the name of the function."
+function split_functions(text)
+    functions = Dict{String,Vector{String}}()
+    lines = String[]
+    for line in eachsplit(text, '\n')
+        found = match(r"^define .*?(@[\w\$]+)\(", line)
+        if found === nothing
+            push!(lines, line)
+        else
+            lines = functions[found.captures[1]] = String[]
+        end
+    end
+    return functions
+end
+
+@testset "the checks" begin
+    text = TEXT_FUNCTIONS * """
+        function add_small(first::Int, second::Int)
+            return first + second
+        end
+        function add_twice(first::Int, second::Int)
+            return add_small(add_small(first, second), second)
+        end
+        function count_in_loops(text::String)
+            total = 0
+            for number in 1:3
+                total = add_twice(total, number)
+            end
+            for item in [4, 5]
+                total = add_small(total, item)
+            end
+            while total > 0
+                total = total - 1
+            end
+            return make_number_text(total)
+        end
+        """
+    count_checks(lines) = count(==("  call void @count_down(ptr %table)"), lines)
+    get_place(code, slot) = findfirst(==(slot), [program.names.texts[name] for name in code.slots]) - 1
+    # The function checks at its start and after each block of 1,024 passes of each of its three loops. The copy of `add_twice` keeps its check,
+    # and `add_small` calls no function, so it has none. The code for a traced run copies no function, and it checks at the same places.
+    program = ask_about(text)
+    for kind in (Compiler.ASK_CODE, Compiler.ASK_TRACED_CODE)
+        code = Compiler.read_code(program, get_answer(program, kind, "count_in_loops(String)"))
+        functions = split_functions(code.text)
+        @test count_checks(functions["@f\$0"]) == 4
+        @test count_checks(functions["@f\$$(get_place(code, "add_twice(Int, Int)"))"]) == (kind == Compiler.ASK_CODE ? 1 : 0)
+        @test count_checks(functions["@f\$$(get_place(code, "add_small(Int, Int)"))"]) == 0
+    end
+    # Without copies, each small function has its own code, with the same checks.
+    program = ask_about(text; copy_limit = 0)
+    for (slot, checks) in ("add_twice(Int, Int)" => 1, "add_small(Int, Int)" => 0)
+        code = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot))
+        @test count_checks(split_functions(code.text)["@f\$0"]) == checks
+    end
+    # A search at each check finds each value that lives, also in a loop without calls. The searches start only at the checks.
+    withenv("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => "1") do
+        @test find_differences(text, ["count_in_loops" => ""]) == []
+        @test find_differences(LANGUAGE_PROGRAM, make_language_calls()) == []
+    end
+end
+
 @testset "a search on request" begin
     program = TEXT_FUNCTIONS * """
         const LIBC = "libc.so.6"
@@ -466,7 +533,7 @@ end
     @test grown < 2048
     @test sum_of_boxes == sum(1:100000)
     # The free pages take 47 MB. The process gets 116 kB of its own. A clear of the marks of each page up to the last one in use gives it 840 kB.
-    (with_free_pages,) = withenv("GIULIA_SEARCH_EACH" => nothing, "GIULIA_MOVE_ALL" => nothing, "GIULIA_CHECK_MEMORY" => nothing) do
+    (with_free_pages,) = withenv("GIULIA_SEARCH_EACH" => nothing, "GIULIA_SEARCH_EACH_CHECKS" => nothing, "GIULIA_MOVE_ALL" => nothing, "GIULIA_CHECK_MEMORY" => nothing) do
         run_calls(compile_program(program), ["search_beside_copy_with_free_pages" => ""]; memory_limit = 2^28)
     end
     @test with_free_pages.outcome == Giulia.passed
@@ -617,6 +684,6 @@ end
 
 @testset "random programs" begin
     @test compare_language_programs(MersenneTwister(1), 20).different == 0
-    # Each call gives the same with no search, with two settings that search often, and with the normal start.
+    # Each call gives the same with no search, with three settings that search often, and with the normal start.
     @test compare_memory_settings(MersenneTwister(2), 5).different == 0
 end

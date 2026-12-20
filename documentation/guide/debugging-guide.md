@@ -59,7 +59,8 @@ The tests run each run process with three settings that find such a fault early 
 | `GIULIA_MOVE_ALL=1` | a pointer that a move did not correct, because each page that can move then moves |
 | `GIULIA_CHECK_MEMORY=1` | a read of a free page, which then holds the byte `0xdb`, and a value whose description does not fit it |
 
-The random comparison `memory` runs each call with no search, with these settings, with a search after each value, and with the normal start.
+The random comparison `memory` runs each call with no search, with these settings, with a search after each value, with a search at each check
+of the code (`GIULIA_SEARCH_EACH_CHECKS=1`), and with the normal start.
 
 ## The first start of a clone stops
 

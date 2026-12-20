@@ -1,4 +1,5 @@
-# Runs the machine code of a program in the test process, with a program table of its own.
+# Runs the machine code of a program in the test process, with a program table of its own. The programs take no memory, so the machine has
+# only the number that each check counts down, and it is too large to reach 0.
 
 const PROTECTION_READ_RUN, MAP_SHARED = 1 | 4, 1
 
@@ -8,6 +9,7 @@ struct RunningProgram
     code::Ptr{Cvoid}
     code_size::Int
     memory::Vector{UInt64}                        # the marks, and then the addresses
+    machine::Vector{UInt64}                       # the 19 entries of the machine
     table::Ptr{Cvoid}
 end
 
@@ -39,7 +41,10 @@ function start_program(store, program, slots)
     memory = zeros(UInt64, 2size)
     table = Ptr{Cvoid}(pointer(memory, size + 1))
     foreach(slot -> unsafe_store!(Ptr{Ptr{Cvoid}}(table), code + offsets[slot], numbers[slot] + 1), slots)
-    return RunningProgram(store, program, code, code_size, memory, table), compiled
+    machine = zeros(UInt64, 19)
+    machine[18] = 2^62
+    unsafe_store!(Ptr{Ptr{UInt64}}(table), pointer(machine))
+    return RunningProgram(store, program, code, code_size, memory, machine, table), compiled
 end
 
 stop_program(running) = @ccall munmap(running.code::Ptr{Cvoid}, running.code_size::Csize_t)::Cint
@@ -48,10 +53,10 @@ get_argument_types(program, slot) = [argument.type for argument in program.defin
 
 "Call the function in a slot with values of Julia. `type` is the type of its result in Julia."
 function call_function(running, slot, result_type, type, arguments...)
-    (; store, program, code, memory, table) = running
+    (; store, program, code, memory, machine, table) = running
     caller = code + compile_signature!(store, program, get_argument_types(program, slot), result_type)
     result, argument_values = Ref{type}(), Ref(arguments)
-    GC.@preserve memory result argument_values begin
+    GC.@preserve memory machine result argument_values begin
         address = unsafe_load(Ptr{Ptr{Cvoid}}(table), get_slot_number!(store, slot) + 1)
         @ccall $caller(table::Ptr{Cvoid}, address::Ptr{Cvoid}, result::Ptr{Cvoid}, argument_values::Ptr{Cvoid})::Cvoid
     end

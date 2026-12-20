@@ -82,6 +82,9 @@ typedef struct {
     void (*note_c_address)(char **table, char *value);
     // `objectid` of an array or of a struct that can change uses this one.
     int64_t (*compute_object_number)(char **table, char *value);
+    // Each check of the code counts down the word, and calls the function when the word goes below 0.
+    int64_t checks_left;
+    void (*arrive_at_check)(char **table);
     // Only the process uses the rest.
     char *region;
     void (*leave)(void);

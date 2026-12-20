@@ -12,7 +12,8 @@
 #   reader     11,000 texts: the reader and the parser of Julia accept the same ones, and give the same tree
 #   printer    60 programs and 1,260 other layouts: the printed text gives the same tree and the same comments again
 #   language   20 programs that use the whole language give the results of stock Julia
-#   memory     20 programs as `language`: each call gives the same with no search, with two settings that search often, and with the normal start
+#   memory     20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value
+#              and at each check of the code, and with the normal start
 #   questions  500 edits of a program and of the compiler: each kept answer is equal to a new one
 #   binder     1,500 edits: each name keeps its thing
 #   merges     1,000 edits, requests from older programs and merges: each part has the version that the rules of the merge say

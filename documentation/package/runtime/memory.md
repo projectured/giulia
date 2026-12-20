@@ -39,7 +39,8 @@ that its variables reach live in each next run ([instance.md](instance.md)). A s
 as were alive after it when this is more, and when no free page is left. In a region smaller than 1 GB, a quarter of the region takes the place of the
 256 MB, so a move finds free pages. A run that needs less than 256 MB has no search. A program can also start a search with `GC.gc()`, as in Julia.
 In a traced run and in the compiler in the process of Julia, `GC.gc()` does nothing, because nothing becomes free during these runs
-([decision 95](../../design/architecture-decisions.md#95-gcgc-starts-a-search-and-a-search-gives-free-pages-back-to-the-system)).
+([decision 95](../../design/architecture-decisions.md#95-gcgc-starts-a-search-and-a-search-gives-free-pages-back-to-the-system)). With a setting of the tests, a
+search also starts at a check of the code ([the settings of the tests](#the-settings-of-the-tests)).
 
 ## The search
 
@@ -89,6 +90,11 @@ behind them, so a run uses only what it writes ([decision 91](../../design/archi
 | `GIULIA_SEARCH_EACH=100` | A search after each 100 values, or after as many values as were alive after the last search when this is more. `end` of the machine is then `next`, so each value comes through `allocate`. |
 | `GIULIA_MOVE_ALL` | Each search moves the values of each page that can move, also of a page that is not nearly empty. |
 | `GIULIA_CHECK_MEMORY` | A free page gets the byte `0xdb` in each place, so a read of it shows. After each call that ends with a result, a check walks through each value that can live: each value of a page that got values after the last search, and each marked value of another page. Each value needs a description that fits it, each array a block that fits it, and each pointer into the pages must name a value that can live. |
+
+`GIULIA_SEARCH_EACH_CHECKS=n` starts a search at each n-th check of the code, or after as many checks as values were alive after the last search
+when this is more ([machine-code.md](../compiler/machine-code.md#the-checks)). So a search also runs in a loop without calls and without new values.
+The test of the checks and the random comparison `memory` set it to 1. The tests do not set it for each run: a search costs as much time as many
+thousand checks, and it reads the whole stack, so with 100 a deep recursion reaches its time limit before its stack is full.
 
 ## What a program sees of the memory
 

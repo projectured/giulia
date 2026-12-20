@@ -9,7 +9,7 @@
 # run process with the normal start. Measure 10 is `compile_compiler` of the same source. Each is the median of 7.
 const ROOT, SOURCE_FILE, OUTPUT = ARGS
 include(joinpath(ROOT, "test", "Setup.jl"))
-foreach(name -> delete!(ENV, name), ("GIULIA_SEARCH_EACH", "GIULIA_MOVE_ALL", "GIULIA_CHECK_MEMORY"))
+foreach(name -> delete!(ENV, name), ("GIULIA_SEARCH_EACH", "GIULIA_SEARCH_EACH_CHECKS", "GIULIA_MOVE_ALL", "GIULIA_CHECK_MEMORY"))
 load_helpers("LanguageRun", "LanguageText")
 isfile(SOURCE_FILE) || write(SOURCE_FILE, Giulia.CompilerInJulia.SOURCE)
 const OLD_SOURCE = read(SOURCE_FILE, String)

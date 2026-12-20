@@ -262,6 +262,10 @@ static int64_t compute_object_number(char **table, char *value) {
 
 static void search_on_request(char **table);
 static void note_c_address(char **table, char *value);
+static void arrive_at_check(char **table);
+
+// The value of `checks_left` when no stop and no setting waits for a check. A run does not count it down in a hundred years.
+static const int64_t CHECKS_WITHOUT_STOP = (int64_t)1 << 62;
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
 Machine make_machine(size_t size, void (*leave)(void)) {
@@ -270,7 +274,8 @@ Machine make_machine(size_t size, void (*leave)(void)) {
     return (Machine){.next = region, .end = region + size, .stop = stop, .allocate = allocate_in_region, .grow = grow_array, .copy = copy_array,
                      .make_text = make_text, .compare = memcmp, .find_c_function = find_c_function, .fix_address = fix_address,
                      .free_address = free_address, .search = search_on_request, .note_c_address = note_c_address,
-                     .compute_object_number = compute_object_number, .region = region, .leave = leave};
+                     .compute_object_number = compute_object_number, .checks_left = CHECKS_WITHOUT_STOP, .arrive_at_check = arrive_at_check,
+                     .region = region, .leave = leave};
 }
 
 // ------------------------------------------------------------------------------------------------------- the pages and the search for free memory
@@ -307,6 +312,7 @@ typedef struct {
     bool is_used;                       // the runs of `call_function` keep their values in pages
     bool is_checked;                    // the setting `GIULIA_CHECK_MEMORY`: a check after each call, and a pattern in each free page
     int64_t values_between_searches;    // the setting `GIULIA_SEARCH_EACH`, or 0
+    int64_t checks_between_searches;    // the setting `GIULIA_SEARCH_EACH_CHECKS`, or 0
     int64_t move_below;                 // a page with fewer live bytes is nearly empty; all pages with the setting `GIULIA_MOVE_ALL`
     char *region;
     size_t size;                        // of the region
@@ -768,6 +774,22 @@ static void search_on_request(char **table) {
     if (get_machine(table)->allocate == allocate_in_pages) search_memory(table);
 }
 
+// The first value of `checks_left` in a run.
+static int64_t get_first_checks(void) { return memory.checks_between_searches ? memory.checks_between_searches - 1 : CHECKS_WITHOUT_STOP; }
+
+// A check of the code calls this when `checks_left` goes below 0. With the setting `GIULIA_SEARCH_EACH_CHECKS`, a search starts at each n-th check
+// of a run with pages, or after as many checks as values were alive after the last search when this is more. The code keeps its values on the
+// stack or in the registers that the search reads, as at a call of `allocate`.
+static void arrive_at_check(char **table) {
+    Machine *run = get_machine(table);
+    if (run->allocate == allocate_in_pages && memory.checks_between_searches) {
+        search_memory(table);
+        run->checks_left = (memory.live_values > memory.checks_between_searches ? memory.live_values : memory.checks_between_searches) - 1;
+    } else {
+        run->checks_left = CHECKS_WITHOUT_STOP;
+    }
+}
+
 // The first of `count` free pages in a row, or -1.
 static int64_t find_free_pages(int64_t count) {
     int64_t first = memory.free_page;
@@ -908,6 +930,7 @@ void prepare_pages(size_t size, void (*leave)(void)) {
     prepare_memory(size, leave);
     const char *checked = getenv("GIULIA_CHECK_MEMORY"), *each = getenv("GIULIA_SEARCH_EACH");
     memory = (Memory){.is_used = true, .is_checked = checked != NULL, .values_between_searches = read_count(each),
+                      .checks_between_searches = read_count(getenv("GIULIA_SEARCH_EACH_CHECKS")),
                       .move_below = getenv("GIULIA_MOVE_ALL") ? PAGE_SIZE + 1 : PAGE_SIZE / 2, .region = machine.region,
                               .size = size, .page_room = size / PAGE_SIZE};
     memory.pages = map_memory(memory.page_room * sizeof *memory.pages + 1, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
@@ -931,6 +954,7 @@ void start_run(Program *program, const char *stack_end) {
         return;
     }
     has_kept_run = is_region_kept;
+    machine.checks_left = get_first_checks();
     if (!memory.is_used) {
         char *kept_end = machine.region + KEPT_SIZE;
         if (machine.next > kept_end) madvise(kept_end, machine.next - kept_end, MADV_DONTNEED);

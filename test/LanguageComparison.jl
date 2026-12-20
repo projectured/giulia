@@ -175,14 +175,15 @@ end
 
 """
 The settings of the run process for the proof of the search. With the first one, a search starts only when the memory is full. The second one has
-the settings of the tests: a search after each 100 values, each move, and the check. The third one searches after each value, or after as many as
-were alive after the last search. The fourth one is the normal start.
+the settings of the tests: a search after each 100 values, each move, and the check. The third one searches after each value, and the fourth one
+at each check of the code, or after as many as values were alive after the last search when this is more. The fifth one is the normal start.
 """
 const MEMORY_SETTINGS = (
-    ("no search", ("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_MOVE_ALL" => nothing, "GIULIA_CHECK_MEMORY" => nothing)),
-    ("the tests", ("GIULIA_SEARCH_EACH" => "100", "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1")),
-    ("each value", ("GIULIA_SEARCH_EACH" => "1", "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1")),
-    ("normal start", ("GIULIA_SEARCH_EACH" => nothing, "GIULIA_MOVE_ALL" => nothing, "GIULIA_CHECK_MEMORY" => nothing)))
+    ("no search", ("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => nothing, "GIULIA_MOVE_ALL" => nothing, "GIULIA_CHECK_MEMORY" => nothing)),
+    ("the tests", ("GIULIA_SEARCH_EACH" => "100", "GIULIA_SEARCH_EACH_CHECKS" => nothing, "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1")),
+    ("each value", ("GIULIA_SEARCH_EACH" => "1", "GIULIA_SEARCH_EACH_CHECKS" => nothing, "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1")),
+    ("each check", ("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => "1", "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1")),
+    ("normal start", ("GIULIA_SEARCH_EACH" => nothing, "GIULIA_SEARCH_EACH_CHECKS" => nothing, "GIULIA_MOVE_ALL" => nothing, "GIULIA_CHECK_MEMORY" => nothing)))
 
 """
 Run `count` random programs of the whole language in each setting of `MEMORY_SETTINGS`. Each call must give the same in each setting, and the

@@ -4,6 +4,10 @@
 # the mark of the slot is the byte at `table - n`. A function marks its slot when it starts. The entry at `table` itself is the
 # address of the machine, which `LlvmHelper.gl` describes.
 #
+# A function that calls a function checks at its start, and a loop checks after each block of 1,024 passes, so the passes of a block hold no
+# call. A check counts down a number of the machine, and calls the run process when the number goes below 0. The places depend only on the text
+# of the function, so a copy of a small function has the checks of its own code.
+#
 # The text does not hold the numbers of the slots, because each store has its own: `$0` stands for the number of the function
 # itself, and `$2` for the one of the second slot that it needs. A slot can be that of a function or of a type. So `@f$2` is the function of this slot, and `@t$0_1` is the first
 # literal text of the function itself. `fill_slot_numbers` puts the numbers in.
@@ -68,6 +72,7 @@ function write_function_code(checker::FunctionChecker, is_traced::Bool)
         push!(types, type)
         add_line!(writer, ["store ", type, " %a", make_number_text(index), ", ptr ", get_variable(index)])
     end
+    write_start_check!(writer, checker.tree.children[3])
     write_conditions!(writer, checker.tree.children[3])
     if write_statements!(writer, checker.tree.children[3])
         write_end!(writer, NAME_NOTHING, "")
@@ -104,6 +109,7 @@ function write_request_code(checker::FunctionChecker, layout::RequestLayout)
             add_line!(writer, ["store ", get_llvm_type!(checker, type), " ", value, ", ptr ", get_variable(index)])
         end
     end
+    write_start_check!(writer, checker.tree.children[3])
     if write_statements!(writer, checker.tree.children[3])
         if checker.value_variable == 0
             write_end!(writer, NAME_NOTHING, "")
@@ -122,6 +128,27 @@ function write_request_code(checker::FunctionChecker, layout::RequestLayout)
         push!(code.callers, write_caller(checker, checker.tree.children[3], index))
     end
     return code
+end
+
+# The check at the start of a function or a request that calls a function. A function that calls none does a bounded number of steps between
+# the checks of its loops, so it needs no check at its start, and its copies add no check to the loops of its callers.
+function write_start_check!(writer::LlvmWriter, body::Node)
+    if has_function_call(body)
+        add_line!(writer, ["call void ", use_helper!(writer, HELPER_COUNT_DOWN), "(ptr %table)"])
+    end
+end
+
+# Whether a tree calls a function of the program. The run process, a C function and the constructor of a struct do not count.
+function has_function_call(node::Node)::Bool
+    if node.kind == NODE_CALL && node.target != 0
+        return true
+    end
+    for child in node.children
+        if has_function_call(child)
+            return true
+        end
+    end
+    return false
 end
 
 # The variable that says whether a path assigned a variable that a request gives back.
@@ -466,6 +493,12 @@ function add_value!(writer::LlvmWriter, texts::Vector{String})
     return value
 end
 
+# The name of a value that an instruction gives later, for a `phi` that comes before the instruction.
+function make_value_name!(writer::LlvmWriter)
+    writer.count = writer.count + 1
+    return combine_texts(["%x", make_number_text(writer.count)])
+end
+
 # A new number for the labels of a construct.
 function make_label_number!(writer::LlvmWriter)
     writer.count = writer.count + 1
@@ -587,16 +620,27 @@ function write_if!(writer::LlvmWriter, node::Node)::Bool
     return then_continues || else_continues
 end
 
+# The loop runs in blocks of `CHECK_PASSES` passes, and it checks after each block. The value `left` at the head of the loop counts the passes
+# that the block has left, so the head has two ways in: from the start of a block, and from the end of a pass.
 function write_while!(writer::LlvmWriter, node::Node)::Bool
     number = make_label_number!(writer)
+    next = make_value_name!(writer)
+    add_line!(writer, ["br label %block", number])
+    add_label!(writer, "block", number)
     add_line!(writer, ["br label %loop", number])
     add_label!(writer, "loop", number)
+    left = add_value!(writer, ["phi i64 [ ", make_number_text(CHECK_PASSES), ", %block", number, " ], [ ", next, ", %step", number, " ]"])
     if !is_endless(node)
         condition = write_value!(writer, node.children[1])
         add_line!(writer, ["br i1 ", condition, ", label %body", number, ", label %end", number])
         add_label!(writer, "body", number)
     end
-    write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["loop", number]))
+    write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
+    add_label!(writer, "step", number)
+    add_line!(writer, [next, " = sub i64 ", left, ", 1"])
+    is_full = add_value!(writer, ["icmp eq i64 ", next, ", 0"])
+    add_line!(writer, ["br i1 ", is_full, ", label %check", number, ", label %loop", number])
+    write_block_check!(writer, number)
     if is_endless(node)
         return false
     end
@@ -624,7 +668,8 @@ function write_for!(writer::LlvmWriter, node::Node)
     end
 end
 
-# The loop ends after the pass with the last number, so it also ends when this is the largest number of all.
+# The loop ends after the pass with the last number, so it also ends when this is the largest number of all. It runs in blocks of
+# `CHECK_PASSES` passes, and it checks after a block when more passes follow. So the passes of a block hold no call, and LLVM can join them.
 function write_range_loop!(writer::LlvmWriter, node::Node)
     values = node.children[1]
     first = write_value!(writer, values.children[1])
@@ -633,33 +678,51 @@ function write_range_loop!(writer::LlvmWriter, node::Node)
     counter = get_variable(node.target + 1)
     add_line!(writer, ["store i64 ", first, ", ptr ", counter])
     has_pass = add_value!(writer, ["icmp sle i64 ", first, ", ", last])
-    add_line!(writer, ["br i1 ", has_pass, ", label %body", number, ", label %end", number])
+    add_line!(writer, ["br i1 ", has_pass, ", label %block", number, ", label %end", number])
+    add_label!(writer, "block", number)
+    block_first = add_value!(writer, ["load i64, ptr ", counter])
+    rest = add_value!(writer, ["sub i64 ", last, ", ", block_first])
+    is_long = add_value!(writer, ["icmp ugt i64 ", rest, ", ", make_number_text(CHECK_PASSES - 1)])
+    ahead = add_value!(writer, ["add i64 ", block_first, ", ", make_number_text(CHECK_PASSES - 1)])
+    block_last = add_value!(writer, ["select i1 ", is_long, ", i64 ", ahead, ", i64 ", last])
+    add_line!(writer, ["br label %body", number])
     add_label!(writer, "body", number)
     value = add_value!(writer, ["load i64, ptr ", counter])
     add_line!(writer, ["store i64 ", value, ", ptr ", get_variable(node.target)])
     write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
     add_label!(writer, "step", number)
-    value = add_value!(writer, ["load i64, ptr ", counter])
-    is_last = add_value!(writer, ["icmp eq i64 ", value, ", ", last])
-    next = add_value!(writer, ["add i64 ", value, ", 1"])
+    passed = add_value!(writer, ["load i64, ptr ", counter])
+    is_block_end = add_value!(writer, ["icmp eq i64 ", passed, ", ", block_last])
+    next = add_value!(writer, ["add i64 ", passed, ", 1"])
     add_line!(writer, ["store i64 ", next, ", ptr ", counter])
-    add_line!(writer, ["br i1 ", is_last, ", label %end", number, ", label %body", number])
+    add_line!(writer, ["br i1 ", is_block_end, ", label %after", number, ", label %body", number])
+    add_label!(writer, "after", number)
+    is_last = add_value!(writer, ["icmp eq i64 ", passed, ", ", last])
+    add_line!(writer, ["br i1 ", is_last, ", label %end", number, ", label %check", number])
+    write_block_check!(writer, number)
     add_label!(writer, "end", number)
 end
 
-# The loop reads the length of the array before each pass, because the array can grow in the loop.
+# The loop reads the length of the array before each pass, because the array can grow in the loop. It runs in blocks of `CHECK_PASSES` passes,
+# as a loop over numbers does.
 function write_array_loop!(writer::LlvmWriter, node::Node)
     values = write_value!(writer, node.children[1])
     type = get_llvm_type!(writer.checker, writer.checker.variable_types[node.target])
     number = make_label_number!(writer)
     counter = get_variable(node.target + 1)
     add_line!(writer, ["store i64 0, ptr ", counter])
+    add_line!(writer, ["br label %block", number])
+    add_label!(writer, "block", number)
+    block_first = add_value!(writer, ["load i64, ptr ", counter])
+    block_end = add_value!(writer, ["add i64 ", block_first, ", ", make_number_text(CHECK_PASSES)])
     add_line!(writer, ["br label %loop", number])
     add_label!(writer, "loop", number)
     index = add_value!(writer, ["load i64, ptr ", counter])
     count = write_length!(writer, values)
-    has_pass = add_value!(writer, ["icmp ult i64 ", index, ", ", count])
-    add_line!(writer, ["br i1 ", has_pass, ", label %body", number, ", label %end", number])
+    is_short = add_value!(writer, ["icmp ult i64 ", count, ", ", block_end])
+    bound = add_value!(writer, ["select i1 ", is_short, ", i64 ", count, ", i64 ", block_end])
+    has_pass = add_value!(writer, ["icmp ult i64 ", index, ", ", bound])
+    add_line!(writer, ["br i1 ", has_pass, ", label %body", number, ", label %after", number])
     add_label!(writer, "body", number)
     elements = add_value!(writer, ["load ptr, ptr ", values])
     address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", index])
@@ -667,11 +730,22 @@ function write_array_loop!(writer::LlvmWriter, node::Node)
     add_line!(writer, ["store ", type, " ", element, ", ptr ", get_variable(node.target)])
     write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
     add_label!(writer, "step", number)
-    index = add_value!(writer, ["load i64, ptr ", counter])
-    next = add_value!(writer, ["add i64 ", index, ", 1"])
+    passed = add_value!(writer, ["load i64, ptr ", counter])
+    next = add_value!(writer, ["add i64 ", passed, ", 1"])
     add_line!(writer, ["store i64 ", next, ", ptr ", counter])
     add_line!(writer, ["br label %loop", number])
+    add_label!(writer, "after", number)
+    has_more = add_value!(writer, ["icmp ult i64 ", index, ", ", count])
+    add_line!(writer, ["br i1 ", has_more, ", label %check", number, ", label %end", number])
+    write_block_check!(writer, number)
     add_label!(writer, "end", number)
+end
+
+# The check after a block of a loop. The next block follows.
+function write_block_check!(writer::LlvmWriter, number::String)
+    add_label!(writer, "check", number)
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_COUNT_DOWN), "(ptr %table)"])
+    add_line!(writer, ["br label %block", number])
 end
 
 # Write the instructions of an expression. Return the name of its value, or its constant.

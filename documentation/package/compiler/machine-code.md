@@ -54,8 +54,8 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 17 addresses. The first two are the room. The others are functions of [Machine.c](../../../runtime/Machine.c)
-that the code calls through the machine:
+The machine of a process holds 19 entries. The first two are the room, and the 18th is the number of the checks. The others are functions of
+[Machine.c](../../../runtime/Machine.c) that the code calls through the machine:
 
 | Entry | What it does |
 | --- | --- |
@@ -69,12 +69,55 @@ that the code calls through the machine:
 | `fix_address`, `free_address`, `search` | for `fix_address!`, `free_address!` and `GC.gc()` |
 | `note_c_address` | for a `ccall` with the address of a text or of the elements of an array |
 | `compute_object_number` | for `objectid` of a value that can change |
+| `arrive_at_check` | after a check that took the number of the checks below 0 |
 
 The head of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) has the list with the arguments. The reasons of the end of a run have the same
 numbers in `LlvmHelper.gl` and in `Machine.c`.
 
 A function with a large frame touches each page of the frame. So a full stack always reaches the pages without access at its end, and the run
 ends as `stack_full`. The code calls no function of the C library by itself, because it can hold no address.
+
+## The checks
+
+The code checks at the start of each function that calls a function, and after each block of 1,024 passes of a loop. A check counts down the number
+`checks_left` of the machine, and calls `arrive_at_check` when the number goes below 0. So the run process gets control at a known place, also in
+a loop without calls. The plan [a program has tasks, files and processes](../../../plan/pending/a-program-has-tasks-files-and-processes.md#6-the-stop-of-a-thread)
+uses these places to stop a thread ([decision 59](../../design/architecture-decisions.md#59-a-thread-stops-at-a-check)).
+
+```julia
+function add_numbers(count::Int)     # a check at the start, because the function calls `add_small`
+    total = 0
+    for number in 1:count            # a check after each block of 1,024 passes, when more passes follow
+        total = add_small(total, number)
+    end
+    return total
+end
+
+function add_small(first::Int, second::Int)    # no check: the function calls no function
+    return first + second
+end
+```
+
+- **The start.** A function that calls a function of the program checks at its start. A function that calls none does a bounded number of
+  steps between the checks of its loops, so it needs no check at its start. A call of the run process, of a C function or of the constructor of a
+  struct does not count. A function in a cycle of calls calls a function, so each pass of a recursion checks. The rule reads only the text of the
+  function, so a copy of a small function and the code for a traced run have the checks of the function. So the number of the checks depends
+  only on the program and its inputs, and not on the copy limit or on the kind of the run. The code of a request follows the same rule.
+- **The loops.** A loop runs in blocks of 1,024 passes, and it checks after each block. A `for` loop knows its last pass, so it checks only when
+  more passes follow. The passes of a block hold no call, so LLVM keeps what the loop reads in registers, and it can use vector instructions in a
+  loop over an array. A `while` loop counts the passes that its block has left in a value at its head.
+- **The number.** It is read and written with atomic forms, so LLVM does not keep it in a register, and a 0 that the run process writes reaches
+  the next check. The run process gives it 2^62, so the code does not reach 0 by itself. With the setting `GIULIA_SEARCH_EACH_CHECKS` of the tests,
+  `arrive_at_check` starts a search ([memory.md](../runtime/memory.md#the-settings-of-the-tests)).
+
+The helper `@count_down` of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) is the check. A small call costs 0.07 ns more with it, and a loop over
+an array or over numbers costs the same. Two loops cost more:
+
+- A `while` loop that LLVM unrolled before costs twice as much, because LLVM does not unroll a loop with two ways out.
+- A loop over an array that calls a small function costs 0.19 ns more for each pass. The copy of the function writes its mark in each pass, so
+  LLVM reads the length of the array in each pass, and each pass also takes the least of the length and the end of its block.
+
+[The measures](../../../plan/pending/a-program-has-tasks-files-and-processes.md#19-the-checks-part-1-of-step-2) have the numbers.
 
 ## The code for two machines
 
@@ -97,7 +140,7 @@ A test that needs the exact calls of a program sets the limit to 0. [testing-gui
 
 | File | What it does |
 | --- | --- |
-| [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) | the functions in LLVM that the code of a function can call: the stop, the checks, the memory of a new value |
+| [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) | the functions in LLVM that the code of a function can call: the stop, the checks of a condition and the checks of the run process, the memory of a new value |
 | [LlvmText.gl](../../../compiler/LlvmText.gl) | the code of statements and calls, and the code for a traced run |
 | [LlvmOperation.gl](../../../compiler/LlvmOperation.gl) | the code of the operators and of the functions of the language |
 | [CFunction.gl](../../../compiler/CFunction.gl) | the slot and the block of a C function, and the code of a `ccall` |

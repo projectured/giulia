@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 17 addresses:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 19 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -21,6 +21,9 @@
 #   16     note_c_address(table, value)                  the value does not move any more, until `free_address`
 # `objectid` of an array or of a struct that can change uses the last one:
 #   17     compute_object_number(table, value)           gives the number of the value, and the next number of the run at the first ask
+# The checks use the last two:
+#   18     checks_left                                   a number that each check counts down
+#   19     arrive_at_check(table)                        after a check that took the number below 0
 # `runtime/Machine.c` has these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -67,12 +70,13 @@ const HELPER_COMPUTE_OBJECT_NUMBER = 21
 const HELPER_COMPUTE_TEXT_HASH = 22
 const HELPER_MIX_OBJECT_ID = 23
 const HELPER_HAS_SUPERTYPE = 24
-const HELPER_COUNT = 24
+const HELPER_COUNT_DOWN = 25
+const HELPER_COUNT = 25
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@remove_element", "@copy_array", "@make_text",
              "@equal_texts", "@shift_left", "@shift_right", "@start_call", "@end_call", "@note_write", "@fix_address", "@free_address", "@search",
-             "@note_c_address", "@compute_object_number", "@compute_text_hash", "@mix_object_id", "@has_supertype"]
+             "@note_c_address", "@compute_object_number", "@compute_text_hash", "@mix_object_id", "@has_supertype", "@count_down"]
     return names[helper]
 end
 
@@ -134,6 +138,8 @@ function write_helper(helper::Int)::String
         return write_mix_helper()
     elseif helper == HELPER_HAS_SUPERTYPE
         return write_supertype_helper()
+    elseif helper == HELPER_COUNT_DOWN
+        return write_count_down_helper()
     end
     return write_trace_helper(helper)
 end
@@ -172,6 +178,29 @@ end
 function read_machine(place::Int)
     return combine_texts(["  %m = load ptr, ptr %table\n  %e = getelementptr ptr, ptr %m, i64 ", make_number_text(place - 1), "\n  %f = load ptr, ptr %e\n"])
 end
+
+# A check. It counts down the number `checks_left` of the machine, and calls the run process when the number goes below 0. The atomic forms keep
+# LLVM from holding the number in a register, so a 0 that the run process writes reaches the next check.
+function write_count_down_helper()
+    return combine_texts(["define internal void @count_down(ptr %table) alwaysinline #0 {
+  %machine = load ptr, ptr %table
+  %word = getelementptr i64, ptr %machine, i64 17
+  %count = load atomic i64, ptr %word monotonic, align 8
+  %rest = sub i64 %count, 1
+  store atomic i64 %rest, ptr %word monotonic, align 8
+  %is_over = icmp slt i64 %rest, 0
+  br i1 %is_over, label %arrive, label %go
+arrive:
+", read_machine(19), "  call void %f(ptr %table) cold
+  br label %go
+go:
+  ret void
+}
+"])
+end
+
+# A loop checks after each block of this many passes, so the passes of a block hold no call, and LLVM can join them.
+const CHECK_PASSES = 1024
 
 function write_stop_helper()
     return combine_texts(["define internal void @stop(ptr %table, i64 %fault, i64 %first, i64 %second) cold noinline noreturn #0 {\n", read_machine(3),
