@@ -22,8 +22,8 @@ function collect_definition_variables(tree::Node)
     variables = Int[]
     if tree.kind == NODE_FUNCTION
         for argument in tree.children[1].children
-            if argument.name != 0
-                push!(variables, argument.name)
+            if get_argument(argument).name != 0
+                push!(variables, get_argument(argument).name)
             end
         end
         collect_variables!(variables, tree.children[3])
@@ -56,8 +56,17 @@ function collect_uses(names::TextTable, tree::Node)
             add_type_uses!(uses, names, field.children[1])
         end
     elseif tree.kind == NODE_FUNCTION
+        # A default value sees only the arguments before it.
+        arguments = Int[]
         for argument in tree.children[1].children
-            add_type_uses!(uses, names, argument.children[1])
+            typed = get_argument(argument)
+            add_type_uses!(uses, names, typed.children[1])
+            if length(typed.children) == 2
+                collect_block_uses!(uses, names, typed.children[2], arguments)
+            end
+            if typed.name != 0
+                push!(arguments, typed.name)
+            end
         end
         if tree.children[2].kind != NODE_NONE
             add_type_uses!(uses, names, tree.children[2])

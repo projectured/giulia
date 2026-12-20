@@ -8,7 +8,7 @@ const LANGUAGE_RULES = r"before it has a value|can never run|two times|ends with
 # It also rejects some forms on purpose: a name with other letters than those of ASCII, a text or a character with other signs after `\\`, a
 # symbol that is no `:name`, `const` before a new line, a name in parentheses after `for`, a bracket after the head of a construct in the same
 # line, and a value right after a number or a text, which Julia reads as a product.
-const FORM_RULES = r"a name holds only the letters|a text has the form|a character has the form|a symbol has the form|write a loop as|write a constant as|missing before this bracket|missing after this text|write `\*` between"
+const FORM_RULES = r"takes no keyword|a name holds only the letters|a text has the form|a character has the form|a symbol has the form|write a loop as|write a constant as|missing before this bracket|missing after this text|write `\*` between"
 # `in`, `isa` and `where` are no names, a keyword is no type, a name after a `.` has no `:` and stands after one new line at most, a product
 # has its `*`, `!` stands in the line of its value and before no list, and no line in an array starts with an operator.
 const STRICTER_TEXTS = r"\b(in|isa|where)\b|::\s*(break|return|continue|function|global)\b|\.\s*(:|\n\s*\n)|\d[a-zA-Z_(]|([)\]}]|true|false)[\w(]|!\s*\n|!\(.*,\s*\)|\n\s*[-+*<>=!&|]"

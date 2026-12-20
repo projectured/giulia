@@ -410,7 +410,11 @@ function print_list!(printer::Printer, nodes::Vector{Node}, first::Int, rest::In
         if index == length(nodes)
             size = rest
         end
-        if index == first
+        # A `;` comes before the first keyword.
+        if nodes[index].kind == NODE_KEYWORD && (index == first || nodes[index - 1].kind != NODE_KEYWORD)
+            print!(printer, ";")
+            print_next_value!(printer, nodes[index], false, size, " ", column)
+        elseif index == first
             print_next_value!(printer, nodes[index], false, size, "", column)
         else
             print!(printer, ",")
@@ -482,6 +486,12 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print_call!(printer, node, rest)
     elseif node.kind == NODE_TYPED_NAME
         print_typed_name!(printer, node)
+        if length(node.children) == 2
+            print!(printer, " = ")
+            print_value!(printer, node.children[2], false, rest)
+        end
+    elseif node.kind == NODE_KEYWORD
+        print_keyword!(printer, node, rest)
     else
         print_name!(printer, node.name)
     end
@@ -496,6 +506,19 @@ function print_typed_name!(printer::Printer, node::Node)
     if node.name == 0 || type.name != NAME_ANY
         print!(printer, "::")
         print_name!(printer, type.name)
+    end
+end
+
+# A keyword of a definition is its typed name. One of a call is `name = value`, or only `name` when the value is a variable with this name.
+function print_keyword!(printer::Printer, node::Node, rest::Int)
+    if node.name == 0
+        print_parts!(printer, node.children[1], false, rest)
+        return
+    end
+    print_name!(printer, node.name)
+    if length(node.children) == 1 && (node.children[1].kind != NODE_NAME || node.children[1].name != node.name)
+        print!(printer, " = ")
+        print_value!(printer, node.children[1], false, rest)
     end
 end
 

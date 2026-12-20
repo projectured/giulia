@@ -231,7 +231,11 @@ function check_function_once(program::Program, slot::Int, tree::Node, known_type
         end
     end
     for argument in tree.children[1].children
-        add_variable!(checker, argument.name, find_type!(checker, argument.children[1].name, argument))
+        typed = get_argument(argument)
+        if argument.kind == NODE_KEYWORD || length(typed.children) == 2
+            add_check_error!(checker, argument, NOT_IN_LANGUAGE)
+        end
+        add_variable!(checker, typed.name, find_type!(checker, typed.children[1].name, argument))
     end
     if tree.children[2].kind != NODE_NONE
         checker.result_type = find_type!(checker, tree.children[2].name, tree)
@@ -1131,6 +1135,12 @@ end
 # The types of the arguments select the function of a call. A call of a struct selects from its methods and its default constructor, and a
 # struct without a method of its own has the checks of its fields.
 function find_call_type!(checker::FunctionChecker, node::Node)
+    for child in node.children
+        if child.kind == NODE_KEYWORD
+            add_check_error!(checker, child, NOT_IN_LANGUAGE)
+            return 0
+        end
+    end
     if node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION
         return find_language_call_type!(checker, node)
     elseif is_number_type(node.name) || node.name == NAME_CHAR || node.name == NAME_SYMBOL || node.name == NAME_STRING

@@ -663,8 +663,26 @@ with keywords or default values is no test, also when it has no positional argum
 
 **The parts.** Each one ends with its tests green, the documents up to date, and one commit.
 
-- [ ] **Part 1:** the text. The parser, the reader and the printer take the forms above, and `JuliaReader.jl` compares them with Julia. The
-  checker rejects them with the message that part 2 and part 3 remove.
+- [x] **Part 1:** the text. The parser, the reader and the printer take the forms above, and `JuliaReader.jl` compares them with Julia. The
+  checker rejects them with the message that part 2 and part 3 remove. Done on 2026-12-20:
+  - **The tree.** A keyword is the new node `NODE_KEYWORD`. In a call, its name is the name of the keyword, and its child is the value. In a
+    definition, its name is 0, and its child is the typed name, with the default value as a second child or without one. A positional
+    argument with a default value is a typed name with the default value as its second child. `get_argument` gives the typed name of both.
+  - **The parser** takes the first `;` of a call or of a definition, and makes a keyword of each argument after it. A second `;`, and a `;`
+    with no keyword after it, are not in the language. Julia reads `f(a;)` as `f(a)`, but the printer can give only one text for a tree, so
+    the language takes one form.
+  - **The reader** makes a keyword of each `name = value` in a call, and gives `; size` the value of the variable `size`. It checks the order
+    of the arguments, the default values with the names of the arguments before them, the names of the keywords of a call, and a keyword of
+    a function of the language. A call with such an error gives one message and no message about its other parts.
+  - **The printer** writes each keyword after the `;`, so `f(a, b = 1)` prints as `f(a; b = 1)`, and `f(a; b = b)` prints as `f(a; b)`.
+  - **`JuliaReader.jl`** describes a keyword as `(kw name value)`. It rejects what Julia rejects later than its parser: a keyword without a
+    name, such as `; ::Int`, and an argument without a default value after one with a default value.
+  - **The tests.** All 39 files pass on the `main` of 2026-12-20 (d8cb361), with 70,518 checks. `LanguageText.jl` has 21 new pieces with
+    `;`, `=` and keywords. The comparison `reader` found 7 differences in 100 rounds, none with a keyword: they are the gaps of part 2 of
+    step 2, a text right after a field, and `..`, `%` and `~` as the name of a field. A first round found `; ::LlvmWriter`, which Julia
+    reads and then rejects, and `JuliaReader.jl` now rejects it too. The comparison `printer` gave no difference in 20 rounds.
+  - **SeedTest** needed 61 s before the rebase onto d8cb361, which splits the tests of a clone into three files. A measure of each step
+    gave the same 47 s for the first test set on `main` and on the branch, so part 1 adds no time to the start of a clone.
 - [ ] **Part 2:** default values of positional arguments, with the made methods `default f(…)`.
 - [ ] **Part 3:** keywords: the body, the small codes and the checks of the caller.
 - [ ] **Part 4:** the proof. A test of the server shows each row of the table of section 6: what compiles after each edit. The random programs

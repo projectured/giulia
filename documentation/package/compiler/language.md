@@ -143,7 +143,7 @@ no error of its own, and it can not run.
 
 | Message | When |
 | --- | --- |
-| `this is not in the language` | a construct of Julia that the language does not have |
+| `this is not in the language` | a construct of Julia that the language does not have, such as a second `;` in the arguments or a `;` with no keyword after it. The checker gives it for a default value and for a keyword, until step 3 of the [plan of the values](../../../plan/pending/the-language-gets-the-values-of-julia.md) is done. |
 | ``write `*` between a number or a text and the value after it`` | a value right after a number or a text, which Julia reads as a product, such as `2x`, `1.5e` or `1e1_0` |
 | ``write a number with decimal digits, such as `16` or `1.5` `` | a number such as `0x10`, `0b1` or `0x1p3` |
 | ``write a digit after the point of a number, such as `1.0`, and no point right after a number`` | a point that Julia does not read as a part of the number, as in `1.+x` and `1.5.x` |
@@ -164,7 +164,12 @@ no error of its own, and it can not run.
 | ``write a call of C as `ccall((:name, LIBRARY), …)`, …`` | another form of `ccall` |
 | ``write `hasmethod(f, Tuple{T...})` with the name of a function …`` | another form of `hasmethod` |
 | ``write a function as `function name(argument::Type)`, …`` | a function without a name, a name with a module such as `Base.f`, or `where` |
-| ``write each argument as `name` or as `name::Type` `` | a default value, `...` or a keyword in the arguments |
+| ``write each argument as `name` or as `name::Type` `` | `...` or another value in the place of an argument |
+| ``write the arguments with a default value after the others`` | an argument without a default value after one with a default value, as in `f(a::Int = 1, b::Int)` |
+| ``write a keyword of a call as `name = value` `` | a typed name or another form after the `;` of a call, as in `f(a; b::Int = 1)` |
+| ``` `length` takes no keyword``` | a keyword in a call of a function of the language |
+| ``the call gives the keyword b two times`` | the same keyword two times in one call |
+| ``write the keywords of a call after its other values`` | a value after a keyword, as in `f(b = 1, a)` |
 | ``… needs a value of an exact type, … gives …; test it with `isa` first`` | a use of a value of an open type without a test |
 | ``a type is `Int`, `UInt8`, …`` | another type |
 | ``C takes and gives only numbers, `Bool` and `Ptr{UInt8}`; …`` | another type in a `ccall` |
@@ -190,6 +195,10 @@ Each of them has a plan:
 
 ## Limits of today
 
+- The reader and the printer know default values and keywords, but the checker does not take them yet. An argument can have a default
+  value, as `b::Int = 2`, and the arguments after a `;` are keywords, as `; color::Int = 0, size::Int`. A call gives a keyword as
+  `f(a; size = 14)`, as `f(a, size = 14)` or as `f(a; size)`, which gives the variable `size`. The printer writes each keyword after the `;`.
+  A default value can use the arguments before it.
 - `objectid` needs a value of an exact type.
 - `sqrt` and `round` take only a float. Julia also takes a whole number. `round` has no rounding mode and no digits.
 - A float is written with decimal digits. Julia also reads `0x1p3`.

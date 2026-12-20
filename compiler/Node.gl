@@ -36,6 +36,8 @@ const NODE_PROVIDES = 33                     # the same; `name` is the name that
 const NODE_FLOAT = 34                        # `name` is the number of its written text, such as `-1.5e3` or `1.5f0`
 const NODE_CHARACTER = 35                    # `name` is the 32 bits of the character, as `Char` of Julia has them
 const NODE_SYMBOL = 36                       # `name` is the name after the `:`, such as `size` of `:size`
+const NODE_KEYWORD = 37                      # a keyword: in a call, `name` is its name and the child its value; in a definition, `name` is 0
+                                             # and the child is a typed name, with its default value as a second child or without one
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an
@@ -63,6 +65,14 @@ function count_nodes(node::Node)::Int
         count = count + count_nodes(child)
     end
     return count
+end
+
+# The typed name of an argument of a function: the argument itself, or the typed name in a keyword.
+function get_argument(node::Node)::Node
+    if node.kind == NODE_KEYWORD
+        return node.children[1]
+    end
+    return node
 end
 
 # Number a node and all that is in it, from `number` on. Return the next number.
