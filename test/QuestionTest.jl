@@ -274,6 +274,46 @@ end
     @test find_cause("uses_broken(Vector{Int})", no_outside_effect) == (Compiler.STEP_CALL, "broken(Vector{Int})")
 end
 
+@testset "an edit of a body of the compiler computes only the summaries of the methods that reach it" begin
+    program = ask_about(CompilerInJulia.SOURCE)
+    methods = split(get_answer(program, Compiler.ASK_ALL_METHODS, "module"), '\n')
+    ask_summaries() = foreach(slot -> get_answer(program, Compiler.ASK_SUMMARY, slot), methods)
+    ask_summaries()
+    "The methods that reach a method through calls, with the method itself."
+    function find_reaching(target)
+        callers = Dict{String,Vector{String}}()
+        for slot in methods, callee in split(get_answer(program, Compiler.ASK_CALLS, slot), '\n'; keepempty = false)
+            push!(get!(callers, callee, String[]), slot)
+        end
+        found, waiting = Set([target]), [target]
+        while !isempty(waiting)
+            for caller in get(callers, pop!(waiting), String[])
+                caller in found || (push!(found, caller); push!(waiting, caller))
+            end
+        end
+        return found
+    end
+    "Give a method another text, and return the methods whose summary the compiler computed again."
+    function edit(slot, text)
+        empty!(program.computed)
+        Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), text)
+        Compiler.update_program!(program)
+        ask_summaries()
+        return Set(program.names.texts[question.name] for question in program.questions[program.computed] if question.kind == Compiler.ASK_SUMMARY)
+    end
+    for slot in ("has_object(Int, Int)", "append_byte!(Vector{UInt8}, Int)")
+        text = get_part_text(slot)
+        reaching = find_reaching(slot)
+        @test 100 < length(reaching) < length(methods) - 100
+        # The method gets an effect outside of the program, so each method that reaches it can get a new summary, and no other method.
+        computed = edit(slot, replace(text, r"\n    (?=\S)" => "\n    GC.gc()\n    "; count = 1))
+        @test slot in computed && issubset(computed, reaching) && length(computed) > 100
+        @test Compiler.read_fact_value(get_answer(program, Compiler.ASK_NO_OUTSIDE_EFFECT, slot)) == Compiler.FACT_NO
+        # The first text again: each answer of the first program is known, so no summary has a new computation.
+        @test isempty(edit(slot, text))
+    end
+end
+
 @testset "a long list of texts has the order of its bytes" begin
     random = MersenneTwister(5)
     for count in (0, 1, 16, 17, 100, 1000)
@@ -285,7 +325,11 @@ end
 end
 
 @testset "a kept answer is the one of a new computation" begin
-    @test compare_questions(MersenneTwister(3), 500).different == 0
+    counts = compare_questions(MersenneTwister(3), 500)
+    @test counts.different == 0
+    # The edits make and break cycles of calls, and they give the two facts each value.
+    @test counts.cycle_edits >= 50 && counts.in_cycles >= 500
+    @test counts.changes >= 100 && counts.effects >= 100 && counts.unknown >= 100 && counts.functions >= counts.unknown + 1000
 end
 
 "The access that the system gives to the page at an address of this process, as `/proc/self/maps` writes it, or `nothing` without a mapping."

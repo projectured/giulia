@@ -406,6 +406,30 @@ load of the machine moves a run by about 3 %. Three things make the cost:
 **One slow function in the local facts is no fault.** The local facts of one function took 16 ms in one measure. A profile showed the cause: the
 table of the answers grew at that moment, and it puts each text into the new table.
 
+### The measures with the facts and their causes
+
+The probe ran two times on the branch with part 4, where the source of the compiler has 1,155 functions.
+
+**Measure 1 holds as before.** One check of each definition takes 0.414 s and 0.419 s, the local facts of each function 0.121 s and 0.119 s, and
+the summary of each function 0.027 s in both runs. So the facts take 0.35 times the time of one check. Their memory is 0.28 GB and 0.026 GB
+against 1.09 GB for the check, which is 0.29 times. A value and a cause for each fact add no time that the probe can see.
+
+**Measure 2 holds.** The test "an edit of a body of the compiler computes only the summaries of the methods that reach it" gives one method of
+the compiler an effect outside of the program, and asks the summary of each method again. Each summary with a new computation belongs to a method
+that reaches the edited one. A trial with six methods gave these counts:
+
+| The method with the edit | Methods that reach it | Summaries with a new computation | Of them, from methods that do not reach it | Cycles solved again | Time |
+|---|---|---|---|---|---|
+| `has_object(Int, Int)` | 290 | 290 | 0 | 3 | 0.048 s |
+| `get_object_bit(Int)` | 286 | 250 | 0 | 1 | 0.014 s |
+| `append_byte!(Vector{UInt8}, Int)` | 596 | 581 | 0 | 17 | 0.019 s |
+| `get_text(TextTable, Int)` | 602 | 542 | 0 | 20 | 0.029 s |
+| `is_same_summary(Summary, Summary)` | 281 | 245 | 0 | 1 | 0.012 s |
+| `compute_summary(Program, Int)` | 280 | 244 | 0 | 1 | 0.014 s |
+
+A summary of a method that reaches the edit has no new computation when each summary that it reads stayed, as for a method that had an effect
+before. The first text again gives no new computation: each answer of the first program is known. The times are those of the compiler in Julia.
+
 ## 15. Step 1: the design in the work
 
 The design below is **a proposal** of the assistant, inside the decisions of section 14. Step 1 has six parts, each with a commit of its own.
@@ -540,4 +564,16 @@ outside.
 declarations. No fact has a declaration yet, so the part is empty in each program, and the text form comes with the first fact that has one.
 
 **Part 6: the proof of step 1.** The random comparison of the questions compares each new question, with 500 edits that make and break cycles; the
-test of the reach of an edit; and measure 1 and measure 2 again.
+test of the reach of an edit; and measure 1 and measure 2 again. The work for the questions of parts 2 to 4 is done, 2026-12-20. The proof runs
+again after part 5.
+
+- **The comparison `questions`** asks the summary and the two facts of each function, and compares each answer and each answer that it read with
+  those of an empty program. One edit in five gives a function of a ring `r1` to `r5` a random body: it calls up to two functions of the ring,
+  and it can change its argument and have an effect outside. So the edits make, change and break cycles of calls of functions without an
+  error. The comparison counts the edits that changed the cycles, the functions in a cycle, and the facts with a no and with an unknown.
+- **The reach of an edit** has two tests in [QuestionTest.jl](../../test/QuestionTest.jl): on a small program, where an edit that moves a step
+  computes the facts of no caller again, and on the compiler, which is measure 2.
+- **The measures** are in [section 14](#the-measures-with-the-facts-and-their-causes).
+- **Checked:** 40 rounds of the comparison `questions`, which are 20,000 edits, give no difference in 25,268,351 answers. 2,610 edits changed
+  the cycles of calls. Summed over the edits, the programs had 816,344 functions, of which 30,767 in a cycle, 11,202 that can change an
+  argument, 43,535 with an effect outside, and 646,879 about which nothing is known. `QuestionTest` passes with 76 checks.
