@@ -30,8 +30,8 @@ function ask_about(text::String; settings...)
     foreach(((name, value),) -> Compiler.set_input!(program, Compiler.ASK_SETTING, Compiler.get_number!(names, replace(string(name), '_' => ' ')), string(value)), collect(settings))
     reading = Compiler.read_definitions(text, names)
     isempty(reading.error_lines) || error(join(("line $line: $message" for (line, message) in zip(reading.error_lines, reading.error_messages)), '\n'))
-    for definition in reading.definitions
-        Compiler.set_definition!(program, definition.slot, String(codeunits(text)[definition.first:definition.last]))
+    for (index, definition) in enumerate(reading.definitions)
+        Compiler.set_definition!(program, definition.slot, Compiler.get_read_definition_text(reading, index))
     end
     Compiler.update_program!(program)
     return program
@@ -141,6 +141,8 @@ function run_in_julia(program_module::Module, name, argument)
         exception isa DivideError && return Giulia.stopped, "a division by zero"
         exception isa InexactError && return Giulia.stopped, "the number "
         exception isa ArgumentError && return Giulia.stopped, "`pop!`"
+        # The message reads the functions of the program, which are newer than the world of a test set.
+        exception isa MethodError && return Giulia.stopped, occursin("ambiguous", Base.invokelatest(sprint, showerror, exception)) ? "the call " : "no method fits"
         exception isa StackOverflowError && return Giulia.stack_full, ""
         rethrow()
     end

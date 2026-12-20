@@ -53,6 +53,20 @@ The process maps the code file one time, with a range of addresses that is much 
 of the file while the process lives ([Program.c](../../../runtime/Program.c)). The request gives a slot and a place in the code file for each
 function. The process writes them into the program table ([machine-code.md](../compiler/machine-code.md#the-program-table)).
 
+## The table of selections
+
+A call with values of open types asks the run process for the method that wins for the types of the values: `select_method` in
+[Machine.c](../../../runtime/Machine.c). The process keeps a table of these selections outside the pages of the values. The key of a row is the
+address of the block of `methods` of the call and the type at each place, and its value is the slot of the entry of the method. On a miss, the
+process reads the block that the compiler wrote: a method fits when it accepts the type at each place, and the method wins that accepts fewer
+types than each other one that fits ([decision 106](../../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). When no method fits, or two fit without a winner, the run stops with a reason that
+names the call and the methods. A new code file empties the table, because it can put another block at the address of an old one.
+
+`===` with two values of open types asks the process too: `is_same_value` compares the two values by the description of their type.
+
+`hasmethod` with `typeof` of a value of an open type asks `has_method`, which reads the block `has f(T)` and the same table. When no method fits, it
+gives `false`, and the row gets the entry 0, so a call with these types stops as on a miss ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)).
+
 ## The run of a test
 
 The run process makes a copy of itself for each test, and some copies run at the same time. A test has six
@@ -63,13 +77,14 @@ outcomes:
 | `passed`, `failed` | The test gave `true` or `false`. |
 | `stack_full` | The program calls too deep. Each test has a stack of 8 MB. |
 | `time_over` | The test used more processor time than the request gives. Both servers give each test 1 s. |
-| `stopped` | The program ended its run, such as with `error`, with an index outside of an array, with a broken condition, or when a search left no free page in its 4 GB of memory. The answer has the fault: its kind, two numbers and a text. The server writes the reason from it, with the names of now ([decision 104](../../design/architecture-decisions.md#104-a-broken-condition-is-data-until-something-shows-it)). |
+| `stopped` | The program ended its run, such as with `error`, with an index outside of an array, with a call for which no method fits, with a broken condition, or when a search left no free page in its 4 GB of memory. The answer has the fault: its kind, two numbers and a text. The server writes the reason from it, with the names of now ([decision 104](../../design/architecture-decisions.md#104-a-broken-condition-is-data-until-something-shows-it)). |
 | `crashed` | The test ended with a signal. The fault is in the compiler, in the machine or in a C function. |
 
-The marks lie in memory that the copy shares with the run process, so they are known after each outcome.
+The marks lie in memory that the copy shares with the run process, so they are known after each outcome. Each new row of the table of selections
+of the copy lies in such memory too. A test that needs more than 1,048,576 numbers for its rows stops.
 
 The store keeps the outcomes `passed` and `failed`. A kept result holds in each program in which the slots that ran
-have the same keys. The other outcomes can come from the machine, so these tests run each time. A test that called a C
+have the same keys, and the calls with values of open types select the same methods ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)). The other outcomes can come from the machine, so these tests run each time. A test that called a C
 function also runs each time. But the program can declare that the function depends only on its arguments, with a constant
 such as `const LIBC_strlen_is_pure = true`.
 
@@ -135,8 +150,8 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [Client.c](../../../runtime/Client.c) | sends a command and prints the answer |
 | [Program.c](../../../runtime/Program.c) | maps the code file and holds the program table |
 | [Call.c](../../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit |
-| [Machine.c](../../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, and a way to end the run with a fault as data; the pages, the search for free memory, and the check of the memory |
-| [TestRun.c](../../../runtime/TestRun.c) | `giulia run-tests`: runs each test in a copy of the process, and gives the fault of a stopped test as data: its kind, two numbers and a text |
+| [Machine.c](../../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, the table of selections, `===` of two values of open types, and a way to end the run with a fault as data; the pages, the search for free memory, and the check of the memory |
+| [TestRun.c](../../../runtime/TestRun.c) | `giulia run-tests`: runs each test in a copy of the process, gives the fault of a stopped test as data: its kind, two numbers and a text, and the rows that each test added to the table of selections |
 | [FunctionRun.c](../../../runtime/FunctionRun.c) | `giulia run-functions`: runs functions that get a text and give a text, for the tests of the compiler |
 | [TracedRun.c](../../../runtime/TracedRun.c), [TracedRun.h](../../../runtime/TracedRun.h), [Comparison.c](../../../runtime/Comparison.c) | `giulia compare-test-runs`: runs a test in two programs side by side, and finds the first call that gives something else |
 | [ProgramRun.c](../../../runtime/ProgramRun.c) | runs a program, and takes its edits between two steps |

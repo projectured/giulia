@@ -65,7 +65,7 @@ function read_compiler_definitions()
     for file in CompilerInJulia.FILES
         text = read(joinpath(CompilerInJulia.FOLDER, file * ".gl"), String)
         reading = Compiler.read_definitions(text, Compiler.make_names())
-        append!(texts, (String(codeunits(text)[definition.first:definition.last]) for definition in reading.definitions))
+        append!(texts, (Compiler.get_read_definition_text(reading, index) for index in eachindex(reading.definitions)))
     end
     return texts
 end

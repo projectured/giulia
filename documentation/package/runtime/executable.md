@@ -33,7 +33,7 @@ The build is in [Build.gl](../../../server/Build.gl). It checks the command in t
 
 The errors come before the form, because the result type of a function with an error is not sure.
 
-`--safety <level>` gives the safety level of the code ([decision 106](../../design/architecture-decisions.md#106-a-request-runs-at-its-safety-level)).
+`--safety <level>` gives the safety level of the code ([decision 113](../../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)).
 A build below level 2 runs the tests at its level first, and its answer has their results under `tests`, in the form of the answer of `test`. It writes
 the file also when a test does not pass, as an edit is stored then. The tests then check the form of code that people run.
 

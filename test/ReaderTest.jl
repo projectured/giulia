@@ -52,6 +52,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test isempty(find_read_errors("abstract type Item end\nabstract type Shape <: Item end\nstruct Label <: Shape\n size::Int\n note\nend"))
         @test isempty(find_read_errors("function f(x, ::Int, y::Union{Nothing,Label})\n x isa Label || return 0\n y === nothing && return 1\n return 2\nend"))
         @test get_slot.(read_definitions("const A = 1\nconst B = -5\nconst C = true\nconst D = \"text\"")) == ["A", "B", "C", "D"]
+        @test isempty(find_read_errors(in_function("return hasmethod(f, Tuple{Int, Vector{Label}, typeof(a)}) || hasmethod(f, Tuple{})")))
     end
 
     @testset "the top level holds only struct and function" begin
@@ -87,6 +88,30 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected("struct A\n x::Dict{Int}\nend", 2, "a type is")
         @test is_rejected("struct A\n x::Int\n x::Bool\nend", 3, "two fields")
         @test is_rejected("struct Int\nend", 1, "is a type of the language")
+    end
+
+    @testset "a method inside its struct is a definition of its own" begin
+        text = """
+            struct Row
+                text::String
+                # the letters
+                count::Int
+
+                # A row of a text.
+                function Row(text::String) # with its count
+                    return new(text, ncodeunits(text))
+                end
+                # the last lines
+            end
+            """
+        @test [definition.text for definition in read_definitions(text)] == [
+            "struct Row\n    text::String\n    # the letters\n    count::Int\n    # the last lines\nend",
+            "# A row of a text.\n" * rpad("function Row(text::String)", 45) * "# with its count\n    return new(text, ncodeunits(text))\nend"]
+        # A field can stand after a method, as in Julia, and its comment stays with it.
+        @test [definition.text for definition in read_definitions("struct Row\n function Row()\n  return new(1)\n end\n # the count\n count::Int\nend")] ==
+              ["struct Row\n    # the count\n    count::Int\nend", "function Row()\n    return new(1)\nend"]
+        @test is_rejected("struct Row\n count::Int\n function make()\n  return 1\n end\nend", 3, "is a method of it, so it has the name Row")
+        @test is_rejected("struct Row\n count::Int\n function Row()\n  return new(1)\n end\n function Row()\n  return new(2)\n end\nend", 6, "defines Row() two times")
     end
 
     @testset "a function has typed arguments" begin
@@ -146,7 +171,10 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                 "ccall(:strlen, Int, (Ptr{UInt8},), a)" => "", "ccall((:f, LIBC), Int, (Int,), a, a)" => "number of values",
                 "9223372036854775808" => "64 bits", "-9223372036854775809" => "64 bits", "fix_address!(a)" => "this call gives no value",
                 "GC.gc()" => "this call gives no value", "GC.enable(true)" => "", "Base.gc()" => "",
-                "objectid()" => "`objectid` needs 1 value", "objectid(a, b)" => "`objectid` needs 1 value")
+                "objectid()" => "`objectid` needs 1 value", "objectid(a, b)" => "`objectid` needs 1 value",
+                "hasmethod(f)" => "write `hasmethod(f, Tuple{T...})`", "hasmethod(f, Int)" => "write `hasmethod(f, Tuple{T...})`",
+                "hasmethod(a, Tuple{Int})" => "a function as a value", "hasmethod(f, Tuple{typeof(1)})" => "write `hasmethod(f, Tuple{T...})`",
+                "hasmethod(f, Tuple{typeof(c)})" => "write `hasmethod(f, Tuple{T...})`", "hasmethod(f, Tuple{1})" => "a type is")
             @test is_rejected(in_function("return $expression"), 2, message)
         end
         @test is_rejected(in_function("GC.gc(true, true)\nreturn 1"), 2, "`GC.gc` needs 0 or 1 values")

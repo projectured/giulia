@@ -299,11 +299,17 @@ function describe_edit(before::CheckedProgram, state::BranchState, edited::Edite
     return isempty(same_names) ? answer : (; answer..., same_names)
 end
 
-"The errors in a program, and the number of the other functions that can not run because of them."
+"""
+The errors in a program, and the number of the other functions that can not run because of them. The warnings of the functions follow when there
+are some.
+"""
 function describe_faults(checked::CheckedProgram)
     errors = [(; error.slot, error.line, error.message) for (slot, check) in checked.checks if !isempty(check.errors) for error in describe_errors(checked, slot)]
     blocked_count = length(find_obstacles(checked)) - count(check -> check isa FunctionCheck && !isempty(check.errors), values(checked.checks))
-    return (; errors = sort!(errors; by = Tuple), blocked_count)
+    faults = (; errors = sort!(errors; by = Tuple), blocked_count)
+    warnings = [warning for (slot, check) in checked.checks if check isa FunctionCheck && !isempty(check.warnings)
+                for warning in describe_warnings(checked, slot)]
+    return isempty(warnings) ? faults : (; faults..., warnings = sort!(warnings; by = Tuple))
 end
 
 """
@@ -338,8 +344,10 @@ function find_change_kinds(before::CheckedProgram, after::CheckedProgram, edited
         return (; thing, slot, change)
     end
     # A field that is new or that goes away is in the content of its struct. A method says the change of its function too, but not the comment of the function.
+    # A struct has a text of its own, so a method does not say its change.
+    is_function(thing) = (content = get_content(after, before, thing); content !== nothing && content.definition === nothing && !is_group(content))
     said = Set((get_thing(content.definition), change) for (; thing, change) in kinds for content in (get_content(after, before, thing),)
-               if content !== nothing && content.definition isa FunctionDefinition)
+               if content !== nothing && content.definition isa FunctionDefinition && is_function(get_thing(content.definition)))
     has_comment(thing) = startswith(get_content(after, before, thing).text, '#')
     is_said(thing, change) = change != "changed" && (thing, change) in said && !(change in ("added", "removed") && has_comment(thing))
     # Two things can have the same slot, such as a method that went away and a new one. Then the long numbers give the order.
@@ -378,16 +386,22 @@ get_result_type(check::FunctionCheck) = check.result_type
 get_result_type(::Union{StructCheck,Nothing}) = nothing
 
 "The errors of the definition in a slot. The lines are those of the text that an agent reads."
-function describe_errors(checked::CheckedProgram, slot::String)
-    isempty(checked.checks[slot].errors) && return []
+describe_errors(checked::CheckedProgram, slot::String) = describe_messages(checked, slot, checked.checks[slot].errors, answer -> answer.error_nodes)
+
+"The warnings of the function in a slot, as its errors."
+describe_warnings(checked::CheckedProgram, slot::String) =
+    describe_messages(checked, slot, checked.checks[slot].warnings, answer -> answer.warning_nodes)
+
+function describe_messages(checked::CheckedProgram, slot::String, messages::Vector{CodeError}, get_nodes)
+    isempty(messages) && return []
     lines = @lock COMPILER_LOCK begin
         questions = use_questions!(checked)
         (; bound, program) = questions
         number = Compiler.get_number!(program.names, slot)
-        nodes = get_error_nodes(questions, slot)
+        nodes = get_nodes(read_answer(questions, slot))
         Compiler.find_shown_lines(bound, Compiler.find_slot_thing(bound, number), nodes)
     end
-    return show_names(checked, [(; slot, line, error.message) for (line, error) in zip(lines, checked.checks[slot].errors)])
+    return show_names(checked, [(; slot, line, message.message) for (line, message) in zip(lines, messages)])
 end
 
 describe_conflict(conflict::MergeConflict) =

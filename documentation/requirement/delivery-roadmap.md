@@ -20,8 +20,10 @@ language has structs, texts, arrays, five types of numbers, loops and calls of C
 ([the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md), steps 1 to 4).
 
 **Abstract types.** The language has abstract types, `Any`, unions and `nothing`. A call with values of exact types gets the method that
-accepts the fewest types, and the compiler selects it
-([a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md), parts 1 and 2 of
+accepts the fewest types, and the compiler selects it. A call with values of open types selects its method when the program runs, and the
+record of a test names each such selection. `===` compares two values of open types. A struct has methods beside its default constructor,
+and a call selects from both. A method that calls `new` stands inside its struct, as in Julia
+([a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md), parts 1 to 4 of
 step 2).
 
 **The report of a fault.** `giulia explain` names the first call that gives another value than in the last program where a test passed (step 5
@@ -60,7 +62,7 @@ Each line names the plan that carries it, and how far the plan is.
 | The reads in the holder itself | [a-holder-keeps-the-program-of-a-branch.md](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md) | 3 steps of 5 |
 | The tests and the server without Julia | [the-system-needs-no-julia.md](../../plan/pending/the-system-needs-no-julia.md) | 3 steps of 6 |
 | Exceptions, scoped values, dictionaries, the check before an update | [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md) | 2 steps of 6 |
-| A call that selects its method in the run, closures, type parameters | [a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) | step 1 of 6, the probe, and parts 1 and 2 of the six parts of step 2: abstract types, unions, `nothing`, the boxes, and the selection of a method in the compiler. Part 3 is next: the calls that select when the program runs. |
+| A call that selects its method in the run, closures, type parameters | [a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) | step 1 of 6, the probe, and parts 1 to 3 of the six parts of step 2: abstract types, unions, `nothing`, the boxes, the selection of a method in the compiler, the calls that select when the program runs, and the methods of a type, also inside their struct (part 4), `hasmethod` (part 5.1), and the warning for two methods without a winner (part 5.2). The rest of part 5 is next: an instance with open values, and the report of a fault with open values. |
 | The editor as an executable | [a-program-becomes-an-executable.md](../../plan/pending/a-program-becomes-an-executable.md) | 4 steps of 5. The last one waits for the plans of the language. |
 | A method says what it requires and provides, and a condition only reads | [a-method-says-what-it-requires-and-provides.md](../../plan/pending/a-method-says-what-it-requires-and-provides.md) | 5 steps of 6. Step 6, the proof and the measures, is next. |
 
@@ -72,7 +74,7 @@ These plans have the approval of the owner, and only their probe or no step is d
 | --- | --- | --- |
 | A field that is found by its name on a value of an open type | [a-field-is-found-by-its-name.md](../../plan/pending/a-field-is-found-by-its-name.md) | 1 step of 6, the probe |
 | Macros, as a program of their own | [the-macros-are-a-program-of-their-own.md](../../plan/pending/the-macros-are-a-program-of-their-own.md) | 1 step of 6, the probe |
-| Floats, characters, symbols, tuples, keywords, and a library in our own code | [the-language-gets-the-values-of-julia.md](../../plan/pending/the-language-gets-the-values-of-julia.md) | 1 step of 6, the probe. Two decisions of the owner are open: the bits of a `NaN` that an addition makes, and the order of `sum` on other processors. |
+| Floats, characters, symbols, tuples, keywords, and a library in our own code | [the-language-gets-the-values-of-julia.md](../../plan/pending/the-language-gets-the-values-of-julia.md) | 1 step of 6, the probe |
 | Tasks, files, processes and threads, with deterministic tests | [a-program-has-tasks-files-and-processes.md](../../plan/pending/a-program-has-tasks-files-and-processes.md) | 1 step of 7, the probe |
 
 One plan is written, and the owner did not approve it for implementation yet:

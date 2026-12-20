@@ -61,7 +61,7 @@ library with threads of its own. After a failure, its variables can be changed i
 such an instance with all its variables.
 
 `giulia start <branch> <name> --safety <level>` makes an instance whose code has the checks of the conditions of this safety level
-([decision 106](../../design/architecture-decisions.md#106-a-request-runs-at-its-safety-level)). The instance keeps the level as a number of its start
+([decision 113](../../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)). The instance keeps the level as a number of its start
 message and of its state, so each `evaluate` and `update` compiles at this level, and `instances` shows it in the field `safety`.
 
 ## The memory

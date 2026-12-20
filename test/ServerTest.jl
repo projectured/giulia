@@ -55,6 +55,168 @@ load_helpers("Example", "JuliaComparison", "NamedProgram", "RandomProgram", "Ser
         end
     end
 
+    # Both tests call `area` through `measure` with a value of the open type `Shape`. The new method changes the selection only for a `Box`.
+    @testset "a new method runs again only the tests whose selection it changes" begin
+        program = """
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            struct Circle <: Shape
+                size::Int
+            end
+            function area(shape::Shape)
+                return 0
+            end
+            function measure(shapes::Vector{Shape})
+                total = 0
+                for shape in shapes
+                    total = total + area(shape)
+                end
+                return total
+            end
+            function test_boxes()
+                shapes = Shape[]
+                push!(shapes, Box(2))
+                return measure(shapes) == 0
+            end
+            function test_circles()
+                shapes = Shape[]
+                push!(shapes, Circle(3))
+                return measure(shapes) == 0
+            end
+            """
+        mktempdir() do folder
+            with_open_server(folder) do server, send
+                @test set_without_tests(server, "main", program)
+                exit_code, answer = send("test", "main")
+                @test exit_code == 0 && read_list(answer, "ran") == Set(["test_boxes()", "test_circles()"])
+                @test set_without_tests(server, "main", "function area(box::Box)\n    return 4\nend\n")
+                exit_code, answer = send("test", "main")
+                @test exit_code == 1 && read_list(answer, "ran") == Set(["test_boxes()"])
+                @test contains(answer, "\"test\": \"test_boxes()\", \"outcome\": \"failed\"")
+            end
+            # A new server finds the selections of the kept results in the store.
+            with_server_process(folder) do send
+                exit_code, answer = send("test", "main")
+                @test exit_code == 1 && read_list(answer, "ran") == Set()
+            end
+        end
+    end
+
+    # The run process answers the `hasmethod` of both tests. The new method changes its answer only for a `Box`.
+    @testset "a new method runs again only the tests whose hasmethod it changes" begin
+        program = """
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            struct Circle <: Shape
+                size::Int
+            end
+            function corner(circle::Circle)
+                return 1
+            end
+            function count_corners(shapes::Vector{Shape})
+                count = 0
+                for shape in shapes
+                    if hasmethod(corner, Tuple{typeof(shape)})
+                        count = count + 1
+                    end
+                end
+                return count
+            end
+            function test_boxes()
+                shapes = Shape[]
+                push!(shapes, Box(2))
+                return count_corners(shapes) == 0
+            end
+            function test_circles()
+                shapes = Shape[]
+                push!(shapes, Circle(3))
+                return count_corners(shapes) == 1
+            end
+            """
+        mktempdir() do folder
+            with_open_server(folder) do server, send
+                @test set_without_tests(server, "main", program)
+                exit_code, answer = send("test", "main")
+                @test exit_code == 0 && read_list(answer, "ran") == Set(["test_boxes()", "test_circles()"])
+                @test set_without_tests(server, "main", "function corner(box::Box)\n    return 4\nend\n")
+                exit_code, answer = send("test", "main")
+                @test exit_code == 1 && read_list(answer, "ran") == Set(["test_boxes()"])
+                @test contains(answer, "\"test\": \"test_boxes()\", \"outcome\": \"failed\"")
+            end
+            with_server_process(folder) do send
+                exit_code, answer = send("test", "main")
+                @test exit_code == 1 && read_list(answer, "ran") == Set()
+            end
+        end
+    end
+
+    @testset "an edit gives a warning for a call that fits two methods without a winner, and the program runs" begin
+        program = """
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            function combine(a::Box, b::Shape)
+                return 1
+            end
+            function combine(a::Shape, b::Box)
+                return 2
+            end
+            function combine_all(a::Shape, b::Shape)
+                return combine(a, b)
+            end
+            """
+        warnings = """"blocked_count": 0, "warnings": [{"slot": "combine_all(Shape, Shape)", "line": 2, "message": "the call combine(Shape, Shape) fits """ *
+                """combine(Box, Shape) and combine(Shape, Box) for values of the types (Box, Box), and none of them accepts fewer types, so the run stops """ *
+                """for them; write a method for combine(Box, Box), or make one of them narrower"}]"""
+        # The methods of a message have the order of the long numbers of the things in their slots, which a new store draws by chance.
+        sort_methods(answer) = replace(answer, "combine(Shape, Box) and combine(Box, Shape)" => "combine(Box, Shape) and combine(Shape, Box)")
+        with_server() do server
+            answer = ask_server(server, "set", "main"; input = program)
+            @test answer.is_good && contains(sort_methods(answer.text), warnings)
+            answer = ask_server(server, "set", "main"; input = "function other()\n    return 1\nend\n")
+            @test answer.is_good && contains(sort_methods(answer.text), warnings)
+            answer = ask_server(server, "set", "main"; input = "function combine(a::Box, b::Box)\n    return 3\nend\n")
+            @test answer.is_good && !contains(answer.text, "warnings")
+        end
+    end
+
+    @testset "a method of a struct runs again only the tests whose selection it changes" begin
+        program = """
+            struct Box
+                size::Int
+            end
+            function make_box(value)
+                return Box(value)
+            end
+            function test_number()
+                return make_box(2).size == 2
+            end
+            function test_text()
+                return make_box("2").size == 2
+            end
+            """
+        method = "function Box(text::String)\n    return Box(ncodeunits(text) + 1)\nend\n"
+        mktempdir() do folder
+            with_open_server(folder) do server, send
+                @test set_without_tests(server, "main", program)
+                exit_code, answer = send("test", "main")
+                @test exit_code == 1 && read_list(answer, "ran") == Set(["test_number()", "test_text()"])
+                @test set_without_tests(server, "main", method)
+                exit_code, answer = send("test", "main")
+                @test exit_code == 0 && read_list(answer, "ran") == Set(["test_text()"])
+            end
+            with_server_process(folder) do send
+                exit_code, answer = send("test", "main")
+                @test exit_code == 0 && read_list(answer, "ran") == Set()
+            end
+        end
+    end
+
     @testset "the answers" begin
         with_server() do server
             function ask(arguments...; input = "")

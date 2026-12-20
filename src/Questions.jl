@@ -130,7 +130,8 @@ function make_check(questions::Questions, slot::String)
     obstacle = find_name(questions, answer.obstacle)
     definition isa Union{StructDefinition,AbstractTypeDefinition} && return StructCheck(errors, obstacle)
     called_slots = [program.names.texts[name] for name in answer.called_slots]
-    return FunctionCheck(find_name(questions, answer.result_type), called_slots, errors, obstacle)
+    warnings = map(CodeError, Compiler.find_lines(program, number, answer.warning_nodes), answer.warning_messages)
+    return FunctionCheck(find_name(questions, answer.result_type), called_slots, errors, obstacle, warnings)
 end
 
 function read_answer(questions::Questions, slot::String)
@@ -138,22 +139,65 @@ function read_answer(questions::Questions, slot::String)
     return endswith(slot, ')') ? Compiler.read_function_answer(program, get_answer_text(questions, slot)) : Compiler.ask_layout(program, Compiler.get_number!(program.names, slot))
 end
 
-get_error_nodes(questions::Questions, slot::String) = read_answer(questions, slot).error_nodes
-
 is_c_slot(slot::String) = startswith(slot, Compiler.C_SLOT_START)
 is_type_slot(slot::String) = startswith(slot, Compiler.TYPE_SLOT_START)
+is_selection_slot(slot::String) =
+    any(start -> startswith(slot, start), (Compiler.SELECT_SLOT_START, Compiler.METHODS_SLOT_START, Compiler.OPEN_SLOT_START, Compiler.BOXED_SLOT_START,
+                                          Compiler.HAS_SLOT_START))
 
-"Whether a slot has no definition, and the compiler makes its code from the slot itself: a C function, or the description of a type."
-is_made_slot(slot::String) = is_c_slot(slot) || is_type_slot(slot)
+"""
+The name of a row of the table of selections in the record of a test: `selected f(M)`, with the type at each place of the call when it ran.
+`select` is the slot `select f(T)` of a call, or `has f(T)` of a `hasmethod`.
+"""
+function make_selected_name(select::String, type_slots)
+    call = select[findfirst(' ', select)+1:end]
+    return string(Compiler.SELECTED_NAME_START, call[1:findfirst('(', call)], join((chopprefix(slot, Compiler.TYPE_SLOT_START) for slot in type_slots), ", "), ")")
+end
 
-"The slots without a definition that the functions in some slots need."
-get_made_slots(checks::Dict{String,Check}, slots) =
-    Set(called_slot for slot in slots for check in (checks[slot],) if check isa FunctionCheck for called_slot in check.called_slots if is_made_slot(called_slot))
+is_selected_name(name::AbstractString) = startswith(name, Compiler.SELECTED_NAME_START)
 
-"Add a check without errors for each slot without a definition that the functions of a program need, because its code has a key and a slot too."
-add_made_slots!(checks::Dict{String,Check}) = foreach(slot -> checks[slot] = MADE_SLOT_CHECK, get_made_slots(checks, collect(keys(checks))))
+"""
+Whether a slot has no definition, and the compiler makes its code from the slot itself: a C function, the description of a type, a slot
+behind a call with values of open types, or the default constructor of a struct.
+"""
+is_made_slot(slot::String) = is_c_slot(slot) || is_type_slot(slot) || is_selection_slot(slot) || startswith(slot, Compiler.NEW_SLOT_START)
 
-const MADE_SLOT_CHECK = FunctionCheck(nothing, [], [], nothing)
+"""
+The slots without a definition that the functions in some slots need, and the slots without a definition that the code of these needs in turn, such as
+the block and the entries behind a call with values of open types.
+"""
+function get_made_slots(checks::Dict{String,Check}, slots)
+    found = Set{String}()
+    waiting = [called_slot for slot in slots for check in (checks[slot],) if check isa FunctionCheck for called_slot in check.called_slots if is_made_slot(called_slot)]
+    while !isempty(waiting)
+        slot = pop!(waiting)
+        slot in found && continue
+        push!(found, slot)
+        check = get(checks, slot, nothing)
+        check isa FunctionCheck && append!(waiting, filter(is_made_slot, check.called_slots))
+    end
+    return found
+end
+
+"A check without errors for a slot without a definition. Its called slots are those of its code."
+make_made_check(questions::Questions, slot::String) = FunctionCheck(nothing, filter(!=(slot), last(get_llvm_text(questions, slot))), [], nothing, [])
+
+"""
+Add a check for each slot without a definition that the functions in some slots need, also through the code of another such slot, because its code has a
+key and a slot too. Return the slots of the new checks.
+"""
+function add_made_checks!(checks::Dict{String,Check}, questions::Questions, slots)
+    added = String[]
+    waiting = collect(get_made_slots(checks, slots))
+    while !isempty(waiting)
+        slot = pop!(waiting)
+        haskey(checks, slot) && continue
+        check = checks[slot] = make_made_check(questions, slot)
+        push!(added, slot)
+        append!(waiting, filter(is_made_slot, check.called_slots))
+    end
+    return added
+end
 
 """
 Check each definition of a program, with no answer from before.
@@ -161,7 +205,7 @@ Check each definition of a program, with no answer from before.
 check_program(program::Program) = @lock COMPILER_LOCK begin
     questions = use_program!(Questions(), program)
     checks = Dict{String,Check}(slot => make_check(questions, slot) for slot in keys(program.definitions))
-    add_made_slots!(checks)
+    add_made_checks!(checks, questions, collect(keys(checks)))
     LAST_CHECKS[] = (checks, questions)
     return checks
 end

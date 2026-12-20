@@ -24,7 +24,7 @@ Two forms cover each message:
 | server in Julia | compiler | a call of machine code in the same process | the arguments and the result of a function of the compiler ([CompilerMachine.c](../../src/CompilerMachine.c)) |
 | a server | LLVM, SQLite | the library, in the process | a text for LLVM and an object file; queries |
 | a server | `giulia run-tests`, `run-functions`, `compare-test-runs` | the input and the output of the new process | the header, a slot and a place for each entry of the program table, the tests; then an answer for each test |
-| run process | a copy for each test | `fork`, and memory that both share | the marks of the functions that ran, which are known after each outcome |
+| run process | a copy for each test | `fork`, and memory that both share | the marks of the functions that ran, and the new rows of the table of selections, which are known after each outcome |
 | a server | a program that runs | the connection of the command `giulia run`, which stays open | at the start the state and the code file; then a message for each new program, with the entries that changed. The program answers each message with one byte. |
 | a server | git | processes of the command `git` | commits and files, for `load` |
 

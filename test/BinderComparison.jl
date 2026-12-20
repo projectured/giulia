@@ -85,7 +85,7 @@ function find_name_readers(checked)
     is_reader(question) = question.kind != Compiler.ASK_NAME_ROLE && any(number -> program.questions[number].kind == Compiler.ASK_NAME, question.reads[1:2:end])
     has_open_field(slot) = any(startswith('.') ∘ (name -> replace(name, r"^\.var\"~" => "")), find_content_names(checked.program.definitions[slot]))
     return [(question.kind, slot) for question in program.questions if is_reader(question)
-            for slot in (program.names.texts[question.name],) if !(question.kind == Compiler.ASK_FUNCTION && has_open_field(slot))]
+            for slot in (program.names.texts[question.name],) if !(question.kind in (Compiler.ASK_FUNCTION, Compiler.ASK_LOCAL_FACTS) && has_open_field(slot))]
 end
 
 "Choose a random command and its input for a program. The command has its name first."

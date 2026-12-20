@@ -16,12 +16,20 @@ A program holds structs, abstract types, functions and constants. The top level 
 | a struct that can change | `mutable struct Name` … `end`, also with `<: Supertype` |
 | an abstract type | `abstract type Name end`, or `abstract type Name <: Supertype end` |
 | a method | `function name(argument::Type)` … `end`, with an optional `::Type` after the arguments. An argument without a type has the type `Any`. An argument can be without a name, as `::Label`. |
+| a method of a type | `function Name(argument::Type)` … `end`, where `Name` is a struct. A method that calls `new(...)` is an inner method, and it stands inside its struct, after the fields. |
 | a function without a method | `function name end` |
 | a constant | `const NAME = value`, where the value is an integer, `true`, `false` or a text |
 
 A function can have many methods. A method fits a call when each type of the call is a subtype of the type of the method at its place. Of the
 methods that fit, the one wins that accepts the fewest types. The compiler selects it before the program runs
 ([decision 101](../../design/architecture-decisions.md#101-a-call-with-exact-types-gets-its-method-from-the-compiler)). Two methods that fit without a winner are an error that names both, also when Julia selects one of them.
+
+A struct without an inner method has a default constructor: a method with the types of the fields, as in Julia. A call of a struct selects from
+its methods and the default constructor, as each other call does
+([decision 109](../../design/architecture-decisions.md#109-a-method-of-a-type-is-a-method-of-its-struct-and-the-default-constructor-is-one-of-them)).
+A method with exactly the types of the fields takes the place of the default constructor, so it must call `new`. The text of a struct holds its
+inner methods after the fields, as Julia reads them, and a method inside a struct that does not call `new` stands after the struct
+([decision 110](../../design/architecture-decisions.md#110-a-method-that-calls-new-stands-inside-its-struct-in-the-text)).
 
 A function whose name starts with `test_` and that has no argument is a test. A test must give a `Bool`.
 
@@ -43,7 +51,13 @@ A function whose name starts with `test_` and that has no argument is a test. A 
 | `Cvoid` | only as the result type of a `ccall` |
 
 `Any`, an abstract type and a union are *open* types: their values can have more than one type. Each other type is *exact*. An operation, a
-field and a call need a value of an exact type. So a program tests a value of an open type before it uses it. The checker knows the type of a
+field need a value of an exact type. So a program tests a value of an open type before it uses it. A call with a value of an open type selects
+its method when the program runs
+([decision 106](../../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). When
+such a call can fit two methods without a winner, the answer of an edit has a warning, and the run stops there for such values
+([decision 112](../../design/architecture-decisions.md#112-a-call-that-can-stop-the-run-for-two-methods-without-a-winner-gets-a-warning)).
+`===` compares two values of open types as Julia does
+([decision 108](../../design/architecture-decisions.md#108--with-two-values-of-open-types-compares-them-by-the-descriptions-of-their-types)). The checker knows the type of a
 variable behind a test: `isa`, `=== nothing`, `!`, `&&`, `||`, and a guard such as `x isa Label || return 0`
 ([decision 102](../../design/architecture-decisions.md#102-the-checker-knows-the-type-of-a-variable-behind-a-test)).
 
@@ -73,8 +87,9 @@ place of an open type is an address also, and a number there gets a box
 | an operator | `+`, `-`, `*`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `&&`, `\|\|`, `!`, `&`, `\|`, `<<`, `>>>` |
 | a function for numbers | `div`, `rem`, `xor` |
 | a change of the type of a number | the type as a function, such as `Int(x)` and `UInt8(x)`. A number that does not fit ends the run. |
-| a new struct | the name of the struct with a value for each field |
+| a new struct | the name of the struct with a value for each field, or with the values of one of its methods; `new(...)` with a value for each field in a method of the struct |
 | a type | `value isa Label`, `typeof(value)`, and the value `nothing` with the test `value === nothing` |
+| the question for a method | `hasmethod(f, Tuple{T...})` with the name of a function or of a struct with an inner method, and with written types or `typeof(x)` of a variable ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)) |
 | a field | `value.field` |
 | an array | `T[]`, `[a, b]`, `values[index]`, `length`, `push!`, `pop!`, `copy` |
 | a text | `codeunit`, `ncodeunits`, `==`, and `String(copy(bytes))` |
@@ -113,6 +128,7 @@ no error of its own, and it can not run.
 | ``write a constant as `const NAME = value`, …`` | a constant with a computed value |
 | ``write a loop as `for name in first:last`, …`` | another form of loop |
 | ``write a call of C as `ccall((:name, LIBRARY), …)`, …`` | another form of `ccall` |
+| ``write `hasmethod(f, Tuple{T...})` with the name of a function …`` | another form of `hasmethod` |
 | ``write a function as `function name(argument::Type)`, …`` | a function without a name, a name with a module such as `Base.f`, or `where` |
 | ``write each argument as `name` or as `name::Type` `` | a default value, `...` or a keyword in the arguments |
 | ``… needs a value of an exact type, … gives …; test it with `isa` first`` | a use of a value of an open type without a test |
@@ -129,7 +145,7 @@ Each of them has a plan:
 
 | Not in the language | Plan |
 | --- | --- |
-| a call that selects its method in the run, methods of a type, `hasmethod`, closures, type parameters | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
+| closures, type parameters, a function as a value | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
 | a field by its name on a value of an open type | [a-field-is-found-by-its-name.md](../../../plan/pending/a-field-is-found-by-its-name.md) |
 | macros | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
 | floats, dictionaries, exceptions, closures, keywords and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
@@ -140,7 +156,23 @@ Each of them has a plan:
 
 ## Limits of today
 
-- A call, `===` with two values, and `objectid` need values of exact types. The planned part 3 of
-  [the plan of the calls](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) selects the method of a call with a value of an open type when the program runs.
+- `objectid` needs a value of an exact type.
+- An inner method in another group than its struct stands alone in the text of its group. The language reads this text, and Julia does not.
+  Only a `move` or a merge puts an inner method there, because a new method of a struct goes into the group of the struct.
+- A method inside a struct that does not call `new` is a method of the struct as one outside of it, so the struct keeps its default constructor.
+  Julia gives such a struct no default constructor, so only a call that stops in Julia gives another result.
+- A program can not have a function with the name `new`, because `new` is a function of the language. Julia allows it outside of a struct.
+- The default constructor takes a value of an open type only when its type is that of the field. Julia converts such a value, such as an
+  `Int32` for a field `Int`, and the run then stops, because no method fits.
+- A call with values of open types calls the run process each time, also when its table has the row. Part 6 of
+  [the plan of the calls](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) measures whether the code of the caller must
+  read the table itself.
+- `hasmethod` stops the run for two methods without a winner, where Julia gives `false`. The rule of the language finds no winner for some pairs
+  where Julia finds one, so it does not give `false`. With written types, the compiler refuses such a question.
+- `hasmethod` of a struct with the default constructor is refused. Julia gives `true` for each type that the default constructor converts.
+- A `hasmethod` with `typeof` of a value of an open type takes no union at another place.
+- A warning for two methods without a winner comes from the meets of the call and two methods. It can name meets where a third method wins
+  for each list of exact types below them, as `Test.detect_ambiguities` of Julia does. A call gets warnings for at most 64 lists of meets.
+- `giulia explain` has no traced code of the slots behind a call with values of open types. Part 5 of the same plan adds it.
 - A request of an instance gives back no value of an open type, of `Nothing` or of `DataType`.
 - The language takes no union that a variable makes from two types, except a union with `Nothing`.

@@ -86,7 +86,8 @@ function compute_request(program::Program, name::Int)
             answer.arguments = request.arguments
             answer.layout = compute_request_layout(program, checker, length(request.arguments))
             writer = ModuleWriter(program, [request.tree.name], [""], Int[], UInt8[], UInt8[])
-            function_answer = FunctionAnswer(0, Int[], String[], 0, checker.called_slots, write_request_code(checker, answer.layout), Int[], Int[])
+            function_answer = FunctionAnswer(0, Int[], String[], 0, checker.called_slots, write_request_code(checker, answer.layout), Int[], Int[],
+                                             Int[], String[])
             add_function!(writer, function_answer, 1, "define ", " #0 ")
             answer.code = write_code(program, writer.slots, finish_module!(writer))
             if program.needed != 0
@@ -180,7 +181,7 @@ end
 # ------------------------------------------------------------------------------------------------------------------------------- the reader
 
 function read_request(code::String, names::TextTable, variables::Vector{Int}, types::Vector{Int})
-    reading = Reading(code, names, "", Definition[], Int[], String[])
+    reading = Reading(code, names, "", Definition[], Int[], String[], Int[])
     request = RequestReading(reading, make_node(NODE_NONE, 0, Node[]), Int[], false)
     lexer = read_tokens(code, names)
     parser = make_parser(code, names, lexer.tokens)

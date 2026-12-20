@@ -1,5 +1,6 @@
 # Runs the tests of a program with the run process, `giulia run-tests`, and keeps their results. `runtime/TestRun.c` describes the numbers that the two
-# processes send. A result holds again in each program in which the functions that ran have the same code.
+# processes send. A result holds again in each program in which the functions that ran have the same code, and the calls with values of open types select
+# the same methods.
 
 const TEST_SIGNATURE = "Bool"                # a test has no argument and gives a Bool
 const TEST_TIME_LIMIT = 1000000              # microseconds of processor time for each test
@@ -50,13 +51,14 @@ function describe_run_fault(bound::BoundProgram, fault::RunFault)
     return describe_broken_condition(bound.program, definition, get_text(bound.program.names, fault.slot), fault.kind, fault.place, fault.text)
 end
 
-# The result of a test. `used` has each slot whose function ran, also when the test did not end. `signal` is that of a crash, and `fault` says why a test
-# stopped. The slots are names in the memory.
+# The result of a test. `used` has each slot whose function ran, also when the test did not end. `selections` has the name `selected f(M)` of each method
+# that a call with values of open types selected. `signal` is that of a crash, and `fault` says why a test stopped. The slots are names in the memory.
 struct TestResult
     test::Int
     outcome::Int
     signal::Int
     used::Vector{Int}
+    selections::Vector{Int}
     fault::RunFault
 end
 
@@ -121,7 +123,7 @@ function run_and_keep_tests!(program::Program, tests::Vector{Int}, compiled::Vec
     for slot in use.compiled
         push!(compiled, slot)
     end
-    results = run_tests(use, reached, tests)
+    results = run_tests(program, use, reached, tests)
     keep_results!(program, results)
     return results
 end
@@ -156,7 +158,7 @@ end
 # --------------------------------------------------------------------------------------------------------------------------- the run
 
 # Run tests with the code that `use_code!` gave for the slots `reached`, which has the slots of the tests.
-function run_tests(use::CodeUse, reached::Vector{Int}, tests::Vector{Int})
+function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::Vector{Int})
     slots = make_number_map()
     numbers = make_number_map()
     largest = 0
@@ -188,16 +190,33 @@ function run_tests(use::CodeUse, reached::Vector{Int}, tests::Vector{Int})
     while place <= length(words)
         used = Int[]
         for offset in 1:words[place + 7]
-            push!(used, find_value(slots, words[place + 7 + offset]))
+            push!(used, find_value(slots, words[place + 8 + offset]))
         end
         size = words[place + 6]
-        start = place + 8 + words[place + 7]
+        selections_start = place + 9 + words[place + 7]
+        start = selections_start + words[place + 8]
+        selections = read_selections(program, slots, words, selections_start, start)
         text = read_memory(get_text_address(ending.output) + 8 * (start - 1), size)
         fault = read_run_fault(slots, words[place + 3], words[place + 4], text)
-        push!(results, TestResult(find_value(slots, words[place]), words[place + 1], words[place + 2], used, fault))
+        push!(results, TestResult(find_value(slots, words[place]), words[place + 1], words[place + 2], used, selections, fault))
         place = start + div(size + 7, 8)
     end
     return results
+end
+
+# The names of the selections of a test, from the numbers of its rows between two places: the slot of `select`, the number of the types, and the types.
+function read_selections(program::Program, slots::NumberMap, words::Vector{Int}, first::Int, after::Int)
+    selections = Int[]
+    place = first
+    while place < after
+        types = Int[]
+        for offset in 1:words[place + 1]
+            push!(types, find_value(slots, words[place + 1 + offset]))
+        end
+        push!(selections, make_selected_name(program.names, find_value(slots, words[place]), types))
+        place = place + 2 + words[place + 1]
+    end
+    return selections
 end
 
 # The 64-bit numbers whose bytes a text has.
@@ -223,10 +242,30 @@ function is_kept(program::Program, result::TestResult)
     return true
 end
 
+# The question whose answer is the key of a name of a run: the code of a slot, or the selection of the call `f(M)` of a name `selected f(M)`.
+function get_key_kind(program::Program, name::Int)
+    if is_selected_name(program.names, name)
+        return ASK_SELECTION
+    end
+    return ASK_CODE
+end
+
+function get_key_name(program::Program, name::Int)
+    if is_selected_name(program.names, name)
+        return get_selected_call(program.names, name)
+    end
+    return name
+end
+
+# The number of the key of a name of a run in the store, or 0 when the store does not have it.
+function find_name_key!(program::Program, name::Int)
+    return find_question_answer!(program, get_key_kind(program, name), get_key_name(program, name))
+end
+
 # The kept result of a test, or a result with the outcome -1.
 function find_kept_result(program::Program, test::Int)
     store = program.store.store
-    none = TestResult(test, 0 - 1, 0, Int[], make_no_fault())
+    none = TestResult(test, 0 - 1, 0, Int[], Int[], make_no_fault())
     key = find_question_answer!(program, ASK_CODE, test)
     if key == 0
         return none
@@ -241,11 +280,16 @@ function find_kept_result(program::Program, test::Int)
     end
     for index in 1:length(runs)
         used = Int[]
+        selections = Int[]
         codes = [store.machine]
         for number in lists[index]
-            slot = load_name!(program, number)
-            push!(used, slot)
-            push!(codes, find_question_answer!(program, ASK_CODE, slot))
+            name = load_name!(program, number)
+            if is_selected_name(program.names, name)
+                push!(selections, name)
+            else
+                push!(used, name)
+            end
+            push!(codes, find_name_key!(program, name))
         end
         statement = prepare_query!(store, QUERY_RESULT, "SELECT outcome FROM results WHERE run = ? AND codes = ?")
         bind_number!(statement, 1, runs[index])
@@ -253,7 +297,7 @@ function find_kept_result(program::Program, test::Int)
         if next_row!(statement)
             outcome = read_number_column(statement, 1)
             end_rows!(statement)
-            return TestResult(test, outcome, 0, used, make_no_fault())
+            return TestResult(test, outcome, 0, used, selections, make_no_fault())
         end
     end
     return none
@@ -268,6 +312,9 @@ function keep_results!(program::Program, results::Vector{TestResult})
             for slot in result.used
                 push!(numbers, store_name!(program, slot))
             end
+            for name in result.selections
+                push!(numbers, store_name!(program, name))
+            end
             sort_numbers!(numbers)
             test = store_question_answer!(program, ASK_CODE, result.test)
             statement = prepare_query!(store, QUERY_ADD_RUN, "INSERT OR IGNORE INTO runs (test, slots) VALUES (?, ?)")
@@ -280,7 +327,8 @@ function keep_results!(program::Program, results::Vector{TestResult})
             run = take_number!(statement)
             codes = [store.machine]
             for number in numbers
-                push!(codes, store_question_answer!(program, ASK_CODE, load_name!(program, number)))
+                name = load_name!(program, number)
+                push!(codes, store_question_answer!(program, get_key_kind(program, name), get_key_name(program, name)))
             end
             statement = prepare_query!(store, QUERY_ADD_RESULT, "INSERT OR REPLACE INTO results VALUES (?, ?, ?)")
             bind_number!(statement, 1, run)

@@ -13,8 +13,8 @@ const COMPILE_TEXT = """
             append_number_field!(bytes, reading.error_lines[index])
             append_field!(bytes, reading.error_messages[index])
         end
-        for definition in reading.definitions
-            set_definition!(program, definition.slot, get_text_part(text, definition.first, definition.last))
+        for index in 1:length(reading.definitions)
+            set_definition!(program, reading.definitions[index].slot, get_read_definition_text(reading, index))
         end
         update_program!(program)
         for definition in reading.definitions

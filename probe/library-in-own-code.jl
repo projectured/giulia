@@ -104,7 +104,7 @@ function compute_sum(items::Vector{Int})
     return total
 end
 
-# The width of a row of floats in the code of Julia on this processor: 8 with AVX-512, 4 with AVX2.
+# The width of a row of floats. Julia has 8 with AVX-512 and 4 with AVX2, and Giulia has 8 on each processor (decision 10 of the plan).
 const LANES = 8
 
 # Julia adds a short list in its order, and a long one in halves, down to parts of at most 1,024 elements.
