@@ -1297,8 +1297,10 @@ files (d8cb361). The merge of `origin/main` at 95e583e had conflicts in 10 files
 - [x] The merge of `origin/main` at 20596cc, which came during the first merge. Its decision 115 comes before 116.
 - [x] The merge of `origin/main` at 2b3d62c, with step 6 of the conditions. Its decision 116 comes first, so the decision of this plan is 117.
 - [x] The merge of `origin/main` at 41347e7, with the fix of the made slot by the session of the library plan.
-- [ ] The 40 files, with the memory limit of 3,500 MB. The run of 2026-12-20 with 6 processes: 39 pass with 71,968 checks. ExplanationTest
-  stays below 3,500 MB, and SeedTest and the clone tests pass. Two faults of `main` came up:
+- [x] The 40 files, with the memory limit of 3,500 MB. The run of 2026-12-20 with 6 processes: 39 pass with 71,968 checks. ExplanationTest
+  stays below 3,500 MB, and SeedTest and the clone tests pass. The run after the merge of 41347e7 (01442e3): 39 pass with 72,006 checks,
+  and InstanceComparisonTest has the difference of the third item below. After its fix, InstanceComparisonTest passes, and the 5 files that use
+  the random generator of the language pass with 201 checks. Two faults of `main` and one fault of this branch came up:
   - The runner crashed with `EPIPE` in a run with 2 processes on 2 cores: after a file went over its time, [Workers.jl](../../test/Workers.jl)
     wrote its question for the tasks that wait to a job that had ended. The runner now takes a closed input as an answer
     (`ask_for_waiting_tasks`).
@@ -1317,6 +1319,10 @@ files (d8cb361). The merge of `origin/main` at 95e583e had conflicts in 10 files
     the arguments, the default values and the keywords with `make_arguments_text`, the same function as `make_function` (0726100), so the new
     text has the same methods. The difference stays for an edit that removes a method: Julia keeps the method, and the language removes it,
     because the program is its text. The comparison makes no such edit.
+  - A first run of 20 rounds after this fix: 19 pass, and the round of seed 1002 stops in the model with `DomainError` of `sqrt`. The random
+    programs of `main` call `sqrt`, and the model of an instance took only 5 kinds of exceptions as a stop. It now also takes `DomainError`,
+    `StringIndexError`, `CodePointError` and `InvalidCharError`, as `LanguageRun.jl` does (5ed59c5). The comparison `language` checks the
+    reasons of these stops. The round of seed 1002 then passes.
 - [ ] The proof of 200 rounds of the comparison `instances`, because the print of the instance changed.
 
 ## 11. The proof and the measures
