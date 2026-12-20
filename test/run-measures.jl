@@ -60,12 +60,14 @@ get_server_process(server::CountedServer) = only(process.id for process in list_
 
 """
 Start a server in a new folder under the counter, call the function with it, and stop the server and each process under it. Each server gets the
-same seed, so each run of an edit gives the same numbers to its new things.
+same seed, so each run of an edit gives the same numbers to its new things. An exact run gives the server and each process under it fixed
+addresses: with random addresses, the instructions of the edit of the example differ by up to 0.5 % from run to run.
 """
 function with_counted_server(action)
     folder = mktempdir()
     path = joinpath(folder, "counts")
-    counter = open(pipeline(addenv(`$COUNTER_PATH $path $(get_server_program()) start $folder`, "GIULIA_SEED" => "1"); stderr))
+    options = IS_EXACT ? ["--fixed-addresses"] : String[]
+    counter = open(pipeline(addenv(`$COUNTER_PATH $options $path $(get_server_program()) start $folder`, "GIULIA_SEED" => "1"); stderr))
     try
         startswith(readline(counter), "The server is ready.") || error("the server did not start")
         return action(CountedServer(folder, counter, path, 0))
@@ -851,12 +853,14 @@ function run_measures(mode, groups)
     get_server_program()
     commit, branch = get_commit(), read_git("rev-parse", "--abbrev-ref", "HEAD")
     println("$mode at $commit on $branch; load of the machine ", round(Sys.loadavg()[1]; digits = 1), " of ", Sys.CPU_THREADS, " hardware threads")
-    problem_count, missing_rows = 0, String[]
-    for (group, measure) in GROUPS
-        isempty(groups) || group in groups || continue
-        mode == "exact" && group in TIME_GROUPS && continue
+    chosen = [(group, measure) for (group, measure) in GROUPS if (isempty(groups) || group in groups) && !(mode == "exact" && group in TIME_GROUPS)]
+    # A count of instructions does not depend on the other work of the machine, so an exact run runs three groups at a time. A time does.
+    outcomes = asyncmap(chosen; ntasks = mode == "exact" ? 3 : 1) do (group, measure)
         time = @elapsed results = measure()
-        load = Sys.loadavg()[1]
+        return (; group, time, results, load = Sys.loadavg()[1])
+    end
+    problem_count, missing_rows = 0, String[]
+    for (; group, time, results, load) in outcomes
         add_history_lines!(get_history_path(), [HistoryLine(now(), commit, branch, mode, result.name, result.value, result.run_count, result.least,
                                                             result.largest, load, configuration) for result in results])
         println("\n$group, $(round(time; digits = 1)) s, load $(round(load; digits = 1))")

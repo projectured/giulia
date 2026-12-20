@@ -201,7 +201,8 @@ its kind, its limit, its step and its record.
 
 - An `exact` row has a number that the same commit gives again: the instructions of a request or of a run, a count, a size in bytes. The counter
   [ProcessCounts.c](../../measure/ProcessCounts.c) counts the instructions of the server and of each process under it. An exact run gives
-  each executable fixed addresses, because a call that selects its method when the program runs costs more with some addresses.
+  the server and each executable fixed addresses, because some work costs more with some addresses, such as a call that selects its method
+  when the program runs. It runs three groups at a time, because other work does not change a count of instructions.
 - A `time` row has a time, a ratio of times, or a memory that depends on the moment of the look. Other work on the machine changes it, so it has
   only a limit.
 

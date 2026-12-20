@@ -242,6 +242,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   (section 18).
 - [ ] **Step 5: the guard before each land.** The rule in `CLAUDE.md` and in the testing guide, and the proof of section 11.
   *Done when* measures 1 to 3 hold.
+  In work (section 19): the counted server of an exact run has fixed addresses, and an exact run runs three groups at a time.
 - [ ] **Step 6: the guard of each day.** The timer, the wait for a quiet machine, the finding and the report.
   *Done when* measures 4 to 6 hold, and the history has five quiet runs.
 - [ ] **Step 7: the rounds to the target.** Rounds by section 9, until each limit holds or has a reason with the word of the owner, and each
@@ -635,3 +636,14 @@ at a load of 1 to 9, on 8 cores.
 The run process tells nobody how long a search took, and no tool outside of it can see a search. A row needs a new report of the run process,
 such as a variable of the environment that makes it write the count of the searches and the longest one at its end. That is a new mechanism,
 so it waits for the word of the owner. The other rows of step 4 are done.
+
+## 19. What step 5 gave
+
+### 19.1 Decisions of the implementation
+
+- **The counted server of an exact run has fixed addresses,** as the executables have since step 3. Five exact runs of the group `cycles`
+  with random addresses gave the edit of the example 53,548,715 to 53,796,616 instructions, a range of 0.46 %, and one of the five runs
+  stopped. With fixed addresses, five runs gave 53,574,189 to 53,615,772, a range of 0.078 %, and the edit with 10,000 functions differed by
+  300 instructions. No record moved out of its step.
+- **An exact run runs three groups at a time.** A whole exact run took 173 s on 8 cores at a load of 3 to 8 with one group at a time, and
+  91 s at a load of 7 to 9 with three. A run of the times keeps one group at a time.
