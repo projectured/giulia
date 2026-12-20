@@ -658,8 +658,11 @@ so it waits for the word of the owner. The other rows of step 4 are done.
 
 - **Measure 1** held in one run: 91 s on 8 cores at a load of 7 to 9.
 - **Measure 2:** the first two of the 20 exact runs of b4b62e7 ended with each rule held. The owner asked to stop at a safe point, so the run
-  stopped there. [proof-runs.sh] runs 10 exact runs alone and 10 beside a loop of all test files.
+  stopped there. [guard-proof-runs.sh](../../probe/guard-proof-runs.sh) runs 10 exact runs alone and 10 beside a loop of all test
+  files.
 - **Measure 3:** ten changes with a known cost, two of each kind of section 11, are written and apply to b4b62e7, one at a time in a detached
   worktree: LLVM with `default<O1>`; 40 more steps in each new value in pages; the reader and the text for LLVM each two times; a count of
   `texts` in each request and of `records` in each edit; a table of 4,096 bytes in the small run process and one more page before the code of
   an executable; the first search after 320 MB; 8 MB that an executable writes at its start. No run of them started yet.
+  [guard-proof-change.py](../../probe/guard-proof-change.py) applies one change, and
+  [guard-proof-changes.sh](../../probe/guard-proof-changes.sh) runs the exact run for each one.
