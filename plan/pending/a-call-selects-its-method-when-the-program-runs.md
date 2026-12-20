@@ -983,3 +983,38 @@ So `hasmethod(f, Tuple{T...})` is true when the methods whose types are above `T
   - The traced code of `select`, `open` and `boxed`, and the comparison and the description of a value of an open type: two values are the same
     when they have one type and the same value of this type. The server gives the comparison the type of each slot `type X` of the program,
     because a value of an open type can have each of them. The details come before the code of 5.4.
+  - **What the report does now** (a probe on 2026-12-20 with `abstract type Shape`, `area(::Box)`, `area(::Ring)`, and a call `area(shape)` in a
+    loop): the server in Julia stops with "type AbstractTypeDefinition has no field `fields`", and the server in the language gives a segmentation
+    fault in the traced run. Three gaps cause it:
+    - The code of `open f(M)` and of `boxed f(M)` holds a copy of a small method. A traced run uses this code, so a changed method that a call
+      selects runs without its trace, and the comparison does not see its call.
+    - A call that selects is no changed call. So a new method that wins, or a method that is gone, changes the run, and the report says only
+      "the two runs differ, and no changed function did it".
+    - The comparison has no kind for a value of an open type, and the servers send no type for it.
+  - **The details** (proposals of the assistant, written on 2026-12-20 before the code):
+    - **The traced code of `open f(M)` and of `boxed f(M)`** calls the method through the table, with no copy. So the traced code of the method
+      runs in the traced table, and it tells the machine the start and the end of its call.
+    - **The traced code of `select f(T)`** tells the machine the start and the end of the call, as a function does: its arguments are the
+      pointers that it gets, and its result is the result of the entry. It notes no expression.
+    - **A changed block makes its call a changed call.** When the block of `methods f(T)` is not the same in both programs, the server marks
+      `select f(T)` as changed. Only then does `select f(T)` get its traced code. Else its normal code serves both tables, because it holds no
+      copy. So the report names a call `area(Circle(1))` that selects another method than before, with both results.
+    - **A call of `select f(T)` is a call of `f`.** The report names it with the name of the function and the values of its arguments. When a
+      list of calls has the call of the method right after the call of `select f(T)` that called it, with the same arguments, it is one call of
+      the program, so the list shows it once. The arguments of `select f(T)` have no names, so a place in them starts with `argument 1`.
+    - **The kind `TYPE_OPEN`** in the comparison is the kind of `Any`, of an abstract type and of a union, with no fields and a size of 8
+      bytes. **`TYPE_DATA_TYPE`** is the kind of `DataType`.
+    - **Two values of an open type are the same** when the 8 bytes before each value have the same type number and the values are the same as
+      values of this type. The comparison reads a value as the print does (`read_open_value` of `runtime/Print.c`): a text, an array and a
+      struct that can change are the address in the place, and each other value is in a box at this address. Two values of other types are a
+      difference, and the description of each value uses its own type. Two values of `DataType` are the same when their descriptions have the
+      same own type number.
+    - **The way to a place** goes through a value of an open type with the type of the value.
+    - **The types that the server sends** are the types that the functions that ran reach, with each type that they hold, and not each slot
+      `type X` of the program. A value can only have a type whose number the code that ran writes, when it makes the value or puts it in a box,
+      so these are all the types that a value can have. The server knows them already for the descriptions in the tables of the traced run.
+    - **The walk of the callers** goes through `select`, `methods`, `open` and `boxed` in both servers, so a function that calls a changed method
+      through a selection gets its traced code, and the report lists it among the callers.
+    - **Tests** with both servers: a changed method that a call selects; a result of an open type with another type and with another value
+      of the same type; a field of an open type that the call writes; a new method that wins; a method that is gone; the callers of a call that
+      selects. The answers of the two servers must be the same.
