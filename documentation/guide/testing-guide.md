@@ -115,6 +115,9 @@ Some kinds of tests are special:
   `GIULIA_EXECUTABLES`, the comparison `executables` writes each file and each call into a folder, and
   [executables-in-container.sh](../../probe/executables-in-container.sh) runs these calls again in a container of `podman`.
   [executable-measures.jl](../../probe/executable-measures.jl) builds the compiler as a file and measures the build, the size and the speed.
+  [measure-spread.jl](../../probe/measure-spread.jl) shows which numbers of a run are the same in each run, alone and beside the test files, with
+  [process-counts.c](../../probe/process-counts.c), which counts the instructions, the processor time and the largest memory of a process and of
+  each process that it starts.
 - **The documents:** [DocumentationTest.jl](../../test/DocumentationTest.jl) checks the header and the links.
 
 ## The random comparisons

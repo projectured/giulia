@@ -1,8 +1,8 @@
 # The system is as good as Julia, and a guard keeps each gain
 
 > **Status (2026-12-20):** written after a discussion with the owner, who made decisions 1 to 3 of section 2 on 2026-12-20. Approved by the
-> owner on 2026-12-20 ("yes, approved, commit it and start step 1"). Step 1 started. The decisions that section 2 marks as proposals are the
-> assistant's, and the owner approved them with the plan.
+> owner on 2026-12-20 ("yes, approved, commit it and start step 1"). Step 1 is done (section 15). The decisions that section 2 marks as
+> proposals are the assistant's, and the owner approved them with the plan.
 
 ## 1. The goal
 
@@ -128,7 +128,8 @@ The limits in this table are those of the plans that made the measures. This pla
 
 ## 6. The programs of the measure
 
-A program of the measure is one file of the language in `measure/`. Stock Julia runs the same file. Each program has one function that does
+A program of the measure is one file of the language in `measure/`. Stock Julia runs the same file. The parts that each program shares, the
+count of the rounds from the command line and the print of the number, are in `measure/Rounds.gl`, and both systems read it first. Each program has one function that does
 the same work a given number of rounds, and gives a number that depends on each result. The number must be equal in both systems, so a
 program that computes another thing in Giulia fails its test.
 
@@ -213,13 +214,13 @@ A round removes one cost. It has the same parts each time:
 |---|---|---|---|---|
 | | | | | |
 
-The first lines of the report are known today: the four rows of section 3, after step 2 measures them again.
+The first lines of the report are known today: the four rows of section 3 and the rows of section 15.6, after step 2 measures them again.
 
 ## 10. The steps
 
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit.
 
-- [ ] **Step 1: the probe of the exact numbers.** `probe/measure-spread.jl` runs three kinds of work 20 times alone and 20 times beside the
+- [x] **Step 1: the probe of the exact numbers.** Done 2026-12-20, section 15. `probe/measure-spread.jl` runs three kinds of work 20 times alone and 20 times beside the
   test files: an executable of a program, the compiler as an executable, and a fixed list of requests to a server with 10,000 functions. It gives
   the range of the instructions, the processor time, the time, the largest memory and the memory that a process has alone. It checks the two rules
   of section 6 in Giulia and in stock Julia, with `Fibonacci.gl` and `BinaryTree.gl`.
@@ -301,3 +302,123 @@ The limits are proposals of the assistant.
 - **The work fits the programs of the measure and not real programs.** The compiler stays the largest program of the set, and each new part
   of the language adds a program.
 - **A round and another plan change the same files.** Part 2 of each round looks for this first.
+
+## 15. What step 1 gave
+
+**The probe.** [measure-spread.jl](../../probe/measure-spread.jl) runs three kinds of work 20 times alone and 20 times beside the test files,
+and then the two programs of section 6 in both systems. [process-counts.c](../../probe/process-counts.c) counts each run: the instructions in
+user mode, the processor time, the time and the largest memory of the process and of each process that it starts. A line at a signal gives the
+counts of a part of a run, such as the list of requests. The run of 2026-12-20, at 7bd1294 with the probe: one job of 8 cores, the addresses of
+Linux at random, the load 6.9 to 9.5 alone and 8.4 to 9.3 beside the test files in 3 processes. The second half of each table below is "beside".
+
+The three kinds of work:
+
+- **the Fibonacci executable:** `measure/Fibonacci.gl` with 2,000 rounds;
+- **the compiler executable:** the compiler as an executable compiles its own source, as in
+  [executable-measures.jl](../../probe/executable-measures.jl), whose program is now in the helper file `test/CompilerExecutable.jl`;
+- **the list of requests:** five edits of `wrap`, four queries and one `test`, to a server in the language with 10,000 functions, each of which
+  reaches `wrap`. The count starts after the first edit and three more.
+
+### 15.1 The ranges
+
+The range is the largest value less the least one, in % of the median, for 20 runs.
+
+| Work | Quantity | Median alone | Range alone | Median beside | Range beside |
+|---|---|---|---|---|---|
+| Fibonacci executable | instructions | 1,003,167,449 | 14 instructions | 1,003,167,448 | 25 instructions |
+| | processor time | 39.4 ms | 73.7 %, one run | 39.6 ms | 18.6 % |
+| | largest memory | 1,400 kB | 312 kB: 1,396 or 1,708 | 1,400 kB | the same |
+| compiler executable | instructions | 5,221,171,088 | 108 instructions | 5,221,171,094 | 78 instructions |
+| | processor time | 405.8 ms | 19.8 % | 426.0 ms | 7.2 % |
+| | largest memory | 303,046 kB | 0.46 % | 302,992 kB | 0.44 % |
+| list of requests | instructions | 13,339,586,573 | 0.0102 % | 13,339,662,022 | 0.0131 % |
+| | processor time | 1,604 ms | 18.3 % | 1,819 ms | 22.3 % |
+| | memory that the server and its holders have alone after the list | 406,808 kB | 0.003 % | 406,820 kB | 79 %, one run: 85,548 kB |
+
+The time from the start to the end follows the processor time in each row. The count of the instructions does not depend on the load, and the
+test files beside it change its median by 0.0006 % at most. A time does: in the first 10 runs alone, the load fell from 9.2 to 6.9, and the median
+of the list of requests fell by 9 %. Beside the test files, the medians of the processor time grew by 0.4 % for the Fibonacci executable, 5 % for
+the compiler and 13 % for the list. The probe did not need `--fixed-addresses`: with addresses at random, the largest range of a count is 0.013 %.
+
+### 15.2 The rules of section 6
+
+The median of 5 runs with 0, R, 2R and 4R rounds, alone. The cost of a round comes from R and 2R, and again from 2R and 4R; the rule holds when the
+two are equal. The memory of the work is the largest memory with the rounds, less the largest memory without a round.
+
+| Program | System | Instructions of a round, R to 2R and 2R to 4R | Processor time of a round | The start | Memory of the work at R, 2R and 4R |
+|---|---|---|---|---|---|
+| `Fibonacci.gl`, R = 2,000 | Giulia | 501,497 and 501,497 | 19.8 and 18.6 µs | 174,362 instructions | 0 kB |
+| | Julia | 644,742 and 644,738 | 26.6 and 27.8 µs | 210,999,950 instructions, 77 ms | 0 kB |
+| `BinaryTree.gl`, R = 100 | Giulia | 2,126,966 and 2,288,313 | 263 and 217 µs | | 89,596, 179,404 and 265,932 kB |
+| | Julia | 6,001,470 and 5,878,112 | 292 and 339 µs | 198,379,498 instructions, 86 ms | 40,992, 40,960 and 41,008 kB |
+
+- **The cost of a round drops the start and the compile.** The start of stock Julia, with its compile, is 211 million instructions and 77 ms, and
+  the cost of a round of `Fibonacci.gl` is the same from R and from 2R to 6 parts in a million. So the rule of P5 holds for the instructions.
+- **A round must do the same work at each count.** In `BinaryTree.gl` the two costs differ by 7.6 % in Giulia, because the first search for free
+  memory comes between 2R and 4R, and by 2 % in Julia, with its collections. So step 3 gives each program a count R with many searches or
+  collections in each run, and the test of the programs checks that the two costs of the instructions differ by less than their step.
+- **The processor time of a round needs longer runs and a quiet machine.** At the load of 9, the two costs of a round differ by 4 to 18 %. Step 3
+  gives each program at least 1 s of work at R in the slower system, and the run of each day measures it on a quiet machine.
+- **The memory of the work holds for Julia, and not for Giulia.** Julia keeps 41 MB at each count. Giulia grows until its first search, because a
+  search starts only after a run took 256 MB of pages ([memory.md](../../documentation/package/runtime/memory.md)). So the measure takes the
+  largest memory of a run with a search, and the comparison of the two systems shows the cost of this rule: 266 MB against 41 MB.
+- **Both systems write the same number** at each count, in each run.
+
+### 15.3 The exact numbers, and the step of each unit
+
+| Number | Kind | Step | Why |
+|---|---|---|---|
+| the instructions of an executable, of the compiler and of a list of requests | exact | 0.5 % | their range is 0.013 % at most, beside the test files too |
+| the bytes of a file, of a store and of the seed | exact | 1 % | two builds of one program give the same bytes ([BuildTest.jl](../../test/BuildTest.jl)) |
+| a count, such as the functions that a build compiles or the tests that ran | exact | 0 | it is the result of the work |
+| the largest memory of an executable | exact | 2 %, and at least 512 kB | the pages of the C library that a small run touches differ: 1,396 or 1,708 kB |
+| the memory that the server and its holders have alone | time | 10 % | one run of 20 beside the test files gave 85,548 kB in place of 406,808 kB, and the probe did not find the cause |
+| a processor time and a time | time | 10 % | the medians of 10 runs differ by up to 9 % at a load of 7 to 9; measure 5 of step 6 sets the step from five quiet runs |
+
+A step of 0.5 % is 40 times the range of the instructions, and a quarter of the 2 % of the changes of measure 3, so the guard stops each change of
+2 % and no run of one commit. Decision 3 of the owner keeps the time kind for the run of each day.
+
+### 15.4 The bound of a quiet machine
+
+The probe found no quiet hour in its run. The records of `sysstat` of 9 days, with the load of each 10 minutes, give one:
+
+| Hours | Median of the load | Points with a load below 2 |
+|---|---|---|
+| 02:00 to 08:00 | 0.2 to 0.4 | 75 to 90 % |
+| 09:00 to 18:00 | 0.8 to 4.6 | 35 to 69 % |
+| 19:00 to 01:00 | 0.4 to 3.0 | 45 to 67 % |
+
+So the bound is a load below 2 of the 32 hardware threads in the last minute. The job of each day starts at 03:00, waits for this bound, and
+checks it again before each kind of work and before each pair of a run of Giulia and a run of Julia. It waits until 08:00 at most. A result
+with a load above the bound gets the mark of section 8.
+
+### 15.5 The time of one exact run
+
+**7.5 s:** a new store, the three executables with the compiler, one run of each program at R and 2R, one run of the compiler, and one count of
+the list of requests with its store of 10,000 functions. The build of the server is not in it, because the tests build it before. Measure 1 of
+section 11, 120 s, holds with room for the 15 measures of `run-measures.jl` that step 2 adds.
+
+### 15.6 Limits that do not hold on `main` today
+
+`executable-measures.jl` ran after the move of its program, with 3 runs at a load of 9 on 2026-12-20. Three of its limits do not hold. The plan of
+[the executables](a-program-becomes-an-executable.md) measured all three on 2026-12-19, and no command measured them since then:
+
+| Measure of that plan | Limit | 2026-12-19 | 2026-12-20 |
+|---|---|---|---|
+| 3. the size of a file that only gives a number | 60,000 bytes | 49,243 bytes | 151,643 bytes |
+| 1. the first build of the compiler, `set` and `build` | 2 s | 634 + 405 ms, 504 functions | 1,299 + 732 ms, 856 functions |
+| 2. a build after an edit of one function | 50 ms | 27.3 ms | 66.1 ms, a time at a load of 9 |
+
+The size is an exact number, so it grew 3.1 times in one day. The compiler as an executable has 896,033 bytes against 432,481 bytes, and its
+output for its own source has 8,815,539 bytes against 5,180,937 bytes, so the work of measure 1 also grew. Step 2 puts these rows into the
+table with their reasons, and the rounds start with them.
+
+### 15.7 First numbers against Julia
+
+These numbers come from 5 runs at a load of 9, and they are no target yet. Step 3 measures them on a quiet machine.
+
+| Program | Instructions of a round, Giulia against Julia | Processor time of a round | Memory of the work |
+|---|---|---|---|
+| `Fibonacci.gl` | 0.78 | 0.70 | 0 kB in both |
+| `BinaryTree.gl` | 0.37 | 0.64 to 0.90 | 266 MB against 41 MB, 6.5 times |
+
