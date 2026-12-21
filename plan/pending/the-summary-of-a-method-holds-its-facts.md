@@ -238,7 +238,8 @@ plan comes last.
   [section 17](#17-step-3-the-design-in-the-work).* Step 4 has the arguments; the fields are new. Value: safe edits, and facts 1, 8 and 9 need
   it. Measure 3 does not hold for this fact, and part 4 has a proposal of another limit.
   *Done when* each form of a write gives its argument or its field, and level 2 finds a write that the declaration does not have.
-- [ ] **Step 4: fact 1, terminates.** Value: a condition can not run without end. Cost: the cycles and the loops, and the check of a measure.
+- [ ] **Step 4: fact 1, terminates.** *In work, with the four parts of [section 18](#18-step-4-the-design-in-the-work).* Value: a condition
+  can not run without end. Cost: the cycles and the loops, and the check of a measure.
   *Done when* a condition that calls a method with a `while` or a cycle without a measure gets an error, and level 2 ends a run whose measure does not
   get smaller.
 - [ ] **Step 5: fact 4, the same result each time.** Value: kept results. Cost: small, after facts 2 and 5.
@@ -1022,3 +1023,92 @@ words; measure 1 and measure 3; a new seed; and the documents with one decision 
   `declares`.
 - **A new seed:** 2,156 functions and 1,712,187 bytes of code. A clone that starts from it has the same files after its second round.
 - **Checked:** all 39 test files pass, with 70,998 checks, and the four test files of the seed pass with the new seed.
+
+## 18. Step 4: the design in the work
+
+Fact 1 says that each call of a method ends. Step 4 has four parts, as the steps before it. Each point below is a proposal of the assistant,
+unless it names the owner.
+
+```julia
+function count_nodes(node::Node)           # in a cycle of calls: it calls itself
+    declares(ends, measure = node.depth)   # the measure is at least 0, and smaller at each call inside of a call
+    count = 1
+    for child in node.children             # a `for` over an array that its body does not change: it ends
+        count = count + count_nodes(child)
+    end
+    return count
+end
+
+function find_root(numbers::Vector{Int}, place::Int)
+    while numbers[place] != place          # a `while`: the compiler can not say that it ends
+        place = numbers[place]
+    end
+    return place
+end
+```
+
+- **The words** are `declares(ends, measure = <expression>)`. The example of section 5 has `terminates` and `decreases`. `ends` and `measure`
+  are the plain words of this plan, and `bound` stays free for fact 7.
+- **The fact has a yes and an unknown.** The compiler finds no method that never ends: it can not say that a loop has no last pass. A no can
+  come later from a declaration, when a use needs it.
+
+**Part 1: the data of fact 1.**
+
+- **Two new steps of the local facts.** `STEP_FOR` is a `for` over an array: it has the value of the array, and the last step of its body.
+  `STEP_WHILE` is a `while`. A `for` over a range has no step, because it ends.
+- **A `for` over an array ends when no step of its body changes the array.** The steps of the body are those after the step of the loop, to
+  its last step. A write of an array among them counts when it can change an object that the array can be, and so does a call whose summary
+  has such a write. This reads `array_changed` of step 3. **Less exact, and never wrong:** an assignment to an element counts as a write of
+  the array, and all objects that the method made are one object. So a loop over an array that the method made is unknown when its body
+  puts an element into another array that the method made. Fact 11 can make this exact later. Part 1 counts these loops in the compiler.
+- **A `while` is unknown,** with the `while` as the cause.
+- **A call** of a method whose fact is not a yes makes the fact unknown, with the call as the cause.
+- **A C function with the pure declaration ends.** A C function without it is unknown, because it can wait for the outside. **Rejected:** each
+  C function is unknown. A condition could then call no method that reaches a pure C function. **Rejected:** each C function ends. A read
+  of a pipe can wait without end.
+- **A fault ends the run.** So a method that stops with a fault ends.
+- **A method in a cycle of calls is unknown,** and the cause is its first call of a method of the cycle.
+- **The question `ASK_ENDS`** gives the value. `explain --facts` shows the fact with its cause, and the comparison `questions` compares it.
+
+**Part 2: the measure, and the rule of a condition.**
+
+- **The measure** is an expression of the arguments that gives an `Int`. It follows the rule of a condition: it only reads, it has no effect
+  outside, and it ends.
+- **The measure counts for the cycle of calls of the method.** When each method of a cycle declares a measure, and nothing else makes one
+  of them unknown, each of them has a declared yes. A measure does not count for an unknown that comes from a `while`, from a `for`, or from
+  a call of a method outside of the cycle. The run can not check these, so nothing would make such a declaration safe.
+- **The rule of a declaration reads only what the compiler finds.** The compiler does not show that the measure gets smaller: this is the
+  proof of stage 4. A measure of a method in no cycle gets a warning.
+- **The rule of a condition:** a condition that calls a method whose fact is not a yes has an error, with the cause. This is the use of the
+  owner. Part 2 counts the conditions in the programs of the tests that the rule refuses.
+
+**Part 3: the check at level 2.**
+
+- **What the run checks:** at the start of a method that declares a measure, the measure is at least 0, and it is smaller than the measure
+  of the nearest call of the same method that did not end yet. So the calls of one method inside each other have a limit. Each method of a
+  cycle with a declared yes has this limit, and each call makes a finite number of calls, so the run ends.
+- **Why the same method, and not the calling method:** the code of a method then comes from its text alone, as in the steps 2 and 3. It
+  needs no knowledge of the cycle. Stock Julia makes the same check from the text. And the check also holds when a call selects its method
+  when the program runs. **Rejected:** "smaller than the measure of the method that calls". The code of a call then depends on the cycle of
+  its target, and two methods of a cycle with the same measure have a fault at their first call.
+- **The mechanism** is the first work of part 3: a record in the frame of each call of a method that declares, and one word of the machine
+  for the newest record, or a list in the machine.
+
+**Part 4: the proof of step 4.** The comparisons `questions` and `conditions` get cycles of calls with measures and loops; measure 1 and
+measure 3; a new seed; and the documents with one decision for the step.
+
+**An open question for the owner: the measure of a `while`.** Section 8 gives a `while` the measure of its method, checked at each pass. This
+measure is an expression of the arguments, so it can get smaller only when the loop changes an object of an argument, such as a `pop!`. A
+loop that moves a variable has no such measure:
+
+```julia
+while low < high                       # the arguments do not change, so no expression of them gets smaller
+    middle = div(low + high, 2)
+    ...
+end
+```
+
+Way A is the text of section 8. Way B is a measure of the loop: a statement at the start of the body of the `while` that can read the
+variables, such as `high - low`. Way B is a new place for a statement, so it is a decision of the owner. The assistant recommends way B. Until
+the answer, a `while` stays unknown in step 4, and the way out is a `for` over a range with a `break`. The "done when" of step 4 holds without
+a measure of a `while`.
