@@ -2,7 +2,8 @@
 
 > **Status (2026-12-20):** written on the owner's direction of 2026-12-19, after step 4 of
 > [a method says what it requires and provides](../done/a-method-says-what-it-requires-and-provides.md). Approved by the owner on 2026-12-20
-> ("approve the facts plan"). Step 1 started on 2026-12-20, on the branch `facts`. It adds no fact to the list of the owner. The decisions
+> ("approve the facts plan"). Step 1 is on `main` since 2026-12-21 (8ff44b4), and step 2 is in work on the branch `facts`. The plan adds no fact to
+> the list of the owner. The decisions
 > that section 2 marks as proposals are the assistant's, and the owner approved them with the plan.
 
 ## 1. The goal
@@ -222,7 +223,7 @@ parts: the field of the fact in the summary, its question, the computation with 
 `declares`, the check at level 2, and the use. The order follows value and cost: a fact that step 4 almost has comes first, and a fact that needs another
 plan comes last.
 
-- [x] **Step 1: the frame, and fact 10.** *Done 2026-12-20 on the branch `facts`, with the six parts of
+- [x] **Step 1: the frame, and fact 10.** *Done 2026-12-20, and on `main` since 2026-12-21 (8ff44b4), with the six parts of
   [section 15](#15-step-1-the-design-in-the-work).* The summary holds facts with three values and causes; the questions of the facts; the part `declares` in the
   store, with its merge and the new form of the store; the local facts hold the declarations; `explain` shows the facts; the random comparison of the
   questions compares each fact. No fact yet but the writes of step 4. **Started 2026-12-20:** the measure of section 10 came first, with the results
@@ -230,7 +231,8 @@ plan comes last.
   of the cycles that it calls.
   *Done when* the random comparison gives no difference after 500 edits that make and break cycles, and an edit of a body reaches only the facts of
   the methods that reach it, in a test such as the one of step 4.
-- [ ] **Step 2: fact 5, no effect outside of the program.** Step 4 almost has it. Value: deterministic tests.
+- [ ] **Step 2: fact 5, no effect outside of the program.** *In work, with the four parts of [section 16](#16-step-2-the-design-in-the-work).*
+  Step 4 almost has it. Value: deterministic tests.
   *Done when* a test with an effect fails before it runs, unless it declares the outside, and level 2 ends a call of a declared method that reaches C.
 - [ ] **Step 3: fact 2, writes.** Step 4 has the arguments; the fields are new. Value: safe edits, and facts 1, 8 and 9 need it.
   *Done when* each form of a write gives its argument or its field, and level 2 finds a write that the declaration does not have.
@@ -581,7 +583,7 @@ which is my proposal.
   place of 31. The seed is made again from the build of Julia, because the code of the old seed makes a store of the form 104.
 - **The local facts** have no field for a declaration. A method with a declaration has an error, and nothing is known about a method with an
   error. The way exists: an edit of a declaration computes the body and the local facts of its method again, and no summary. The field comes
-  with the declaration of fact 1 in step 2.
+  with the declaration of fact 5 in step 2.
 - **Stock Julia** runs a method without its `declares`.
 - **Why the statement is in step 1,** against the first text of this part: without it only a test can fill the part, and the text that `show`
   gives has no place for it, so the next `set` of this text takes the part away. With it, each layer has tests with texts, and the random
@@ -613,3 +615,86 @@ after part 5.
 - **After part 5:** 8 rounds of the comparison `questions`, which are 4,000 edits, give no difference in 4,993,762 answers, and 543 edits changed
   the cycles of calls. Measure 1 holds on the 1,165 functions of the compiler: one check takes 0.432 s, the local facts 0.121 s and the
   summaries 0.026 s, which is 0.34 times, and the memory is 0.29 times. Measure 2 holds: its test passes, and `QuestionTest` has 80 checks.
+
+## 16. Step 2: the design in the work
+
+The design below is **a proposal** of the assistant, inside section 8. Step 2 has four parts, each with a commit of its own. Step 1 landed on
+`main` as 8ff44b4 on 2026-12-21, and step 2 continues on the branch `facts`.
+
+```julia
+const LIBC = "libc.so.6"
+
+function write_line(text::String)                    # fact 5: no, because `ccall` has an effect outside of the program
+    ccall((:puts, LIBC), Int32, (Ptr{UInt8},), text)
+    return nothing
+end
+
+function show_shape(shape::Shape)                    # fact 5: unknown by the compiler, because the call selects its method when
+    declares(no_outside_effect)                      # the program runs; yes by the declaration
+    return describe(shape)                           # at level 2, a method of `describe` that calls `write_line` ends the run
+end
+
+function test_shape()                                # a test declares `no_outside_effect` without a statement
+    return show_shape(Circle(1)) == "a circle"
+end
+
+function test_output()                               # fact 5: no; without the `declares`, the test has an error and does not run
+    declares(outside_effect)
+    write_line("a line")
+    return true
+end
+```
+
+**Part 1: fact 5 is the C functions only.**
+
+- **The problem:** the summary of step 4 has one answer "an effect outside" for five things: a C function without the pure declaration, `GC.gc`,
+  `fix_address!`, `free_address!`, and `objectid` of a value that can change. Section 8 gives fact 5 only the first one. A test that calls
+  `GC.gc` must run, and the rule of a condition must refuse all five as before.
+- **The memory of the run is an object that a method can change.** `GC.gc`, `fix_address!`, `free_address!` and `objectid` of a value that can
+  change are writes of this object, so they make "reads only" a no. The rule of a condition stays "reads only, and no effect outside", and its
+  message says "changes the memory of the run". A call that reads only can be taken away when nothing reads its result. This does not hold for
+  these four functions: `objectid` gives the next number of the run at the first ask, so a later number changes without the call.
+- **Rejected:** a value of its own in the summary for the four functions, which only the rule of a condition reads. It is a twelfth fact in all
+  but the name, and step 3 and step 11 need the same information as a write.
+- **A no is stronger than an unknown.** A method with a `ccall` and with a call about which nothing is known has the fact "no effect outside" as a
+  no, because a step shows it. Before, one unknown call made each fact of the method unknown.
+- **Each fact has its own unknown.** The objects of a summary (changed, given, held) stay unknown as a whole. A fact is unknown only when no step
+  makes it a no and a call of its method is unknown for this fact.
+
+**Part 2: the declaration, and the rule of a test.**
+
+- **Two words.** `declares(no_outside_effect)` says that the fact is yes, and `declares(outside_effect)` says that it is no. A method can have one
+  of the two. No value follows the word.
+- **The local facts hold the declaration** of each fact: none, yes or no. A method with an error has no local facts, as before.
+- **A declaration counts only where the compiler gives unknown.** The summary then has the declared value, and says that it comes from the
+  declaration. `explain --facts` shows "yes, by the declaration", with the cause of the unknown.
+- **The rule, in `ASK_FUNCTION`:** a computed no against a declared yes is an error at the step that is the cause. A declaration that the
+  compiler does not need gets a warning: a declared yes with a computed yes, and a declared no with a computed no or yes in a method that is
+  no test.
+- **A test declares `no_outside_effect` without a statement,** unless it has `declares(outside_effect)`. So a test with an effect has an error
+  and does not run, and the edit that gives it the effect shows the error. This is the form of "fails before it runs", and
+  `declares(outside_effect)` is the form of "declares the outside". It takes the place of the call `allow_outside!` that
+  [decision 61](../../documentation/design/architecture-decisions.md#61-each-test-is-deterministic) proposed. The reason stands in a comment.
+- **Rejected:** a test with an effect that the test run gives the outcome "failed", without an error. The test run of both servers then needs a
+  second way to refuse a test, and the agent sees the fault only at the next test run.
+- **Cost:** each check of a program with tests asks the summary of each method that a test reaches. Measure 1 gives the limit.
+
+**Part 3: the check at level 2.**
+
+- **A word of the machine** holds the slot of the method whose declaration `no_outside_effect` is active, or 0. The code of a method that
+  declares it, and of a test, keeps the old value at its start, writes its own slot, and writes the old value back at each end. The code does this
+  when the method declares, also when the compiler computes a yes, because the code of a method can not read its own facts: the facts read the
+  calls of the code.
+- **The code of a C function without the pure declaration** reads the word at level 2. When it is not 0, the run ends with the new fault
+  `FAULT_DECLARES`: the slot of the method that declares, the number of the fact, and the name of the C function as the text. Each server writes
+  the reason with the names of now, as for a broken condition.
+- **Level 1 and level 0** have none of this code.
+- **Stock Julia** gets the same check from `add_condition_checks`: a method that declares and a test keep and write a value of the run, and each
+  `ccall` of a function without the pure constant checks it.
+- **Measure 4 changes:** at level 2, the code of a test and of a C function without the pure declaration has the check, also in a program
+  without a `declares`, because each test declares. All other code, and all code at level 1 and level 0, is equal to the code before this plan.
+- **Open for the exceptions:** a method that an exception leaves must write the old value back. The plan of the exceptions gets this as a note.
+
+**Part 4: the proof of step 2.** The random programs of the comparisons declare the two words; the comparison `questions` compares the fact with
+declarations; a test of the language runs a declared method that reaches C, in Giulia and in stock Julia; measure 3 for a call of a declared
+method; a new seed; and the documents with one decision for the step.
