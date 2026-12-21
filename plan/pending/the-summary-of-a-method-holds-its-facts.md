@@ -1157,7 +1157,6 @@ end
 - **The rule of a condition:** a condition that calls a method whose fact is not a yes has the error "a `requires` ends, and the compiler
   can not say that walk!(Vector{Int}, Int) ends". The error names the method, and `explain --facts` gives the cause. This is the use of the
   owner.
-- **No code yet:** the run does not check a measure before part 3, and stock Julia drops the statement.
 
 **The results of part 2.**
 
@@ -1198,17 +1197,42 @@ No declaration of step 4 covers this: a measure counts only for a cycle, and the
 The assistant recommends way C, as a step of its own after the owner sees it: it is a change of the frame of the steps 2 and 3 too. Until
 the answer, way A holds.
 
-**Part 3: the check at level 2.**
+**Part 3: the check at level 2.** Done 2026-12-21.
 
 - **What the run checks:** at the start of a method that declares a measure, the measure is at least 0, and it is smaller than the measure
-  of the nearest call of the same method that did not end yet. So the calls of one method inside each other have a limit. Each method of a
-  cycle with a declared yes has this limit, and each call makes a finite number of calls, so the run ends.
+  of the nearest call of the same method that did not end yet. So the calls of one method inside each other have a limit. Each cycle of
+  calls with a declared yes has a method with this limit, and each call makes a finite number of calls, so the run ends.
 - **Why the same method, and not the calling method:** the code of a method then comes from its text alone, as in the steps 2 and 3. It
   needs no knowledge of the cycle. Stock Julia makes the same check from the text. And the check also holds when a call selects its method
   when the program runs. **Rejected:** "smaller than the measure of the method that calls". The code of a call then depends on the cycle of
   its target, and two methods of a cycle with the same measure have a fault at their first call.
-- **The mechanism** is the first work of part 3: a record in the frame of each call of a method that declares, and one word of the machine
-  for the newest record, or a list in the machine.
+- **The mechanism, as built:** a record in the frame of each call of a method that declares: the slot of the method, the measure, and the
+  address of the record before it. One new word of the machine, `active_measure`, the entry 31, has the address of the newest record. The
+  code walks from there to the nearest record of the same method (`write_measure_start!`), and each end of the method writes the old address
+  back. The walk takes one step for a method that calls itself. **Rejected:** a word for each method. The code of a method has no memory of
+  its own in the process. **Rejected:** a list in the machine, which needs memory that grows and a function of the machine for each call.
+- **The measure runs before the conditions,** so a condition that calls a method of the cycle makes its call inside of a call with a
+  measure. This is what part 2 needs for a cycle through a `requires`.
+- **The fault** is `FAULT_DECLARES` with the number of the fact and one of two kinds. The reasons, the same in the run process, in an
+  executable and in stock Julia:
+
+  ```
+  `count_up(Int, Int)` declares `ends`, and its measure is not smaller than the measure of the call of `count_up(Int, Int)` that it runs in
+  `count_up(Int, Int)` declares `ends`, and its measure is less than 0
+  ```
+
+- **Stock Julia** keeps the measure of the nearest call of each method in a scoped value (`ACTIVE_MEASURES`, `check_measure` in
+  [ConditionChecks.jl](../../src/ConditionChecks.jl)).
+- **A traced run** gives the inner machine the word of the outer one, as for the two other words. `start_run` gives each run the word 0, so
+  a run that a fault ended leaves no record for the next request of an instance.
+- **A limit for the exceptions of the language:** a method that an exception leaves must write the old address back, as for the two other
+  words.
+
+**The results of part 3.** All 39 test files pass with 71,094 checks, with a new seed of 2,176 functions and 1,734,267 bytes of code. The
+new tests: "a run at level 2 ends when the measure of a method is not smaller in a call inside of a call" in
+[NewServerTest.jl](../../test/NewServerTest.jl), with both servers, a report, an instance, the levels 1 and 0, and a new name; and "an
+executable checks the measure of a method at the safety level 2, with the names of its build" in [BuildTest.jl](../../test/BuildTest.jl).
+8 rounds of each of the comparisons `questions`, `servers`, `store`, `conditions`, `executables` and `builds` show no difference.
 
 **Part 4: the proof of step 4.** The comparisons `questions` and `conditions` get cycles of calls with measures and loops; measure 1 and
 measure 3; a new seed; and the documents with one decision for the step.

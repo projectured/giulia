@@ -46,6 +46,10 @@
 #                                                        reaches, without the fields of the `count` pairs of a type and a place at `skipped`,
 #                                                        or 0 when it reaches an object of the `declared_count` pairs of a type and an
 #                                                        address at `declared`
+# The code of a method whose measure the run checks uses the last one:
+#   31     active_measure                                the address of the record of the newest call of a method with a measure that did
+#                                                        not end yet, or 0. A record is in the frame of its call: the slot of the method,
+#                                                        the measure, and the address of the record before it
 # `runtime/Machine.c` has these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -77,11 +81,20 @@ const FAULT_DECLARES = 19                    # a broken declaration: the word of
 const CONDITION_PLACE_UNIT = 4294967296
 
 # A run that changed an argument which its method declares to keep adds the place of the argument times this number to the number of the fact.
+# A run that broke a measure adds `MEASURE_NEGATIVE` or `MEASURE_NOT_SMALLER` times this number.
 const DECLARATION_ARGUMENT_UNIT = 256
 
 # The places of the words `active_declaration` and `active_writes_declaration` among the entries of the machine.
 const ACTIVE_DECLARATION_PLACE = 28
 const ACTIVE_WRITES_DECLARATION_PLACE = 29
+# The place of the word `active_measure`, and the type of a record of a measure.
+const ACTIVE_MEASURE_PLACE = 31
+const MEASURE_RECORD_TYPE = "{ i64, i64, ptr }"
+
+# How a run broke the declaration `ends` of a method. The place of the fault is the number of the fact, and `DECLARATION_ARGUMENT_UNIT` times
+# one of these numbers.
+const MEASURE_NEGATIVE = 1                   # the measure is less than 0
+const MEASURE_NOT_SMALLER = 2                # the measure is not smaller than that of the nearest call of the same method that did not end yet
 
 const HELPER_STOP = 1
 const HELPER_CHECK = 2

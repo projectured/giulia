@@ -13,6 +13,12 @@ run, or "" when none is active. It holds as `ACTIVE_DECLARATION` holds.
 const ACTIVE_WRITES_DECLARATION = Base.ScopedValues.ScopedValue("")
 
 """
+The measure of the nearest call of each method with a measure that did not end yet, in a run of stock Julia: the name of the method gives the
+measure. It holds as `ACTIVE_DECLARATION` holds.
+"""
+const ACTIVE_MEASURES = Base.ScopedValues.ScopedValue(Base.ImmutableDict{String,Int}())
+
+"""
 Give each method of an expression the checks of its conditions, as the language runs them: each `requires` at the start, in its order, and each
 `provides` when the method gives its value. The rest of the body runs as a function of its own, so that a `return` in it gives its value to the
 checks. A broken condition is an `ErrorException` with the reason of the language. Julia has no safety levels, so it checks each condition at its
@@ -25,8 +31,12 @@ language.
 The declarations `reads_only` and `writes` have the check of level 2 too. The content of each argument that the declaration keeps gets a number
 before the first `requires` and after the last `provides`, and two different numbers are an `ErrorException` with the reason of the language.
 While the method runs, a call of `GC.gc`, of `fix_address!`, of `free_address!`, and of `objectid` with a value that can change is such an
-exception too. Each other `declares` has no check, so it goes away. Stock Julia runs a program of the language with these checks, and
-`CompilerInJulia` runs the source of the compiler with them.
+exception too.
+
+The declaration `ends` has the check of level 2 too. The measure of the method is computed before its first `requires`. A measure that is not
+smaller than the measure of the nearest call of the same method that did not end yet is an `ErrorException` with the reason of the language, and
+so is a measure that is less than 0. Each other `declares` has no check, so it goes away. Stock Julia runs a program of the language with
+these checks, and `CompilerInJulia` runs the source of the compiler with them.
 """
 function add_condition_checks(expression)
     expression isa Expr || return expression
@@ -43,7 +53,7 @@ function add_method_checks(definition::Expr)
     rest = Expr(:block, map(add_condition_checks, body.args[place:end])...)
     side_statements = body.args[1:place-1]
     start = describe_active_declaration(head, side_statements)
-    head, checked = add_writes_check(head, side_statements, add_checks_of_conditions(head, side_statements, rest))
+    head, checked = add_writes_check(head, side_statements, add_measure_check(head, side_statements, add_checks_of_conditions(head, side_statements, rest)))
     return Expr(:function, head, add_declaration_scope(:ACTIVE_DECLARATION, start, checked))
 end
 
@@ -137,6 +147,29 @@ function add_writes_check(head, side_statements, body::Expr)
                    :($result = (() -> $body)()), ends..., :(return $result))
     start = "`$method` declares `$word`, and its run changed the memory of the run with"
     return head, add_declaration_scope(:ACTIVE_WRITES_DECLARATION, start, checked)
+end
+
+"""
+The body of a method with the check of its measure. `body` has the checks of the conditions, which run after the check of the measure. A method
+that does not declare `ends` stays as it is.
+"""
+function add_measure_check(head, side_statements, body::Expr)
+    declarations = [statement for statement in side_statements if Meta.isexpr(statement, :call) && statement.args[1] === :declares && statement.args[2] === :ends]
+    isempty(declarations) && return body
+    value = first(declarations).args[3]
+    measures = gensym(:measures)
+    check = :($measures = $(GlobalRef(@__MODULE__, :check_measure))($(describe_method(head)), $(value.args[2])))
+    scope = :($(GlobalRef(@__MODULE__, :ACTIVE_MEASURES)) => $measures)
+    return Expr(:block, check, Expr(:macrocall, GlobalRef(Base.ScopedValues, Symbol("@with")), nothing, scope, body))
+end
+
+"The measures that are active in a call of a method with a measure. The run ends when the measure breaks the declaration `ends` of the method."
+function check_measure(method::String, measure::Int)
+    measures = ACTIVE_MEASURES[]
+    outer = get(measures, method, nothing)
+    outer === nothing || measure < outer || error("`$method` declares `ends`, and its measure is not smaller than the measure of the call of `$method` that it runs in")
+    measure >= 0 || error("`$method` declares `ends`, and its measure is less than 0")
+    return Base.ImmutableDict(measures, method => measure)
 end
 
 """

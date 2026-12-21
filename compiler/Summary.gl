@@ -1632,9 +1632,13 @@ function add_effect_error!(checker::FunctionChecker, step::Int, is_test::Bool)
 end
 
 # Whether a number is the place of a broken declaration: the number of a fact that a run checks, and for the fact of the writes,
-# `DECLARATION_ARGUMENT_UNIT` times the place of the argument that the run changed, or 0.
+# `DECLARATION_ARGUMENT_UNIT` times the place of the argument that the run changed, or 0. For the fact that the method ends, it is this unit
+# times `MEASURE_NEGATIVE` or `MEASURE_NOT_SMALLER`.
 function is_declaration_place(place::Int)
     fact = rem(place, DECLARATION_ARGUMENT_UNIT)
+    if fact == FACT_ENDS
+        return place == FACT_ENDS + DECLARATION_ARGUMENT_UNIT * MEASURE_NEGATIVE || place == FACT_ENDS + DECLARATION_ARGUMENT_UNIT * MEASURE_NOT_SMALLER
+    end
     return place >= 1 && (fact == FACT_READS_ONLY || place == FACT_NO_OUTSIDE_EFFECT)
 end
 
@@ -1647,7 +1651,12 @@ function describe_broken_declaration(program::Program, definition::String, metho
     tree = read_source(program, definition)
     fact = rem(place, DECLARATION_ARGUMENT_UNIT)
     reason = ""
-    if fact == FACT_NO_OUTSIDE_EFFECT
+    if fact == FACT_ENDS && div(place, DECLARATION_ARGUMENT_UNIT) == MEASURE_NEGATIVE
+        return combine_texts(["`", method, "` declares `", ENDS_WORD, "`, and its measure is less than 0"])
+    elseif fact == FACT_ENDS
+        return combine_texts(["`", method, "` declares `", ENDS_WORD, "`, and its measure is not smaller than the measure of the call of `", method,
+            "` that it runs in"])
+    elseif fact == FACT_NO_OUTSIDE_EFFECT
         reason = combine_texts(["the test `", method, "` has no effect outside of the program unless it declares `", OUTSIDE_EFFECT_WORD, "`"])
         if find_declared_value(program.names, tree.children[3], fact) == FACT_YES
             reason = combine_texts(["`", method, "` declares `", NO_OUTSIDE_EFFECT_WORD, "`"])

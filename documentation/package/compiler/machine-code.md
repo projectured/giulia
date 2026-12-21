@@ -80,8 +80,9 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 30 entries. The first two are the room, the 25th is the number of the checks, and the 28th and the 29th are the
-declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)). The others are functions of
+The machine of a process holds 31 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), and the 31st is the record of the
+newest measure ([The measure of a method](#the-measure-of-a-method)). The others are functions of
 [Machine.c](../../../runtime/Machine.c) that the code calls through the machine:
 
 | Entry | What it does |
@@ -199,6 +200,23 @@ The declaration lets a method change each object that a declared argument reache
 machine the declared arguments. A kept argument that reaches an object of a declared argument gets the number 0, and the code asks for no
 number of it at the end. The memory of a kept argument is on the stack, so a search of the memory does not move the object of the argument,
 and it can move each object behind it.
+
+### The measure of a method
+
+At the safety level 2, the run checks the measure of a method that declares `ends`, as in `declares(ends, measure = depth)`. A method with a
+measure has a record in its frame: the slot of the method, the measure, and the address of the record of the call before it that has one. The
+word `active_measure` of the machine holds the address of the newest record, or 0.
+
+| Code | What it does |
+| --- | --- |
+| a method that declares `ends` | `write_measure_start!` computes the measure before the conditions of the method. It walks from the newest record to the nearest record of the same method. The run ends with the fault `FAULT_DECLARES` when the measure is not smaller than the measure there, and when it is less than 0: the slot of the method with the number of the fact and `MEASURE_NOT_SMALLER` or `MEASURE_NEGATIVE`, and 0. Then the code fills its record and writes its address into the word. `write_end!` writes the old address back at each end, after the checks of the `provides`. |
+| each other code, and all code at the levels 1 and 0 | nothing |
+
+So the calls of one method inside each other have measures that get smaller and are at least 0, which gives them a limit. The check compares
+with the same method, and not with the method that calls. So the code of a method comes from its text alone (`has_active_measure`), and the check
+holds for a call that selects its method when the program runs. The walk takes one step when a method calls itself, and one step for each
+other method with a measure between two calls of the same method. `start_run` gives each run the word 0, and `start_call` of a traced run
+gives the inner machine the word of the outer one.
 
 ## Floats
 

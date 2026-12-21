@@ -1602,6 +1602,7 @@ void start_run(Program *program, const char *stack_end) {
     machine.names = program->names;
     machine.active_declaration = 0;     // a run that a fault ended did not write the old value back
     machine.active_writes_declaration = 0;
+    machine.active_measure = 0;
     clear_fault();
     if (is_region_kept && has_kept_run) {
         memory.stack_end = stack_end;

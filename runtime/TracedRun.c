@@ -117,6 +117,7 @@ static char **start_call(char **table, Call *call, int64_t slot, const char *arg
     // The inner machine has words of its own for the declarations that are active.
     side->inner_machine.machine.active_declaration = ((const SideMachine *)table[0])->machine.active_declaration;
     side->inner_machine.machine.active_writes_declaration = ((const SideMachine *)table[0])->machine.active_writes_declaration;
+    side->inner_machine.machine.active_measure = ((const SideMachine *)table[0])->machine.active_measure;
     return side->inner.table;
 }
 

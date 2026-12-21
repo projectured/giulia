@@ -69,6 +69,9 @@ mutable struct LlvmWriter
     declaration_address::String              # when the run checks the declaration of the method: the address of the word of the machine, else ""
     outer_declaration::String                # and the value that the word had at the start of the method
     writes_check::WritesCheck
+    measure_record::String                   # when the run checks the measure of the method: the address of its record in the frame, else ""
+    measure_address::String                  # the address of the word `active_measure` of the machine
+    outer_measure::String                    # and the value that the word had at the start of the method
 end
 
 function make_writes_check()
@@ -77,7 +80,7 @@ end
 
 function write_function_code(checker::FunctionChecker, is_traced::Bool)
     writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], is_traced, make_request_layout(), Node[], Int[], 0, "", false, "", "",
-                        make_writes_check())
+                        make_writes_check(), "", "", "")
     arguments = checker.tree.children[1].children
     append_text!(writer.bytes, "{\nstart:\n")
     if is_traced
@@ -90,6 +93,10 @@ function write_function_code(checker::FunctionChecker, is_traced::Bool)
         add_line!(writer, [get_variable(index), " = alloca ", get_llvm_type!(checker, checker.variable_types[index])])
     end
     write_question_memory!(writer)
+    if has_active_measure(checker.program, checker.tree)
+        # The record lies in the start block, so the frame has it one time.
+        writer.measure_record = add_value!(writer, ["alloca ", MEASURE_RECORD_TYPE])
+    end
     types = String[]
     for index in 1:length(arguments)
         type = get_llvm_type!(checker, checker.variable_types[index])
@@ -99,6 +106,7 @@ function write_function_code(checker::FunctionChecker, is_traced::Bool)
     write_start_check!(writer, checker.tree.children[3])
     write_declaration_start!(writer)
     write_writes_start!(writer)
+    write_measure_start!(writer)
     write_conditions!(writer, checker.tree.children[3])
     if write_statements!(writer, checker.tree.children[3])
         write_end!(writer, NAME_NOTHING, "")
@@ -125,7 +133,7 @@ end
 # The text for LLVM of a request. It has the form of a caller, so the run process calls it as each caller: it reads its arguments from a block,
 # and it writes its value and the variables that it gives back into another block. A request has no slot, so it marks none.
 function write_request_code(checker::FunctionChecker, layout::RequestLayout)
-    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], false, layout, Node[], Int[], 0, "", false, "", "", make_writes_check())
+    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], false, layout, Node[], Int[], 0, "", false, "", "", make_writes_check(), "", "", "")
     append_text!(writer.bytes, "{\nstart:\n")
     for index in 1:length(checker.variables)
         add_line!(writer, [get_variable(index), " = alloca ", get_llvm_type!(checker, checker.variable_types[index])])
@@ -301,6 +309,9 @@ function write_end!(writer::LlvmWriter, type::Int, value::String)
     if writer.declaration_address != ""
         add_line!(writer, ["store i64 ", writer.outer_declaration, ", ptr ", writer.declaration_address])
     end
+    if writer.measure_address != ""
+        add_line!(writer, ["store ptr ", writer.outer_measure, ", ptr ", writer.measure_address])
+    end
     has_value = has_data(writer.checker, type)
     if writer.is_traced
         if has_value
@@ -341,6 +352,76 @@ function write_declaration_start!(writer::LlvmWriter)
     writer.outer_declaration = add_value!(writer, ["load i64, ptr ", writer.declaration_address])
     own = add_value!(writer, ["add i64 \$0, ", make_number_text(FACT_NO_OUTSIDE_EFFECT * CONDITION_PLACE_UNIT)])
     add_line!(writer, ["store i64 ", own, ", ptr ", writer.declaration_address])
+end
+
+# Whether the run checks the measure of the method of a tree: at the safety level 2, for a method that declares `ends`. The answer comes from
+# the text of the method, as that of `has_active_declaration`.
+function has_active_measure(program::Program, tree::Node)
+    requires(tree.kind == NODE_FUNCTION)
+    return get_safety_level(program) == 2 && find_declared_value(program.names, tree.children[3], FACT_ENDS) != 0
+end
+
+# The `declares` of a body that has the measure.
+function get_measure_statement(names::TextTable, body::Node)::Node
+    requires(find_declared_value(names, body, FACT_ENDS) != 0)
+    for statement in body.children
+        if statement.kind == NODE_DECLARES && get_text(names, statement.name) == ENDS_WORD
+            return statement
+        end
+    end
+    return body
+end
+
+# Check the measure of a method that declares `ends`, before its conditions and its body. The method has a record in its frame: its slot, its
+# measure, and the address of the record of the call before it that has one. The word `active_measure` of the machine has the address of the
+# newest record. The code walks from this record to the nearest one of the same method. The run ends when the measure is not smaller than the
+# measure there, and when it is less than 0. Then the record of this call is the newest one. Each end of the function writes back the value
+# that the word had. So the calls of one method inside each other have measures that get smaller and are at least 0, which gives them a limit.
+function write_measure_start!(writer::LlvmWriter)
+    if writer.measure_record == ""
+        return
+    end
+    checker = writer.checker
+    statement = get_measure_statement(checker.program.names, checker.tree.children[3])
+    measure = write_value!(writer, get_argument(statement.children[1]))
+    note_node!(writer, statement)
+    machine = add_value!(writer, ["load ptr, ptr %table"])
+    writer.measure_address = add_value!(writer, ["getelementptr i64, ptr ", machine, ", i64 ", make_number_text(ACTIVE_MEASURE_PLACE - 1)])
+    writer.outer_measure = add_value!(writer, ["load ptr, ptr ", writer.measure_address])
+    number = make_label_number!(writer)
+    before = writer.label
+    add_line!(writer, ["br label %measure_search", number])
+    add_label!(writer, "measure_search", number)
+    record = add_value!(writer, ["phi ptr [ ", writer.outer_measure, ", %", before, " ], [ %measure_next", number, ", %measure_step", number, " ]"])
+    is_last = add_value!(writer, ["icmp eq ptr ", record, ", null"])
+    add_line!(writer, ["br i1 ", is_last, ", label %measure_compared", number, ", label %measure_read", number])
+    add_label!(writer, "measure_read", number)
+    slot = add_value!(writer, ["load i64, ptr ", record])
+    is_same = add_value!(writer, ["icmp eq i64 ", slot, ", \$0"])
+    add_line!(writer, ["br i1 ", is_same, ", label %measure_found", number, ", label %measure_step", number])
+    add_label!(writer, "measure_step", number)
+    next_place = add_value!(writer, ["getelementptr ", MEASURE_RECORD_TYPE, ", ptr ", record, ", i32 0, i32 2"])
+    add_line!(writer, ["%measure_next", number, " = load ptr, ptr ", next_place])
+    add_line!(writer, ["br label %measure_search", number])
+    add_label!(writer, "measure_found", number)
+    found_place = add_value!(writer, ["getelementptr ", MEASURE_RECORD_TYPE, ", ptr ", record, ", i32 0, i32 1"])
+    found = add_value!(writer, ["load i64, ptr ", found_place])
+    is_smaller = add_value!(writer, ["icmp slt i64 ", measure, ", ", found])
+    add_line!(writer, ["br i1 ", is_smaller, ", label %measure_compared", number, ", label %measure_same", number])
+    add_label!(writer, "measure_same", number)
+    write_condition_stop!(writer, FAULT_DECLARES, FACT_ENDS + DECLARATION_ARGUMENT_UNIT * MEASURE_NOT_SMALLER, "0")
+    add_label!(writer, "measure_compared", number)
+    is_negative = add_value!(writer, ["icmp slt i64 ", measure, ", 0"])
+    add_line!(writer, ["br i1 ", is_negative, ", label %measure_negative", number, ", label %measure_kept", number])
+    add_label!(writer, "measure_negative", number)
+    write_condition_stop!(writer, FAULT_DECLARES, FACT_ENDS + DECLARATION_ARGUMENT_UNIT * MEASURE_NEGATIVE, "0")
+    add_label!(writer, "measure_kept", number)
+    add_line!(writer, ["store i64 \$0, ptr ", writer.measure_record])
+    measure_place = add_value!(writer, ["getelementptr ", MEASURE_RECORD_TYPE, ", ptr ", writer.measure_record, ", i32 0, i32 1"])
+    add_line!(writer, ["store i64 ", measure, ", ptr ", measure_place])
+    outer_place = add_value!(writer, ["getelementptr ", MEASURE_RECORD_TYPE, ", ptr ", writer.measure_record, ", i32 0, i32 2"])
+    add_line!(writer, ["store ptr ", writer.outer_measure, ", ptr ", outer_place])
+    add_line!(writer, ["store ptr ", writer.measure_record, ", ptr ", writer.measure_address])
 end
 
 # Whether the run checks what the method of a tree declares to change: at the safety level 2, for a method that declares `reads_only` or `writes`.

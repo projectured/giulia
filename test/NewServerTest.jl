@@ -1201,6 +1201,75 @@ end
         end
     end
 
+    @testset "a run at level 2 ends when the measure of a method is not smaller in a call inside of a call" begin
+        # `first` and `second` call each other, and both have a measure. One measure cuts the cycle of `is_even` and `is_odd`.
+        count_up(measure) = "function count_up(depth::Int, limit::Int)::Int\n    declares(ends, measure = $measure)\n    if depth >= limit\n        return 0\n" *
+                            "    end\n    return 1 + count_up(depth + 1, limit)\nend"
+        is_even(measure) = "function is_even(number::Int)::Bool\n    declares(ends, measure = $measure)\n    if number == 0\n        return true\n    end\n" *
+                           "    return is_odd(number - 1)\nend"
+        program = """
+            $(count_up("limit - depth"))
+            $(is_even("number"))
+            function is_odd(number::Int)::Bool
+                if number == 0
+                    return false
+                end
+                return is_even(number - 1)
+            end
+            function first(number::Int)::Int
+                declares(ends, measure = number)
+                if number == 0
+                    return 0
+                end
+                return 1 + second(number)
+            end
+            function second(number::Int)::Int
+                declares(ends, measure = number)
+                return 1 + first(number - 1)
+            end
+            function test_count()
+                return count_up(0, 3) == 3 && is_even(4) && first(3) == 6 && count_up(1, 2) == 1
+            end
+            """
+        declares(method) = "`$method` declares `ends`, and its measure is "
+        not_smaller(method) = declares(method) * "not smaller than the measure of the call of `$method` that it runs in"
+        list_reasons(answer) = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\", \"reason\": \"([^\"]*)\"", answer))
+        ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("set", "main"; input = count_up("depth")), ask("test", "main"),
+                               ask("explain", "main", "test_count()"), ask("set", "main"; input = count_up("limit - depth - 4")), ask("test", "main"),
+                               ask("set", "main"; input = count_up("limit - depth") * "\n" * is_even("2")), ask("test", "main")])
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        @test contains(julia_answers[1], "\"errors\": []") && contains(julia_answers[2], "\"passed\": 1, \"problems\": []")
+        # A measure that grows has no error, because the compiler does not show that a measure gets smaller. The run ends at the second call.
+        @test contains(julia_answers[3], "\"errors\": []")
+        @test list_reasons(julia_answers[4]) == Dict("test_count()" => not_smaller("count_up(Int, Int)"))
+        @test contains(julia_answers[5], "\"ended\": {\"reason\": \"$(not_smaller("count_up(Int, Int)"))\", \"call\": \"count_up(1, 3)\", " *
+                                         "\"expression\": \"declares(ends, measure = depth)\"")
+        # A measure below 0 ends the run at the first call.
+        @test list_reasons(julia_answers[7]) == Dict("test_count()" => declares("count_up(Int, Int)") * "less than 0")
+        # The nearest call of `is_even` is two calls away, behind a call of `is_odd`.
+        @test list_reasons(julia_answers[9]) == Dict("test_count()" => not_smaller("is_even(Int)"))
+        mktempdir() do folder
+            with_new_server(folder) do send
+                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                @test answers[2:9] == julia_answers[2:9]
+                # The levels 1 and 0 have no check.
+                @test contains(last(send("test", "main", "--safety", "1")), "\"passed\": 1, \"problems\": []")
+                @test contains(last(send("test", "main", "--safety", "0")), "\"passed\": 1, \"problems\": []")
+                # A run that stopped leaves no measure active for the next request.
+                send("start", "main", "first")
+                @test contains(last(send("evaluate", "first", "is_even(4)")), "\"outcome\": \"stopped\", \"reason\": \"$(not_smaller("is_even(Int)"))\"")
+                @test contains(last(send("evaluate", "first", "is_even(0)")), "\"outcome\": \"passed\", \"value\": \"true\"")
+                @test contains(last(send("evaluate", "first", "first(2)")), "\"outcome\": \"passed\", \"value\": \"4\"")
+                send("stop", "first")
+                # A new name compiles nothing, and the next reason has it.
+                send("rename", "main", "is_even", "has_even_size")
+                answer = last(send("test", "main"))
+                @test list_reasons(answer) == Dict("test_count()" => not_smaller("has_even_size(Int)"))
+                @test contains(answer, "\"compiled\": []")
+            end
+        end
+    end
+
     @testset "a report with values of open types and calls that select their method is the same as that of the server in Julia" begin
         # Each case has a server of its own, because the cases differ in their programs.
         function explain_case(ask, test, programs)

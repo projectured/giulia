@@ -146,6 +146,10 @@ typedef struct {
     // and it is not 0 in each other case.
     uint64_t (*compute_content)(char **table, int64_t type, const char *value, const int64_t *skipped, int64_t count, const int64_t *declared,
                                 int64_t declared_count);
+    // The record of the newest call of a method with a measure that did not end yet, or 0. At the safety level 2, the code of a method that
+    // declares `ends` has a record in its frame: the slot of the method, the measure, and the record before it. The code writes the address
+    // of its record at its start, after the check of the measure, and writes the old value back at its end.
+    const void *active_measure;
     // Only the process uses the rest.
     Text **names;                       // those of the program that runs, which the print reads
     char *region;

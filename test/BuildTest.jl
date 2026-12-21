@@ -353,6 +353,45 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
+    @testset "an executable checks the measure of a method at the safety level 2, with the names of its build" begin
+        # The measure of `count_down` gets smaller for one argument of the command line, stays the same for two, and is below 0 for three.
+        program = """
+            function count_down(number::Int, step::Int)::Int
+                declares(ends, measure = number * step)
+                if number == 0
+                    return 0
+                end
+                return 1 + count_down(number - 1, step)
+            end
+            function show_count(arguments::Vector{String})::Int
+                if length(arguments) == 2
+                    return count_down(3, 0)
+                elseif length(arguments) == 3
+                    return count_down(3, 0 - 1)
+                end
+                return count_down(3, 1)
+            end
+            """
+        start = "`count_down(Int, Int)` declares `ends`, and its measure is "
+        not_smaller = start * "not smaller than the measure of the call of `count_down(Int, Int)` that it runs in"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                send("set", "main"; input = program)
+                for level in ("2", "1")
+                    path = joinpath(folder, "count-$level")
+                    @test first(send("build", "main", "show_count(Vector{String})", path, "--safety", level)) == 0
+                    @test run_file(`$path x`) == (3, "", "")
+                    # Only the level 2 has the check. At the other levels the run ends when `number` comes to 0.
+                    @test run_file(`$path x y`) == (level == "2" ? (1, "", "count-2: $not_smaller\ncount-2: made from program 2 of main\n") : (3, "", ""))
+                    @test run_file(`$path x y z`) == (level == "2" ? (1, "", "count-2: $(start)less than 0\ncount-2: made from program 2 of main\n") : (3, "", ""))
+                end
+                # The file has the names of the program of its build.
+                send("rename", "main", "--from", "2", "count_down", "count_to_zero")
+                @test run_file(`$(joinpath(folder, "count-2")) x y`)[3] == "count-2: $not_smaller\ncount-2: made from program 2 of main\n"
+            end
+        end
+    end
+
     @testset "an executable runs in a container that has only the C library" begin
         if !can_make_container()
             @test_skip "bwrap can not make a container here"
