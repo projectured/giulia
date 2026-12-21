@@ -234,7 +234,8 @@ plan comes last.
 - [x] **Step 2: fact 5, no effect outside of the program.** *Done 2026-12-21 on the branch `facts`, with the four parts of
   [section 16](#16-step-2-the-design-in-the-work).* Step 4 almost has it. Value: deterministic tests.
   *Done when* a test with an effect fails before it runs, unless it declares the outside, and level 2 ends a call of a declared method that reaches C.
-- [ ] **Step 3: fact 2, writes.** Step 4 has the arguments; the fields are new. Value: safe edits, and facts 1, 8 and 9 need it.
+- [ ] **Step 3: fact 2, writes.** *In work, with the four parts of [section 17](#17-step-3-the-design-in-the-work).* Step 4 has the arguments;
+  the fields are new. Value: safe edits, and facts 1, 8 and 9 need it.
   *Done when* each form of a write gives its argument or its field, and level 2 finds a write that the declaration does not have.
 - [ ] **Step 4: fact 1, terminates.** Value: a condition can not run without end. Cost: the cycles and the loops, and the check of a measure.
   *Done when* a condition that calls a method with a `while` or a cycle without a measure gets an error, and level 2 ends a run whose measure does not
@@ -778,3 +779,99 @@ method; a new seed; and the documents with one decision for the step. Done 2026-
   without the `declares`.
 - **A new seed:** 2,131 functions and 1,672,699 bytes of code. A clone that starts from it has the same files after its second round.
 - **Checked:** all 39 test files pass with the new seed, with 70,852 checks.
+
+## 17. Step 3: the design in the work
+
+The design below is **a proposal** of the assistant, inside section 8. Step 3 has four parts, each with a commit of its own. It continues on the
+branch `facts` after step 2.
+
+```julia
+mutable struct Counter
+    total::Int
+    items::Vector{Int}
+end
+
+function add_item!(counter::Counter, item::Int)      # fact 2: changes `counter` by the field `Counter.total`, and the parts of `counter`
+    push!(counter.items, item)
+    counter.total = counter.total + item
+    return nothing
+end
+
+function sum_shapes(shapes::Vector{Shape}, counter::Counter)   # unknown by the compiler, because `measure(shape)` selects its method
+    declares(writes, counter)                                   # by the declaration: it can change `counter`, and it keeps `shapes`
+    for shape in shapes
+        add_item!(counter, measure(shape))
+    end
+    return counter.total
+end
+
+function get_total(counter::Counter)                 # a declaration that the compiler does not need gets a warning
+    declares(reads_only)
+    return counter.total
+end
+```
+
+At level 2, a method of `measure` that changes its shape ends the run of `sum_shapes`, with the reason "`sum_shapes(Vector{Shape}, Counter)`
+declares that it changes only `counter`, and its run changed the argument `shapes`".
+
+**What exists.** The summary of step 4 has the objects of the arguments that a method can change: each argument, and the parts of each argument
+as one object. It has the flag "changes the memory of the run", and the fact "reads only" with its cause. A write is a step `STEP_STORE`: an
+assignment to a field, an assignment to an element, `push!` and `pop!`.
+
+**Part 1: the data of fact 2.**
+
+- **Fact 2 is the fact "reads only" with more data.** It gets no second number. A yes says that the method changes nothing. A no has the
+  objects, and now the fields. Its question stays `ASK_READS_ONLY`.
+- **The fields.** A step of an assignment to a field holds the struct and the field. The summary gets the list of the fields that the method can
+  change in an object of an argument: from its own steps, and from each call that changes an object of an argument. A field of an object that
+  the method made is no field of the summary, because no caller sees this change.
+- **Two kinds of change.** An object changes by an assignment to a field, or by a write of an array: an assignment to an element, `push!`, `pop!`,
+  and a C function. The summary keeps the objects of each kind. The declaration of part 2 needs this: a declared field covers only the changes
+  by a field.
+- **An array write gives no field.** `push!(counter.items, item)` changes the parts of `counter`, and it does not name `Counter.items`. Step 9
+  decides what an invariant over an array needs.
+- **A C function without the pure declaration can change each array that it gets.** Today the summary says that `read(file, buffer, count)`
+  keeps `buffer`. A C function with the pure declaration changes nothing, as now.
+- **`explain --facts` shows the writes:** the arguments by their names, the parts of an argument, and the fields as `Counter.total`.
+- **The test of the done condition:** each form of a write gives its argument or its field.
+
+**Part 2: the declaration, and the two rules.**
+
+- **Two words.** `declares(reads_only)` says that the method changes no argument and not the memory of the run. `declares(writes, counter,
+  Shape.size)` names all that the method can change: an argument, which is its object with each part, and a field of a struct, which is this
+  field in each object that the method reaches from its arguments. A method has one of the two words.
+- **A `declares` takes values without a name,** after the word and before the values with a name. The form of step 1 has only values with a
+  name, such as `decreases = depth`. A list of arguments has no name to give, and the faults of fact 3 are a list too.
+- **Rejected:** a name for each value, such as `declares(writes, argument = counter)`, which says nothing more. **Rejected:** a path of an
+  argument, such as `counter.total`. The computed fields are pairs of a struct and a field, and a path needs an object for each field of each
+  argument.
+- **A declaration counts only where the objects are unknown.** The summary then has the declared objects and fields as its changes. It has each
+  argument as what the result can be or hold, which is never wrong. So the objects of a caller of a method that declares are known again.
+- **The rule of a declaration.** A step that changes an object or a field that the declaration does not have is an error at this step. This
+  holds for the steps that the compiler knows, also when a call of the method is unknown. A `declares` that the compiler does not need gets a
+  warning.
+- **The rule of a condition gets its unknown.** Today a condition can call a method about which nothing is known, which is a fault of `main`.
+  Now this call is an error, unless the method declares `reads_only` and `no_outside_effect`.
+- **A limit:** a method that changes the memory of the run can declare neither word. `GC.gc`, `fix_address!`, `free_address!` and `objectid`
+  behind a call that selects its method stay unknown.
+
+**Part 3: the check at level 2.**
+
+- **A hash of the content.** The code of a method that declares computes a hash of each argument that the declaration keeps, at its start and
+  at each end. Two different hashes end the run with the fault `FAULT_DECLARES`, the number of the fact and the place of the argument. The hash
+  reads the content of each object that the argument reaches, without a field that the declaration names. It walks the objects in the order in
+  which it finds them, and an object that it finds again gives its number in this order. So it needs no recursion, and a cycle of objects ends.
+- **The memory of the run.** The machine gets one word `active_declaration` for each fact that has one. `GC.gc`, `fix_address!`,
+  `free_address!` and `objectid` of a value that can change end the run when the word of fact 2 is not 0. Today the machine has one word, so a
+  method that declares fact 2 inside a method that declares fact 5 would hide the outer declaration.
+- **The code comes from the text,** as in step 2: each method that declares has it at level 2, and the levels 1 and 0 have none of it.
+- **Stock Julia** has the same check from `add_condition_checks`: a hash of the content before and after, and the four functions.
+- **Rejected:** a check at each write. Each assignment of the whole program then has more code at level 2, which measure 4 does not allow, and
+  the check must know which objects existed before the call.
+- **Cost:** the hash reads each kept value two times for each call. So the time of a call grows with the size of its arguments, and the limit
+  of measure 3, 2 times, can not hold for a small method with a large argument. Part 4 measures a small and a large argument, and the report
+  of the step asks the owner about the limit.
+
+**Part 4: the proof of step 3.** The comparison `questions` compares the fields and the declarations of fact 2; the comparison `conditions`
+edits declarations of fact 2 and calls that change an argument behind a call that selects its method; the random declarations draw the two
+words; measure 1 and measure 3; a new seed; and the documents with one decision for the step.
