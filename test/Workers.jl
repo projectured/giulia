@@ -44,11 +44,12 @@ find_process_count(memory = MEMORY_OF_A_PROCESS) = clamp(Int(Sys.free_memory() ร
 
 """
 Run jobs, and call `show_result` with the result of each one when it ends. Return the results in the order of the jobs. `memory_limit` is in
-bytes, and it counts the memory of the processes of a job without files.
+bytes, and it counts the memory of the processes of a job without files. `instruction_limit` counts the instructions in user mode of the
+processes of a job, and a job over it did not pass.
 """
-run_jobs(show_result, jobs; process_count = find_process_count(), time_limit = 60, memory_limit = 3 * 2^30) =
+run_jobs(show_result, jobs; process_count = find_process_count(), time_limit = 60, memory_limit = 3 * 2^30, instruction_limit = typemax(Int)) =
     asyncmap(jobs; ntasks = process_count) do job
-        result = run_job(job; time_limit, memory_limit)
+        result = run_job(job; time_limit, memory_limit, instruction_limit)
         show_result(result)
         return result
     end
@@ -67,7 +68,7 @@ function run_job(job; limits...)
     return result
 end
 
-function try_job(job; time_limit, memory_limit)
+function try_job(job; time_limit, memory_limit, instruction_limit = typemax(Int))
     start, fault, output, pipe = time(), "", IOBuffer(), Pipe()
     start_of_piece, memory = start, 0
     # The end of this process closes the input of the job, so the job sees it. Through a pipe, also the last line before a crash comes.
@@ -108,6 +109,9 @@ function try_job(job; time_limit, memory_limit)
     timedwait(() -> istaskdone(reading), WAIT_FOR_PLACE; pollint = INTERVAL)
     close(pipe)
     instructions = read_instruction_count!(counter)
+    if isempty(fault) && instructions !== nothing && instructions > instruction_limit
+        fault = "over the limit of $(instruction_limit รท 10^9) G instructions"
+    end
     return JobResult(job, fault, isempty(fault) ? String[] : find_places(get_output()), get_output(), time() - start, memory, instructions)
 end
 

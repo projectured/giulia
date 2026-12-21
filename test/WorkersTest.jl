@@ -1,4 +1,7 @@
-# The test command: a file that ends in a bad way gives a result with its name, and no process stays.
+# The test command: a file that ends in a bad way gives a result with its name, and no process stays. The budget of all files, and the limit of
+# the instructions of one file.
+
+include(joinpath(@__DIR__, "TestFiles.jl"))
 
 # Each file starts a process that does not end alone, and writes the number of its group.
 const START_OF_FILE = """
@@ -105,10 +108,11 @@ read_group(path) = parse(Int, read(path * ".group", String))
             # The start of a process takes some seconds on a full machine, so only the files that never end have a short time.
             groups = [filter(path -> (basename(path) in ENDLESS_FILES) == is_endless, paths) => limit for (is_endless, limit) in (true => 8, false => 60)]
             answer = join(asyncmap(((group, limit),) -> read(ignorestatus(make_test_command("--processes", 5, "--limit", limit, "--memory", 700, group...)), String), groups))
-            answers = Dict(found[1] => rstrip(found[2] * found[3]) for found in eachmatch(r"^(\w+\.jl) +(.*?) +[\d.]+ s$(.*?)(?=^\w+\.jl |^\d)"ms, answer))
+            answers = Dict(found[1] => rstrip(found[2] * found[3]) for found in eachmatch(r"^(\w+\.jl) +(.*?) +[\d.]+ s(?: +[\d.]+ %)?$(.*?)(?=^\w+\.jl |^\d)"ms, answer))
             @testset "$name" for name in basename.(paths)
                 @test startswith(get(answers, name, answer), EXPECTED_ANSWERS[name])
             end
+            # A run of chosen files shows no share of the budget for all of them.
             @test contains(answer, r"^2 of 2 files did not pass, 0 checks, [\d.]+ s$"m) && contains(answer, r"^4 of 6 files did not pass, 5 checks, [\d.]+ s$"m)
             @test all(path -> has_no_process(read_group(path)), paths)
         end
@@ -155,6 +159,27 @@ read_group(path) = parse(Int, read(path * ".group", String))
                   [("2", "ended with the signal 11"), ("4", "over the limit of 5 s"), ("6", "the process ended before the piece")]
             @test all(result -> result.text == (isempty(result.fault) ? "the text of $(result.name)" : ""), results)
             @test [split(result.output, '\n'; keepempty = false)[1] for result in results] == ["this is $piece" for piece in 1:8]
+        end
+    end
+
+    @testset "the budget of all files, and the limit of one file" begin
+        make_result(name, instructions) = JobResult(Job(name, `true`), "", String[], "", 1.0, 0, instructions)
+        make_results(shares) = [make_result("File$index", round(Int, share * BUDGET)) for (index, share) in enumerate(shares)]
+        @test describe_budget(make_results(fill(0.1, 9))) == (; share = "90.0 %", lines = String[], is_over = false)
+        @test describe_budget(make_results([0.09, 0.095, 0.1, 0.085, 0.08, 0.075, 0.07, 0.065, 0.06, 0.06, 0.05, 0.089])) ==
+              (; share = "91.9 %", lines = ["the budget is nearly full. The files with the largest cost: File3 10.0 %, File2 9.5 %, File1 9.0 %, File12 8.9 %, File4 8.5 %"],
+               is_over = false)
+        @test describe_budget(make_results([0.5, 0.3, 0.25])) ==
+              (; share = "105.0 %", lines = ["the test files are over the budget. The files with the largest cost: File1 50.0 %, File2 30.0 %, File3 25.0 %"], is_over = true)
+        @test describe_budget([make_result("File1", 10^9), make_result("File2", nothing)]) ==
+              (; share = nothing, lines = ["this machine can not count instructions, so the command checks no budget"], is_over = false)
+        small = run_job(Job("small", `true`); time_limit = 10, memory_limit = 2^30, instruction_limit = 10^9)
+        @test small.fault == ""
+        # A machine that can not count checks no limit of instructions.
+        if small.instructions !== nothing
+            @test 0 < small.instructions < 10^9
+            work = `$(make_julia_command()) -e "f() = (s = 0; for j in 1:10^9; s += j % 7; end; s); f()"`
+            @test run_job(Job("large", work); time_limit = 60, memory_limit = 2^31, instruction_limit = 10^9).fault == "over the limit of 1 G instructions"
         end
     end
 

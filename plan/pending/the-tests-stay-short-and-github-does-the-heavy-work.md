@@ -263,6 +263,15 @@ of the owner.
   - `Endless.jl` of `WorkersTest` waits in C in its loop, so its count no longer depends on the speed of the machine. The first form of this
     change showed a second fault of the runner: when a job ended just at its time limit, the question to its input stopped the whole runner with
     `EPIPE`. `ask_for_tasks` now accepts a job without input. `WorkersTest` passed 3 times of 3.
+  *Part 3, the budget in the test command (done 2026-12-21):*
+  - `TestFiles.jl` has `BUDGET` (3,300 G), `FILE_SHARE` (10 %), `FULL_SHARE` (90 %) and `describe_budget`, beside the list of the files
+    (P3). The runner has `instruction_limit`, a limit of a job beside the time and the memory, and `runtests.jl` gives it 10 % of the
+    budget. The clock of a file is 180 s.
+  - Each line of a file ends with its share of the budget. A run of all files adds the share of all of them to its last line, and the lines
+    of the table of section 5. A machine that can not count says so and checks no budget.
+  - `WorkersTest` checks each row of the table: the sums with made results, and the limit of a file with a real job of more than 1 G
+    instructions. On a machine that can not count, it checks only that the result has no count. `WorkersTest` now costs 1.6 % of the budget,
+    about 53 G, against 105 to 150 G before, because its endless loop waits in C.
   *Done when* measures 1 to 3 hold, and `CLAUDE.md` and the testing guide have the rule of the budget.
 - [ ] **Step 3: the probe on GitHub.** A workflow with a start by hand, on a branch that the owner lets me push. It installs what the README
   names and runs all test files.
