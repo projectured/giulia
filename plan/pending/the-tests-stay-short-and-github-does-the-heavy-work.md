@@ -272,6 +272,16 @@ of the owner.
   - `WorkersTest` checks each row of the table: the sums with made results, and the limit of a file with a real job of more than 1 G
     instructions. On a machine that can not count, it checks only that the result has no count. `WorkersTest` now costs 1.6 % of the budget,
     about 53 G, against 105 to 150 G before, because its endless loop waits in C.
+  *Part 4, the order and the rules (done 2026-12-21):*
+  - 3 runs of all files after the cuts and the merge of `main` (8ff44b4, step 1 of the facts with new tests in `QuestionTest` and
+    `NewServerTest`), in the old order: 71.4 to 73.1 s, and 91.4 to 94.0 % of the budget. The first run built the machine code of the
+    server again. The share of a file moved by at most 0.5 % of the budget.
+  - `TEST_FILES` has the order of the median time of each file in these runs. 3 runs in this order: 58.6, 59.3 and 62.0 s, with a load of
+    6 to 19 from other sessions, and 90.9 to 91.4 % of the budget.
+  - `CLAUDE.md` and the testing guide have the rule of the budget, and the guide has the table of section 5.
+  - **Open:** `CloneTest` costs 11.8 % of the budget, over the limit of a file of 10 % (P4), so each run of all files fails. Section 14 gave it
+    225 G after cut d, but that was the second form of d. With the first form, which decision 3 chose, `CloneTest` keeps both of its clones.
+    The cost of the checks that came from `SeedTest` is too small to see. The owner decides.
   *Done when* measures 1 to 3 hold, and `CLAUDE.md` and the testing guide have the rule of the budget.
 - [ ] **Step 3: the probe on GitHub.** A workflow with a start by hand, on a branch that the owner lets me push. It installs what the README
   names and runs all test files.
