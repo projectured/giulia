@@ -739,7 +739,42 @@ static struct {
 
 static const TypeDescription *find_description(char **table, int32_t type, const char *value);
 
-static uint64_t mix_content(uint64_t number, uint64_t bits) { return mix_object_id(bits, number); }
+// One multiplication for each word, because the walk mixes each word of each value that an argument reaches.
+static uint64_t mix_content(uint64_t number, uint64_t bits) {
+    number = (number ^ bits) * 0x9e3779b97f4a7c15u;
+    return number ^ (number >> 29);
+}
+
+// Whether the bits of a value of a kind are its whole content, so the elements of an array of this kind are mixed as one row of bytes.
+static bool has_plain_content(int64_t kind) {
+    switch ((enum ValueKind)kind) {
+    case VALUE_INT:
+    case VALUE_UINT64:
+    case VALUE_FLOAT64:
+    case VALUE_POINTER:
+    case VALUE_DATA_TYPE:
+    case VALUE_INT32:
+    case VALUE_UINT32:
+    case VALUE_FLOAT32:
+    case VALUE_CHAR:
+    case VALUE_INT16:
+    case VALUE_UINT16:
+    case VALUE_INT8:
+    case VALUE_UINT8: return true;
+    default: return false;
+    }
+}
+
+static uint64_t mix_content_bytes(uint64_t number, const char *bytes, int64_t size) {
+    int64_t place = 0;
+    for (; place + 8 <= size; place += 8) {
+        uint64_t word;
+        memcpy(&word, bytes + place, 8);
+        number = mix_content(number, word);
+    }
+    for (; place < size; place++) number = mix_content(number, (uint8_t)bytes[place]);
+    return number;
+}
 
 static void add_content_part(const char *value, int64_t type, bool is_object) {
     if (content.part_count == content.part_room) {
@@ -848,6 +883,10 @@ static uint64_t walk_content(char **table, int64_t type, const char *value) {
         if (part->kind == VALUE_ARRAY) {
             const Array *array = (const Array *)found.value;
             number = mix_content(number, (uint64_t)array->count);
+            if (has_plain_content(find_julia_part(find_description(table, (int32_t)part->count, found.value))->kind)) {
+                number = mix_content_bytes(number, array->elements, array->count * description->size);
+                continue;
+            }
             for (int64_t element = 0; element < array->count; element++)
                 number = mix_content_value(table, part->count, array->elements + element * description->size, number);
         } else {

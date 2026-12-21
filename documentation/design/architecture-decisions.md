@@ -2422,6 +2422,10 @@ end
 - **Three limits of this check.** It compares the start with the end, so a method that changes a value and gives it the old content back has no
   fault. It does not walk through a field that the declaration names, so it does not see an object that only this field reaches. And a struct
   that can not change is read one time for each place that holds it, so a large value of such structs with many shared parts is slow.
+- **Cost:** the number of a content reads each kept argument two times for each call. A call with small arguments takes about 56 ns more at
+  level 2, and an array of numbers about 1.2 ns for each number. A method that reads one number of an array of 1,000 numbers takes 156 times
+  the time of level 0. So the limit of 2 times that the plan has for a call of a method that declares does not hold for this fact. The plan
+  has a proposal of a limit for each call and for each 8 bytes of a kept argument. The levels 1 and 0 have none of this code.
 - **Rejected:** a check at each write. Each assignment of the program then has more code at level 2, and the check must know which objects
   existed before the call. **Rejected:** a walk at the end that leaves out what the declared arguments reach at that time. A method that puts
   a kept object into a declared one, as `push!(result, shapes[1])`, then gets a fault that is wrong. **Rejected:** a set of the declared
@@ -2445,7 +2449,11 @@ end
   at the three levels, and in [NewServerTest.jl](../../test/NewServerTest.jl), with both servers, a report and an instance; "the number of a
   content reads each kind of value, and it does not depend on an address" in `LanguageTest.jl`, with each setting of the memory; and "an
   executable checks a declaration of what a method changes at the safety level 2, with the names of its build" in
-  [BuildTest.jl](../../test/BuildTest.jl).
+  [BuildTest.jl](../../test/BuildTest.jl). The random comparison `conditions` of [ConditionComparison.jl](../../test/ConditionComparison.jl)
+  edits the declarations of a method whose call changes a field of its argument or the memory of the run, or only reads, behind a call that
+  selects its method: 8 rounds end 542 runs at such a declaration, with the outcome of stock Julia and of an empty store. The comparison
+  `questions` compares the fields of each summary and the fact of methods that declare the two words: 8 rounds give no difference in 5,409,253
+  answers. The costs are from [declaration-costs.jl](../../probe/declaration-costs.jl).
 
 ## Open decisions
 

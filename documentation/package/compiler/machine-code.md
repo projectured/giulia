@@ -192,6 +192,9 @@ So a method that declares the two facts has the two words.
 | a struct that can not change | Its fields. In a place of an open type, the type of the value and then its fields, so the same content in a new box gives the same number. |
 | each other value | Its bits. |
 
+The bits of a number, of a character and of a pointer are their whole content. So the walk reads an array of such elements as one row of
+bytes, 8 bytes in each step, and a large array of numbers costs about 1 ns for each element.
+
 The declaration lets a method change each object that a declared argument reaches at the start of the call. So the code also gives the
 machine the declared arguments. A kept argument that reaches an object of a declared argument gets the number 0, and the code asks for no
 number of it at the end. The memory of a kept argument is on the stack, so a search of the memory does not move the object of the argument,

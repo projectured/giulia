@@ -1,13 +1,17 @@
-# Measure 3 of step 2 of the plan plan/pending/the-summary-of-a-method-holds-its-facts.md: a call of a method that declares `no_outside_effect` at
+# Measure 3 of the steps 2 and 3 of the plan plan/pending/the-summary-of-a-method-holds-its-facts.md: a call of a method that declares a fact at
 # the safety level 2, against the same call at level 0. The limit is 2 times.
 #
-# At level 2, the code of the method keeps the word `active_declaration` of the machine, writes its own slot there, and writes the old value back at
-# its end. At level 0 the method has none of this code. The probe builds two programs into executables at both levels, and a third executable at
-# level 2 from the program without the `declares`:
+# At level 2, the code of a method that declares `no_outside_effect` keeps the word `active_declaration` of the machine, writes its own slot
+# there, and writes the old value back at its end. The code of a method that declares `reads_only` also asks the machine for a number of the
+# content of each argument, at its start and at its end. At level 0 the method has none of this code. The probe builds each program into
+# executables at both levels, and a third executable at level 2 from the program without the `declares`:
 #
-#   selects  the method calls a function with a value of an open type, so the call selects its method when the program runs. This is the call
-#            for which a declaration counts, because the compiler can not say what it reaches.
-#   leaf     the method computes a number and calls nothing.
+#   selects      the method declares `no_outside_effect` and calls a function with a value of an open type, so the call selects its method
+#                when the program runs. This is the call for which a declaration counts, because the compiler can not say what it reaches.
+#   leaf         the method declares `no_outside_effect`, computes a number and calls nothing.
+#   reads small  the method declares `reads_only`, and its arguments are a value of an open type and a struct with two numbers.
+#   reads first  the method declares `reads_only`, gets an array of 1,000 numbers, and reads one of them.
+#   reads sum    the method declares `reads_only`, gets an array of 1,000 numbers, and adds them all.
 #
 # Run: julia --startup-file=no --project probe/declaration-costs.jl
 #
@@ -99,7 +103,80 @@ const LEAF = """
     end
     """
 
-remove_declaration(program::String) = replace(program, "    declares(no_outside_effect)\n" => "")
+const READS_SMALL = """
+    abstract type Source end
+    struct Fixed <: Source
+        number::Int
+    end
+    struct Scaled <: Source
+        scale::Int
+    end
+    mutable struct Tally
+        total::Int
+        calls::Int
+    end
+    function read_source(source::Fixed, tally::Tally)
+        return source.number + tally.total
+    end
+    function read_source(source::Scaled, tally::Tally)
+        return source.scale * 2 + tally.calls
+    end
+    function read_declared(source::Source, tally::Tally)
+        declares(reads_only)
+        return read_source(source, tally)
+    end
+    function run_loop(arguments::Vector{String})::Int
+        sources = Source[]
+        push!(sources, Fixed(1 + length(arguments)))
+        push!(sources, Scaled(2))
+        tally = Tally(1, 2)
+        total = 0
+        for index in 1:(20000000 + length(arguments))
+            total = total + read_declared(sources[1 + rem(index, 2)], tally)
+        end
+        return rem(total, 200)
+    end
+    """
+
+"A program whose method gets an array of 1,000 numbers and does the work of `body` with it, in a loop of `count` calls."
+make_array_program(body::String, count::Int) = """
+    abstract type Source end
+    struct Fixed <: Source
+        number::Int
+    end
+    struct Scaled <: Source
+        scale::Int
+    end
+    function read_source(source::Fixed)
+        return source.number
+    end
+    function read_source(source::Scaled)
+        return source.scale * 2
+    end
+    function read_declared(numbers::Vector{Int}, source::Source)
+        declares(reads_only)
+    $body
+    end
+    function run_loop(arguments::Vector{String})::Int
+        sources = Source[]
+        push!(sources, Fixed(1 + length(arguments)))
+        push!(sources, Scaled(2))
+        numbers = Int[]
+        for index in 1:1000
+            push!(numbers, index + length(arguments))
+        end
+        total = 0
+        for index in 1:($count + length(arguments))
+            total = rem(total + read_declared(numbers, sources[1 + rem(index, 2)]), 1000000)
+        end
+        return rem(total, 200)
+    end
+    """
+
+const READS_FIRST = make_array_program("    return numbers[1] + read_source(source)", 2000000)
+const READS_SUM = make_array_program("    sum = read_source(source)\n    for number in numbers\n        sum = sum + number\n    end\n    return sum", 2000000)
+
+remove_declaration(program::String) = replace(program, r"    declares\([a-z_]+\)\n" => "")
 
 "The median and the range of the runs of each executable of a program, in turns: level 2, level 0, and level 2 without the `declares`."
 function compare_levels(giulia::String, name::String, program::String)
@@ -118,7 +195,7 @@ function run_measure()
     mkpath(WORK)
     try
         giulia = Giulia.build_server(joinpath(WORK, "build"))
-        for (name, program) in (("selects", SELECTS), ("leaf", LEAF))
+        for (name, program) in (("selects", SELECTS), ("leaf", LEAF), ("reads-small", READS_SMALL), ("reads-first", READS_FIRST), ("reads-sum", READS_SUM))
             level_2, level_0, without = compare_levels(giulia, name, program)
             println("$name: level 2 ", format_time(level_2), ", level 0 ", format_time(level_0), ", level 2 without the `declares` ", format_time(without),
                     "; level 2 against level 0: ", round(first(level_2) / first(level_0); digits = 2), " times")

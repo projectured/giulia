@@ -34,8 +34,8 @@ function find_written_uses(text)
                 add(code.args[2].value, true)
                 find_code_uses(code.args[1])
             elseif code.head === :call && code.args[1] === :declares
-                # A declaration is no call. The name of its fact and the name of each value are no uses.
-                foreach(value -> find_code_uses(value.args[2]), code.args[3:end])
+                # A declaration is no call. The name of its fact and the name of a value are no uses. A value without a name is a use.
+                foreach(value -> find_code_uses(Meta.isexpr(value, :kw) ? value.args[2] : value), code.args[3:end])
             elseif code.head === :call
                 # A condition is no call.
                 code.args[1] in (:requires, :provides) || add(code.args[1])

@@ -234,8 +234,9 @@ plan comes last.
 - [x] **Step 2: fact 5, no effect outside of the program.** *Done 2026-12-21 on the branch `facts`, with the four parts of
   [section 16](#16-step-2-the-design-in-the-work).* Step 4 almost has it. Value: deterministic tests.
   *Done when* a test with an effect fails before it runs, unless it declares the outside, and level 2 ends a call of a declared method that reaches C.
-- [ ] **Step 3: fact 2, writes.** *In work, with the four parts of [section 17](#17-step-3-the-design-in-the-work).* Step 4 has the arguments;
-  the fields are new. Value: safe edits, and facts 1, 8 and 9 need it.
+- [x] **Step 3: fact 2, writes.** *Done 2026-12-21 on the branch `facts`, with the four parts of
+  [section 17](#17-step-3-the-design-in-the-work).* Step 4 has the arguments; the fields are new. Value: safe edits, and facts 1, 8 and 9 need
+  it. Measure 3 does not hold for this fact, and part 4 has a proposal of another limit.
   *Done when* each form of a write gives its argument or its field, and level 2 finds a write that the declaration does not have.
 - [ ] **Step 4: fact 1, terminates.** Value: a condition can not run without end. Cost: the cycles and the loops, and the check of a measure.
   *Done when* a condition that calls a method with a `while` or a cycle without a measure gets an error, and level 2 ends a run whose measure does not
@@ -944,4 +945,80 @@ assignment to a field, an assignment to an element, `push!` and `pop!`.
 
 **Part 4: the proof of step 3.** The comparison `questions` compares the fields and the declarations of fact 2; the comparison `conditions`
 edits declarations of fact 2 and calls that change an argument behind a call that selects its method; the random declarations draw the two
-words; measure 1 and measure 3; a new seed; and the documents with one decision for the step.
+words; measure 1 and measure 3; a new seed; and the documents with one decision for the step. Done 2026-12-21.
+
+- **The comparison `questions` has fields and declarations of fact 2.** Each function of the ring gets an array, a struct `Tally` that can
+  change, and a number. A random body can assign to a field of the tally. 15 of 100 bodies declare `reads_only` and 25 declare `writes`
+  with random places. 70 of 100 declarations name what the function itself changes, so the calls of the ring decide if the declaration
+  counts. The comparison counts the summaries with a changed field and the declarations of each word, and
+  [QuestionTest.jl](../../test/QuestionTest.jl) checks that each count comes.
+- **The comparison `conditions` has declarations of fact 2.** The part of its programs that no edit changes got a struct `Tally` and a method
+  `use_tally`, whose call selects its method when the program runs. The call changes the field `total` or the field `calls`, or the memory
+  of the run with `objectid`, or it only reads. One edit of a declaration in five gives `use_tally` no declaration or one of four
+  declarations of what it changes, 30 of 100 edits of the declarations of another method add `reads_only`, and 40 of 100 new calls at the
+  start of a body are calls of `use_tally`. So the run of level 2 ends at each kind of place: a kept argument, a field that the declaration does not name, and the
+  memory of the run.
+- **The random declarations of `BinderComparison.jl`** draw their word from `ends`, `no_outside_effect`, `outside_effect`, `reads_only` and
+  `writes`, and a `writes` gets random places: an argument, a field of a struct, and a name that is no place.
+- **Found by the comparison `binder`: the shown text of a `declares` lost the number of a field.** The check of a place of part 2 kept no
+  use of a field when the struct of the place has an error or went away. The text of `show` then had the plain name, and did not lead back to
+  the program. `check_written_place!` now keeps the use of a field with a number that names no field here, as a field use in a body does.
+  The test is in "the `declares` of a method is a part of its own" of [BinderTest.jl](../../test/BinderTest.jl).
+- **Found by the comparison `queries`:** its plain walk over the texts did not know a value of a `declares` without a name. The fault was in
+  the helper of the test.
+- **Found by the comparison `servers`: a fault that `main` has.** A request that opens a program with another compiler, as after a start with
+  other settings, writes a new check with the answers that it brings into the memory. The list of the methods of a struct was not among them,
+  because a method of a struct has no thing of a function name, and no caller of the struct had read the list. A later call of a method of
+  the struct then read an empty list:
+  ```
+  struct Couple
+      first::Int
+  end
+  function Couple(first::Int, second::Int)
+      return new(first + second)
+  end
+  # a start of the server with `copy limit=0`, and then an edit with a new function:
+  function make_couple()
+      return Couple(1, 2)        # main: "Couple has 1 fields, it gets 2 values"; now: no error
+  end
+  ```
+  This is the difference of `servers` and `store` that the proofs of the steps 1 and 2 name as one of `main`. `find_thing_answers!` of
+  [OpenProgram.gl](../../server/OpenProgram.gl) now brings the list of the methods of the name of each method. The fix has a commit of its
+  own, with the test "a check by another compiler keeps the methods of a struct" in [NewServerTest.jl](../../test/NewServerTest.jl).
+- **The number of a content got a fast way.** The walk reads an array whose elements are numbers, characters or pointers as one row of
+  bytes, and the mix of a word is one multiplication.
+- **Checked:** 8 rounds of each of the 21 random comparisons. `questions` gives no difference in 5,409,253 answers: 1,332 summaries have a
+  changed field, 375 declarations `reads_only` and 432 declarations `writes` are in the bodies, and a declaration gives a fact a yes 271
+  times and a no 45 times. `conditions` gives no difference in 800 edits and 13,711 outcomes of level 2: the run ends 542 times at a
+  declaration of what a method changes, 288 times at the other declaration of a method, 1,459 times at the declaration of a test, and
+  4,941 times at a condition. `servers` and `store` give no difference with the fix, with 45 starts of the server. 16 other kinds give
+  no difference.
+- **One kind differs, with a difference of `main`.** `reader` differs in 1 round: Julia reads a line `$` of a struct as a field, and the
+  reader of the language refuses it with "a value is missing before `$`", as it refuses a line `..`. The server of `main` gives the same
+  answer for both texts.
+- **Measure 1 holds.** On the 1,208 functions of the compiler, one check takes 0.471 s, the local facts 0.140 s and the summaries 0.112 s,
+  which is 0.53 times, against the limit of 3 times. The memory is 0.30 times. The summaries took 0.028 s in step 2: a summary now has its
+  fields as texts, and each summary of a caller joins the fields of the methods that it calls.
+- **Measure 2 holds:** its test in `QuestionTest` passes.
+- **Measure 3 holds for fact 5, and does not hold for fact 2.** [declaration-costs.jl](../../probe/declaration-costs.jl) got three programs
+  with a method that declares `reads_only`. The number of a content reads each kept argument two times for each call, so the cost grows
+  with the size of the arguments:
+
+  | Program | Level 2 | Level 0 | Level 2 against level 0 |
+  | --- | --- | --- | --- |
+  | `selects`: declares `no_outside_effect`, 100,000,000 calls | 1.507 s | 1.489 s | 1.01 times |
+  | `leaf`: declares `no_outside_effect`, calls nothing, 200,000,000 calls | 0.253 s | 0.253 s | 1.0 times |
+  | `reads-small`: a value of an open type and a struct with two numbers, 20,000,000 calls | 1.435 s | 0.305 s | 4.71 times |
+  | `reads-first`: an array of 1,000 numbers, reads one of them, 2,000,000 calls | 4.943 s | 0.032 s | 156 times |
+  | `reads-sum`: an array of 1,000 numbers, adds them all, 2,000,000 calls | 5.124 s | 0.224 s | 22.8 times |
+
+  The check costs about 56 ns for each call with small arguments, and about 1.2 ns for each number of an array, for the two reads. **A
+  proposal, not a decision of the owner:** measure 3 keeps the limit of 2 times for a fact whose check reads no argument. For fact 2 the limit
+  is a cost: at most 100 ns for each call, and at most 2 ns for each 8 bytes that the kept arguments reach. The numbers above hold this
+  limit. The reason: the owner decided the check as a comparison of the content, and each such check must read the content. **The other
+  way,** which the proposal does not take: a mark at each write. It costs nothing for a method that only reads, and it puts code at each
+  assignment of the whole program at level 2, which part 3 rejected.
+- **Measure 4 holds:** the test of the language compares the code of the levels 1 and 0 with the code of the program without the
+  `declares`.
+- **A new seed:** 2,156 functions and 1,712,187 bytes of code. A clone that starts from it has the same files after its second round.
+- **Checked:** all 39 test files pass, with 70,998 checks, and the four test files of the seed pass with the new seed.

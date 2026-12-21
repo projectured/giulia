@@ -585,6 +585,8 @@ end
     @test counts.cycle_edits >= 50 && counts.in_cycles >= 500
     @test counts.changes >= 100 && counts.effects >= 100 && counts.unknown >= 100 && counts.functions >= counts.unknown + 1000
     @test counts.declared_yes >= 20 && counts.declared_no >= 5
+    # The fact "reads only" has the fields that a function can change, and a yes and a no that come from `reads_only` and from `writes`.
+    @test counts.field_changes >= 30 && counts.declared_reads >= 8 && counts.declared_writes >= 20
 end
 
 "The access that the system gives to the page at an address of this process, as `/proc/self/maps` writes it, or `nothing` without a mapping."

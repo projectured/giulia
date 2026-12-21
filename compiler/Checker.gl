@@ -634,15 +634,22 @@ function check_written_place!(checker::FunctionChecker, value::Node)
         end
         return
     elseif value.kind != NODE_FIELD || value.children[1].kind != NODE_NAME || find_checked_variable(checker, value.children[1].name) != 0
+        # The value is an expression of another form. Its check gives the errors and the uses of fields of each part of it.
+        find_value_type!(checker, value)
         add_check_error!(checker, value, form)
         return
     end
     owner = value.children[1]
     type = find_type!(checker, owner.name, owner)
-    if type == 0
-        return
-    elseif !has_layout(program, type)
+    if type != 0 && !has_layout(program, type)
         add_check_error!(checker, value, form)
+        type = 0
+    end
+    if type == 0
+        # A field with a number that names no field of a struct here keeps its number in the shown text.
+        if is_thing_number(get_text(names, value.name))
+            add_field_use!(checker, value, 0)
+        end
         return
     end
     owner.type = type

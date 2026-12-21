@@ -108,8 +108,14 @@ end
 "Whether the message of an error in stock Julia is the reason of a broken condition."
 is_broken_condition(message) = startswith(message, "the caller broke `") || occursin("` broke its `", message)
 
-"Whether the message of an error in stock Julia is the reason of a run that reached a C function while a declaration `no_outside_effect` was active."
-is_broken_declaration(message) = occursin(", and its run called the C function `", message)
+"""
+Whether the message of an error in stock Julia is the reason of a run that broke a declaration: it reached a C function while a declaration
+`no_outside_effect` was active, or it changed what a declaration `reads_only` or `writes` keeps.
+"""
+is_broken_declaration(message) = occursin(", and its run called the C function `", message) || is_broken_writes(message)
+
+"Whether the message of an error in stock Julia is the reason of a run that changed what a declaration `reads_only` or `writes` keeps."
+is_broken_writes(message) = occursin("`, and its run changed the ", message)
 
 "Change a number, a `Bool` or an operator in a definition."
 function make_edit(random, definition)

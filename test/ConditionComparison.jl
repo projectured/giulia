@@ -1,5 +1,6 @@
-# The proof of the conditions and of the declaration `no_outside_effect`: random programs with conditions and declarations get random edits in
-# the server in the language, and each test gives the outcome that the plans of the conditions and of the facts say, at the three safety levels.
+# The proof of the conditions and of the declarations `no_outside_effect`, `reads_only` and `writes`: random programs with conditions and
+# declarations get random edits in the server in the language, and each test gives the outcome that the plans of the conditions and of the facts
+# say, at the three safety levels.
 
 load_helpers("NewServerUse", "NamedProgram", "RandomEdit", "SystemComparison")
 
@@ -8,7 +9,9 @@ const OUTCOME_PATTERN = r"\"test\": \"([^\"]+)\", \"outcome\": \"(\w+)\"(?:, \"r
 
 # The part of each program that no edit changes. `read_parent` calls a C function without the pure declaration, so the compiler finds its effect.
 # The call in `read_first` selects its method when the program runs, so the compiler can not say what it reaches: `read_first(1)` reaches the C
-# function, and a call with another number does not.
+# function, and a call with another number does not. The call in `change_first` selects its method too: `change_first(1, tally)` changes the
+# field `total` of the tally, the number 2 changes the field `calls`, the number 3 changes the memory of the run, and each other number only
+# reads. An edit gives `use_tally` a declaration of what it changes.
 const OUTSIDE_PROGRAM = """
     const LIBC = "libc.so.6"
     abstract type Source end
@@ -36,8 +39,39 @@ const OUTSIDE_PROGRAM = """
         end
         return read_source(sources[1])
     end
+    mutable struct Tally
+        total::Int
+        calls::Int
+    end
+    function change_tally!(source::Fixed, tally::Tally)
+        if source.number == 1
+            tally.total = tally.total + 1
+        elseif source.number == 2
+            tally.calls = tally.calls + 1
+        elseif source.number == 3
+            if objectid(tally) == objectid(source)
+                return 0
+            end
+        end
+        return tally.total + tally.calls
+    end
+    function change_tally!(source::Parent, tally::Tally)
+        return tally.total
+    end
+    function change_first(kind::Int, tally::Tally)
+        sources = Source[]
+        push!(sources, Fixed(kind))
+        return change_tally!(sources[1], tally)
+    end
+    function use_tally(kind::Int, tally::Tally)
+        return change_first(kind, tally)
+    end
     """
-const OUTSIDE_NAMES = ("LIBC", "Source", "Fixed", "Parent", "read_source", "read_parent", "read_first")
+const OUTSIDE_NAMES = ("LIBC", "Source", "Fixed", "Parent", "read_source", "read_parent", "read_first", "Tally", "change_tally!", "change_first",
+                       "use_tally")
+# What `use_tally` can declare about its changes. The compiler can not say what the method changes, so each declaration counts.
+const TALLY_DECLARATIONS = ("", "    declares(reads_only)\n", "    declares(reads_only)\n", "    declares(writes, tally)\n",
+                            "    declares(writes, Tally.total)\n", "    declares(writes, Tally.calls)\n")
 
 "Whether a definition is one of the part that no edit changes."
 is_fixed(definition) = definition.name in OUTSIDE_NAMES
@@ -59,8 +93,8 @@ must hold:
 Return what happened.
 """
 function compare_conditions(random, edit_count)
-    counts = Dict(name => 0 for name in (:different, :edits, :refused, :outcomes, :passed, :failed, :stopped, :declared, :test_declared, :no_end, :pairs,
-                                        :levels_differ))
+    counts = Dict(name => 0 for name in (:different, :edits, :refused, :outcomes, :passed, :failed, :stopped, :declared, :test_declared,
+                                        :writes_declared, :no_end, :pairs, :levels_differ))
     folder, twin_folder = mktempdir(), mktempdir()
     process = start_new_server(folder; seed = 1)
     send(arguments...; input = "") = send_command(folder, arguments...; input)
@@ -144,8 +178,9 @@ function check_branch!(counts, send, twin_folder, branch, check)
     again = match(r"^# program (\d+)", last(send("show", branch)))[1]
     check(again == number, "the text of `show` made the program $again from $number:\n$text")
     counts[:outcomes] += length(outcomes[2])
-    # The run of a test ends at the declaration of a method, or at the one that the test has without a statement.
-    count_declaration(outcome) = startswith(outcome, "the test `") ? :test_declared : :declared
+    # The run of a test ends at the declaration of a method, or at the one that the test has without a statement. A declaration of what a method
+    # changes has a count of its own.
+    count_declaration(outcome) = startswith(outcome, "the test `") ? :test_declared : is_broken_writes(outcome) ? :writes_declared : :declared
     count_outcome(outcome) = is_broken_condition(outcome) ? :stopped : is_broken_declaration(outcome) ? count_declaration(outcome) :
                              outcome == "no end" ? :no_end : Symbol(outcome)
     foreach(outcome -> counts[count_outcome(outcome)] += 1, values(outcomes[2]))
@@ -280,8 +315,9 @@ function change_condition(random, program, slot, text)
 end
 
 """
-The text of a method or of a test with another declaration, or with one call more at the start of its body. The call `read_first(1)` reaches a C
-function, and the compiler can not say so; `read_first(2)` does not reach it; and the compiler finds the effect of `read_parent()`.
+The text of a method or of a test with other declarations, or with one call more at the start of its body. The call `read_first(1)` reaches a C
+function, and the compiler can not say so; `read_first(2)` does not reach it; and the compiler finds the effect of `read_parent()`. A call of
+`use_tally` changes a field of its tally or the memory of the run, or only reads, and the compiler can not say which.
 """
 function change_declaration(random, text)
     head, side_statements, body = split_conditions(text)
@@ -289,14 +325,23 @@ function change_declaration(random, text)
         filter!(statement -> get_side_order(statement) < 3, side_statements)
         word = rand(random, ("no_outside_effect", "no_outside_effect", "outside_effect", ""))
         isempty(word) || push!(side_statements, "    declares($word)")
-    else
+        rand(random) < 0.3 && push!(side_statements, "    declares(reads_only)")
+    elseif rand(random) < 0.6
         body = ["    " * rand(random, ("read_first(1)", "read_first(1)", "read_first(1)", "read_first(2)", "read_first(2)", "read_parent()")); body]
+    else
+        body = ["    use_tally($(rand(random, (1, 2, 3, 3, 4))), Tally(0, 0))"; body]
     end
     return join([head; side_statements; body], '\n')
 end
 
-"The input and the arguments of a random edit of a declaration in a branch, or `nothing` for the arguments. Two edits in three are of a method."
+"""
+The input and the arguments of a random edit of a declaration in a branch, or `nothing` for the arguments. One edit in five gives `use_tally`
+another declaration of what it changes. Of the others, two in three are of a method.
+"""
 function make_declaration_edit(random, branch, program)
+    if rand(random) < 0.2
+        return "function use_tally(kind::Int, tally::Tally)\n$(rand(random, TALLY_DECLARATIONS))    return change_first(kind, tally)\nend", ["set", branch]
+    end
     found = choose_method(random, program; is_test_usable = rand(random) < 0.33)
     found === nothing && return "", nothing
     return change_declaration(random, last(found)), ["set", branch]

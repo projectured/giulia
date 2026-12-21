@@ -385,6 +385,13 @@ end
     @test isempty(get_errors(renamed)) && show_thing(renamed, "count!(Tally)") == replace(count, "Counter" => "Tally", "total" => "sum")
     without_field = set(counted, "mutable struct Counter\n    count::Int\nend")
     @test "Counter has no field totalₙ" in get_errors(without_field)
+    # The struct goes away, so the field of the declaration names no field of a struct. The shown text keeps the number of the field, and
+    # it leads back to the same program.
+    method = only(Giulia.find_things(counted, "count!(Counter)"))
+    without_struct, _ = change(counted, "delete", "Counter")
+    shown = Giulia.show_text(without_struct, method)
+    @test occursin(r"\.total[₀-₉]+\)", shown)
+    @test isempty(Giulia.edit_program(Giulia.make_edit("set", String[], shown), without_struct).changes)
 end
 
 @testset "the commands" begin

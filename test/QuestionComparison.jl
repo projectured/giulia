@@ -106,20 +106,21 @@ function collect_answers(questions)
     return answers
 end
 
-"The cycles of calls of a program, and the values of the two facts of each of its functions."
+"The cycles of calls of a program, the values of the two facts of each of its functions, and the fields that each function can change."
 function read_facts(questions)
     (; program) = questions
     slots = [slot for slot in keys(questions.known.definitions) if endswith(slot, ')')]
     read_values(kind) = [Compiler.read_fact_value(get_answer(program, kind, slot)) for slot in slots]
     return (; cycles = get_answer(program, Compiler.ASK_CYCLES, "module"), reads_only = read_values(Compiler.ASK_READS_ONLY),
-            no_outside_effect = read_values(Compiler.ASK_NO_OUTSIDE_EFFECT))
+            no_outside_effect = read_values(Compiler.ASK_NO_OUTSIDE_EFFECT),
+            fields = [Compiler.read_fact_fields(get_answer(program, Compiler.ASK_READS_ONLY, slot)) for slot in slots])
 end
 
 const COPY_LIMITS = ("", "0", "8", "60")
 const RING_SIZE = 5
 
 # A value of an open type for the functions of the ring. A call with it selects its method when the program runs, so the compiler can not say
-# which effect the call has.
+# which effect the call has. Each function of the ring gets a `Tally`, and can change its fields.
 const OPEN_PROGRAM = """
     abstract type Source end
     struct Fixed <: Source
@@ -127,6 +128,10 @@ const OPEN_PROGRAM = """
     end
     struct Scaled <: Source
         scale::Int
+    end
+    mutable struct Tally
+        total::Int
+        calls::Int
     end
     function read_source(source::Fixed)
         return source.number
@@ -137,22 +142,35 @@ const OPEN_PROGRAM = """
     """
 
 """
-A function of the ring `r1` to `r5` with a random body: it calls up to two functions of the ring, and it can change its argument and have an
-effect outside of the program. An edit of such a function makes, changes and breaks cycles of calls of functions without an error, so a fact of
-a cycle is also a yes or a no. The function can make a call that selects its method when the program runs, and it can declare that it has an
-effect outside of the program, or that it has none. So a declaration counts in some functions, is not needed in others, and is an error against
-an effect that the compiler finds.
+A function of the ring `r1` to `r5` with a random body: it calls up to two functions of the ring, and it can change its arguments, an array and
+the fields of a struct, and have an effect outside of the program. An edit of such a function makes, changes and breaks cycles of calls of
+functions without an error, so a fact of a cycle is also a yes or a no. The function can make a call that selects its method when the program
+runs. It can declare that it has an effect outside of the program, or that it has none, and it can declare what it changes: nothing, or some of
+its arguments and of the fields. So a declaration counts in some functions, is not needed in others, and is an error against what the compiler
+finds.
 """
 function make_ring_definition(random)
     callees = ["r$(rand(random, 1:RING_SIZE))" for _ in 1:rand(random, 0:2)]
     write = rand(random) < 0.3 ? " push!(values, count)\n" : ""
+    field = rand(random, ("total", "calls"))
+    field_write = rand(random) < 0.3 ? " tally.$field = count\n" : ""
     effect = rand(random) < 0.2 ? " get_parent()\n" : ""
     chance = rand(random)
-    declaration = chance < 0.25 ? " declares(no_outside_effect)\n" : chance < 0.35 ? " declares(outside_effect)\n" : ""
+    declaration = chance < 0.25 ? " declares(no_outside_effect)\n" : chance < 0.4 ? " declares(outside_effect)\n" : ""
+    chance = rand(random)
+    places = shuffle(random, ["values", "tally", "Tally.total", "Tally.calls"])[1:rand(random, 1:3)]
+    # Most declarations have what the function itself changes, so only some of them are an error against it.
+    if rand(random) < 0.7
+        isempty(write) || push!(places, "values")
+        isempty(field_write) || push!(places, "Tally.$field")
+        unique!(places)
+    end
+    writes = chance < 0.15 ? " declares(reads_only)\n" : chance < 0.4 ? " declares(writes, $(join(places, ", ")))\n" : ""
     selection = rand(random) < 0.25 ? " sources = Source[]\n push!(sources, Fixed(count))\n count = count + read_source(sources[1])\n" : ""
-    value = isempty(callees) ? "count" : join(("$callee(values, count - 1)" for callee in callees), " + ")
+    value = isempty(callees) ? "count" : join(("$callee(values, tally, count - 1)" for callee in callees), " + ")
     name = "r$(rand(random, 1:RING_SIZE))"
-    return "function $name(values::Vector{Int}, count::Int)::Int\n$declaration if count <= 0\n  return 0\n end\n$write$effect$selection return $value\nend"
+    return "function $name(values::Vector{Int}, tally::Tally, count::Int)::Int\n$declaration$writes if count <= 0\n  return 0\n end\n" *
+           "$write$field_write$effect$selection return $value\nend"
 end
 
 "The programs whose definitions the edits take. The same name has another type in each one."
@@ -164,12 +182,13 @@ Make random edits of a program, of the compiler and of its setting. After each e
 of an empty program. Return how many answers were compared, and how many edits gave a difference. Return also what the edits gave the facts
 to do: the edits that changed the cycles of calls, and as sums over the edits the functions, those in a cycle, those that can change an
 argument, those with an effect outside of the program, those about which nothing is known, and those whose declaration gives the fact "no effect
-outside of the program" its value, a yes or a no.
+outside of the program" its value, a yes or a no. For the fact "reads only", return the functions that can change a field, and those whose
+declaration gives the fact its value: `reads_only` a yes, and `writes` a no.
 """
 function compare_questions(random, edit_count)
     questions, answers, different, limit = Giulia.Questions(), 0, 0, ""
     cycles, cycle_edits, functions, in_cycles, changes, effects, unknown = "", 0, 0, 0, 0, 0, 0
-    declared_yes, declared_no = 0, 0
+    declared_yes, declared_no, field_changes, declared_reads, declared_writes = 0, 0, 0, 0, 0
     programs = make_programs(random)
     try
         for _ in 1:edit_count
@@ -216,12 +235,16 @@ function compare_questions(random, edit_count)
             unknown += count(==(Compiler.FACT_UNKNOWN), facts.reads_only)
             declared_yes += count(==(Compiler.FACT_DECLARED_YES), facts.no_outside_effect)
             declared_no += count(==(Compiler.FACT_DECLARED_NO), facts.no_outside_effect)
+            field_changes += count(!isempty, facts.fields)
+            declared_reads += count(==(Compiler.FACT_DECLARED_YES), facts.reads_only)
+            declared_writes += count(==(Compiler.FACT_DECLARED_NO), facts.reads_only)
         end
     finally
         # The next random edits start from the same compiler.
         foreach(index -> switch_compiler!(questions, index), findall(IS_CHANGED))
     end
-    return (; answers, different, cycle_edits, functions, in_cycles, changes, effects, unknown, declared_yes, declared_no)
+    return (; answers, different, cycle_edits, functions, in_cycles, changes, effects, unknown, declared_yes, declared_no, field_changes,
+            declared_reads, declared_writes)
 end
 
 set_copy_limit!((; program), limit) =
