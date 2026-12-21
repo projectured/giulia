@@ -14,7 +14,7 @@
 #   language   20 programs that use the whole language give the results of stock Julia
 #   memory     20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value
 #              and at each check of the code, and with the normal start
-#   questions  500 edits of a program and of the compiler: each kept answer is equal to a new one
+#   questions  500 edits of a program and of the compiler, of which some make and break cycles of calls: each kept answer is equal to a new one
 #   binder     1,500 edits: each name keeps its thing
 #   merges     1,000 edits, requests from older programs and merges: each part has the version that the rules of the merge say
 #   loads      200 edits: the files for git give the same program again, whatever program was there before

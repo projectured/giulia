@@ -25,9 +25,10 @@ read_definitions(text::String) = @lock COMPILER_LOCK begin
     return Definition[convert_definition(reading.names, definition, Compiler.get_read_definition_text(reading, index)) for (index, definition) in enumerate(reading.definitions)]
 end
 
-"The text of a definition with its conditions, as `compiler/Condition.gl` joins its parts."
-join_definition(content::String, requires::String, provides::String) =
-    isempty(requires) && isempty(provides) ? content : @lock COMPILER_LOCK Compiler.join_definition(get_reader_names(), content, requires, provides)
+"The text of a definition with its side parts, as `compiler/Condition.gl` joins its parts."
+join_definition(content::String, requires::String, provides::String, declares::String) =
+    isempty(requires) && isempty(provides) && isempty(declares) ? content :
+    @lock COMPILER_LOCK Compiler.join_side_texts(get_reader_names(), content, [requires, provides, declares])
 
 # The names of the last texts. A program has many contents, and each one is a text, so they share one table. A table holds the memory of
 # each text that it read, so a new one comes after some texts.

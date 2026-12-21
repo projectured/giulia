@@ -77,8 +77,8 @@ end
 describe_question(program, number) = (question = program.questions[number]; (question.kind, get_name(program, question)))
 
 """
-The answer to each question that the definitions of a program and their code need, and the summary of each function, with the questions that
-it read. The numbers of the sets of compiler functions are different in each program, so such a set has the names of its functions.
+The answer to each question that the definitions of a program and their code need, and the summary and each fact of each function, with the
+questions that it read. The numbers of the sets of compiler functions are different in each program, so such a set has the names of its functions.
 """
 function collect_answers(questions)
     (; program) = questions
@@ -90,7 +90,7 @@ function collect_answers(questions)
     end
     get_number(kind, slot) = Compiler.get_question!(program, kind, Compiler.get_number!(program.names, slot))
     waiting = [get_number(Giulia.get_answer_kind(slot), slot) for slot in keys(questions.known.definitions)]
-    append!(waiting, (get_number(kind, slot) for slot in keys(questions.known.definitions) if endswith(slot, ')') for kind in (Compiler.ASK_CODE, Compiler.ASK_SUMMARY)))
+    append!(waiting, (get_number(kind, slot) for slot in keys(questions.known.definitions) if endswith(slot, ')') for kind in (Compiler.ASK_CODE, Compiler.ASK_SUMMARY, Compiler.ASK_READS_ONLY, Compiler.ASK_NO_OUTSIDE_EFFECT)))
     foreach(number -> Compiler.find_answer!(program, number), waiting)
     while !isempty(waiting)
         number = pop!(waiting)
@@ -106,7 +106,30 @@ function collect_answers(questions)
     return answers
 end
 
+"The cycles of calls of a program, and the values of the two facts of each of its functions."
+function read_facts(questions)
+    (; program) = questions
+    slots = [slot for slot in keys(questions.known.definitions) if endswith(slot, ')')]
+    read_values(kind) = [Compiler.read_fact_value(get_answer(program, kind, slot)) for slot in slots]
+    return (; cycles = get_answer(program, Compiler.ASK_CYCLES, "module"), reads_only = read_values(Compiler.ASK_READS_ONLY),
+            no_outside_effect = read_values(Compiler.ASK_NO_OUTSIDE_EFFECT))
+end
+
 const COPY_LIMITS = ("", "0", "8", "60")
+const RING_SIZE = 5
+
+"""
+A function of the ring `r1` to `r5` with a random body: it calls up to two functions of the ring, and it can change its argument and have an
+effect outside of the program. An edit of such a function makes, changes and breaks cycles of calls of functions without an error, so a fact of
+a cycle is also a yes or a no.
+"""
+function make_ring_definition(random)
+    callees = ["r$(rand(random, 1:RING_SIZE))" for _ in 1:rand(random, 0:2)]
+    write = rand(random) < 0.3 ? " push!(values, count)\n" : ""
+    effect = rand(random) < 0.2 ? " get_parent()\n" : ""
+    value = isempty(callees) ? "count" : join(("$callee(values, count - 1)" for callee in callees), " + ")
+    return "function r$(rand(random, 1:RING_SIZE))(values::Vector{Int}, count::Int)::Int\n if count <= 0\n  return 0\n end\n$write$effect return $value\nend"
+end
 
 "The programs whose definitions the edits take. The same name has another type in each one."
 make_programs(random) = [(text = first(make_language_program(random));
@@ -114,10 +137,13 @@ make_programs(random) = [(text = first(make_language_program(random));
 
 """
 Make random edits of a program, of the compiler and of its setting. After each edit, compare each answer and its record with those
-of an empty program. Return how many answers were compared, and how many edits gave a difference.
+of an empty program. Return how many answers were compared, and how many edits gave a difference. Return also what the edits gave the facts
+to do: the edits that changed the cycles of calls, and as sums over the edits the functions, those in a cycle, those that can change an
+argument, those with an effect outside of the program, and those about which nothing is known.
 """
 function compare_questions(random, edit_count)
     questions, answers, different, limit = Giulia.Questions(), 0, 0, ""
+    cycles, cycle_edits, functions, in_cycles, changes, effects, unknown = "", 0, 0, 0, 0, 0, 0
     programs = make_programs(random)
     try
         for _ in 1:edit_count
@@ -132,6 +158,11 @@ function compare_questions(random, edit_count)
             elseif choice < 0.6
                 definitions, other = copy(questions.known.definitions), rand(random, programs)
                 foreach(slot -> definitions[slot] = other[slot], rand(random, sort!(collect(keys(other))), rand(random, 1:2)))
+                Giulia.set_program!(questions, Giulia.Program(definitions))
+            elseif choice < 0.8
+                definitions = copy(questions.known.definitions)
+                definition = only(read_definitions(make_ring_definition(random)))
+                definitions[get_slot(definition)] = definition
                 Giulia.set_program!(questions, Giulia.Program(definitions))
             else
                 definitions = copy(questions.known.definitions)
@@ -148,12 +179,20 @@ function compare_questions(random, edit_count)
             counts = compare_answers(questions, limit)
             answers += counts.answers
             different += counts.different
+            facts = read_facts(questions)
+            cycle_edits += facts.cycles != cycles
+            cycles = facts.cycles
+            functions += length(facts.reads_only)
+            in_cycles += count(!isempty, split(cycles, '\n'))
+            changes += count(==(Compiler.FACT_NO), facts.reads_only)
+            effects += count(==(Compiler.FACT_NO), facts.no_outside_effect)
+            unknown += count(==(Compiler.FACT_UNKNOWN), facts.reads_only)
         end
     finally
         # The next random edits start from the same compiler.
         foreach(index -> switch_compiler!(questions, index), findall(IS_CHANGED))
     end
-    return (; answers, different)
+    return (; answers, different, cycle_edits, functions, in_cycles, changes, effects, unknown)
 end
 
 set_copy_limit!((; program), limit) =

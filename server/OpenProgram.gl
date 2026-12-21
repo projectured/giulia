@@ -173,7 +173,9 @@ function check_again!(bound::BoundProgram)
     program = bound.program
     link = program.store
     link.is_checked = false
-    for index in 1:load_things!(bound)
+    count = load_things!(bound)
+    give_all_methods!(bound, count)
+    for index in 1:count
         find_thing_answers!(bound, index)
     end
     start_writing!(link.store)
@@ -185,6 +187,20 @@ function check_again!(bound::BoundProgram)
     end
     write_states!(program, check, check, false)
     end_writing!(link.store)
+end
+
+# Give the compiler the methods of the program, from its things. This list is an input about the whole program, which no thing holds. So it does
+# not come from the old check, which can be one of a compiler without the list.
+function give_all_methods!(bound::BoundProgram, count::Int)
+    program = bound.program
+    texts = String[]
+    for index in 1:count
+        thing = load_thing!(bound, index)
+        if thing.kind == NODE_FUNCTION && thing.slot != 0
+            push!(texts, get_text(program.names, thing.slot))
+        end
+    end
+    set_all_methods!(program, texts)
 end
 
 # Bring the inputs of a thing into the memory, and find the answers about its definition.

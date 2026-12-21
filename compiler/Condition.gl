@@ -1,11 +1,13 @@
-# The conditions of a method are two parts of its thing, beside its content: the `requires` and the `provides`. A part holds its conditions as
-# the printer writes them at the start of the body, with their comments. It names an argument by its place, as `var"#2"` for the second one, so
-# a new name of an argument changes only the content. Only the printer writes this form, into a part, and only the join of the parts reads it.
+# A method has three side parts beside its content: the `requires` and the `provides`, which are its conditions, and the `declares`, which are
+# the facts that it declares. A side part holds its statements as the printer writes them at the start of the body, with their comments. It
+# names an argument by its place, as `var"#2"` for the second one, so a new name of an argument changes only the content. Only the printer
+# writes this form, into a part, and only the join of the parts reads it.
 
 mutable struct DefinitionParts
-    content::String                          # the definition without its conditions
-    requires::String                         # "" when the method has no condition of this kind
+    content::String                          # the definition without its conditions and its declarations
+    requires::String                         # "" when the method has no statement of this kind
     provides::String
+    declares::String
 end
 
 # Whether a name is the place of an argument in a part, such as `#2`.
@@ -21,9 +23,9 @@ function is_argument_mark(text::String)
     return true
 end
 
-# Take the conditions out of the tree of a definition, and print its three parts. The tree is the same afterwards.
+# Take the conditions and the declarations out of the tree of a definition, and print its four parts. The tree is the same afterwards.
 function split_definition(names::TextTable, tree::Node, notes::Vector{Note})
-    parts = DefinitionParts("", "", "")
+    parts = DefinitionParts("", "", "", "")
     if tree.kind != NODE_FUNCTION
         parts.content = print_content(names, tree, notes)
         return parts
@@ -33,11 +35,14 @@ function split_definition(names::TextTable, tree::Node, notes::Vector{Note})
     others = Node[]
     requires_nodes = Node[]
     provides_nodes = Node[]
+    declares_nodes = Node[]
     for statement in statements
         if statement.kind == NODE_REQUIRES
             push!(requires_nodes, statement)
         elseif statement.kind == NODE_PROVIDES
             push!(provides_nodes, statement)
+        elseif statement.kind == NODE_DECLARES
+            push!(declares_nodes, statement)
         else
             push!(others, statement)
         end
@@ -51,21 +56,22 @@ function split_definition(names::TextTable, tree::Node, notes::Vector{Note})
         push!(arguments, argument.name)
         push!(marks, get_number!(names, combine_texts(["#", make_number_text(length(marks) + 1)])))
     end
-    parts.requires = print_conditions(names, requires_nodes, notes, arguments, marks)
-    parts.provides = print_conditions(names, provides_nodes, notes, arguments, marks)
+    parts.requires = print_side_part(names, requires_nodes, notes, arguments, marks)
+    parts.provides = print_side_part(names, provides_nodes, notes, arguments, marks)
+    parts.declares = print_side_part(names, declares_nodes, notes, arguments, marks)
     return parts
 end
 
-# The text of a part: its conditions with the indent of a body, without the end of the last line.
-function print_conditions(names::TextTable, conditions::Vector{Node}, notes::Vector{Note}, arguments::Vector{Int}, marks::Vector{Int})
-    if length(conditions) == 0
+# The text of a side part: its statements with the indent of a body, without the end of the last line.
+function print_side_part(names::TextTable, statements::Vector{Node}, notes::Vector{Note}, arguments::Vector{Int}, marks::Vector{Int})
+    if length(statements) == 0
         return ""
     end
     printer = Printer(names, notes, UInt8[], 0, 4, false)
-    for condition in conditions
-        replace_names!(condition, arguments, marks)
-        print_statement!(printer, condition)
-        replace_names!(condition, marks, arguments)
+    for statement in statements
+        replace_names!(statement, arguments, marks)
+        print_statement!(printer, statement)
+        replace_names!(statement, marks, arguments)
     end
     text = make_text(printer.bytes)
     return get_text_part(text, 1, ncodeunits(text) - 1)
@@ -86,9 +92,10 @@ function replace_names!(node::Node, from::Vector{Int}, to::Vector{Int})
     end
 end
 
-# The text of a definition with its conditions, in the line after its signature. A definition without a condition is its content.
-function join_definition(names::TextTable, content::String, requires_text::String, provides_text::String)
-    if requires_text == "" && provides_text == ""
+# The text of a definition with its side parts, in the lines after its signature. A definition without a side part is its content.
+function join_definition(names::TextTable, parts::DefinitionParts)
+    content = parts.content
+    if parts.requires == "" && parts.provides == "" && parts.declares == ""
         return content
     end
     reading = read_definitions(content, names)
@@ -107,16 +114,19 @@ function join_definition(names::TextTable, content::String, requires_text::Strin
     end
     bytes = UInt8[]
     append_text!(bytes, get_text_part(content, 1, place))
-    if requires_text != ""
-        append_named_part!(bytes, requires_text, arguments)
-        append_byte!(bytes, 10)
-    end
-    if provides_text != ""
-        append_named_part!(bytes, provides_text, arguments)
-        append_byte!(bytes, 10)
+    for part in [parts.requires, parts.provides, parts.declares]
+        if part != ""
+            append_named_part!(bytes, part, arguments)
+            append_byte!(bytes, 10)
+        end
     end
     append_text!(bytes, get_text_part(content, place + 1, ncodeunits(content)))
     return make_text(bytes)
+end
+
+# The text of a definition from its content and the text of each side part. A side part that the definition does not have is the text "".
+function join_side_texts(names::TextTable, content::String, side_texts::Vector{String})
+    return join_definition(names, DefinitionParts(content, side_texts[1], side_texts[2], side_texts[3]))
 end
 
 # Add a part with the names of the arguments in the place of their marks. A mark is not in a text in quotes or in a comment. The printer writes

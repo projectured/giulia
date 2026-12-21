@@ -232,7 +232,7 @@ function count_outcomes!(counts, text)
 end
 
 "The number of a question in the store of the server in the language is that of its name, times this, and its kind, as `server/StoredQuestion.gl` says."
-const KIND_ROOM = 32
+const KIND_ROOM = 64
 
 """
 The number of the answers that the compiler made although it looked at a record with the same answer. A question looks at the newest `LARGEST_RECORD_COUNT` = 8

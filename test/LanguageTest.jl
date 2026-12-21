@@ -181,6 +181,15 @@ end
     end
 end
 
+@testset "stock Julia runs a method without its `declares`" begin
+    text = "function get_half(whole::Int)\n    requires(whole >= 0)\n    declares(terminates, decreases = whole)\n    return div(whole, 2)\nend\n" *
+           "function get_third(whole::Int)\n    declares(terminates)\n    return div(whole, 3)\nend"
+    program_module = Module(:Program)
+    foreach(expression -> Core.eval(program_module, add_condition_checks(expression)), Meta.parseall(text).args)
+    @test invokelatest(program_module.get_half, 8) == 4 && invokelatest(program_module.get_third, 9) == 3
+    @test_throws "the caller broke `whole >= 0` of `get_half(Int)`" invokelatest(program_module.get_half, -2)
+end
+
 @testset "a broken `provides` prints a struct value as stock Julia prints it" begin
     text = """
     struct Part

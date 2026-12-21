@@ -278,6 +278,8 @@ function parse_statement!(parser::Parser)::Node
         return finish_other(parser, start, NOT_IN_LANGUAGE)
     elseif is_condition_start(parser)
         return parse_condition!(parser)
+    elseif is_declaration_start(parser)
+        return parse_declaration!(parser)
     end
     return make_guard(parse_expression!(parser, true))
 end
@@ -354,6 +356,50 @@ function parse_condition!(parser::Parser)::Node
     parser.is_in_question = was_in_question
     parser.is_in_brackets = was_in_brackets
     return finish_node(parser, start, kind, name, children)
+end
+
+# Whether a `declares(` starts the statement.
+function is_declaration_start(parser::Parser)
+    start = parser.tokens[parser.place]
+    next = parser.tokens[parser.place + 1]
+    return start.kind == TOKEN_NAME && start.name == NAME_DECLARES && is_sign(next, NAME_LEFT_PARENTHESIS) && start.last + 1 == next.first
+end
+
+# A fact that a method declares, as `declares(terminates)`. The values of the fact follow its name, each with a name of its own, as in
+# `declares(terminates, decreases = depth)`.
+function parse_declaration!(parser::Parser)::Node
+    start = take_token!(parser)
+    take_token!(parser)
+    was_in_question = parser.is_in_question
+    was_in_brackets = parser.is_in_brackets
+    parser.is_in_question = false
+    parser.is_in_brackets = false
+    parser.parentheses = parser.parentheses + 1
+    fact = get_token(parser)
+    if fact.kind != TOKEN_NAME
+        return fail!(parser, "a `declares` starts with the name of a fact, as in `declares(terminates)`")
+    end
+    take_token!(parser)
+    children = Node[]
+    while is_sign(get_token(parser), NAME_COMMA)
+        take_token!(parser)
+        key = get_token(parser)
+        if key.kind != TOKEN_NAME || !is_sign(parser.tokens[parser.place + 1], NAME_ASSIGN)
+            return fail!(parser, "a value of a `declares` has a name, as in `declares(terminates, decreases = depth)`")
+        end
+        take_token!(parser)
+        take_token!(parser)
+        value = parse_expression!(parser, false)
+        push!(children, finish_node(parser, key, NODE_KEYWORD, key.name, [value]))
+    end
+    if !is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS)
+        return fail!(parser, "`,` or `)` is missing in a `declares`")
+    end
+    take_token!(parser)
+    parser.parentheses = parser.parentheses - 1
+    parser.is_in_question = was_in_question
+    parser.is_in_brackets = was_in_brackets
+    return finish_node(parser, start, NODE_DECLARES, fact.name, children)
 end
 
 # The level of a condition that its text does not give: 1 for a `requires`, and 2 for a `provides`.
