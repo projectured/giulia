@@ -98,8 +98,8 @@ function make_test(random, program, julia_module, name, slot, type)
     expected = try
         Core.eval(julia_module, Meta.parse(call))
     catch exception
-        # A call that breaks a condition stops in each system, so the test compares with any value of its type.
-        exception isa ErrorException && is_broken_condition(exception.msg) || rethrow()
+        # A call that breaks a condition or a declaration stops in each system, so the test compares with any value of its type.
+        exception isa ErrorException && (is_broken_condition(exception.msg) || is_broken_declaration(exception.msg)) || rethrow()
         type == "Int" ? 0 : false
     end
     return "function $name()\n return $call == $expected\nend"
@@ -107,6 +107,9 @@ end
 
 "Whether the message of an error in stock Julia is the reason of a broken condition."
 is_broken_condition(message) = startswith(message, "the caller broke `") || occursin("` broke its `", message)
+
+"Whether the message of an error in stock Julia is the reason of a run that reached a C function while a declaration `no_outside_effect` was active."
+is_broken_declaration(message) = occursin(", and its run called the C function `", message)
 
 "Change a number, a `Bool` or an operator in a definition."
 function make_edit(random, definition)

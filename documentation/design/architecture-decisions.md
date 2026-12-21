@@ -2347,7 +2347,11 @@ end
   [LanguageTest.jl](../../test/LanguageTest.jl), with stock Julia and with the code of the three levels, "a run at level 2 ends when a test or a
   method that declares `no_outside_effect` reaches a C function" in [NewServerTest.jl](../../test/NewServerTest.jl), with both servers, a
   report, an instance and a new name, and "an executable checks a declaration `no_outside_effect` at the safety level 2, with the names of its
-  build" in [BuildTest.jl](../../test/BuildTest.jl).
+  build" in [BuildTest.jl](../../test/BuildTest.jl). The random comparison `conditions` of
+  [ConditionComparison.jl](../../test/ConditionComparison.jl) edits the declarations of a program that reaches a C function, and each test gives
+  the outcome of stock Julia at level 2 and of an empty store at each level: 8 rounds end 1,180 runs at the declaration of a method and 3,866 at
+  the declaration of a test, with no difference. The comparison `questions` compares the fact of methods that declare. A call of a method that
+  declares takes 1.02 times the time of level 0 at level 2, by [declaration-costs.jl](../../probe/declaration-costs.jl).
 
 ## Open decisions
 

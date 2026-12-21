@@ -231,8 +231,8 @@ plan comes last.
   of the cycles that it calls.
   *Done when* the random comparison gives no difference after 500 edits that make and break cycles, and an edit of a body reaches only the facts of
   the methods that reach it, in a test such as the one of step 4.
-- [ ] **Step 2: fact 5, no effect outside of the program.** *In work, with the four parts of [section 16](#16-step-2-the-design-in-the-work).*
-  Step 4 almost has it. Value: deterministic tests.
+- [x] **Step 2: fact 5, no effect outside of the program.** *Done 2026-12-21 on the branch `facts`, with the four parts of
+  [section 16](#16-step-2-the-design-in-the-work).* Step 4 almost has it. Value: deterministic tests.
   *Done when* a test with an effect fails before it runs, unless it declares the outside, and level 2 ends a call of a declared method that reaches C.
 - [ ] **Step 3: fact 2, writes.** Step 4 has the arguments; the fields are new. Value: safe edits, and facts 1, 8 and 9 need it.
   *Done when* each form of a write gives its argument or its field, and level 2 finds a write that the declaration does not have.
@@ -743,4 +743,38 @@ end
 
 **Part 4: the proof of step 2.** The random programs of the comparisons declare the two words; the comparison `questions` compares the fact with
 declarations; a test of the language runs a declared method that reaches C, in Giulia and in stock Julia; measure 3 for a call of a declared
-method; a new seed; and the documents with one decision for the step.
+method; a new seed; and the documents with one decision for the step. Done 2026-12-21.
+
+- **The comparison `conditions` has declarations.** Each of its programs has a part that no edit changes: `read_parent`, which calls a C function
+  without the pure declaration, and `read_first`, whose call selects its method when the program runs. About one edit in seven gives a method or
+  a test another declaration, or one call more of this part at the start of its body. So a method that declares, and a test, reach the C
+  function in two ways: where the compiler can not say, which the run of level 2 must end, and where the compiler finds the effect, which is an
+  error. The comparison checks each test at the three levels against an empty store, at level 2 against stock Julia, and at the levels 1 and 0
+  against level 2 when no condition and no declaration ends the run. Its pair of edits now also merges a new body with a changed declaration.
+- **The comparison `questions` has declarations.** One body in four of a function of the ring declares `no_outside_effect`, and one in ten
+  `outside_effect`. One body in four has a call that selects its method, which makes the fact unknown without an error, so the declaration
+  counts. The comparison counts the methods whose declaration gives the fact its value, and
+  [QuestionTest.jl](../../test/QuestionTest.jl) checks that both values come.
+- **The random declarations of `BinderComparison.jl`,** which eight comparisons use, draw their word from `ends`, `no_outside_effect` and
+  `outside_effect`. One of the two words in four gets a value, which is an error.
+- **The test of the language** is "a run at level 2 ends when a method that declares `no_outside_effect` reaches a C function" of part 3.
+- **Checked:** 8 rounds of each of the 21 random comparisons. `conditions` gives no difference in 800 edits and 16,574 outcomes of level 2: the
+  run ends 1,180 times at the declaration of a method, 3,866 times at the declaration of a test, and 4,688 times at a condition. `questions`
+  gives no difference in 5,280,026 answers, and a declaration gives the fact a yes 306 times and a no 56 times. 16 other kinds give no
+  difference.
+- **Three kinds differ, with the differences of `main`** that part 5 of step 1 names. `servers` and `store` differ in 1 round each, after a
+  request with `--from` an older program: one server reads a name with a number as a struct, and the other one as a function. `reader` differs
+  in 2 rounds, at the seeds 1005 and 1007, with a struct that has a line `..`. The seed 1005 is new, because the text that the comparison
+  changes has one line more, the `declares(outside_effect)` of a test.
+- **Measure 1 holds.** On the 1,183 functions of the compiler, one check takes 0.457 s, the local facts 0.133 s and the summaries 0.028 s,
+  which is 0.35 times, and the memory is 0.29 times.
+- **Measure 2 holds:** its test in `QuestionTest` passes.
+- **Measure 3 holds.** [declaration-costs.jl](../../probe/declaration-costs.jl) builds a loop of calls of a method that declares
+  `no_outside_effect` into executables. With a method whose call selects its method, 100,000,000 calls take 1.507 s at level 2 and 1.483 s at
+  level 0, which is 1.02 times, against the limit of 2 times. The same program without the `declares` takes 1.486 s at level 2. With a method
+  that only computes a number, 200,000,000 calls take 0.252 s at level 2 and 0.253 s at level 0, because LLVM takes the writes of the word
+  away when the method calls nothing.
+- **Measure 4 holds as part 3 changed it:** the test of the language compares the code of the levels 1 and 0 with the code of the program
+  without the `declares`.
+- **A new seed:** 2,131 functions and 1,672,699 bytes of code. A clone that starts from it has the same files after its second round.
+- **Checked:** all 39 test files pass with the new seed, with 70,852 checks.

@@ -118,32 +118,58 @@ end
 const COPY_LIMITS = ("", "0", "8", "60")
 const RING_SIZE = 5
 
+# A value of an open type for the functions of the ring. A call with it selects its method when the program runs, so the compiler can not say
+# which effect the call has.
+const OPEN_PROGRAM = """
+    abstract type Source end
+    struct Fixed <: Source
+        number::Int
+    end
+    struct Scaled <: Source
+        scale::Int
+    end
+    function read_source(source::Fixed)
+        return source.number
+    end
+    function read_source(source::Scaled)
+        return source.scale
+    end
+    """
+
 """
 A function of the ring `r1` to `r5` with a random body: it calls up to two functions of the ring, and it can change its argument and have an
 effect outside of the program. An edit of such a function makes, changes and breaks cycles of calls of functions without an error, so a fact of
-a cycle is also a yes or a no.
+a cycle is also a yes or a no. The function can make a call that selects its method when the program runs, and it can declare that it has an
+effect outside of the program, or that it has none. So a declaration counts in some functions, is not needed in others, and is an error against
+an effect that the compiler finds.
 """
 function make_ring_definition(random)
     callees = ["r$(rand(random, 1:RING_SIZE))" for _ in 1:rand(random, 0:2)]
     write = rand(random) < 0.3 ? " push!(values, count)\n" : ""
     effect = rand(random) < 0.2 ? " get_parent()\n" : ""
+    chance = rand(random)
+    declaration = chance < 0.25 ? " declares(no_outside_effect)\n" : chance < 0.35 ? " declares(outside_effect)\n" : ""
+    selection = rand(random) < 0.25 ? " sources = Source[]\n push!(sources, Fixed(count))\n count = count + read_source(sources[1])\n" : ""
     value = isempty(callees) ? "count" : join(("$callee(values, count - 1)" for callee in callees), " + ")
-    return "function r$(rand(random, 1:RING_SIZE))(values::Vector{Int}, count::Int)::Int\n if count <= 0\n  return 0\n end\n$write$effect return $value\nend"
+    name = "r$(rand(random, 1:RING_SIZE))"
+    return "function $name(values::Vector{Int}, count::Int)::Int\n$declaration if count <= 0\n  return 0\n end\n$write$effect$selection return $value\nend"
 end
 
 "The programs whose definitions the edits take. The same name has another type in each one."
 make_programs(random) = [(text = first(make_language_program(random));
-                          Dict(get_slot(definition) => definition for definition in read_definitions(text * C_PROGRAM))) for _ in 1:8]
+                          Dict(get_slot(definition) => definition for definition in read_definitions(text * C_PROGRAM * OPEN_PROGRAM))) for _ in 1:8]
 
 """
 Make random edits of a program, of the compiler and of its setting. After each edit, compare each answer and its record with those
 of an empty program. Return how many answers were compared, and how many edits gave a difference. Return also what the edits gave the facts
 to do: the edits that changed the cycles of calls, and as sums over the edits the functions, those in a cycle, those that can change an
-argument, those with an effect outside of the program, and those about which nothing is known.
+argument, those with an effect outside of the program, those about which nothing is known, and those whose declaration gives the fact "no effect
+outside of the program" its value, a yes or a no.
 """
 function compare_questions(random, edit_count)
     questions, answers, different, limit = Giulia.Questions(), 0, 0, ""
     cycles, cycle_edits, functions, in_cycles, changes, effects, unknown = "", 0, 0, 0, 0, 0, 0
+    declared_yes, declared_no = 0, 0
     programs = make_programs(random)
     try
         for _ in 1:edit_count
@@ -170,7 +196,8 @@ function compare_questions(random, edit_count)
                     if rand(random) < 0.15 && !isempty(definitions)
                         delete!(definitions, rand(random, sort!(collect(keys(definitions)))))
                     else
-                        definition = only(read_definitions(make_random_definition(random, Giulia.Program(filter(((_, definition),) -> !(definition isa Giulia.ConstantDefinition), definitions)))))
+                        known = filter(((_, definition),) -> !(definition isa Union{Giulia.ConstantDefinition,Giulia.AbstractTypeDefinition}), definitions)
+                        definition = only(read_definitions(make_random_definition(random, Giulia.Program(known))))
                         definitions[get_slot(definition)] = definition
                     end
                 end
@@ -187,12 +214,14 @@ function compare_questions(random, edit_count)
             changes += count(==(Compiler.FACT_NO), facts.reads_only)
             effects += count(==(Compiler.FACT_NO), facts.no_outside_effect)
             unknown += count(==(Compiler.FACT_UNKNOWN), facts.reads_only)
+            declared_yes += count(==(Compiler.FACT_DECLARED_YES), facts.no_outside_effect)
+            declared_no += count(==(Compiler.FACT_DECLARED_NO), facts.no_outside_effect)
         end
     finally
         # The next random edits start from the same compiler.
         foreach(index -> switch_compiler!(questions, index), findall(IS_CHANGED))
     end
-    return (; answers, different, cycle_edits, functions, in_cycles, changes, effects, unknown)
+    return (; answers, different, cycle_edits, functions, in_cycles, changes, effects, unknown, declared_yes, declared_no)
 end
 
 set_copy_limit!((; program), limit) =

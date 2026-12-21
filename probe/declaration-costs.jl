@@ -1,0 +1,131 @@
+# Measure 3 of step 2 of the plan plan/pending/the-summary-of-a-method-holds-its-facts.md: a call of a method that declares `no_outside_effect` at
+# the safety level 2, against the same call at level 0. The limit is 2 times.
+#
+# At level 2, the code of the method keeps the word `active_declaration` of the machine, writes its own slot there, and writes the old value back at
+# its end. At level 0 the method has none of this code. The probe builds two programs into executables at both levels, and a third executable at
+# level 2 from the program without the `declares`:
+#
+#   selects  the method calls a function with a value of an open type, so the call selects its method when the program runs. This is the call
+#            for which a declaration counts, because the compiler can not say what it reaches.
+#   leaf     the method computes a number and calls nothing.
+#
+# Run: julia --startup-file=no --project probe/declaration-costs.jl
+#
+# The probe works in /var/tmp/giulia-declaration-costs, and removes the folder at its end.
+
+using Giulia
+
+const ROOT = dirname(@__DIR__)
+const WORK = "/var/tmp/giulia-declaration-costs"
+const RUN_COUNT = 9
+
+median(values) = (sorted = sort(values); n = length(sorted); isodd(n) ? sorted[(n + 1) ÷ 2] : (sorted[n ÷ 2] + sorted[n ÷ 2 + 1]) / 2)
+
+"Start the server of a program `giulia` on a new store, give `action` a function that sends a command, and stop the server."
+function with_server(action, giulia::String, store::String)
+    rm(store; recursive = true, force = true)
+    mkpath(store)
+    process = open(pipeline(`$giulia start $store`; stderr = joinpath(WORK, "server-errors")))
+    startswith(readline(process), "The server is ready.") || error("the server did not start: $(read(joinpath(WORK, "server-errors"), String))")
+    function send(arguments...; input = "")
+        answer = IOBuffer()
+        client = run(pipeline(ignorestatus(`$(joinpath(store, "giulia")) $arguments`); stdin = IOBuffer(input), stdout = answer))
+        return client.exitcode, String(take!(answer))
+    end
+    try
+        return action(send)
+    finally
+        kill(process, Base.SIGKILL)
+        wait(process)
+    end
+end
+
+"Build the function `run_loop` of a program into an executable at a level, and return its path."
+function build_executable(giulia::String, name::String, program::String, level::Int)
+    path = joinpath(WORK, name)
+    with_server(giulia, joinpath(WORK, "store-$name")) do send
+        number = match(r"^# program (\d+)", last(send("show", "main")))[1]
+        code, answer = send("set", "main", "--from", number; input = program)
+        code == 0 || error("the program of $name was refused: $answer")
+        code, answer = send("build", "main", "run_loop(Vector{String})", path, "--safety", string(level))
+        code == 0 || error("the build of $name failed: $answer")
+    end
+    return path
+end
+
+# The count of the arguments is in each bound and in each value, so LLVM can not compute the loop when it compiles.
+const SELECTS = """
+    abstract type Source end
+    struct Fixed <: Source
+        number::Int
+    end
+    struct Scaled <: Source
+        scale::Int
+    end
+    function read_source(source::Fixed)
+        return source.number
+    end
+    function read_source(source::Scaled)
+        return source.scale * 2
+    end
+    function read_declared(source::Source)
+        declares(no_outside_effect)
+        return read_source(source)
+    end
+    function run_loop(arguments::Vector{String})::Int
+        sources = Source[]
+        push!(sources, Fixed(1 + length(arguments)))
+        push!(sources, Scaled(2))
+        total = 0
+        for index in 1:(100000000 + length(arguments))
+            total = total + read_declared(sources[1 + rem(index, 2)])
+        end
+        return rem(total, 200)
+    end
+    """
+
+const LEAF = """
+    function get_share(part::Int, whole::Int)
+        declares(no_outside_effect)
+        return part * 100 + whole
+    end
+    function run_loop(arguments::Vector{String})::Int
+        total = 0
+        count = length(arguments)
+        for index in 1:(200000000 + count)
+            total = total + get_share(rem(index, 50 + count), 100 - count)
+        end
+        return rem(total, 200)
+    end
+    """
+
+remove_declaration(program::String) = replace(program, "    declares(no_outside_effect)\n" => "")
+
+"The median and the range of the runs of each executable of a program, in turns: level 2, level 0, and level 2 without the `declares`."
+function compare_levels(giulia::String, name::String, program::String)
+    paths = [build_executable(giulia, "$name-level-2", program, 2), build_executable(giulia, "$name-level-0", program, 0),
+             build_executable(giulia, "$name-without", remove_declaration(program), 2)]
+    times = [Float64[] for _ in paths]
+    for _ in 1:RUN_COUNT, index in eachindex(paths)
+        push!(times[index], @elapsed run(ignorestatus(`$(paths[index])`)))
+    end
+    return [(median(values), extrema(values)) for values in times]
+end
+
+format_time((middle, (low, high))) = "$(round(middle; digits = 3)) s ($(round(low; digits = 3)) to $(round(high; digits = 3)))"
+
+function run_measure()
+    mkpath(WORK)
+    try
+        giulia = Giulia.build_server(joinpath(WORK, "build"))
+        for (name, program) in (("selects", SELECTS), ("leaf", LEAF))
+            level_2, level_0, without = compare_levels(giulia, name, program)
+            println("$name: level 2 ", format_time(level_2), ", level 0 ", format_time(level_0), ", level 2 without the `declares` ", format_time(without),
+                    "; level 2 against level 0: ", round(first(level_2) / first(level_0); digits = 2), " times")
+        end
+    finally
+        rm(WORK; recursive = true, force = true)
+    end
+end
+
+run_measure()

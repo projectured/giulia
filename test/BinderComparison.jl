@@ -60,13 +60,15 @@ function make_random_text(random, checked)
         return "$note requires($(make_value(1)) == $(make_value(1))$level)\n"
     end
     # A declaration names a fact and can give values, which read the values of the call. The name of a fact or of a value can be the name of a
-    # thing. A comment belongs to the declaration below it. No fact takes a declaration, so each one is an error of the check.
+    # thing. A comment belongs to the declaration below it. Only the two words of the fact "no effect outside of the program" take a
+    # declaration, and they take no value, so each other declaration is an error of the check.
     function make_declaration()
         rand(random) < 0.8 && return ""
         note = rand(random) < 0.2 ? " # Reason $(rand(random, 1:3)).\n" : ""
         make_word(word) = rand(random) < 0.8 ? word : choose_name(random, "constant")
-        values = join(", $(make_word(name)) = $(make_value(1))" for name in shuffle(random, ["bound", "measure"])[1:rand(random, 0:2)])
-        return "$note declares($(make_word("ends"))$values)\n"
+        fact = rand(random, ["ends", "no_outside_effect", "outside_effect"])
+        values = join(", $(make_word(name)) = $(make_value(1))" for name in shuffle(random, ["bound", "measure"])[1:rand(random, fact == "ends" ? (0:2) : (0, 0, 0, 1))])
+        return "$note declares($(make_word(fact))$values)\n"
     end
     # An argument or a variable can have the name of a thing.
     argument, variable = rand(random) < 0.7 ? "x" : choose_name(random, "function"), choose_name(random, "constant")

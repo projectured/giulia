@@ -405,9 +405,10 @@ end
 @testset "a kept answer is the one of a new computation" begin
     counts = compare_questions(MersenneTwister(3), 500)
     @test counts.different == 0
-    # The edits make and break cycles of calls, and they give the two facts each value.
+    # The edits make and break cycles of calls, and they give the two facts each value, also a yes and a no that come from a declaration.
     @test counts.cycle_edits >= 50 && counts.in_cycles >= 500
     @test counts.changes >= 100 && counts.effects >= 100 && counts.unknown >= 100 && counts.functions >= counts.unknown + 1000
+    @test counts.declared_yes >= 20 && counts.declared_no >= 5
 end
 
 "The access that the system gives to the page at an address of this process, as `/proc/self/maps` writes it, or `nothing` without a mapping."
