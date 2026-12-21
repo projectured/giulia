@@ -193,7 +193,8 @@ function is_condition_fault(kind::Int)
 end
 
 # Whether the first number of a fault names a method: the slot of the method, and a place times `CONDITION_PLACE_UNIT`. The place of a broken
-# condition is that of the condition in its part, and the place of a broken declaration is the number of the fact.
+# condition is that of the condition in its part. The place of a broken declaration is the number of the fact, and for a run that changed an
+# argument, `DECLARATION_ARGUMENT_UNIT` times the place of this argument.
 function has_fault_method(kind::Int)
     return is_condition_fault(kind) || kind == FAULT_DECLARES
 end

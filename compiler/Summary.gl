@@ -1447,21 +1447,56 @@ function add_effect_error!(checker::FunctionChecker, step::Int, is_test::Bool)
     end
 end
 
-# The reason of a run that broke the declaration of a method, from the data of its fault: the number of the fact, and the name of the C function
-# that the run called. `definition` is the text of the method, and `method` its name as the reason shows it. A method without the statement is
-# a test. Without the name of a C function, the reason ends before this name, and an executable adds the name.
-function describe_broken_declaration(program::Program, definition::String, method::String, fact::Int, function_name::String)
-    requires(fact == FACT_NO_OUTSIDE_EFFECT)
+# Whether a number is the place of a broken declaration: the number of a fact that a run checks, and for the fact of the writes,
+# `DECLARATION_ARGUMENT_UNIT` times the place of the argument that the run changed, or 0.
+function is_declaration_place(place::Int)
+    fact = rem(place, DECLARATION_ARGUMENT_UNIT)
+    return place >= 1 && (fact == FACT_READS_ONLY || place == FACT_NO_OUTSIDE_EFFECT)
+end
+
+# The reason of a run that broke the declaration of a method, from the data of its fault: the place of the declaration, and the name of the
+# function that the run called, or "" for a run that changed an argument. `definition` is the text of the method, and `method` its name as the
+# reason shows it. A method without the statement `no_outside_effect` is a test. Without an argument and without the name of a function, the
+# reason ends before this name, and an executable adds the name.
+function describe_broken_declaration(program::Program, definition::String, method::String, place::Int, function_name::String)
+    requires(is_declaration_place(place))
     tree = read_source(program, definition)
-    reason = combine_texts(["the test `", method, "` has no effect outside of the program unless it declares `", OUTSIDE_EFFECT_WORD, "`"])
-    if find_declared_value(program.names, tree.children[3], fact) == FACT_YES
-        reason = combine_texts(["`", method, "` declares `", NO_OUTSIDE_EFFECT_WORD, "`"])
+    fact = rem(place, DECLARATION_ARGUMENT_UNIT)
+    reason = ""
+    if fact == FACT_NO_OUTSIDE_EFFECT
+        reason = combine_texts(["the test `", method, "` has no effect outside of the program unless it declares `", OUTSIDE_EFFECT_WORD, "`"])
+        if find_declared_value(program.names, tree.children[3], fact) == FACT_YES
+            reason = combine_texts(["`", method, "` declares `", NO_OUTSIDE_EFFECT_WORD, "`"])
+        end
+        reason = combine_texts([reason, ", and its run called the C function"])
+    else
+        word = READS_ONLY_WORD
+        if find_declared_value(program.names, tree.children[3], fact) == FACT_NO
+            word = WRITES_WORD
+        end
+        reason = combine_texts(["`", method, "` declares `", word, "`, and its run changed "])
+        if place >= DECLARATION_ARGUMENT_UNIT
+            reason = combine_texts([reason, describe_argument_at(program.names, tree, div(place, DECLARATION_ARGUMENT_UNIT))])
+            if word == WRITES_WORD
+                reason = combine_texts([reason, " at a place that the declaration does not name"])
+            end
+            return reason
+        end
+        reason = combine_texts([reason, "the memory of the run with"])
     end
-    reason = combine_texts([reason, ", and its run called the C function"])
     if function_name == ""
         return reason
     end
     return combine_texts([reason, " `", function_name, "`"])
+end
+
+# The argument at a place of a method, as a reason names it.
+function describe_argument_at(names::TextTable, tree::Node, place::Int)
+    arguments = tree.children[1].children
+    if place >= 1 && place <= length(arguments) && get_argument(arguments[place]).name != 0
+        return combine_texts(["the argument `", get_text(names, get_argument(arguments[place]).name), "`"])
+    end
+    return combine_texts(["the argument ", make_number_text(place)])
 end
 
 # A warning at the `declares` of a body that names a fact.

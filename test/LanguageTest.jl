@@ -1215,6 +1215,335 @@ end
     @test !any(contains("%declaration"), get_codes(text, 1))
 end
 
+@testset "a run at level 2 ends when a method that declares what it changes writes more" begin
+    text = TEXT_FUNCTIONS * """
+        abstract type Action end
+        struct Keep <: Action
+            step::Int
+        end
+        struct ChangeNumbers <: Action
+            step::Int
+        end
+        struct ChangeTotal <: Action
+            step::Int
+        end
+        struct ChangeCalls <: Action
+            step::Int
+        end
+        struct Collect <: Action
+            step::Int
+        end
+        struct Identify <: Action
+            step::Int
+        end
+        struct PushPop <: Action
+            step::Int
+        end
+        mutable struct Counter
+            total::Int
+            calls::Int
+        end
+        struct Holder
+            numbers::Vector{Int}
+        end
+        function act!(action::Keep, numbers::Vector{Int}, counter::Counter)
+            return numbers[1] + counter.total
+        end
+        function act!(action::ChangeNumbers, numbers::Vector{Int}, counter::Counter)
+            numbers[1] = numbers[1] + action.step
+            return numbers[1] + counter.total
+        end
+        function act!(action::ChangeTotal, numbers::Vector{Int}, counter::Counter)
+            counter.total = counter.total + action.step
+            return numbers[1] + counter.total
+        end
+        function act!(action::ChangeCalls, numbers::Vector{Int}, counter::Counter)
+            counter.calls = counter.calls + action.step
+            return numbers[1] + counter.total
+        end
+        function act!(action::Collect, numbers::Vector{Int}, counter::Counter)
+            GC.gc()
+            return numbers[1] + counter.total
+        end
+        function act!(action::Identify, numbers::Vector{Int}, counter::Counter)
+            if objectid(counter) == objectid(numbers)
+                return 0
+            end
+            return numbers[1] + counter.total
+        end
+        # The content at the end is that of the start.
+        function act!(action::PushPop, numbers::Vector{Int}, counter::Counter)
+            push!(numbers, action.step)
+            return pop!(numbers) - action.step + numbers[1] + counter.total
+        end
+        # The call of `act!` selects its method when the program runs, so the compiler can not say, and each declaration counts.
+        function read_all(action::Action, numbers::Vector{Int}, counter::Counter)
+            declares(reads_only)
+            return act!(action, numbers, counter)
+        end
+        function count_all!(action::Action, numbers::Vector{Int}, counter::Counter)
+            declares(writes, counter)
+            return act!(action, numbers, counter)
+        end
+        function total_all!(action::Action, numbers::Vector{Int}, counter::Counter)
+            declares(writes, Counter.total)
+            return act!(action, numbers, counter)
+        end
+        function read_holder(action::Action, holder::Holder, counter::Counter)
+            declares(reads_only)
+            return act!(action, holder.numbers, counter)
+        end
+        function read_open(action::Action, value::Any, counter::Union{Nothing, Counter})
+            declares(reads_only)
+            if value isa Vector{Int}
+                if counter isa Counter
+                    return act!(action, value, counter)
+                end
+            end
+            return 0
+        end
+        function count_other!(action::Action, numbers::Vector{Int}, counter::Counter, other::Counter)
+            declares(writes, counter)
+            return act!(action, numbers, other) + counter.calls
+        end
+        # The variable of the argument gets a new array, and the method changes only this one.
+        function read_new(action::Action, numbers::Vector{Int}, counter::Counter)
+            declares(reads_only)
+            numbers = [7, 8]
+            return act!(action, numbers, counter)
+        end
+        function find_action(text::String)
+            actions = Action[]
+            push!(actions, Keep(1))
+            push!(actions, ChangeNumbers(1))
+            push!(actions, ChangeTotal(1))
+            push!(actions, ChangeCalls(1))
+            push!(actions, Collect(1))
+            push!(actions, Identify(1))
+            push!(actions, PushPop(1))
+            return actions[ncodeunits(text) + 1]
+        end
+        function run_read(text::String)
+            return make_number_text(read_all(find_action(text), [1, 2], Counter(0, 0)))
+        end
+        function run_count(text::String)
+            return make_number_text(count_all!(find_action(text), [1, 2], Counter(0, 0)))
+        end
+        function run_total(text::String)
+            return make_number_text(total_all!(find_action(text), [1, 2], Counter(0, 0)))
+        end
+        function run_holder(text::String)
+            return make_number_text(read_holder(find_action(text), Holder([1, 2]), Counter(0, 0)))
+        end
+        function run_open(text::String)
+            return make_number_text(read_open(find_action(text), [1, 2], Counter(0, 0)))
+        end
+        # The declared argument and the other argument are one object, so the declaration has each change of it.
+        function run_shared(text::String)
+            counter = Counter(0, 0)
+            return make_number_text(count_other!(find_action(text), [1, 2], counter, counter))
+        end
+        function run_apart(text::String)
+            return make_number_text(count_other!(find_action(text), [1, 2], Counter(0, 0), Counter(0, 0)))
+        end
+        function run_new(text::String)
+            return make_number_text(read_new(find_action(text), [1, 2], Counter(0, 0)))
+        end
+        # The declaration is not active any more after its method ends.
+        function run_after(text::String)
+            first = read_all(find_action(text), [1, 2], Counter(0, 0))
+            GC.gc()
+            return make_number_text(first)
+        end
+        """
+    calls = ["run_read" => "", "run_read" => "a", "run_read" => "ab", "run_read" => "abc", "run_read" => "abcd", "run_read" => "abcde",
+             "run_read" => "abcdef", "run_count" => "", "run_count" => "a", "run_count" => "ab", "run_count" => "abc", "run_count" => "abcd",
+             "run_total" => "a", "run_total" => "ab", "run_total" => "abc", "run_holder" => "", "run_holder" => "a", "run_open" => "",
+             "run_open" => "a", "run_open" => "ab", "run_shared" => "ab", "run_apart" => "ab", "run_new" => "a", "run_after" => ""]
+    passed(text) = (Giulia.passed, text)
+    changed(method, word, argument) = (Giulia.stopped, "`$method` declares `$word`, and its run changed the argument `$argument`" *
+                                                        (word == "writes" ? " at a place that the declaration does not name" : ""))
+    called(method, word, name) = (Giulia.stopped, "`$method` declares `$word`, and its run changed the memory of the run with `$name`")
+    read_all, count_all = "read_all(Action, Vector{Int}, Counter)", "count_all!(Action, Vector{Int}, Counter)"
+    total_all, read_open = "total_all!(Action, Vector{Int}, Counter)", "read_open(Action, Any, Union{Nothing,Counter})"
+    expected = [passed("1"), changed(read_all, "reads_only", "numbers"), changed(read_all, "reads_only", "counter"),
+                changed(read_all, "reads_only", "counter"), called(read_all, "reads_only", "GC.gc"), called(read_all, "reads_only", "objectid"),
+                passed("1"), passed("1"), changed(count_all, "writes", "numbers"), passed("2"), passed("1"), called(count_all, "writes", "GC.gc"),
+                changed(total_all, "writes", "numbers"), passed("2"), changed(total_all, "writes", "counter"), passed("1"),
+                changed("read_holder(Action, Holder, Counter)", "reads_only", "holder"), passed("1"), changed(read_open, "reads_only", "value"),
+                changed(read_open, "reads_only", "counter"), passed("2"),
+                changed("count_other!(Action, Vector{Int}, Counter, Counter)", "writes", "other"), passed("8"), passed("1")]
+    # A copy of a small function brings the code of its declaration. Stock Julia has the same check.
+    for copy_limit in (100, 0)
+        results = run_calls(compile_program(text; copy_limit), calls)
+        @test [(result.outcome, result.text) for result in results] == expected
+        @test find_differences(text, calls; copy_limit) == []
+    end
+    # The levels 1 and 0 have no check, and their code is that of a program without the declarations.
+    plain = replace(text, r"    declares\([a-zA-Z_., ]*\)\n" => "")
+    slots = [read_all, count_all, total_all, "act!(ChangeNumbers, Vector{Int}, Counter)"]
+    get_codes(text, safety_level) = (questions = ask_about(text; safety_level); [get_answer(questions, Compiler.ASK_CODE, slot) for slot in slots])
+    values = ["1", "2", "2", "1", "1", "1", "1", "1", "2", "2", "1", "1", "2", "2", "1", "1", "2", "1", "2", "2", "2", "2", "8", "1"]
+    for safety_level in (1, 0)
+        results = run_calls(compile_program(text; safety_level), calls)
+        @test [(result.outcome, result.text) for result in results] == map(passed, values)
+        @test get_codes(text, safety_level) == get_codes(plain, safety_level)
+    end
+    # At level 2, only a method that declares asks the machine for the number of a content.
+    @test (get_codes(text, 2) .== get_codes(plain, 2)) == [false, false, false, true]
+    @test [contains(code, "@compute_content") for code in get_codes(text, 2)] == [true, true, true, false]
+    @test !any(contains("@compute_content"), get_codes(text, 1))
+end
+
+@testset "the number of a content reads each kind of value, and it does not depend on an address" begin
+    text = TEXT_FUNCTIONS * """
+        abstract type Action end
+        struct Point
+            x::Int
+            names::Vector{String}
+        end
+        mutable struct Node
+            name::String
+            next::Union{Nothing, Node}
+            rows::Vector{Vector{Int}}
+            value::Any
+            kind::Symbol
+            weight::Float64
+            is_open::Bool
+            letter::Char
+            point::Point
+        end
+        struct Keep <: Action
+            count::Int
+        end
+        struct SetName <: Action
+            target::Node
+        end
+        struct PushRow <: Action
+            row::Vector{Int}
+        end
+        struct SetText <: Action
+            names::Vector{String}
+        end
+        struct SetValue <: Action
+            target::Node
+        end
+        struct Rebox <: Action
+            target::Node
+        end
+        struct SetKind <: Action
+            target::Node
+        end
+        struct SetWeight <: Action
+            target::Node
+        end
+        struct SetLetter <: Action
+            target::Node
+        end
+        struct Cut <: Action
+            target::Node
+        end
+        # This method makes many values, so a search of the memory moves the values of the node between the start and the end of its caller.
+        function apply!(action::Keep)
+            sum = 0
+            for index in 1:action.count
+                numbers = [index, index + 1]
+                sum = sum + length(numbers)
+            end
+            return sum
+        end
+        function apply!(action::SetName)
+            action.target.name = "other"
+            return 1
+        end
+        function apply!(action::PushRow)
+            push!(action.row, 9)
+            return 1
+        end
+        function apply!(action::SetText)
+            action.names[1] = "other"
+            return 1
+        end
+        function apply!(action::SetValue)
+            action.target.value = 5
+            return 1
+        end
+        # The field gets the content of before in a new box.
+        function apply!(action::Rebox)
+            action.target.value = Point(action.target.point.x, action.target.point.names)
+            return 1
+        end
+        function apply!(action::SetKind)
+            action.target.kind = :other
+            return 1
+        end
+        function apply!(action::SetWeight)
+            action.target.weight = 0.0 - action.target.weight
+            return 1
+        end
+        function apply!(action::SetLetter)
+            action.target.letter = 'z'
+            action.target.is_open = !action.target.is_open
+            return 1
+        end
+        function apply!(action::Cut)
+            action.target.next = nothing
+            return 1
+        end
+        # The node comes before the action, so a fault that names the node shows that the walk from the node found the change.
+        function read_node(node::Node, action::Action)
+            declares(reads_only)
+            return apply!(action)
+        end
+        # Two nodes that hold each other, with each kind of value.
+        function make_node()
+            names = ["a", "b"]
+            inner = Node("inner", nothing, Vector{Int}[], 4, :leaf, 1.5, true, 'b', Point(2, names))
+            push!(inner.rows, [1, 2])
+            push!(inner.rows, [3])
+            node = Node("outer", inner, Vector{Int}[], Point(1, names), :root, 0.0, false, 'a', Point(1, names))
+            inner.next = node
+            return node
+        end
+        function find_inner(node::Node)
+            next = node.next
+            if next isa Node
+                return next
+            end
+            return node
+        end
+        function find_action(node::Node, text::String)
+            inner = find_inner(node)
+            actions = Action[]
+            push!(actions, Keep(40))
+            push!(actions, SetName(inner))
+            push!(actions, PushRow(inner.rows[2]))
+            push!(actions, SetText(inner.point.names))
+            push!(actions, SetValue(inner))
+            push!(actions, Rebox(node))
+            push!(actions, SetKind(inner))
+            push!(actions, SetWeight(inner))
+            push!(actions, SetLetter(inner))
+            push!(actions, Cut(inner))
+            return actions[ncodeunits(text) + 1]
+        end
+        function run_node(text::String)
+            node = make_node()
+            return make_number_text(read_node(node, find_action(node, text)))
+        end
+        """
+    calls = ["run_node" => "a"^count for count in 0:9]
+    changed = (Giulia.stopped, "`read_node(Node, Action)` declares `reads_only`, and its run changed the argument `node`")
+    expected = [(Giulia.passed, "80"), changed, changed, changed, changed, (Giulia.passed, "1"), changed, changed, changed, changed]
+    program = compile_program(text)
+    # Each setting of the memory gives the same: with no search, and with a search that moves each value at each new value.
+    for (_, settings) in MEMORY_SETTINGS
+        results = withenv(() -> run_calls(program, calls), settings...)
+        @test [(result.outcome, result.text) for result in results] == expected
+    end
+    @test find_differences(text, calls) == []
+end
+
 @testset "random programs" begin
     @test compare_language_programs(MersenneTwister(1), 20).different == 0
     # Each call gives the same with no search, with three settings that search often, and with the normal start.

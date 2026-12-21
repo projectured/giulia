@@ -115,8 +115,8 @@ _Noreturn static void stop_run(const char *name, const char *reason, int reason_
 }
 
 // The reason of a broken condition or of a broken declaration with the names of the program of the build, from the conditions of the file: as
-// the server writes it, for a `provides` with a value, with the name of the result and this value, and for a declaration, with the name of the
-// C function that the run called. NULL when the fault is none of these that the file has.
+// the server writes it, for a `provides` with a value, with the name of the result and this value, and for a declaration that a call of a
+// function broke, with the name of this function. NULL when the fault is none of these that the file has.
 static char *describe_method_fault(int file, int64_t place, int64_t size, int64_t *reason_size) {
     const Fault *fault = get_fault();
     if (fault->kind != FAULT_REQUIRES && fault->kind != FAULT_PROVIDES && fault->kind != FAULT_DECLARES) return NULL;
@@ -128,7 +128,7 @@ static char *describe_method_fault(int file, int64_t place, int64_t size, int64_
         const char *reason = conditions + offset + sizeof entry, *name = reason + entry.reason_size;
         offset += sizeof entry + entry.reason_size + entry.name_size;
         if (entry.kind != fault->kind || entry.first != fault->first) continue;
-        if (entry.kind == FAULT_DECLARES) {
+        if (entry.kind == FAULT_DECLARES && fault->size > 0) {
             char *text = allocate(entry.reason_size + fault->size + 4, 1);
             *reason_size = snprintf(text, entry.reason_size + fault->size + 4, "%.*s `%.*s`", (int)entry.reason_size, reason, (int)fault->size, fault->text);
             return text;

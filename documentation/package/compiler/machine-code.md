@@ -80,8 +80,8 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 28 entries. The first two are the room, the 25th is the number of the checks, and the 28th is the declaration
-that is active in the run ([The declaration that is active](#the-declaration-that-is-active)). The others are functions of
+The machine of a process holds 30 entries. The first two are the room, the 25th is the number of the checks, and the 28th and the 29th are the
+declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)). The others are functions of
 [Machine.c](../../../runtime/Machine.c) that the code calls through the machine:
 
 | Entry | What it does |
@@ -101,6 +101,7 @@ that is active in the run ([The declaration that is active](#the-declaration-tha
 | `find_symbol` | gives the symbol of a text: the address of its record in the table of symbols of the process ([Symbols](#symbols)) |
 | `arrive_at_check` | after a check that took the number of the checks below 0 |
 | `compute_open_object_id` | for `objectid` of a value of an open type |
+| `compute_content` | gives a number of the content of an argument, for a method that declares what it changes ([The content of an argument](#the-content-of-an-argument)) |
 
 The head of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) has the list with the arguments. The reasons of the end of a run have the same
 numbers in `LlvmHelper.gl` and in `Machine.c`.
@@ -167,6 +168,34 @@ The word `active_declaration` of the machine holds the slot of the method whose 
 A copy of a small method brings this code, with the slot of the small method. `start_run` gives each run the word 0. A traced run has two machines
 for each side, so `start_call` of [TracedRun.c](../../../runtime/TracedRun.c) gives the inner machine the word of the outer one when a call goes
 to traced code.
+
+### The content of an argument
+
+At the safety level 2, the run also checks the declarations `reads_only` and `writes` of a method
+([decision 123](../../design/architecture-decisions.md#123-a-method-declares-what-it-changes-and-the-declaration-counts-where-the-compiler-can-not-say)).
+The word `active_writes_declaration` of the machine holds the slot of the method that declares, as `active_declaration` does for the other fact.
+So a method that declares the two facts has the two words.
+
+| Code | What it does |
+| --- | --- |
+| a method that declares `reads_only` or `writes` | `write_writes_start!` writes the word, and asks `compute_content` for a number of the content of each argument that the declaration keeps and that can hold a value which can change. `write_writes_end!` asks again at each end, after the checks of the `provides`. Two different numbers end the run with the fault `FAULT_DECLARES`: the word with the place of the argument, and 0. Then the word gets its old value. |
+| `GC.gc`, `fix_address!`, `free_address!`, and `objectid` of a value that can change | The function of the machine reads the word. When the word is not 0, the run ends with `FAULT_DECLARES`: the word, and the address of the name of the function. |
+| each other code, and all code at the levels 1 and 0 | nothing |
+
+`compute_content` of [Machine.c](../../../runtime/Machine.c) walks from the argument through each value that it reaches:
+
+| Value | What the number reads |
+| --- | --- |
+| an array, and a struct that can change | An object. It gives its place in the order in which the walk finds the objects, so the number depends on no address, and a cycle of objects ends. Its content comes when its turn comes: the count and the elements of an array, and the fields of a struct. |
+| a field that the declaration names | Nothing. The code gives the machine pairs of the type of a struct and the place of a field. |
+| a text, and a symbol | Its bytes. |
+| a struct that can not change | Its fields. In a place of an open type, the type of the value and then its fields, so the same content in a new box gives the same number. |
+| each other value | Its bits. |
+
+The declaration lets a method change each object that a declared argument reaches at the start of the call. So the code also gives the
+machine the declared arguments. A kept argument that reaches an object of a declared argument gets the number 0, and the code asks for no
+number of it at the end. The memory of a kept argument is on the stack, so a search of the memory does not move the object of the argument,
+and it can move each object behind it.
 
 ## Floats
 

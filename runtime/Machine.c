@@ -65,7 +65,7 @@ static void print_result(char **table, const char *record) {
 
 // The fault keeps the numbers that its reason needs: none for `error`, whose text is the reason, and the slot of the method with the place of
 // the condition for a broken condition, whose text is the value of the method or "". A broken declaration keeps the slot of the method with
-// the number of the fact, and its text is the name of the C function that the run called.
+// the number of the fact, and its text is the name of the function that the run called, or "" when the run changed an argument.
 _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t second) {
     Machine *machine = get_machine(table);
     fault = (Fault){.kind = kind, .first = first, .second = second, .text = fault_text, .size = 0};
@@ -121,7 +121,7 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
     case FAULT_UNKNOWN_FUNCTION: set_fault(sprintf(fault_text, "the run called a function that the test did not call before")); break;
     case FAULT_NOT_FIXED: set_fault(sprintf(fault_text, "`free_address!` of a value that is not fixed")); break;
     case FAULT_DECLARES:
-        set_fault(snprintf(fault_text, sizeof fault_text, "%s", (const char *)second));
+        set_fault(second ? snprintf(fault_text, sizeof fault_text, "%s", (const char *)second) : 0);
         if (fault.size >= (int64_t)sizeof fault_text) fault.size = sizeof fault_text - 1;
         fault.second = 0;
         break;
@@ -320,8 +320,15 @@ typedef struct {
 static FixedValue *fixed_values;
 static int64_t fixed_count, fixed_room;
 
+// A method that declares what it changes does not change the memory of the run. So a function of the language that changes it ends the run
+// while such a declaration is active.
+static void check_memory_change(char **table, const char *function_name) {
+    int64_t declaration = get_machine(table)->active_writes_declaration;
+    if (declaration) stop(table, FAULT_DECLARES, declaration, (int64_t)function_name);
+}
+
 static void fix_address(char **table, char *value) {
-    (void)table;
+    check_memory_change(table, "fix_address!");
     for (int64_t index = 0; index < fixed_count; index++) {
         if (fixed_values[index].value == value) {
             fixed_values[index].count++;
@@ -352,6 +359,7 @@ static bool clear_c_address_bit(char *value) {
 
 // The last free of a fixed value, or the first free of a value that C saw, lets it move again.
 static void free_address(char **table, char *value) {
+    check_memory_change(table, "free_address!");
     for (int64_t index = 0; index < fixed_count; index++) {
         if (fixed_values[index].value == value) {
             if (--fixed_values[index].count == 0) {
@@ -368,6 +376,7 @@ static void free_address(char **table, char *value) {
 // of the flags, so a move copies it with the value. After 2^31 - 1 numbers the numbers start again at 1. This does no harm, because an `IdDict`
 // compares the values too.
 static int64_t compute_object_number(char **table, char *value) {
+    check_memory_change(table, "objectid");
     uint32_t *flags = get_flags(value);
     if (!(*flags & ~C_ADDRESS_BIT)) {
         Machine *run = get_machine(table);
@@ -687,6 +696,184 @@ static char *select_method(char **table, int64_t select_slot, int64_t methods_sl
 static bool has_method(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
     return find_entry(table, select_slot, methods_slot, types, count) != 0;
 }
+// ----------------------------------------------------------------------------------------------------------------- the content of a value
+//
+// At the safety level 2, the code of a method that declares what it changes asks for a number of the content of each argument that it keeps: at
+// its start, and at each end. Two different numbers say that the run changed the argument. The number reads the value and each value that it
+// reaches. An array and a struct that can change is an object: it has the number of its place in the order in which the walk finds the
+// objects, so the number of the content does not depend on an address, and a cycle of objects ends. The content of an object comes when its
+// turn comes in this order. Each other value has only its content: its type and its bits, the bytes of a text, and for a value of an open
+// type what it holds. So two values with the same content give the same number, also when a struct that can not change lies in another box.
+//
+// The declaration lets the method change each object that a declared argument reaches at the start of the call. A kept argument that reaches
+// one of these objects has no check: its number is 0 at the start, and the code asks for no number at the end.
+
+typedef struct {
+    const char *value;                  // an object, or what a value of an open type holds
+    int64_t type;
+    bool is_object;
+} ContentPart;
+
+typedef struct {
+    const char *object;
+    int64_t number;
+    uint64_t walk;                      // the entry counts only in the walk with this number, so a new walk clears nothing
+} ContentPlace;
+
+// The objects of a walk, by the hash of their address.
+typedef struct {
+    ContentPlace *places;
+    int64_t room, count;
+} ContentSet;
+
+static struct {
+    ContentPart *parts;                 // what the walk still reads, in the order in which it found it
+    int64_t part_count, part_room;
+    ContentSet objects, declared;       // the objects of the walk of a kept argument, and those that the declared arguments reach
+    ContentSet *found;                  // the set that gets a new object
+    uint64_t walk;
+    bool is_shared;                     // the walk of a kept argument found an object of a declared argument
+    const int64_t *skipped;
+    int64_t skipped_count;
+} content;
+
+static const TypeDescription *find_description(char **table, int32_t type, const char *value);
+
+static uint64_t mix_content(uint64_t number, uint64_t bits) { return mix_object_id(bits, number); }
+
+static void add_content_part(const char *value, int64_t type, bool is_object) {
+    if (content.part_count == content.part_room) {
+        content.part_room = 2 * content.part_room + 64;
+        content.parts = reallocate(content.parts, content.part_room * sizeof *content.parts);
+    }
+    content.parts[content.part_count++] = (ContentPart){value, type, is_object};
+}
+
+static ContentPlace *find_content_place(const ContentSet *set, const char *object) {
+    uint64_t index = mix_object_id((uint64_t)(uintptr_t)object, 0) & (uint64_t)(set->room - 1);
+    while (set->places[index].walk == content.walk && set->places[index].object != object) index = (index + 1) & (uint64_t)(set->room - 1);
+    return &set->places[index];
+}
+
+// The number of an object in the order of the walk. A new object gets the next number, and the walk reads its content later.
+static int64_t find_content_number(const char *object, int64_t type) {
+    ContentSet *set = content.found;
+    if (2 * (set->count + 1) > set->room) {
+        int64_t old_room = set->room;
+        ContentPlace *old_places = set->places;
+        set->room = old_room ? 2 * old_room : 256;
+        set->places = allocate(set->room, sizeof *set->places);
+        for (int64_t index = 0; index < old_room; index++)
+            if (old_places[index].walk == content.walk) *find_content_place(set, old_places[index].object) = old_places[index];
+        free(old_places);
+    }
+    ContentPlace *place = find_content_place(set, object);
+    if (place->walk != content.walk) {
+        *place = (ContentPlace){object, ++set->count, content.walk};
+        add_content_part(object, type, true);
+        if (set == &content.objects && content.declared.count && find_content_place(&content.declared, object)->walk == content.walk)
+            content.is_shared = true;
+    }
+    return place->number;
+}
+
+static bool is_skipped_field(int64_t type, int64_t field) {
+    for (int64_t index = 0; index < content.skipped_count; index++)
+        if (content.skipped[2 * index] == type && content.skipped[2 * index + 1] == field) return true;
+    return false;
+}
+
+// Mixes the value at `value`, which has the type with the number `type`, into a number. An object gives its number in the order of the walk,
+// and what a value of an open type holds waits for its turn, so the depth of this function is that of the structs in one value.
+static uint64_t mix_content_value(char **table, int64_t type, const char *value, uint64_t number) {
+    const JuliaPart *part = find_julia_part(find_description(table, (int32_t)type, value));
+    uint64_t bits = 0;
+    switch ((enum ValueKind)part->kind) {
+    case VALUE_OPEN: {
+        const char *held = *(const char *const *)value;
+        if (!held) return mix_content(number, 0);
+        int32_t held_type = get_type(held);
+        int64_t kind = find_julia_part(find_description(table, held_type, held))->kind;
+        number = mix_content(number, (uint64_t)held_type);
+        if (kind == VALUE_ARRAY || kind == VALUE_MUTABLE_STRUCT) return mix_content(number, (uint64_t)find_content_number(held, held_type));
+        if (kind == VALUE_TEXT) return mix_content(number, compute_text_hash((const Text *)held));
+        add_content_part(held, held_type, false);
+        return number;
+    }
+    case VALUE_TEXT:
+    case VALUE_SYMBOL: {
+        const Text *text = *(const Text *const *)value;
+        return mix_content(number, text ? compute_text_hash(text) : 0);
+    }
+    case VALUE_ARRAY:
+    case VALUE_MUTABLE_STRUCT: {
+        const char *object = *(const char *const *)value;
+        return mix_content(number, object ? (uint64_t)find_content_number(object, get_type(object)) : 0);
+    }
+    case VALUE_STRUCT:
+        for (int64_t field = 0; field < part->count; field++)
+            number = mix_content_value(table, part->fields[2 * field + 1], value + part->fields[2 * field], number);
+        return number;
+    case VALUE_INT:
+    case VALUE_UINT64:
+    case VALUE_FLOAT64:
+    case VALUE_POINTER:
+    case VALUE_DATA_TYPE: memcpy(&bits, value, 8); break;
+    case VALUE_INT32:
+    case VALUE_UINT32:
+    case VALUE_FLOAT32:
+    case VALUE_CHAR: memcpy(&bits, value, 4); break;
+    case VALUE_INT16:
+    case VALUE_UINT16: memcpy(&bits, value, 2); break;
+    case VALUE_INT8:
+    case VALUE_UINT8: bits = *(const uint8_t *)value; break;
+    case VALUE_BOOL: bits = *value & 1; break;
+    case VALUE_NOTHING: break;
+    }
+    return mix_content(number, bits);
+}
+
+// Walks from the value at `value` into the set `found`, and gives the number of what it read.
+static uint64_t walk_content(char **table, int64_t type, const char *value) {
+    content.part_count = 0;
+    uint64_t number = mix_content_value(table, type, value, 0);
+    for (int64_t index = 0; index < content.part_count; index++) {
+        ContentPart found = content.parts[index];
+        if (!found.is_object) {
+            number = mix_content_value(table, found.type, found.value, number);
+            continue;
+        }
+        const TypeDescription *description = find_description(table, (int32_t)found.type, found.value);
+        const JuliaPart *part = find_julia_part(description);
+        if (part->kind == VALUE_ARRAY) {
+            const Array *array = (const Array *)found.value;
+            number = mix_content(number, (uint64_t)array->count);
+            for (int64_t element = 0; element < array->count; element++)
+                number = mix_content_value(table, part->count, array->elements + element * description->size, number);
+        } else {
+            for (int64_t field = 0; field < part->count; field++)
+                if (!is_skipped_field(found.type, field))
+                    number = mix_content_value(table, part->fields[2 * field + 1], found.value + part->fields[2 * field], number);
+        }
+    }
+    return number;
+}
+
+static uint64_t compute_content(char **table, int64_t type, const char *value, const int64_t *skipped, int64_t count, const int64_t *declared,
+                                int64_t declared_count) {
+    content.walk++;
+    content.skipped = skipped;
+    content.skipped_count = count;
+    content.is_shared = false;
+    content.declared.count = 0;
+    content.found = &content.declared;
+    for (int64_t index = 0; index < declared_count; index++) walk_content(table, declared[2 * index], (const char *)declared[2 * index + 1]);
+    content.objects.count = 0;
+    content.found = &content.objects;
+    uint64_t number = walk_content(table, type, value);
+    if (content.is_shared) return 0;
+    return number ? number : 1;
+}
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
 Machine make_machine(size_t size, void (*leave)(void)) {
@@ -698,6 +885,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .compute_object_number = compute_object_number, .select_method = select_method, .is_same_value = is_same_value, .has_method = has_method,
                      .compute_float_power = raise_float, .compute_single_power = raise_single, .compute_whole_power = raise_whole, .find_symbol = find_symbol,
                      .checks_left = CHECKS_WITHOUT_STOP, .arrive_at_check = arrive_at_check, .compute_open_object_id = compute_open_object_id,
+                     .compute_content = compute_content,
                      .region = region, .leave = leave};
 }
 
@@ -1194,6 +1382,7 @@ static void note_c_address(char **table, char *value) {
 
 // `GC.gc()`: a search now, in a run with pages. In a region nothing becomes free during a run.
 static void search_on_request(char **table) {
+    check_memory_change(table, "GC.gc");
     if (get_machine(table)->allocate == allocate_in_pages) search_memory(table);
 }
 
@@ -1373,6 +1562,7 @@ void start_run(Program *program, const char *stack_end) {
     program->table[0] = (char *)&machine;
     machine.names = program->names;
     machine.active_declaration = 0;     // a run that a fault ended did not write the old value back
+    machine.active_writes_declaration = 0;
     clear_fault();
     if (is_region_kept && has_kept_run) {
         memory.stack_end = stack_end;
@@ -1433,8 +1623,11 @@ const char *get_fault_reason(int64_t *size) {
                          slot, place, (int)(fault.size < 300 ? fault.size : 300), fault.text);
     else if (fault.kind == FAULT_PROVIDES)
         count = snprintf(reason, sizeof reason, "the function in the slot %" PRId64 " broke its `provides` %" PRId64, slot, place);
+    else if (fault.kind == FAULT_DECLARES && place >= DECLARATION_ARGUMENT_UNIT)
+        count = snprintf(reason, sizeof reason, "the function in the slot %" PRId64 " declares the fact %" PRId64 ", and its run changed its argument %" PRId64,
+                         slot, place % DECLARATION_ARGUMENT_UNIT, place / DECLARATION_ARGUMENT_UNIT);
     else if (fault.kind == FAULT_DECLARES)
-        count = snprintf(reason, sizeof reason, "the function in the slot %" PRId64 " declares the fact %" PRId64 ", and its run called the C function `%.*s`",
+        count = snprintf(reason, sizeof reason, "the function in the slot %" PRId64 " declares the fact %" PRId64 ", and its run called the function `%.*s`",
                          slot, place, (int)fault.size, fault.text);
     else {
         *size = fault.size;

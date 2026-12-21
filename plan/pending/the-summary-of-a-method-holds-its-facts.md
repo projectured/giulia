@@ -894,7 +894,7 @@ assignment to a field, an assignment to an element, `push!` and `pop!`.
   changes counts where the compiler can not say", `NewServerTest`, `BinderTest`, `PrinterTest`, `ReaderTest`, `ExplanationTest` and
   `LanguageServerTest` pass.
 
-**Part 3: the check at level 2.**
+**Part 3: the check at level 2.** Done 2026-12-21.
 
 - **A hash of the content.** The code of a method that declares computes a hash of each argument that the declaration keeps, at its start and
   at each end. Two different hashes end the run with the fault `FAULT_DECLARES`, the number of the fact and the place of the argument. The hash
@@ -910,6 +910,37 @@ assignment to a field, an assignment to an element, `push!` and `pop!`.
 - **Cost:** the hash reads each kept value two times for each call. So the time of a call grows with the size of its arguments, and the limit
   of measure 3, 2 times, can not hold for a small method with a large argument. Part 4 measures a small and a large argument, and the report
   of the step asks the owner about the limit.
+- **Built:** the entries 29 and 30 of the machine, `active_writes_declaration` and `compute_content`; `write_writes_start!` and
+  `write_writes_end!` of `LlvmText.gl`; the reasons in `describe_broken_declaration`; one reason for each argument in the table of an
+  executable; and the same check in `ConditionChecks.jl`.
+- **The data of the fault needs no new field.** The place of a broken declaration is the number of the fact, and 256 times the place of the
+  argument that the run changed. Such a fault has no text. A fault of the memory of the run has the name of the function as its text.
+  ```
+  `sum_shapes(Vector{Shape})` declares `reads_only`, and its run changed the argument `shapes`
+  `count_all!(Action, Vector{Int}, Counter)` declares `writes`, and its run changed the argument `numbers` at a place that the declaration does not name
+  `sum_shapes(Vector{Shape})` declares `reads_only`, and its run changed the memory of the run with `GC.gc`
+  ```
+- **Found: a declared argument and a kept argument can share an object.** The declaration lets the method change this object, so the first
+  form of the hash gave a fault that was wrong. Now the machine also gets the declared arguments, and a kept argument that reaches one of
+  their objects at the start has no check. **Rejected:** leave out, at the end, what the declared arguments reach then. A method that puts a
+  kept object into a declared one changes this set, and gets a wrong fault. **Rejected:** keep the set of the start until the end. A search
+  of the memory moves the objects, so the search must then keep the set right.
+- **Found: a struct that can not change is content, and no object.** A field of an open type holds it in a box, and a method can write the same
+  content in a new box. So the hash reads its fields, and not its address. The cost: the hash reads such a struct one time for each place that
+  holds it.
+- **Found: three limits.** The check compares the start with the end, so a `push!` and a `pop!` after it are no fault. The hash does not walk
+  through a declared field, so it does not see an object that only this field reaches. And a kept argument that shares an object with a
+  declared one has no check.
+- **Found: the report of `explain` names the write.** The traced run already notes each write, so the first difference of the report is the
+  call and the place of the write that the declaration does not have, and the end of the run is the statement `declares`.
+- **Found: stock Julia wrote a union in the name of a method with a space,** as `Union{Nothing, Counter}`, and the language writes none. So
+  the reason of a condition of such a method was different too. `describe_method` now writes the name as the language does.
+- **Changed:** the plain reason of the run process says "called the function" for each function, because a broken declaration now also
+  comes from a function of the language.
+- **Checked:** "a run at level 2 ends when a method that declares what it changes writes more" in `LanguageTest`, with 24 calls against stock
+  Julia, two limits of a copy, and the code of the three levels; "the number of a content reads each kind of value, and it does not depend
+  on an address", with 10 calls in each of the 5 settings of the memory; the same in `NewServerTest`, with both servers, a report, an
+  instance, a new name and a declared field; and an executable in `BuildTest`.
 
 **Part 4: the proof of step 3.** The comparison `questions` compares the fields and the declarations of fact 2; the comparison `conditions`
 edits declarations of fact 2 and calls that change an argument behind a call that selects its method; the random declarations draw the two

@@ -2355,11 +2355,12 @@ end
 
 ## 123. A method declares what it changes, and the declaration counts where the compiler can not say
 
-**Built in [Summary.gl](../../compiler/Summary.gl), [Checker.gl](../../compiler/Checker.gl), [Parser.gl](../../compiler/Parser.gl) and
-[FactsAnswer.gl](../../server/FactsAnswer.gl)** by step 3 of
+**Built in [Summary.gl](../../compiler/Summary.gl), [Checker.gl](../../compiler/Checker.gl), [Parser.gl](../../compiler/Parser.gl),
+[FactsAnswer.gl](../../server/FactsAnswer.gl), [LlvmText.gl](../../compiler/LlvmText.gl), [Machine.c](../../runtime/Machine.c) and
+[ConditionChecks.jl](../../src/ConditionChecks.jl)** by step 3 of
 [the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **The fact, with the arguments and the
 fields as its declaration and a hash at level 2: the owner, 2026-12-19. The data of a summary, the two words, the values without a name, where
-a declaration counts, and the two rules: a proposal.** The fact "reads only" of
+a declaration counts, the two rules, and what the hash reads: a proposal.** The fact "reads only" of
 [decision 105](#105-a-condition-only-reads-and-the-summary-of-a-method-says-what-the-method-can-change) has what a method can change: the objects
 of its arguments, and now the fields.
 
@@ -2411,6 +2412,20 @@ end
 - **The rule of a condition has its unknown.** A condition that calls a method about which the compiler can not say that it only reads has an
   error. Before, the compiler accepted it. The method can declare `reads_only` and `no_outside_effect`, and then the condition can call it. A
   method that declares `writes` is an error in a condition when the call gives it an object of an argument.
+- **The run at level 2 compares the content of each kept argument** at the start and at each end of a method that declares. The number of a
+  content reads each value that the argument reaches, without a field that the declaration names
+  ([machine-code.md](../package/compiler/machine-code.md#the-content-of-an-argument)). Two different numbers end the run, and the fault has
+  the place of the argument. A second word of the machine holds the method that declares, and `GC.gc`, `fix_address!`, `free_address!` and
+  `objectid` of a value that can change end the run while it is not 0. Stock Julia has the same check from `add_condition_checks`.
+- **A kept argument that shares an object with a declared argument has no check.** The declaration lets the method change each object that a
+  declared argument reaches at the start of the call, and such an object can also be behind a kept argument.
+- **Three limits of this check.** It compares the start with the end, so a method that changes a value and gives it the old content back has no
+  fault. It does not walk through a field that the declaration names, so it does not see an object that only this field reaches. And a struct
+  that can not change is read one time for each place that holds it, so a large value of such structs with many shared parts is slow.
+- **Rejected:** a check at each write. Each assignment of the program then has more code at level 2, and the check must know which objects
+  existed before the call. **Rejected:** a walk at the end that leaves out what the declared arguments reach at that time. A method that puts
+  a kept object into a declared one, as `push!(result, shapes[1])`, then gets a fault that is wrong. **Rejected:** a set of the declared
+  objects that the run keeps from the start to the end. A search of the memory moves the objects, so the search must then keep the set right.
 - **Rejected:** a name for each value, such as `declares(writes, argument = counter)`, which says nothing more. **Rejected:** a path of an
   argument, such as `counter.total`. The computed fields are pairs of a struct and a field, and a path needs an object for each field of each
   argument. **Rejected:** a rule of a declaration that reads each object that a call can reach. The objects of a caller of a method that
@@ -2425,7 +2440,12 @@ end
   can not say" in [QuestionTest.jl](../../test/QuestionTest.jl), "a method declares what it changes" in
   [CheckerTest.jl](../../test/CheckerTest.jl), with each form of the two words, each error of the two rules and each warning, "explain gives
   the facts of a method, each with its cause" in [NewServerTest.jl](../../test/NewServerTest.jl), and "the `declares` of a method is a part of
-  its own" in [BinderTest.jl](../../test/BinderTest.jl), with a new name of a struct and of a field.
+  its own" in [BinderTest.jl](../../test/BinderTest.jl), with a new name of a struct and of a field. The check of the run: "a run at level 2
+  ends when a method that declares what it changes writes more" in [LanguageTest.jl](../../test/LanguageTest.jl), against stock Julia and
+  at the three levels, and in [NewServerTest.jl](../../test/NewServerTest.jl), with both servers, a report and an instance; "the number of a
+  content reads each kind of value, and it does not depend on an address" in `LanguageTest.jl`, with each setting of the memory; and "an
+  executable checks a declaration of what a method changes at the safety level 2, with the names of its build" in
+  [BuildTest.jl](../../test/BuildTest.jl).
 
 ## Open decisions
 

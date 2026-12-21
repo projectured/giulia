@@ -1041,6 +1041,90 @@ end
         end
     end
 
+    @testset "a run at level 2 ends when a method that declares what it changes writes more" begin
+        # A call with a value of an open type selects its method when the program runs. So the compiler can not say what `sum_sources` changes:
+        # its declaration counts, and no method has an error.
+        program = """
+            abstract type Source end
+            mutable struct Fixed <: Source
+                number::Int
+            end
+            mutable struct Used <: Source
+                number::Int
+                uses::Int
+            end
+            function read_source(source::Fixed)
+                return source.number
+            end
+            function read_source(source::Used)
+                return source.number
+            end
+            function sum_sources(sources::Vector{Source})
+                declares(reads_only)
+                sum = 0
+                for source in sources
+                    sum = sum + read_source(source)
+                end
+                return sum
+            end
+            function make_sources()
+                sources = Source[]
+                push!(sources, Fixed(3))
+                push!(sources, Used(4, 0))
+                return sources
+            end
+            function test_sum()
+                return sum_sources(make_sources()) == 7
+            end
+            """
+        with_write = "function read_source(source::Used)\n    source.uses = source.uses + 1\n    return source.number\nend"
+        with_search = "function read_source(source::Used)\n    GC.gc()\n    return source.number\nend"
+        with_field = "function sum_sources(sources::Vector{Source})\n    declares(writes, Used.uses)\n    sum = 0\n    for source in sources\n" *
+                     "        sum = sum + read_source(source)\n    end\n    return sum\nend"
+        of_write = "`sum_sources(Vector{Source})` declares `reads_only`, and its run changed the argument `sources`"
+        of_search = "`sum_sources(Vector{Source})` declares `reads_only`, and its run changed the memory of the run with `GC.gc`"
+        # The reason of each test that stopped.
+        list_reasons(answer) = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\", \"reason\": \"([^\"]*)\"", answer))
+        ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("set", "main"; input = with_write), ask("test", "main"),
+                               ask("explain", "main", "test_sum()"), ask("set", "main"; input = with_search), ask("test", "main")])
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        @test contains(julia_answers[1], "\"errors\": []") && contains(julia_answers[2], "\"passed\": 1, \"problems\": []")
+        # The edit lets a method change its argument. It has no error, and the test stops at the end of the method that declares.
+        @test contains(julia_answers[3], "\"errors\": []")
+        @test list_reasons(julia_answers[4]) == Dict("test_sum()" => of_write)
+        # The report has the write that the declaration does not have, and the call and the statement where the run ended.
+        @test contains(julia_answers[5], "\"first_difference\": {\"call\": \"read_source(Used(4, 0))\", \"place\": \"source.uses\", " *
+                                         "\"before\": \"0\", \"now\": \"1\"")
+        @test contains(julia_answers[5], "\"ended\": {\"reason\": \"$of_write\", \"call\": \"sum_sources([Fixed(3), Used(4, 1)])\", " *
+                                         "\"expression\": \"declares(reads_only)\"")
+        @test contains(julia_answers[6], "\"errors\": []")
+        @test list_reasons(julia_answers[7]) == Dict("test_sum()" => of_search)
+        mktempdir() do folder
+            with_new_server(folder) do send
+                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                @test answers[2:7] == julia_answers[2:7]
+                # The levels 1 and 0 have no check.
+                @test contains(last(send("test", "main", "--safety", "1")), "\"passed\": 1, \"problems\": []")
+                @test contains(last(send("test", "main", "--safety", "0")), "\"passed\": 1, \"problems\": []")
+                # A request declares nothing. A run that stopped leaves no declaration active for the next request.
+                send("start", "main", "first")
+                @test contains(last(send("evaluate", "first", "sum_sources(make_sources())")), "\"outcome\": \"stopped\", \"reason\": \"$of_search\"")
+                @test contains(last(send("evaluate", "first", "read_source(make_sources()[2])")), "\"outcome\": \"passed\", \"value\": \"4\"")
+                send("stop", "first")
+                # A new name compiles nothing, and the next reason has it.
+                send("rename", "main", "sum_sources", "add_sources")
+                answer = last(send("test", "main"))
+                @test list_reasons(answer) == Dict("test_sum()" => replace(of_search, "sum_sources" => "add_sources"))
+                @test contains(answer, "\"compiled\": []")
+                # A method that declares the field which the run changes has no fault.
+                send("set", "main"; input = with_write)
+                @test list_reasons(last(send("test", "main"))) == Dict("test_sum()" => replace(of_write, "sum_sources" => "add_sources"))
+                send("set", "main"; input = replace(with_field, "sum_sources" => "add_sources"))
+                @test contains(last(send("test", "main")), "\"passed\": 1, \"problems\": []")
+            end
+        end
+    end
+
     @testset "a report with values of open types and calls that select their method is the same as that of the server in Julia" begin
         # Each case has a server of its own, because the cases differ in their programs.
         function explain_case(ask, test, programs)

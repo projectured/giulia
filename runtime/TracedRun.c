@@ -114,8 +114,9 @@ static char **start_call(char **table, Call *call, int64_t slot, const char *arg
     if (!side->input->is_changed[slot]) return table;
     call->number = ++side->call_count;
     if (!side->awaited) leave_side(side, EVENT_START);
-    // The inner machine has a word of its own for the declaration that is active.
+    // The inner machine has words of its own for the declarations that are active.
     side->inner_machine.machine.active_declaration = ((const SideMachine *)table[0])->machine.active_declaration;
+    side->inner_machine.machine.active_writes_declaration = ((const SideMachine *)table[0])->machine.active_writes_declaration;
     return side->inner.table;
 }
 
