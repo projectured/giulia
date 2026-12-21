@@ -29,10 +29,12 @@ const TRIED_FILES = Dict(
             exit(0)
         end
         """,
+    # The loop never gives its thread to another task. It waits in C, so the count of its instructions does not depend on the time. A signal
+    # ends the wait early.
     "Endless.jl" => """
-        count_up(x) = (while x != -1; x = abs(x + 1); end)
+        wait_in_c() = (while true; @ccall(usleep(10_000::Cuint)::Cint); end)
         @testset "a loop" begin
-            count_up(Base.inferencebarrier(1)::Int)
+            wait_in_c()
         end
         """,
     "Waiting.jl" => """

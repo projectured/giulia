@@ -19,7 +19,8 @@ end
 """
 How a job ended. `fault` is empty when the exit code is 0. `places` holds the lines that ran when the job reached its time limit or crashed, with
 the line of the last call first. `memory` is the most memory that the processes of the job had without files, in bytes. A page that they share
-counts one time.
+counts one time. `instructions` is the count of the instructions in user mode of the processes of the job that ended before the job, or `nothing`
+when this machine can not count them.
 """
 struct JobResult
     job::Job
@@ -28,6 +29,7 @@ struct JobResult
     output::String
     time::Float64
     memory::Int
+    instructions::Union{Int,Nothing}
 end
 
 const ENDED_BY_SYSTEM = "ended by the system, as it does when the memory is full"
@@ -69,12 +71,11 @@ function try_job(job; time_limit, memory_limit)
     start, fault, output, pipe = time(), "", IOBuffer(), Pipe()
     start_of_piece, memory = start, 0
     # The end of this process closes the input of the job, so the job sees it. Through a pipe, also the last line before a crash comes.
-    process = open(pipeline(detach(job.command); stdout = pipe, stderr = pipe), "w")
+    process = open(pipeline(detach(make_stopped_command(job.command)); stdout = pipe, stderr = pipe), "w")
     group = getpid(process)
     push!(GROUPS_OF_JOBS, group)
     close(pipe.in)
-    # When the memory is full, the system ends this process before the command that has the results.
-    ispath("/proc/$group") && write("/proc/$group/oom_score_adj", "1000")
+    counter = prepare_job_process(group)
     reading = @async for line in eachline(pipe; keep = true)
         write(output, line)
         startswith(line, RESULT_MARK) && (start_of_piece = time())
@@ -89,7 +90,7 @@ function try_job(job; time_limit, memory_limit)
             send_signal(group, SIGNAL_SHOW)
             has_ended(WAIT_FOR_PLACE / 2)
             # The signal shows only what runs. The input asks the job for the tasks that wait, and the job can answer when a thread is free.
-            isempty(find_places(get_output())) && (println(process); has_ended(WAIT_FOR_PLACE / 2))
+            isempty(find_places(get_output())) && (ask_for_tasks(process); has_ended(WAIT_FOR_PLACE / 2))
         elseif memory > memory_limit
             fault = "over the limit of $(memory_limit ÷ 2^20) MB of memory"
         elseif position(output) > OUTPUT_LIMIT
@@ -106,7 +107,82 @@ function try_job(job; time_limit, memory_limit)
     # A process that left its group can hold the pipe.
     timedwait(() -> istaskdone(reading), WAIT_FOR_PLACE; pollint = INTERVAL)
     close(pipe)
-    return JobResult(job, fault, isempty(fault) ? String[] : find_places(get_output()), get_output(), time() - start, memory)
+    instructions = read_instruction_count!(counter)
+    return JobResult(job, fault, isempty(fault) ? String[] : find_places(get_output()), get_output(), time() - start, memory, instructions)
+end
+
+"Ask a job through its input where each of its tasks is. A job that ended in the meantime has no input, and it says nothing more."
+function ask_for_tasks(process)
+    try
+        println(process)
+    catch exception
+        exception isa Base.IOError || rethrow()
+    end
+end
+
+"The command of a job, behind a shell that stops itself first, so that `prepare_job_process` can prepare the process before the command runs in it."
+make_stopped_command(command::Cmd) = Cmd(`sh -c "kill -STOP \$\$ && exec \"\$@\"" sh $(command.exec)`; env = command.env, dir = command.dir)
+
+"""
+Prepare the first process of a job, which stopped itself, and let it go on. When the memory is full, the system ends this process before the
+command that has the results. A counter counts the instructions of the process and of each thread and process that it starts. Return the
+counter, or `nothing` when the process ended before its stop or this machine can not count.
+"""
+function prepare_job_process(process_id)
+    timedwait(() -> read_process_state(process_id) in ('T', 'Z', 'X', nothing), WAIT_FOR_ROOM; pollint = INTERVAL / 4)
+    read_process_state(process_id) == 'T' || return nothing
+    try
+        write("/proc/$process_id/oom_score_adj", "1000")
+    catch exception
+        exception isa SystemError || rethrow()
+    end
+    counter = open_instruction_counter(process_id)
+    @ccall kill(process_id::Cint, SIGNAL_CONTINUE::Cint)::Cint
+    return counter
+end
+
+"The state of a process, as the letter of `/proc/<process>/stat`: `T` when it stopped, `Z` when it ended. `nothing` when it is gone."
+function read_process_state(process_id)
+    status = read_process_file(process_id, "stat")
+    name_end = findlast(')', status)
+    return name_end === nothing || name_end + 2 > ncodeunits(status) ? nothing : status[name_end+2]
+end
+
+"""
+The layout of `perf_event_attr` of Linux in its first version, which has 64 bytes. The counter counts the instructions in user mode (`event` 1 of
+`kind` 0), of each thread and process that the process starts after the counter opened (`flags` 2), without those of the system (`flags` 32 and 64).
+"""
+struct CounterAttributes
+    kind::UInt32
+    size::UInt32
+    event::UInt64
+    sample_period::UInt64
+    sample_kind::UInt64
+    read_form::UInt64
+    flags::UInt64
+    wakeup_events::UInt32
+    breakpoint_kind::UInt32
+    event_extension::UInt64
+end
+
+const SYSCALL_OPEN_COUNTER, CLOSE_ON_EXEC = 298, 8
+const SIGNAL_CONTINUE = 18
+
+"Open a counter of the instructions in user mode of a process. Return its file descriptor, or `nothing` when this machine can not count."
+function open_instruction_counter(process_id)
+    attributes = Ref(CounterAttributes(0, sizeof(CounterAttributes), 1, 0, 0, 0, 2 | 32 | 64, 0, 0, 0))
+    descriptor = @ccall syscall(SYSCALL_OPEN_COUNTER::Clong; attributes::Ptr{CounterAttributes}, process_id::Cint, (-1)::Cint, (-1)::Cint,
+                                CLOSE_ON_EXEC::Culong)::Clong
+    return descriptor < 0 ? nothing : Cint(descriptor)
+end
+
+"The count of a counter of `open_instruction_counter`, and close it. A count needs the end of the processes that it counts."
+function read_instruction_count!(counter)
+    counter === nothing && return nothing
+    count = Ref{UInt64}(0)
+    size = @ccall read(counter::Cint, count::Ptr{UInt64}, sizeof(UInt64)::Csize_t)::Cssize_t
+    @ccall close(counter::Cint)::Cint
+    return size == sizeof(UInt64) ? Int(count[]) : nothing
 end
 
 """

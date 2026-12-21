@@ -246,6 +246,23 @@ of the owner.
   - `SelfCompileTest` does not compile the compiler a second time with its own machine code.
   - The 8 changed files pass with 8 processes. Their times there: `CloneTest` 32.6 s, `LanguageTest` 22.2 s, `ExplanationTest` 19.7 s,
     `SelfCompileTest` 16.2 s, `QuestionTest` 12.9 s, `MergeTest` 12.3 s, `SeedTest` 6.0 s and `CheckerTest` 5.4 s.
+  - The session of the plan of the measures agreed on 2026-12-21: the branch that lands second merges. In the table of `measures`, row 16
+    is a time row in a group of its own, for example `long-chain`, which is also in `TIME_GROUPS`, with the unit ms, the step 10 % and the
+    limit 2,000.
+  *Part 2, the count of a job and cut f (done 2026-12-21):*
+  - `perf stat` can not be the first process of a job: it gives a death by a signal as the exit code 128 + the signal, so the runner would not
+    see that the system ended a full process.
+  - So the first process of each job is a shell that stops itself. While it is stopped, the runner writes its score for the end by the system,
+    and opens a counter of `perf_event_open` with `inherit`, which counts the process and each thread and process that it starts later. Then
+    the shell continues and becomes the command with `exec`. The runner reads the count after the end of the processes of the job, and
+    `JobResult` has it. A machine that can not count gives `nothing`.
+  - The write of the score happens while the process is stopped, so the race of `Workers.jl:77` is gone: a job that ended at once gave
+    "Permission denied" there.
+  - The count agrees with `perf stat`: 469 M against 463 M instructions for one start of Julia with a loop, in each of 3 rounds. The
+    difference is the shell before Julia, and it is the same in each round.
+  - `Endless.jl` of `WorkersTest` waits in C in its loop, so its count no longer depends on the speed of the machine. The first form of this
+    change showed a second fault of the runner: when a job ended just at its time limit, the question to its input stopped the whole runner with
+    `EPIPE`. `ask_for_tasks` now accepts a job without input. `WorkersTest` passed 3 times of 3.
   *Done when* measures 1 to 3 hold, and `CLAUDE.md` and the testing guide have the rule of the budget.
 - [ ] **Step 3: the probe on GitHub.** A workflow with a start by hand, on a branch that the owner lets me push. It installs what the README
   names and runs all test files.
