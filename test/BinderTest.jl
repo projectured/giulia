@@ -374,6 +374,17 @@ end
     # The name of a fact and the name of a value are no names of things.
     named = set(start_program("const terminates = 1\nconst decreases = 2"), "function check(part::Int)\n    declares(terminates, decreases = part)\n    return part\nend")
     @test named.program.declares[only(Giulia.find_things(named, "check(Int)"))] == "    declares(terminates, decreases = var\"#1\")"
+    # A value without a name is a use too: an argument by its place, and a field with its struct by their numbers. So a new name of the
+    # struct or of the field is in the text.
+    count = "function count!(counter::Counter)\n    declares(writes, counter, Counter.total)\n    counter.total = 1\n    return counter\nend"
+    counted = start_program("mutable struct Counter\n    total::Int\nend\n\n" * count)
+    @test isempty(get_errors(counted)) && show_thing(counted, "count!(Counter)") == count
+    @test replace(counted.program.declares[only(Giulia.find_things(counted, "count!(Counter)"))], r"~[a-z0-9]+" => "~N") ==
+          "    declares(writes, var\"#1\", var\"~N\".var\"~N\")"
+    renamed = first(change(first(change(counted, "rename", "Counter.total", "sum")), "rename", "Counter", "Tally"))
+    @test isempty(get_errors(renamed)) && show_thing(renamed, "count!(Tally)") == replace(count, "Counter" => "Tally", "total" => "sum")
+    without_field = set(counted, "mutable struct Counter\n    count::Int\nend")
+    @test "Counter has no field totalₙ" in get_errors(without_field)
 end
 
 @testset "the commands" begin

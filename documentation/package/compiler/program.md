@@ -19,7 +19,7 @@ A program is a set of things. A **thing** is a struct, a field, a function, a me
 | number | a small one, such as 412, that an agent can write behind the name: `wrap₄₁₂`. A method has none, because its function or its struct has it. |
 | requires | the conditions that a method needs from its caller, as the first lines of its body. An argument has its place, as `var"#2"`, in the place of its name. A level that is not the default is a second argument, as in `requires(is_sorted(values), 2)`. Only a method has it. |
 | provides | the conditions that a method gives back, after the lines of `requires`, in the same form. Only a method has it. |
-| declares | the facts that a method declares, after the lines of `provides`, as in `declares(terminates, decreases = var"#2")`. Only a method has it. |
+| declares | the facts that a method declares, after the lines of `provides`, as in `declares(terminates, decreases = var"#2")`. A value without a name is a use as each other one: `declares(writes, var"#1", var"~h7c2p9x4ab".var"~t5w8n3k6ye")` names the first argument, and a field with its struct by their numbers. Only a method has it. |
 
 ```julia
 function var"~k3f9a2m7qd"(position::Int)            # the content of the method `wrap(Int)`

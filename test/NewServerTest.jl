@@ -662,6 +662,23 @@ end
             function count_two!(first::Counter, second::Counter)
                 return count!(second, 2)
             end
+            function count_shape!(shape::Shape, counter::Counter)
+                declares(writes, counter)
+                counter.total = counter.total + describe(shape)
+                return counter.total
+            end
+            function count_box!(box::Box, counter::Counter)
+                return count_shape!(box, counter)
+            end
+            function measure(shape::Shape, counter::Counter)
+                declares(reads_only)
+                return describe(shape) + counter.total
+            end
+            function set_shape!(shape::Shape, first::Counter, second::Counter)
+                declares(writes, Counter.total, second)
+                first.total = describe(shape)
+                return first.total
+            end
             """
         write_cause(steps) = string("\"cause\": [", join((string("{\"method\": \"", method, "\", ", line == 0 ? "" : "\"line\": $line, ", "\"step\": \"", step, "\"}")
                                                          for (method, line, step) in steps), ", "), "]")
@@ -673,6 +690,9 @@ end
         has_effect(steps...) = string("\"value\": \"no\", ", write_cause(steps))
         unknown(steps...) = string("\"value\": \"unknown\", ", write_cause(steps))
         declared(value, steps...) = string("\"value\": \"", value, "\", \"from\": \"the declaration\", ", write_cause(steps))
+        declared_changes(names, fields, steps...) =
+            string("\"value\": \"no\", \"from\": \"the declaration\", \"changes\": ", write_list(names),
+                   isempty(fields) ? "" : string(", \"fields\": ", write_list(fields)), ", ", write_cause(steps))
         write_facts(method, reads_only, no_outside_effect) =
             string("{\"method\": \"", method, "\", \"facts\": {\"reads_only\": {", reads_only, "}, \"no_outside_effect\": {", no_outside_effect, "}}}")
         write_answer(methods...) = (0, string("{\"methods\": [", join(methods, ", "), "]}\n"))
@@ -737,6 +757,24 @@ end
                 @test explain("use_shapes") ==
                       write_answer(write_facts("use_shapes(Box)", unknown(("use_shapes(Box)", 2, "calls show_shape(Shape)"), selects("show_shape(Shape)")...),
                                                has_effect(("use_shapes(Box)", 2, "calls print_shape(Shape)"), ("print_shape(Shape)", 0, "declares `outside_effect`"))))
+                # A method declares what it changes: an argument, which is its object with each part, and a field, which can be in each
+                # object of an argument. `reads_only` declares that it changes nothing. The cause says why the compiler can not find it.
+                selects_shape = selects("count_shape!(Shape, Counter)")
+                @test explain("count_shape!") ==
+                      write_answer(write_facts("count_shape!(Shape, Counter)", declared_changes(("counter", "the parts of counter"), (), selects_shape...), unknown(selects_shape...)))
+                @test explain("measure") ==
+                      write_answer(write_facts("measure(Shape, Counter)", declared("yes", selects("measure(Shape, Counter)")...), unknown(selects("measure(Shape, Counter)")...)))
+                selects_set = selects("set_shape!(Shape, Counter, Counter)")
+                @test explain("set_shape!") ==
+                      write_answer(write_facts("set_shape!(Shape, Counter, Counter)",
+                                               declared_changes(("shape", "the parts of shape", "first", "the parts of first", "second", "the parts of second"), ("Counter.total",),
+                                                                selects_set...),
+                                               unknown(selects_set...)))
+                # A caller has the declared changes, and its cause ends at the method that declares them.
+                call_of_count = ("count_box!(Box, Counter)", 2, "calls count_shape!(Shape, Counter)")
+                @test explain("count_box!") ==
+                      write_answer(write_facts("count_box!(Box, Counter)", changes(("counter", "the parts of counter"), call_of_count, ("count_shape!(Shape, Counter)", 0, "declares `writes`")),
+                                               unknown(call_of_count, selects_shape...)))
                 @test explain("nothing_here") == (1, "{\"error\": \"the branch main has no method nothing_here\"}\n")
                 @test explain("Bundle.left") == (1, "{\"error\": \"the branch main has no method Bundle.left\"}\n")
                 @test send("explain", "main", "--facts") == send("explain", "main", "add", "--facts", "more") == (1, Giulia.USAGE)

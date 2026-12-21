@@ -2353,6 +2353,80 @@ end
   the declaration of a test, with no difference. The comparison `questions` compares the fact of methods that declare. A call of a method that
   declares takes 1.02 times the time of level 0 at level 2, by [declaration-costs.jl](../../probe/declaration-costs.jl).
 
+## 123. A method declares what it changes, and the declaration counts where the compiler can not say
+
+**Built in [Summary.gl](../../compiler/Summary.gl), [Checker.gl](../../compiler/Checker.gl), [Parser.gl](../../compiler/Parser.gl) and
+[FactsAnswer.gl](../../server/FactsAnswer.gl)** by step 3 of
+[the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **The fact, with the arguments and the
+fields as its declaration and a hash at level 2: the owner, 2026-12-19. The data of a summary, the two words, the values without a name, where
+a declaration counts, and the two rules: a proposal.** The fact "reads only" of
+[decision 105](#105-a-condition-only-reads-and-the-summary-of-a-method-says-what-the-method-can-change) has what a method can change: the objects
+of its arguments, and now the fields.
+
+```julia
+function add_item!(counter::Counter, item::Int)      # the compiler finds: the field `Counter.total` of `counter`, and the parts of `counter`
+    push!(counter.items, item)
+    counter.total = counter.total + item
+    return nothing
+end
+
+function sum_shapes(shapes::Vector{Shape}, counter::Counter)   # unknown by the compiler: `measure(shape)` selects its method
+    declares(writes, counter)                                   # by the declaration: it can change `counter`, and it keeps `shapes`
+    for shape in shapes
+        add_item!(counter, measure(shape))
+    end
+    return counter.total
+end
+
+function get_size(shapes::Vector{Shape})             # a condition can call it, because it declares the two facts
+    declares(reads_only)
+    declares(no_outside_effect)
+    return measure(shapes[1])
+end
+```
+
+- **The fact has no second number.** A yes says that the method changes nothing. A no has the objects of the arguments that the method can
+  change, those of them that a write of an array can change, and the fields that an assignment can change in these objects.
+- **A field is a text,** as `Counter.total`, from the step of the assignment. The fields of a summary are in the order of their texts, so two
+  ways to the same program give the same answer. A write of an array names no field: an assignment to an element, `push!`, `pop!`, and a C
+  function without the pure declaration, which can change each array that it gets.
+- **Two words.** `declares(reads_only)` says that the method changes no object of its arguments. `declares(writes, counter, Shape.size)` names
+  all that the method can change. An argument is its object with each part, and each kind of change. A field of a struct that can change is
+  this field in each object that the method reaches from its arguments. A method has one of the two words, and a method that changes the
+  memory of the run can have none.
+- **A `declares` takes values without a name,** after the word and before each value with a name. A list of arguments has no name to give.
+  The store keeps such a value as each other use: an argument by its place, and a struct and a field by their numbers, so a new name is in
+  the text.
+- **A declaration counts where the compiler can not say.** This is where the objects of the method are unknown, and where the compiler finds
+  more changes than the declared ones. The second case comes from a call of a method that declares: the compiler knows what this method
+  keeps, and it does not know what the changed objects hold after the call, so it lets them hold each object that the call reaches. The
+  summary then has the declared changes, and says that they come from the declaration. When the objects are unknown, the result can be or
+  hold each argument, which is never wrong.
+- **The rule of a declaration** is in `ASK_FUNCTION`, as that of [decision 122](#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement).
+  A step that changes an object or a field that the declaration does not have is an error at this step, and so is a step that changes the
+  memory of the run. The rule reads what the steps of the method show. A call of a method that declares changes what that method declares. A
+  call about which nothing is known changes nothing for the rule, the result of each of the two is a new value, and the call puts no object
+  into another one. The compiler can not say more there, and the run at level 2 checks it. A `declares` gets a warning when the compiler finds
+  no more changes than the declared ones.
+- **The rule of a condition has its unknown.** A condition that calls a method about which the compiler can not say that it only reads has an
+  error. Before, the compiler accepted it. The method can declare `reads_only` and `no_outside_effect`, and then the condition can call it. A
+  method that declares `writes` is an error in a condition when the call gives it an object of an argument.
+- **Rejected:** a name for each value, such as `declares(writes, argument = counter)`, which says nothing more. **Rejected:** a path of an
+  argument, such as `counter.total`. The computed fields are pairs of a struct and a field, and a path needs an object for each field of each
+  argument. **Rejected:** a rule of a declaration that reads each object that a call can reach. The objects of a caller of a method that
+  declares then hold each other, and a method with the same declaration as the method that it calls gets an error.
+- **A limit:** a call with a value of an open type selects its method when the program runs, also when one method fits, so no declaration says
+  what such a call changes. A condition with such a call has an error that says so, and the way out is a test with `isa` before the call.
+  The block `methods f(T)` has the methods that the call can reach, so a later step can give the call the facts of these methods.
+  **A second limit:** the compiler does not know the types of the objects of a summary. So it lets a changed object hold an object that its
+  type can not hold, and a method that calls a method that declares gets more changes than it has. Its own `declares` says less, and counts.
+  The fact about references of the plan says later what a call puts into its arguments.
+- **Shown by:** "each form of a write gives its argument or its field" and "a declaration of what a method changes counts where the compiler
+  can not say" in [QuestionTest.jl](../../test/QuestionTest.jl), "a method declares what it changes" in
+  [CheckerTest.jl](../../test/CheckerTest.jl), with each form of the two words, each error of the two rules and each warning, "explain gives
+  the facts of a method, each with its cause" in [NewServerTest.jl](../../test/NewServerTest.jl), and "the `declares` of a method is a part of
+  its own" in [BinderTest.jl](../../test/BinderTest.jl), with a new name of a struct and of a field.
+
 ## Open decisions
 
 | Question | Used now |

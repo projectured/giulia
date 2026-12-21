@@ -438,6 +438,96 @@ end
     @test edit("leaf(Shape)", texts["leaf(Shape)"]) == (; local_facts = String[], summaries = String[], values = [unknown, yes, yes, unknown])
 end
 
+@testset "a declaration of what a method changes counts where the compiler can not say" begin
+    source = """
+        abstract type Shape end
+        struct Box <: Shape
+            size::Int
+        end
+        struct Circle <: Shape
+            size::Int
+        end
+        mutable struct Counter
+            total::Int
+            items::Vector{Int}
+        end
+        function measure(shape::Box)
+            return shape.size
+        end
+        function measure(shape::Circle)
+            return 0
+        end
+        function sum_shapes(shapes::Vector{Shape}, counter::Counter, values::Vector{Int})
+            for shape in shapes
+                counter.total = counter.total + measure(shape)
+            end
+            return counter.total
+        end
+        function sum_twice(shapes::Vector{Shape}, counter::Counter, values::Vector{Int})
+            sum_shapes(shapes, counter, values)
+            return sum_shapes(shapes, counter, values)
+        end
+        function sum_all(shapes::Vector{Shape}, counter::Counter, values::Vector{Int})
+            push!(counter.items, 1)
+            return sum_twice(shapes, counter, values)
+        end
+        """
+    program = ask_about(source)
+    yes, no, unknown, declared_yes, declared_no = Compiler.FACT_YES, Compiler.FACT_NO, Compiler.FACT_UNKNOWN, Compiler.FACT_DECLARED_YES, Compiler.FACT_DECLARED_NO
+    "The fact \"reads only\" of a method: its value, the objects that it can change, those that it can change as an array, and the fields."
+    function read_writes(slot)
+        answer = get_answer(program, Compiler.ASK_READS_ONLY, "$slot(Vector{Shape}, Counter, Vector{Int})")
+        return (Compiler.read_fact_value(answer), Compiler.read_fact_changes(answer), Compiler.read_fact_array_changes(answer), Compiler.read_fact_fields(answer))
+    end
+    "The summary of a method: what its result can be, and what its result can hold."
+    read_result(slot) = (summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, "$slot(Vector{Shape}, Counter, Vector{Int})")); (summary.given, summary.held))
+    "Put some declarations at the start of a method."
+    function declare!(slot, declarations...)
+        text = match(Regex("function $slot\\(.*?\\nend\\n", "s"), source).match
+        lines = join(("\n    declares($declaration)" for declaration in declarations))
+        Compiler.set_definition!(program, Compiler.get_number!(program.names, "$slot(Vector{Shape}, Counter, Vector{Int})"), replace(text, ")\n" => ")$lines\n"; count = 1))
+        Compiler.update_program!(program)
+    end
+    read_all() = [read_writes(slot) for slot in ("sum_shapes", "sum_twice", "sum_all")]
+    # The objects of the three arguments, and those of their parts, which are 31 bits higher.
+    shapes, counter, values = 1, 2, 4
+    parts(object) = object << 31
+    whole(object) = object | parts(object)
+    all = whole(shapes) | whole(counter) | whole(values)
+    # The call of `measure` selects its method when the program runs. So nothing is known about `sum_shapes`, and about each method that reaches it.
+    @test read_all() == fill((unknown, 0, 0, []), 3)
+    # The summary of a method that declares has the declared changes. An argument is its object with each part, and each kind of change.
+    declare!("sum_shapes", "writes, counter")
+    @test read_writes("sum_shapes") == (declared_no, whole(counter), whole(counter), [])
+    # The result of a method whose objects the compiler does not find can be each argument, and can hold each one.
+    @test read_result("sum_shapes") == (all, all)
+    # A caller of a method that declares is known. The objects that the call changes can hold each object that the call reaches, so the changes
+    # that the compiler finds for the caller are more than the declared ones.
+    @test read_writes("sum_twice") == read_writes("sum_all") == (no, all, all, [])
+    # The declaration of the caller says less, so it counts. The result stays the one that the compiler finds.
+    declare!("sum_twice", "writes, counter")
+    @test read_writes("sum_twice") == (declared_no, whole(counter), whole(counter), [])
+    @test read_result("sum_twice") == (0, 0)
+    @test read_writes("sum_all") == (no, all, all, [])
+    # A declared field can be in each object that the method reaches, so each argument can change, and only by this field.
+    declare!("sum_shapes", "writes, Counter.total")
+    @test read_writes("sum_shapes") == (declared_no, all, 0, ["Counter.total"])
+    declare!("sum_shapes", "writes, Counter.total, values")
+    @test read_writes("sum_shapes") == (declared_no, all, whole(values), ["Counter.total"])
+    # `reads_only` says that the method changes nothing. Then its callers change only what their own steps change.
+    declare!("sum_shapes", "reads_only")
+    @test read_writes("sum_shapes") == (declared_yes, 0, 0, [])
+    declare!("sum_twice")
+    @test read_writes("sum_twice") == (yes, 0, 0, [])
+    @test read_writes("sum_all") == (no, parts(counter), parts(counter), [])
+    # Where the compiler finds no more than the declaration, the declaration changes nothing.
+    declare!("sum_all", "writes, counter")
+    @test read_writes("sum_all") == (no, parts(counter), parts(counter), [])
+    # The first texts again: nothing is known.
+    foreach(declare!, ("sum_shapes", "sum_twice", "sum_all"))
+    @test read_all() == fill((unknown, 0, 0, []), 3)
+end
+
 @testset "an edit of a body of the compiler computes only the summaries of the methods that reach it" begin
     program = ask_about(CompilerInJulia.SOURCE)
     methods = split(get_answer(program, Compiler.ASK_ALL_METHODS, "module"), '\n')

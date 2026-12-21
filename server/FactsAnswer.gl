@@ -57,7 +57,7 @@ function write_method_facts!(writer::JsonWriter, bound::BoundProgram, slot::Int)
         if is_declared_value(value)
             write_text_field!(writer, "from", "the declaration")
         end
-        if fact == FACT_READS_ONLY && value == FACT_NO
+        if fact == FACT_READS_ONLY && (value == FACT_NO || value == FACT_DECLARED_NO)
             changes = list_changed_arguments(program, slot, summary.changed)
             if summary.changes_run
                 push!(changes, RUN_MEMORY)
@@ -146,7 +146,7 @@ function write_cause!(writer::JsonWriter, bound::BoundProgram, slot::Int, fact::
         open_object!(writer)
         write_text_field!(writer, "method", get_text(names, current))
         if current != slot && is_declared_value(found)
-            write_text_field!(writer, "step", describe_declared_value(found))
+            write_text_field!(writer, "step", describe_declared_value(fact, found))
         elseif (found == followed || current == slot) && summary.causes[fact] != 0
             cause = find_cause_step(program, current, summary.causes[fact])
             line = find_cause_line(bound, cause)
@@ -166,13 +166,18 @@ function write_cause!(writer::JsonWriter, bound::BoundProgram, slot::Int, fact::
     close_list!(writer)
 end
 
-# What a method declares about the fact "no effect outside of the program", for a person.
-function describe_declared_value(value::Int)
+# What a method declares about a fact, for a person.
+function describe_declared_value(fact::Int, value::Int)
     requires(is_declared_value(value))
-    if value == FACT_DECLARED_NO
-        return combine_texts(["declares `", OUTSIDE_EFFECT_WORD, "`"])
+    word = NO_OUTSIDE_EFFECT_WORD
+    if fact == FACT_READS_ONLY && value == FACT_DECLARED_NO
+        word = WRITES_WORD
+    elseif fact == FACT_READS_ONLY
+        word = READS_ONLY_WORD
+    elseif value == FACT_DECLARED_NO
+        word = OUTSIDE_EFFECT_WORD
     end
-    return combine_texts(["declares `", NO_OUTSIDE_EFFECT_WORD, "`"])
+    return combine_texts(["declares `", word, "`"])
 end
 
 # The line of a step in the text of its definition that an agent reads, or 0 when the compiler makes the code of the method.

@@ -39,7 +39,7 @@ const NODE_SYMBOL = 36                       # `name` is the name after the `:`,
 const NODE_KEYWORD = 37                      # a keyword: in a call, `name` is its name and the child its value; in a definition, `name` is 0
                                              # and the child is a typed name, with its default value as a second child or without one
 const NODE_DECLARES = 38                     # a fact that a method declares, after its conditions; `name` is the fact, and each child is a
-                                             # keyword with a value of the fact
+                                             # value of the fact: first each value without a name, then each keyword with a value
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an

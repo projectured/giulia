@@ -591,20 +591,63 @@ function check_statement_types!(checker::FunctionChecker, statement::Node)
     end
 end
 
-# Check a fact that a method declares. The word names a fact that takes a declaration, and the method declares a fact one time. The two words of
-# the fact "no effect outside of the program" take no value. Each value is an expression that reads the arguments, and it has its own errors.
+# Check a fact that a method declares. The word names a fact that takes a declaration, and the method declares a fact one time. `writes` takes
+# what the method can change, as values without a name. Each other word takes no value. Each other value is an expression that reads the
+# arguments, and it has its own errors.
 function check_declaration!(checker::FunctionChecker, statement::Node)
     word = get_text(checker.program.names, statement.name)
     fact = find_declared_fact(word)
+    is_writes = word == WRITES_WORD
     if fact == 0
         add_check_error!(checker, statement, combine_texts(["`", word, "` is no fact that a method can declare"]))
-    elseif length(statement.children) > 0
+    elseif is_writes && length(statement.children) == 0
+        add_check_error!(checker, statement, "`writes` names what the method can change, as in `declares(writes, counter)`")
+    elseif !is_writes && length(statement.children) > 0
         add_check_error!(checker, statement, combine_texts(["`", word, "` takes no value"]))
     elseif has_earlier_declaration(checker, statement, fact)
         add_check_error!(checker, statement, combine_texts(["the method declares the fact of `", word, "` in a `declares` before this one"]))
     end
     for value in statement.children
-        find_value_type!(checker, value.children[1])
+        if is_writes && value.kind != NODE_KEYWORD
+            check_written_place!(checker, value)
+        else
+            if is_writes
+                add_check_error!(checker, value, "a value of `writes` has no name")
+            end
+            find_value_type!(checker, get_argument(value))
+        end
+    end
+end
+
+# Check a value of `writes`: an argument that holds a value that can change, or a field of a struct that can change, as `Counter.total`.
+function check_written_place!(checker::FunctionChecker, value::Node)
+    program = checker.program
+    names = program.names
+    form = "`writes` names an argument, or a field of a struct, as in `declares(writes, counter, Shape.size)`"
+    if value.kind == NODE_NAME
+        if find_value_type!(checker, value) == 0
+            return
+        elseif value.target < 1 || value.target > length(checker.tree.children[1].children)
+            add_check_error!(checker, value, form)
+        elseif !can_hold_object(program, checker.variable_types[value.target])
+            add_check_error!(checker, value, combine_texts(["the argument ", get_text(names, value.name), " holds no value that can change"]))
+        end
+        return
+    elseif value.kind != NODE_FIELD || value.children[1].kind != NODE_NAME || find_checked_variable(checker, value.children[1].name) != 0
+        add_check_error!(checker, value, form)
+        return
+    end
+    owner = value.children[1]
+    type = find_type!(checker, owner.name, owner)
+    if type == 0
+        return
+    elseif !has_layout(program, type)
+        add_check_error!(checker, value, form)
+        return
+    end
+    owner.type = type
+    if find_field_of_type!(checker, value, type) != 0 && !get_layout!(checker, type).is_mutable
+        add_check_error!(checker, value, combine_texts([get_text(names, type), " is no `mutable struct`, so its fields can not change"]))
     end
 end
 
@@ -1307,9 +1350,13 @@ function can_compare_identity(checker::FunctionChecker, type::Int)::Bool
 end
 
 function find_field_type!(checker::FunctionChecker, node::Node)
+    return find_field_of_type!(checker, node, find_value_type!(checker, node.children[1]))
+end
+
+# The type of the field that a node names in a value of a type, which is 0 when the value has an error.
+function find_field_of_type!(checker::FunctionChecker, node::Node, type::Int)
     names = checker.program.names
     is_bound = is_thing_number(get_text(names, node.name))
-    type = find_value_type!(checker, node.children[1])
     if type == 0
         if is_bound
             add_field_use!(checker, node, 0)

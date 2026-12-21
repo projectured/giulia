@@ -852,15 +852,47 @@ assignment to a field, an assignment to an element, `push!` and `pop!`.
 - **Rejected:** a name for each value, such as `declares(writes, argument = counter)`, which says nothing more. **Rejected:** a path of an
   argument, such as `counter.total`. The computed fields are pairs of a struct and a field, and a path needs an object for each field of each
   argument.
-- **A declaration counts only where the objects are unknown.** The summary then has the declared objects and fields as its changes. It has each
-  argument as what the result can be or hold, which is never wrong. So the objects of a caller of a method that declares are known again.
+- **A declaration counts where the compiler can not say.** The first design said: only where the objects are unknown. The summary then has
+  the declared objects and fields as its changes. It has each argument as what the result can be or hold, which is never wrong. So the
+  objects of a caller of a method that declares are known again. The work added a second case, which a line below gives.
 - **The rule of a declaration.** A step that changes an object or a field that the declaration does not have is an error at this step. This
   holds for the steps that the compiler knows, also when a call of the method is unknown. A `declares` that the compiler does not need gets a
   warning.
-- **The rule of a condition gets its unknown.** Today a condition can call a method about which nothing is known, which is a fault of `main`.
-  Now this call is an error, unless the method declares `reads_only` and `no_outside_effect`.
+- **The rule of a condition gets its unknown.** Before, a condition can call a method about which nothing is known, which is a fault of
+  `main`. Now this call is an error, unless the method declares `reads_only` and `no_outside_effect`.
 - **A limit:** a method that changes the memory of the run can declare neither word. `GC.gc`, `fix_address!`, `free_address!` and `objectid`
   behind a call that selects its method stay unknown.
+- **Done 2026-12-21,** with
+  [decision 123](../../documentation/design/architecture-decisions.md#123-a-method-declares-what-it-changes-and-the-declaration-counts-where-the-compiler-can-not-say).
+  The local facts hold the declared objects and the declared fields. The store keeps a value without a name as each other use: an argument by
+  its place, and a struct and a field by their numbers.
+- **Found, and the design changed: a declaration also counts where the compiler finds more than it.** The summary of a method that declares
+  lets each changed object hold each object that the call reaches, because the compiler does not know what the method puts where. The
+  solution has no order of the steps, so the call then changes these objects too: a method that calls `sum_shapes(shapes, counter)`, which
+  declares `writes(counter)`, gets `shapes` as a change. So the caller is known, and its changes are more than it has. The first design, "a
+  declaration counts only where the objects are unknown", gave the caller no way to say less. Now the summary has the declared changes also
+  where the compiler finds more changes than the declared ones, and the `declares` gets its warning only where the compiler finds no more.
+- **Found, and the design changed: the rule of a declaration reads only what the steps of the method show.** With the summaries as they
+  are, a method with the same `writes` as the method that it calls got an error. For the rule, a call of a method that declares changes
+  what that method declares, its result is a new value, and it puts no object into another one. A call about which nothing is known changes
+  nothing. The run at level 2 checks what the rule can not see. **Rejected:** to take away from the changes of a call each object that an
+  argument reaches which the called method keeps. The objects that an argument reaches are those that it can reach, and not those that it
+  does reach, so this takes away real changes.
+- **Found, a limit of the rule of a condition:** a call with a value of an open type selects its method when the program runs, so the call
+  itself is the unknown, and no declaration of a method helps. Such a condition now has an error with its own message, and the way out is a
+  test with `isa` before the call. **My decision, with its blast radius:** each condition that makes such a call, or that calls a method
+  which reaches one and does not declare the two facts, was accepted before and has an error now. **Rejected:** to leave the fault of
+  `main`, which accepts a condition that can write. **Rejected for this step:** a check of such a condition by the run of level 2, which
+  needs the code of part 3 around each condition. **For a later step:** the block `methods f(T)` has the methods that such a call can
+  reach, so the call can get the facts of these methods. Section 12 puts this outside of this plan.
+- **Found, a limit of the model:** the objects of a summary have no types. So a changed object can hold an object that its type can not
+  hold, and a field `Counter.total` can be in an argument that reaches no `Counter`. The changes of a caller of a method that declares are
+  then more than they are, and its own `declares` says less. Fact 6 says later what a call puts into its arguments.
+- **A condition that calls a method which declares `writes`** has the error "a `requires` only reads, and … declares `writes`", without
+  the names of the objects, because the changed objects of such a method hold each other.
+- **Checked:** `CheckerTest` with the new test "a method declares what it changes", `QuestionTest` with "a declaration of what a method
+  changes counts where the compiler can not say", `NewServerTest`, `BinderTest`, `PrinterTest`, `ReaderTest`, `ExplanationTest` and
+  `LanguageServerTest` pass.
 
 **Part 3: the check at level 2.**
 
