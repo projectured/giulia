@@ -36,6 +36,7 @@ This plan answers one question:
 |---|---|---|
 | 1 | The job of GitHub: "agreed, it's B". Option B was: after each push to `main`, GitHub runs all test files on a clean machine with the official Julia. Each night, GitHub also runs the random comparisons with many rounds, and the fault runs. Before a land, an agent runs all test files and a short comparison of its part. The cost: a fault that only many rounds find reaches `main`, and shows up to one day later. | the owner, 2026-12-20 |
 | 2 | The budget of all test files before a land: "agreed, the budget is 60 s". The number is the time that an agent waits for all files, with 8 free cores. | the owner, 2026-12-20 |
+| 3 | The cuts of section 14: "agreed, make all the cuts and drop the SeedTest clone". Step 2 makes the cuts a to f, and for d it removes the clone of `SeedTest` and keeps the second clone of `CloneTest`. | the owner, 2026-12-21 |
 
 The other decisions are proposals of the assistant, approved with the plan on 2026-12-20.
 
@@ -223,8 +224,8 @@ of the owner.
   start. A trial with three small files agrees: two runs of `NamesTest` differ by 12.7 % in instructions and by 3 % in processor time.
   The same session runs its times at night, because the load of the machine is below 2 from 03:00 to 08:00. So if the runs of the day
   give no clear time of all files with 8 free cores, the probe runs `together` once more in that window.
-- [ ] **Step 2: the budget in the test command.** The cost of a file, the sum, the table of section 5, the limit of a file in the unit, and
-  the clock of 180 s. The check of a time moves to `run-measures.jl`. A new test checks each row of the table of section 5 with made jobs.
+- [ ] **Step 2: the budget in the test command.** The cuts a to f of section 14 (decision 3). The cost of a file, the sum, the table of
+  section 5, the limit of a file in the unit, and the clock of 180 s. The check of a time moves to `run-measures.jl`. A new test checks each row of the table of section 5 with made jobs.
   The plan of the measures adds the row of the time of all test files with the limit of 60 s (P3) in its step 4, on its branch `measures`:
   a new group `work` of `run-measures.jl` runs `runtests.jl --processes 8` and measures the clock time. That row stays a clock time on a
   quiet machine. Its session confirmed this on 2026-12-20.
@@ -423,7 +424,8 @@ and step 2 measures it. The sum starts at 3,904 G, which is 118 % of the budget 
 A run after a change of the compiler or of the server needs about 150 G more. With a to f and the first form of d, such a run needs 94 % of
 the budget. With the second form of d, it needs 98 %.
 
-**What the owner decides before step 2:** which cuts step 2 makes, and which form of d. The recommendation of the assistant is a to f with
+**What the owner decides before step 2:** which cuts step 2 makes, and which form of d. The owner chose a to f with the first form of d
+(decision 3). The recommendation of the assistant is a to f with
 the first form of d. The seed that `write-seed` gives is the seed that git gets next, so the second clone of `CloneTest` tests the seed of
 the next commit. Then a normal run needs 89 % of the budget, just below the line of 90 %. The room up to the budget is about 360 G: about
 30 s of new test work in one process alone, or 6.5 s of the time of all files.
