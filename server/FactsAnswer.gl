@@ -58,11 +58,14 @@ function write_method_facts!(writer::JsonWriter, bound::BoundProgram, slot::Int)
             write_text_field!(writer, "from", "the declaration")
         end
         if fact == FACT_READS_ONLY && value == FACT_NO
-            changes = list_argument_names(program, slot, summary.changed)
+            changes = list_changed_arguments(program, slot, summary.changed)
             if summary.changes_run
                 push!(changes, RUN_MEMORY)
             end
             write_texts_field!(writer, "changes", changes)
+            if length(summary.fields) > 0
+                write_texts_field!(writer, "fields", summary.fields)
+            end
         end
         if value != FACT_YES
             write_cause!(writer, bound, slot, fact, value)
@@ -90,9 +93,10 @@ function get_fact_value_name(value::Int)
     return "unknown"
 end
 
-# The names of the arguments of the method in a slot of which some objects are the object or the parts. An argument without a name, and each
-# argument of a method whose code the compiler makes, has its place.
-function list_argument_names(program::Program, slot::Int, objects::Int)
+# The arguments of the method in a slot of which some objects are the object or the parts: the name of an argument for its object, and
+# "the parts of" with the name for its parts. An argument without a name, and each argument of a method whose code the compiler makes, has
+# its place.
+function list_changed_arguments(program::Program, slot::Int, objects::Int)
     names = program.names
     tree = ask_tree(program, slot)
     texts = String[]
@@ -103,10 +107,16 @@ function list_argument_names(program::Program, slot::Int, objects::Int)
     for index in 1:count
         if (objects & get_bits_of_argument(index)) != 0
             argument = tree.children[1].children[index]
+            name = combine_texts(["argument ", make_number_text(index)])
             if argument.name != 0
-                push!(texts, get_text(names, argument.name))
-            else
-                push!(texts, combine_texts(["argument ", make_number_text(index)]))
+                name = get_text(names, argument.name)
+            end
+            object = get_argument_object(index)
+            if has_object(objects, object)
+                push!(texts, name)
+            end
+            if has_object(objects, object + ARGUMENT_LIMIT)
+                push!(texts, combine_texts(["the parts of ", name]))
             end
         end
     end

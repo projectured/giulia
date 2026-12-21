@@ -126,7 +126,7 @@ make it. A fact has the value `yes`, `no` or `unknown`:
 
 | Fact | What a `yes` says |
 | --- | --- |
-| `reads_only` | The method changes no object of its arguments, and not the memory of the run. With a `no`, `changes` has the arguments that the method can change, and `the memory of the run` when the method reaches `GC.gc`, `fix_address!`, `free_address!`, or `objectid` of a value that can change. |
+| `reads_only` | The method changes no object of its arguments, and not the memory of the run. With a `no`, `changes` has what the method can change: the name of an argument for the object of the argument, `the parts of` with the name for the objects that the argument holds, and `the memory of the run` when the method reaches `GC.gc`, `fix_address!`, `free_address!`, or `objectid` of a value that can change. `fields` has each field that the method can change in these objects, as `Counter.total`. An assignment to a field gives a field. A write of an array gives none: an assignment to an element, `push!`, `pop!`, and a C function without the pure declaration, which can change each array that it gets. |
 | `no_outside_effect` | The method has no effect outside of the program: it reaches no C function without the pure declaration. A call that shows an effect makes the fact a `no`, also when nothing more is known about the method. Where the compiler can not say and the method has a `declares`, the value is that of the declaration. The fact then has `"from": "the declaration"`, and its `cause` says why the compiler can not find the value. |
 
 A `no` and an `unknown` have a `cause`: the steps from the method down to the method whose own code is the cause. Each step has its method, its

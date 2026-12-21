@@ -650,12 +650,26 @@ end
             function use_shapes(box::Box)
                 return show_shape(box) + print_shape(box)
             end
+            mutable struct Counter
+                total::Int
+                items::Vector{Int}
+            end
+            function count!(counter::Counter, item::Int)
+                push!(counter.items, item)
+                counter.total = counter.total + item
+                return counter.total
+            end
+            function count_two!(first::Counter, second::Counter)
+                return count!(second, 2)
+            end
             """
         write_cause(steps) = string("\"cause\": [", join((string("{\"method\": \"", method, "\", ", line == 0 ? "" : "\"line\": $line, ", "\"step\": \"", step, "\"}")
                                                          for (method, line, step) in steps), ", "), "]")
         yes = "\"value\": \"yes\""
         changes(names, steps...) = string("\"value\": \"no\", \"changes\": [", join((string('"', name, '"') for name in (names isa String ? (names,) : names)), ", "), "], ",
                                           write_cause(steps))
+        write_list(texts) = string("[", join((string('"', text, '"') for text in texts), ", "), "]")
+        changes_fields(names, fields, steps...) = string("\"value\": \"no\", \"changes\": ", write_list(names), ", \"fields\": ", write_list(fields), ", ", write_cause(steps))
         has_effect(steps...) = string("\"value\": \"no\", ", write_cause(steps))
         unknown(steps...) = string("\"value\": \"unknown\", ", write_cause(steps))
         declared(value, steps...) = string("\"value\": \"", value, "\", \"from\": \"the declaration\", ", write_cause(steps))
@@ -705,6 +719,13 @@ end
                 @test explain("Bundle") == write_answer(write_facts("Bundle(Vector{Int})", changes("left", call_of_add("Bundle(Vector{Int})", 2), push_step), yes))
                 @test explain("keep") == write_answer(write_facts("keep(Vector{Int})", changes("values", ("keep(Vector{Int})", 0, "calls keep(Vector{Int}; size::Int)"),
                                                                                                call_of_add("keep(Vector{Int}; size::Int)", 2), push_step), yes))
+                # An assignment to a field names the field, and a write of the array of a field changes the parts of the argument. A caller has
+                # the fields of the method that it calls.
+                count_step = ("count!(Counter, Int)", 2, "`push!` changes a value")
+                @test explain("count!") == write_answer(write_facts("count!(Counter, Int)", changes_fields(("counter", "the parts of counter"), ("Counter.total",), count_step), yes))
+                @test explain("count_two!") ==
+                      write_answer(write_facts("count_two!(Counter, Counter)", changes_fields(("second", "the parts of second"), ("Counter.total",),
+                                                                                              ("count_two!(Counter, Counter)", 2, "calls count!(Counter, Int)"), count_step), yes))
                 # A call with a value of an open type selects its method when the program runs, so the compiler can not say. The declaration of
                 # the method gives the value then, and the cause says why the compiler can not find it.
                 selects(method) = ((method, 3, "calls select describe(Shape)"), ("select describe(Shape)", 0, "selects its method when the program runs"))

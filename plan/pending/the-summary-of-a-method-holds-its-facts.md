@@ -834,6 +834,13 @@ assignment to a field, an assignment to an element, `push!` and `pop!`.
   keeps `buffer`. A C function with the pure declaration changes nothing, as now.
 - **`explain --facts` shows the writes:** the arguments by their names, the parts of an argument, and the fields as `Counter.total`.
 - **The test of the done condition:** each form of a write gives its argument or its field.
+- **Done 2026-12-21.** A step of an assignment to a field holds the text of the struct and the field, so the summary needs no table of names. The
+  fields of a summary are in the order of their texts, so that two ways to the same program give the same answer. `explain --facts` shows
+  `"changes": ["counter", "the parts of counter"]` and `"fields": ["Counter.total"]`, with the names of now.
+- **Found:** a call that changes the parts of an argument makes the caller change the object of the argument too. The changed parts can hold
+  each object that the call reaches, and the argument is one of them. This is the model of step 4: it is less exact, and never wrong.
+- **Checked:** `QuestionTest` with the new test "each form of a write gives its argument or its field", `NewServerTest`, `ExplanationTest` and
+  `CheckerTest` pass.
 
 **Part 2: the declaration, and the two rules.**
 

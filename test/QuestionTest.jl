@@ -296,6 +296,92 @@ end
           [(no, 0, true, yes), (no, 0, true, no), (no, 0, true, yes)]
 end
 
+@testset "each form of a write gives its argument or its field" begin
+    source = """
+        const LIBC = "libc.so.6"
+        mutable struct Counter
+            total::Int
+            items::Vector{Int}
+        end
+        struct Holder
+            counter::Counter
+        end
+        function set_total!(counter::Counter, total::Int)
+            counter.total = total
+            return nothing
+        end
+        function set_item!(items::Vector{Int}, item::Int)
+            items[1] = item
+            return nothing
+        end
+        function add_item!(counter::Counter, item::Int)
+            push!(counter.items, item)
+            return nothing
+        end
+        function take_item!(items::Vector{Int})
+            return pop!(items)
+        end
+        function reset!(holder::Holder)
+            holder.counter.total = 0
+            return nothing
+        end
+        function read_bytes!(file::Int32, bytes::Vector{UInt8})
+            return ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), file, bytes, 1)
+        end
+        function reset_both!(holder::Holder, items::Vector{Int})
+            reset!(holder)
+            set_item!(items, 0)
+            return nothing
+        end
+        function replace_items!(first::Counter, second::Counter)
+            second.items = first.items
+            set_total!(second, first.total)
+            return nothing
+        end
+        function make_counter(total::Int)
+            counter = Counter(0, Int[])
+            counter.total = total
+            set_total!(counter, total)
+            push!(counter.items, total)
+            return counter
+        end
+        function count_items(counter::Counter)
+            return length(counter.items)
+        end
+        """
+    program = ask_about(source)
+    yes, no = Compiler.FACT_YES, Compiler.FACT_NO
+    """
+    The fact "reads only" of a method: its value, the objects of its arguments that it can change, those of them that a write of an array can
+    change, and the fields.
+    """
+    function read_writes(slot)
+        answer = get_answer(program, Compiler.ASK_READS_ONLY, slot)
+        return (Compiler.read_fact_value(answer), Compiler.read_fact_changes(answer), Compiler.read_fact_array_changes(answer), Compiler.read_fact_fields(answer))
+    end
+    # The object of the first argument has the bit 1, and that of the second one the bit 2. The parts of an argument are 31 bits higher.
+    first, second, first_parts = 1, 2, 1 << 31
+    # An assignment to a field changes the object of the argument, and names the field.
+    @test read_writes("set_total!(Counter, Int)") == (no, first, 0, ["Counter.total"])
+    # An assignment to an element, `pop!`, and a C function without the pure declaration are writes of an array, and name no field.
+    @test read_writes("set_item!(Vector{Int}, Int)") == read_writes("take_item!(Vector{Int})") == (no, first, first, [])
+    @test read_writes("read_bytes!(Int32, Vector{UInt8})") == (no, second, second, [])
+    # `push!` to the array of a field changes the parts of the argument. A field of a part is a field of the parts.
+    @test read_writes("add_item!(Counter, Int)") == (no, first_parts, first_parts, [])
+    @test read_writes("reset!(Holder)") == (no, first_parts, 0, ["Counter.total"])
+    # A call gives its caller the objects and the fields of the called method. The fields are in the order of their texts. The parts that a call
+    # changes can hold each object that the call reaches, so the caller has the object of the argument with its parts.
+    @test read_writes("reset_both!(Holder, Vector{Int})") == (no, first | first_parts | second, second, ["Counter.total"])
+    @test read_writes("replace_items!(Counter, Counter)") == (no, second, 0, ["Counter.items", "Counter.total"])
+    # A change of an object that the method made is no change of the summary, also through a call.
+    @test read_writes("make_counter(Int)") == read_writes("count_items(Counter)") == (yes, 0, 0, [])
+    # A new field of a called method reaches the summary of its caller.
+    Compiler.set_definition!(program, Compiler.get_number!(program.names, "reset!(Holder)"),
+                             "function reset!(holder::Holder)\n holder.counter.total = 0\n holder.counter.items = Int[]\n return nothing\nend")
+    Compiler.update_program!(program)
+    @test read_writes("reset_both!(Holder, Vector{Int})") == (no, first | first_parts | second, second, ["Counter.items", "Counter.total"])
+end
+
 @testset "a declaration counts where the compiler can not say, and an edit of it reaches the summaries that read it" begin
     shapes = """
         abstract type Shape end
