@@ -650,16 +650,23 @@ end
 - **The problem:** the summary of step 4 has one answer "an effect outside" for five things: a C function without the pure declaration, `GC.gc`,
   `fix_address!`, `free_address!`, and `objectid` of a value that can change. Section 8 gives fact 5 only the first one. A test that calls
   `GC.gc` must run, and the rule of a condition must refuse all five as before.
-- **The memory of the run is an object that a method can change.** `GC.gc`, `fix_address!`, `free_address!` and `objectid` of a value that can
-  change are writes of this object, so they make "reads only" a no. The rule of a condition stays "reads only, and no effect outside", and its
+- **The memory of the run is a thing that a method can change,** beside the objects of its arguments. `GC.gc`, `fix_address!`, `free_address!` and
+  `objectid` of a value that can change are writes of it, so they make "reads only" a no. The summary has one flag for it. The rule of a condition stays "reads only, and no effect outside", and its
   message says "changes the memory of the run". A call that reads only can be taken away when nothing reads its result. This does not hold for
   these four functions: `objectid` gives the next number of the run at the first ask, so a later number changes without the call.
 - **Rejected:** a value of its own in the summary for the four functions, which only the rule of a condition reads. It is a twelfth fact in all
   but the name, and step 3 and step 11 need the same information as a write.
 - **A no is stronger than an unknown.** A method with a `ccall` and with a call about which nothing is known has the fact "no effect outside" as a
   no, because a step shows it. Before, one unknown call made each fact of the method unknown.
-- **Each fact has its own unknown.** The objects of a summary (changed, given, held) stay unknown as a whole. A fact is unknown only when no step
-  makes it a no and a call of its method is unknown for this fact.
+- **Each fact has its own unknown.** The objects of a summary (changed, given, held) stay unknown as a whole, and "reads only" is unknown with
+  them, because the objects are its data. "No effect outside" is unknown only when no step makes it a no and a call of its method is unknown for
+  this fact.
+- **Done 2026-12-21.** The step of a C function has the slot of the function, so `explain --facts` names it: `` `ccall((:getppid, LIBC))` has an
+  effect outside of the program ``. The answer `ASK_READS_ONLY` says whether the method can change the memory of the run.
+- **Found, a fault of `main`:** the rule of a condition gives no error for a call about which nothing is known. A trial shows it: `f(shape::Shape)`
+  with `requires(touch!(shape))` has no error, where `touch!(Shape)` calls `grow!(shape)`, which selects its method when the program runs, and
+  `grow!(Box)` adds an element to a field of its argument. Step 3 decides this with fact 2.
+- **Checked:** `CheckerTest`, `QuestionTest` and `NewServerTest` pass.
 
 **Part 2: the declaration, and the rule of a test.**
 

@@ -126,8 +126,8 @@ make it. A fact has the value `yes`, `no` or `unknown`:
 
 | Fact | What a `yes` says |
 | --- | --- |
-| `reads_only` | The method changes no object of its arguments. With a `no`, `changes` has the arguments that the method can change. |
-| `no_outside_effect` | The method has no effect outside of the program, such as a call of a C function. |
+| `reads_only` | The method changes no object of its arguments, and not the memory of the run. With a `no`, `changes` has the arguments that the method can change, and `the memory of the run` when the method reaches `GC.gc`, `fix_address!`, `free_address!`, or `objectid` of a value that can change. |
+| `no_outside_effect` | The method has no effect outside of the program: it reaches no C function without the pure declaration. A call that shows an effect makes the fact a `no`, also when nothing more is known about the method. |
 
 A `no` and an `unknown` have a `cause`: the steps from the method down to the method whose own code is the cause. Each step has its method, its
 line in the text of the method that `show` prints, and what it does. A step in code that the compiler makes, such as the code for a call without

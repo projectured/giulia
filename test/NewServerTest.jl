@@ -577,15 +577,24 @@ end
                 GC.gc()
                 return total
             end
+            const LIBC = "libc.so.6"
+            function report(values::Vector{Int})
+                total = get_size(values)
+                ccall((:getppid, LIBC), Int32, ())
+                return total
+            end
             function set_first(values::Vector{Int})
                 values[1] = 0
-                return clean(values)
+                return clean(values) + report(values)
             end
             function broken(values::Vector{Int})
                 return missing_function(values)
             end
             function uses_broken(values::Vector{Int})
                 return get_size(values) + broken(values)
+            end
+            function reports_broken(values::Vector{Int})
+                return report(values) + broken_typed(values)
             end
             function broken_typed(values::Vector{Int})::Int
                 return missing_function(values)
@@ -621,7 +630,8 @@ end
         write_cause(steps) = string("\"cause\": [", join((string("{\"method\": \"", method, "\", ", line == 0 ? "" : "\"line\": $line, ", "\"step\": \"", step, "\"}")
                                                          for (method, line, step) in steps), ", "), "]")
         yes = "\"value\": \"yes\""
-        changes(argument, steps...) = string("\"value\": \"no\", \"changes\": [\"", argument, "\"], ", write_cause(steps))
+        changes(names, steps...) = string("\"value\": \"no\", \"changes\": [", join((string('"', name, '"') for name in (names isa String ? (names,) : names)), ", "), "], ",
+                                          write_cause(steps))
         has_effect(steps...) = string("\"value\": \"no\", ", write_cause(steps))
         unknown(steps...) = string("\"value\": \"unknown\", ", write_cause(steps))
         write_facts(method, reads_only, no_outside_effect) =
@@ -638,12 +648,15 @@ end
                 # A cause goes through the calls, down to the method whose own step it is. Only the second argument of `add_two` changes.
                 add_two = "add_two(Vector{Int}, Vector{Int})"
                 @test explain(add_two) == write_answer(write_facts(add_two, changes("values", call_of_add(add_two, 3), push_step), yes))
-                gc_step = ("clean(Vector{Int})", 3, "`GC.gc` has an effect outside of the program")
-                @test explain("clean") == write_answer(write_facts("clean(Vector{Int})", yes, has_effect(gc_step)))
+                # `GC.gc` changes the memory of the run, which is no effect outside of the program. Only a C function is one.
+                gc_step = ("clean(Vector{Int})", 3, "`GC.gc` changes the memory of the run")
+                @test explain("clean") == write_answer(write_facts("clean(Vector{Int})", changes("the memory of the run", gc_step), yes))
+                c_step = ("report(Vector{Int})", 3, "`ccall((:getppid, LIBC))` has an effect outside of the program")
+                @test explain("report") == write_answer(write_facts("report(Vector{Int})", yes, has_effect(c_step)))
                 # Each fact has its own cause.
                 @test explain("set_first") ==
-                      write_answer(write_facts("set_first(Vector{Int})", changes("values", ("set_first(Vector{Int})", 2, "an assignment changes a value")),
-                                               has_effect(("set_first(Vector{Int})", 3, "calls clean(Vector{Int})"), gc_step)))
+                      write_answer(write_facts("set_first(Vector{Int})", changes(("values", "the memory of the run"), ("set_first(Vector{Int})", 2, "an assignment changes a value")),
+                                               has_effect(("set_first(Vector{Int})", 3, "calls report(Vector{Int})"), c_step)))
                 # Nothing is known about a method with an error, about a method that the compiler can not check, and about a method that calls one of them.
                 has_error = unknown(("broken(Vector{Int})", 0, "has an error"))
                 @test explain("broken") == write_answer(write_facts("broken(Vector{Int})", has_error, has_error))
@@ -651,6 +664,10 @@ end
                 @test explain("uses_broken") == write_answer(write_facts("uses_broken(Vector{Int})", no_check, no_check))
                 through_call = unknown(("uses_typed(Vector{Int})", 3, "calls broken_typed(Vector{Int})"), ("broken_typed(Vector{Int})", 0, "has an error"))
                 @test explain("uses_typed") == write_answer(write_facts("uses_typed(Vector{Int})", through_call, through_call))
+                # A step that shows an effect is stronger than a call about which nothing is known.
+                @test explain("reports_broken") ==
+                      write_answer(write_facts("reports_broken(Vector{Int})", unknown(("reports_broken(Vector{Int})", 2, "calls broken_typed(Vector{Int})"), ("broken_typed(Vector{Int})", 0, "has an error")),
+                                               has_effect(("reports_broken(Vector{Int})", 2, "calls report(Vector{Int})"), c_step)))
                 # The two methods of a cycle of calls: the cause of each one ends at the step of `step`. A name gives each of its methods.
                 step_cause = ("step(Vector{Int}, Int)", 2, "`push!` changes a value")
                 walk_cause = ("walk(Vector{Int}, Int)", 5, "calls step(Vector{Int}, Int)")

@@ -24,7 +24,7 @@ of the edits by text. Both servers answer the same commands in the same way, but
 | `giulia delete-branch <branch>` | removes a branch, when no program runs with it and it is not the only branch, and stops its instances |
 | `giulia test <branch> [--safety <level>]` | gives the result of each test, and says what compiled and what ran |
 | `giulia explain <branch> <test> [--safety <level>]` | says why a test does not pass |
-| `giulia explain <branch> <method> --facts` | gives the facts of a method: whether it only reads its arguments, and whether it has no effect outside of the program, each with its cause; only the server in the language |
+| `giulia explain <branch> <method> --facts` | gives the facts of a method: whether it only reads, and whether it has no effect outside of the program, each with its cause; only the server in the language |
 | `giulia run <branch> [<milliseconds>] [--safety <level>]` | runs the program until the command ends, and prints each state and each edit that it takes |
 | `giulia start <branch> <name> [--no-backup] [--safety <level>]` | starts an instance: a process with the program of the branch that keeps variables between requests; only the server in the language |
 | `giulia evaluate <name> <code> [--time <seconds>]` | runs code in an instance, with `-` for the input as the code; the code stops after 10 s of processor time, or after the seconds of `--time` |

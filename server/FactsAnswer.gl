@@ -3,6 +3,7 @@
 
 const FACTS_OPTION = "--facts"
 const CAUSE_LIMIT = 100                      # the most steps of a cause that an answer shows
+const RUN_MEMORY = "the memory of the run"   # what a method changes beside its arguments
 
 function answer_facts(store::Store, holder::Holder, branch::String, reference::String)
     number = get_branch_program(store, branch)
@@ -53,7 +54,11 @@ function write_method_facts!(writer::JsonWriter, bound::BoundProgram, slot::Int)
         open_object!(writer)
         write_text_field!(writer, "value", get_fact_value_name(value))
         if fact == FACT_READS_ONLY && value == FACT_NO
-            write_texts_field!(writer, "changes", list_argument_names(program, slot, summary.changed))
+            changes = list_argument_names(program, slot, summary.changed)
+            if summary.changes_run
+                push!(changes, RUN_MEMORY)
+            end
+            write_texts_field!(writer, "changes", changes)
         end
         if value != FACT_YES
             write_cause!(writer, bound, slot, fact, value)
@@ -156,8 +161,10 @@ function describe_cause_step(program::Program, cause::CauseStep)
     names = program.names
     if cause.kind == STEP_CALL
         return combine_texts(["calls ", get_text(names, cause.name)])
-    elseif cause.kind == STEP_EFFECT
+    elseif cause.kind == STEP_EFFECT && (cause.name == NAME_CCALL || is_c_slot(names, cause.name))
         return combine_texts(["`", get_text(names, cause.name), "` has an effect outside of the program"])
+    elseif cause.kind == STEP_EFFECT
+        return combine_texts(["`", get_text(names, cause.name), "` changes ", RUN_MEMORY])
     elseif cause.kind == STEP_STORE && cause.name != 0
         return combine_texts(["`", get_text(names, cause.name), "` changes a value"])
     elseif cause.kind == STEP_STORE

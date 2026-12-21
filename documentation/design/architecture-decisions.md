@@ -1642,7 +1642,8 @@ after a rename:           the caller broke `0 <= part && part <= whole` of `comp
 **Built in [Summary.gl](../../compiler/Summary.gl), [Question.gl](../../compiler/Question.gl) and [Checker.gl](../../compiler/Checker.gl)** by step 4 of
 [a method says what it requires and provides](../../plan/done/a-method-says-what-it-requires-and-provides.md). **That a condition only reads, by
 rule 2 with a summary of each method: the owner, 2026-12-19. The steps, the objects and the four parts of a summary: a proposal.** A condition can
-change no value that existed before it, and can have no effect outside of the program. Two questions find what a method can change:
+change no value that existed before it, can not change the memory of the run, and can have no effect outside of the program. Two questions find
+what a method can change:
 
 - `ASK_LOCAL_FACTS` gives the steps of the body of one method over its values, without the methods that it calls: which values a value can be, what a
   value holds, which values change, which calls there are, what the method gives back, and its effects.
@@ -2179,10 +2180,13 @@ finds each of them, one after the other, and then starts the computation again.
 step 1 of [the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **A proposal.** The summary of a
 method has a value and a cause for each fact. The two facts are those that the rule of the conditions reads
 ([decision 105](#105-a-condition-only-reads-and-the-summary-of-a-method-says-what-the-method-can-change)): "reads only", which is no when the method can change an object of an
-argument, and "no effect outside of the program".
+argument or the memory of the run, and "no effect outside of the program", which is no when the method reaches a C function without the pure
+declaration.
 
 - **Three values:** yes, no and unknown. Nothing is known about a method with an error, about a method that the compiler can not check, and about
-  a method that calls one of them. A no is a claim that a step of the code shows, and an unknown is not. A rule that needs a yes refuses both, and
+  a method that calls one of them. A no is a claim that a step of the code shows, and an unknown is not. So a call that shows an effect outside
+  makes that fact a no, also when another call of the method is unknown. "Reads only" is unknown when the objects of the method are not known,
+  because the objects are its data. A rule that needs a yes refuses both, and
   its message can say which one it found.
 - **The cause is a step of the method itself:** the first step of its local facts that made the fact no or unknown. It is a write, an effect
   outside, or a call of a method whose summary has this value. The cause 0 says that the method itself is the cause, as for a method with an error.
