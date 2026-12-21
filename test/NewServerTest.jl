@@ -1255,6 +1255,40 @@ end
         end
     end
 
+    # The list of the methods of a name is an input that a call of the name reads. A method of a struct belongs to the thing of the struct, and no
+    # thing of a function name holds its list. The new set of answers must have the list, also when no function called the struct before.
+    @testset "a check by another compiler keeps the methods of a struct" begin
+        program = """
+            struct Couple
+                first::Int
+            end
+            function Couple(first::Int, second::Int)
+                return new(first + second)
+            end
+            """
+        caller = """
+            function make_couple()
+                return Couple(1, 2)
+            end
+            """
+        for settings in ("", "copy limit=0")
+            mktempdir() do folder
+                with_new_server(folder; seed = 1) do send
+                    @test contains(last(send("set", "main"; input = program)), "\"errors\": []")
+                end
+                process = start_new_server(folder; seed = 1, settings)
+                try
+                    answer = last(send_command(folder, "set", "main"; input = caller))
+                    @test contains(answer, "\"errors\": []")
+                    @test contains(answer, "{\"slot\": \"make_couple()\", \"change\": \"added\", \"result\": {\"old\": null, \"new\": \"Couple\"}")
+                finally
+                    kill(process, Base.SIGKILL)
+                    wait(process)
+                end
+            end
+        end
+    end
+
     @testset "save writes only what changed, and keeps the work of a person" begin
         mktempdir() do folder
             with_new_server(folder) do send

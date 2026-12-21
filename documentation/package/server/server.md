@@ -93,7 +93,9 @@ the reads into the holder itself.
   ([StoreWrite.gl](../../../server/StoreWrite.gl)). When another agent moved the branch first, the request merges its edit into the new program and
   writes again.
 - **A check names its compiler.** A request that opens a program with another compiler checks it again
-  ([decision 78](../../design/architecture-decisions.md#78-a-check-is-apart-from-its-program)).
+  ([decision 78](../../design/architecture-decisions.md#78-a-check-is-apart-from-its-program)). The new check has only the answers that this
+  request brings into the memory. So each thing brings its inputs: its name, its source, and for a method the list of the methods of its name.
+  A method of a struct has no thing of a function name, and without this step a later call of the struct would read an empty list.
 - **The libraries of C.** When a request opens a program, it compares the version of each library with the file of now. A new version gives the
   program a check of its own ([Library.gl](../../../server/Library.gl)).
 - **The machine code.** A request that needs machine code makes a copy of itself for each processor, and each copy compiles a share of the
