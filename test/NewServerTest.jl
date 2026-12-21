@@ -626,6 +626,30 @@ end
             function keep(values::Vector{Int}; size::Int = 1)
                 return add(values, size)
             end
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            struct Circle <: Shape
+                size::Int
+            end
+            function describe(shape::Box)
+                return shape.size
+            end
+            function describe(shape::Circle)
+                return 0
+            end
+            function show_shape(shape::Shape)
+                declares(no_outside_effect)
+                return describe(shape)
+            end
+            function print_shape(shape::Shape)
+                declares(outside_effect)
+                return describe(shape)
+            end
+            function use_shapes(box::Box)
+                return show_shape(box) + print_shape(box)
+            end
             """
         write_cause(steps) = string("\"cause\": [", join((string("{\"method\": \"", method, "\", ", line == 0 ? "" : "\"line\": $line, ", "\"step\": \"", step, "\"}")
                                                          for (method, line, step) in steps), ", "), "]")
@@ -634,6 +658,7 @@ end
                                           write_cause(steps))
         has_effect(steps...) = string("\"value\": \"no\", ", write_cause(steps))
         unknown(steps...) = string("\"value\": \"unknown\", ", write_cause(steps))
+        declared(value, steps...) = string("\"value\": \"", value, "\", \"from\": \"the declaration\", ", write_cause(steps))
         write_facts(method, reads_only, no_outside_effect) =
             string("{\"method\": \"", method, "\", \"facts\": {\"reads_only\": {", reads_only, "}, \"no_outside_effect\": {", no_outside_effect, "}}}")
         write_answer(methods...) = (0, string("{\"methods\": [", join(methods, ", "), "]}\n"))
@@ -680,6 +705,17 @@ end
                 @test explain("Bundle") == write_answer(write_facts("Bundle(Vector{Int})", changes("left", call_of_add("Bundle(Vector{Int})", 2), push_step), yes))
                 @test explain("keep") == write_answer(write_facts("keep(Vector{Int})", changes("values", ("keep(Vector{Int})", 0, "calls keep(Vector{Int}; size::Int)"),
                                                                                                call_of_add("keep(Vector{Int}; size::Int)", 2), push_step), yes))
+                # A call with a value of an open type selects its method when the program runs, so the compiler can not say. The declaration of
+                # the method gives the value then, and the cause says why the compiler can not find it.
+                selects(method) = ((method, 3, "calls select describe(Shape)"), ("select describe(Shape)", 0, "selects its method when the program runs"))
+                @test explain("show_shape") ==
+                      write_answer(write_facts("show_shape(Shape)", unknown(selects("show_shape(Shape)")...), declared("yes", selects("show_shape(Shape)")...)))
+                @test explain("print_shape") ==
+                      write_answer(write_facts("print_shape(Shape)", unknown(selects("print_shape(Shape)")...), declared("no", selects("print_shape(Shape)")...)))
+                # A declared yes is a yes for a caller. The cause of a no ends at the method that declares it.
+                @test explain("use_shapes") ==
+                      write_answer(write_facts("use_shapes(Box)", unknown(("use_shapes(Box)", 2, "calls show_shape(Shape)"), selects("show_shape(Shape)")...),
+                                               has_effect(("use_shapes(Box)", 2, "calls print_shape(Shape)"), ("print_shape(Shape)", 0, "declares `outside_effect`"))))
                 @test explain("nothing_here") == (1, "{\"error\": \"the branch main has no method nothing_here\"}\n")
                 @test explain("Bundle.left") == (1, "{\"error\": \"the branch main has no method Bundle.left\"}\n")
                 @test send("explain", "main", "--facts") == send("explain", "main", "add", "--facts", "more") == (1, Giulia.USAGE)
@@ -806,6 +842,37 @@ end
             with_new_server(folder) do send
                 @test chomp(last(send("show", "main", "get_share"))) == julia_answers[4]
                 @test chomp(last(send("set", "main"; input = edited))) == julia_answers[5]
+            end
+        end
+    end
+
+    @testset "a test with an effect outside of the program does not run, unless it declares the effect" begin
+        program = """
+            const LIBC = "libc.so.6"
+            function get_parent()
+                return ccall((:getppid, LIBC), Int32, ())
+            end
+            function test_parent()
+                return get_parent() != Int32(0)
+            end
+            function test_plain()
+                return 1 + 1 == 2
+            end
+            """
+        declared = "function test_parent()\n    declares(outside_effect)\n    return get_parent() != Int32(0)\nend"
+        ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("set", "main"; input = declared), ask("test", "main")])
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        # The edit that gives the test its effect shows the error, and the test is blocked by its own error. The other test runs.
+        @test contains(julia_answers[1], "\"errors\": [{\"slot\": \"test_parent()\", \"line\": 2, \"message\": " *
+                                         "\"get_parent() can have an effect outside of the program, and a test has none unless it declares `outside_effect`\"}]")
+        @test contains(julia_answers[2], "\"passed\": 1, \"problems\": [], \"blocked\": [{\"test\": \"test_parent()\", \"error_in\": \"test_parent()\"}]")
+        @test contains(julia_answers[3], "\"errors\": []") && contains(julia_answers[4], "\"passed\": 2, \"problems\": [], \"blocked\": []")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                @test answers[[1, 3]] == julia_answers[[1, 3]]
+                @test contains(answers[2], "\"passed\": 1, \"problems\": [], \"blocked\": [{\"test\": \"test_parent()\", \"error_in\": \"test_parent()\"}]")
+                @test contains(answers[4], "\"passed\": 2, \"problems\": [], \"blocked\": []")
             end
         end
     end

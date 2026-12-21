@@ -286,7 +286,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
               Dict("f(Int)" => [(2, "`requires` needs Bool, a gives Int")], "g()" => "f(Int)")
     end
 
-    @testset "no fact takes a declaration" begin
+    @testset "a method declares that it has no effect outside of the program, and a test declares it without a statement" begin
         @test find_check_errors("function f(a::Int)\n requires(a > 0)\n declares(terminates, decreases = a)\n return a\nend") ==
               Dict("f(Int)" => [(3, "`terminates` is no fact that a method can declare")])
         # An error of a declaration is an error of its method, and a caller is blocked. Each declaration has its error.
@@ -296,6 +296,53 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors("function f(a::Int)\n declares(terminates, decreases = a + true, bound = missing_name)\n return a\nend") ==
               Dict("f(Int)" => [(2, "`terminates` is no fact that a method can declare"), (2, "`+` needs two numbers of one type, it gets Int and Bool"),
                                 (2, "there is no variable or constant missing_name")])
+        # The two words of the fact take no value, and a method declares the fact one time.
+        @test find_check_errors("function f(a::Int)\n declares(no_outside_effect, limit = a)\n return a\nend") ==
+              Dict("f(Int)" => [(2, "`no_outside_effect` takes no value")])
+        @test find_check_errors("function f(a::Int)\n declares(no_outside_effect)\n declares(outside_effect)\n return a\nend") ==
+              Dict("f(Int)" => [(3, "the method declares the fact of `outside_effect` in a `declares` before this one")])
+        libc = "const LIBC = \"libc.so.6\"\n"
+        report = libc * "function report()\n return ccall((:getppid, LIBC), Int32, ())\nend\n"
+        shapes = "abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\nstruct Circle <: Shape\n size::Int\nend\n" *
+                 "function describe(shape::Box)\n return shape.size\nend\nfunction describe(shape::Circle)\n return 0\nend\n"
+        "The errors and the warnings of the method in a slot of a program, each with its line."
+        function find_messages(text, slot)
+            check = check_program(make_program(text))[slot]
+            return (; errors = [(error.line, error.message) for error in check.errors], warnings = [(warning.line, warning.message) for warning in check.warnings])
+        end
+        none = (; errors = [], warnings = [])
+        # A declared yes against a computed no is an error at the step that is the cause: a C function, or a call of a method with an effect.
+        @test find_messages(libc * "function f()\n declares(no_outside_effect)\n x = 1\n return ccall((:getppid, LIBC), Int32, ()) + Int32(x)\nend", "f()") ==
+              (; errors = [(4, "`ccall((:getppid, LIBC))` has an effect outside of the program, and the method declares `no_outside_effect`")], warnings = [])
+        @test find_messages(report * "function f()\n declares(no_outside_effect)\n return report()\nend", "f()") ==
+              (; errors = [(3, "report() can have an effect outside of the program, and the method declares `no_outside_effect`")], warnings = [])
+        # A C function with the pure declaration is no effect, and `GC.gc` changes only the memory of the run.
+        @test find_messages(libc * "const LIBC_getppid_is_pure = true\nfunction f()\n declares(outside_effect)\n GC.gc()\n return ccall((:getppid, LIBC), Int32, ())\nend", "f()") ==
+              (; errors = [], warnings = [(2, "the method declares `outside_effect`, and the compiler finds that it has none")])
+        # A declaration that the compiler does not need gets a warning, which blocks nothing.
+        @test find_messages("function f(a::Int)\n declares(no_outside_effect)\n return a\nend", "f(Int)") ==
+              (; errors = [], warnings = [(2, "the compiler finds that the method has no effect outside of the program, so this `declares` is not needed")])
+        @test find_messages(report * "function f()\n declares(outside_effect)\n return report()\nend", "f()") ==
+              (; errors = [], warnings = [(2, "the compiler finds the effect outside of the program, so this `declares` is not needed")])
+        @test find_check_errors(report * "function f()\n declares(outside_effect)\n return report()\nend\nfunction g()\n return f()\nend") == Dict()
+        # A declaration counts where the compiler can not say: a call that selects its method when the program runs.
+        for word in ("no_outside_effect", "outside_effect")
+            @test find_messages(shapes * "function f(shape::Shape)\n declares($word)\n return describe(shape)\nend", "f(Shape)") == none
+        end
+        # A test declares `no_outside_effect` without a statement. So a test with an effect has an error, unless it declares `outside_effect`.
+        @test find_messages(report * "function test_report()\n return report() > Int32(0)\nend", "test_report()") ==
+              (; errors = [(2, "report() can have an effect outside of the program, and a test has none unless it declares `outside_effect`")], warnings = [])
+        @test find_messages(libc * "function test_report()\n return ccall((:getppid, LIBC), Int32, ()) > Int32(0)\nend", "test_report()") ==
+              (; errors = [(2, "`ccall((:getppid, LIBC))` has an effect outside of the program, and a test has none unless it declares `outside_effect`")], warnings = [])
+        @test find_messages(report * "function test_report()\n declares(outside_effect)\n return report() > Int32(0)\nend", "test_report()") == none
+        # A function with an argument and a function with another name are no tests.
+        @test find_check_errors(report * "function test_report(a::Int)\n return report() > Int32(a)\nend\nfunction check_report()\n return report() > Int32(0)\nend") == Dict()
+        # A test can change the memory of the run, and a test without an effect has no message.
+        @test find_messages("function test_clean()\n GC.gc()\n return objectid([1]) != UInt64(0)\nend", "test_clean()") == none
+        @test find_messages(shapes * "function test_shape()\n shapes = Shape[]\n push!(shapes, Box(1))\n return describe(shapes[1]) == 1\nend", "test_shape()") == none
+        # An error in the body comes alone: nothing is known about the method then.
+        @test find_messages(report * "function test_report()\n return report() > missing_name\nend", "test_report()") ==
+              (; errors = [(2, "there is no variable or constant missing_name")], warnings = [])
     end
 
     @testset "a condition only reads" begin

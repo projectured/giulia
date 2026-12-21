@@ -127,8 +127,9 @@ function compute_body(program::Program, slot::Int)
 end
 
 # The answer about the function in a slot: the answer of its body, or an answer with the errors of the rules that need facts and without code. A
-# method with a condition has such a rule: a condition only reads. The definition of a method with keywords has the errors of its body, which
-# is checked in the slot of the body.
+# method with a condition has such a rule: a condition only reads. A method with a `declares` and a test have the rule of a declaration, which
+# can also add a warning to the answer of the body. The definition of a method with keywords has the errors of its body, which is checked in the
+# slot of the body.
 function compute_function(program::Program, slot::Int)
     requires(slot >= 1 && slot <= length(program.names.texts))
     body = ask(program, ASK_BODY, slot)
@@ -147,23 +148,49 @@ function compute_function(program::Program, slot::Int)
             return text
         end
         return body
-    elseif !has_child_of_kind(tree_text, 3, NODE_REQUIRES, NODE_PROVIDES)
+    end
+    has_side_part = has_child_of_kind(tree_text, 3, NODE_REQUIRES, NODE_PROVIDES) || has_child_of_kind(tree_text, 3, NODE_DECLARES, NODE_DECLARES)
+    if !has_side_part && !has_empty_signature(program.names, slot)
         return body
     end
     tree = ask_tree(program, slot)
+    is_test = is_test_method(program, slot, tree)
+    if program.needed != 0 && length(program.circle) == 0
+        return ""
+    elseif !has_side_part && !is_test
+        return body
+    end
     checker = check_function(program, slot, tree)
-    count = length(checker.error_nodes)
+    error_count = length(checker.error_nodes)
+    warning_count = length(checker.warning_nodes)
     if program.needed == 0
         check_conditions_only_read!(checker)
     end
+    if program.needed == 0 && length(checker.error_nodes) == 0 && checker.obstacle == 0
+        check_declared_facts!(checker, is_test)
+    end
     if program.needed != 0 && length(program.circle) == 0
         return ""
-    elseif program.needed != 0 || length(checker.error_nodes) == count
+    elseif program.needed != 0
         return body
+    elseif length(checker.error_nodes) > error_count
+        answer = FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacle, checker.called_slots, make_function_code(),
+                                checker.field_nodes, checker.field_names, checker.warning_nodes, checker.warning_messages)
+        return write_function_answer(program, answer)
+    elseif length(checker.warning_nodes) > warning_count
+        answer = read_function_answer(program, body)
+        answer.warning_nodes = checker.warning_nodes
+        answer.warning_messages = checker.warning_messages
+        return write_function_answer(program, answer)
     end
-    answer = FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacle, checker.called_slots, make_function_code(),
-                            checker.field_nodes, checker.field_names, checker.warning_nodes, checker.warning_messages)
-    return write_function_answer(program, answer)
+    return body
+end
+
+# Whether the text of a slot ends with `()`: the slot of a method without an argument.
+function has_empty_signature(names::TextTable, slot::Int)
+    text = get_text(names, slot)
+    count = ncodeunits(text)
+    return count >= 2 && get_byte(text, count - 1) == 40 && get_byte(text, count) == 41
 end
 
 # Whether a part of the function whose tree a text is has a node of one of two kinds: an argument for the part 1, a statement of the body for the
@@ -373,8 +400,7 @@ function check_function_once(program::Program, slot::Int, tree::Node, known_type
     end
     check_statements!(checker, tree.children[3])
     check_result_conditions!(checker)
-    if length(tree.children[1].children) == 0 && !has_slot_start(program.names, slot, DEFAULT_SLOT_START) &&
-       ask(program, ASK_NAME_ROLE, tree.name) == ROLE_TEST && !has_keywords(ask_tree(program, slot))
+    if is_test_method(program, slot, tree)
         if checker.result_type != 0 && checker.result_type != NAME_BOOL
             type = get_text(program.names, checker.result_type)
             add_check_error!(checker, tree, combine_texts(["a test gives a Bool, ", get_text(program.names, slot), " gives ", type]))
@@ -563,14 +589,34 @@ function check_statement_types!(checker::FunctionChecker, statement::Node)
     end
 end
 
-# Check a fact that a method declares. No fact takes a declaration, so each one is an error. Each value is an expression that reads the arguments,
-# and it has its own errors.
+# Check a fact that a method declares. The word names a fact that takes a declaration, and the method declares a fact one time. The two words of
+# the fact "no effect outside of the program" take no value. Each value is an expression that reads the arguments, and it has its own errors.
 function check_declaration!(checker::FunctionChecker, statement::Node)
-    name = get_text(checker.program.names, statement.name)
-    add_check_error!(checker, statement, combine_texts(["`", name, "` is no fact that a method can declare"]))
+    word = get_text(checker.program.names, statement.name)
+    fact = find_declared_fact(word)
+    if fact == 0
+        add_check_error!(checker, statement, combine_texts(["`", word, "` is no fact that a method can declare"]))
+    elseif length(statement.children) > 0
+        add_check_error!(checker, statement, combine_texts(["`", word, "` takes no value"]))
+    elseif has_earlier_declaration(checker, statement, fact)
+        add_check_error!(checker, statement, combine_texts(["the method declares the fact of `", word, "` in a `declares` before this one"]))
+    end
     for value in statement.children
         find_value_type!(checker, value.children[1])
     end
+end
+
+# Whether a `declares` of the method before a statement names a fact.
+function has_earlier_declaration(checker::FunctionChecker, statement::Node, fact::Int)
+    names = checker.program.names
+    for other in checker.tree.children[3].children
+        if other.number == statement.number
+            return false
+        elseif other.kind == NODE_DECLARES && find_declared_fact(get_text(names, other.name)) == fact
+            return true
+        end
+    end
+    return false
 end
 
 # Check each `provides` of a method after its body, when the type of the result is known. It sees the arguments and the name of the result.

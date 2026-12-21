@@ -295,7 +295,9 @@ end
     @test [count_answers(name, "new_$(replace(name, "Car." => ""))") for name in ("LIMIT", "Car.speed", "Car", "Box", "slow", "empty", "call_constant", "read_field")] == zeros(Int, 8)
     @test get_errors(checked) == ["goneₙ was deleted", "new_LIMIT is no function", "new_LIMIT is no type", "new_LIMIT is no type", "new_empty has no method",
                                   "new_slow is no constant", "there is no new_slow(Bool); new_slow exists as new_slow(Int)"]
-    @test count_answers("call_type", "test_type") == 1                                       # a test has a rule of its own
+    # A test has rules of its own. The check of the body of a method without an argument reads whether its name is that of a test, and so does
+    # the answer about the method, because a test declares that it has no effect outside of the program.
+    @test count_answers("call_type", "test_type") == 2
 end
 
 @testset "the parts of a method with conditions" begin

@@ -34,6 +34,7 @@ mutable struct LocalFacts
     call_starts::Vector{Int}                 # for each step, the place of its first argument in `call_values`
     nodes::Vector{Int}                       # the node of each step in the tree of the code; an answer does not hold it, and has 0
     places::Vector{Int}                      # for a call, the place of the summary of its method in the list that the solution reads
+    declared::Vector{Int}                    # for each fact, what the method declares: `FACT_YES`, `FACT_NO`, or 0 for no declaration
 end
 
 const FACT_READS_ONLY = 1                    # the method changes no object of its arguments, and not the memory of the run
@@ -43,6 +44,12 @@ const FACT_COUNT = 2
 const FACT_YES = 1
 const FACT_NO = 2
 const FACT_UNKNOWN = 3                       # the compiler can not say; here: a method that the method reaches has an error, or questions wait in a circle
+const FACT_DECLARED_YES = 4                  # the compiler can not say, and the method declares a yes
+const FACT_DECLARED_NO = 5                   # the compiler can not say, and the method declares a no
+
+# The words of the statement `declares` for the fact "no effect outside of the program": a yes, and a no.
+const NO_OUTSIDE_EFFECT_WORD = "no_outside_effect"
+const OUTSIDE_EFFECT_WORD = "outside_effect"
 
 # The objects are known as a whole, and "reads only" is unknown when they are not, because the objects are its data. Each other fact has an
 # unknown of its own, and a step that shows a no is stronger than a call about which nothing is known.
@@ -52,7 +59,7 @@ mutable struct Summary
     given::Int                               # the objects of the arguments that the result can be
     held::Int                                # the objects of the arguments that a new result can hold
     changes_run::Bool                        # the method can change the memory of the run
-    values::Vector{Int}                      # for each fact: `FACT_YES`, `FACT_NO` or `FACT_UNKNOWN`
+    values::Vector{Int}                      # for each fact: `FACT_YES`, `FACT_NO`, `FACT_UNKNOWN`, or a declared value where the compiler can not say
     causes::Vector{Int}                      # for each fact that is no or unknown: the first step of the method that made it so, or 0 for the method itself
 end
 
@@ -72,7 +79,51 @@ mutable struct FactSolution
 end
 
 function make_local_facts(argument_count::Int, value_count::Int)
-    return LocalFacts(true, argument_count, value_count, Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[])
+    return LocalFacts(true, argument_count, value_count, Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], [0, 0])
+end
+
+# The fact that a word of a `declares` names, or 0 for a word that names none.
+function find_declared_fact(word::String)
+    if word == NO_OUTSIDE_EFFECT_WORD || word == OUTSIDE_EFFECT_WORD
+        return FACT_NO_OUTSIDE_EFFECT
+    end
+    return 0
+end
+
+# The value that a word of a `declares` gives its fact.
+function get_declared_value(word::String)
+    requires(find_declared_fact(word) != 0)
+    if word == OUTSIDE_EFFECT_WORD
+        return FACT_NO
+    end
+    return FACT_YES
+end
+
+# What the statements `declares` at the start of a body say about a fact: `FACT_YES`, `FACT_NO`, or 0 when none of them names the fact.
+function find_declared_value(names::TextTable, body::Node, fact::Int)
+    for statement in body.children
+        if statement.kind == NODE_DECLARES
+            word = get_text(names, statement.name)
+            if find_declared_fact(word) == fact
+                return get_declared_value(word)
+            end
+        elseif !is_condition(statement)
+            return 0
+        end
+    end
+    return 0
+end
+
+# Whether the method of a tree in a slot is a test: it has no argument and no keyword, its name is that of a test, and the slot is not one of
+# default values.
+function is_test_method(program::Program, slot::Int, tree::Node)
+    return tree.kind == NODE_FUNCTION && length(tree.children[1].children) == 0 && !has_slot_start(program.names, slot, DEFAULT_SLOT_START) &&
+           ask(program, ASK_NAME_ROLE, tree.name) == ROLE_TEST && !has_keywords(ask_tree(program, slot))
+end
+
+# Whether a value of a fact comes from a declaration of the method.
+function is_declared_value(value::Int)
+    return value == FACT_DECLARED_YES || value == FACT_DECLARED_NO
 end
 
 # The summary of a method about which nothing is known.
@@ -89,7 +140,8 @@ function make_first_summary(is_known::Bool)
 end
 
 function has_outside_effect(summary::Summary)
-    return summary.values[FACT_NO_OUTSIDE_EFFECT] == FACT_NO
+    value = summary.values[FACT_NO_OUTSIDE_EFFECT]
+    return value == FACT_NO || value == FACT_DECLARED_NO
 end
 
 # ------------------------------------------------------------------------------------------------------------------------- the local facts
@@ -121,6 +173,15 @@ function make_body_facts(program::Program, slot::Int)::LocalFacts
         facts.is_known = false
         return facts
     end
+    # A test declares that it has no effect outside of the program, unless a statement says another thing.
+    facts.declared[FACT_NO_OUTSIDE_EFFECT] = find_declared_value(program.names, tree.children[3], FACT_NO_OUTSIDE_EFFECT)
+    if facts.declared[FACT_NO_OUTSIDE_EFFECT] == 0 && is_test_method(program, slot, tree)
+        facts.declared[FACT_NO_OUTSIDE_EFFECT] = FACT_YES
+    end
+    if program.needed != 0
+        facts.is_known = false
+        return facts
+    end
     add_block_steps!(facts, checker, tree.children[3])
     return facts
 end
@@ -130,6 +191,9 @@ function write_local_facts(program::Program, facts::LocalFacts)
     append_flag!(bytes, facts.is_known)
     append_number_field!(bytes, facts.argument_count)
     append_number_field!(bytes, facts.value_count)
+    for fact in 1:FACT_COUNT
+        append_number_field!(bytes, facts.declared[fact])
+    end
     append_number_field!(bytes, length(facts.kinds))
     for step in 1:length(facts.kinds)
         append_number_field!(bytes, facts.kinds[step])
@@ -150,6 +214,9 @@ function read_local_facts(program::Program, text::String)
     is_known = read_number_field!(reader) == 1
     facts = make_local_facts(read_number_field!(reader), read_number_field!(reader))
     facts.is_known = is_known
+    for fact in 1:FACT_COUNT
+        facts.declared[fact] = read_number_field!(reader)
+    end
     count = read_number_field!(reader)
     for step in 1:count
         kind = read_number_field!(reader)
@@ -536,7 +603,14 @@ function make_summary(facts::LocalFacts, solution::FactSolution)
         summary.values[FACT_NO_OUTSIDE_EFFECT] = FACT_NO
         summary.causes[FACT_NO_OUTSIDE_EFFECT] = solution.causes[FACT_NO_OUTSIDE_EFFECT]
     elseif !solution.is_effect_known
+        # A declaration counts only here, where the compiler can not say. The cause stays that of the unknown.
         summary.values[FACT_NO_OUTSIDE_EFFECT] = FACT_UNKNOWN
+        declared = facts.declared[FACT_NO_OUTSIDE_EFFECT]
+        if facts.is_known && declared == FACT_YES
+            summary.values[FACT_NO_OUTSIDE_EFFECT] = FACT_DECLARED_YES
+        elseif facts.is_known && declared == FACT_NO
+            summary.values[FACT_NO_OUTSIDE_EFFECT] = FACT_DECLARED_NO
+        end
         summary.causes[FACT_NO_OUTSIDE_EFFECT] = solution.unknown_causes[FACT_NO_OUTSIDE_EFFECT]
     else
         summary.values[FACT_NO_OUTSIDE_EFFECT] = FACT_YES
@@ -966,6 +1040,71 @@ function describe_objects(checker::FunctionChecker, statement::Node, bits::Int)
         return "an argument"
     end
     return join_texts(texts, " and ")
+end
+
+# ---------------------------------------------------------------------------------------------------------------- the rule of a declaration
+
+# A declaration counts only where the compiler can not say. A method that declares `no_outside_effect` and has an effect gets an error at the step
+# that is the cause, and so does a test, which declares it without a statement. A `declares` that the compiler does not need gets a warning.
+function check_declared_facts!(checker::FunctionChecker, is_test::Bool)
+    program = checker.program
+    body = checker.tree.children[3]
+    declared = find_declared_value(program.names, body, FACT_NO_OUTSIDE_EFFECT)
+    if declared == 0 && !is_test
+        return
+    end
+    text = ask(program, ASK_SUMMARY, checker.slot)
+    if program.needed != 0
+        return
+    end
+    summary = read_summary(text)
+    value = summary.values[FACT_NO_OUTSIDE_EFFECT]
+    if declared != FACT_NO && value == FACT_NO
+        add_effect_error!(checker, summary.causes[FACT_NO_OUTSIDE_EFFECT], declared == 0)
+    elseif declared == FACT_YES && value == FACT_YES
+        add_declaration_warning!(checker, body, "the compiler finds that the method has no effect outside of the program, so this `declares` is not needed")
+    elseif declared == FACT_NO && value == FACT_YES
+        add_declaration_warning!(checker, body, "the method declares `outside_effect`, and the compiler finds that it has none")
+    elseif declared == FACT_NO && value == FACT_NO && !is_test
+        add_declaration_warning!(checker, body, "the compiler finds the effect outside of the program, so this `declares` is not needed")
+    end
+end
+
+# The error of a method that has an effect outside of the program against its declaration, at the step of its local facts that is the cause.
+function add_effect_error!(checker::FunctionChecker, step::Int, is_test::Bool)
+    names = checker.program.names
+    tree = checker.tree
+    facts = make_local_facts(length(tree.children[1].children), length(checker.variables))
+    add_block_steps!(facts, checker, tree.children[3])
+    node = tree
+    cause = "the method has an effect outside of the program"
+    if step >= 1 && step <= length(facts.kinds)
+        node = find_node(tree, facts.nodes[step])
+        if facts.kinds[step] == STEP_CALL
+            cause = combine_texts([get_text(names, facts.slots[step]), " can have an effect outside of the program"])
+        elseif facts.slots[step] != 0
+            cause = combine_texts(["`", get_text(names, facts.slots[step]), "` has an effect outside of the program"])
+        else
+            cause = "`ccall` has an effect outside of the program"
+        end
+    end
+    if is_test
+        insert_check_error!(checker, node, combine_texts([cause, ", and a test has none unless it declares `", OUTSIDE_EFFECT_WORD, "`"]))
+    else
+        insert_check_error!(checker, node, combine_texts([cause, ", and the method declares `", NO_OUTSIDE_EFFECT_WORD, "`"]))
+    end
+end
+
+# A warning at the `declares` of a body that names the fact "no effect outside of the program".
+function add_declaration_warning!(checker::FunctionChecker, body::Node, message::String)
+    names = checker.program.names
+    for statement in body.children
+        if statement.kind == NODE_DECLARES && find_declared_fact(get_text(names, statement.name)) == FACT_NO_OUTSIDE_EFFECT
+            push!(checker.warning_nodes, statement.number)
+            push!(checker.warning_messages, message)
+            return
+        end
+    end
 end
 
 # Add an error at its place among the others, which are in the order of their nodes.

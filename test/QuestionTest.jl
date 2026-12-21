@@ -296,34 +296,60 @@ end
           [(no, 0, true, yes), (no, 0, true, no), (no, 0, true, yes)]
 end
 
-@testset "an edit of a declaration computes the local facts of its method again" begin
-    texts = Dict("leaf(Vector{Int})" => "function leaf(values::Vector{Int})\n declares(terminates)\n return length(values)\nend",
-                 "other(Vector{Int})" => "function other(values::Vector{Int})\n return length(values)\nend",
-                 "user(Vector{Int})" => "function user(values::Vector{Int})\n return leaf(values)\nend")
+@testset "a declaration counts where the compiler can not say, and an edit of it reaches the summaries that read it" begin
+    shapes = """
+        abstract type Shape end
+        struct Box <: Shape
+            size::Int
+        end
+        struct Circle <: Shape
+            size::Int
+        end
+        function describe(shape::Box)
+            return shape.size
+        end
+        function describe(shape::Circle)
+            return 0
+        end
+        """
+    texts = Dict("leaf(Shape)" => "function leaf(shape::Shape)\n return describe(shape)\nend",
+                 "other(Shape)" => "function other(shape::Shape)\n return 1\nend",
+                 "top(Box)" => "function top(box::Box)\n return other(box) + 1\nend",
+                 "user(Box)" => "function user(box::Box)\n return leaf(box)\nend")
     slots = sort!(collect(keys(texts)))
-    program = ask_about(join((texts[slot] for slot in slots), '\n'))
-    read_known(slot) = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot)).is_known
-    # No fact takes a declaration, so `leaf` has an error. Nothing is known about a method with an error, and about its caller.
-    @test map(read_known, slots) == [false, true, false]
-    "Give `leaf` another text, and return the questions of two kinds that the compiler computed again, and the methods with a known summary."
-    function edit(text)
+    program = ask_about(shapes * join((texts[slot] for slot in slots), '\n'))
+    yes, no, unknown, declared_yes, declared_no = Compiler.FACT_YES, Compiler.FACT_NO, Compiler.FACT_UNKNOWN, Compiler.FACT_DECLARED_YES, Compiler.FACT_DECLARED_NO
+    read_values() = [Compiler.read_fact_value(get_answer(program, Compiler.ASK_NO_OUTSIDE_EFFECT, slot)) for slot in slots]
+    # `leaf` calls `describe` with a value of an open type, so the call selects its method when the program runs, and the compiler can not say.
+    # `user` and `top` call with a value of an exact type, so the compiler knows their methods.
+    @test read_values() == [unknown, yes, yes, unknown]
+    "Give a method another text, and return the questions of two kinds that the compiler computed again, and the value of the fact of each method."
+    function edit(slot, text)
         empty!(program.computed)
-        Compiler.set_definition!(program, Compiler.get_number!(program.names, "leaf(Vector{Int})"), text)
+        Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), text)
         Compiler.update_program!(program)
-        known = map(read_known, slots)
+        values = read_values()
         list_computed(kind) = sort!([program.names.texts[question.name] for question in program.questions[program.computed] if question.kind == kind])
-        return (; local_facts = list_computed(Compiler.ASK_LOCAL_FACTS), summaries = list_computed(Compiler.ASK_SUMMARY), known)
+        return (; local_facts = list_computed(Compiler.ASK_LOCAL_FACTS), summaries = list_computed(Compiler.ASK_SUMMARY), values)
     end
-    declared = texts["leaf(Vector{Int})"]
-    # The declaration is in the tree of the method. So another declaration computes the local facts of the method again, and an equal answer
-    # computes no summary again.
-    @test edit(replace(declared, "declares(terminates)" => "declares(terminates, decreases = length(values))")) ==
-          (; local_facts = ["leaf(Vector{Int})"], summaries = String[], known = [false, true, false])
-    # Without the declaration the method has no error. Its summary and that of its caller compute again.
-    @test edit(replace(declared, " declares(terminates)\n" => "")) ==
-          (; local_facts = ["leaf(Vector{Int})", "user(Vector{Int})"], summaries = ["leaf(Vector{Int})", "user(Vector{Int})"], known = [true, true, true])
-    # The first text again computes nothing: the answers of the first program are known.
-    @test edit(declared) == (; local_facts = String[], summaries = String[], known = [false, true, false])
+    declare(slot, word) = replace(texts[slot], "\n return" => "\n declares($word)\n return")
+    # The declaration is in the tree of the method, so its local facts are computed again. The fact of `leaf` comes from the declaration, and it
+    # is a yes for its caller.
+    @test edit("leaf(Shape)", declare("leaf(Shape)", "no_outside_effect")) ==
+          (; local_facts = ["leaf(Shape)"], summaries = ["leaf(Shape)", "user(Box)"], values = [declared_yes, yes, yes, yes])
+    # The other word declares the effect, and the caller has the effect through its call.
+    @test edit("leaf(Shape)", declare("leaf(Shape)", "outside_effect")) ==
+          (; local_facts = ["leaf(Shape)"], summaries = ["leaf(Shape)", "user(Box)"], values = [declared_no, yes, yes, no])
+    summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, "user(Box)"))
+    cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, "user(Box)"), summary.causes[Compiler.FACT_NO_OUTSIDE_EFFECT])
+    @test (cause.kind, program.names.texts[cause.name]) == (Compiler.STEP_CALL, "leaf(Shape)")
+    # Where the compiler finds the value, a declaration changes nothing: the summary of `other` is computed again and stays, so that of its
+    # caller is not computed again.
+    @test edit("other(Shape)", declare("other(Shape)", "no_outside_effect")) ==
+          (; local_facts = ["other(Shape)"], summaries = ["other(Shape)"], values = [declared_no, yes, yes, no])
+    # The first texts again compute nothing: the answers of the first program are known.
+    @test edit("other(Shape)", texts["other(Shape)"]) == (; local_facts = String[], summaries = String[], values = [declared_no, yes, yes, no])
+    @test edit("leaf(Shape)", texts["leaf(Shape)"]) == (; local_facts = String[], summaries = String[], values = [unknown, yes, yes, unknown])
 end
 
 @testset "an edit of a body of the compiler computes only the summaries of the methods that reach it" begin

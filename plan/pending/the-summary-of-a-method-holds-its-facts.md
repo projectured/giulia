@@ -685,6 +685,16 @@ end
 - **Rejected:** a test with an effect that the test run gives the outcome "failed", without an error. The test run of both servers then needs a
   second way to refuse a test, and the agent sees the fault only at the next test run.
 - **Cost:** each check of a program with tests asks the summary of each method that a test reaches. Measure 1 gives the limit.
+- **Done 2026-12-21,** with [decision 122](../../documentation/design/architecture-decisions.md#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement).
+  The summary has two more values for a fact, "yes by the declaration" and "no by the declaration". A value after a word, and a second `declares`
+  of the fact, are errors. One rule says what a test is, for the check of the body, the local facts and the rule of a declaration.
+- **Found, a limit:** a call with a value of an open type selects its method when the program runs, also when one method fits. So each method
+  that makes such a call is unknown, and a declaration of the called method does not help its caller: `user(shape::Shape)` that calls
+  `leaf(shape)` is unknown, also when `leaf(Shape)` declares. Each method of such a chain needs its own `declares`, until the plan of the calls
+  that select says which methods a call can reach.
+- **What the tests of the repository showed:** six tests in the programs of four test files have or get an effect. Each one got
+  `declares(outside_effect)`. A new name that makes a method without an argument a test computes two answers again, the body and the function.
+- **Checked:** `CheckerTest`, `QuestionTest`, `NewServerTest`, `ExplanationTest`, `BinderTest` and `LanguageServerTest` pass.
 
 **Part 3: the check at level 2.**
 

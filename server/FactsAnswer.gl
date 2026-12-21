@@ -1,5 +1,6 @@
 # The command `explain <branch> <method> --facts`: the facts of each method that a reference names. A fact is yes, no or unknown. A no and an
-# unknown have their cause: the steps from the method to the method whose own step is the cause, each with its line.
+# unknown have their cause: the steps from the method to the method whose own step is the cause, each with its line. A value that comes from
+# a declaration of the method says so, and its cause says why the compiler can not find the value.
 
 const FACTS_OPTION = "--facts"
 const CAUSE_LIMIT = 100                      # the most steps of a cause that an answer shows
@@ -53,6 +54,9 @@ function write_method_facts!(writer::JsonWriter, bound::BoundProgram, slot::Int)
         write_key!(writer, get_fact_name(fact))
         open_object!(writer)
         write_text_field!(writer, "value", get_fact_value_name(value))
+        if is_declared_value(value)
+            write_text_field!(writer, "from", "the declaration")
+        end
         if fact == FACT_READS_ONLY && value == FACT_NO
             changes = list_argument_names(program, slot, summary.changed)
             if summary.changes_run
@@ -78,9 +82,9 @@ function get_fact_name(fact::Int)
 end
 
 function get_fact_value_name(value::Int)
-    if value == FACT_YES
+    if value == FACT_YES || value == FACT_DECLARED_YES
         return "yes"
-    elseif value == FACT_NO
+    elseif value == FACT_NO || value == FACT_DECLARED_NO
         return "no"
     end
     return "unknown"
@@ -110,22 +114,30 @@ function list_argument_names(program::Program, slot::Int, objects::Int)
 end
 
 # Write the cause of a value of a fact of a method: its own step, and then the step of each method that the step before calls, down to the
-# method whose own step is the cause. The solution of a cycle of calls writes down a step only one time, so the steps end.
+# method whose own step is the cause. The solution of a cycle of calls writes down a step only one time, so the steps end. The cause of a
+# declared value is that of the unknown of the compiler. The cause of a no ends at a method that declares the no.
 function write_cause!(writer::JsonWriter, bound::BoundProgram, slot::Int, fact::Int, value::Int)
     program = bound.program
     names = program.names
     write_key!(writer, "cause")
     open_list!(writer)
+    followed = value
+    if is_declared_value(value)
+        followed = FACT_UNKNOWN
+    end
     seen = Int[]
     current = slot
     while current != 0 && length(seen) < CAUSE_LIMIT && !has_number(seen, current)
         push!(seen, current)
         summary = find_summary!(program, current)
+        found = summary.values[fact]
         next = 0
         start_value!(writer)
         open_object!(writer)
         write_text_field!(writer, "method", get_text(names, current))
-        if summary.values[fact] == value && summary.causes[fact] != 0
+        if current != slot && is_declared_value(found)
+            write_text_field!(writer, "step", describe_declared_value(found))
+        elseif (found == followed || current == slot) && summary.causes[fact] != 0
             cause = find_cause_step(program, current, summary.causes[fact])
             line = find_cause_line(bound, cause)
             if line != 0
@@ -142,6 +154,15 @@ function write_cause!(writer::JsonWriter, bound::BoundProgram, slot::Int, fact::
         current = next
     end
     close_list!(writer)
+end
+
+# What a method declares about the fact "no effect outside of the program", for a person.
+function describe_declared_value(value::Int)
+    requires(is_declared_value(value))
+    if value == FACT_DECLARED_NO
+        return combine_texts(["declares `", OUTSIDE_EFFECT_WORD, "`"])
+    end
+    return combine_texts(["declares `", NO_OUTSIDE_EFFECT_WORD, "`"])
 end
 
 # The line of a step in the text of its definition that an agent reads, or 0 when the compiler makes the code of the method.
@@ -178,7 +199,9 @@ function describe_own_cause(bound::BoundProgram, slot::Int)
     program = bound.program
     find_answer!(program, get_question!(program, ASK_FUNCTION, slot))
     text = ask(program, ASK_FUNCTION, slot)
-    if text == ""
+    if has_slot_start(program.names, slot, SELECT_SLOT_START)
+        return "selects its method when the program runs"
+    elseif text == ""
         return "has no definition"
     elseif is_function_valid(read_function_answer(program, text))
         return "the questions about it wait for each other"
