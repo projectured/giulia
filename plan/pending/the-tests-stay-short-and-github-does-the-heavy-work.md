@@ -282,6 +282,10 @@ of the owner.
   - **Open:** `CloneTest` costs 11.8 % of the budget, over the limit of a file of 10 % (P4), so each run of all files fails. Section 14 gave it
     225 G after cut d, but that was the second form of d. With the first form, which decision 3 chose, `CloneTest` keeps both of its clones.
     The cost of the checks that came from `SeedTest` is too small to see. The owner decides.
+  - **Measure 3 holds.** `NamesTest` and `RequestTest` got a loop of 1.15 × 10^10 steps each, 7.1 % of the budget each, in a change that was
+    not committed. 5 runs of all files: 105.0 to 105.3 % of the budget, and each run printed "the test files are over the budget" with the
+    five largest files, and ended with exit code 1. A loop of 10^10 steps costs 6.0 % of the budget. Measures 1 and 2 wait for the decision
+    about `CloneTest`.
   *Done when* measures 1 to 3 hold, and `CLAUDE.md` and the testing guide have the rule of the budget.
 - [ ] **Step 3: the probe on GitHub.** A workflow with a start by hand, on a branch that the owner lets me push. It installs what the README
   names and runs all test files.
