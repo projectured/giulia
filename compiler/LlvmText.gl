@@ -52,10 +52,12 @@ mutable struct LlvmWriter
     result_target::Int                       # while a `provides` runs: the place of the name of the result in the variables, else 0
     result_value::String                     # and the value that the function gives
     has_nothing::Bool                        # the constant `nothing` of the function is in the text
+    declaration_address::String              # when the run checks the declaration of the method: the address of the word of the machine, else ""
+    outer_declaration::String                # and the value that the word had at the start of the method
 end
 
 function write_function_code(checker::FunctionChecker, is_traced::Bool)
-    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], is_traced, make_request_layout(), Node[], Int[], 0, "", false)
+    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], is_traced, make_request_layout(), Node[], Int[], 0, "", false, "", "")
     arguments = checker.tree.children[1].children
     append_text!(writer.bytes, "{\nstart:\n")
     if is_traced
@@ -75,6 +77,7 @@ function write_function_code(checker::FunctionChecker, is_traced::Bool)
         add_line!(writer, ["store ", type, " %a", make_number_text(index), ", ptr ", get_variable(index)])
     end
     write_start_check!(writer, checker.tree.children[3])
+    write_declaration_start!(writer)
     write_conditions!(writer, checker.tree.children[3])
     if write_statements!(writer, checker.tree.children[3])
         write_end!(writer, NAME_NOTHING, "")
@@ -101,7 +104,7 @@ end
 # The text for LLVM of a request. It has the form of a caller, so the run process calls it as each caller: it reads its arguments from a block,
 # and it writes its value and the variables that it gives back into another block. A request has no slot, so it marks none.
 function write_request_code(checker::FunctionChecker, layout::RequestLayout)
-    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], false, layout, Node[], Int[], 0, "", false)
+    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], false, layout, Node[], Int[], 0, "", false, "", "")
     append_text!(writer.bytes, "{\nstart:\n")
     for index in 1:length(checker.variables)
         add_line!(writer, [get_variable(index), " = alloca ", get_llvm_type!(checker, checker.variable_types[index])])
@@ -273,6 +276,9 @@ function write_end!(writer::LlvmWriter, type::Int, value::String)
         return
     end
     write_result_conditions!(writer, type, value)
+    if writer.declaration_address != ""
+        add_line!(writer, ["store i64 ", writer.outer_declaration, ", ptr ", writer.declaration_address])
+    end
     has_value = has_data(writer.checker, type)
     if writer.is_traced
         if has_value
@@ -285,6 +291,34 @@ function write_end!(writer::LlvmWriter, type::Int, value::String)
     else
         add_line!(writer, ["ret void"])
     end
+end
+
+# Whether the run checks the declaration `no_outside_effect` of the method of a tree in a slot: at the safety level 2, for a method that declares
+# it, and for a test that does not declare `outside_effect`. The answer comes from the text of the method and from the role of its name. It does
+# not come from the facts of the method, because the facts read the calls of this code.
+function has_active_declaration(program::Program, slot::Int, tree::Node)
+    requires(tree.kind == NODE_FUNCTION)
+    declared = find_declared_value(program.names, tree.children[3], FACT_NO_OUTSIDE_EFFECT)
+    if declared == FACT_NO
+        return false
+    elseif declared == 0 && !is_test_method(program, slot, tree)
+        return false
+    end
+    return get_safety_level(program) == 2
+end
+
+# Tell the run that the declaration `no_outside_effect` of the method is active: the word of the machine gets the slot of the method with the number
+# of the fact. Each end of the function writes back the value that the word had, so the declaration of a method that called this one is active
+# again. The code of a C function without the pure declaration reads the word.
+function write_declaration_start!(writer::LlvmWriter)
+    if !has_active_declaration(writer.checker.program, writer.checker.slot, writer.checker.tree)
+        return
+    end
+    machine = add_value!(writer, ["load ptr, ptr %table"])
+    writer.declaration_address = add_value!(writer, ["getelementptr i64, ptr ", machine, ", i64 ", make_number_text(ACTIVE_DECLARATION_PLACE - 1)])
+    writer.outer_declaration = add_value!(writer, ["load i64, ptr ", writer.declaration_address])
+    own = add_value!(writer, ["add i64 \$0, ", make_number_text(FACT_NO_OUTSIDE_EFFECT * CONDITION_PLACE_UNIT)])
+    add_line!(writer, ["store i64 ", own, ", ptr ", writer.declaration_address])
 end
 
 # Check each `requires` of a method, in the order of its part, and keep each `provides` for the ends of the function. The conditions stand at the

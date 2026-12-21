@@ -20,7 +20,7 @@ The file is the small run process with a program behind its end:
 | the list | nine 64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function, the form, the place and the size of the code, the size of the source, and the size of the conditions. Then a slot and a place for each block. |
 | the names | the count of the names of the types, and for each its slot, its size and its bytes, as the program shows the name |
 | the source | the lines `branch main`, `program 12` and `function count_words(Vector{String})`, the line `llvm` with the version of LLVM, and the line `safety` with the safety level |
-| the conditions | each condition that the code checks: the kind of its fault, its first number, the sizes of its reason and of the name of the result, and the two texts. The reason has the names of the program of the build, as the server writes it. |
+| the conditions | each condition and each declaration `no_outside_effect` that the code checks: the kind of its fault, its first number, the sizes of its reason and of the name of the result, and the two texts. The reason has the names of the program of the build, as the server writes it. The reason of a declaration ends before the name of the C function, which the run adds. |
 | the code | from the next full page: the blocks in the order of their slots, and then the code that calls the start function |
 | the end | the place of the list, and the 8 bytes `giulia:1` |
 
@@ -77,6 +77,7 @@ the largest size that the system gives. The other half is for the stack, the C l
 | the function gives another number | 1, `count-words: the exit code 256 is not from 0 to 255` |
 | a fault, such as `error` or an index outside of an array | 1, `count-words: the index 5 is outside, the number of elements is 1` |
 | a broken condition | 1, ``share: the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)` ``, with the names of the program of the build, and for a `provides` with a value, ``share: `get_share(Int, Int)` broke its `0 <= share && share <= 100`, with share = 500`` |
+| a broken declaration, at the safety level 2 | 1, ``sum: `sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the C function `getppid` ``, with the names of the program of the build |
 | a full stack, or the end of the region | 1, `count-words: the stack is full`, or `count-words: the run used 268435456 bytes of memory` |
 | a missing C library, at the first call that needs it | 1, `count-words: libSDL2-2.0.so.0: cannot open shared object file: No such file or directory` |
 | a crash in a C library | the signal, such as `SIGSEGV`; the process has no control after it |

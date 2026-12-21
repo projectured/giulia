@@ -392,6 +392,8 @@ function check_function_once(program::Program, slot::Int, tree::Node, known_type
     body = tree.children[3]
     if has_keywords(tree) && length(body.children) > 0 && is_condition(body.children[1])
         add_check_error!(checker, body.children[1], "a condition of a method with keywords is not in the language yet")
+    elseif has_keywords(tree) && length(body.children) > 0 && body.children[1].kind == NODE_DECLARES
+        add_check_error!(checker, body.children[1], "a `declares` of a method with keywords is not in the language yet")
     end
     if tree.children[2].kind != NODE_NONE
         checker.result_type = find_type!(checker, tree.children[2].name, tree)

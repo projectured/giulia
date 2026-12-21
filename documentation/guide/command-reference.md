@@ -41,21 +41,22 @@ of the edits by text. Both servers answer the same commands in the same way, but
 
 ## The safety level
 
-`--safety <level>` says which checks of the conditions run ([decision 113](../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)).
+`--safety <level>` says which checks of the conditions and of the declarations run
+([decision 113](../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)).
 The option can stand at each place after the command. Without it, the level is 2. Only the server in the language takes it; the server in Julia
 runs at the level of the setting `safety level` in `GIULIA_SETTINGS`.
 
-| Level | The conditions that run | Use |
-|---|---|---|
-| 2 | each condition | the default of each run |
-| 1 | each condition with the level 1 | a program for a user |
-| 0 | none | a measure of speed |
+| Level | The conditions that run | The declaration `no_outside_effect` | Use |
+|---|---|---|---|
+| 2 | each condition | the run ends when a method that declares it, or a test, reaches a C function without the pure declaration | the default of each run |
+| 1 | each condition with the level 1 | no check | a program for a user |
+| 0 | none | no check | a measure of speed |
 
 A condition has the level 1 for a `requires` and 2 for a `provides`, unless the text gives another one: `requires(is_sorted(values), 2)`. The checks
 of the language, such as an index outside of an array or a division by zero, run at each level. A test result is kept under the keys of the code that
 ran, so the results of two levels are apart. An instance keeps the level of its start, and `instances` shows it. A build below level 2 runs the tests
-at its level first, and its answer has their results under `tests`. An executable has the texts of the conditions that its code checks, with the names
-of the program of its build:
+at its level first, and its answer has their results under `tests`. An executable has the texts of the conditions and of the declarations that its
+code checks, with the names of the program of its build:
 
 ```
 $ giulia build main 'show_share(Vector{String})' share --safety 1

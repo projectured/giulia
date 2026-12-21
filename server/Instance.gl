@@ -182,7 +182,7 @@ function answer_evaluate(store::Store, holder::Holder, name::String, code::Strin
     write_text_field!(writer, "outcome", get_outcome_name(outcome))
     if outcome != OUTCOME_PASSED
         fault = RunFault(kind, 0, 0, text)
-        if is_condition_fault(kind)
+        if has_fault_method(kind)
             fault = RunFault(kind, find_slot_of_number(program, rem(first, CONDITION_PLACE_UNIT)), div(first, CONDITION_PLACE_UNIT), text)
         end
         write_text_field!(writer, "reason", show_names(bound, describe_run_fault(bound, fault)))

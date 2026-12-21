@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 27 entries:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 28 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -36,6 +36,8 @@
 #   26     arrive_at_check(table)                        after a check that took the number below 0
 # `objectid` of a value of an open type uses the last one:
 #   27     compute_open_object_id(table, value)          gives the number that the code for the type of the value gives
+# The code of a method whose declaration `no_outside_effect` the run checks, and that of a C function, use the last one:
+#   28     active_declaration                            the slot of the method whose declaration is active, with the number of the fact, or 0
 # `runtime/Machine.c` has these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -59,9 +61,14 @@ const FAULT_SQRT = 13                        # `sqrt` of a negative number: the 
 const FAULT_CODE_POINT = 15                  # `Char(n)` of a number that is no code point
 const FAULT_CHARACTER = 16                   # the code point of a character whose bytes are not UTF-8: its bits
 const FAULT_TEXT_INDEX = 17                  # an index in the middle of a character of a text: the index
+const FAULT_DECLARES = 19                    # a broken declaration: the word of the machine, and the address of the name of the C function
 
-# The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number.
+# The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
+# number of a broken declaration, which is the word of the machine, is the slot of the method, and the number of the fact times this number.
 const CONDITION_PLACE_UNIT = 4294967296
+
+# The place of the word `active_declaration` among the entries of the machine.
+const ACTIVE_DECLARATION_PLACE = 28
 
 const HELPER_STOP = 1
 const HELPER_CHECK = 2

@@ -846,6 +846,27 @@ end
         end
     end
 
+    @testset "the store keeps a side statement of a method with keywords and of a method with an argument without a name" begin
+        # The language has no side statement of a method with keywords yet, so both servers answer with the error, and the store keeps the text.
+        keyword = "function get_scaled(number::Int; scale::Int = 1)\n    requires(scale > 0)\n    return number * scale\nend"
+        declared = replace(keyword, "requires(scale > 0)" => "declares(no_outside_effect)")
+        unnamed = "function get_fixed(::Int, size::Int)\n    requires(size > 0)\n    return size\nend"
+        ask_all(ask) = chomp.([ask("set", "main"; input = keyword), ask("show", "main", "get_scaled"), ask("set", "main"; input = declared),
+                               ask("show", "main", "get_scaled"), ask("set", "main"; input = unnamed), ask("show", "main", "get_fixed")])
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        @test contains(julia_answers[1], "\"message\": \"a condition of a method with keywords is not in the language yet\"")
+        @test contains(julia_answers[2], "    requires(scale > 0)\\n    return number * scale\\n")
+        @test contains(julia_answers[3], "\"message\": \"a `declares` of a method with keywords is not in the language yet\"")
+        @test contains(julia_answers[4], "    declares(no_outside_effect)\\n    return number * scale\\n")
+        @test contains(julia_answers[5], "{\"slot\": \"get_fixed(Int, Int)\", \"change\": \"added\"")
+        @test contains(julia_answers[6], "    requires(size > 0)\\n    return size\\n")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test ask_all((arguments...; input = "") -> last(send(arguments...; input))) == julia_answers
+            end
+        end
+    end
+
     @testset "a test with an effect outside of the program does not run, unless it declares the effect" begin
         program = """
             const LIBC = "libc.so.6"
@@ -873,6 +894,90 @@ end
                 @test answers[[1, 3]] == julia_answers[[1, 3]]
                 @test contains(answers[2], "\"passed\": 1, \"problems\": [], \"blocked\": [{\"test\": \"test_parent()\", \"error_in\": \"test_parent()\"}]")
                 @test contains(answers[4], "\"passed\": 2, \"problems\": [], \"blocked\": []")
+            end
+        end
+    end
+
+    @testset "a run at level 2 ends when a test or a method that declares `no_outside_effect` reaches a C function" begin
+        # A call with a value of an open type selects its method when the program runs. So the compiler can not say whether the callers have an
+        # effect outside of the program: the declaration of `sum_sources` counts, and no test has an error.
+        program = """
+            const LIBC = "libc.so.6"
+            abstract type Source end
+            struct Fixed <: Source
+                number::Int
+            end
+            struct Parent <: Source
+                scale::Int
+            end
+            function read_source(source::Fixed)
+                return source.number
+            end
+            function read_source(source::Parent)
+                return source.scale
+            end
+            function sum_sources(sources::Vector{Source})
+                declares(no_outside_effect)
+                sum = 0
+                for source in sources
+                    sum = sum + read_source(source)
+                end
+                return sum
+            end
+            function make_sources()
+                sources = Source[]
+                push!(sources, Fixed(3))
+                push!(sources, Parent(4))
+                return sources
+            end
+            function test_sum()
+                return sum_sources(make_sources()) == 7
+            end
+            function test_sources()
+                sources = make_sources()
+                return read_source(sources[1]) + read_source(sources[2]) == 7
+            end
+            """
+        with_effect = "function read_source(source::Parent)\n    return Int(ccall((:getppid, LIBC), Int32, ())) * 0 + source.scale\nend"
+        declared = "function test_sources()\n    declares(outside_effect)\n    sources = make_sources()\n" *
+                   "    return read_source(sources[1]) + read_source(sources[2]) == 7\nend"
+        of_test = "the test `test_sources()` has no effect outside of the program unless it declares `outside_effect`, and its run called the C function `getppid`"
+        of_method = "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the C function `getppid`"
+        # The reason of each test that stopped.
+        list_reasons(answer) = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\", \"reason\": \"([^\"]*)\"", answer))
+        ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("set", "main"; input = with_effect), ask("test", "main"),
+                               ask("explain", "main", "test_sources()"), ask("explain", "main", "test_sum()")])
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        @test contains(julia_answers[1], "\"errors\": []") && contains(julia_answers[2], "\"passed\": 2, \"problems\": []")
+        # The edit gives a method an effect. It has no error, and each test stops at the C function.
+        @test contains(julia_answers[3], "\"errors\": []")
+        @test list_reasons(julia_answers[4]) == Dict("test_sources()" => of_test, "test_sum()" => of_method)
+        # The test did not change, and the method with the C function did: the report has the call and the expression where the run ended.
+        @test contains(julia_answers[5], "\"ended\": {\"reason\": \"$of_test\", \"call\": \"read_source(Parent(4))\", " *
+                                         "\"expression\": \"ccall((:getppid, LIBC), Int32, ())\"")
+        @test contains(julia_answers[6], "\"first_difference\": {\"call\": \"read_source(Parent(4))\", \"before\": \"4\", \"now\": \"$of_method\"")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                @test answers[2:6] == julia_answers[2:6]
+                # The levels 1 and 0 have no check: the tests, the method that declares and the C function get other code.
+                level_1 = last(send("test", "main", "--safety", "1"))
+                @test contains(level_1, "\"passed\": 2, \"problems\": []")
+                @test contains(level_1, "\"compiled\": [\"ccall((:getppid, LIBC))\", \"sum_sources(Vector{Source})\", \"test_sources()\", \"test_sum()\"]")
+                @test contains(last(send("test", "main", "--safety", "0")), "\"passed\": 2, \"problems\": [], \"blocked\": [], \"compiled\": []")
+                # A request declares nothing. A run that stopped leaves no declaration active for the next request.
+                send("start", "main", "first")
+                @test contains(last(send("evaluate", "first", "sum_sources(make_sources())")), "\"outcome\": \"stopped\", \"reason\": \"$of_method\"")
+                @test contains(last(send("evaluate", "first", "read_source(make_sources()[2])")), "\"outcome\": \"passed\", \"value\": \"4\"")
+                send("stop", "first")
+                # A new name compiles nothing, and the next reason has it.
+                send("rename", "main", "sum_sources", "add_sources")
+                answer = last(send("test", "main"))
+                @test list_reasons(answer) == Dict("test_sources()" => of_test, "test_sum()" => replace(of_method, "sum_sources" => "add_sources"))
+                @test contains(answer, "\"compiled\": []")
+                # A test that declares `outside_effect` has no check.
+                send("set", "main"; input = declared)
+                @test list_reasons(last(send("test", "main"))) == Dict("test_sum()" => replace(of_method, "sum_sources" => "add_sources"))
             end
         end
     end
@@ -940,9 +1045,10 @@ end
                            "test_provides()" => "`get_share(Int, Int)` broke its `0 <= share && share <= 100`, with share = 500")
                 level_1 = last(send("test", "main", "--safety", "1"))
                 @test list_problems(level_1) == Dict("test_requires()" => requires, "test_division()" => requires, "test_checked()" => division, "test_provides()" => "failed")
-                # Only the methods with a condition compile again, and the test that holds a copy of `get_checked`. A method without a condition has
-                # one code for the three levels.
-                @test contains(level_1, "\"compiled\": [\"get_checked(Int, Int)\", \"get_share(Int, Int)\", \"test_checked()\"]")
+                # Only the methods with a condition and the tests compile again. Each test declares `no_outside_effect`, and only the level 2 has
+                # the code of this declaration. A method without a condition and without this declaration has one code for the three levels.
+                @test contains(level_1, "\"compiled\": [\"get_checked(Int, Int)\", \"get_share(Int, Int)\", \"test_checked()\", \"test_count()\", " *
+                                        "\"test_division()\", \"test_provides()\", \"test_requires()\"]")
                 level_0 = last(send("test", "--safety", "0", "main"))
                 @test list_problems(level_0) == Dict("test_requires()" => "failed", "test_division()" => division, "test_checked()" => division, "test_provides()" => "failed")
                 @test contains(level_0, "\"compiled\": [\"get_share(Int, Int)\"]")

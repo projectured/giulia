@@ -2266,12 +2266,14 @@ end
 
 ## 122. A method declares that it has no effect outside of the program, and a test declares it without a statement
 
-**Built in [Summary.gl](../../compiler/Summary.gl), [Checker.gl](../../compiler/Checker.gl) and [FactsAnswer.gl](../../server/FactsAnswer.gl)** by
-step 2 of [the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **The fact, that an agent can
-declare it, and that a test with an effect fails before it runs unless it declares the outside: the owner, 2026-12-19 and
-[decision 61](#61-each-test-is-deterministic). The two words, the memory of the run, and the error of a test: a proposal.** The fact "no effect
-outside of the program" is a no when the method reaches a C function without the pure declaration of [decision 9](#9-a-library-is-a-definition).
-Files, processes, sockets and output all go through C.
+**Built in [Summary.gl](../../compiler/Summary.gl), [Checker.gl](../../compiler/Checker.gl) and [FactsAnswer.gl](../../server/FactsAnswer.gl), and
+the check of a run in [LlvmText.gl](../../compiler/LlvmText.gl), [CFunction.gl](../../compiler/CFunction.gl) and
+[Machine.c](../../runtime/Machine.c)** by step 2 of
+[the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **The fact, that an agent can
+declare it, that a test with an effect fails before it runs unless it declares the outside, and that level 2 ends a call of a declared method
+that reaches C: the owner, 2026-12-19 and [decision 61](#61-each-test-is-deterministic). The two words, the memory of the run, the error of a
+test, and the word of the machine: a proposal.** The fact "no effect outside of the program" is a no when the method reaches a C function
+without the pure declaration of [decision 9](#9-a-library-is-a-definition). Files, processes, sockets and output all go through C.
 
 ```julia
 function show_shape(shape::Shape)                    # unknown by the compiler: the call selects its method when the program runs
@@ -2302,20 +2304,50 @@ end
 - **A test declares `no_outside_effect` without a statement.** So a test with an effect has an error at the step that is the cause: the edit
   that gives the test its effect shows it, and the test run lists the test as blocked by its own error. With `declares(outside_effect)` the test
   runs. This statement takes the place of the call `allow_outside!` that decision 61 proposed, and the reason stands in a comment.
+- **The run checks the declaration at the safety level 2.** The word `active_declaration` of the machine holds the declaration that is active:
+  the slot of the method with the number of the fact, or 0. The code of a method that declares `no_outside_effect`, and of a test that does not
+  declare `outside_effect`, writes the word at its start, and writes the old value back at each end. Each call of a C function runs the code of
+  its slot first. For a function without the pure declaration, this code ends the run when the word is not 0. So the run checks a declaration
+  where the compiler can not: where a call selects its method when the program runs.
+- **The fault is data,** as a broken condition ([decision 104](#104-a-broken-condition-is-data-until-something-shows-it)): the kind
+  `FAULT_DECLARES`, the word, and the name of the C function. Each server writes the reason with the names of now, and an executable has it from
+  its build: "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the C function `getppid`". For a test it is
+  "the test `test_sources()` has no effect outside of the program unless it declares `outside_effect`, and its run called the C function
+  `getppid`".
+- **The code comes from the text of the method and from the role of its name,** and not from its facts, because the facts read the calls of the
+  code. So each test has this code at level 2, also a test for which the compiler finds a yes. The levels 1 and 0 have none of it: a method
+  there has the code of the same method without its `declares`, and the nodes of a `declares` without code do not count for the copy limit.
+- **A request declares nothing,** so an `evaluate` in an instance can call a C function. Each run starts with the word 0, because a run that a
+  fault ended did not write the old value back. A traced run has two machines for each side, and the start of a traced call gives the inner
+  machine the word of the outer one.
+- **Stock Julia has the same check** from `add_condition_checks` of [ConditionChecks.jl](../../src/ConditionChecks.jl): a scoped value holds the
+  declaration that is active, and each `ccall` of a function without the pure constant reads it.
 - **Rejected:** a value of its own in the summary for the four functions that change the memory of the run, which only the rule of a condition
   reads. It is a twelfth fact in all but the name. **Rejected:** a test with an effect that the test run gives the outcome "failed", without an
   error. The test run of both servers then needs a second way to refuse a test, and the agent sees the fault only at the next test run.
+  **Rejected:** code that reads the fact of its own method, so that only a method with an unknown has the check. The answer about a body then
+  waits for the summary of its method, which reads the calls of each body in its cycle. **Rejected:** two functions of the machine for the start
+  and the end of a method that declares. A call of the machine costs more than a load and two stores.
+- **Open for the exceptions:** a method that an exception leaves must write the old value of the word back. The plan of the exceptions gets
+  this as a note.
 - **A limit:** a call with a value of an open type selects its method when the program runs, also when one method fits. So the compiler gives
   unknown for each method that makes such a call, and a declaration of the called method does not help the caller. The plan
   [a call selects its method when the program runs](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) says which methods such
-  a call can reach.
+  a call can reach. **A second limit:** a method with keywords has no `declares` yet, as it has no condition yet. It gets the error "a
+  `declares` of a method with keywords is not in the language yet".
 - **Cost:** the answer about each method without an argument reads whether its name is that of a test, and each check of a program with tests
   asks the summary of each method that a test reaches. The programs of the test files had six tests that have or get an effect, and each one got
-  the statement.
+  the statement. At level 2, each test, each method that declares and each C function without the pure declaration has the code of the check.
+  So a test has other code at level 2 than at the levels 1 and 0, and the first test run at another level compiles each test again.
 - **Shown by:** "a method declares that it has no effect outside of the program, and a test declares it without a statement" in
   [CheckerTest.jl](../../test/CheckerTest.jl), "a declaration counts where the compiler can not say, and an edit of it reaches the summaries that
   read it" in [QuestionTest.jl](../../test/QuestionTest.jl), and "a test with an effect outside of the program does not run, unless it declares
-  the effect" in [NewServerTest.jl](../../test/NewServerTest.jl), where the answers of an edit are those of the server in Julia.
+  the effect" in [NewServerTest.jl](../../test/NewServerTest.jl), where the answers of an edit are those of the server in Julia. The check of a
+  run: "a run at level 2 ends when a method that declares `no_outside_effect` reaches a C function" in
+  [LanguageTest.jl](../../test/LanguageTest.jl), with stock Julia and with the code of the three levels, "a run at level 2 ends when a test or a
+  method that declares `no_outside_effect` reaches a C function" in [NewServerTest.jl](../../test/NewServerTest.jl), with both servers, a
+  report, an instance and a new name, and "an executable checks a declaration `no_outside_effect` at the safety level 2, with the names of its
+  build" in [BuildTest.jl](../../test/BuildTest.jl).
 
 ## Open decisions
 

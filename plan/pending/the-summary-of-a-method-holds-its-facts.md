@@ -269,7 +269,7 @@ compiler: 2.5 to 2.9 s and 1.6 GB of the memory of the compiler, against 0.43 to
 | 1 | the facts of each method of the compiler, against one check of the program | 3 times the time and 2 times the memory |
 | 2 | an edit of one body of the compiler: the summaries that solve again | only those of the methods that reach it |
 | 3 | a call of a method with a declaration at level 2, against level 0 | 2 times, except the second call of fact 4 in a test |
-| 4 | the machine code of a program without declarations | equal to the code before this plan |
+| 4 | the machine code of a program without declarations | equal to the code before this plan, but at level 2 the code of a test and of a C function without the pure declaration, which has the check of step 2 |
 
 Measure 1 did not hold before step 1: the facts took 7 times the time of one check, because each summary solved each method that it reaches. With
 the cycles of calls as data it holds: 0.35 times the time and 0.28 times the memory ([section 14](#the-measure-with-the-cycles-as-data)).
@@ -696,21 +696,50 @@ end
   `declares(outside_effect)`. A new name that makes a method without an argument a test computes two answers again, the body and the function.
 - **Checked:** `CheckerTest`, `QuestionTest`, `NewServerTest`, `ExplanationTest`, `BinderTest` and `LanguageServerTest` pass.
 
-**Part 3: the check at level 2.**
+**Part 3: the check at level 2.** Done 2026-12-21, with
+[decision 122](../../documentation/design/architecture-decisions.md#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement).
 
-- **A word of the machine** holds the slot of the method whose declaration `no_outside_effect` is active, or 0. The code of a method that
-  declares it, and of a test, keeps the old value at its start, writes its own slot, and writes the old value back at each end. The code does this
-  when the method declares, also when the compiler computes a yes, because the code of a method can not read its own facts: the facts read the
-  calls of the code.
-- **The code of a C function without the pure declaration** reads the word at level 2. When it is not 0, the run ends with the new fault
-  `FAULT_DECLARES`: the slot of the method that declares, the number of the fact, and the name of the C function as the text. Each server writes
-  the reason with the names of now, as for a broken condition.
+- **A word of the machine,** `active_declaration`, holds the slot of the method whose declaration `no_outside_effect` is active, with the number
+  of the fact, or 0. The code of a method that declares it, and of a test that does not declare `outside_effect`, keeps the old value at its
+  start, writes its own slot, and writes the old value back at each end. The code does this when the method declares, also when the compiler
+  computes a yes, because the code of a method can not read its own facts: the facts read the calls of the code.
+- **The code of a C function without the pure declaration** reads the word at level 2. Each call of the function runs this code first. When the
+  word is not 0, the run ends with the new fault `FAULT_DECLARES`: the slot of the method that declares, the number of the fact, and the name of
+  the C function as the text. Each server writes the reason with the names of now, as for a broken condition, and an executable has it from its
+  build.
 - **Level 1 and level 0** have none of this code.
-- **Stock Julia** gets the same check from `add_condition_checks`: a method that declares and a test keep and write a value of the run, and each
-  `ccall` of a function without the pure constant checks it.
+- **Stock Julia** has the same check from `add_condition_checks`: a scoped value holds the declaration that is active while a method that
+  declares or a test runs, and each `ccall` of a function without the pure constant reads it.
 - **Measure 4 changes:** at level 2, the code of a test and of a C function without the pure declaration has the check, also in a program
   without a `declares`, because each test declares. All other code, and all code at level 1 and level 0, is equal to the code before this plan.
-- **Open for the exceptions:** a method that an exception leaves must write the old value back. The plan of the exceptions gets this as a note.
+- **Open for the exceptions:** a method that an exception leaves must write the old value back. Step 3 of
+  [the program gets its memory back](the-program-gets-its-memory-back.md) gives the language `finally` and scoped values, and another session
+  has this plan in work on the branch `exceptions`. So the note stands here and in decision 122, and the report of this step names it.
+- **What the work changed in this design:**
+  - **A traced run has two machines for each side,** one for the code that changed and one for the rest. The start of a traced call now gives
+    the inner machine the word of the outer one. Without this, a test that did not change did not stop at a C function that a changed method
+    calls.
+  - **Each run starts with the word 0.** A run that a fault ended did not write the old value back, and an instance uses one machine for all its
+    requests.
+  - **The nodes of a `declares` without code do not count for the copy limit,** as those of a condition without a check. Before this, a
+    `declares` changed which callers hold a copy of the method, also at the levels 1 and 0. Now a method at these levels, and each caller of it,
+    has the code of the program without the `declares`.
+  - **The reason ends with the name of the C function,** so an executable keeps the start of the reason from its build and adds the name that
+    the run gives.
+- **What the tests of the repository showed:** a test has other code at level 2 than at the levels 1 and 0. So the first test run at another
+  level compiles each test again: the test "a request runs at its safety level" now names five tests more in the list `compiled` of level 1.
+- **Found, a fault of `main`:** a `set` of a method with keywords and a `requires` stopped both servers with "the index 0 is outside". The join
+  of a definition with its side parts read the name of each argument, and a keyword has its name in its typed name. The language has the error
+  "a condition of a method with keywords is not in the language yet" for this method, but only a test without a store checked it. Now
+  `split_definition` and `join_definition` read the name through `get_argument`, and an argument without a name gets no mark.
+- **A limit:** a `declares` of a method with keywords has the error "a `declares` of a method with keywords is not in the language yet", as a
+  condition there. The code of such a method stands in a slot of its own, and no fault of a run names this slot yet. The work that gives a
+  method with keywords its conditions gives it the declaration too.
+- **Checked:** all 39 test files pass, with 70,861 checks. The new tests are "a run at level 2 ends when a method that declares
+  `no_outside_effect` reaches a C function" in `LanguageTest`, "a run at level 2 ends when a test or a method that declares `no_outside_effect`
+  reaches a C function" and "the store keeps a side statement of a method with keywords and of a method with an argument without a name" in
+  `NewServerTest`, and "an executable checks a declaration `no_outside_effect` at the safety level 2, with the names of its build" in
+  `BuildTest`.
 
 **Part 4: the proof of step 2.** The random programs of the comparisons declare the two words; the comparison `questions` compares the fact with
 declarations; a test of the language runs a declared method that reaches C, in Giulia and in stock Julia; measure 3 for a call of a declared

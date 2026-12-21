@@ -132,8 +132,9 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     return Executable(bytes, length(image.numbers), length(image.compiled), list_libraries(program, reached), "")
 end
 
-# The conditions that the code of the functions in some slots checks, in the form of the file. `slot_numbers` has the number of each slot in the table of the
-# executable, which the first number of a broken condition holds.
+# The conditions and the declarations that the code of the functions in some slots checks, in the form of the file. `slot_numbers` has the number
+# of each slot in the table of the executable, which the first number of a broken condition and of a broken declaration holds. The reason of a
+# declaration ends before the name of the C function, which the run gives.
 function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numbers::Vector{Int})
     program = bound.program
     names = program.names
@@ -141,6 +142,14 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
     bytes = UInt8[]
     for index in 1:length(slots)
         slot = slots[index]
+        if has_checked_declaration(program, slot)
+            definition = show_definition(bound, find_slot_thing(bound, slot))
+            reason = show_names(bound, describe_broken_declaration(program, definition, get_text(names, slot), FACT_NO_OUTSIDE_EFFECT, ""))
+            for word in [FAULT_DECLARES, slot_numbers[index] + FACT_NO_OUTSIDE_EFFECT * CONDITION_PLACE_UNIT, ncodeunits(reason), 0]
+                append_word!(bytes, word)
+            end
+            append_text!(bytes, reason)
+        end
         if has_conditions(program, slot)
             definition = show_definition(bound, find_slot_thing(bound, slot))
             requires_count = 0
@@ -176,6 +185,15 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
         end
     end
     return bytes
+end
+
+# Whether the definition in a slot is a method whose declaration `no_outside_effect` the run checks.
+function has_checked_declaration(program::Program, slot::Int)
+    if is_made_slot(program.names, slot) || ask(program, ASK_SOURCE, slot) == ""
+        return false
+    end
+    tree = ask_tree(program, slot)
+    return tree.kind == NODE_FUNCTION && has_active_declaration(program, slot, tree)
 end
 
 # Whether the definition in a slot is a method with a condition.

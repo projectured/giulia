@@ -69,7 +69,7 @@ Each edit of a program is a function of the compiler, so both servers call the s
 | [Thing.gl](../../../compiler/Thing.gl) | holds the things with their parts, the things that use each thing, and what the last edit changed (`BoundProgram`) |
 | [Binder.gl](../../../compiler/Binder.gl) | puts a text into a program (`set`): it finds the thing of each name one time, and writes the contents with the long numbers |
 | [Use.gl](../../../compiler/Use.gl) | finds the names in a tree that can mean a thing |
-| [Condition.gl](../../../compiler/Condition.gl) | splits a definition into its content and its side parts, joins them again, and writes the reason of a broken condition |
+| [Condition.gl](../../../compiler/Condition.gl) | splits a definition into its content and its side parts, joins them again, and writes the reason of a fault that names a method: a broken condition, or a broken declaration |
 | [Edit.gl](../../../compiler/Edit.gl) | the edits without a text: `rename`, `move`, `delete` and `bind`, and the groups |
 | [Place.gl](../../../compiler/Place.gl) | makes the key of a place between two others |
 | [WholeText.gl](../../../compiler/WholeText.gl) | splits the text of a whole program into its groups, and makes the program equal to such a text (`set --whole`) |

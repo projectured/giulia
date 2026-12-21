@@ -1095,6 +1095,23 @@ function add_effect_error!(checker::FunctionChecker, step::Int, is_test::Bool)
     end
 end
 
+# The reason of a run that broke the declaration of a method, from the data of its fault: the number of the fact, and the name of the C function
+# that the run called. `definition` is the text of the method, and `method` its name as the reason shows it. A method without the statement is
+# a test. Without the name of a C function, the reason ends before this name, and an executable adds the name.
+function describe_broken_declaration(program::Program, definition::String, method::String, fact::Int, function_name::String)
+    requires(fact == FACT_NO_OUTSIDE_EFFECT)
+    tree = read_source(program, definition)
+    reason = combine_texts(["the test `", method, "` has no effect outside of the program unless it declares `", OUTSIDE_EFFECT_WORD, "`"])
+    if find_declared_value(program.names, tree.children[3], fact) == FACT_YES
+        reason = combine_texts(["`", method, "` declares `", NO_OUTSIDE_EFFECT_WORD, "`"])
+    end
+    reason = combine_texts([reason, ", and its run called the C function"])
+    if function_name == ""
+        return reason
+    end
+    return combine_texts([reason, " `", function_name, "`"])
+end
+
 # A warning at the `declares` of a body that names the fact "no effect outside of the program".
 function add_declaration_warning!(checker::FunctionChecker, body::Node, message::String)
     names = checker.program.names

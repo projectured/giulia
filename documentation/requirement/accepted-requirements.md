@@ -187,6 +187,10 @@ a condition is data of the store, a field of a thing, and that a method has it.
   A run has a safety level from 0 to 2, and each condition has a level of its own: `test`, `explain`, `run`, `start` and `build` take
   `--safety <level>`, and an executable has the texts of its conditions
   ([decision 113](../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)).
+- A method declares that it has no effect outside of the program, and a test declares it without a statement. The compiler refuses a
+  declaration against an effect that it finds, so a test with an effect does not run unless it declares `outside_effect`. At the safety level 2,
+  the run ends when such a method or test reaches a C function without the pure declaration
+  ([decision 122](../design/architecture-decisions.md#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)).
 - The compiler checks 79 conditions of its own source
   ([decision 116](../design/architecture-decisions.md#116-the-compiler-checks-the-conditions-of-its-own-source)). The proof of stage 1 holds in
   10,000 random edits, and its measures are in

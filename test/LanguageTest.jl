@@ -1124,6 +1124,97 @@ const C_SOURCE = """
     @test (get_codes() .== codes) == [false, true, true]
 end
 
+@testset "a run at level 2 ends when a method that declares `no_outside_effect` reaches a C function" begin
+    text = TEXT_FUNCTIONS * """
+        const LIBC = "libc.so.6"
+        const LIBC_abs_is_pure = true
+        abstract type Source end
+        struct Fixed <: Source
+            number::Int
+        end
+        struct Parent <: Source
+            scale::Int
+        end
+        function read_source(source::Fixed)
+            return source.number
+        end
+        function read_source(source::Parent)
+            return Int(ccall((:getppid, LIBC), Int32, ())) * 0 + source.scale
+        end
+        # The call selects its method when the program runs, so the compiler can not say, and the declaration counts.
+        function sum_sources(sources::Vector{Source})
+            declares(no_outside_effect)
+            sum = 0
+            for source in sources
+                sum = sum + read_source(source)
+            end
+            return sum
+        end
+        function sum_freely(sources::Vector{Source})
+            sum = 0
+            for source in sources
+                sum = sum + read_source(source)
+            end
+            return sum
+        end
+        function sum_twice(sources::Vector{Source})
+            declares(no_outside_effect)
+            return sum_freely(sources) + sum_sources(sources)
+        end
+        function get_size(number::Int)
+            declares(no_outside_effect)
+            return Int(ccall((:abs, LIBC), Int32, (Int32,), Int32(number)))
+        end
+        function make_sources(count::Int, scale::Int)
+            sources = Source[]
+            for index in 1:count
+                push!(sources, Fixed(index))
+            end
+            if scale > 0
+                push!(sources, Parent(scale))
+            end
+            return sources
+        end
+        function run_sum(text::String)
+            return make_number_text(sum_sources(make_sources(3, ncodeunits(text))))
+        end
+        function run_free(text::String)
+            return make_number_text(sum_freely(make_sources(3, ncodeunits(text))))
+        end
+        function run_twice(text::String)
+            return make_number_text(sum_twice(make_sources(3, ncodeunits(text))))
+        end
+        # The declaration is not active any more after its method ends, and a C function with the pure declaration breaks none.
+        function run_after(text::String)
+            first = sum_sources(make_sources(3, 0))
+            return make_number_text(first + sum_freely(make_sources(3, ncodeunits(text))) + get_size(0 - 4))
+        end
+        """
+    calls = ["run_sum" => "", "run_sum" => "ab", "run_free" => "ab", "run_twice" => "", "run_twice" => "ab", "run_after" => "ab"]
+    broken(method) = (Giulia.stopped, "`$method(Vector{Source})` declares `no_outside_effect`, and its run called the C function `getppid`")
+    # A copy of a small function brings the code of its declaration. Stock Julia has the same check.
+    for copy_limit in (100, 0)
+        results = run_calls(compile_program(text; copy_limit), calls)
+        # The declaration of the method that runs is the active one: `sum_twice` reaches the C function before it calls `sum_sources`.
+        @test [(result.outcome, result.text) for result in results] ==
+              [(Giulia.passed, "6"), broken("sum_sources"), (Giulia.passed, "8"), (Giulia.passed, "12"), broken("sum_twice"), (Giulia.passed, "18")]
+        @test find_differences(text, calls; copy_limit) == []
+    end
+    # The levels 1 and 0 have no check, and their code is that of a program without the declaration.
+    plain = replace(text, "    declares(no_outside_effect)\n" => "")
+    slots = ["sum_sources(Vector{Source})", "sum_twice(Vector{Source})", "ccall((:getppid, LIBC))", "ccall((:abs, LIBC))"]
+    get_codes(text, safety_level) = (questions = ask_about(text; safety_level); [get_answer(questions, Compiler.ASK_CODE, slot) for slot in slots])
+    for safety_level in (1, 0)
+        results = run_calls(compile_program(text; safety_level), calls)
+        @test [(result.outcome, result.text) for result in results] == [(Giulia.passed, text) for text in ("6", "8", "8", "12", "16", "18")]
+        @test get_codes(text, safety_level) == get_codes(plain, safety_level)
+    end
+    # At level 2, a method that declares writes the word of the machine, and only a C function without the pure declaration reads it.
+    @test (get_codes(text, 2) .== get_codes(plain, 2)) == [false, false, true, true]
+    @test [contains(code, "%declaration") for code in get_codes(text, 2)] == [false, false, true, false]
+    @test !any(contains("%declaration"), get_codes(text, 1))
+end
+
 @testset "random programs" begin
     @test compare_language_programs(MersenneTwister(1), 20).different == 0
     # Each call gives the same with no search, with three settings that search often, and with the normal start.

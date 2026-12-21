@@ -114,6 +114,8 @@ static char **start_call(char **table, Call *call, int64_t slot, const char *arg
     if (!side->input->is_changed[slot]) return table;
     call->number = ++side->call_count;
     if (!side->awaited) leave_side(side, EVENT_START);
+    // The inner machine has a word of its own for the declaration that is active.
+    side->inner_machine.machine.active_declaration = ((const SideMachine *)table[0])->machine.active_declaration;
     return side->inner.table;
 }
 
@@ -156,8 +158,10 @@ static void leave_run(void) {
     leave_side(side, EVENT_FAULT);
 }
 
-static bool is_broken_condition(const Side *side) {
-    return side->fault_numbers[0] == FAULT_REQUIRES || side->fault_numbers[0] == FAULT_PROVIDES;
+// Whether the fault of a side names a method: a broken condition or a broken declaration. The server writes the reason of such a fault.
+static bool has_fault_method(const Side *side) {
+    int64_t kind = side->fault_numbers[0];
+    return kind == FAULT_REQUIRES || kind == FAULT_PROVIDES || kind == FAULT_DECLARES;
 }
 
 static bool is_in_time(const Side *side) {
@@ -317,7 +321,7 @@ static void list_calls(const Side *side, const Call *call, CallList *list) {
 static void describe_end(const Side *side, const Call *call, Description *description) {
     *description = (Description){0};
     if (side->event == EVENT_FAULT) {
-        if (!is_broken_condition(side)) add_bytes(description, side->fault, strlen(side->fault));
+        if (!has_fault_method(side)) add_bytes(description, side->fault, strlen(side->fault));
     } else describe_value(description, side->input, side->input->signatures[call->slot].result, call->result);
 }
 

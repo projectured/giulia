@@ -107,6 +107,8 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
               Dict("g(Shape)" => [(2, "a call with keywords needs a value of an exact type, shape gives Shape; test it with `isa` first")])
         @test find_check_errors("function f(a::Int; b::Int = 1)\n requires(a > 0)\n return b\nend") ==
               Dict("f(Int)" => [(2, "a condition of a method with keywords is not in the language yet")])
+        @test find_check_errors("function f(a::Int; b::Int = 1)\n declares(no_outside_effect)\n return b\nend") ==
+              Dict("f(Int)" => [(2, "a `declares` of a method with keywords is not in the language yet")])
         @test find_check_errors("function test_size(; size::Int = 1)\n return size\nend") == Dict()
         # A method with keywords that calls itself needs a written result type, and the error names the definition.
         down = "function down(n::Int; total::Int = 0)\n if n == 0\n return total\n end\n return down(n - 1; total = total + n)\nend"

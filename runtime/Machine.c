@@ -64,7 +64,8 @@ static void print_result(char **table, const char *record) {
 }
 
 // The fault keeps the numbers that its reason needs: none for `error`, whose text is the reason, and the slot of the method with the place of
-// the condition for a broken condition, whose text is the value of the method or "".
+// the condition for a broken condition, whose text is the value of the method or "". A broken declaration keeps the slot of the method with
+// the number of the fact, and its text is the name of the C function that the run called.
 _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t second) {
     Machine *machine = get_machine(table);
     fault = (Fault){.kind = kind, .first = first, .second = second, .text = fault_text, .size = 0};
@@ -119,6 +120,11 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
     case FAULT_C_FUNCTION: set_fault(snprintf(fault_text, sizeof fault_text, "%s", dlerror())); break;
     case FAULT_UNKNOWN_FUNCTION: set_fault(sprintf(fault_text, "the run called a function that the test did not call before")); break;
     case FAULT_NOT_FIXED: set_fault(sprintf(fault_text, "`free_address!` of a value that is not fixed")); break;
+    case FAULT_DECLARES:
+        set_fault(snprintf(fault_text, sizeof fault_text, "%s", (const char *)second));
+        if (fault.size >= (int64_t)sizeof fault_text) fault.size = sizeof fault_text - 1;
+        fault.second = 0;
+        break;
     }
     machine->leave();
     fail("cannot leave a run");
@@ -1366,6 +1372,7 @@ void keep_region(void) { is_region_kept = true; }
 void start_run(Program *program, const char *stack_end) {
     program->table[0] = (char *)&machine;
     machine.names = program->names;
+    machine.active_declaration = 0;     // a run that a fault ended did not write the old value back
     clear_fault();
     if (is_region_kept && has_kept_run) {
         memory.stack_end = stack_end;
@@ -1426,6 +1433,9 @@ const char *get_fault_reason(int64_t *size) {
                          slot, place, (int)(fault.size < 300 ? fault.size : 300), fault.text);
     else if (fault.kind == FAULT_PROVIDES)
         count = snprintf(reason, sizeof reason, "the function in the slot %" PRId64 " broke its `provides` %" PRId64, slot, place);
+    else if (fault.kind == FAULT_DECLARES)
+        count = snprintf(reason, sizeof reason, "the function in the slot %" PRId64 " declares the fact %" PRId64 ", and its run called the C function `%.*s`",
+                         slot, place, (int)fault.size, fault.text);
     else {
         *size = fault.size;
         return fault.text;

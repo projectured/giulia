@@ -16,8 +16,9 @@ function get_outcome_name(outcome::Int)
 end
 
 # Why a run stopped, as data: the kind of the fault, the slot of the method of a broken condition with the place of the condition in its part, and
-# the text of the fault: that of `error`, the value of a broken `provides`, or what a fault of the language says. A run that did not stop has the
-# kind 0 and no text. The slot is a name in the memory.
+# the text of the fault: that of `error`, the value of a broken `provides`, or what a fault of the language says. A broken declaration has the slot
+# of the method that declares with the number of the fact, and its text is the name of the C function that the run called. A run that did not
+# stop has the kind 0 and no text. The slot is a name in the memory.
 struct RunFault
     kind::Int
     slot::Int
@@ -35,20 +36,20 @@ end
 
 # The fault from the numbers of an answer of a run process. `slots` has the name of each number of the program table.
 function read_run_fault(slots::NumberMap, kind::Int, first::Int, text::String)
-    if is_condition_fault(kind)
+    if has_fault_method(kind)
         return RunFault(kind, find_value(slots, rem(first, CONDITION_PLACE_UNIT)), div(first, CONDITION_PLACE_UNIT), text)
     end
     return RunFault(kind, 0, 0, text)
 end
 
 # Why a run stopped, with the names of the program and the long numbers of things that `show_names` turns into names. A broken condition has the
-# text of the condition.
+# text of the condition, and a broken declaration names the method that declares.
 function describe_run_fault(bound::BoundProgram, fault::RunFault)
-    if !is_condition_fault(fault.kind)
+    if !has_fault_method(fault.kind)
         return fault.text
     end
     definition = show_definition(bound, find_slot_thing(bound, fault.slot))
-    return describe_broken_condition(bound.program, definition, get_text(bound.program.names, fault.slot), fault.kind, fault.place, fault.text)
+    return describe_method_fault(bound.program, definition, get_text(bound.program.names, fault.slot), fault.kind, fault.place, fault.text)
 end
 
 # The result of a test. `used` has each slot whose function ran, also when the test did not end. `selections` has the name `selected f(M)` of each method

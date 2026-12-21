@@ -27,8 +27,8 @@ typedef struct {
     int64_t condition_size;             // the bytes of the conditions, behind the source
 } ExecutableHeader;
 
-// A condition that the code checks, as the build writes it: the kind of its fault, its first number, and the sizes of the reason and of the name
-// of the result, which follow it.
+// A condition or a declaration that the code checks, as the build writes it: the kind of its fault, its first number, and the sizes of the
+// reason and of the name of the result, which follow it. The reason of a declaration ends before the name of the C function.
 typedef struct {
     int64_t kind, first, reason_size, name_size;
 } ConditionEntry;
@@ -114,11 +114,12 @@ _Noreturn static void stop_run(const char *name, const char *reason, int reason_
     exit(1);
 }
 
-// The reason of a broken condition with the names of the program of the build, from the conditions of the file: as the server writes it, and for a
-// `provides` with a value, with the name of the result and this value. NULL when the fault is not a broken condition that the file has.
-static char *describe_broken_condition(int file, int64_t place, int64_t size, int64_t *reason_size) {
+// The reason of a broken condition or of a broken declaration with the names of the program of the build, from the conditions of the file: as
+// the server writes it, for a `provides` with a value, with the name of the result and this value, and for a declaration, with the name of the
+// C function that the run called. NULL when the fault is none of these that the file has.
+static char *describe_method_fault(int file, int64_t place, int64_t size, int64_t *reason_size) {
     const Fault *fault = get_fault();
-    if (fault->kind != FAULT_REQUIRES && fault->kind != FAULT_PROVIDES) return NULL;
+    if (fault->kind != FAULT_REQUIRES && fault->kind != FAULT_PROVIDES && fault->kind != FAULT_DECLARES) return NULL;
     char *conditions = allocate(size + 1, 1);
     read_at(file, conditions, size, place);
     for (int64_t offset = 0; offset + (int64_t)sizeof(ConditionEntry) <= size;) {
@@ -127,6 +128,11 @@ static char *describe_broken_condition(int file, int64_t place, int64_t size, in
         const char *reason = conditions + offset + sizeof entry, *name = reason + entry.reason_size;
         offset += sizeof entry + entry.reason_size + entry.name_size;
         if (entry.kind != fault->kind || entry.first != fault->first) continue;
+        if (entry.kind == FAULT_DECLARES) {
+            char *text = allocate(entry.reason_size + fault->size + 4, 1);
+            *reason_size = snprintf(text, entry.reason_size + fault->size + 4, "%.*s `%.*s`", (int)entry.reason_size, reason, (int)fault->size, fault->text);
+            return text;
+        }
         if (entry.kind != FAULT_PROVIDES || entry.name_size == 0 || fault->size == 0) {
             *reason_size = entry.reason_size;
             return (char *)reason;
@@ -174,7 +180,7 @@ void run_executable(int argument_count, char **arguments) {
                                          header.form & TAKES_ARGUMENTS ? &values : NULL, 0);
     if (outcome != COMPLETE) {
         int64_t size;
-        const char *reason = outcome == STACK_FULL ? NULL : describe_broken_condition(file, source_place + header.source_size, header.condition_size, &size);
+        const char *reason = outcome == STACK_FULL ? NULL : describe_method_fault(file, source_place + header.source_size, header.condition_size, &size);
         if (!reason) reason = outcome == STACK_FULL ? "the stack is full" : get_fault_reason(&size);
         if (outcome == STACK_FULL) size = (int64_t)strlen(reason);
         stop_run(name, reason, (int)size, file, source_place, header.source_size);
