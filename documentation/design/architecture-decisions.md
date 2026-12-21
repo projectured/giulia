@@ -1104,7 +1104,7 @@ then a line for each function of the compiler.
   the text for LLVM with the numbers of the slots, so two stores give one program the same lines and the same bytes.
 - **Rejected:** a line with the name of the slot and the answer `ASK_CODE`. Both have the long numbers of things, which each store draws in another way.
 - **Rejected:** the files `parts` and `block-source` beside the other two. The plan asks for three files, and the text of `source` holds both.
-- **Shown by:** "a clone starts from a seed, and its compiler compiles itself to the same bytes" in [SeedTest.jl](../../test/SeedTest.jl).
+- **Shown by:** "a clone with the seed that the first one writes makes the code one time, and it is the seed" in [CloneTest.jl](../../test/CloneTest.jl).
 
 ## 82. A clone compiles its server until the compiler gives its own code
 
@@ -1962,9 +1962,8 @@ plan.
   value as stock Julia prints it" of [LanguageTest.jl](../../test/LanguageTest.jl), in `test` and `explain` of both servers before and after a
   rename and in a run of a program in [NewServerTest.jl](../../test/NewServerTest.jl), in a run of a program of the server in Julia in
   [ProgramRunTest.jl](../../test/ProgramRunTest.jl), and in an executable in [BuildTest.jl](../../test/BuildTest.jl); a name outside the table
-  in "a wrong request is an error, and not a result" of [TestRunTest.jl](../../test/TestRunTest.jl); [SeedTest.jl](../../test/SeedTest.jl),
-  which compares the code of one program in two stores; and [CloneTest.jl](../../test/CloneTest.jl), which starts a clone from the seed in git,
-  which has the names.
+  in "a wrong request is an error, and not a result" of [TestRunTest.jl](../../test/TestRunTest.jl); and [CloneTest.jl](../../test/CloneTest.jl),
+  which starts a clone from the seed in git, which has the names, and compares the code of one program in two stores.
 
 ## 115. The report compares a value of an open type by its type and its value, and a call that selects its method is a call of the report
 

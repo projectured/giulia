@@ -97,7 +97,7 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
     @testset "random merges lose no edit" begin
         random = MersenneTwister(3)
         merge_count = conflict_count = 0
-        for _ in 1:30
+        for _ in 1:10
             with_store() do store
                 branches = ["main", "a", "b", "c", "d"]
                 value = 0
@@ -129,7 +129,7 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
                 end
             end
         end
-        @test merge_count > 300 && conflict_count > 100
+        @test merge_count > 110 && conflict_count > 40
     end
 
     "A store with a program in `main`, where `a` and `b` start, and a function that gives a branch an edit with a command."
@@ -470,9 +470,10 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
     end
 end
 
+# A small round. The comparison `merges` of `run-comparisons.jl` does the large rounds, with new seeds.
 @testset "random edits, requests from older programs and merges keep the rules" begin
-    counts = compare_merges(MersenneTwister(51), 1500)
-    @test counts[:requests] > 100 && counts[:stopped_requests] > 20 && counts[:merges] > 100 && counts[:decisions] > 30
+    counts = compare_merges(MersenneTwister(51), 300)
+    @test counts[:requests] > 35 && counts[:stopped_requests] > 2 && counts[:merges] > 25 && counts[:decisions] > 5
 end
 
 @testset "an edit of an older program" begin

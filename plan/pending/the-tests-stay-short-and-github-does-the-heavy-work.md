@@ -229,6 +229,23 @@ of the owner.
   The plan of the measures adds the row of the time of all test files with the limit of 60 s (P3) in its step 4, on its branch `measures`:
   a new group `work` of `run-measures.jl` runs `runtests.jl --processes 8` and measures the clock time. That row stays a clock time on a
   quiet machine. Its session confirmed this on 2026-12-20.
+  *Part 1, the cuts b to e (done 2026-12-21):*
+  - `ExplanationTest` and `LanguageTest` lose their random rounds. The comparisons `reports`, `language` and `memory` call the same
+    functions with new seeds.
+  - The rounds of `QuestionTest` and `MergeTest` also check that the random edits reach each kind of case, for example that they make and
+    break cycles of calls. So these files keep a small round with these checks: `compare_questions` with 100 edits in place of 500 (3.7 s in
+    place of 15.3 s alone), and `compare_merges` with 300 steps in place of 1,500 (1.2 s in place of 10.8 s). The comparisons `questions`
+    and `merges` do the large rounds. No comparison has the random merges of a store, so that set keeps 10 stores of its 30 (2.2 s in place
+    of 6.6 s), with limits for its counts that fit the 10 stores.
+  - `CheckerTest` makes 200 random programs. They still give 2,484 checks of a function without a known result, and the limit is 1,000.
+  - The check of a time of `CheckerTest` is row 16 of `run-measures.jl` (P5): 700 ms, with the limit of 2 s. The branch `measures` rewrites
+    `run-measures.jl` in a table, so its merge of `main` moves this row into the table.
+  - `SeedTest` keeps only "only the program of a server gives a seed". Its clone also checked three things that no other test checked: the
+    answer of `write-seed` names the functions, a second `write-seed` writes the same files, and a new start of the store compiles nothing.
+    These checks moved to the second clone of `CloneTest`.
+  - `SelfCompileTest` does not compile the compiler a second time with its own machine code.
+  - The 8 changed files pass with 8 processes. Their times there: `CloneTest` 32.6 s, `LanguageTest` 22.2 s, `ExplanationTest` 19.7 s,
+    `SelfCompileTest` 16.2 s, `QuestionTest` 12.9 s, `MergeTest` 12.3 s, `SeedTest` 6.0 s and `CheckerTest` 5.4 s.
   *Done when* measures 1 to 3 hold, and `CLAUDE.md` and the testing guide have the rule of the budget.
 - [ ] **Step 3: the probe on GitHub.** A workflow with a start by hand, on a branch that the owner lets me push. It installs what the README
   names and runs all test files.

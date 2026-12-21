@@ -87,7 +87,8 @@ Some kinds of tests are special:
 - **The table of costs:** the real commands give each row of section 5 of the first plan.
 - **The compiler:** it runs with its own machine code in all tests. The reader agrees with the parser of Julia. Each part of the language, and random programs that use all
   parts, give the results of stock Julia. After random edits of a program and of the compiler, each answer and each record is
-  equal to a new one. The machine code of the compiler gives the same texts as Julia, and compiles the compiler to the same bytes.
+  equal to a new one. The machine code of the compiler gives the same texts as Julia, and the compiler of a clone compiles itself to the same
+  bytes.
 - **The printer:** the text that it makes of a definition gives the same tree, the same comments and the same bytes again, and Julia reads
   the same program. The test uses the sources of the compiler and random programs with random spaces, lines and comments.
 - **The binder:** random edits with each command, in programs where many things have the same name. After each edit, each use that meant a
