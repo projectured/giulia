@@ -704,6 +704,26 @@ end
             function get_process()
                 return ccall((:getpid, LIBC), Int32, ())
             end
+            function is_even(number::Int)::Bool
+                declares(ends, measure = number)
+                if number == 0
+                    return true
+                end
+                return is_odd(number - 1)
+            end
+            function is_odd(number::Int)::Bool
+                if number == 0
+                    return false
+                end
+                return is_even(number - 1)
+            end
+            function use_even(number::Int)
+                requires(is_even(number))
+                return number
+            end
+            function test_is_even()
+                return is_even(4) && use_even(2) == 2
+            end
             """
         write_cause(steps) = string("\"cause\": [", join((string("{\"method\": \"", method, "\", ", line == 0 ? "" : "\"line\": $line, ", "\"step\": \"", step, "\"}")
                                                          for (method, line, step) in steps), ", "), "]")
@@ -724,7 +744,7 @@ end
         mktempdir() do folder
             with_new_server(folder) do send
                 explain(method) = send("explain", "main", method, "--facts")
-                send("set", "main"; input = program)
+                set_answer = last(send("set", "main"; input = program))
                 push_step = ("add(Vector{Int}, Int)", 3, "`push!` changes a value")
                 call_of_add(method, line) = (method, line, "calls add(Vector{Int}, Int)")
                 @test explain("get_size") == write_answer(write_facts("get_size(Vector{Int})", yes, yes))
@@ -822,6 +842,15 @@ end
                                                unknown(("grow(Vector{Int})", 2, "the body of a `for` can change the array of the loop"))))
                 @test explain("sum_items") == write_answer(write_facts("sum_items(Vector{Int})", yes, yes, yes))
                 @test explain("get_process") == write_answer(write_facts("get_process()", yes, yes, yes))
+                # One measure cuts the cycle of calls of `is_even` and `is_odd`, so both end by it, and the cause is the call in the cycle. A
+                # condition can call them, and the program runs.
+                by_measure(steps...) = string("\"value\": \"yes\", \"from\": \"the measures of the cycle of calls\", ", write_cause(steps))
+                @test explain("is_even") == write_answer(write_facts("is_even(Int)", yes, yes,
+                                                                     by_measure(("is_even(Int)", 6, "calls is_odd(Int), which is in the same cycle of calls"))))
+                @test explain("is_odd") == write_answer(write_facts("is_odd(Int)", yes, yes,
+                                                                    by_measure(("is_odd(Int)", 5, "calls is_even(Int), which is in the same cycle of calls"))))
+                @test explain("use_even") == write_answer(write_facts("use_even(Int)", yes, yes, yes))
+                @test contains(set_answer, "\"tests\": {\"passed\": 1, \"problems\": []")
                 @test explain("nothing_here") == (1, "{\"error\": \"the branch main has no method nothing_here\"}\n")
                 @test explain("Bundle.left") == (1, "{\"error\": \"the branch main has no method Bundle.left\"}\n")
                 @test send("explain", "main", "--facts") == send("explain", "main", "add", "--facts", "more") == (1, Giulia.USAGE)

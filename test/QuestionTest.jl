@@ -713,6 +713,92 @@ end
     @test read_end("is_even(Int)") == read_end("is_odd(Int)") == read_end("use_cycle(Int)") == unknown
 end
 
+@testset "the measures of a cycle of calls make its methods end, and a call of a condition is a call of the method" begin
+    is_even(declaration) = "function is_even(number::Int)::Bool\n$declaration if number == 0\n  return true\n end\n return is_odd(number - 1)\nend"
+    measure = " declares(ends, measure = number)\n"
+    source = """
+        function count_nodes(depth::Int)::Int
+            declares(ends, measure = depth)
+            if depth == 0
+                return 1
+            end
+            return 1 + count_nodes(depth - 1)
+        end
+        $(is_even(measure))
+        function is_odd(number::Int)::Bool
+            if number == 0
+                return false
+            end
+            return is_even(number - 1)
+        end
+        function use_cycle(number::Int)
+            return is_even(number)
+        end
+        function wait_even(number::Int)::Bool
+            declares(ends, measure = number)
+            while number > 10
+                number = number - 1
+            end
+            if number == 0
+                return true
+            end
+            return wait_even(number - 1)
+        end
+        function check(number::Int)::Bool
+            requires(is_valid(number))
+            return true
+        end
+        function is_valid(number::Int)::Bool
+            if number == 0
+                return true
+            end
+            return check(number - 1)
+        end
+        function use_condition(number::Int)
+            requires(is_even(number))
+            return number
+        end
+        function use_loop(number::Int)
+            requires(wait_even(number))
+            return number
+        end
+        """
+    program = ask_about(source)
+    yes, unknown, declared = Compiler.FACT_YES, Compiler.FACT_UNKNOWN, Compiler.FACT_DECLARED_YES
+    read_end(slot) = Compiler.read_fact_value(get_answer(program, Compiler.ASK_ENDS, slot))
+    "The kind of the step that is the cause of the fact of a method, and the method that the step calls."
+    function read_cause(slot)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, slot), summary.causes[Compiler.FACT_ENDS])
+        return (cause.kind, Compiler.is_call_step(cause.kind) ? program.names.texts[cause.name] : "")
+    end
+    function edit(slot, text)
+        Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), text)
+        Compiler.update_program!(program)
+    end
+    # A method that calls itself ends by its measure, and the cause is its call. One measure cuts the cycle of two methods, so both end by
+    # it, and their caller ends.
+    @test (read_end("count_nodes(Int)"), read_cause("count_nodes(Int)")) == (declared, (Compiler.STEP_CALL, "count_nodes(Int)"))
+    @test (read_end("is_even(Int)"), read_cause("is_even(Int)")) == (declared, (Compiler.STEP_CALL, "is_odd(Int)"))
+    @test (read_end("is_odd(Int)"), read_cause("is_odd(Int)")) == (declared, (Compiler.STEP_CALL, "is_even(Int)"))
+    @test read_end("use_cycle(Int)") == read_end("use_condition(Int)") == yes
+    # A measure does not count for a `while`.
+    @test (read_end("wait_even(Int)"), read_cause("wait_even(Int)")) == (unknown, (Compiler.STEP_WHILE, ""))
+    @test (read_end("use_loop(Int)"), read_cause("use_loop(Int)")) == (unknown, (Compiler.STEP_SIDE_CALL, "wait_even(Int)"))
+    # The call of a condition makes a cycle of calls: `check` calls `is_valid` in its `requires`, and `is_valid` calls `check`.
+    @test (read_end("check(Int)"), read_cause("check(Int)")) == (unknown, (Compiler.STEP_SIDE_CALL, "is_valid(Int)"))
+    @test (read_end("is_valid(Int)"), read_cause("is_valid(Int)")) == (unknown, (Compiler.STEP_CALL, "check(Int)"))
+    # An edit that takes the measure away reaches each method of the cycle and its callers, and an edit that brings it back does too.
+    edit("is_even(Int)", is_even(""))
+    @test read_end("is_even(Int)") == read_end("is_odd(Int)") == read_end("use_cycle(Int)") == read_end("use_condition(Int)") == unknown
+    edit("is_even(Int)", is_even(measure))
+    @test read_end("is_even(Int)") == read_end("is_odd(Int)") == declared
+    @test read_end("use_cycle(Int)") == read_end("use_condition(Int)") == yes
+    # A measure of the method with the condition cuts the cycle through the condition.
+    edit("check(Int)", "function check(number::Int)::Bool\n requires(is_valid(number))\n declares(ends, measure = number)\n return true\nend")
+    @test read_end("check(Int)") == read_end("is_valid(Int)") == declared
+end
+
 @testset "an edit of a body of the compiler computes only the summaries of the methods that reach it" begin
     program = ask_about(CompilerInJulia.SOURCE)
     methods = split(get_answer(program, Compiler.ASK_ALL_METHODS, "module"), '\n')

@@ -54,7 +54,9 @@ function write_method_facts!(writer::JsonWriter, bound::BoundProgram, slot::Int)
         write_key!(writer, get_fact_name(fact))
         open_object!(writer)
         write_text_field!(writer, "value", get_fact_value_name(value))
-        if is_declared_value(value)
+        if is_declared_value(value) && fact == FACT_ENDS
+            write_text_field!(writer, "from", "the measures of the cycle of calls")
+        elseif is_declared_value(value)
             write_text_field!(writer, "from", "the declaration")
         end
         if fact == FACT_READS_ONLY && (value == FACT_NO || value == FACT_DECLARED_NO)
@@ -155,9 +157,9 @@ function write_cause!(writer::JsonWriter, bound::BoundProgram, slot::Int, fact::
             if line != 0
                 write_number_field!(writer, "line", line)
             end
-            is_cycle_call = fact == FACT_ENDS && cause.kind == STEP_CALL && is_in_cycle_of(program, current, cause.name)
+            is_cycle_call = fact == FACT_ENDS && is_call_step(cause.kind) && is_in_cycle_of(program, current, cause.name)
             write_text_field!(writer, "step", describe_cause_step(program, cause, fact, is_cycle_call))
-            if cause.kind == STEP_CALL && !is_cycle_call
+            if is_call_step(cause.kind) && !is_cycle_call
                 next = cause.name
             end
         else
@@ -173,7 +175,9 @@ end
 function describe_declared_value(fact::Int, value::Int)
     requires(is_declared_value(value))
     word = NO_OUTSIDE_EFFECT_WORD
-    if fact == FACT_READS_ONLY && value == FACT_DECLARED_NO
+    if fact == FACT_ENDS
+        word = ENDS_WORD
+    elseif fact == FACT_READS_ONLY && value == FACT_DECLARED_NO
         word = WRITES_WORD
     elseif fact == FACT_READS_ONLY
         word = READS_ONLY_WORD
@@ -207,7 +211,7 @@ function describe_cause_step(program::Program, cause::CauseStep, fact::Int, is_c
     names = program.names
     if is_cycle_call
         return combine_texts(["calls ", get_text(names, cause.name), ", which is in the same cycle of calls"])
-    elseif cause.kind == STEP_CALL
+    elseif is_call_step(cause.kind)
         return combine_texts(["calls ", get_text(names, cause.name)])
     elseif cause.kind == STEP_WHILE
         return "a `while` has no known last pass"

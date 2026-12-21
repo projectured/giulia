@@ -72,7 +72,7 @@ function read_all_local_facts(program, slots)
         facts = C.read_local_facts(program, C.ask(program, C.ASK_LOCAL_FACTS, number))
         called = Int[]
         for step in eachindex(facts.kinds)
-            facts.kinds[step] == C.STEP_CALL || continue
+            C.is_call_step(facts.kinds[step]) || continue
             name = C.get_text(program.names, facts.slots[step])
             place = get!(place_of, name) do
                 push!(names, name)
@@ -188,7 +188,7 @@ step at the end of the calls from it. Also the loops of the methods, and each `f
 """
 function count_ends(summaries, solutions, all_facts, component_of)
     name_cause(kind, is_cycle_call) = is_cycle_call ? "a call in a cycle" : kind == C.STEP_WHILE ? "while" : kind == C.STEP_FOR ? "for" :
-                                      kind == C.STEP_EFFECT ? "C function" : kind == C.STEP_CALL ? "call" : "not checked"
+                                      kind == C.STEP_EFFECT ? "C function" : C.is_call_step(kind) ? "call" : "not checked"
     write_counts(counts) = join(("$name $count" for (name, count) in sort!(collect(counts); by = last, rev = true)), ", ")
     ends_yes = 0
     own_causes, last_causes = Dict{String,Int}(), Dict{String,Int}()
@@ -201,7 +201,7 @@ function count_ends(summaries, solutions, all_facts, component_of)
         while true
             step = summaries[current].causes[C.FACT_ENDS]
             kind = step == 0 ? 0 : all_facts[current].kinds[step]
-            called = kind == C.STEP_CALL ? all_facts[current].places[step] : 0
+            called = C.is_call_step(kind) ? all_facts[current].places[step] : 0
             name = name_cause(kind, called != 0 && component_of[called] == component_of[current])
             is_own && (own_causes[name] = get(own_causes, name, 0) + 1)
             is_own = false

@@ -1111,17 +1111,92 @@ end
   The answer of the compiler for each method of its own source is equal to the solution of the probe in three orders (`answers_differ 0`).
 - **The seed** is new: 2,161 functions and 1,714,107 bytes of code. A second clone gives the same seed.
 
-**Part 2: the measure, and the rule of a condition.**
+**Part 2: the measure, and the rule of a condition.** Done 2026-12-21.
 
 - **The measure** is an expression of the arguments that gives an `Int`. It follows the rule of a condition: it only reads, it has no effect
-  outside, and it ends.
-- **The measure counts for the cycle of calls of the method.** When each method of a cycle declares a measure, and nothing else makes one
-  of them unknown, each of them has a declared yes. A measure does not count for an unknown that comes from a `while`, from a `for`, or from
-  a call of a method outside of the cycle. The run can not check these, so nothing would make such a declaration safe.
+  outside, and it ends. `ends` takes this one value, with the name `measure`.
+- **The measure calls no method of the cycle of calls of its method.** The run computes the measure before it compares it. So a measure that
+  calls a method of the cycle starts the same call again, and no check stops it. The error: "a measure can not call count_nodes(Int), which
+  is in the cycle of calls of the method".
+- **The measures count when they cut each cycle of calls.** A cycle of calls of the compiler is a set of methods that reach each other, and
+  it can hold many cycles. When each cycle among the methods has a method that declares a measure, each method of the set starts as one that
+  ends. A yes at the end of the solution is then a "yes by the declaration", with the first call of a method of the set as its cause. A
+  method with a step of its own that is unknown stays unknown, and each method of the set with it, because each one reaches it. So a measure
+  does not count for an unknown that comes from a `while`, from a `for`, or from a call of a method outside of the set: the run can not
+  check these. **Changed in the work, rejected:** "each method of the set declares a measure". The largest set of the compiler has 259
+  methods. With the new rule, one measure is enough for `is_even` and `is_odd`:
+
+  ```julia
+  function is_even(number::Int)::Bool
+      declares(ends, measure = number)       # each cycle through `is_odd` comes back to this method
+      if number == 0
+          return true
+      end
+      return is_odd(number - 1)
+  end
+  ```
+
+  `find_method_without_measure` finds a cycle without a measure: a method without a measure goes away when it calls no method that is
+  left, and a walk through the methods that are left comes to one of them two times.
+- **A call of a condition is a call of the method.** Found in the work: a condition added no step to the local facts, because it only
+  reads. A cycle of calls through a `requires` then looked like no cycle, and both methods got a yes:
+
+  ```julia
+  function check(number::Int)::Bool
+      requires(is_valid(number))             # `is_valid` calls `check`: at level 1 and 2 this is a cycle of calls
+      return true
+  end
+  ```
+
+  Each call of a method in a condition and in a measure is now a step of the local facts, `STEP_SIDE_CALL`, after the steps of the body. It
+  changes nothing, and only the fact that the method ends reads it. A measure of `check` or of `is_valid` cuts the cycle.
 - **The rule of a declaration reads only what the compiler finds.** The compiler does not show that the measure gets smaller: this is the
-  proof of stage 4. A measure of a method in no cycle gets a warning.
-- **The rule of a condition:** a condition that calls a method whose fact is not a yes has an error, with the cause. This is the use of the
-  owner. Part 2 counts the conditions in the programs of the tests that the rule refuses.
+  proof of stage 4. A measure of a method in no cycle gets the warning "the method is in no cycle of calls, so this `declares` is not
+  needed". A measure in a set whose measures do not cut each cycle gets the warning "the measure does not show that the method ends:
+  first(Int) is in a cycle of calls without a measure".
+- **The rule of a condition:** a condition that calls a method whose fact is not a yes has the error "a `requires` ends, and the compiler
+  can not say that walk!(Vector{Int}, Int) ends". The error names the method, and `explain --facts` gives the cause. This is the use of the
+  owner.
+- **No code yet:** the run does not check a measure before part 3, and stock Julia drops the statement.
+
+**The results of part 2.**
+
+- **What the rule of a condition refuses.** None of the 91 conditions of the source of the compiler and of the server: each of the 15
+  methods that they call ends. In the programs of the 39 test files it refuses two conditions. One calls a method of a cycle of calls that
+  only reads; a measure makes it valid. The other one is the case of the open question below. In the random programs of the comparison
+  `conditions` the rule takes outcomes away: 12,043 in 8 rounds, against 13,711 before. Part 4 gives these programs measures.
+- **The checks:** all 39 test files pass with 71,072 checks, with a new seed of 2,172 functions and 1,723,899 bytes of code. 8 rounds of
+  each of the comparisons `questions`, `servers`, `store` and `conditions` show no difference. The probe gives `answers_differ 0`, and
+  measure 1 is 0.53 times the check.
+
+**An open question for the owner: a call that selects its method when the program runs.** Such a call is unknown for each fact. For the
+facts 2 and 5, the method with the call declares the fact, and level 2 checks it. Step 3 gave a condition this way:
+
+```julia
+function get_total(shapes::Vector{Shape}, counter::Counter)
+    declares(reads_only)
+    declares(no_outside_effect)
+    return count_shape!(shapes[1], counter)    # the type of `shapes[1]` is open: the run selects the method
+end
+function use(shapes::Vector{Shape}, counter::Counter)
+    requires(get_total(shapes, counter) > 0)   # valid after step 3; an error after this part: `get_total` is not known to end
+    ...
+end
+```
+
+No declaration of step 4 covers this: a measure counts only for a cycle, and the run can not check that the selected method ends. The ways:
+
+- *Way A, as built:* no way out. A condition calls no method that reaches such a call. This is never wrong, and it takes the use of the two
+  declarations of the steps 2 and 3 for a condition away.
+- *Way B: the facts of such a call come from the methods that it can select.* The compiler makes the code of the call from this list
+  already, and computes it again when a method comes or goes. The facts get exact, and the declarations of the steps 2 and 3 lose their
+  main use. A new method can then give an error to a condition far from it.
+- *Way C: the declarations of a method bind each more exact method.* A call with the type `Shape` reads the facts of the method that fits
+  `Shape`, such as `count_shape!(shape::Shape, counter::Counter)`. Each method for a subtype must keep what this method declares, and the
+  compiler checks this at the definition of the new method. So the error stands at the new method, and the run needs no check for it.
+
+The assistant recommends way C, as a step of its own after the owner sees it: it is a change of the frame of the steps 2 and 3 too. Until
+the answer, way A holds.
 
 **Part 3: the check at level 2.**
 

@@ -264,9 +264,11 @@ end
 
 # The summary of each method of the cycle of calls whose first method is in a slot: one field for each method, in the order of the cycle. The
 # local facts of the methods are solved together, from summaries that change nothing, with the summary of each method that they call outside
-# of the cycle, until no summary changes. A summary only grows, and a method of the cycle is not known to end from the start, so this ends. A
-# round goes from the last method to the first one, and each round continues the solutions of the round before. The answer is "" when a
-# question that it needs waits for it: then nothing is known.
+# of the cycle, until no summary changes. A summary only grows, and the fact that a method ends only goes from a yes to an unknown, so this
+# ends. A method of the cycle is not known to end from the start, unless the methods that declare a measure cut each cycle of calls among
+# them: then each method starts as one that ends, and a yes at the end is a yes by the declaration. A round goes from the last method to the
+# first one, and each round continues the solutions of the round before. The answer is "" when a question that it needs waits for it: then
+# nothing is known.
 function compute_cycle_facts(program::Program, slot::Int)
     members = read_lines(program, ask(program, ASK_CYCLE, slot))
     if program.needed != 0
@@ -288,7 +290,7 @@ function compute_cycle_facts(program::Program, slot::Int)
     called = Int[]                           # the methods outside of the cycle that its methods call
     for facts in all_facts
         for step in 1:length(facts.kinds)
-            if facts.kinds[step] == STEP_CALL
+            if is_call_step(facts.kinds[step])
                 if get_slot_place(places, facts.slots[step]) == 0
                     push!(called, facts.slots[step])
                     set_slot_place!(places, facts.slots[step], length(members) + length(called))
@@ -308,6 +310,16 @@ function compute_cycle_facts(program::Program, slot::Int)
     for facts in all_facts
         push!(solutions, make_fact_solution(facts))
     end
+    # When the measures cut each cycle of calls, the methods start as methods that end, and each one stays so until a step of its own or a
+    # call says another thing.
+    has_measures = find_method_without_measure(all_facts) == 0
+    if has_measures
+        for index in 1:length(members)
+            if all_facts[index].is_known
+                summaries[index].values[FACT_ENDS] = FACT_YES
+            end
+        end
+    end
     is_changed = true
     while is_changed
         is_changed = false
@@ -323,9 +335,88 @@ function compute_cycle_facts(program::Program, slot::Int)
     end
     bytes = UInt8[]
     for index in 1:length(members)
+        if has_measures && summaries[index].values[FACT_ENDS] == FACT_YES
+            # The yes holds because of the measures. The cause is the first call of a method of the cycle.
+            summaries[index].values[FACT_ENDS] = FACT_DECLARED_YES
+            summaries[index].causes[FACT_ENDS] = find_member_call(all_facts[index], length(members))
+        end
         append_field!(bytes, write_summary(summaries[index]))
     end
     return make_text(bytes)
+end
+
+# The local facts of the methods of a cycle of calls. The place of each call of a method of the cycle is the place of this method in the cycle.
+function read_cycle_local_facts(program::Program, members::Vector{Int})::Vector{LocalFacts}
+    all_facts = LocalFacts[]
+    texts = ask_each(program, ASK_LOCAL_FACTS, members)
+    if program.needed != 0
+        return all_facts
+    end
+    for text in texts
+        facts = read_local_facts(program, text)
+        for step in 1:length(facts.kinds)
+            if is_call_step(facts.kinds[step])
+                facts.places[step] = find_number_place(members, facts.slots[step])
+            end
+        end
+        push!(all_facts, facts)
+    end
+    return all_facts
+end
+
+# The first step of a method of a cycle that calls one of the first `count` methods of the list of the summaries, which are those of the
+# cycle, or 0.
+function find_member_call(facts::LocalFacts, count::Int)
+    for step in 1:length(facts.kinds)
+        if is_call_step(facts.kinds[step]) && facts.places[step] >= 1 && facts.places[step] <= count
+            return step
+        end
+    end
+    return 0
+end
+
+# The place of a method of a cycle of calls that is in a cycle without a measure, or 0 when the methods that declare a measure cut each cycle.
+# The list has the local facts of the methods of the cycle, and the place of a call of one of them is its place in the list. A method without
+# a measure goes away when it calls no method that is left, until none goes away. Each method that is left then calls one that is left. So a
+# walk from one of them, each time to the first such call, comes to a method two times, and this method is in a cycle without a measure.
+function find_method_without_measure(all_facts::Vector{LocalFacts})::Int
+    is_left = Bool[]
+    for facts in all_facts
+        push!(is_left, facts.declared[FACT_ENDS] != FACT_YES)
+    end
+    is_changed = true
+    while is_changed
+        is_changed = false
+        for index in 1:length(all_facts)
+            if is_left[index] && find_left_call(all_facts[index], is_left) == 0
+                is_left[index] = false
+                is_changed = true
+            end
+        end
+    end
+    current = 0
+    for index in 1:length(all_facts)
+        if is_left[index] && current == 0
+            current = index
+        end
+    end
+    seen = Int[]
+    while current != 0 && !has_number(seen, current)
+        push!(seen, current)
+        current = find_left_call(all_facts[current], is_left)
+    end
+    return current
+end
+
+# The place of the first method that is left among those that a method of a cycle calls, or 0.
+function find_left_call(facts::LocalFacts, is_left::Vector{Bool})
+    for step in 1:length(facts.kinds)
+        place = facts.places[step]
+        if is_call_step(facts.kinds[step]) && place >= 1 && place <= length(is_left) && is_left[place]
+            return place
+        end
+    end
+    return 0
 end
 
 # The summary of the method at a place of a cycle, from the facts of the cycle.

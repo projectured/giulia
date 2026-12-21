@@ -439,7 +439,10 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         only_reads = "a `requires` only reads, "
         slot = "get_total(Vector{Shape}, Counter)"
         can_not_say = only_reads * "and the compiler can not say what $slot changes; the method can declare `reads_only`"
-        @test find_messages(String[], condition; methods = get_total(["reads_only", "no_outside_effect"])) == NO_MESSAGES
+        # The two declarations say that the method only reads. The method is still not known to end, because its call selects its method when
+        # the program runs, so a condition can not call it.
+        @test find_messages(String[], condition; methods = get_total(["reads_only", "no_outside_effect"])) ==
+              errors((2, "a `requires` ends, and the compiler can not say that $slot ends"))
         @test find_messages(String[], condition; methods = get_total(String[])) == errors((2, can_not_say))
         @test find_messages(String[], condition; methods = get_total(["no_outside_effect"])) == errors((2, can_not_say))
         @test find_messages(String[], condition; methods = get_total(["reads_only"])) ==
@@ -449,6 +452,54 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_messages(String[], ["requires(describe(shapes[1]) > 0)"]) ==
               errors((2, only_reads * "and the call describe(Shape) selects its method when the program runs; test each value of an open type with `isa` first"))
         @test find_check_messages(SHAPES * "function f(shape::Shape)\n requires(shape isa Box && describe(shape) > 0)\n return 1\nend", "f(Shape)") == NO_MESSAGES
+    end
+
+    @testset "a method declares that it ends, with a measure for its cycle of calls" begin
+        find_messages, none = find_check_messages, NO_MESSAGES
+        errors(messages...) = (; errors = collect(messages), warnings = [])
+        warnings(messages...) = (; errors = [], warnings = collect(messages))
+        count_nodes(declaration) = "function count_nodes(depth::Int)::Int\n declares($declaration)\n if depth == 0\n  return 1\n end\n return 1 + count_nodes(depth - 1)\nend\n"
+        takes = "`ends` takes a measure, as in `declares(ends, measure = count)`"
+        # The word takes one value, the measure, which gives an `Int`. A method declares the fact one time.
+        @test find_messages(count_nodes("ends, measure = depth"), "count_nodes(Int)") == none
+        @test find_messages(count_nodes("ends"), "count_nodes(Int)") == errors((2, takes))
+        @test find_messages(count_nodes("ends, limit = depth"), "count_nodes(Int)") == errors((2, takes))
+        @test find_messages(count_nodes("ends, depth"), "count_nodes(Int)") == errors((2, takes))
+        @test find_messages(count_nodes("ends, measure = depth, limit = depth"), "count_nodes(Int)") == errors((2, takes))
+        @test find_messages(count_nodes("ends, measure = depth > 0"), "count_nodes(Int)") == errors((2, "the measure needs Int, the value gives Bool"))
+        @test find_messages(count_nodes("ends, measure = depth)\n declares(ends, measure = depth + 1"), "count_nodes(Int)") ==
+              errors((3, "the method declares the fact of `ends` in a `declares` before this one"))
+        # The measure follows the rule of a condition: it only reads, and each method that it calls ends.
+        count_down = "function count_down(count::Int)\n while count > 0\n  count = count - 1\n end\n return count\nend\n"
+        @test find_messages(count_down * count_nodes("ends, measure = count_down(depth)"), "count_nodes(Int)") ==
+              errors((2, "a measure ends, and the compiler can not say that count_down(Int) ends"))
+        walk(declaration) = "function walk(values::Vector{Int})::Int\n declares($declaration)\n if length(values) == 0\n  return 0\n end\n pop!(values)\n return walk(values)\nend\n"
+        @test find_messages(walk("ends, measure = length(values)"), "walk(Vector{Int})") == none
+        @test find_messages(walk("ends, measure = pop!(values)"), "walk(Vector{Int})") == errors((2, "a measure only reads, `pop!` changes values"))
+        # The run computes the measure before it compares it, so the measure calls no method of the cycle of calls of its method.
+        @test find_messages(count_nodes("ends, measure = count_nodes(depth)"), "count_nodes(Int)") ==
+              errors((2, "a measure can not call count_nodes(Int), which is in the cycle of calls of the method"))
+        # The compiler finds that a method in no cycle of calls ends, or it can not say for a cause that a measure does not change.
+        needed = "the method is in no cycle of calls, so this `declares` is not needed"
+        @test find_messages("function f(a::Int)\n declares(ends, measure = a)\n return a\nend", "f(Int)") == warnings((2, needed))
+        @test find_messages("function f(a::Int)\n declares(ends, measure = a)\n while a > 0\n  a = a - 1\n end\n return a\nend", "f(Int)") == warnings((2, needed))
+        # The measures count when the methods that declare one cut each cycle of calls. `first` calls `second` and `third`, and each of them
+        # calls `first`. A measure of `first` cuts both cycles, and a measure of `second` leaves the cycle through `third`.
+        ring(first, second) = "function first(a::Int)::Int\n$first if a == 0\n  return 0\n end\n return second(a - 1) + third(a - 1)\nend\n" *
+                              "function second(a::Int)::Int\n$second return first(a)\nend\nfunction third(a::Int)::Int\n return first(a)\nend\n" *
+                              "function use(a::Int)\n requires(third(a) == 0)\n return a\nend\n"
+        measure = " declares(ends, measure = a)\n"
+        @test find_check_errors(ring(measure, "")) == Dict()
+        @test find_messages(ring(measure, ""), "first(Int)") == none
+        @test find_messages(ring("", measure), "second(Int)") ==
+              warnings((2, "the measure does not show that the method ends: first(Int) is in a cycle of calls without a measure"))
+        @test find_messages(ring("", measure), "use(Int)") == errors((2, "a `requires` ends, and the compiler can not say that third(Int) ends"))
+        @test find_messages(ring(measure, measure), "second(Int)") == none
+        # A call in a condition is a call of the method. So `check` and `is_valid` call each other, and a measure of one of them cuts the cycle.
+        through(check, valid) = "function check(a::Int)::Bool\n requires(is_valid(a))\n$check return true\nend\n" *
+                                "function is_valid(a::Int)::Bool\n$valid if a == 0\n  return true\n end\n return check(a - 1)\nend\n"
+        @test find_messages(through("", ""), "check(Int)") == errors((2, "a `requires` ends, and the compiler can not say that is_valid(Int) ends"))
+        @test find_check_errors(through(measure, "")) == find_check_errors(through("", measure)) == Dict()
     end
 
     @testset "a condition only reads" begin
@@ -511,7 +562,11 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                  "requires(add_list!(wrap(values)))", []),
                 ("function make_list(count::Int)\n list = Int[]\n for index in 1:count\n  push!(list, index)\n end\n return list\nend\n", "count::Int",
                  "requires(length(make_list(count)) == count)", []),
-                (replace(cycle, " push!(values, count)\n" => " count = count + 0\n"), values, "requires(walk!(values, 3))", []),
+                # Two methods that call each other and only read are not known to end. A measure of one of them makes both end.
+                (replace(cycle, " push!(values, count)\n" => " count = count + 0\n"), values, "requires(walk!(values, 3))",
+                 ["a `requires` ends, and the compiler can not say that walk!(Vector{Int}, Int) ends"]),
+                (replace(cycle, " push!(values, count)\n" => " count = count + 0\n", "::Bool\n if count == 0" => "::Bool\n declares(ends, measure = count)\n if count == 0"),
+                 values, "requires(walk!(values, 3))", []),
                 (touch_last, values, "requires(touch_last!($(join(["values"; fill("Int[]", 32)], ", "))))", [])]
             @test find_condition_errors(methods, arguments, condition) == messages
         end
