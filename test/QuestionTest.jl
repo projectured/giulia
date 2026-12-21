@@ -174,17 +174,18 @@ end
         list_computed(kind) = sort!([program.names.texts[question.name] for question in program.questions[program.computed] if question.kind == kind])
         return (; cycles = list_computed(Compiler.ASK_CYCLE), cycle_facts = list_computed(Compiler.ASK_CYCLE_FACTS), summaries = list_computed(Compiler.ASK_SUMMARY), changed)
     end
-    # A new cycle of `f` and `g`: each method asks for its cycle again, and only the two methods of the cycle solve again.
+    # A new cycle of `f` and `g`: each method asks for its cycle again, and the two methods of the cycle solve again. A method in a cycle is not
+    # known to end, so `h`, which calls one of them, solves again too.
     in_cycle = "function f(values::Vector{Int}, count::Int)::Int\n if count == 0\n  return 0\n end\n return g(values, count - 1) + leaf(values)\nend"
-    @test edit("f(Vector{Int}, Int)", in_cycle) ==
-          (; cycles = slots, cycle_facts = ["f(Vector{Int}, Int)"], summaries = ["f(Vector{Int}, Int)", "g(Vector{Int}, Int)"], changed = [0, 0, 0, 0, 0])
+    in_chain = ["f(Vector{Int}, Int)", "g(Vector{Int}, Int)", "h(Vector{Int})"]
+    @test edit("f(Vector{Int}, Int)", in_cycle) == (; cycles = slots, cycle_facts = ["f(Vector{Int}, Int)"], summaries = in_chain, changed = [0, 0, 0, 0, 0])
     # A method outside of the cycle begins to write: the cycles stay, and each method that reaches it solves again.
     @test edit("leaf(Vector{Int})", "function leaf(values::Vector{Int})\n push!(values, 0)\n return length(values)\nend") ==
           (; cycles = String[], cycle_facts = ["f(Vector{Int}, Int)"], summaries = slots, changed = [1, 1, 1, 1, 1])
-    # The cycle goes away: the answers about the cycles of the first program are known again, the two methods solve again, each one alone, and
-    # their callers keep their summaries. The facts of the cycle that went away get an empty answer, which no summary reads.
+    # The cycle goes away: the answers about the cycles of the first program are known again, and the two methods solve again, each one alone.
+    # They end now, so `h` solves again too. The facts of the cycle that went away get an empty answer, which no summary reads.
     @test edit("f(Vector{Int}, Int)", chain["f(Vector{Int}, Int)"]) ==
-          (; cycles = String[], cycle_facts = ["f(Vector{Int}, Int)"], summaries = ["f(Vector{Int}, Int)", "g(Vector{Int}, Int)"], changed = [1, 1, 1, 1, 1])
+          (; cycles = String[], cycle_facts = ["f(Vector{Int}, Int)"], summaries = in_chain, changed = [1, 1, 1, 1, 1])
     @test get_answer(program, Compiler.ASK_CYCLE_FACTS, "f(Vector{Int}, Int)") == ""
 end
 
@@ -528,6 +529,190 @@ end
     @test read_all() == fill((unknown, 0, 0, []), 3)
 end
 
+@testset "a method ends when each of its loops has a last pass and each method that it calls ends" begin
+    source = """
+        const LIBC = "libc.so.6"
+        const LIBC_getppid_is_pure = true
+        abstract type Shape end
+        struct Square <: Shape
+            side::Int
+        end
+        function sum_range(count::Int)
+            total = 0
+            for number in 1:count
+                total = total + number
+            end
+            return total
+        end
+        function copy_items(items::Vector{Int})
+            result = Int[]
+            for item in items
+                push!(result, item)
+            end
+            return result
+        end
+        function double_items!(items::Vector{Int})
+            for item in items
+                push!(items, item)
+            end
+            return nothing
+        end
+        function add_item!(items::Vector{Int}, item::Int)
+            push!(items, item)
+            return nothing
+        end
+        function double_by_call!(items::Vector{Int})
+            for item in items
+                add_item!(items, item)
+            end
+            return nothing
+        end
+        function fill_after!(items::Vector{Int})
+            for item in items
+                sum_range(item)
+            end
+            push!(items, 0)
+            return nothing
+        end
+        function add_all!(target::Vector{Int}, items::Vector{Int})
+            for item in items
+                push!(target, item)
+            end
+            return nothing
+        end
+        mutable struct Holder
+            items::Vector{Int}
+        end
+        function add_to_holder!(holder::Holder, items::Vector{Int})
+            for item in items
+                push!(holder.items, item)
+            end
+            return nothing
+        end
+        function read_made(count::Int)
+            numbers = Int[]
+            for number in 1:count
+                push!(numbers, number)
+            end
+            total = 0
+            for number in numbers
+                total = total + number
+            end
+            return total
+        end
+        function copy_made(count::Int)
+            numbers = Int[]
+            push!(numbers, count)
+            result = Int[]
+            for number in numbers
+                push!(result, number)
+            end
+            return result
+        end
+        function count_down(count::Int)
+            while count > 0
+                count = count - 1
+            end
+            return count
+        end
+        function count_nodes(depth::Int)::Int
+            if depth == 0
+                return 1
+            end
+            return 1 + count_nodes(depth - 1)
+        end
+        function is_even(number::Int)::Bool
+            if number == 0
+                return true
+            end
+            return is_odd(number - 1)
+        end
+        function is_odd(number::Int)::Bool
+            if number == 0
+                return false
+            end
+            return is_even(number - 1)
+        end
+        function use_all(count::Int)
+            return sum_range(count) + count_down(count)
+        end
+        function use_cycle(number::Int)
+            return is_even(number)
+        end
+        function get_process()
+            return ccall((:getpid, LIBC), Int32, ())
+        end
+        function get_parent()
+            return ccall((:getppid, LIBC), Int32, ())
+        end
+        function stop_at(count::Int)
+            if count > 3
+                error("too many")
+            end
+            return count
+        end
+        function measure(shape::Square)
+            return shape.side
+        end
+        function measure_first(shapes::Vector{Shape})
+            return measure(shapes[1])
+        end
+        """
+    program = ask_about(source)
+    yes, unknown = Compiler.FACT_YES, Compiler.FACT_UNKNOWN
+    read_end(slot) = Compiler.read_fact_value(get_answer(program, Compiler.ASK_ENDS, slot))
+    "The kind of the step that is the cause of the fact of a method, and the method that the step calls, or \"\"."
+    function read_cause(slot)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, slot), summary.causes[Compiler.FACT_ENDS])
+        return (cause.kind, cause.kind == Compiler.STEP_CALL ? program.names.texts[cause.name] : "")
+    end
+    # A `for` over a range ends, and so does a `for` over an array that its body does not change, also when the body changes another array.
+    @test read_end("sum_range(Int)") == read_end("copy_items(Vector{Int})") == yes
+    # The body of the `for` can give the array more elements: with a write, and with a call of a method that writes.
+    @test (read_end("double_items!(Vector{Int})"), read_cause("double_items!(Vector{Int})")) == (unknown, (Compiler.STEP_FOR, ""))
+    @test (read_end("double_by_call!(Vector{Int})"), read_cause("double_by_call!(Vector{Int})")) == (unknown, (Compiler.STEP_FOR, ""))
+    # A write after the loop is no write of its body.
+    @test read_end("fill_after!(Vector{Int})") == yes
+    # Two arguments can be one array, and an argument can be a part of another one: `add_all!(items, items)` gets a new element at each pass.
+    @test (read_end("add_all!(Vector{Int}, Vector{Int})"), read_cause("add_all!(Vector{Int}, Vector{Int})")) == (unknown, (Compiler.STEP_FOR, ""))
+    @test (read_end("add_to_holder!(Holder, Vector{Int})"), read_cause("add_to_holder!(Holder, Vector{Int})")) == (unknown, (Compiler.STEP_FOR, ""))
+    # A loop over an array that the method made ends when its body writes no array. All objects that the method made are one object, so the
+    # compiler can not say it when the body writes another array that the method made.
+    @test read_end("read_made(Int)") == yes
+    @test (read_end("copy_made(Int)"), read_cause("copy_made(Int)")) == (unknown, (Compiler.STEP_FOR, ""))
+    # A `while` has no known last pass.
+    @test (read_end("count_down(Int)"), read_cause("count_down(Int)")) == (unknown, (Compiler.STEP_WHILE, ""))
+    # A method in a cycle of calls is not known to end, and the cause is its call of a method of the cycle.
+    @test (read_end("count_nodes(Int)"), read_cause("count_nodes(Int)")) == (unknown, (Compiler.STEP_CALL, "count_nodes(Int)"))
+    @test (read_end("is_even(Int)"), read_cause("is_even(Int)")) == (unknown, (Compiler.STEP_CALL, "is_odd(Int)"))
+    @test (read_end("is_odd(Int)"), read_cause("is_odd(Int)")) == (unknown, (Compiler.STEP_CALL, "is_even(Int)"))
+    # A method that calls a method which is not known to end is not known to end, and the cause is the call.
+    @test (read_end("use_all(Int)"), read_cause("use_all(Int)")) == (unknown, (Compiler.STEP_CALL, "count_down(Int)"))
+    @test (read_end("use_cycle(Int)"), read_cause("use_cycle(Int)")) == (unknown, (Compiler.STEP_CALL, "is_even(Int)"))
+    # A C function can wait for the outside, unless the program declares it pure.
+    @test (read_end("get_process()"), read_cause("get_process()")) == (unknown, (Compiler.STEP_EFFECT, ""))
+    @test read_end("get_parent()") == yes
+    # A fault ends the run, so a method that can stop with a fault ends.
+    @test read_end("stop_at(Int)") == yes
+    # A call that selects its method when the program runs is a call about which nothing is known.
+    @test read_end("measure(Square)") == yes
+    @test (read_end("measure_first(Vector{Shape})"), read_cause("measure_first(Vector{Shape})")) == (unknown, (Compiler.STEP_CALL, "select measure(Shape)"))
+    # A new body without the `while` ends, and so does its caller: the edit reaches the summary that reads it.
+    Compiler.set_definition!(program, Compiler.get_number!(program.names, "count_down(Int)"), "function count_down(count::Int)\n return 0\nend")
+    Compiler.update_program!(program)
+    @test read_end("count_down(Int)") == read_end("use_all(Int)") == yes
+    # A method that leaves its cycle of calls ends, and the other method of the cycle with it.
+    Compiler.set_definition!(program, Compiler.get_number!(program.names, "is_odd(Int)"), "function is_odd(number::Int)::Bool\n return number == 1\nend")
+    Compiler.update_program!(program)
+    @test read_end("is_even(Int)") == read_end("is_odd(Int)") == read_end("use_cycle(Int)") == yes
+    # A method that comes into a cycle of calls is not known to end any more, and its caller with it.
+    Compiler.set_definition!(program, Compiler.get_number!(program.names, "is_odd(Int)"),
+                             "function is_odd(number::Int)::Bool\n if number == 0\n  return false\n end\n return is_even(number - 1)\nend")
+    Compiler.update_program!(program)
+    @test read_end("is_even(Int)") == read_end("is_odd(Int)") == read_end("use_cycle(Int)") == unknown
+end
+
 @testset "an edit of a body of the compiler computes only the summaries of the methods that reach it" begin
     program = ask_about(CompilerInJulia.SOURCE)
     methods = split(get_answer(program, Compiler.ASK_ALL_METHODS, "module"), '\n')
@@ -587,6 +772,8 @@ end
     @test counts.declared_yes >= 20 && counts.declared_no >= 5
     # The fact "reads only" has the fields that a function can change, and a yes and a no that come from `reads_only` and from `writes`.
     @test counts.field_changes >= 30 && counts.declared_reads >= 8 && counts.declared_writes >= 20
+    # The fact "ends" has a yes and an unknown.
+    @test counts.ended >= 100 && counts.not_ended >= 100
 end
 
 "The access that the system gives to the page at an address of this process, as `/proc/self/maps` writes it, or `nothing` without a mapping."

@@ -12,6 +12,7 @@
 # Each order must give the same values of the summary of each method, and so must the answer of the compiler. The probe checks this, and that
 # the cycles of calls of the compiler are those of the local facts. The step that a summary names as the cause of a fact can differ between two
 # orders in a cycle of calls, so the probe only counts the answers of the compiler with another cause than the order "one time", and each of them must be in a cycle.
+# Part 2 also counts the methods that end and, for each other method, why it is not known to end.
 #
 #   julia --project probe/fact-costs.jl [<rounds of part 1>]
 using Giulia
@@ -181,6 +182,55 @@ function solve_components!(summaries, solutions, all_facts, calls, components)
     return solved
 end
 
+"""
+How many methods end, and why the other ones are not known to end: the first step of the own code of each method that is the cause, and the
+step at the end of the calls from it. Also the loops of the methods, and each `for` over an array whose body can change the array.
+"""
+function count_ends(summaries, solutions, all_facts, component_of)
+    name_cause(kind, is_cycle_call) = is_cycle_call ? "a call in a cycle" : kind == C.STEP_WHILE ? "while" : kind == C.STEP_FOR ? "for" :
+                                      kind == C.STEP_EFFECT ? "C function" : kind == C.STEP_CALL ? "call" : "not checked"
+    write_counts(counts) = join(("$name $count" for (name, count) in sort!(collect(counts); by = last, rev = true)), ", ")
+    ends_yes = 0
+    own_causes, last_causes = Dict{String,Int}(), Dict{String,Int}()
+    for method in eachindex(summaries)
+        if summaries[method].values[C.FACT_ENDS] != C.FACT_UNKNOWN
+            ends_yes += 1
+            continue
+        end
+        current, is_own = method, true
+        while true
+            step = summaries[current].causes[C.FACT_ENDS]
+            kind = step == 0 ? 0 : all_facts[current].kinds[step]
+            called = kind == C.STEP_CALL ? all_facts[current].places[step] : 0
+            name = name_cause(kind, called != 0 && component_of[called] == component_of[current])
+            is_own && (own_causes[name] = get(own_causes, name, 0) + 1)
+            is_own = false
+            if called == 0 || component_of[called] == component_of[current]
+                last_causes[name] = get(last_causes, name, 0) + 1
+                break
+            end
+            current = called
+        end
+    end
+    count_steps(kind) = sum(facts -> count(==(kind), facts.kinds), all_facts)
+    # Why the body of a `for` can change its array: the objects of the method are not known, the array and the written array are both objects
+    # that the method made, which are one object for the compiler, or both come from outside of the method. Two objects from outside can be one
+    # array when a caller gives it for two arguments.
+    for_causes = Dict{String,Int}()
+    outside = C.MADE_BIT - 1
+    for method in eachindex(all_facts), step in eachindex(all_facts[method].kinds)
+        facts, solution = all_facts[method], solutions[method]
+        facts.kinds[step] == C.STEP_FOR && C.is_end_unknown(solution, facts, summaries, step) || continue
+        writes = solution.is_known ? C.compute_array_writes(solution, facts, summaries, step + 1, facts.targets[step]) : 0
+        array = solution.is_known ? solution.values[facts.sources[step]] : 0
+        name = !solution.is_known ? "unknown objects" : (writes & array & outside) != 0 ? "one object from outside" :
+               (writes & outside) != 0 && (array & outside) != 0 ? "two objects from outside" : "two made objects"
+        for_causes[name] = get(for_causes, name, 0) + 1
+    end
+    return (; ends_yes, ends_unknown = length(summaries) - ends_yes, own_causes = write_counts(own_causes), last_causes = write_counts(last_causes),
+            while_steps = count_steps(C.STEP_WHILE), for_steps = count_steps(C.STEP_FOR), changed_for_steps = write_counts(for_causes))
+end
+
 function count_work()
     program, slots = make_program(CompilerInJulia, CompilerInJulia.SOURCE)
     local_facts_time = @elapsed (names, all_facts, calls) = read_all_local_facts(program, slots)
@@ -198,6 +248,7 @@ function count_work()
     end
     one_time_solved = sum(component_solved)
     final = copy(summaries)
+    ends = count_ends(final, solutions, all_facts, component_of)
     # the answers of the compiler
     answers_differ = causes_differ = cycles_differ = 0
     is_cycle(component) = length(component) > 1 || component[1] in calls[component[1]]
@@ -243,7 +294,7 @@ function count_work()
             reach_sum = sum(reach_sizes), rounds_median = median(rounds), rounds_largest = maximum(rounds), read_reach, solved_reach, solved_components,
             edit_solved_median = median(edit_solved), edit_solved_largest = maximum(edit_solved), edit_read_median = median(edit_read),
             edit_read_largest = maximum(edit_read),
-            one_time_solved, answers_differ, causes_differ, cycles_differ, local_facts_time, reach_time, components_time, one_time)
+            one_time_solved, answers_differ, causes_differ, cycles_differ, local_facts_time, reach_time, components_time, one_time, ends...)
 end
 
 function main()

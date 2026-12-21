@@ -1052,7 +1052,7 @@ end
 - **The fact has a yes and an unknown.** The compiler finds no method that never ends: it can not say that a loop has no last pass. A no can
   come later from a declaration, when a use needs it.
 
-**Part 1: the data of fact 1.**
+**Part 1: the data of fact 1.** Done 2026-12-21.
 
 - **Two new steps of the local facts.** `STEP_FOR` is a `for` over an array: it has the value of the array, and the last step of its body.
   `STEP_WHILE` is a `while`. A `for` over a range has no step, because it ends.
@@ -1061,14 +1061,55 @@ end
   has such a write. This reads `array_changed` of step 3. **Less exact, and never wrong:** an assignment to an element counts as a write of
   the array, and all objects that the method made are one object. So a loop over an array that the method made is unknown when its body
   puts an element into another array that the method made. Fact 11 can make this exact later. Part 1 counts these loops in the compiler.
+- **Two arrays from outside of the method can be one array.** Found in the work: the first form of the rule compared only the objects, and
+  each argument has an object of its own. So it said that `add_all!` ends, which is wrong for the call `add_all!(items, items)`:
+
+  ```julia
+  function add_all!(target::Vector{Int}, items::Vector{Int})
+      for item in items
+          push!(target, item)            # a new element of `items` at each pass, when the caller gives one array two times
+      end
+  end
+  ```
+
+  The rule as built (`can_change_array`): the body can change the array of the loop when both the array and a written array can be an
+  object that the method made, or when both can be an object from outside of the method, which is an argument or a part of an argument. An
+  array that the method made is never an object from outside, so `copy_items`, which reads an argument and fills a new array, ends. The
+  facts 2 and 5 do not have this fault: a caller reads the changes of an argument of the called method as changes of the value that it
+  gives, so one array for two arguments changes nothing for them.
 - **A `while` is unknown,** with the `while` as the cause.
 - **A call** of a method whose fact is not a yes makes the fact unknown, with the call as the cause.
 - **A C function with the pure declaration ends.** A C function without it is unknown, because it can wait for the outside. **Rejected:** each
   C function is unknown. A condition could then call no method that reaches a pure C function. **Rejected:** each C function ends. A read
   of a pipe can wait without end.
 - **A fault ends the run.** So a method that stops with a fault ends.
-- **A method in a cycle of calls is unknown,** and the cause is its first call of a method of the cycle.
+- **A method in a cycle of calls is unknown,** and the cause is its first call of a method of the cycle. As built: the summary at the start
+  of the solution of a cycle says "not known to end" (`make_first_summary`), so each method of the cycle stays unknown through its call of
+  another one. The solver needs no knowledge of the cycle. In `explain --facts` the way of the causes ends at this call: "calls
+  step(Vector{Int}, Int), which is in the same cycle of calls".
 - **The question `ASK_ENDS`** gives the value. `explain --facts` shows the fact with its cause, and the comparison `questions` compares it.
+- **A limit for the tasks of the language.** The rule of a `for` reads only the steps of the body. When a body can stop and another task
+  runs, that task can change the array. The plan of the tasks must then count a step that can stop as a write of each array from outside.
+
+**The results of part 1.**
+
+- **The compiler on its own source** ([fact-costs.jl](../../probe/fact-costs.jl), part 2): 354 of its 1,212 methods end, and 858 are not
+  known to end. The first step of its own code that is the cause: a call of a method that is not known to end in 482 methods, a call in the
+  same cycle of calls in 236, a `while` in 89, and a `for` in 51. The step at the end of the calls from the method: a `while` for 515
+  methods, a call in a cycle for 270, and a `for` for 73. So the measure of a `while` and the measure of a cycle decide what the fact is
+  worth for the compiler.
+- **The loops of the compiler:** 171 `while` loops and 323 `for` loops over an array. The body can change the array in 249 of the 323: in
+  129 both arrays are objects that the method made, in 93 the written array can be the same object from outside, such as another array of
+  the same argument, and in 27 the two arrays are two objects from outside. So 74 loops over an array are known to end. **This is the cost
+  of the objects of step 4 of the conditions plan:** an argument, its parts and the made objects are three kinds of objects, and two arrays
+  of one kind are not apart. Step 8 decides if fact 11 needs an object for each place that makes a value.
+- **Measure 1:** the check of each definition of the compiler takes 0.459 s, the local facts 0.137 s and the summaries 0.109 s, the median
+  of 3 rounds. The facts take 0.54 times the check, as before the step. The limit is 3 times.
+- **The checks:** all 39 test files pass with 71,042 checks. 8 rounds of each of the comparisons `questions`, `servers`, `store` and
+  `conditions` show no difference. `questions` compared 5,592,878 answers: 29,595 summaries of a method that ends, and 139,760 of a method
+  that is not known to end. A ring function of its random programs can have a `for` that reads, a `for` that fills an array, or a `while`.
+  The answer of the compiler for each method of its own source is equal to the solution of the probe in three orders (`answers_differ 0`).
+- **The seed** is new: 2,161 functions and 1,714,107 bytes of code. A second clone gives the same seed.
 
 **Part 2: the measure, and the rule of a condition.**
 

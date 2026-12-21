@@ -130,6 +130,7 @@ make it. A fact has the value `yes`, `no` or `unknown`:
 | --- | --- |
 | `reads_only` | The method changes no object of its arguments, and not the memory of the run. With a `no`, `changes` has what the method can change: the name of an argument for the object of the argument, `the parts of` with the name for the objects that the argument holds, and `the memory of the run` when the method reaches `GC.gc`, `fix_address!`, `free_address!`, or `objectid` of a value that can change. `fields` has each field that the method can change in these objects, as `Counter.total`. An assignment to a field gives a field. A write of an array gives none: an assignment to an element, `push!`, `pop!`, and a C function without the pure declaration, which can change each array that it gets. Where the compiler can not say and the method declares `reads_only` or `writes`, the fact has the declared changes and `"from": "the declaration"`. A declared field can be in each object that the method reaches, so `changes` then has each argument that holds an object. |
 | `no_outside_effect` | The method has no effect outside of the program: it reaches no C function without the pure declaration. A call that shows an effect makes the fact a `no`, also when nothing more is known about the method. Where the compiler can not say and the method has a `declares`, the value is that of the declaration. The fact then has `"from": "the declaration"`, and its `cause` says why the compiler can not find the value. |
+| `ends` | A run of the method ends. A fault ends the run too. The compiler gives `yes` or `unknown`, and never `no`. The fact is `unknown` when the method has a `while`, a `for` over an array whose body can change the array, or a C function without the pure declaration, which can wait for the outside. It is also `unknown` when the method calls a method that is not known to end, and when it is in a cycle of calls. A `for` over a range ends. The body of a `for` can change its array when it writes an array that can be the same one: both are arrays that the method made, or both come from outside of the method. So `add_all!(target, items)`, which pushes each element of `items` into `target`, is `unknown`: a caller can give one array two times. |
 
 A `no` and an `unknown` have a `cause`: the steps from the method down to the method whose own code is the cause. Each step has its method, its
 line in the text of the method that `show` prints, and what it does. A step in code that the compiler makes, such as the code for a call without
@@ -141,13 +142,15 @@ $ giulia explain main add_two --facts
   "reads_only": {"value": "no", "changes": ["values"], "cause": [
     {"method": "add_two(Vector{Int}, Vector{Int})", "line": 3, "step": "calls add(Vector{Int}, Int)"},
     {"method": "add(Vector{Int}, Int)", "line": 3, "step": "`push!` changes a value"}]},
-  "no_outside_effect": {"value": "yes"}}}]}
+  "no_outside_effect": {"value": "yes"},
+  "ends": {"value": "yes"}}}]}
 ```
 
 Nothing is known about a method with an error, about a method that the compiler can not check because another definition has an error, and about
 a method that calls one of them. The last step of the cause says which one. The summary of a method names only the first step of the method
 itself that made a fact so. The server follows the calls from one summary to the next one (`write_cause!`), and a method that it saw already ends
-the way.
+the way. For `ends`, a call of a method of the same cycle of calls is the cause itself, so the way ends there: "calls step(Vector{Int}, Int),
+which is in the same cycle of calls".
 
 ## The keeper
 

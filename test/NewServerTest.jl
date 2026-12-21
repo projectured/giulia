@@ -679,6 +679,31 @@ end
                 first.total = describe(shape)
                 return first.total
             end
+            function count_down(count::Int)
+                total = 0
+                while count > 0
+                    count = count - 1
+                    total = total + 1
+                end
+                return total
+            end
+            function grow(values::Vector{Int})
+                for value in values
+                    push!(values, value)
+                end
+                return length(values)
+            end
+            function sum_items(values::Vector{Int})
+                total = 0
+                for value in values
+                    total = total + value
+                end
+                return total
+            end
+            const LIBC_getpid_is_pure = true
+            function get_process()
+                return ccall((:getpid, LIBC), Int32, ())
+            end
             """
         write_cause(steps) = string("\"cause\": [", join((string("{\"method\": \"", method, "\", ", line == 0 ? "" : "\"line\": $line, ", "\"step\": \"", step, "\"}")
                                                          for (method, line, step) in steps), ", "), "]")
@@ -693,8 +718,8 @@ end
         declared_changes(names, fields, steps...) =
             string("\"value\": \"no\", \"from\": \"the declaration\", \"changes\": ", write_list(names),
                    isempty(fields) ? "" : string(", \"fields\": ", write_list(fields)), ", ", write_cause(steps))
-        write_facts(method, reads_only, no_outside_effect) =
-            string("{\"method\": \"", method, "\", \"facts\": {\"reads_only\": {", reads_only, "}, \"no_outside_effect\": {", no_outside_effect, "}}}")
+        write_facts(method, reads_only, no_outside_effect, ends = yes) =
+            string("{\"method\": \"", method, "\", \"facts\": {\"reads_only\": {", reads_only, "}, \"no_outside_effect\": {", no_outside_effect, "}, \"ends\": {", ends, "}}}")
         write_answer(methods...) = (0, string("{\"methods\": [", join(methods, ", "), "]}\n"))
         mktempdir() do folder
             with_new_server(folder) do send
@@ -711,30 +736,38 @@ end
                 gc_step = ("clean(Vector{Int})", 3, "`GC.gc` changes the memory of the run")
                 @test explain("clean") == write_answer(write_facts("clean(Vector{Int})", changes("the memory of the run", gc_step), yes))
                 c_step = ("report(Vector{Int})", 3, "`ccall((:getppid, LIBC))` has an effect outside of the program")
-                @test explain("report") == write_answer(write_facts("report(Vector{Int})", yes, has_effect(c_step)))
+                # A C function without the pure declaration can wait for the outside, so the method is not known to end.
+                wait_step = ("report(Vector{Int})", 3, "`ccall((:getppid, LIBC))` can wait for the outside")
+                @test explain("report") == write_answer(write_facts("report(Vector{Int})", yes, has_effect(c_step), unknown(wait_step)))
                 # Each fact has its own cause.
                 @test explain("set_first") ==
                       write_answer(write_facts("set_first(Vector{Int})", changes(("values", "the memory of the run"), ("set_first(Vector{Int})", 2, "an assignment changes a value")),
-                                               has_effect(("set_first(Vector{Int})", 3, "calls report(Vector{Int})"), c_step)))
+                                               has_effect(("set_first(Vector{Int})", 3, "calls report(Vector{Int})"), c_step),
+                                               unknown(("set_first(Vector{Int})", 3, "calls report(Vector{Int})"), wait_step)))
                 # Nothing is known about a method with an error, about a method that the compiler can not check, and about a method that calls one of them.
                 has_error = unknown(("broken(Vector{Int})", 0, "has an error"))
-                @test explain("broken") == write_answer(write_facts("broken(Vector{Int})", has_error, has_error))
+                @test explain("broken") == write_answer(write_facts("broken(Vector{Int})", has_error, has_error, has_error))
                 no_check = unknown(("uses_broken(Vector{Int})", 0, "the compiler can not check it, because broken(Vector{Int}) has an error"))
-                @test explain("uses_broken") == write_answer(write_facts("uses_broken(Vector{Int})", no_check, no_check))
+                @test explain("uses_broken") == write_answer(write_facts("uses_broken(Vector{Int})", no_check, no_check, no_check))
                 through_call = unknown(("uses_typed(Vector{Int})", 3, "calls broken_typed(Vector{Int})"), ("broken_typed(Vector{Int})", 0, "has an error"))
-                @test explain("uses_typed") == write_answer(write_facts("uses_typed(Vector{Int})", through_call, through_call))
+                @test explain("uses_typed") == write_answer(write_facts("uses_typed(Vector{Int})", through_call, through_call, through_call))
                 # A step that shows an effect is stronger than a call about which nothing is known.
                 @test explain("reports_broken") ==
                       write_answer(write_facts("reports_broken(Vector{Int})", unknown(("reports_broken(Vector{Int})", 2, "calls broken_typed(Vector{Int})"), ("broken_typed(Vector{Int})", 0, "has an error")),
-                                               has_effect(("reports_broken(Vector{Int})", 2, "calls report(Vector{Int})"), c_step)))
-                # The two methods of a cycle of calls: the cause of each one ends at the step of `step`. A name gives each of its methods.
+                                               has_effect(("reports_broken(Vector{Int})", 2, "calls report(Vector{Int})"), c_step),
+                                               unknown(("reports_broken(Vector{Int})", 2, "calls report(Vector{Int})"), wait_step)))
+                # The two methods of a cycle of calls: the cause of each one ends at the step of `step`. A name gives each of its methods. A
+                # method of a cycle is not known to end, and the cause is its call of a method of the cycle.
                 step_cause = ("step(Vector{Int}, Int)", 2, "`push!` changes a value")
                 walk_cause = ("walk(Vector{Int}, Int)", 5, "calls step(Vector{Int}, Int)")
-                walk_facts = write_facts("walk(Vector{Int}, Int)", changes("values", walk_cause, step_cause), yes)
-                @test explain("step") == write_answer(write_facts("step(Vector{Int}, Int)", changes("values", step_cause), yes))
+                walk_end = ("walk(Vector{Int}, Int)", 5, "calls step(Vector{Int}, Int), which is in the same cycle of calls")
+                step_end = ("step(Vector{Int}, Int)", 3, "calls walk(Vector{Int}, Int), which is in the same cycle of calls")
+                walk_facts = write_facts("walk(Vector{Int}, Int)", changes("values", walk_cause, step_cause), yes, unknown(walk_end))
+                @test explain("step") == write_answer(write_facts("step(Vector{Int}, Int)", changes("values", step_cause), yes, unknown(step_end)))
                 @test explain("walk(Vector{Int}, Int)") == write_answer(walk_facts)
                 @test explain("walk") == write_answer(walk_facts, write_facts("walk(Vector{Int})", changes("values", ("walk(Vector{Int})", 2, "calls walk(Vector{Int}, Int)"),
-                                                                                                           walk_cause, step_cause), yes))
+                                                                                                           walk_cause, step_cause), yes,
+                                                                    unknown(("walk(Vector{Int})", 2, "calls walk(Vector{Int}, Int)"), walk_end)))
                 # A struct gives the methods that make it. The code for a call without keywords has no line, and the body of the method has its lines.
                 @test explain("Bundle") == write_answer(write_facts("Bundle(Vector{Int})", changes("left", call_of_add("Bundle(Vector{Int})", 2), push_step), yes))
                 @test explain("keep") == write_answer(write_facts("keep(Vector{Int})", changes("values", ("keep(Vector{Int})", 0, "calls keep(Vector{Int}; size::Int)"),
@@ -750,31 +783,45 @@ end
                 # the method gives the value then, and the cause says why the compiler can not find it.
                 selects(method) = ((method, 3, "calls select describe(Shape)"), ("select describe(Shape)", 0, "selects its method when the program runs"))
                 @test explain("show_shape") ==
-                      write_answer(write_facts("show_shape(Shape)", unknown(selects("show_shape(Shape)")...), declared("yes", selects("show_shape(Shape)")...)))
+                      write_answer(write_facts("show_shape(Shape)", unknown(selects("show_shape(Shape)")...), declared("yes", selects("show_shape(Shape)")...),
+                                               unknown(selects("show_shape(Shape)")...)))
                 @test explain("print_shape") ==
-                      write_answer(write_facts("print_shape(Shape)", unknown(selects("print_shape(Shape)")...), declared("no", selects("print_shape(Shape)")...)))
+                      write_answer(write_facts("print_shape(Shape)", unknown(selects("print_shape(Shape)")...), declared("no", selects("print_shape(Shape)")...),
+                                               unknown(selects("print_shape(Shape)")...)))
                 # A declared yes is a yes for a caller. The cause of a no ends at the method that declares it.
+                through_show = unknown(("use_shapes(Box)", 2, "calls show_shape(Shape)"), selects("show_shape(Shape)")...)
                 @test explain("use_shapes") ==
-                      write_answer(write_facts("use_shapes(Box)", unknown(("use_shapes(Box)", 2, "calls show_shape(Shape)"), selects("show_shape(Shape)")...),
-                                               has_effect(("use_shapes(Box)", 2, "calls print_shape(Shape)"), ("print_shape(Shape)", 0, "declares `outside_effect`"))))
+                      write_answer(write_facts("use_shapes(Box)", through_show,
+                                               has_effect(("use_shapes(Box)", 2, "calls print_shape(Shape)"), ("print_shape(Shape)", 0, "declares `outside_effect`")),
+                                               through_show))
                 # A method declares what it changes: an argument, which is its object with each part, and a field, which can be in each
                 # object of an argument. `reads_only` declares that it changes nothing. The cause says why the compiler can not find it.
                 selects_shape = selects("count_shape!(Shape, Counter)")
                 @test explain("count_shape!") ==
-                      write_answer(write_facts("count_shape!(Shape, Counter)", declared_changes(("counter", "the parts of counter"), (), selects_shape...), unknown(selects_shape...)))
+                      write_answer(write_facts("count_shape!(Shape, Counter)", declared_changes(("counter", "the parts of counter"), (), selects_shape...), unknown(selects_shape...),
+                                               unknown(selects_shape...)))
                 @test explain("measure") ==
-                      write_answer(write_facts("measure(Shape, Counter)", declared("yes", selects("measure(Shape, Counter)")...), unknown(selects("measure(Shape, Counter)")...)))
+                      write_answer(write_facts("measure(Shape, Counter)", declared("yes", selects("measure(Shape, Counter)")...), unknown(selects("measure(Shape, Counter)")...),
+                                               unknown(selects("measure(Shape, Counter)")...)))
                 selects_set = selects("set_shape!(Shape, Counter, Counter)")
                 @test explain("set_shape!") ==
                       write_answer(write_facts("set_shape!(Shape, Counter, Counter)",
                                                declared_changes(("shape", "the parts of shape", "first", "the parts of first", "second", "the parts of second"), ("Counter.total",),
                                                                 selects_set...),
-                                               unknown(selects_set...)))
+                                               unknown(selects_set...), unknown(selects_set...)))
                 # A caller has the declared changes, and its cause ends at the method that declares them.
                 call_of_count = ("count_box!(Box, Counter)", 2, "calls count_shape!(Shape, Counter)")
                 @test explain("count_box!") ==
                       write_answer(write_facts("count_box!(Box, Counter)", changes(("counter", "the parts of counter"), call_of_count, ("count_shape!(Shape, Counter)", 0, "declares `writes`")),
-                                               unknown(call_of_count, selects_shape...)))
+                                               unknown(call_of_count, selects_shape...), unknown(call_of_count, selects_shape...)))
+                # A `while` has no known last pass. A `for` over an array has a last pass when its body can not change the array. A C function
+                # with the pure declaration does not wait.
+                @test explain("count_down") == write_answer(write_facts("count_down(Int)", yes, yes, unknown(("count_down(Int)", 3, "a `while` has no known last pass"))))
+                @test explain("grow") ==
+                      write_answer(write_facts("grow(Vector{Int})", changes("values", ("grow(Vector{Int})", 3, "`push!` changes a value")), yes,
+                                               unknown(("grow(Vector{Int})", 2, "the body of a `for` can change the array of the loop"))))
+                @test explain("sum_items") == write_answer(write_facts("sum_items(Vector{Int})", yes, yes, yes))
+                @test explain("get_process") == write_answer(write_facts("get_process()", yes, yes, yes))
                 @test explain("nothing_here") == (1, "{\"error\": \"the branch main has no method nothing_here\"}\n")
                 @test explain("Bundle.left") == (1, "{\"error\": \"the branch main has no method Bundle.left\"}\n")
                 @test send("explain", "main", "--facts") == send("explain", "main", "add", "--facts", "more") == (1, Giulia.USAGE)

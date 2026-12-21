@@ -80,6 +80,8 @@ function get_fact_name(fact::Int)
     requires(fact >= 1 && fact <= FACT_COUNT)
     if fact == FACT_READS_ONLY
         return "reads_only"
+    elseif fact == FACT_ENDS
+        return "ends"
     end
     return "no_outside_effect"
 end
@@ -153,8 +155,9 @@ function write_cause!(writer::JsonWriter, bound::BoundProgram, slot::Int, fact::
             if line != 0
                 write_number_field!(writer, "line", line)
             end
-            write_text_field!(writer, "step", describe_cause_step(program, cause))
-            if cause.kind == STEP_CALL
+            is_cycle_call = fact == FACT_ENDS && cause.kind == STEP_CALL && is_in_cycle_of(program, current, cause.name)
+            write_text_field!(writer, "step", describe_cause_step(program, cause, fact, is_cycle_call))
+            if cause.kind == STEP_CALL && !is_cycle_call
                 next = cause.name
             end
         else
@@ -192,11 +195,26 @@ function find_cause_line(bound::BoundProgram, cause::CauseStep)
     return find_shown_lines(bound, thing, [cause.node])[1]
 end
 
-# What a step that is a cause does, for a person.
-function describe_cause_step(program::Program, cause::CauseStep)
+# Whether a method is in the cycle of calls of the method in a slot.
+function is_in_cycle_of(program::Program, slot::Int, other::Int)
+    find_answer!(program, get_question!(program, ASK_CYCLE, slot))
+    return find_member_place(ask(program, ASK_CYCLE, slot), get_text(program.names, other)) != 0
+end
+
+# What a step that is the cause of a value of a fact does, for a person. A call of a method of the same cycle of calls is the cause itself,
+# when the fact is that the method ends.
+function describe_cause_step(program::Program, cause::CauseStep, fact::Int, is_cycle_call::Bool)
     names = program.names
-    if cause.kind == STEP_CALL
+    if is_cycle_call
+        return combine_texts(["calls ", get_text(names, cause.name), ", which is in the same cycle of calls"])
+    elseif cause.kind == STEP_CALL
         return combine_texts(["calls ", get_text(names, cause.name)])
+    elseif cause.kind == STEP_WHILE
+        return "a `while` has no known last pass"
+    elseif cause.kind == STEP_FOR
+        return "the body of a `for` can change the array of the loop"
+    elseif cause.kind == STEP_EFFECT && fact == FACT_ENDS
+        return combine_texts(["`", get_text(names, cause.name), "` can wait for the outside"])
     elseif cause.kind == STEP_EFFECT && (cause.name == NAME_CCALL || is_c_slot(names, cause.name))
         return combine_texts(["`", get_text(names, cause.name), "` has an effect outside of the program"])
     elseif cause.kind == STEP_EFFECT

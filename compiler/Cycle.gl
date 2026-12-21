@@ -264,8 +264,9 @@ end
 
 # The summary of each method of the cycle of calls whose first method is in a slot: one field for each method, in the order of the cycle. The
 # local facts of the methods are solved together, from summaries that change nothing, with the summary of each method that they call outside
-# of the cycle, until no summary changes. A summary only grows, so this ends. A round goes from the last method to the first one, and each
-# round continues the solutions of the round before. The answer is "" when a question that it needs waits for it: then nothing is known.
+# of the cycle, until no summary changes. A summary only grows, and a method of the cycle is not known to end from the start, so this ends. A
+# round goes from the last method to the first one, and each round continues the solutions of the round before. The answer is "" when a
+# question that it needs waits for it: then nothing is known.
 function compute_cycle_facts(program::Program, slot::Int)
     members = read_lines(program, ask(program, ASK_CYCLE, slot))
     if program.needed != 0

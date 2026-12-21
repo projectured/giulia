@@ -90,7 +90,7 @@ function collect_answers(questions)
     end
     get_number(kind, slot) = Compiler.get_question!(program, kind, Compiler.get_number!(program.names, slot))
     waiting = [get_number(Giulia.get_answer_kind(slot), slot) for slot in keys(questions.known.definitions)]
-    append!(waiting, (get_number(kind, slot) for slot in keys(questions.known.definitions) if endswith(slot, ')') for kind in (Compiler.ASK_CODE, Compiler.ASK_SUMMARY, Compiler.ASK_READS_ONLY, Compiler.ASK_NO_OUTSIDE_EFFECT)))
+    append!(waiting, (get_number(kind, slot) for slot in keys(questions.known.definitions) if endswith(slot, ')') for kind in (Compiler.ASK_CODE, Compiler.ASK_SUMMARY, Compiler.ASK_READS_ONLY, Compiler.ASK_NO_OUTSIDE_EFFECT, Compiler.ASK_ENDS)))
     foreach(number -> Compiler.find_answer!(program, number), waiting)
     while !isempty(waiting)
         number = pop!(waiting)
@@ -112,7 +112,7 @@ function read_facts(questions)
     slots = [slot for slot in keys(questions.known.definitions) if endswith(slot, ')')]
     read_values(kind) = [Compiler.read_fact_value(get_answer(program, kind, slot)) for slot in slots]
     return (; cycles = get_answer(program, Compiler.ASK_CYCLES, "module"), reads_only = read_values(Compiler.ASK_READS_ONLY),
-            no_outside_effect = read_values(Compiler.ASK_NO_OUTSIDE_EFFECT),
+            no_outside_effect = read_values(Compiler.ASK_NO_OUTSIDE_EFFECT), ends = read_values(Compiler.ASK_ENDS),
             fields = [Compiler.read_fact_fields(get_answer(program, Compiler.ASK_READS_ONLY, slot)) for slot in slots])
 end
 
@@ -147,7 +147,8 @@ the fields of a struct, and have an effect outside of the program. An edit of su
 functions without an error, so a fact of a cycle is also a yes or a no. The function can make a call that selects its method when the program
 runs. It can declare that it has an effect outside of the program, or that it has none, and it can declare what it changes: nothing, or some of
 its arguments and of the fields. So a declaration counts in some functions, is not needed in others, and is an error against what the compiler
-finds.
+finds. The function can have a loop: a `for` over its array, with a body that changes the array or not, or a `while`. So a function in no
+cycle of calls ends, or is not known to end.
 """
 function make_ring_definition(random)
     callees = ["r$(rand(random, 1:RING_SIZE))" for _ in 1:rand(random, 0:2)]
@@ -169,8 +170,14 @@ function make_ring_definition(random)
     selection = rand(random) < 0.25 ? " sources = Source[]\n push!(sources, Fixed(count))\n count = count + read_source(sources[1])\n" : ""
     value = isempty(callees) ? "count" : join(("$callee(values, tally, count - 1)" for callee in callees), " + ")
     name = "r$(rand(random, 1:RING_SIZE))"
+    # The loop comes from the other parts of the text, and takes no random number: the random edits of a seed stay as they are. A loop that
+    # changes its array comes only when the function has the write of `values` too, so each declaration stays right or wrong.
+    chance = sum(codeunits(string(write, field_write, effect, declaration, writes, selection, value, name))) % 100 / 100
+    loop = chance < 0.15 ? " for value in values\n  count = count + value\n end\n" :
+           chance < 0.3 && !isempty(write) ? " for value in values\n  push!(values, value)\n end\n" :
+           chance < 0.4 ? " while count > 3\n  count = count - 1\n end\n" : ""
     return "function $name(values::Vector{Int}, tally::Tally, count::Int)::Int\n$declaration$writes if count <= 0\n  return 0\n end\n" *
-           "$write$field_write$effect$selection return $value\nend"
+           "$loop$write$field_write$effect$selection return $value\nend"
 end
 
 "The programs whose definitions the edits take. The same name has another type in each one."
@@ -183,12 +190,13 @@ of an empty program. Return how many answers were compared, and how many edits g
 to do: the edits that changed the cycles of calls, and as sums over the edits the functions, those in a cycle, those that can change an
 argument, those with an effect outside of the program, those about which nothing is known, and those whose declaration gives the fact "no effect
 outside of the program" its value, a yes or a no. For the fact "reads only", return the functions that can change a field, and those whose
-declaration gives the fact its value: `reads_only` a yes, and `writes` a no.
+declaration gives the fact its value: `reads_only` a yes, and `writes` a no. For the fact "ends", return the functions that end, and those that
+are not known to end.
 """
 function compare_questions(random, edit_count)
     questions, answers, different, limit = Giulia.Questions(), 0, 0, ""
     cycles, cycle_edits, functions, in_cycles, changes, effects, unknown = "", 0, 0, 0, 0, 0, 0
-    declared_yes, declared_no, field_changes, declared_reads, declared_writes = 0, 0, 0, 0, 0
+    declared_yes, declared_no, field_changes, declared_reads, declared_writes, ended, not_ended = 0, 0, 0, 0, 0, 0, 0
     programs = make_programs(random)
     try
         for _ in 1:edit_count
@@ -238,13 +246,15 @@ function compare_questions(random, edit_count)
             field_changes += count(!isempty, facts.fields)
             declared_reads += count(==(Compiler.FACT_DECLARED_YES), facts.reads_only)
             declared_writes += count(==(Compiler.FACT_DECLARED_NO), facts.reads_only)
+            ended += count(==(Compiler.FACT_YES), facts.ends)
+            not_ended += count(==(Compiler.FACT_UNKNOWN), facts.ends)
         end
     finally
         # The next random edits start from the same compiler.
         foreach(index -> switch_compiler!(questions, index), findall(IS_CHANGED))
     end
     return (; answers, different, cycle_edits, functions, in_cycles, changes, effects, unknown, declared_yes, declared_no, field_changes,
-            declared_reads, declared_writes)
+            declared_reads, declared_writes, ended, not_ended)
 end
 
 set_copy_limit!((; program), limit) =

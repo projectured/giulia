@@ -12,6 +12,8 @@ const STEP_HOLD = 5                          # the objects that the method made 
 const STEP_CALL = 6                          # the target, which can be 0, is the result of a call of a method with some values
 const STEP_RETURN = 7                        # the result can be the objects of the source
 const STEP_EFFECT = 8                        # a function of the language with an effect; the source is its name, and the slot is that of a C function
+const STEP_FOR = 9                           # a `for` over the elements of the source, an array; the target is the last step of its body
+const STEP_WHILE = 10                        # a `while`
 
 # An object of the solution is an argument, the parts of an argument, or the objects that the method made. The object `n` is the bit `n - 1` of a
 # number: the argument `n` is the object `n`, its parts are the object `n + ARGUMENT_LIMIT`, and the objects that the method made are the last
@@ -44,7 +46,8 @@ end
 const FACT_READS_ONLY = 1                    # the method changes no object of its arguments, and not the memory of the run; a no has the
                                              # objects and the fields that the method can change
 const FACT_NO_OUTSIDE_EFFECT = 2             # the method has no effect outside of the program: it reaches no C function without the pure declaration
-const FACT_COUNT = 2
+const FACT_ENDS = 3                          # each call of the method ends: each loop has a last pass, and each method that it calls ends
+const FACT_COUNT = 3
 
 const FACT_YES = 1
 const FACT_NO = 2
@@ -60,7 +63,8 @@ const READS_ONLY_WORD = "reads_only"
 const WRITES_WORD = "writes"
 
 # The objects are known as a whole, and "reads only" is unknown when they are not, because the objects are its data. Each other fact has an
-# unknown of its own, and a step that shows a no is stronger than a call about which nothing is known.
+# unknown of its own, and a step that shows a no is stronger than a call about which nothing is known. The fact "ends" has no step that shows
+# a no: the compiler can not say that a loop has no last pass.
 mutable struct Summary
     is_known::Bool                           # false when a method that it reaches has an error, or when a cycle of questions has no answer
     changed::Int                             # the objects of the arguments that the method can change
@@ -85,13 +89,14 @@ mutable struct FactSolution
     has_effect::Bool
     is_known::Bool                           # the objects are known
     is_effect_known::Bool                    # each call says whether it has an effect outside of the program
+    is_end_known::Bool                       # each loop has a last pass, and each called method ends
     arguments::Int                           # the objects of the arguments and of their parts
     causes::Vector{Int}                      # for each fact, the first step that made it no, or 0
     unknown_causes::Vector{Int}              # for each fact, the first call that made it unknown, or 0
 end
 
 function make_local_facts(argument_count::Int, value_count::Int)
-    return LocalFacts(true, argument_count, value_count, Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], String[], [0, 0], 0, String[])
+    return LocalFacts(true, argument_count, value_count, Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], String[], [0, 0, 0], 0, String[])
 end
 
 # The fact that a word of a `declares` names, or 0 for a word that names none.
@@ -142,15 +147,16 @@ end
 
 # The summary of a method about which nothing is known.
 function make_unknown_summary()
-    return Summary(false, 0, 0, String[], 0, 0, false, [FACT_UNKNOWN, FACT_UNKNOWN], [0, 0])
+    return Summary(false, 0, 0, String[], 0, 0, false, [FACT_UNKNOWN, FACT_UNKNOWN, FACT_UNKNOWN], [0, 0, 0])
 end
 
-# The summary at the start of a solution: the method changes nothing, and each fact is yes. Nothing is known when the method has an error.
+# The summary at the start of the solution of a cycle of calls: the method changes nothing, and it has no effect outside of the program. It is
+# not known to end: a method of a cycle ends only when something outside of the cycle says so. Nothing is known when the method has an error.
 function make_first_summary(is_known::Bool)
     if !is_known
         return make_unknown_summary()
     end
-    return Summary(true, 0, 0, String[], 0, 0, false, [FACT_YES, FACT_YES], [0, 0])
+    return Summary(true, 0, 0, String[], 0, 0, false, [FACT_YES, FACT_YES, FACT_UNKNOWN], [0, 0, 0])
 end
 
 function has_outside_effect(summary::Summary)
@@ -347,6 +353,9 @@ function add_statement_steps!(facts::LocalFacts, checker::FunctionChecker, state
     if kind == NODE_ASSIGNMENT
         add_assignment_steps!(facts, checker, statement)
     elseif kind == NODE_IF || kind == NODE_WHILE
+        if kind == NODE_WHILE
+            add_step!(facts, STEP_WHILE, 0, 0, statement)
+        end
         add_value_steps!(facts, checker, statement.children[1])
         for index in 2:length(statement.children)
             add_block_steps!(facts, checker, statement.children[index])
@@ -399,18 +408,28 @@ function describe_field(checker::FunctionChecker, node::Node)
     return combine_texts([get_text(names, type), ".", get_text(names, name)])
 end
 
+# A `for` over a range has a last pass, so it has no step of its own. A `for` over an array has a step with the array and with the last step of
+# its body, because the body can give the array more elements.
 function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     values = node.children[1]
+    loop = 0
     if values.kind == NODE_CALL && values.name == NAME_COLON
         add_value_steps!(facts, checker, values.children[1])
         add_value_steps!(facts, checker, values.children[2])
     else
         array = add_value_steps!(facts, checker, values)
+        if array != 0
+            add_step!(facts, STEP_FOR, 0, array, node)
+            loop = length(facts.kinds)
+        end
         if array != 0 && can_hold_object(checker.program, checker.variable_types[node.target])
             add_step!(facts, STEP_LOAD, node.target, array, node)
         end
     end
     add_block_steps!(facts, checker, node.children[2])
+    if loop != 0
+        facts.targets[loop] = length(facts.kinds)
+    end
 end
 
 # Add the steps of a value, and return the value, or 0 when it can hold no object.
@@ -683,7 +702,7 @@ function make_summary(facts::LocalFacts, solution::FactSolution)
             held = compute_reach(solution, solution.contents[MADE_OBJECT]) & arguments
         end
         summary = Summary(true, solution.changed & arguments, solution.array_changed & arguments, copy(solution.fields), solution.result & arguments,
-                          held, solution.changes_run, [FACT_YES, FACT_YES], [0, 0])
+                          held, solution.changes_run, [FACT_YES, FACT_YES, FACT_YES], [0, 0, 0])
         if summary.changed != 0 || summary.changes_run
             summary.values[FACT_READS_ONLY] = FACT_NO
             summary.causes[FACT_READS_ONLY] = solution.causes[FACT_READS_ONLY]
@@ -707,6 +726,11 @@ function make_summary(facts::LocalFacts, solution::FactSolution)
         summary.causes[FACT_NO_OUTSIDE_EFFECT] = solution.unknown_causes[FACT_NO_OUTSIDE_EFFECT]
     else
         summary.values[FACT_NO_OUTSIDE_EFFECT] = FACT_YES
+    end
+    summary.values[FACT_ENDS] = FACT_UNKNOWN
+    summary.causes[FACT_ENDS] = solution.unknown_causes[FACT_ENDS]
+    if solution.is_end_known
+        summary.values[FACT_ENDS] = FACT_YES
     end
     return summary
 end
@@ -895,8 +919,8 @@ end
 
 # The start of a solution: each argument is its own object, which holds the object of its parts, and the parts hold their own object.
 function make_fact_solution(facts::LocalFacts)
-    solution = FactSolution(Int[], Int[], 0, 0, String[], 0, false, false, facts.is_known, facts.is_known, compute_argument_bits(facts.argument_count),
-                            [0, 0], [0, 0])
+    solution = FactSolution(Int[], Int[], 0, 0, String[], 0, false, false, facts.is_known, facts.is_known, facts.is_known,
+                            compute_argument_bits(facts.argument_count), [0, 0, 0], [0, 0, 0])
     for value in 1:facts.value_count
         bits = 0
         if value <= facts.argument_count
@@ -927,6 +951,62 @@ function solve_local_facts!(solution::FactSolution, facts::LocalFacts, summaries
             end
         end
     end
+    find_end_cause!(solution, facts, summaries)
+end
+
+# Find the first step that lets the compiler not say that the method ends: a `while`, a `for` over an array that its body can change, a C
+# function without the pure declaration, which can wait for the outside, and a call of a method that is not known to end. The methods of a
+# cycle of calls start as not known to end, so each one stays so through its call of another one. The objects of the solution are complete
+# here, so the steps of a body say what the body can change.
+function find_end_cause!(solution::FactSolution, facts::LocalFacts, summaries::Vector{Summary})
+    solution.is_end_known = facts.is_known
+    solution.unknown_causes[FACT_ENDS] = 0
+    for step in 1:length(facts.kinds)
+        if solution.is_end_known && is_end_unknown(solution, facts, summaries, step)
+            solution.is_end_known = false
+            solution.unknown_causes[FACT_ENDS] = step
+        end
+    end
+end
+
+function is_end_unknown(solution::FactSolution, facts::LocalFacts, summaries::Vector{Summary}, step::Int)::Bool
+    kind = facts.kinds[step]
+    if kind == STEP_WHILE
+        return true
+    elseif kind == STEP_EFFECT
+        return facts.sources[step] == NAME_CCALL
+    elseif kind == STEP_CALL
+        value = summaries[facts.places[step]].values[FACT_ENDS]
+        return value != FACT_YES && value != FACT_DECLARED_YES
+    elseif kind == STEP_FOR
+        writes = compute_array_writes(solution, facts, summaries, step + 1, facts.targets[step])
+        return !solution.is_known || can_change_array(writes, solution.values[facts.sources[step]])
+    end
+    return false
+end
+
+# Whether a write of an array that can be some objects can change an array that can be other objects. All objects that the method made are one
+# object, so two of them can be one array. Two objects from outside of the method can be one array too: a caller can give one array for two
+# arguments, and an argument can be a part of another one. An array that the method made is never an object from outside.
+function can_change_array(writes::Int, array::Int)
+    outside = MADE_BIT - 1
+    if (writes & outside) != 0 && (array & outside) != 0
+        return true
+    end
+    return (writes & array & MADE_BIT) != 0
+end
+
+# The objects that the steps from `first` to `last` can change with a write of an array.
+function compute_array_writes(solution::FactSolution, facts::LocalFacts, summaries::Vector{Summary}, first::Int, last::Int)
+    objects = 0
+    for step in first:last
+        if facts.kinds[step] == STEP_STORE && facts.fields[step] == ""
+            objects = objects | solution.values[facts.targets[step]]
+        elseif facts.kinds[step] == STEP_CALL
+            objects = objects | compute_called_objects(solution, facts, step, summaries[facts.places[step]].array_changed)
+        end
+    end
+    return objects
 end
 
 # Do what a step says. Return whether it added an object.
@@ -938,7 +1018,7 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
         return apply_call!(solution, facts, step, summaries[facts.places[step]])
     elseif kind == STEP_EFFECT
         return apply_effect!(solution, step, source)
-    elseif !solution.is_known
+    elseif !solution.is_known || kind == STEP_FOR || kind == STEP_WHILE
         return false
     elseif kind == STEP_COPY
         return add_value_bits!(solution, target, solution.values[source])
@@ -1122,7 +1202,7 @@ end
 # A summary for a call about which nothing is known, for a rule: the call changes nothing that the compiler knows, and its result can be or
 # hold each object that the call reaches.
 function make_reaching_summary()
-    return Summary(true, 0, 0, String[], 0 - 1, 0 - 1, false, [FACT_UNKNOWN, FACT_UNKNOWN], [0, 0])
+    return Summary(true, 0, 0, String[], 0 - 1, 0 - 1, false, [FACT_UNKNOWN, FACT_UNKNOWN, FACT_UNKNOWN], [0, 0, 0])
 end
 
 # The objects that some objects hold.
