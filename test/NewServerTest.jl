@@ -1832,6 +1832,9 @@ end
                     @test read(path, String) == "# mine\n" * text
                     write(joinpath(files, Giulia.HASH_FILE), Giulia.UNFINISHED_HASH)
                     @test save() == "{\"program\": 6, \"written\": [\"hash\", \"main.gl\"], \"deleted\": [\"new.gl\"]}\n"
+                    # A save that ended after it opened the file `hash` and before it wrote the text leaves an empty file.
+                    write(joinpath(files, Giulia.HASH_FILE), ""), write(path, "")
+                    @test save() == "{\"program\": 6, \"written\": [\"hash\", \"main.gl\"], \"deleted\": []}\n"
                     rm(joinpath(files, Giulia.HASH_FILE))
                     @test save() == "{\"error\": \"no `giulia save` wrote the files in <folder>: main.gl, numbers; use a folder without such files\"}\n"
                     @test startswith(last(send("save", "main", joinpath(path, "sub"))), "{\"error\": \"the folder $path/sub can not have the files: ")
