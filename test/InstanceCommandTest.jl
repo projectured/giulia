@@ -533,7 +533,7 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         with_instance_server() do send, server, folder
             ask_json(send, "start", "main", "a"), ask_json(send, "start", "main", "b", "--no-backup")
             answer = ask_json(send, "start", "main", "a")
-            @test (answer["code"], answer["error"]) == (1, "the instance a can not start: an instance with this name exists")
+            @test (answer["code"], answer["error"]) == (1, "an instance with the name a exists")
             ask_json(send, "evaluate", "a", "table = make_table(2)\ncount = 3")
             list = ask_json(send, "instances")["instances"]
             @test [entry["name"] for entry in list] == ["a", "b"]
@@ -750,19 +750,20 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
-    @testset "an agent that leaves during a copy leaves a whole copy or none" begin
+    @testset "an agent that leaves during a start or a copy leaves a whole instance or none" begin
         with_instance_server() do send, server, folder
             ask_json(send, "start", "main", "a")
             ask_json(send, "evaluate", "a", "table = make_table(3)")
-            for index in 1:12
-                client = run(pipeline(ignorestatus(`$(joinpath(folder, "giulia")) copy-instance a copy-$index`); stdout = devnull); wait = false)
+            for index in 1:12, arguments in (["copy-instance", "a", "copy-$index"], ["start", "main", "new-$index"])
+                client = run(pipeline(ignorestatus(`$(joinpath(folder, "giulia")) $arguments`); stdout = devnull); wait = false)
                 sleep(0.001 * index)
                 kill(client, Base.SIGKILL)
                 wait(client)
             end
-            # Each socket file leads to an instance with the table, also after the server deleted those of the copies that never started.
-            list_answers() = [ask_json(send, "evaluate", name, "table") for name in readdir(joinpath(folder, "instances"))]
-            @test wait_until(() -> all(answer -> get(answer, "value", "") == "Table([1, 2, 3])", list_answers()))
+            # Each socket file leads to an instance, also after the server deleted those of the instances that never started. Each copy has the table.
+            list_answers(start, code) = [ask_json(send, "evaluate", name, code) for name in readdir(joinpath(folder, "instances")) if startswith(name, start)]
+            @test wait_until(() -> all(answer -> get(answer, "value", "") == "Table([1, 2, 3])", list_answers("copy", "table")))
+            @test wait_until(() -> all(answer -> get(answer, "value", "") == "2", list_answers("", "1 + 1")))
             @test ask_json(send, "evaluate", "a", "table")["value"] == "Table([1, 2, 3])"
         end
     end

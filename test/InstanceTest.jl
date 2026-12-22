@@ -283,18 +283,18 @@ end
 
 """
 Start an instance. A run process with test points stops at the points that `points` names, in its second request, as `2,13`. `control` is
-the file that the instance gets as its control socket, or `nothing`.
+the file that the instance gets as its control socket, or `nothing`. The tests make the socket that listens, as the server does.
 """
 function start_instance(compiled::CompiledProgram; has_backup = true, memory_limit = 2^30, runtime = get_runtime_path(), points = "",
                         control = nothing, name = "a", branch = "main")
     path = joinpath(INSTANCE_FOLDER, "instance-$(INSTANCE_COUNT[] += 1)")
-    input, output = Pipe(), Pipe()
+    input, output, listener = Pipe(), Pipe(), listen_at(path)
     command = addenv(`$runtime run-instance $(compiled.code_path)`, "GIULIA_TEST_POINTS" => points)
-    process = run(command, input, output, stderr, (control === nothing ? () : (RawFD(control),))...; wait = false)
-    close(input.out)
-    close(output.in)
+    process = run(command, input, output, stderr, RawFD(listener), (control === nothing ? () : (RawFD(control),))...; wait = false)
+    foreach(close, (input.out, output.in))
+    close_descriptor(listener)
     # The program 1 of the code file 1, and the safety level 2, which only the server reads.
-    header = Int64[length(compiled.slot_numbers), length(compiled.offsets), memory_limit, has_backup, control === nothing ? -1 : 3, 1, 1, 2]
+    header = Int64[length(compiled.slot_numbers), length(compiled.offsets), memory_limit, has_backup, control === nothing ? -1 : 4, 3, 1, 1, 2]
     for (slot, offset) in compiled.offsets
         push!(header, compiled.slot_numbers[slot], offset)
     end
@@ -302,7 +302,7 @@ function start_instance(compiled::CompiledProgram; has_backup = true, memory_lim
     push!(header, length(type_slots))
     write(input, header)
     foreach(slot -> (write(input, Int64(compiled.slot_numbers[slot])); write_instance_text(input, get_type_name(compiled, slot))), type_slots)
-    foreach(text -> write_instance_text(input, text), (path, name, branch))
+    foreach(text -> write_instance_text(input, text), (name, branch))
     close(input)
     @test read(output, UInt8) == UInt8('r')
     close(output)
@@ -336,7 +336,7 @@ function make_control_pair()
 end
 
 """
-The file of a new socket that listens at a path, as the server makes one for a copy. Julia deletes the path of a socket that it closes, so this is no socket
+The file of a new socket that listens at a path, as the server makes one for an instance. Julia deletes the path of a socket that it closes, so this is no socket
 of Julia.
 """
 function listen_at(path)

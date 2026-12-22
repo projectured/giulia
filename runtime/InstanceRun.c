@@ -27,9 +27,9 @@
 //
 // The numbers are 64 bits. A text is the number of its bytes and then the bytes.
 //   the start, on the input: the count of the slots and of the entries; the memory limit; 1 when the instance makes a copy; the file of the
-//              control socket, or -1; the number of the program and of its code file; the safety level of its code; a slot and an offset
-//              for each entry; the texts of the path of the socket, of the name of the instance and of its branch. The instance writes one
-//              byte to its output when it listens.
+//              control socket, or -1; the file of the socket that listens; the number of the program and of its code file; the safety level of
+//              its code; a slot and an offset for each entry; the name of the instance and its branch. The instance writes one byte to its
+//              output when it takes requests.
 // A request is the number of its bytes and then the bytes:
 //   evaluate:  1; the count of the slots, which can grow; the count of the new entries, and a slot and an offset for each, such as the
 //              description of a type that the program did not make before; the offset of the code of the request; the time limit;
@@ -69,14 +69,12 @@
 #include <string.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
-#include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
 enum { REQUEST_EVALUATE = 1, REQUEST_FORGET = 2, REQUEST_STATE = 3, REQUEST_STOP = 4, REQUEST_UPDATE = 5, REQUEST_COPY = 6 };
 enum { REFUSED = -1 };                  // the outcome of a request that does not fit the instance
-enum { CONNECTION_WAIT = 8 };           // connections that wait for the one that the instance serves
 #define REQUEST_LIMIT ((int64_t)1 << 30)        // bytes
 #define SLOT_LIMIT ((int64_t)1 << 24)
 
@@ -887,21 +885,6 @@ static bool copy_instance(int connection, Reader *reader) {
 
 // ---------------------------------------------------------------------------------------------------------------------------------- connections
 
-static int listen_on(const Text *path) {
-    struct sockaddr_un address = {.sun_family = AF_UNIX};
-    if (path->count == 0 || path->count >= (int64_t)sizeof address.sun_path) fail("the path of the socket is too long");
-    memcpy(address.sun_path, path->bytes, path->count);
-    int file = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    if (file < 0) fail("cannot make a socket");
-    if (bind(file, (struct sockaddr *)&address, sizeof address) < 0) {
-        if (errno != EADDRINUSE) fail("cannot give the socket its path");
-        errno = 0;
-        fail("an instance with this name exists");
-    }
-    if (listen(file, CONNECTION_WAIT) < 0) fail("cannot listen on the socket");
-    return file;
-}
-
 // Wait until a file can be read or the control socket ends the instance. Return false for the end.
 static bool wait_for(int file) {
     struct pollfd sources[2] = {{.fd = file, .events = POLLIN}, {.fd = control, .events = POLLIN}};
@@ -947,7 +930,7 @@ static void close_standard_files(void) {
 _Noreturn void run_instance(const char *code_path) {
     signal(SIGCHLD, SIG_DFL);
     signal(SIGPIPE, SIG_IGN);           // a client or a copy that is gone is no fault of the instance
-    int64_t header[8];
+    int64_t header[9];
     read_request(header, sizeof header);
     program = open_program(code_path, header[0]);
     read_entries(&program, STDIN_FILENO, header[1]);
@@ -955,14 +938,12 @@ _Noreturn void run_instance(const char *code_path) {
     prepare_calls(header[2]);
     has_backup = header[3] != 0;
     control = (int)header[4];
-    program_number = header[5];
-    code_file_number = header[6];
-    safety_level = header[7];
-    Text *path = read_text();
+    listener = (int)header[5];
+    program_number = header[6];
+    code_file_number = header[7];
+    safety_level = header[8];
     instance_name = read_text();
     branch = read_text();
-    listener = listen_on(path);
-    free(path);
     keep_region();
     clock_gettime(CLOCK_MONOTONIC, &start_time);
     write_bytes(STDOUT_FILENO, "r", 1);

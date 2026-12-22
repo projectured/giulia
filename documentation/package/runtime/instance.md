@@ -151,8 +151,7 @@ giulia stop try
 - **The copy searches its memory first,** and gives back each page without a live value. The instance writes into its own pages from then on, so
   each page that the copy keeps can cost the machine a page. A search moves no value out of a page, so a page with one live value stays.
 - **The server knows the copy by its pair of sockets,** and not by its process, because the instance is the parent of the copy. When each process with the
-  other end closed it, the server deletes the socket file. The server also makes this file, together with its row. So a copy that never started, or an agent
-  that left, leaves nothing behind.
+  other end closed it, the server deletes the socket file. So a copy that never started, or an agent that left, leaves nothing behind.
 - **A copy lives until `giulia stop`,** and has no pause of one hour. It also ends with its branch and with the server. The end of the instance does not
   reach it.
 - **A copy is refused** when the machine has less free memory (`MemAvailable`) than the process of the instance uses (`Rss`), because the copy can need
@@ -209,8 +208,9 @@ An instance with `--no-backup` answers `0` to `DROP`, and keeps the variables th
 | the memory for a copy | the free memory of the machine is at least the memory of the process of the instance, with `GIULIA_COPY_RESERVE` megabytes besides |
 | the answer of `instances` | waits 200 ms for each instance; one that runs a request shows `"busy": true` |
 
-The store keeps nothing of an instance. Its socket file is `instances/<name>` in the folder of the store, and the server deletes these files when
-it starts.
+The store keeps nothing of an instance. Its socket file is `instances/<name>` in the folder of the store. The server makes this file in one step with the row of
+the instance in its table, and the instance gets the open socket. The server deletes the file when the last process of the instance ended, and it deletes all
+of these files when it starts. So each file has a row at each time, also when the agent of a `start` or of a copy leaves in the middle.
 
 ## The tests
 
@@ -227,8 +227,6 @@ A build of `giulia` with `-DTEST_POINTS` stops the instance at the points that t
 
 - The code of a request can send only the commands that read or change the program of a branch, and it changes only the branch of its instance.
 - After `collect` wrote a new code file, an instance takes no new code. The answer says so, and the agent starts a new instance.
-- When the agent of a `start` leaves right after the instance made its socket file, the instance ends and the file stays. Its name is then taken until the
-  server starts again. A copy does not have this fault, because the server makes its file.
 - An update looks at the types of the structs, and not at the real values
   ([decision 51](../../design/architecture-decisions.md#51-an-update-looks-at-the-real-values) is planned).
 - An instance has one thread and no background tasks

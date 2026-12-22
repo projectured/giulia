@@ -8,7 +8,6 @@ const INSTANCE_NAME_LIMIT = 64               # bytes, because a name is a part o
 const INSTANCE_MEMORY_LIMIT = 4294967296     # `MEMORY_LIMIT` of `runtime/Runtime.h`
 const INSTANCE_TIME_LIMIT = 10000000         # microseconds of processor time for a request
 const INSTANCE_WAIT = 200                    # milliseconds that `instances` waits for the state of an instance; one that runs a request does not answer
-const INSTANCE_CONTROL = 3                   # the file of the end of the pair in the instance
 const INSTANCE_EVALUATE = 1                  # the kinds of the requests of an instance
 const INSTANCE_FORGET = 2
 const INSTANCE_STATE = 3
@@ -26,7 +25,7 @@ const PRINT_LIMIT = 10000                   # the bytes of a print that an answe
 const PRINT_START = 5000                    # the most bytes of the start and of the end of a longer print that an answer shows
 const PRINT_END = 4950
 const CODE_FILE_REFUSAL = "collect wrote a new code file after the start of the instance, so the instance can not take new code; start a new instance"
-const INSTANCE_CONNECTION_WAIT = 8           # connections that wait for the one that a copy serves, as `CONNECTION_WAIT` of `runtime/InstanceRun.c`
+const INSTANCE_CONNECTION_WAIT = 8           # connections that wait for the one that an instance serves
 const ERROR_ADDRESS_USED = 98                # `EADDRINUSE`
 const CONNECTION_RESET = 104                 # `ECONNRESET`: the instance ended before it read the whole request
 
@@ -64,8 +63,8 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------- the commands
 
-# Start an instance with the program of a branch, at a safety level or at that of the process. The copy of the holder gives the server its process and the end
-# of a pair of sockets, so the server ends it after the pause and at its own end.
+# Start an instance with the program of a branch, at a safety level or at that of the process. The server gets its process and the end of a pair of sockets, so
+# it ends the instance after the pause and at its own end. The process waits for its start, which it gets after the server made its socket file.
 function answer_start(store::Store, holder::Holder, branch::String, name::String, has_backup::Bool, level::Int)
     reason = check_instance_name(name)
     if reason != ""
@@ -87,14 +86,16 @@ function answer_start(store::Store, holder::Holder, branch::String, name::String
         check_call(-1, "make the folder of the instances")
     end
     pair = make_socket_pair()
-    started = start_instance_process(make_code_path(file), pair[2])
+    listener = make_instance_socket()
+    started = start_instance_process(make_code_path(file), [pair[2], listener])
+    give_instance_to_server(store, holder, pair, listener, started.process, program, name, branch)
     close_file(pair[2])
+    close_file(listener)
     bytes = UInt8[]
     level = get_request_level(level)
-    for word in [0, 0, INSTANCE_MEMORY_LIMIT, make_flag(has_backup), INSTANCE_CONTROL, program, file, level, 0]
+    for word in [0, 0, INSTANCE_MEMORY_LIMIT, make_flag(has_backup), pair[2], listener, program, file, level, 0]
         append_word!(bytes, word)
     end
-    append_instance_text!(bytes, make_instance_path(name))
     append_instance_text!(bytes, name)
     append_instance_text!(bytes, branch)
     try_to_write(started.input, get_address(bytes), length(bytes))
@@ -102,9 +103,6 @@ function answer_start(store::Store, holder::Holder, branch::String, name::String
     ready = make_bytes(1)
     is_ready = read_bytes!(started.output, ready, 1, 1) == 1
     close_file(started.output)
-    # The server also needs the process of an instance that did not start, because only its parent can wait for its end.
-    send_message(holder.socket, [MESSAGE_INSTANCE, started.process, program, make_flag(is_ready), 0], combine_texts([name, "\n", branch]), [pair[1]], 0)
-    close_file(pair[1])
     if !is_ready
         message = read_memory_file(started.errors)
         if message == ""
@@ -130,6 +128,23 @@ function answer_start(store::Store, holder::Holder, branch::String, name::String
     return make_answer(true, writer)
 end
 
+# Give the server a new instance: its process, or 0 for a copy, whose process starts later, the end of its pair, and its socket. The server gives the socket the
+# path of the name, and answers on the pair before the instance has the other end.
+function give_instance_to_server(store::Store, holder::Holder, pair::Vector{Int}, listener::Int, process::Int, program::Int, name::String, branch::String)
+    send_message(holder.socket, [MESSAGE_INSTANCE, process, program, 0, 0], combine_texts([name, "\n", branch]), [pair[1], listener], 0)
+    close_file(pair[1])
+    word = make_bytes(8)
+    if read_bytes!(pair[2], word, 1, 8) != 8
+        refuse_request(store, "the server takes no new instance now; try again")
+    end
+    fault = take_instance_number!(InstanceReader(word, 0))
+    if fault == ERROR_ADDRESS_USED
+        refuse_request(store, combine_texts(["an instance with the name ", name, " exists"]))
+    elseif fault != 0
+        refuse_request(store, combine_texts(["the server can not make the socket file of the instance ", name, ": error ", make_number_text(fault)]))
+    end
+end
+
 # The row of an instance in the server has its name, a line end and its branch.
 function check_instance_text(store::Store, name::String, branch::String)
     if ncodeunits(name) + 1 + ncodeunits(branch) > BRANCH_LIMIT
@@ -153,18 +168,7 @@ function answer_copy(store::Store, holder::Holder, name::String, copy::String)
     check_copy_memory(store, name, state.process)
     pair = make_socket_pair()
     listener = make_instance_socket()
-    send_message(holder.socket, [MESSAGE_COPY, 0, state.program, 0, 0], combine_texts([copy, "\n", state.branch]), [pair[1], listener], 0)
-    close_file(pair[1])
-    word = make_bytes(8)
-    if read_bytes!(pair[2], word, 1, 8) != 8
-        refuse_request(store, "the server takes no copy of an instance now; try again")
-    end
-    fault = take_instance_number!(InstanceReader(word, 0))
-    if fault == ERROR_ADDRESS_USED
-        refuse_request(store, combine_texts(["an instance with the name ", copy, " exists"]))
-    elseif fault != 0
-        refuse_request(store, combine_texts(["the server can not make the socket file of the copy: error ", make_number_text(fault)]))
-    end
+    give_instance_to_server(store, holder, pair, listener, 0, state.program, copy, state.branch)
     bytes = UInt8[]
     append_word!(bytes, INSTANCE_COPY)
     append_instance_text!(bytes, copy)
@@ -983,9 +987,9 @@ function make_instance_path(name::String)
     return combine_texts([INSTANCE_FOLDER, "/", name])
 end
 
-# Start the run process of an instance beside the server, with a pipe for its input and one for its output, a file in memory for its messages, and the end
-# of a pair as its control socket.
-function start_instance_process(code_path::String, control::Int)
+# Start the run process of an instance beside the server, with a pipe for its input and one for its output, a file in memory for its messages, and files that
+# keep their numbers in it.
+function start_instance_process(code_path::String, files::Vector{Int})
     inputs = make_pipe()
     outputs = make_pipe()
     errors = make_memory_file()
@@ -1001,11 +1005,9 @@ function start_instance_process(code_path::String, control::Int)
         replace_file(0, inputs[1])
         replace_file(1, outputs[2])
         replace_file(2, errors)
-        if control == INSTANCE_CONTROL
-            # A file that already has the number keeps the mark that closes it at the start of the program.
-            ccall((:fcntl, LIBC), Int32, (Int32, Int32, Int32), Int32(control), Int32(2), Int32(0))
-        else
-            replace_file(INSTANCE_CONTROL, control)
+        for file in files
+            # `F_SETFD`: remove the mark that closes the file at the start of the program.
+            ccall((:fcntl, LIBC), Int32, (Int32, Int32, Int32), Int32(file), Int32(2), Int32(0))
         end
         ccall((:signal, LIBC), Int, (Int32, Int), Int32(13), 0)
         ccall((:execv, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}), program, addresses)
@@ -1041,7 +1043,9 @@ function listen_as_instance(listener::Int, name::String)
         return get_error_number()
     end
     if ccall((:listen, LIBC), Int32, (Int32, Int32), Int32(listener), Int32(INSTANCE_CONNECTION_WAIT)) != Int32(0)
-        return get_error_number()
+        reason = get_error_number()
+        delete_file(make_instance_path(name))
+        return reason
     end
     return 0
 end
