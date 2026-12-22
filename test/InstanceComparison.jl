@@ -238,6 +238,8 @@ function run_in_model(model, text, edit_answer)
     catch exception
         exception isa CrashException && return (outcome = "crashed", text = "", exception = "", state = before, edits = String[], is_no_value = false)
         type = string(typeof(exception))
+        exception isa ConditionError && return (outcome = "stopped", text = replace_invalid_bytes(exception.reason), exception = type, state = before, edits = String[],
+                                                is_no_value = false)
         exception isa ErrorException && return (outcome = "stopped", text = replace_invalid_bytes(exception.msg), exception = type, state = before, edits = String[], is_no_value = false)
         # The comparison `language` checks the reasons of these stops.
         exception isa Union{BoundsError,StringIndexError,Base.CodePointError,Base.InvalidCharError,DivideError,InexactError,DomainError,ArgumentError,

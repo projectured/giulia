@@ -1,9 +1,9 @@
-# The functions of the language that stock Julia does not have. Each module of a program gets them, so that the program runs in stock Julia too.
+# The functions and the type of the language that stock Julia does not have. Each module of a program gets them, so that the program runs in stock Julia too.
 
-using Giulia: add_condition_checks
+using Giulia: ConditionError, add_condition_checks
 
 """
-Give a module of a program `fix_address!` and `free_address!`, with a list of its own. Julia does not move a value, so a fix only keeps the value
+Give a module of a program the type `ConditionError`, and `fix_address!` and `free_address!` with a list of its own. Julia does not move a value, so a fix only keeps the value
 alive. The list lives as long as the module, and a run of the machine starts with an empty list. Only a program that does not free what it fixes
 sees this difference.
 """
@@ -25,5 +25,6 @@ function add_language_functions!(julia_module::Module)
     end
     Core.eval(julia_module, :(const fix_address! = $fix_address!))
     Core.eval(julia_module, :(const free_address! = $free_address!))
+    Core.eval(julia_module, :(const ConditionError = $ConditionError))
     return julia_module
 end

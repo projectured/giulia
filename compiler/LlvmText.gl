@@ -542,39 +542,23 @@ function write_result_conditions!(writer::LlvmWriter, type::Int, value::String)
     end
 end
 
-# End the run when a `provides` of the method is false. When the condition names the result, the second number of the fault is the address of
-# a record in the stack: the type number of the type of the result for `print_value`, and the value after it at the place 8 when the type has data.
-# A method that gives no value gives `nothing`, so its record has the type number of `Nothing`.
+# Throw a `ConditionError` when a `provides` of the method is false. When the condition names the result, the second number of the fault is the
+# address of the result as a value of an open type, and else that of `nothing`. A method that gives no value gives `nothing`.
 function write_result_check!(writer::LlvmWriter, statement::Node, is_good::String, place::Int, type::Int, value::String)
     note_node!(writer, statement)
     number = make_label_number!(writer)
     add_line!(writer, ["br i1 ", is_good, ", label %kept", number, ", label %broken", number])
     add_label!(writer, "broken", number)
-    second = "0"
-    if statement.name != 0
-        shown_type = type
-        if type == NAME_NOTHING
-            shown_type = NAME_NOTHING_TYPE
-        end
-        record_type = "{ i64 }"
-        value_type = ""
-        if has_data(writer.checker, shown_type)
-            value_type = get_llvm_type!(writer.checker, shown_type)
-            record_type = combine_texts(["{ i64, ", value_type, " }"])
-        end
-        record = add_value!(writer, ["alloca ", record_type])
-        add_line!(writer, ["store i64 ", get_type_number!(writer, shown_type), ", ptr ", record])
-        if value_type != ""
-            value_place = add_value!(writer, ["getelementptr ", record_type, ", ptr ", record, ", i32 0, i32 1"])
-            add_line!(writer, ["store ", value_type, " ", value, ", ptr ", value_place])
-        end
-        second = add_value!(writer, ["ptrtoint ptr ", record, " to i64"])
+    shown_type = type
+    if statement.name == 0 || type == NAME_NOTHING
+        shown_type = NAME_NOTHING_TYPE
     end
-    write_condition_stop!(writer, FAULT_PROVIDES, place, second)
+    shown_value = write_converted!(writer, value, shown_type, NAME_ANY)
+    write_condition_stop!(writer, FAULT_PROVIDES, place, add_value!(writer, ["ptrtoint ptr ", shown_value, " to i64"]))
     add_label!(writer, "kept", number)
 end
 
-# End the run when a `requires` of the method is false.
+# Throw a `ConditionError` when a `requires` of the method is false.
 function write_requires_check!(writer::LlvmWriter, statement::Node, is_good::String, place::Int)
     note_node!(writer, statement)
     number = make_label_number!(writer)
@@ -1170,7 +1154,7 @@ function write_machine_exception!(writer::LlvmWriter)
         for type in (NAME_EXCEPTION + 1):LAST_DEFINED_TYPE
             push!(numbers, get_type_number!(writer, type))
         end
-        for type in [NAME_STRING, NAME_INT, NAME_FLOAT64, NAME_FLOAT32]
+        for type in [NAME_STRING, NAME_INT, NAME_FLOAT64, NAME_FLOAT32, NAME_NOTHING_TYPE]
             push!(numbers, get_type_number!(writer, type))
         end
         append_text!(writer.constants, combine_texts(["@e\$0 = private unnamed_addr constant [", make_number_text(length(numbers)), " x i64] [i64 "]))

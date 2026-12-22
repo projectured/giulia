@@ -527,7 +527,11 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
             append_word!(bytes, 0)
             append_word!(bytes, length(layout.field_names))
             for index in 1:length(layout.field_names)
-                append_sized_text!(bytes, write_plain_names(programs, get_text(names, layout.field_names[index])))
+                name = ""
+                if index <= count_shown_fields(type, length(layout.field_names))
+                    name = write_plain_names(programs, get_text(names, layout.field_names[index]))
+                end
+                append_sized_text!(bytes, name)
                 append_word!(bytes, get_type_slot_number!(program, layout.field_types[index]))
             end
         else

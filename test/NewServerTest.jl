@@ -998,7 +998,7 @@ end
             "thrown" => (type, "$type(\\\"b\\\")"), "number" => ("Int", "7"), "domain" => ("DomainError", "DomainError(3, \\\"the domain\\\")"),
             "index" => ("BoundsError", "the index 2 is outside, the number of elements is 1"),
             "limit" => ("", "the exponent 30000 of a float is outside of -4096 to 24576, where Julia computes the power with `log` and `exp`, which the language does not have"),
-            "condition" => ("", "the caller broke `key != \\\"bad\\\"` of `$name(Vector{String}, String)`"))
+            "condition" => ("ConditionError", "the caller broke `key != \\\"bad\\\"` of `$name(Vector{String}, String)`"))
         ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("explain", "main", "test_thrown()"),
                                ask("rename", "main", "NotFound", "Missing"), ask("rename", "main", "find_key", "search_key"), ask("test", "main"),
                                ask("explain", "main", "test_thrown()")])

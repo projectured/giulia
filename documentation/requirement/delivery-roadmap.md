@@ -39,8 +39,8 @@ of the same plan).
 edit, the instances with their update, and code of an agent that reads and changes the program through the variable `program`
 ([the-tools-of-an-agent-are-functions.md](../../plan/pending/the-tools-of-an-agent-are-functions.md), steps 1 to 6).
 
-**The conditions of a method.** A method says what it requires and what it provides. A broken condition ends the run, and names the condition,
-the side that broke it and its values. A condition only reads, and the text of a condition or the option `--safety` sets one of three levels of
+**The conditions of a method.** A method says what it requires and what it provides. A broken condition ends the run, or a `catch` takes
+it as a `ConditionError`. The reason of the run names the condition, the side that broke it and its values. A condition only reads, and the text of a condition or the option `--safety` sets one of three levels of
 checks. An executable keeps the checks of its level, and the compiler checks the conditions of its own source
 ([a-method-says-what-it-requires-and-provides.md](../../plan/done/a-method-says-what-it-requires-and-provides.md)).
 

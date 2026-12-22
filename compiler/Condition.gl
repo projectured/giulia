@@ -205,8 +205,8 @@ function has_fault_slot(kind::Int)
     return has_fault_method(kind) || kind == FAULT_THROWN
 end
 
-# The type of the exception that Julia throws for a kind of fault, or 0 for a fault that is no exception: a limit of the language, and a broken
-# condition or declaration. `is_exception` of `runtime/Machine.c` has the same kinds. An exception of the kind `FAULT_THROWN` has its type in its slot.
+# The type of the exception of a kind of fault, or 0 for a fault that is no exception: a limit of the language, and a broken declaration, which is
+# a wrong fact and no end that a program can expect. `is_exception` of `runtime/Machine.c` has the same kinds. An exception of the kind `FAULT_THROWN` has its type in its slot.
 function get_exception_type(kind::Int)
     if kind == FAULT_ERROR || kind == FAULT_C_FUNCTION
         return NAME_ERROR_EXCEPTION
@@ -228,6 +228,8 @@ function get_exception_type(kind::Int)
         return NAME_INVALID_CHAR_ERROR
     elseif kind == FAULT_METHOD
         return NAME_METHOD_ERROR
+    elseif is_condition_fault(kind)
+        return NAME_CONDITION_ERROR
     end
     return 0
 end

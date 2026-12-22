@@ -70,7 +70,7 @@ const FAULT_DIVISION = 3
 const FAULT_NUMBER = 4                       # the number that does not fit, and 1 when its type has as many bits as the other type
 const FAULT_EMPTY_ARRAY = 5                  # `pop!` of an array without elements
 const FAULT_REQUIRES = 6                     # a `requires` that is false; the first number is the slot of the method and the place of the condition
-const FAULT_PROVIDES = 7                     # a `provides` that is false; the same, and the second number is the value that the method gives
+const FAULT_PROVIDES = 7                     # a `provides` that is false; the same, and the address of the value that the method gives
 const FAULT_C_FUNCTION = 9                   # a C function or its library that the system does not have
 const FAULT_FLOAT = 12                       # a float that is not whole or does not fit: its bits as a `Float64`, and two times the place of the
                                              # other type after `FIRST_TYPE`, and 1 more for a `Float32`

@@ -253,7 +253,6 @@ const char *get_fault_reason(int64_t *size);
 void run_tests(const char *code_path);
 void run_functions(const char *code_path);
 void run_instance(const char *code_path);
-void print_value(char **table, int64_t type, const char *value, char **text, size_t *size);
 void print_open_value(char **table, const char *place, char **text, size_t *size);
 // The print of the value of a request, which the server cuts after it shows the names that the agent sees: the first and the last bytes of the
 // print, the bytes of the whole print, and for each slot how often the print wrote the name of its type.

@@ -556,9 +556,13 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
             @test find_check_errors(read_field(type, field)) == Dict("f(Any)" => [(3, "the field $field of $type $reason")])
         end
         for (type, field) in ["BoundsError" => "a", "InexactError" => "func", "StringIndexError" => "index", "DomainError" => "val", "DomainError" => "msg",
-                              "ArgumentError" => "msg", "UndefKeywordError" => "var"]
+                              "ArgumentError" => "msg", "UndefKeywordError" => "var", "ConditionError" => "kind", "ConditionError" => "value"]
             @test isempty(find_check_errors(read_field(type, field)))
         end
+        condition = "is not for a program: it names the broken condition for the reason of the run"
+        @test find_check_errors(read_field("ConditionError", "condition")) == Dict("f(Any)" => [(3, "the field condition of ConditionError $condition")])
+        @test find_check_errors("function f()\n throw(ConditionError(:requires, 1))\nend") ==
+              Dict("f()" => [(2, "ConditionError takes no values yet: the field condition $condition")])
         for (call, field, reason) in [("BoundsError([1], 2)", "i", tuple), ("InexactError(:Int8, 300)", "args", tuple), ("MethodError(1, 2)", "f", value)]
             type = first(split(call, '('))
             @test find_check_errors("function f()\n throw($call)\nend") == Dict("f()" => [(2, "$type takes no values yet: the field $field $reason")])

@@ -17,12 +17,13 @@ typedef struct {
 } Field;
 
 // A type of one program. Its number is the same in both programs. A value of a struct that can change is an address, and `fields` lie there.
+// A field without a name comes after the others. It has a size, but no comparison and no text of a value shows it.
 typedef struct {
     const Text *name;
     enum TypeKind kind;
     int64_t size, alignment;            // of a value; 0 while they are not known
     int64_t element;                    // the type of the elements of an array
-    int64_t field_count;
+    int64_t field_count, shown_count;
     Field *fields;
 } Type;
 

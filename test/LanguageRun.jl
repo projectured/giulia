@@ -147,8 +147,8 @@ function describe_fault(program::CompiledProgram, slots, kind, first, text)
 end
 
 """
-The type of the exception that ended a run, as stock Julia names it. In the tests, Julia uses `error` for a fault that is no exception: a broken condition,
-a broken declaration, and `free_address!` of a value that is not fixed.
+The type of the exception that ended a run, as stock Julia names it. In the tests, Julia uses `error` for a fault that is no exception: a broken
+declaration, and `free_address!` of a value that is not fixed.
 """
 function find_exception_name(program::CompiledProgram, slots, kind, first)
     kind == 0 && return ""
@@ -172,6 +172,7 @@ end
 "The start of the reason that the language gives for an exception of stock Julia."
 function describe_in_julia(exception, program_module::Module)
     exception isa ErrorException && return exception.msg
+    exception isa ConditionError && return exception.reason
     exception isa BoundsError && return "the index "
     exception isa StringIndexError && return "the byte "
     exception isa Base.CodePointError && return "the code point "

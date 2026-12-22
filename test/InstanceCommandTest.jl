@@ -779,7 +779,7 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             ask_json(send, "start", "main", "a")
             answer = ask_json(send, "evaluate", "a", "make_mark(5)")
             @test (answer["code"], answer["outcome"]) == (1, "stopped") && endswith(answer["reason"], "with mark = Mark(5, [\"far\"])")
-            @test !haskey(answer, "exception") && ask_json(send, "evaluate", "a", "throw(Mark(5, String[]))")["exception"] == "Mark"
+            @test answer["exception"] == "ConditionError" && ask_json(send, "evaluate", "a", "throw(Mark(5, String[]))")["exception"] == "Mark"
             @test ask_json(send, "rename", "main", "Mark", "Spot")["code"] == 0
             @test ask_json(send, "update", "a")["code"] == 0
             answer = ask_json(send, "evaluate", "a", "make_mark(5)")

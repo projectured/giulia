@@ -1637,6 +1637,44 @@ function make_part(size::Int)::Part
     end
     return Bolt(size)
 end
+
+# A broken condition throws a `ConditionError`, with the value that a `provides` names.
+function take_share(count::Int, limit::Int)::Int
+    requires(count < limit)
+    provides(share -> share < 5)
+    provides(count > 1)
+    return count - 1
+end
+function make_short_name(name::String)
+    provides(result -> ncodeunits(result) < 3)
+    return name
+end
+function make_large_wheel(size::Int)
+    provides(wheel -> wheel.size > 100)
+    return Wheel(size)
+end
+function make_wheel(size::Int)::Part
+    provides(part -> part isa Wheel)
+    return make_part(size - 100)
+end
+function find_place(numbers::Vector{Int}, number::Int)::Union{Int, Nothing}
+    provides(found -> found isa Int)
+    for place in 1:length(numbers)
+        if numbers[place] == number
+            return place
+        end
+    end
+    return nothing
+end
+function halve_single(number::Float32)
+    provides(half -> half > 100.0f0)
+    return number / 2.0f0
+end
+function clear_last!(numbers::Vector{Int})
+    provides(length(numbers) == 0)
+    pop!(numbers)
+end
+
 const FAULT_LIBRARY = "libc.so.6"
 const MISSING_LIBRARY = "libmissing.so"
 
@@ -1710,6 +1748,24 @@ function cause_fault(text::String)::Any
         return ccall((:other_function, MISSING_LIBRARY), Int, ())
     elseif text == "error"
         error("a reason")
+    elseif text == "requires"
+        return take_share(count, count)
+    elseif text == "provides"
+        return take_share(count, count + 1)
+    elseif text == "arguments"
+        return take_share(count - 8, count)
+    elseif text == "name"
+        return make_short_name(text)
+    elseif text == "wheel"
+        return make_large_wheel(count)
+    elseif text == "bolt"
+        return make_wheel(count)
+    elseif text == "nothing"
+        return find_place(numbers, 100)
+    elseif text == "small"
+        return halve_single(Float32(count))
+    elseif text == "last"
+        clear_last!(numbers)
     end
     return count
 end
@@ -1761,6 +1817,20 @@ function describe_exception(exception::Any)
     elseif exception isa ErrorException
         push!(texts, "ErrorException")
         push!(texts, exception.msg)
+    elseif exception isa ConditionError
+        push!(texts, "ConditionError")
+        exception.kind === :requires && push!(texts, "requires")
+        exception.kind === :provides && push!(texts, "provides")
+        value = exception.value
+        if value isa Int
+            push!(texts, describe(value))
+        elseif value isa String
+            push!(texts, value)
+        elseif value isa Wheel
+            push!(texts, describe(value.size))
+        elseif value === nothing
+            push!(texts, "nothing")
+        end
     else
         push!(texts, "another")
     end
@@ -1833,6 +1903,30 @@ end
 
 function fail_made_exception(text::String)
     throw(make_exception(text))
+end
+
+# Two exceptions of one condition with the same value are the same value, and two conditions give two values. `objectid` gives one number for a value,
+# with its exact type and in a place of an open type.
+function catch_fault(text::String)::Any
+    try
+        cause_fault(text)
+    catch exception
+        return exception
+    end
+    return nothing
+end
+
+function run_condition_identity(text::String)
+    first = catch_fault("nothing")
+    second = catch_fault("nothing")
+    other = catch_fault("last")
+    texts = String[]
+    first === second && push!(texts, "one value")
+    first === other || push!(texts, "two values")
+    if first isa ConditionError
+        objectid(first) == objectid(second) && push!(texts, "one number")
+    end
+    return join_texts(texts, ",")
 end
 
 # The handler takes the exception of a fault in a function that the `try` calls, and the variables have their last values.

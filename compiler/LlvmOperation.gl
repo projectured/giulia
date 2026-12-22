@@ -518,7 +518,7 @@ end
 # `objectid` as in Julia. A text gets its number from its bytes, an array and a struct that can change get the next number of the run at
 # the first ask, a symbol from the bytes of its text and its type, and each other value from its bits and its type: `nothing` has no bits, and
 # a type is the address of its description. A struct that can not change mixes the numbers of its fields into the type number of its type, so
-# two such structs with the same fields have the same number. The run process gives the number of a value of an open type from the description
+# two such structs with the same shown fields have the same number. The run process gives the number of a value of an open type from the description
 # of the type of the value, as this code does.
 function write_object_id!(writer::LlvmWriter, value::String, type::Int)::String
     checker = writer.checker
@@ -549,7 +549,7 @@ function write_object_id!(writer::LlvmWriter, value::String, type::Int)::String
     end
     layout = get_layout!(checker, type)
     id = get_type_number!(writer, type)
-    for index in 1:length(layout.field_types)
+    for index in 1:count_shown_fields(type, length(layout.field_types))
         field = add_value!(writer, ["extractvalue ", layout.fields_type, " ", value, ", ", make_number_text(index - 1)])
         field_id = write_object_id!(writer, field, layout.field_types[index])
         id = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MIX_OBJECT_ID), "(i64 ", field_id, ", i64 ", id, ")"])

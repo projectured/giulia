@@ -220,7 +220,8 @@ function run_condition_tests_in_julia(program, tests)
             return Base.invokelatest(() -> getglobal(julia_module, Symbol(program.definitions[test].name))()) ? "passed" : "failed"
         catch exception
             exception isa NoEndException && return "no end"
-            exception isa ErrorException && is_stopped(exception.msg) || rethrow()
+            exception isa ConditionError && return exception.reason
+            exception isa ErrorException && is_broken_declaration(exception.msg) || rethrow()
             return exception.msg
         end
     end

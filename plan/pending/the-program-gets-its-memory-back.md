@@ -880,8 +880,8 @@ call that it leaves. An exception that only one of the two runs has is a differe
       The fault of an uncaught value has the number 20 now, because main took 19. The seed in git is again the second seed of a chain of two clones.
     - **A limit until part 5.** The two machines of a traced run have handlers of their own, so a throw in a changed function finds no `try` of a function
       that did not change, and the report then says that the run ended with this exception. A throw that a `catch` takes jumps over the end of each traced call between them, so the report of a fault can name a
-      wrong call in a test that catches an exception. [fault-report.md](../../documentation/package/runtime/fault-report.md) names it.
-- [ ] **Part 2: each fault of Julia throws its exception,** as in the table above, also the faults that C functions of the machine find. The limits of Giulia end the
+      wrong call in a test that catches an exception, or end with a signal, because the chain of the open calls then names frames that are gone. [fault-report.md](../../documentation/package/runtime/fault-report.md) names it.
+- [x] **Part 2: each fault of Julia throws its exception,** as in the table above, also the faults that C functions of the machine find. The limits of Giulia end the
   run. The answer of a run that stopped names the type of the exception. *Done when* each fault that ends a run today has a test that compares the exception with stock Julia, with its type and its fields.
   - **The design of part 2, proposals of the assistant (2026-12-22):**
     - **The `catch` makes the exception, not the check.** A check gives the kind of its fault and its numbers to `stop`, as now. When a `try` waits, `stop` keeps
@@ -897,7 +897,7 @@ call that it leaves. An exception that only one of the two runs has is a differe
     - **What stock Julia 1.14 gives beyond the table above:** `func` of an `InexactError` is `:convert` when both types have the same number of bits, else `:trunc`, and for a
       float the name of the type, such as `:Int8`. An index of a text gives `i` as a number and an index of an array as a tuple. The `val` of a negative exponent is the
       exponent.
-  - **Built on 2026-12-22, without the exception of a broken condition,** which waits for the answer to question 3. What the work found:
+  - **Built on 2026-12-22.** What the work found:
     - **Each fault gives the type, the fields and the texts of stock Julia 1.14.** The language program has 32 faults, in a `catch`, without one and after a `rethrow()`, and
       each comparison with stock Julia now compares the type of the exception too. The print of an exception with a field that is not ready differs, as planned.
     - **A text from outside had no type.** The arguments of the command line and those of the tests lie outside of the region, and nothing wrote the number of their type before them. So
@@ -908,13 +908,22 @@ call that it leaves. An exception that only one of the two runs has is a differe
     - **The exponent of a float has a fault kind of its own,** 23, because it is a limit of Giulia, and the kind then says the exception. A thrown value of the kind 20 has the
       number of its type as the first number.
     - **The answers name the type in the field `exception`,** in both servers: `test`, `explain` with its `ended`, and `evaluate`. Proposals of the assistant: a limit and a broken
-      condition have no such field, and `giulia run` and an executable write only the reason.
+      declaration have no such field, and `giulia run` and an executable write only the reason.
     - **Two reasons changed.** The text of a symbol with a byte 0 no longer gives the place of the byte, because the `ArgumentError` of Julia does not hold it, and a `rethrow()` must
       give the same reason. A missing C function has the text of Julia, with the name of the function or of the library.
     - **The measures.** A throw that a `catch` 10 calls up takes needs 21.9 ns, and a `try` 1.9 ns. Of the 12 programs of `run-measures.jl` of the branch `measures`, five need
       0.5 to 4.5 % fewer instructions, `GrownArray` needs 1.3 % more and `Shapes` 1.8 % more, because a check of an index now names the array. An executable
       has one or two pages more, for the code that makes the exceptions.
     - **The search for free memory** can run while the machine makes an exception. A test runs all faults with a search and a move at each new value.
+    - **A broken condition throws a `ConditionError`,** as the owner decided in question 3. Proposals of the assistant for its form:
+      - The code of a `provides` gives the machine its result as a value of an open type. Before, it gave a record in the stack of the method, which is gone after the jump to
+        the `catch`. The print of the reason reads the same value, so `print_value` is gone.
+      - A third field, `condition`, holds the slot of the method and the place of the condition, for the reason of a `rethrow()`. The compiler refuses to read it and to make a
+        `ConditionError`. The print, `objectid` and the report of a fault do not show it.
+      - The tests give stock Julia the same type, with the text of the condition as its hidden field. So each comparison with stock Julia compares the type, `kind`, `value`, the
+        print and the reason.
+    - **The report of a fault in the server in Julia did not know the types of the compiler.** An exception as an argument of a changed call was an array for it, and the run process ended with a
+      signal. This was so since part 1. It now takes their fields from the compiler.
 - [ ] **Part 3: a full stack throws a `StackOverflowError`.** *Done when* a test catches it and goes on, a full stack in a C function ends the run, and the store keeps no
   result of either test.
 - [ ] **Part 4: the list of the calls that waited.** The table beside each block, `catch_backtrace()`, and the list in the answer of a run that ended with an exception.
@@ -936,7 +945,9 @@ call that it leaves. An exception that only one of the two runs has is a differe
    in `MethodError` with step 3 of that plan. `CodePointError{UInt32}` and `InvalidCharError{Char}` need type parameters, from step 4 of that plan.
 3. **The text of a broken condition** (part 2). In Julia, the check of a condition is an `error` with a text that names the method and the condition. The code of
    Giulia holds no name, so the run process can not write this text now.
-   **A proposal of the assistant (2026-12-22):** a broken condition and a broken declaration throw an exception with a type of its own, `ConditionError`. It holds the data of
-   [decision 104](../../documentation/design/architecture-decisions.md#104-a-broken-condition-is-data-until-something-shows-it): the method, the condition and the value. A `catch`
-   takes it, and a `rethrow()` ends the run with the reason of now. A program can not read the text. **The other way:** an `ErrorException` with the text, as in the
-   programs that the tests give to stock Julia. The run process then needs a table with the names, and a rename must run each test again that can read such a text.
+   **The owner, 2026-12-22: "yes"** to this proposal: a broken `requires` or `provides` throws a `ConditionError` with the fields `kind`, `:requires` or `:provides`, which says
+   who is wrong, and `value`, what the method gave. A broken `declares` still ends the run: it is a wrong fact about the program, and no end that a program can expect. The text
+   comes later with `showerror(io, exception)`, when the language has its own print
+   ([plan A](the-language-gets-the-values-of-julia.md)). **Rejected:** an `ErrorException` with the text. The run process then needs a table with the names, and a rename must
+   run each test again that can read such a text.
+   **Open, and no plan has it:** a text with names makes a kept result of a test depend on names, also the print of a struct in the program. One solution must serve both.

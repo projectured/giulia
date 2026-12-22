@@ -282,9 +282,15 @@ the code of the `catch`       take_exception(table, types) makes BoundsError(num
 ```
 
 `types` is a constant of the function with the `try`: the numbers of the exception types and of the types of their fields. So only such a function
-needs these types, and a program without a `try` holds none of them. The limits of the language, and a broken condition or declaration, end the
+needs these types, and a program without a `try` holds none of them. The limits of the language and a broken declaration end the
 run also when a `try` waits: `is_exception` of [Machine.c](../../../runtime/Machine.c) and `get_exception_type` of
 [Condition.gl](../../../compiler/Condition.gl) have the list.
+
+A broken `provides` gives `stop` the address of the result as a value of an open type, so the code makes a box for a number and for a struct that can
+not change. The box is in the memory of the run, so it lives on after the jump out of the method. A `ConditionError` has a third field with the first number of the
+fault: the slot of the method and the place of the condition. The run needs it for the reason of a `rethrow()`. The compiler refuses to read it,
+and no print, `objectid` or report shows it, because two stores give one method different slots (`count_shown_fields` of
+[Type.gl](../../../compiler/Type.gl)).
 
 ## The code for two machines
 

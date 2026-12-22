@@ -59,14 +59,12 @@ static int64_t read_bits(float number) {
 static size_t get_memory_size(const Machine *run);
 static char *allocate_in_pages(char **table, int64_t size);
 
-// The value of a broken `provides` lies at `record + 8`, and the type number of its type is at `record`. The code of the compiler in Julia gives
-// each type the number 0 and has no descriptions, so its fault has no value.
-static void print_result(char **table, const char *record) {
-    int64_t type;
-    memcpy(&type, record, sizeof type);
-    if (type <= 0) return;
+// Prints the value of a broken `provides`, whose address is `value`. The code of the compiler in Julia gives each type the number 0 and has no
+// descriptions, so its fault has no value.
+static void print_result(char **table, int64_t value) {
+    if (*(const int32_t *)((const char *)value - HEADER_SIZE) <= 0) return;
     size_t size;
-    print_value(table, type, record + 8, &printed_value, &size);
+    print_open_value(table, (const char *)&value, &printed_value, &size);
     fault.text = printed_value;
     fault.size = (int64_t)size;
 }
@@ -77,11 +75,11 @@ static struct {
     int64_t kind, first, second;
 } thrown;
 
-// Whether a fault is an exception in Julia. The others are the limits of the language, and the broken conditions and declarations. Julia computes the
-// power of a float with each exponent. `get_exception_type` of `compiler/Condition.gl` has the types.
+// Whether a fault is an exception. The others are the limits of the language, and the broken declarations. Julia computes the power of a float
+// with each exponent. `get_exception_type` of `compiler/Condition.gl` has the types.
 static bool is_exception(int64_t kind) {
     switch ((enum FaultKind)kind) {
-    case FAULT_REQUIRES: case FAULT_PROVIDES: case FAULT_DECLARES: case FAULT_MEMORY: case FAULT_UNKNOWN_FUNCTION: case FAULT_NOT_FIXED:
+    case FAULT_DECLARES: case FAULT_MEMORY: case FAULT_UNKNOWN_FUNCTION: case FAULT_NOT_FIXED:
     case FAULT_FLOAT_EXPONENT: return false;
     default: return true;
     }
@@ -158,7 +156,7 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
     case FAULT_EMPTY_ARRAY: set_fault(sprintf(fault_text, "`pop!` of an array without elements")); break;
     case FAULT_REQUIRES: break;
     case FAULT_PROVIDES:
-        if (second) print_result(table, (const char *)second);
+        print_result(table, second);
         fault.second = 0;
         break;
     case FAULT_MEMORY: set_fault(sprintf(fault_text, "the run used %zu bytes of memory", get_memory_size(machine))); break;
@@ -245,6 +243,9 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
         if (has_text((const Text *)fields[0], SYMBOL_MESSAGE)) stop(table, FAULT_SYMBOL, 0, 0);
     } else if (has_type_name(table, exception, "MethodError")) {
         stop(table, FAULT_METHOD, fields[0], 0);
+    } else if (has_type_name(table, exception, "ConditionError")) {
+        if (has_text((const Text *)fields[0], "requires")) stop(table, FAULT_REQUIRES, fields[2], 0);
+        stop(table, FAULT_PROVIDES, fields[2], fields[1]);
     } else if (has_type_name(table, exception, "Base.CodePointError{UInt32}")) {
         stop(table, FAULT_CODE_POINT, *(const uint32_t *)exception, 0);
     } else if (has_type_name(table, exception, "Base.InvalidCharError{Char}")) {
@@ -444,7 +445,8 @@ static const Text *find_symbol(char **table, const Text *text) {
 // The places of the types in the list of `take_exception`: the types that the compiler defines after `Exception`, in their order, and the types of
 // the values in them.
 enum ExceptionType { ERROR_EXCEPTION, BOUNDS_ERROR, STRING_INDEX_ERROR, DIVIDE_ERROR, INEXACT_ERROR, DOMAIN_ERROR, ARGUMENT_ERROR, METHOD_ERROR,
-                     UNDEF_KEYWORD_ERROR, CODE_POINT_ERROR, INVALID_CHAR_ERROR, TEXT_TYPE, INT_TYPE, FLOAT64_TYPE, FLOAT32_TYPE };
+                     UNDEF_KEYWORD_ERROR, CODE_POINT_ERROR, INVALID_CHAR_ERROR, CONDITION_ERROR, TEXT_TYPE, INT_TYPE, FLOAT64_TYPE, FLOAT32_TYPE,
+                     NOTHING_TYPE };
 
 // Gives a value with one word or with two words. The words of the caller can be the only place that names a value, and the search for free
 // memory sees them in the stack.
@@ -481,6 +483,14 @@ static int64_t find_named_symbol(char **table, const char *name) {
     return (int64_t)find_symbol(table, text);
 }
 
+static char *make_condition_error(char **table, const int64_t *types, const char *kind, int64_t value, int64_t condition) {
+    int64_t *object = (int64_t *)make_object(table, types[CONDITION_ERROR], 3 * sizeof condition);
+    object[0] = find_named_symbol(table, kind);
+    object[1] = value;
+    object[2] = condition;
+    return (char *)object;
+}
+
 static char *make_float(char **table, const int64_t *types, int64_t bits, bool is_single) {
     if (!is_single) return make_word(table, types[FLOAT64_TYPE], bits);
     float number = (float)read_float(bits);
@@ -489,7 +499,7 @@ static char *make_float(char **table, const int64_t *types, int64_t bits, bool i
     return make_half_word(table, types[FLOAT32_TYPE], word);
 }
 
-// The exception of the last fault, with the type, the fields and the texts of Julia 1.14.
+// The exception of the last fault, with the type, the fields and the texts of Julia 1.14. Julia has no broken condition.
 static char *make_exception(char **table, const int64_t *types) {
     static const char *const whole_types[] = {"Int64", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16"};     // as from `FIRST_TYPE` on
     int64_t first = thrown.first, second = thrown.second;
@@ -518,6 +528,8 @@ static char *make_exception(char **table, const int64_t *types) {
     case FAULT_CHARACTER: return make_half_word(table, types[INVALID_CHAR_ERROR], (uint32_t)first);
     case FAULT_METHOD: return make_word(table, types[METHOD_ERROR], copy_message(table, types, fault_text));
     case FAULT_C_FUNCTION: return make_word(table, types[ERROR_EXCEPTION], copy_message(table, types, fault_text));
+    case FAULT_REQUIRES: return make_condition_error(table, types, "requires", (int64_t)make_object(table, types[NOTHING_TYPE], 0), first);
+    case FAULT_PROVIDES: return make_condition_error(table, types, "provides", second, first);
     default: fail("a fault without an exception reached a `catch`");
     }
 }

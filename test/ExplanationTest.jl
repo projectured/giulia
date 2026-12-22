@@ -197,6 +197,31 @@ const HARMLESS_STEP = parse(Int, get(ENV, "GIULIA_HARMLESS_STEP", "4"))
                                       "{\"call\": \"test_total()\", \"expression\": \"total(make_shapes())\"}]")
     end
 
+    @testset "an exception of the language as an argument" begin
+        program = """
+            function get_code(exception::Any)
+                return 1
+            end
+            function test_codes()
+                zero = 0
+                try
+                    div(1, zero)
+                catch exception
+                    return get_code(exception) + get_code(BoundsLike(DomainError(3, "far"), 5)) == 2
+                end
+                return false
+            end
+            struct BoundsLike
+                exception::DomainError
+                place::Int
+            end
+            """
+        @test explain_edit("test_codes()", program, replace(program, "return 1" => "return 7")) == ("get_code(DivideError())", "result", "1", "7")
+        changed = replace(program, "return 1" => "if exception isa BoundsLike\n return exception.place\n end\n return 1", "== 2" => "== 6")
+        @test explain_edit("test_codes()", changed, replace(changed, "return exception.place" => "return 0")) ==
+              ("get_code(BoundsLike(DomainError(3, \\\"far\\\"), 5))", "result", "5", "0")
+    end
+
     @testset "a run that gives no result" begin
         answer = explain_edits("test_count()", TABLE_PROGRAM, replace(TABLE_PROGRAM, "1:length(table.names)" => "0:length(table.names)"))
         reason = "the index 0 is outside, the number of elements is 0"
@@ -260,13 +285,13 @@ const HARMLESS_STEP = parse(Int, get(ENV, "GIULIA_HARMLESS_STEP", "4"))
             """
         answer = explain_edits("test_report()", program)
         @test contains(answer, "\"reason\": \"the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`\", \"passed_in\": null, " *
-                               "\"ended\": {\"reason\": \"the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`\", " *
+                               "\"ended\": {\"exception\": \"ConditionError\", \"reason\": \"the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`\", " *
                                "\"call\": \"get_share(500, 100)\", \"expression\": \"requires(0 <= part && part <= whole)\", " *
                                "\"callers\": [{\"call\": \"test_report()\", \"expression\": \"get_share(500, 100)\"}]}")
         wrong = replace(program, "return div(part * 100, whole)" => "if part > 40\n    return 500\nend\nreturn div(part * 100, whole)",
                         "get_share(500, 100) == 5" => "get_share(50, 100) == 50")
         answer = explain_edits("test_report()", wrong)
-        @test contains(answer, "\"ended\": {\"reason\": \"`get_share(Int, Int)` broke its `0 <= share && share <= 100`, with share = 500\", " *
+        @test contains(answer, "\"ended\": {\"exception\": \"ConditionError\", \"reason\": \"`get_share(Int, Int)` broke its `0 <= share && share <= 100`, with share = 500\", " *
                                "\"call\": \"get_share(50, 100)\", \"expression\": \"provides(share -> 0 <= share && share <= 100)\", " *
                                "\"callers\": [{\"call\": \"test_report()\", \"expression\": \"get_share(50, 100)\"}]}")
         # A fault in a condition names this condition.
