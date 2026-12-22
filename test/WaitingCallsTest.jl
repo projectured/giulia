@@ -469,6 +469,11 @@ const REPORT_PROGRAM = """
             @test contains(answer, "\"value\": \"Base.Backtrace()\", \"type\": \"Any\", $of_value, \"changed\": ")
             @test contains(send("evaluate", "work", "get_calls(40)"), ", \"more_calls\": 22, \"changed\": ")
             @test contains(send("evaluate", "work", "kept = Any[]\npush!(kept, calls)\nkept"), "\"value\": \"Any[Base.Backtrace()]\", \"type\": \"Vector{Any}\", \"changed\": ")
+            # After an update, a call has the expression of the new program, also in a function that the update did not change.
+            send("set", "main"; input = replace(REPORT_PROGRAM, "sum = sum + get_value(values, place)" => "sum = get_value(values, 0 + place) + sum"))
+            @test contains(send("update", "work"), "\"changed\": [\"sum_values(Vector{Int}, Int)\"]")
+            answer = send("evaluate", "work", "sum_values([1, 2], 3)")
+            @test contains(answer, show_list((get_value, "values[place]"), (sum_values, "get_value(values, 0 + place)")))
         end
     end
 end
