@@ -21,9 +21,9 @@ digraph plan_map_progress {
   N [label="No Julia\n3 of 6 done", group=N];
   T [label="Tools of an agent\n6 of 7 done", group=T];
   L [label="Update of a live program\n1 of 7 done", group=L];
-  V [label="Copy of a live program\n1 of 6 done", group=V];
+  V [label="Copy of a live program\n2 of 6 done", group=V];
   O [label="Copy between two stores\n1 of 6 done", group=O];
-  Q [label="Small merge\n0 of 6 done", group=Q];
+  Q [label="Small merge\n1 of 6 done", group=Q];
   U [label="Common program\nof a team\n0 of 6 done", group=U];
   Z [label="Test results between\ntwo stores\n0 of 5 done", group=Z];
   F [label="Facts of a method\n3 of 12 done", group=F];
@@ -43,7 +43,9 @@ digraph plan_map_progress {
   W1 [label="1 · window\nas a test", group=W];
   M1 [label="1 · probe", group=M];
   O1 [label="1 · probe", group=O];
+  Q1 [label="1 · probe", group=Q];
   V1 [label="1 · probe", group=V];
+  V2 [label="2 · instance\nof an agent", group=V];
   X1 [label="1 · probe", group=X];
   X2 [label="2 · build\nand start", group=X];
   X3 [label="3 · ends\nof a run", group=X];
@@ -87,21 +89,21 @@ digraph plan_map_progress {
   B3 [label="3 · closures\n1 of 5 parts done\n(in work)", group=B];
   C3 [label="3 · exceptions\n2 of 6 parts done\n(part 3 in work)", group=C];
   W2 [label="2 · addresses,\nnames of C\n(in work)", group=W];
-  V2 [label="2 · instance\nof an agent\n(in work)", group=V];
   F4 [label="4 · it ends\nbuilt, not landed\n(in work)", group=F];
   G5 [label="5 · guard before\neach land\n(in work)", group=G];
   Y2 [label="2 · budget\n(in work)", group=Y];
   Y6 [label="6 · night run\n(in work)", group=Y];
   T7 [label="7 · comparison\nwith agents\n(in work)", group=T];
   H4 [label="4 · reads in\nthe holder\n(in work)", group=H];
-  Q1 [label="1 · probe\n(in work)", group=Q];
   U1 [label="1 · probe\n(in work)", group=U];
   Z1 [label="1 · probe\n(in work)", group=Z];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  Q2 [label="2 · origin of each\ndefinition\n(can start now)", group=Q];
   P1 [label="1 · converter\n1 of 3 parts done\n(part 2 can start)", group=P];
   K6 [label="6 · server\nof the agents\n(can start now)", group=K];
+  V3 [label="3 · change\nof places\n(can start now)", group=V];
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
@@ -155,7 +157,6 @@ digraph plan_map_progress {
   L5 [label="5 · expressions", group=L];
   L6 [label="6 · tasks and C", group=L];
   L7 [label="7 · proof", group=L];
-  V3 [label="3 · change\nof places", group=V];
   V4 [label="4 · tasks and\nthe outside", group=V];
   V5 [label="5 · program\nof a person", group=V];
   V6 [label="6 · proof", group=V];
@@ -164,7 +165,6 @@ digraph plan_map_progress {
   O4 [label="4 · copy", group=O];
   O5 [label="5 · what stays,\nand ssh", group=O];
   O6 [label="6 · proof", group=O];
-  Q2 [label="2 · origin of each\ndefinition", group=Q];
   Q3 [label="3 · what is\nmissing, a library", group=Q];
   Q4 [label="4 · git", group=Q];
   Q5 [label="5 · proof", group=Q];

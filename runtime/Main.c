@@ -16,7 +16,6 @@ int main(int argument_count, char **arguments) {
     }
     if (argument_count == 3 && strcmp(arguments[1], "run-instance") == 0) {
         run_instance(arguments[2]);
-        return 0;
     }
     if (argument_count == 3 && strcmp(arguments[1], "compare-test-runs") == 0) {
         compare_test_runs(arguments[2]);
