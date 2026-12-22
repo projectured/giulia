@@ -342,12 +342,29 @@ function get_slot!(names::TextTable, name::Int, types::Vector{Int})
     return get_number!(names, make_text(bytes))
 end
 
+# The place of a byte in the text of a slot outside the braces of its types, or 0. The type of a closure, such as `Closure{1, f(Int; k::Int)}`,
+# has a whole slot in its braces.
+function find_slot_byte(text::String, byte::Int)
+    depth = 0
+    for index in 1:ncodeunits(text)
+        found = get_byte(text, index)
+        if depth == 0 && found == byte
+            return index
+        elseif found == 123
+            depth = depth + 1
+        elseif found == 125
+            depth = depth - 1
+        end
+    end
+    return 0
+end
+
 # The types of the arguments in a slot such as `width(Label, Vector{Int})`. A comma in braces belongs to a type. A slot with keywords, such as
 # `draw(String; size::Int)`, gives the types of the keywords after the others.
 function get_slot_types(names::TextTable, slot::Int)
     text = get_text(names, slot)
     types = Int[]
-    first = find_byte(text, 40) + 1
+    first = find_slot_byte(text, 40) + 1
     depth = 0
     for index in first:ncodeunits(text)
         byte = get_byte(text, index)
@@ -365,11 +382,14 @@ function get_slot_types(names::TextTable, slot::Int)
     return types
 end
 
-# The place of the type in a part of the text of a slot: after the `::` of a keyword, or the first place. No type has a `:`.
+# The place of the type in a part of the text of a slot: after the `::` of a keyword, or the first place. A type has a `:` only in braces.
 function find_type_start(text::String, first::Int, last::Int)
     for index in first:last
-        if get_byte(text, index) == 58
+        byte = get_byte(text, index)
+        if byte == 58
             return index + 2
+        elseif byte == 123
+            return first
         end
     end
     return first

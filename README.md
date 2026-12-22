@@ -75,6 +75,7 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | ✅ | Many agents edit, compile, test and merge one program at the same time, each on a branch of its own | [the whole cycle](plan/done/the-smallest-language-runs-the-whole-cycle.md) |
 | ✅ | An edit compiles and tests only what it reaches, and a kept result equals a new one | [the whole cycle](plan/done/the-smallest-language-runs-the-whole-cycle.md) |
 | ✅ | `giulia test main --again` runs a test although it has a kept result, and names each kept result that was wrong | [the test results](plan/pending/the-test-results-go-with-a-version.md), step 2 |
+| ✅ | A test result holds on each kind of processor. A test runs again on another kind only when it gives a float to a C function or takes one from it | [the test results](plan/pending/the-test-results-go-with-a-version.md), step 3 |
 | ⬜ | One program gives the same errors and warnings in each store. When a function can not run for more than one reason, the answer names all of them | [the compiler names all](plan/pending/the-compiler-names-all-and-never-picks-one.md) |
 | ✅ | A program is a database of definitions. Each name is stored one time, so a new name compiles nothing | [the bound database](plan/done/the-program-is-a-bound-database.md) |
 | ✅ | An edit of an older program merges into the newest one, and each name keeps the meaning that the agent read | [the bound database](plan/done/the-program-is-a-bound-database.md) |
@@ -102,7 +103,8 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | ✅ | Methods of a type and `new`, also inside the struct, `hasmethod`, and a warning for two methods without a winner | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 2 |
 | ✅ | An instance with values of open types | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 2 |
 | ✅ | The report of a fault with values of open types | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 2 |
-| ⬜ | Closures | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 3 |
+| ✅ | Closures, variables that closures share, local functions, functions as values, the call of a value, and `value::Type` | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 3, parts 1 to 3 |
+| ✅ | A closure in a request of an instance, and an update of an instance whose variables hold closures | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 3, part 4 |
 | ⬜ | Type parameters: one general code for each method, and exact codes where an agent asks for them, with the command `codes` | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), steps 4 and 5 |
 | ⬜ | A field that is found by its name when the program runs, `getfield`, `hasfield`, `fieldnames` and an own `getproperty`. `rename` lists each use that can mean the field | [fields by name](plan/pending/a-field-is-found-by-its-name.md) |
 | ⬜ | Brackets and operations of a struct, such as `c[]` and an own `==`; operations with values of open types; two kinds of numbers in one operation, as in Julia; a call with keywords that selects its method when the program runs; `invoke`; and questions about types, such as `nameof` and `subtypes` | [the operations](plan/pending/an-operation-is-a-call-of-a-function.md) |
@@ -178,7 +180,7 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | ⬜ | Two stores copy the versions of a program directly. A version has a name that is equal in each store, and a copy changes nothing that it copies | [a store copies the versions of another store](plan/pending/a-store-copies-the-versions-of-another-store.md) |
 | ⬜ | A team has a common program: a member asks its store for a move, and the store makes the merge, runs the tests and moves the branch. A branch is hidden until it is shared | [the common program](plan/pending/a-team-has-a-common-program.md), steps 4 and 5 |
 | 🔶 | A small merge brings one function or one library from another program, without the rest of that program. The program notes where each definition came from. Built: `giulia merge alice main --only wrap`. Open: the answer names what is missing, the way back into a library, git, and another store | [the small merge](plan/pending/a-merge-brings-single-definitions.md) |
-| ⬜ | The results of tests go with a version, from a store that the person names, so nobody waits for a test that already ran | [the test results](plan/pending/the-test-results-go-with-a-version.md), steps 3 to 5 |
+| ⬜ | The results of tests go with a version, from a store that the person names, so nobody waits for a test that already ran | [the test results](plan/pending/the-test-results-go-with-a-version.md), steps 4 and 5 |
 
 No plan covers these yet:
 
