@@ -525,7 +525,7 @@ a server that sends an answer in parts and closes the connection early. NewServe
 the mark before the copy the case `copy` fails.
 
 **The proof.** The kinds `servers` and `store` found no difference in 10 rounds each with the normal settings, and in 10 rounds each with `GIULIA_HOLDERS=2` and `GIULIA_HOLDER_PAUSE=1`.
-8 rounds of `kills` and 8 rounds of `instances` found none. @KILLS@
+8 rounds of `kills`, with 682 kills, and 8 rounds of `instances` found none.
 
 **The measures** with 10,000 functions. The requests of the measures 1, 2 and 7 come from `test/run-measures.jl times`, with a load of 7 to 12 on 32 hardware threads, and each number is the median of 20 or 100. The table
 [record.tsv](../../measure/record.tsv) has a row for each of them, so [the plan of the measures](../pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) carries the limits that do not hold.
