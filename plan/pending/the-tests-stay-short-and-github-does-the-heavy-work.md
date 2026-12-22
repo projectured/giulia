@@ -294,6 +294,14 @@ of the owner.
   - `QuestionTest` peaks at 3,023 to 3,096 MB, in its form of `main` too, over the limit of 3,000 MB. The limit of each test file is 3,500 MB
     now, as the owner decided on 2026-12-20 for [the plan of the tools](the-tools-of-an-agent-are-functions.md) ("yes, raise the limit to
     3,500 MB"). The branch of that plan has the same change.
+  *Part 6, room in the budget again (done 2026-12-22):*
+  - At 91 % of the budget, the median of the quiet runs was 58.9 s, so 95 to 96 % would need about 62 s, over the limit of measure 1.
+  - Three sets of `InstanceCommandTest` waited with a loop that computed for 2 to 3 s, and one of them did it two times. Now the code of
+    the request makes a folder when it waits, and goes on when the test makes a file. The file went from 6.5 to 3.7 % of the budget and from
+    27.5 s to 16 s alone, and the speed of the machine no longer decides if the wait is long enough.
+  - `ProgramRunTest` makes one random program in place of two, because the comparison `programs` does the large rounds: 2.8 % in place of
+    3.3 %. The round of `BuildTest` stays, because a smaller one saves nearly nothing and never reaches a refused build.
+  - All files need 91.4 %, and `TEST_FILES` has the order of the new times.
   *Done when* measures 1 to 3 hold, and `CLAUDE.md` and the testing guide have the rule of the budget.
 - [ ] **Step 3: the probe on GitHub.** A workflow with a start by hand, on a branch that the owner lets me push. It installs what the README
   names and runs all test files.

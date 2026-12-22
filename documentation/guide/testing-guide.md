@@ -72,6 +72,9 @@ the [random comparison](#the-random-comparisons) of the part, or it asks the own
 A count holds for one processor and one version of Julia and of LLVM, so a change of one of them measures the budget again. A machine that can
 not count says so, and the command checks no budget there.
 
+A test that waits for another process or for an agent waits for an event, such as a file or a folder, and never with a loop that computes. Such a
+loop uses the budget, and the load of the machine decides if it is long enough.
+
 A test file has no check of a time, because the load of the machine decides it. A time is a row of
 [run-measures.jl](../../test/run-measures.jl).
 

@@ -2,11 +2,11 @@
 
 # The files start in this order: the one that takes the longest with 8 processes comes first, so that no long file starts near the end of a
 # run. A new file takes the place of its time.
-const TEST_FILES = ["CloneTest", "LanguageTest", "InstanceCommandTest", "ExplanationTest", "WorkersTest", "SelfCompileTest", "BinderTest", "CloneErrorTest",
-                    "ProgramRunTest", "LanguageServerTest", "NewServerTest", "ProofTest", "InstanceTest", "CodeTest", "FaultsTest", "QuestionTest", "MergeTest",
-                    "ManyAgentsTest", "CollectTest", "BuildTest", "LoadTest", "ReaderComparisonTest", "PrinterTest", "TestRunTest", "CheckedProgramTest", "HolderTest",
-                    "ServerTest", "WholeTextTest", "QueryTest", "StoreTest", "CheckerTest", "SeedTest", "SaveTest", "MutationTest", "LibraryTest", "RequestTest",
-                    "DocumentationTest", "ReaderTest", "NamesTest"]
+const TEST_FILES = ["CloneTest", "LanguageTest", "ExplanationTest", "NewServerTest", "WorkersTest", "CloneErrorTest", "InstanceCommandTest", "BinderTest",
+                    "SelfCompileTest", "InstanceTest", "QuestionTest", "ProofTest", "LanguageServerTest", "FaultsTest", "ProgramRunTest", "CodeTest",
+                    "MergeTest", "BuildTest", "ManyAgentsTest", "CollectTest", "ReaderComparisonTest", "PrinterTest", "CheckedProgramTest", "LoadTest",
+                    "HolderTest", "TestRunTest", "ServerTest", "WholeTextTest", "QueryTest", "StoreTest", "CheckerTest", "MutationTest", "SeedTest", "SaveTest",
+                    "LibraryTest", "RequestTest", "DocumentationTest", "ReaderTest", "NamesTest"]
 
 # These tests say which functions an edit compiles. They hold when no function is copied into another.
 const FILES_WITHOUT_COPIES = ["BinderTest", "CheckedProgramTest", "CheckerTest", "CodeTest", "CollectTest", "ManyAgentsTest", "MergeTest", "MutationTest",
