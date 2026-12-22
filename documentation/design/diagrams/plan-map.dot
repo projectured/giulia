@@ -8,6 +8,7 @@ digraph plan_map {
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
   W [label="Window, C libraries\n2 of 4 steps\n(in work)"];
+  PR [label="Print of plain values\n0 of 4 steps\n(in work)"];
   S10 [label="Stage 10 · the test results\ngo with a version\n1 of 5 steps\n(step 2 is done on a branch)"];
   S9 [label="Stage 9 · a merge brings\nsingle definitions\n1 of 6 steps\n(step 2 is done on a branch)"];
   S5 [label="Stage 5 · the copy\nof a live program\n2 of 6 steps\n(step 3 is done on a branch)"];
@@ -50,6 +51,8 @@ digraph plan_map {
   A -> P;
   B -> J [label="steps 3, 4"];
   J -> P;
+  J -> PR [label="step 2", style=dashed];
+  PR -> A [label="step 4"];
   D -> P;
   E -> P;
   B -> W [label="step 4"];

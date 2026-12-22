@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-22, 15:10. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-22, 15:40. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 25 open plans in [plan/pending/](../../plan/pending/) have 150 steps: 49 are done and on `main`, and 101 are open. The port of the editor is a
+The 26 open plans in [plan/pending/](../../plan/pending/) have 154 steps: 49 are done and on `main`, and 105 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -66,6 +66,7 @@ The stages are those of [the roadmap](../../plan/pending/the-roadmap.md#6-the-st
 | Operations | [an operation is a call of a function](../../plan/pending/an-operation-is-a-call-of-a-function.md) |
 | Port | [the editor moves to Giulia](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md). Its step 2 is the language plans themselves, so it has no box. |
 | Window | [a program opens a window](../../plan/pending/a-program-opens-a-window.md) |
+| Print | [a program prints values and reads numbers](../../plan/pending/a-program-prints-values-and-reads-numbers.md) |
 
 ## After the JSON editor
 
@@ -143,6 +144,7 @@ those of `main`.
 | `live-copy` | Live copy 3 | Built: an instance and its copy change places, with the command `exchange-instances`. The last tests wait for free processors. The proposals 22 to 25 and the land wait for the owner. |
 | `common-program` | Team 1 | Started: the probe of git after a crash, of tests with two outcomes, and of the time of a move. |
 | `c-memory` | Window 3 | In work: `unsafe_load`, `unsafe_store!` and `unsafe_string`, and the plain structs. The measures are open. |
+| `output-of-a-test` | Print 1 | Started: the answer of a test process leaves the standard output, so a test that writes there does not break the results of the other tests. |
 | `small-merge` | Small merge 2 | Built: `giulia merge alice main --only wrap`, with an origin for each definition. The merge with `main` is in work. |
 | `test-again` | Results 2 | Built: `giulia test main --again`. The last comparisons run before the land. |
 | `holder-proof` | Holder 5 | Started: the proof and the measures of the holder. |
