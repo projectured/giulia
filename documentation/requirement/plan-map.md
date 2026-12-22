@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-22, 11:05. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-22, 11:08. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 20 open plans in [plan/pending/](../../plan/pending/) have 126 steps: 33 are done and on `main`, and 93 are open. The port of the editor is a
+The 20 open plans in [plan/pending/](../../plan/pending/) have 126 steps: 37 are done and on `main`, and 89 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -127,7 +127,7 @@ those of `main`.
 | `closures` | B3 | Part 1 of 5 is on `main`: the text of closures, of local functions and of functions as values. Part 2, which gives them their code, waits for `open-types-proof`. |
 | `fault-exceptions` | C3 | Part 1 is on `main`: `try`, `catch`, `finally` and `throw`. The design of part 2, in which each fault of Julia throws its exception, is done, and its code is in work. |
 | `facts` | Facts 4 | Parts 1 to 3 of 4 are done, and part 4 is in work. The owner answered its two questions. |
-| `measures` | Measures 5 | Steps 1 to 4 are done. The guard of step 5 works, and its proof is open. The owner decided that the branch lands after two corrections and a new run of the measures. Both corrections are on `main`. |
+| `measures` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`. The proof of step 5 is open. |
 | `short-tests` | Short tests 2 | On `main`: the budget and the limit of a file work. The runs on a quiet machine are open. The owner approved the land before them; they run in the night of 2026-12-22. |
 | `github-probe` | Short tests 3 | The workflow that runs all test files on GitHub is in work. |
 | `agent-tasks` | Tools 7, part 4 | The ten tasks with their checks and 60 runs of agents are done. All runs solved their task, and in this small program the tools cost a little more than text files. The design of the comparison in a large program waits for the owner. |

@@ -10,7 +10,7 @@ digraph plan_map {
   B [label="B · calls and closures\n1 of 6 steps\n(in work)"];
   C [label="C · memory, exceptions\n2 of 6 steps\n(in work)"];
   F [label="Facts of a method\n3 of 12 steps\n(in work)"];
-  G [label="Measures\n4 of 7 steps on a branch\n(in work)"];
+  G [label="Measures\n4 of 7 steps\n(in work)"];
   Y [label="Short tests\n1 of 6 steps\n(in work)"];
   W [label="Window, C libraries\n1 of 4 steps\n(in work)"];
   S4 [label="Stage 4 · a live program\ntakes a changed struct\n0 of 7 steps\n(in work)"];

@@ -27,7 +27,7 @@ digraph plan_map_progress {
   F [label="Facts of a method\n3 of 12 done", group=F];
   FF [label="Facts of a method,\nsteps 9 to 12", group=FF];
   R [label="Restrictions\n0 of 4 done", group=R];
-  G [label="Measures\n0 of 7 done, 4 on a branch", group=G];
+  G [label="Measures\n4 of 7 done", group=G];
   Y [label="Short tests\n1 of 6 done", group=Y];
   S [label="Stages of the roadmap\nwithout a plan", group=S];
 
@@ -65,14 +65,14 @@ digraph plan_map_progress {
   F1 [label="1 · frame, and\nfirst fact", group=F];
   F2 [label="2 · no effect\noutside", group=F];
   F3 [label="3 · writes", group=F];
-  Y1 [label="1 · probe", group=Y];
-
-  // done only on a branch
-  node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f"];
   G1 [label="1 · probe", group=G];
   G2 [label="2 · table and\ncommand", group=G];
   G3 [label="3 · programs", group=G];
   G4 [label="4 · other\nmeasures", group=G];
+  Y1 [label="1 · probe", group=Y];
+
+  // done only on a branch
+  node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f"];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
