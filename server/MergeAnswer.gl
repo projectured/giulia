@@ -1,5 +1,6 @@
-# The command `merge`: bring the edits of one branch into another one. `compiler/Merge.gl` compares each part of each thing. This file finds the last common
-# programs in the store, and gives the compiler the parts that differ.
+# The command `merge`: bring the edits of one branch into another one, all of them, or with `--only` those of single definitions. `compiler/Merge.gl` compares
+# each part of each thing. `OriginGraph.gl` finds the programs from which the merge of each thing starts, and this file gives the compiler the parts
+# that differ.
 
 # Bring the edits of the branch `source` into the branch `target`. Where both sides changed a part, the definitions of `text` hold, and the things of `removed`
 # go away. Without them, the answer has the conflicts, and nothing changes.
@@ -9,96 +10,177 @@ function answer_merge(store::Store, holder::Holder, source::String, target::Stri
         known = get_branch_program(store, target)
         if is_ancestor(store, source_number, known)
             # The target has each edit of the source.
-            bound = open_held_program(holder, store, known)
-            return answer_changes(bound, known, list_edited_things(bound, PartChange[], String[]), true)
+            return answer_no_merge(open_held_program(holder, store, known), known)
         end
         bases = find_merge_bases(store, source_number, known)
-        if length(bases) == 1 && bases[1] == known
+        bound = open_held_program(holder, store, known)
+        if length(bases.lists[1]) == 1 && bases.lists[1][1] == known
             # The source was made from the target, so the target takes its program.
-            old = open_held_program(holder, store, known)
             start_writing!(store)
             if find_branch(store, target) == known
                 move_branch!(store, target, source_number)
                 end_writing!(store)
-                bound = open_program(store, source_number)
-                keep_written_program!(holder, target, bound, source_number)
-                return answer_changes(bound, source_number, list_compared_things(old, bound), true)
+                new_bound = open_program(store, source_number)
+                keep_written_program!(holder, target, new_bound, source_number)
+                return answer_changes(new_bound, source_number, list_compared_things(bound, new_bound), true)
             end
             cancel_writing!(store)
         else
-            chance = draw_edit_seed(store)
-            last_number = find_last_short_number(store)
-            bound = open_held_program(holder, store, known)
-            numbers = merge_programs(bound, open_program(store, source_number), bases, chance, last_number, text, removed)
-            given = list_numbers(bound, bound.given_things)
-            for number in numbers
-                push!(given, number)
+            source_bound = open_program(store, source_number)
+            merged = compare_things(bound, source_bound, bases, list_changed_numbers(bound, source_bound))
+            answer = store_merge!(holder, target, bound, merged, text, removed, source_number, [0])
+            if answer.text != ""
+                return answer
             end
-            changes = list_changes(bound)
-            start_writing!(store)
-            if find_branch(store, target) == known
-                move_short_numbers!(bound, last_number)
-                number = write_program!(bound, target, [known, source_number], changes)
-                end_writing!(store)
-                keep_written_program!(holder, target, bound, number)
-                return answer_changes(bound, number, list_edited_things(bound, changes, given), true)
-            end
-            # Another agent was faster.
-            cancel_writing!(store)
         end
     end
 end
 
-# The programs that both programs were made from, without those that another one of them was made from. After merges in both directions there can be more
-# than one. Two programs from two git repositories were made from no common one, and then it is the program 0, which is empty.
-function find_merge_bases(store::Store, source::Int, target::Int)
-    statement = prepare_query!(store, QUERY_MERGE_BASES, "WITH RECURSIVE
-        source_ancestors(number) AS (SELECT ? UNION SELECT origins.origin FROM source_ancestors JOIN origins ON origins.program = source_ancestors.number),
-        target_ancestors(number) AS (SELECT ? UNION SELECT origins.origin FROM target_ancestors JOIN origins ON origins.program = target_ancestors.number),
-        shared(number) AS (SELECT number FROM source_ancestors INTERSECT SELECT number FROM target_ancestors)
-        SELECT number FROM shared WHERE number NOT IN (SELECT origins.origin FROM shared JOIN origins ON origins.program = shared.number) ORDER BY number")
-    bind_number!(statement, 1, source)
-    bind_number!(statement, 2, target)
-    bases = take_numbers!(statement)
-    if length(bases) == 0
-        push!(bases, 0)
+# The same for the definitions that `only` names. The rest of the source stays away. The new program gets an entry for each of these things, so a later merge
+# of one of them starts from the source of this one.
+function answer_small_merge(store::Store, holder::Holder, source::String, target::String, text::String, removed::Vector{String}, only::Vector{String})
+    while true
+        source_number = get_branch_program(store, source)
+        known = get_branch_program(store, target)
+        bases = find_merge_bases(store, source_number, known)
+        bound = open_held_program(holder, store, known)
+        source_bound = open_program(store, source_number)
+        things = list_named_things(bound, source_bound, bases, source, only)
+        has_news = false
+        for number in things.numbers
+            starts = get_bases(bases, number)
+            has_news = has_news || length(starts) != 1 || starts[1] != source_number
+        end
+        if !has_news
+            # The target has each edit of these definitions.
+            return answer_no_merge(bound, known)
+        end
+        merged = compare_things(bound, source_bound, bases, things.numbers)
+        add_used_names!(merged, bound, source_bound, things)
+        answer = store_merge!(holder, target, bound, merged, text, removed, source_number, things.numbers)
+        if answer.text != ""
+            return answer
+        end
     end
-    return bases
 end
 
-# Make in the bound program of the target the edits that the source has and the bases do not have. Return the numbers of the things that the source changed.
-# The request ends with the conflicts about which `text` and `removed` say nothing.
-function merge_programs(bound::BoundProgram, source_bound::BoundProgram, bases::Vector{Int}, chance::UInt64, last_number::Int, text::String, removed::Vector{String})
-    link = bound.program.store
-    base_bounds = BoundProgram[]
-    for base in bases
-        push!(base_bounds, open_base_program(link.store, base))
+# The answer of a merge that has nothing to bring.
+function answer_no_merge(bound::BoundProgram, known::Int)
+    return answer_changes(bound, known, list_edited_things(bound, PartChange[], String[]), true)
+end
+
+# Make a merge in the bound program of a branch, and store it. The new program was made from the program of the branch, and from the program `source` for
+# each of `definitions`, where 0 is all of them. When another agent was faster, the answer has no text, and nothing changed.
+function store_merge!(holder::Holder, branch::String, bound::BoundProgram, merged::MergedThings, text::String, removed::Vector{String}, source::Int,
+                      definitions::Vector{Int})
+    store = bound.program.store.store
+    known = bound.program.store.program
+    last_number = find_last_short_number(store)
+    merge_programs(bound, merged, draw_edit_seed(store), last_number, text, removed)
+    given = list_numbers(bound, bound.given_things)
+    for number in merged.numbers
+        push!(given, number)
     end
-    texts = String[]
-    sides = Vector{String}[]
-    for number in list_changed_numbers(bound, source_bound)
-        versions = list_stored_versions(source_bound, number)
-        for base_bound in base_bounds
-            for version in list_stored_versions(base_bound, number)
-                push!(versions, version)
+    changes = list_changes(bound)
+    start_writing!(store)
+    if find_branch(store, branch) != known
+        cancel_writing!(store)
+        return Answer(true, "")
+    end
+    move_short_numbers!(bound, last_number)
+    number = write_program!(bound, branch, [known], changes)
+    for definition in definitions
+        add_origin!(store, number, source, definition)
+    end
+    end_writing!(store)
+    keep_written_program!(holder, branch, bound, number)
+    return answer_changes(bound, number, list_edited_things(bound, changes, given), true)
+end
+
+# ---------------------------------------------------------------------------------------------------------------------- the compared parts
+
+# The things that a merge compares: the long number of each one, and its parts in the source and then in each program from which its merge starts.
+struct MergedThings
+    numbers::Vector{String}
+    sides::Vector{Vector{String}}
+end
+
+# The parts of some things, which have their numbers in the store. Those that the merge does not need are not in the list.
+function compare_things(bound::BoundProgram, source_bound::BoundProgram, bases::MergeBases, numbers::Vector{Int})
+    merged = MergedThings(String[], Vector{String}[])
+    for number in numbers
+        source = find_stored_thing!(source_bound, number)
+        target = find_stored_thing!(bound, number)
+        sides = list_versions(source_bound, source, false)
+        versions = list_versions(bound, target, false)
+        for base in get_bases(bases, number)
+            for part in 1:PART_COUNT
+                push!(sides, read_base_part(bases, base, number, part))
             end
         end
+        hide_left_name!(sides, versions, is_live(load_thing!(source_bound, source)), is_live(load_thing!(bound, target)))
         # The merge also needs what the target does not have, because the source can use it.
-        if is_needed(versions, list_stored_versions(bound, number))
-            push!(texts, get_text(bound.program.names, load_name!(bound.program, number)))
-            push!(sides, versions)
+        if is_needed(sides, versions)
+            push!(merged.numbers, get_text(bound.program.names, load_name!(bound.program, number)))
+            push!(merged.sides, sides)
+        end
+    end
+    return merged
+end
+
+# The place in `things` of a bound program of a thing with a number in the store.
+function find_stored_thing!(bound::BoundProgram, number::Int)
+    return get_thing!(bound, load_name!(bound.program, number))
+end
+
+# A side can have only the name of a thing, because a small merge brought a use of it and not the thing. This is no edit of the name. So when no program from
+# which the merge starts has a name, it looks as if they had the one of this side.
+function hide_left_name!(sides::Vector{String}, versions::Vector{String}, is_source_live::Bool, is_target_live::Bool)
+    name = ""
+    if !is_target_live
+        name = versions[PART_NAME]
+    elseif !is_source_live
+        name = sides[PART_NAME]
+    end
+    base_count = div(length(sides), PART_COUNT) - 1
+    for base in 1:base_count
+        if sides[base * PART_COUNT + PART_NAME] != ""
+            return
+        end
+    end
+    for base in 1:base_count
+        sides[base * PART_COUNT + PART_NAME] = name
+    end
+end
+
+# Make in the bound program of the target the edits that the source has and the programs before it do not have. The request ends with the conflicts about
+# which `text` and `removed` say nothing.
+function merge_programs(bound::BoundProgram, merged::MergedThings, chance::UInt64, last_number::Int, text::String, removed::Vector{String})
+    link = bound.program.store
+    side_count = 2
+    for sides in merged.sides
+        if length(sides) > side_count * PART_COUNT
+            side_count = div(length(sides), PART_COUNT)
         end
     end
     numbers = String[]
     versions = String[]
-    for place in compute_text_order(texts)
-        push!(numbers, texts[place])
-        for version in sides[place]
-            push!(versions, version)
+    for place in compute_text_order(merged.numbers)
+        push!(numbers, merged.numbers[place])
+        sides = merged.sides[place]
+        for side in 1:side_count
+            # A merge that starts from fewer programs than another one has its last one again.
+            start = PART_COUNT * (side - 1)
+            if start >= length(sides)
+                start = length(sides) - PART_COUNT
+            end
+            for part in 1:PART_COUNT
+                push!(versions, sides[start + part])
+            end
         end
     end
     start_edit!(bound, chance, last_number)
-    conflicts = merge_things!(bound, numbers, versions, length(bases), false, removed, remove_head(text))
+    conflicts = merge_things!(bound, numbers, versions, side_count - 1, false, removed, remove_head(text))
     if length(conflicts) == 0
         finish_edit!(bound)
     end
@@ -106,19 +188,157 @@ function merge_programs(bound::BoundProgram, source_bound::BoundProgram, bases::
     if length(conflicts) > 0
         end_request(link.store, make_conflict_answer(link.program, conflicts))
     end
-    return numbers
 end
 
-# The parts of a thing of the store in a program, as `list_versions` gives them.
-function list_stored_versions(bound::BoundProgram, number::Int)
-    return list_versions(bound, get_thing!(bound, load_name!(bound.program, number)), false)
+# ------------------------------------------------------------------------------------------------------------------------ single definitions
+
+# Some things, by their numbers in the store, each one time.
+struct StoredThings
+    numbers::Vector{Int}
+    is_listed::NumberMap
 end
 
-# A program that a merge compares with: one of the store, or the empty program 0.
-function open_base_program(store::Store, number::Int)
-    if number != 0
-        return open_program(store, number)
+function add_thing!(things::StoredThings, number::Int)
+    if find_value(things.is_listed, number) == 0
+        set_value!(things.is_listed, number, 1)
+        push!(things.numbers, number)
     end
+end
+
+# The things of the definitions that `only` names, with what they hold in the source and in the target. The function, the struct and the group of a thing are in
+# the list too when the target does not have them.
+function list_named_things(bound::BoundProgram, source_bound::BoundProgram, bases::MergeBases, source::String, only::Vector{String})
+    things = StoredThings(Int[], make_number_map())
+    for reference in only
+        number = find_named_thing(bound, source_bound, bases, source, reference)
+        add_held_things!(things, source_bound, number)
+        add_held_things!(things, bound, number)
+    end
+    place = 1
+    while place <= length(things.numbers)
+        thing = load_thing!(source_bound, find_stored_thing!(source_bound, things.numbers[place]))
+        for other in [thing.owner, thing.group]
+            if other != 0
+                number = get_stored_number!(source_bound, other)
+                if !is_live(load_thing!(bound, find_stored_thing!(bound, number)))
+                    add_thing!(things, number)
+                    add_fields!(things, source_bound, other)
+                end
+            end
+        end
+        place = place + 1
+    end
+    return things
+end
+
+# The thing that a name after `--only` means in the source. When the source deleted it, the name means the thing of the target, and the merge deletes it there.
+function find_named_thing(bound::BoundProgram, source_bound::BoundProgram, bases::MergeBases, source::String, reference::String)
+    index = find_live_definition(source_bound, reference)
+    if index != 0
+        return get_stored_number!(source_bound, index)
+    end
+    index = find_live_definition(bound, reference)
+    if index != 0
+        number = get_stored_number!(bound, index)
+        for base in get_bases(bases, number)
+            if read_base_part(bases, base, number, PART_CONTENT) != ""
+                return number
+            end
+        end
+    end
+    refuse_request(bound.program.store.store, combine_texts(["the branch ", source, " has no ", reference]))
+    return 0
+end
+
+# The one definition or group of a program that a name means, or 0.
+function find_live_definition(bound::BoundProgram, reference::String)
+    store = bound.program.store.store
+    found = Int[]
+    for index in find_things(bound, reference)
+        if is_live(load_thing!(bound, index))
+            push!(found, index)
+        end
+    end
+    if length(found) == 0
+        return 0
+    elseif length(found) > 1
+        refuse_request(store, combine_texts(["more than one thing has the name ", reference, ": ", list_things(bound, found), "; write its number too"]))
+    elseif is_field(load_thing!(bound, found[1]))
+        refuse_request(store, combine_texts([reference, " is a field; it comes only with its struct"]))
+    end
+    return found[1]
+end
+
+# The number in the store of a thing of a program that the store has.
+function get_stored_number!(bound::BoundProgram, index::Int)
+    load_thing!(bound, index)
+    return get_stored_thing!(bound, index).number
+end
+
+# Add a thing and what it holds in a program: the methods of a function, the fields and the methods of a struct, and the things of a group.
+function add_held_things!(things::StoredThings, bound::BoundProgram, number::Int)
+    index = find_stored_thing!(bound, number)
+    add_thing!(things, number)
+    for member in load_members!(bound, index)
+        if load_thing!(bound, index).kind != KIND_GROUP
+            add_thing!(things, get_stored_number!(bound, member))
+        else
+            add_group_member!(things, bound, index, member)
+        end
+    end
+end
+
+# A struct in a group comes with its fields. A function without a text of its own is in a group only when one of its methods is there.
+function add_group_member!(things::StoredThings, bound::BoundProgram, group::Int, member::Int)
+    thing = load_thing!(bound, member)
+    if has_shown_text(bound, member)
+        add_thing!(things, get_stored_number!(bound, member))
+        add_fields!(things, bound, member)
+    end
+    if thing.kind == NODE_FUNCTION && load_thing!(bound, thing.owner).group == group
+        add_thing!(things, get_stored_number!(bound, thing.owner))
+    end
+end
+
+function add_fields!(things::StoredThings, bound::BoundProgram, index::Int)
+    if is_struct_thing(load_thing!(bound, index))
+        for field in list_struct_fields(bound, index)
+            add_thing!(things, get_stored_number!(bound, field))
+        end
+    end
+end
+
+# Give the target the name and the small number of each thing that a listed one uses and that has no name there. So an error of a definition that comes says
+# the name of the thing that is missing.
+function add_used_names!(merged::MergedThings, bound::BoundProgram, source_bound::BoundProgram, things::StoredThings)
+    names = StoredThings(Int[], make_number_map())
+    for number in things.numbers
+        for used in load_thing!(source_bound, find_stored_thing!(source_bound, number)).uses
+            add_thing!(names, get_stored_number!(source_bound, used))
+        end
+    end
+    for number in names.numbers
+        source = list_versions(source_bound, find_stored_thing!(source_bound, number), false)
+        if find_value(things.is_listed, number) == 0 && source[PART_NAME] != "" && load_thing!(bound, find_stored_thing!(bound, number)).name == 0
+            sides = String[]
+            for part in 1:PART_COUNT
+                if part == PART_NAME || part == PART_SHORT_NUMBER
+                    push!(sides, source[part])
+                else
+                    push!(sides, "")
+                end
+            end
+            for part in 1:PART_COUNT
+                push!(sides, "")             # the program from which the merge starts has nothing of the thing
+            end
+            push!(merged.numbers, get_text(bound.program.names, load_name!(bound.program, number)))
+            push!(merged.sides, sides)
+        end
+    end
+end
+
+# The program 0, which has nothing. A merge of two programs from two git repositories starts from it.
+function open_empty_program(store::Store)
     program = make_program()
     link = program.store
     link.store = store

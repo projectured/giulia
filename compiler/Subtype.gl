@@ -69,22 +69,23 @@ function join_types(program::Program, type::Int, other::Int)
     return 0
 end
 
-# The type of a value of the type `type` where `isa test` holds.
+# The type of a value of the type `type` where `isa test` holds, for two types that can meet. Two types that are no unions meet only when one is
+# below the other, and the lower one has the values of both.
 function narrow_type(program::Program, type::Int, test::Int)
     if is_subtype(program, type, test)
         return type
-    elseif is_union_type(program.names, type)
-        members = Int[]
-        for member in get_member_types(program.names, type)
-            if is_subtype(program, member, test)
+    end
+    members = Int[]
+    for member in get_member_types(program.names, type)
+        for other in get_member_types(program.names, test)
+            if is_subtype(program, member, other)
                 push!(members, member)
+            elseif is_subtype(program, other, member)
+                push!(members, other)
             end
         end
-        if length(members) > 0
-            return make_union_type(program.names, members)
-        end
     end
-    return test
+    return make_union_type(program.names, members)
 end
 
 # The type of a value of the type `type` where `isa test` does not hold. A union loses its members of the type `test`.

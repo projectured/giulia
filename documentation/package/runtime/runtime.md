@@ -89,7 +89,9 @@ A call with values of open types asks the run process for the method that wins f
 address of the block of `methods` of the call and the type at each place, and its value is the slot of the entry of the method. On a miss, the
 process reads the block that the compiler wrote: a method fits when it accepts the type at each place, and the method wins that accepts fewer
 types than each other one that fits ([decision 106](../../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). When no method fits, or two fit without a winner, the run stops with a reason that
-names the call and the methods. A new code file empties the table, because it can put another block at the address of an old one.
+names the call and the methods. Without a winner, these are the first two methods that fit and that no other method that fits beats, as
+the compiler names them for exact types. A run process that prints for the person itself keeps these names beside its table, as the program shows them
+([decision 130](../../design/architecture-decisions.md#130-a-run-process-that-prints-for-the-person-itself-keeps-the-names-of-each-block-of-methods-beside-its-table)). A new code file empties the table, because it can put another block at the address of an old one.
 
 `===` with two values of open types asks the process too: `is_same_value` compares the two values by the description of their type.
 
@@ -197,7 +199,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [Runtime.h](../../../runtime/Runtime.h) | what the C files share: the program table, the layout of a value, the description of a type, the outcomes, and the functions of each file |
 | [Process.c](../../../runtime/Process.c) | the helpers of each run process: reads, writes, the memory of C, and `fail`, which prints a line and ends the process with the exit code 100 |
 | [Client.c](../../../runtime/Client.c) | sends a command and prints the answer |
-| [Program.c](../../../runtime/Program.c) | maps the code file, and holds the program table and the names of the types beside it |
+| [Program.c](../../../runtime/Program.c) | maps the code file, and holds the program table and the names of the types and of the blocks of methods beside it |
 | [Call.c](../../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit |
 | [Machine.c](../../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, the table of selections, `===` of two values of open types, and a way to end the run with a fault as data; the pages, the search for free memory, and the check of the memory |
 | [TestRun.c](../../../runtime/TestRun.c) | `giulia run-tests`: runs each test in a copy of the process, gives the fault of a stopped test as data: its kind, two numbers and a text, and the rows that each test added to the table of selections |

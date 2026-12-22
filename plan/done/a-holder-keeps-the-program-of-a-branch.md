@@ -520,9 +520,14 @@ request; the next request gets an answer; and the server has the files and the p
 One thing stays: a copy whose holder ended before it told the number of the copy has no watch. It ends its work, but the server does not end it when its agent leaves, and the system
 keeps its number until the server ends.
 
-**The tests.** The kind `kills` of `test/run-comparisons.jl` has about 90 kills in each round, in all nine cases. HolderTest runs the case `read` with a kill before each third call, the case `copy` with one before each call, and
+**The tests.** The kind `kills` of `test/run-comparisons.jl` has about 90 kills in each round, in all nine cases. HolderTest runs the cases `read` and `copy` with a kill before each call, and
 a server that sends an answer in parts and closes the connection early. NewServerTest ends the request of a program that runs. Without the zero byte the case `read` fails, and without
 the mark before the copy the case `copy` fails.
+
+**A correction on the same day.** The run on GitHub was red after the land: no kill of a case gave the agent a fault there. The tracer counted the calls of a holder from the
+order. The holder can still have calls left from the read before, so the place of a kill moved from run to run. Now it counts from the `recvmsg` that gives the holder the
+request to the next one. The new count reached a call of `save` that no kill had reached: a process that ended after it opened the file `hash` and before it wrote into it left
+an empty file, and then each later `save` refused the folder. An empty `hash` now means a save that did not end.
 
 **The proof.** The kinds `servers` and `store` found no difference in 10 rounds each with the normal settings, and in 10 rounds each with `GIULIA_HOLDERS=2` and `GIULIA_HOLDER_PAUSE=1`.
 8 rounds of `kills`, with 682 kills, and 8 rounds of `instances` found none.
