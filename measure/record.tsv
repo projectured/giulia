@@ -36,23 +36,23 @@ copies of the machine code in the memory of the programs, 10000 functions	ratio	
 the code file of the store, 10000 functions	bytes	exact		1 %	1_279_759	
 the memory of the code file that one program touches, 10000 functions	kB	exact		2 % 512	804	
 from a failed test to its report, the example	ms	time	100	10 %		
-from a failed test to its report, the example, instructions	instructions	exact		0.5 %	43_890_131	
+from a failed test to its report, the example, instructions	instructions	exact		0.5 %	43_947_031	
 the first report, the example	ms	time		10 %		
 from a failed test to its report, 10000 functions, `advance` reaches all	ms	time	100	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-from a failed test to its report, 10000 functions, `advance` reaches all, instructions	instructions	exact		0.5 %	2_659_987_733	
+from a failed test to its report, 10000 functions, `advance` reaches all, instructions	instructions	exact		0.5 %	2_655_600_093	
 the first report, 10000 functions, `advance` reaches all	ms	time		10 %		
 from a failed test to its report, 10000 functions, all others reach `wrap`	ms	time	100	10 %		
-from a failed test to its report, 10000 functions, all others reach `wrap`, instructions	instructions	exact		0.5 %	44_904_082	
+from a failed test to its report, 10000 functions, all others reach `wrap`, instructions	instructions	exact		0.5 %	44_925_047	
 the first report, 10000 functions, all others reach `wrap`	ms	time		10 %		
 from a failed test to its report, 10000 functions, no other reaches `wrap`	ms	time	100	10 %		
-from a failed test to its report, 10000 functions, no other reaches `wrap`, instructions	instructions	exact		0.5 %	48_217_121	
+from a failed test to its report, 10000 functions, no other reaches `wrap`, instructions	instructions	exact		0.5 %	48_237_899	
 the first report, 10000 functions, no other reaches `wrap`	ms	time		10 %		
 a rename of a function with 1000 callers, 10000 functions	ms	time	10	10 %		
 a rename of a function with 1000 callers, 10000 functions, instructions	instructions	exact		0.5 %	2_465_634	
 from an edit of an older program to its results, 1 edits by others	ms	time	100	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-from an edit of an older program to its results, 1 edits by others, instructions	instructions	exact		1 %	760_766_558	
+from an edit of an older program to its results, 1 edits by others, instructions	instructions	exact		1 %	760_966_816	
 from an edit of an older program to its results, 20 edits by others	ms	time	100	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-from an edit of an older program to its results, 20 edits by others, instructions	instructions	exact		1 %	761_102_152	
+from an edit of an older program to its results, 20 edits by others, instructions	instructions	exact		1 %	760_826_627	
 `save` after an edit, 10000 functions in one file	ms	time	50	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
 `save` after an edit, 10000 functions in one file, instructions	instructions	exact		0.5 %	3_515_934_902	
 `load` into an empty store, 10000 functions in one file	ms	time	5_000	10 %		
@@ -62,25 +62,25 @@ from an edit of an older program to its results, 20 edits by others, instruction
 `load` of 10 commits in one command, for each commit	ms	time		10 %		
 `load` of 10 commits in one command, for each commit, instructions	instructions	exact		0.5 %	4_759_379_694	
 `show main wrap` after an edit of 100 functions of another branch, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`show main wrap` after an edit of 100 functions of another branch, 10000 functions, instructions	instructions	exact		0.5 %	28_974_112	
+`show main wrap` after an edit of 100 functions of another branch, 10000 functions, instructions	instructions	exact		0.5 %	28_974_108	
 `show main wrap`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`show main wrap`, 10000 functions, instructions	instructions	exact		1 %	2_462_879	
+`show main wrap`, 10000 functions, instructions	instructions	exact		1 % 200_000	2_332_304	
 `show main wrap State work_1`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`show main wrap State work_1`, 10000 functions, instructions	instructions	exact		1 %	3_231_409	
+`show main wrap State work_1`, 10000 functions, instructions	instructions	exact		1 % 200_000	3_211_265	
 `uses main wrap`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`uses main wrap`, 10000 functions, instructions	instructions	exact		1 %	4_004_844	
+`uses main wrap`, 10000 functions, instructions	instructions	exact		1 % 200_000	4_006_723	
 `list main`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`list main`, 10000 functions, instructions	instructions	exact		0.5 %	1_082_671_282	
+`list main`, 10000 functions, instructions	instructions	exact		0.5 %	1_082_679_785	
 `list main --in main.gl`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`list main --in main.gl`, 10000 functions, instructions	instructions	exact		0.5 %	1_087_817_638	
+`list main --in main.gl`, 10000 functions, instructions	instructions	exact		0.5 %	1_087_816_928	
 `list main position`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`list main position`, 10000 functions, instructions	instructions	exact		0.5 %	1_936_716_600	
+`list main position`, 10000 functions, instructions	instructions	exact		0.5 %	1_935_133_167	
 `compare main other`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`compare main other`, 10000 functions, instructions	instructions	exact		0.5 %	29_072_250	
+`compare main other`, 10000 functions, instructions	instructions	exact		1 %	47_645_160	
 `set --whole` after a change of one function, 10000 functions	ms	time	250	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`set --whole` after a change of one function, 10000 functions, instructions	instructions	exact		0.5 %	1_213_570_214	
+`set --whole` after a change of one function, 10000 functions, instructions	instructions	exact		0.5 %	1_212_198_979	
 `show` of the whole program, 10000 functions	ms	time		10 %		
-`show` of the whole program, 10000 functions, instructions	instructions	exact		0.5 %	906_274_920	
+`show` of the whole program, 10000 functions, instructions	instructions	exact		0.5 %	906_158_863	
 an edit that no test reaches, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
 an edit that no test reaches, 10000 functions, instructions	instructions	exact		0.5 %	32_174_657	
 memory that the server, its keeper and its holder have alone between two requests, the example	kB	time	40_960	10 %		

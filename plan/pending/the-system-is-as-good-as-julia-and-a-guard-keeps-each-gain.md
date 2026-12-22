@@ -706,7 +706,7 @@ One run of each program at a load of about 13, on 2026-12-22:
   Now an exact run makes three edits of 125 functions before each of the five counted runs. With both corrections, 13 such edits bring the holder from
   one search to the next one, and 5 of the 13 states have no search. 31 small edits were not enough: they left the holder in one
   state, and all five runs had the search. Two runs of one commit then differ by less than 0.1 % in most rows. The two
-  rows of an edit of an older program and the three smallest queries differ by up to 0.84 %, so their step is 1 %.
+  rows of an edit of an older program and the three smallest queries differ by up to 0.84 %, so their step is 1 %, and at least 200,000 instructions for the queries.
 - **A line of the counts counts only with its end.** Linux writes a line that crosses a page of the file in two parts, so a server with more than
   about 60 counts could give `instructions 4` as a count, and the next difference was then the total since its start.
 - **The guide of the measures** of section 12 comes with step 6, which adds the findings that it describes.
