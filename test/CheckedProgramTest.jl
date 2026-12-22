@@ -42,7 +42,7 @@ end
 
 @testset "a check after an edit" begin
     @testset "random edits give the checks and the keys of a new check" begin
-        # `QuestionTest.jl` has random edits that also change the compiler, so there are fewer edits here.
+        # `ProofTest.jl` has random edits that also change the compiler, so there are fewer edits here.
         edit_count = 1000
         kept_count, difference_count, _ = compare_edits(MersenneTwister(8), edit_count)
         @test difference_count == 0

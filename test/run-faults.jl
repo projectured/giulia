@@ -105,7 +105,8 @@ const COMPILER_PARTS = [
     "the merge and the load" => (["Merge", "Load"], ["LoadTest", "MergeTest"]),
     "the queries and the requests" => (["Query", "Request"], ["RequestTest", "QueryTest", "InstanceTest"]),
     "the checker" => (["Type", "Subtype", "Selection", "Keyword", "LanguageMethod", "Condition", "Checker", "CFunction"], ["CheckerTest", "MutationTest", "CheckedProgramTest", "LanguageTest"]),
-    "the questions and the facts" => (["Question", "Summary", "Cycle", "Description", "EmptyStore", "NoStore"], ["CheckedProgramTest", "QuestionTest", "MergeTest"]),
+    "the closures" => (["Closure", "ClosureCheck"], ["ClosureTest", "CheckerTest"]),
+    "the questions and the facts" => (["Question", "Summary", "Cycle", "Description", "EmptyStore", "NoStore"], ["CheckedProgramTest", "KeptAnswerTest", "QuestionTest", "MergeTest"]),
     "the machine code" => (["Layout", "SelectionCode", "LlvmText", "LlvmHelper", "LlvmOperation", "CodeText"], ["CodeTest", "TestRunTest", "LanguageTest"])]
 
 "The functions in some files of the compiler."
@@ -142,18 +143,17 @@ end
 function copy_project(number, path, text)
     project = mkpath(joinpath(FOLDER, "project-$number"))
     foreach(name -> cp(joinpath(PROJECT, name), joinpath(project, name)), filter(!=(".git"), readdir(PROJECT)))
+    # The compiled code of the packages belongs to the folder of the project.
+    rm(joinpath(project, "build", "depot"); recursive = true, force = true)
     chmod(joinpath(project, path), 0o644)
     write(joinpath(project, path), text)
     # A fault that has no build is a mistake in the list, and no test found it.
-    build = "import Giulia; Giulia.build_runtime(ARGS[1])"
-    result = run_job(Job("build", add_depot(project, `$(make_julia_command(project)) -e $build $(joinpath(project, "giulia"))`)); time_limit = 600, memory_limit = OPTIONS.memory * 2^20)
+    build = "include(ARGS[1]); import Giulia; Giulia.build_runtime(ARGS[2])"
+    result = run_job(Job("build", `$(make_julia_command(project)) -e $build $(joinpath(project, "test", "Depot.jl")) $(joinpath(project, "giulia"))`); time_limit = 600, memory_limit = OPTIONS.memory * 2^20)
     isempty(result.fault) && return project
     show_output(result.output)
     stop_command("the fault $number has no build")
 end
-
-# Julia keeps only some builds of a package in a depot, so each copy has a depot of its own in front of the others.
-add_depot(project, command) = project == PROJECT ? command : addenv(command, "JULIA_DEPOT_PATH" => join([joinpath(project, "depot"); DEPOT_PATH], ':'))
 
 # The faults and the tests.
 
@@ -166,8 +166,8 @@ Run the test files with a fault until one of them finds it. Return the name of t
 function find_fault(fault, files, limits)
     project = fault.prepare()
     for file in files
-        (; name, command) = make_test_job(file, joinpath(FOLDER, "report-$(fault.number)-$(basename(file))"), fault.code_path; project)
-        result = run_job(Job(name, add_depot(project, command)); limits[file]...)
+        job = make_test_job(file, joinpath(FOLDER, "report-$(fault.number)-$(basename(file))"), fault.code_path; project)
+        result = run_job(job; limits[file]...)
         isempty(result.fault) || return file, result.fault, result.output
     end
     return nothing

@@ -112,10 +112,10 @@ digraph plan_map_progress {
   A4 [label="4 · texts, print\n(part 1 of 5\non a branch)", group=A];
   D2 [label="2 · open uses\n(in work)", group=D];
   B2 [label="2 · abstract types\n6.4 needs a\nquiet machine", group=B];
-  C4 [label="4 · scoped values,\ndictionaries\n(part 1 on a branch)", group=C];
+  C4 [label="4 · scoped values,\ndictionaries\n(part 2 in work)", group=C];
   T7 [label="7 · comparison\nwith agents\n(on a branch)", group=T];
   N4 [label="4 · tests of\nthe compiler\n(in work)", group=N];
-  B3 [label="3 · closures\n1 of 5 parts done\n(2 to 4 on a branch)", group=B];
+  B3 [label="3 · closures\n4 of 5 parts done\n(5, the proof, later)", group=B];
   C3 [label="3 · exceptions\n3 of 6 parts done\n(part 4 on a branch)", group=C];
   G5 [label="5 · guard before\neach land\n(in work)", group=G];
 
@@ -128,6 +128,7 @@ digraph plan_map_progress {
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
+  Y3 [label="3 · proof on GitHub\n(done, the owner\ndecides about a rule)", group=Y];
 
   // waits for a step before it, or for another plan
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
@@ -208,7 +209,6 @@ digraph plan_map_progress {
   S3 [label="3 · guard", group=S];
   G6 [label="6 · guard of\neach day", group=G];
   G7 [label="7 · rounds to\nthe target", group=G];
-  Y3 [label="3 · proof\non GitHub", group=Y];
   Y4 [label="4 · rules", group=Y];
   Y5 [label="5 · three days\nof use", group=Y];
 

@@ -160,14 +160,65 @@ end
                 function is_other(a::Order, b::Order)
                     return a != b
                 end
+
+                function is_paid_order(order::Order)
+                    # The check takes the branch that never runs out of the tree. The nodes after it keep their numbers.
+                    if order isa Shop
+                        return false
+                    end
+                    return order == Order(1, true)
+                end
                 """), "message")
             @test ask("uses", "main", "==(Order, Order)") == string(
                 """{"uses": [{"thing": "==(Order, Order)", "definitions": [{"slot": "has_two_equal_orders(Shop)", "lines": ["if shop[place] == shop[place - 1]"]}, """,
-                """{"slot": "is_other(Order, Order)", "lines": ["return a != b"]}]}]}""")
+                """{"slot": "is_other(Order, Order)", "lines": ["return a != b"]}, """,
+                """{"slot": "is_paid_order(Order)", "lines": ["return order == Order(1, true)"]}]}]}""")
             @test ask("uses", "main", "length", "getindex(Shop, Int)") == string(
                 """{"uses": [{"thing": "length(Shop)", "definitions": [{"slot": "has_two_equal_orders(Shop)", "lines": ["for place in 2:length(shop)"]}]}, """,
                 """{"thing": "getindex(Shop, Int)", "definitions": [{"slot": "has_two_equal_orders(Shop)", "lines": ["if shop[place] == shop[place - 1]"]}]}]}""")
             @test ask("uses", "main", "length(Shop)", "--in", "test.gl") == """{"uses": [{"thing": "length(Shop)", "definitions": []}]}"""
+        end
+    end
+
+    @testset "a call in a closure is a use in the method that has the closure" begin
+        with_shop() do ask
+            @test !contains(ask("set", "main", "shop.gl"; input = """
+                function Base.:(==)(a::Order, b::Order)
+                    return a.count == b.count
+                end
+
+                function compute_total(shop::Shop, action::Function)
+                    sum = 0
+                    for order in shop.orders
+                        sum = sum + action(order)::Int
+                    end
+                    return sum
+                end
+
+                function compute_all(shop::Shop)
+                    # The methods that the closures call have other places than those that the method itself calls.
+                    first = Order(1, true)
+                    sum = compute_price(first.count)
+                    return sum + compute_total(shop, order::Order -> compute_price(order))
+                end
+
+                function count_other(shop::Shop, wanted::Order)
+                    is_other(order::Order) = order != wanted
+                    return compute_total(shop, function (order::Order)
+                        add = count::Int -> compute_price(count)
+                        if is_other(order)
+                            return add(order.count)
+                        end
+                        return 0
+                    end)
+                end
+                """), "message")
+            find_lines(reference) = [match[1] => match[2] for match in eachmatch(r"""\{"slot": "([^"]*)", "lines": \[(.*?)\]\}""", ask("uses", "main", reference, "--in", "shop.gl"))]
+            @test find_lines("compute_price(Int)") == ["compute_price(Order)" => "\"return compute_price(order.count)\"", "compute_all(Shop)" => "\"sum = compute_price(first.count)\"",
+                                                       "count_other(Shop, Order)" => "\"add = (count::Int) -> compute_price(count)\""]
+            @test find_lines("compute_price(Order)") == ["compute_income(Shop)" => "\"sum = sum + compute_price(order)\"",
+                                                         "compute_all(Shop)" => "\"return sum + compute_total(shop, (order::Order) -> compute_price(order))\""]
+            @test find_lines("==(Order, Order)") == ["count_other(Shop, Order)" => "\"is_other(order::Order) = order != wanted\""]
         end
     end
 

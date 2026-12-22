@@ -403,7 +403,8 @@ static void read_fields(Type *type) {
     for (int64_t index = 0; index < type->field_count; index++) {
         type->fields[index].name = read_text();
         type->fields[index].type = read_number();
-        if (type->fields[index].name->count > 0) type->shown_count = index + 1;
+        // The value in the box of a shared variable is the only field, and it has no name.
+        if (type->fields[index].name->count > 0 || type->field_count == 1) type->shown_count = index + 1;
     }
 }
 
