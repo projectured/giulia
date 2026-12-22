@@ -3,7 +3,7 @@
 > **Kind:** design · **For:** user, developer · **Status:** current · **Stands on:** [memory.md](../package/runtime/memory.md), [architecture-invariants.md](../rule/architecture-invariants.md)
 
 This document says how a program could get memory back before a search, and how a part of a program could run without any search. **Nothing of it is
-built, and no plan exists.** It is the result of a discussion with the owner on 2026-12-22. All names of functions, types and restrictions in it are
+built.** It is the result of a discussion with the owner on 2026-12-22, and [a plan](../../plan/pending/a-part-of-a-program-runs-without-a-search.md) waits for approval. All names of functions, types and restrictions in it are
 working names.
 
 ## The goals
@@ -41,7 +41,7 @@ Everything else in this document is a proposal of the assistant.
 | fresh value | a value that nothing else holds. It is fact 11 of [the plan of the facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). |
 
 Two of these words already have another meaning in Giulia ([concepts.md](concepts.md#the-words)): a region is the memory of one run, and a holder is a
-process of the server. This document says "the memory of a run" for the first one. A plan must choose other words before it starts.
+process of the server. This document says "the memory of a run" for the first one. The plan proposes other words.
 
 ## The parts
 
@@ -184,7 +184,8 @@ end
    that `Owned` includes.
 4. **`Owned` includes each value that its value reaches,** but stops at a `Counted`. So the parts of a packet become free with it, and a chunk that
    other packets share does not. A value that goes into an owned value must be fresh, or a wrapper.
-5. **`share` adds a holder to a `Counted`.** Each other use of it moves it, as rule 1 says.
+5. **`share` adds a holder to a `Counted`,** and a loan of a `Counted` only reads. So a counted value holds only values that existed before it, and no
+   cycle can come into being, also with arrays. Each other use of a `Counted` moves it, as rule 1 says.
 6. **While a loan is in use, nothing can release what it names.** The compiler refuses this program:
 
    ```julia
@@ -209,7 +210,6 @@ restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md)). As
 | a new ordinary value that something holds after the call | nothing says when it becomes free |
 | a reference to a value outside of the region | a search can move this value |
 | an ordinary holder of a `Counted` in a new value | the count would never go down |
-| a type that can make a cycle through `Counted` | the count would never become 0 |
 | with `never_waits`: a lock, `enter`, and each other wait | the wait can be long |
 | a C function without a declaration | nothing says what it does |
 
@@ -296,15 +296,11 @@ pages of a region never go back to the system.
 
 ## Open questions
 
-1. **The words.** "Region" and "holder" have other meanings in Giulia. Which words take their place?
-2. **What must be measured before a plan?** Proposal: the share of the bytes that die before the call that made them returns, for the editor and for
-   the compiler, and the part of this share that the compiler can show. These two numbers decide the value of the early release.
-3. **An array that can not change.** The elements of an array can change, so the compiler can not exclude a cycle of counted values that hold arrays,
-   and a common region can not have arrays. Does the language get such an array, or does the compiler show that nobody writes to one?
-4. **Two kinds of values in one call.** Values that end with the call and values that stay need different pages. How does the code choose the room?
-5. **A scoped value inside a region.** It can hold a reference to a value outside. Is it copied at the door, or not visible inside?
-6. **A region that nobody closes.** Proposal: a search frees it when it finds no reference to it.
-7. **A region inside another region.** Is it allowed, and which one ends first?
-8. **A full reserve** in a function that never searches. Proposal: the run takes new pages from Linux, which is slow, and reports it. The other way is
-   a fault.
-9. **A wrapper in a place of an open type,** such as `Any`. Proposal: an error, until somebody needs it.
+[The plan](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#2-what-is-decided) has a proposal for each question that the discussion left open:
+the words, a scoped value inside a region, a region that nobody closes, a region inside another one, a full reserve, and a wrapper in a place of an
+open type. Two questions need a measurement first, which is step 1 of the plan:
+
+1. **How much dies early?** The share of the bytes that die before the call that made them returns, and the part of this share that the compiler can
+   show, decide the value of the early release.
+2. **Two kinds of values in one call.** Values that end with the call and values that stay need different pages, or a copy of the values that stay.
+   Which way is better?
