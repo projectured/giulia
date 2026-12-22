@@ -4,8 +4,8 @@
 > [the roadmap](the-roadmap.md). Step 1, the probe, is done ([section 9](#9-the-results-of-the-probe)). It found that a merge can start from a wrong
 > version after a `collect`, so the plan stopped by its own rule. The owner approved six corrections on 2026-12-22
 > ([section 9.5](#95-the-corrections)), and sections 2 to 7 have them. Step 2, the small merge, is done too ([section 10](#10-what-step-2-built)). Step 3
-> is the next one, and it needs no other plan. Step 4 waits for step 6 of [the plan of the compiler](the-compiler-compiles-itself.md), and step 6 for
-> step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
+> is the next one. It needs no other plan, and steps 4 and 5 only need the step before them. Step 6 also waits for step 4 of
+> [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
 
 ## 1. The goal
 
@@ -294,8 +294,8 @@ stops the plan and asks the owner.
   *Done when* two servers that exchange through git give the same answer to each merge as one server with the same commands, where git has each
   version. A program without an entry has the same files as before. A `collect` changes no file of a program, and the file `origins` names no program that
   git does not have.
-  *Needs* step 6 of [the plan of the compiler](the-compiler-compiles-itself.md). This is a choice and not a need: then only one server writes these
-  files.
+  *Needs* step 6 of [the plan of the compiler](the-compiler-compiles-itself.md), which is done. This was a choice and not a need: only one server
+  writes these files.
 - [ ] **Step 5: the proof and the measures.** Section 5, and the documents.
   *Done when* the comparison `merges` with small merges has no difference in 100,000 random steps, and the measures hold. Measure 2 runs again, on a
   machine with a load below 2.

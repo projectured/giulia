@@ -6,7 +6,7 @@ Giulia has five things that are built. This guide says how to build each one, an
 
 | What | Command | When |
 | --- | --- | --- |
-| the program `giulia` | `sh runtime/compile.sh <path>` | the server in Julia does it at its start, when the store has no `giulia` with the hash of the sources. The server in the language copies its own file into the store. |
+| the program `giulia` | `sh runtime/compile.sh <path>` | before the first start of a server, and after a change of `runtime/`. The server copies its own file into the store. The server in Julia makes the file itself. |
 | the compiler as machine code in Julia | Julia builds the package | after a change of `compiler/` or `src/`, at the next load of the package |
 | the server in the language, for the tests | `julia --project --threads auto server/build.jl` | the tests do it themselves; the build keeps the code of each function that did not change |
 | the seed in git | `giulia write-seed server seed` | when the server starts to use a new part of the language |
@@ -52,7 +52,7 @@ none. [seed.md](../package/server/seed.md) describes the seed and the rounds of 
 
 ## An executable
 
-1. Start the server in the language. The server in Julia refuses `build`.
+1. Start the server ([setup-guide.md](setup-guide.md#start-the-server)). The server in Julia refuses `build`.
 2. Run `store/giulia build main 'count_words(Vector{String})' count-words`.
 3. Read the answer. It names the program, the count of the functions, the size, and the C libraries that the file needs. When a check fails, the
    answer names the problem, and the build writes no file.

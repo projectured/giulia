@@ -6,9 +6,8 @@ The folder [server/](../../../server/) holds a server that is a program of the l
 names, in `compiler/` and `server/`. It needs no Julia. This document says which processes it has, how a request goes through them, and what
 each file does.
 
-The agents still use the server of the Julia package ([julia-package.md](../julia/julia-package.md)). The server in the language answers each
-command, and the proof of its store holds. It does not hold each limit of the measures yet, so the change of the default waits
-([delivery-roadmap.md](../../requirement/delivery-roadmap.md)).
+This is the server that agents use. The Julia package has a second one, which serves only the tests and the comparisons
+([julia-package.md](../julia/julia-package.md)).
 
 ## The processes
 
