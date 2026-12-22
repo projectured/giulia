@@ -1,8 +1,10 @@
 # A live program takes a changed struct
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 14 (section 2). No step started. It is the plan of the
-> conversion pass of stage 4 of [the roadmap](the-roadmap.md), and of the program that a person starts as an instance. Step 1 is a probe and needs
-> no other plan. Steps 2 to 7 need steps of plans B, C and E, which section 4 names.
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 14 (section 2). Step 1, the probe, ran: the measures 1 to 4
+> hold, and no one of the 50 changes gives wrong data with no error. [Section 9](#9-the-probe-of-step-1) has the numbers. The probe found a fault of
+> proposal 13, and [the proposals 15 to 21](#proposals-for-the-owner) wait for the owner. It is the plan of the conversion pass of stage 4 of
+> [the roadmap](the-roadmap.md), and of the program that a person starts as an instance. Steps 2 to 7 need steps of plans B, C and E, which section 4
+> names.
 
 ## 1. The goal
 
@@ -25,18 +27,19 @@ that fails changes nothing?**
 | the check of the stacks, and of C | A task that blocks the update ends and starts again. Ordinary code runs before and after the pass. | 6 |
 | three updates without a stop | the random comparison `updates`, the program with a window, and the measures | 7 |
 
-**How often this occurs.** A count over the git history of the projectured editor in Julia found 2,774 changes of the fields of a struct. The
-count reads the text of the files, so it is rough, and it has the views, which an application can make again:
+**How often this occurs.** [count-struct-changes.jl](../../probe/count-struct-changes.jl) reads each version of each struct in the git history of the
+projectured editor, with the parser of Julia. The views are apart, because an application can make them again:
 
-| Change | Count | Who does the work in this plan |
-|---|---|---|
-| fields only removed or in another order | 385 | the system |
-| fields only renamed | 38 | the system, when the agent used `giulia rename` |
-| new fields | 881 | an expression for each one |
-| fields with another type | 1,300, from 216 pairs of types | the system when the old value fits, else one expression for a pair |
-| a mix of these | 170 | both |
+| Change of a struct | All | Without views | Who does the work in this plan |
+|---|---|---|---|
+| fields only removed, in another order, or only the word `mutable` | 665 | 258 | the system |
+| fields only renamed | 62 | 15 | the system, when the agent used `giulia rename` |
+| new fields | 1,499 | 564 | an expression for each one |
+| fields with another type | 1,362 | 254 | the system when the old value fits, else one expression for a pair of types |
+| a mix of these | 290 | 28 | both |
+| together | 3,878 of 1,221 structs | 1,119 of 589 structs | |
 
-584 structs were deleted, and 125 got another name with the same fields.
+440 structs were deleted, and 149 got another name with the same fields.
 
 ## 2. What is decided
 
@@ -311,7 +314,7 @@ These limits stay:
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit. A step that finds a fault of the
 design stops the plan and asks the owner.
 
-- [ ] **Step 1: the probe.** It changes no server and no compiler. It has four parts, in the folder `probe/`.
+- [x] **Step 1: the probe.** It changes no server and no compiler. It has four parts, in the folder `probe/`.
   1. *The pass.* [search-memory.c](../../probe/search-memory.c) has the pages, the marks and the moves, and it reads the live values of the
      editor. It gets the pass of section 3.5: a struct with many values gets a larger layout, one inside of an array and one inside of another
      struct too. Measure the time of each step, and the memory that a process and its backup use together.
@@ -324,6 +327,8 @@ design stops the plan and asks the owner.
 
   *Done when* this plan has the numbers of the measures 1 to 4 of section 5, and the owner saw what the probe found. The probe stops the plan when
   one of these measures does not hold, or when an old value in one of the 50 changes gives wrong data with no error.
+
+  **Done on 2026-12-22.** The measures 1 to 4 hold. [Section 9](#9-the-probe-of-step-1) has the numbers and what the probe found.
 - [ ] **Step 2: a program that a person starts.** Section 3.7, with `--restore`, and new code after `collect`.
   *Done when* a program with a window and a background task runs from a terminal, an agent calls its functions with `evaluate`, and a request that
   fails gives the window back through the backup, while the command does not end. The program runs on when the server stops, and the next server
@@ -362,17 +367,17 @@ the updates has a fault in an expression, in `--then`, or a kill. Then the insta
 **The measures.** The limits are proposals of the assistant. Each time is the median of 20 runs on a machine with a load below 2. "The editor"
 means the live values of the editor with 150 MB, as in plan E.
 
-| | Measure | Limit |
-|---|---|---|
-| 1 | the program stands still for an update that converts 10,000 values of the editor, with the copy for the backup | 200 ms |
-| 2 | the pass over one million values with three fields, where the system copies two fields and an expression gives one | 1 s |
-| 3 | the memory that the process and its backup add during measure 1 | the live data one more time, 150 MB |
-| 4 | the 50 changes of step 1 that need no ordinary code and no second update | 40 |
-| 5 | the program stands still for a list, with the editor | 20 ms |
-| 6 | the program stands still for an update without old values, with the editor | 50 ms |
-| 7 | the memory after an update and the next search, against a new instance with the same data | 1.1 times |
-| 8 | references to an old value after an update, in 10,000 random updates | 0 |
-| 9 | updates that took effect in part | 0 |
+| | Measure | Limit | Step 1 |
+|---|---|---|---|
+| 1 | the program stands still for an update that converts 10,000 values of the editor, with the copy for the backup | 200 ms | 121 ms |
+| 2 | the pass over one million values with three fields, where the system copies two fields and an expression gives one | 1 s | 57 ms; 227 ms in an order by chance |
+| 3 | the memory that the process and its backup add during measure 1 | the live data one more time, 150 MB | 35 MB |
+| 4 | the 50 changes of step 1 that need no ordinary code and no second update | 40 | 46 |
+| 5 | the program stands still for a list, with the editor | 20 ms | 13 ms for the copy |
+| 6 | the program stands still for an update without old values, with the editor | 50 ms | 13 ms for the copy; 79 ms with the mark, which a changed struct needs (proposal 16) |
+| 7 | the memory after an update and the next search, against a new instance with the same data | 1.1 times | |
+| 8 | references to an old value after an update, in 10,000 random updates | 0 | |
+| 9 | updates that took effect in part | 0 | |
 
 If a limit does not hold, the report names the cause. The owner then decides how to continue.
 
@@ -394,16 +399,17 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **A try on a copy of the live program, and the way back after an update that gave a wrong result.** They are stage 5 of the roadmap, with
   [a plan of its own](an-agent-works-on-a-copy-of-a-live-program.md).
 - **An expression that calls a function of the old program with an old value.** The old code fits the old bytes, and the process has both tables
-  during the pass, so it is possible later. The probe says how many of the 50 changes need it.
-- **A default value for a field.** The language has none. When it gets one, the default value can take the place of an expression.
+  during the pass, so it is possible later. No one of the 50 changes of the probe needs it.
+- **A default value for a field.** The language has none. When it gets one, the default value can take the place of an expression. In the probe,
+  33 of the 75 expressions are the default value that the field has in Julia.
 - **A saved file with old data.** The application reads it with code of its own.
 - **An update of an executable** ([its plan](a-program-becomes-an-executable.md)). It has no compiler and no server.
 - **An update of many instances with one request.**
 
 ## 8. Risks
 
-- **The pass writes many pages.** Each page with a reference to an old value changes, and the backup then needs a copy of it. Part 1 of the probe
-  measures this.
+- **The pass writes many pages.** Each page with a reference to an old value changes, and the backup then needs a copy of it. In the probe, 10,160
+  old values added 35 MB. When all 655,107 values of the type `Cell` of the editor are old, they add 198 MB, and the program stands still for 231 ms.
 - **A word on a stack that is only a number** can look like the address of an old value. The list then names a task that holds none, and the agent
   must end it.
 - **The editor holds most values in places of the type `Any`.** Nearly each struct can then hold an old value, so an expression can give only
@@ -411,5 +417,111 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **An agent agrees too fast.** The list says what is dropped, and an agent can send the update without a look. The way back of stage 5 helps here.
 - **An error in the pass breaks the memory of a program that holds the work of a person.** The settings of the tests that check each value after a
   search ([memory.md](../../documentation/package/runtime/memory.md#the-settings-of-the-tests)) also run after each pass.
-- **The backup of a program with a window** shares the connection to the display with it. Part 3 of the probe looks at this first.
+- **The backup of a program with a window** loads the library of the window one more time. This works 6 times, and 15 times with a setting of glibc
+  ([section 9](#the-command-as-a-parent)).
 - **This plan waits for many steps of other plans.** Their design can change until then. So step 3 starts with a look at sections 3.2 to 3.6.
+
+## 9. The probe of step 1
+
+**Done on 2026-12-22.** The four parts, and the program of each one:
+
+| | Part | Program |
+|---|---|---|
+| 1 | the pass | [search-memory.c](../../probe/search-memory.c), with the words `update` and `million` |
+| 2 | the expressions | [count-struct-changes.jl](../../probe/count-struct-changes.jl) for the count and the sample, [struct-changes-of-50.jl](../../probe/struct-changes-of-50.jl) for the 50 answers |
+| 3 | the parent | [command-parent.c](../../probe/command-parent.c) |
+| 4 | the dictionary | [dictionary-questions.jl](../../probe/dictionary-questions.jl) for the compiler, [dictionary-in-order.c](../../probe/dictionary-in-order.c) for the cost |
+
+### The pass
+
+The values are those of the editor with 80 open documents: 2,355,016 values with 152 MB. Three structs change: one alone, one as the element of an
+array, and one with 96 bytes, which stands for a struct that holds another one. Before each round the process has 254 MB of new values, most of them dead. The backup is alive during the
+pass. After each round, a check compares each word of each value with the file. The times are the median of 20 rounds in ms:
+
+| | All | Copy | Mark | Make a place | Compute | Correct | Free |
+|---|---|---|---|---|---|---|---|
+| 10,160 old values with 18,560 structs, the editor | 121 | 13 | 66 | 5 | 1 | 30 | 5 |
+| one million old values, in the order of the memory | 57 | 6 | 12 | 28 | 4 | 7 | 0 |
+| one million old values in an order by chance, and the expression makes a value | 227 | 8 | 26 | 107 | 66 | 20 | 1 |
+
+- **The mark and the correction need most of the time,** and they depend on the live data, not on the number of old values.
+- **The machine had a load of 13 to 16,** and not below 2 as section 5 asks. A run at a load of 15 to 19 gave 123 ms, 53 ms and 223 ms. So these times
+  are too high and not too low.
+- **The probe leaves out** the dictionaries, the check of the stacks, and the test if an old value fits. The expression is C, not code of Giulia.
+- **The check can find a fault:** each of eight planted faults was found.
+
+### The 50 changes
+
+The sample has 50 of the 1,119 changes without views, chosen by chance. The assistant read each commit and wrote what an update of a live editor needs.
+The program checks that each new field and each field with another type has exactly one answer. It does not run the expressions.
+
+| The change needs | Count |
+|---|---|
+| nothing from the agent | 12 |
+| only expressions | 34 |
+| ordinary code too | 4 |
+| two updates | 0 |
+
+- **No change gives wrong data with no error,** as far as the text of the commits shows it.
+- **Most expressions are simple.** Of 75 expressions, 33 are the default value of the field in Julia, and 17 read an old value.
+- **11 of these 17 only store a field that moved.** One commit moved the field `selection` from the text of 271 structs into a macro. A field from a
+  macro is another thing, so the agent must write `X.selection = old.selection` 271 times (proposal 18).
+- **A struct without fields has no value in memory,** such as `Keyboard`. When it gets a field, "one old value has one new value" says nothing about it
+  (proposal 19).
+- **An expression can read a type,** as `old.type isa DataType ? list_fields(old.type) : Any[]` in the struct `HelpEntry` (proposal 20).
+- **Ordinary code is needed** when the new value must find who holds the old one, or when the data comes from outside, such as from a database.
+- **A changed default value does not reach a live value,** and no list names it. This is the limit "the system does not know what data means".
+
+### The command as a parent
+
+Each test starts the command in a terminal of its own, types into it, and sends requests to the instance. All checks are right. Three rules came out:
+
+1. **The command ends when the instance and its backup are gone,** and not at the first death. It sees this at a pipe that only these two hold. So a
+   program that the instance started does not keep the command alive.
+2. **The backup blocks the signals of the terminal.** A Ctrl-C during a request that fails then waits for the backup, and is not lost.
+3. **The command ignores these signals,** notes the settings of the terminal at its start, and gives them back at its end.
+
+With these rules, 30 crashes in a row do not end the command, Ctrl-C runs each `finally` and gives the exit code 130, and Ctrl-Z works. After a kill of
+the command, the instance runs on.
+
+**The window comes back only a few times.** A copy of a process can not use the window library of the old process. The only way that works loads the library
+one more time, into a namespace of its own (`dlmopen`), and this takes 34 to 87 ms. The namespaces add up along the chain of backups:
+
+| Setting of glibc | Failed requests in a row until the window stays away |
+|---|---|
+| none | 6 |
+| `glibc.rtld.nns=16` | 15, because glibc has 16 namespaces |
+
+Each request that fails puts the backup in the place of the instance, also a request with an ordinary exception
+([instance.md](../../documentation/package/runtime/instance.md)). An agent that works on a program for days makes more than 15 of them. **So proposal 13
+does not hold for a program that runs for days.** The software renderer and OpenGL have the same limit.
+
+*Rejected after a trial:* load the library one time, and write its data back in each backup. The first backup drew right pixels. In the next ones the
+driver crashed or drew wrong pixels. Two seconds after the start with OpenGL, the kernel made a dump of the graphics card, and the desktop session of the
+owner ended. The driver shares state with the card that no process can write back, and a mistake there reaches each program of the computer.
+
+*Not tested:* the old window on a real screen. The windows of the test are hidden. The backup still holds the connection to the display, so it must close it
+first, or the old window stays.
+
+### The dictionary
+
+The probe gave eight edits to the compiler. Seven of them change the hash of a key or its equal keys. **No single answer of the compiler says that a
+dictionary must be put in order.** The codes of `hash` and `isequal` for the key, with all functions and types that they reach, say it for six edits: a
+dropped field, a changed `hash`, a function that it calls, a constant, a changed comparison, and a key that can change now. They miss the seventh: a
+struct inside of a field of the type `Any` of the key. The eighth edit needs no work, and the compiler says so.
+
+To put all entries in order again needs 2.1 to 3.2 ns for each entry with a text as key. This also finds two keys that are equal now.
+
+### Proposals for the owner
+
+These are proposals of the assistant. The text of the sections 2 to 5 does not have them yet.
+
+| | Proposal | Rejected |
+|---|---|---|
+| 15 | **The window lives in a process of its own,** which the program starts. The program sends its drawing over a socket or shared memory. A backup that takes the place connects again, so a request that fails does not touch the window. Step 2 starts with a small trial of it. `giulia run` also sets `glibc.rtld.nns=16`, for a program that loads the library itself. | Only the setting: 15 failed requests, and then a new start of the program. To write the data of the library back: see above. |
+| 16 | **Measure 6 gets two limits:** 50 ms when no struct changed, because the update then needs no search, and 100 ms when a struct changed and no live value is old. | One limit of 50 ms. Only the mark says that no value is old, and it needs 66 ms with the editor. |
+| 17 | **The update puts each live dictionary in order again** when a struct changed, or when a function changed that `hash` or `isequal` reaches. This takes the place of the second sentence of proposal 10. | A question to the compiler for each dictionary. It misses a key with a field of the type `Any`, and a lost entry gives no error. |
+| 18 | **A fifth form of an expression:** one field name in all structs that need it, such as `*.selection = old.selection`. | 271 equal expressions. |
+| 19 | **A struct without fields that gets a field, or becomes mutable:** each place that holds one gets a new value of its own. | One shared value. Nobody can say that two places held the same one. |
+| 20 | **A value of `DataType` that an expression reads** is already the new description. When its struct is gone, the update is refused, and the list names the place. | The old description. A function of the new program can not read it. |
+| 21 | **A closed terminal acts as Ctrl-C:** each `finally` runs, and the exit code is 129. With `nohup`, the program runs on. | The program runs on without its terminal, and nobody sees it. |

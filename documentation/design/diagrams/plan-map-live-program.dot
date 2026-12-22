@@ -8,10 +8,10 @@ digraph plan_map_live_program {
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
   E1 [label="E · tasks and files\nstep 1, and part 1 of step 2", group=E];
+  L1 [label="Update 1 · the probe", group=L];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  L1 [label="Update 1 · the probe\n(in work)", group=L];
   V1 [label="Live copy 1 · the probe\n(in work)", group=V];
 
   // waits for the steps that its arrows come from
