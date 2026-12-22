@@ -56,7 +56,9 @@ The small run process comes from [compile.sh](../../../runtime/compile.sh), with
 
 1. It compiles each C file of `runtime/` with `-ffunction-sections -fdata-sections`.
 2. It links the small run process from `ExecutableMain.c` and each other file but `Main.c`, with `-Wl,--gc-sections` and without `-rdynamic`. The linker
-   keeps only the code that `run_executable` reaches: 45,232 bytes, against 114,256 bytes for all the code.
+   keeps only the code that `run_executable` reaches: 114,472 bytes on 2026-12-22. The tables of `show` of a `Symbol` in `SymbolText.h` take 26,896
+   bytes of them, and they have no pointers, because each pointer needs 24 more bytes for its correction at the start. The row "the small run process that `giulia` carries" of [run-measures.jl](../../../test/run-measures.jl) has
+   the size.
 3. `ExecutableBytes.S` puts these bytes into `giulia` with `.incbin`, between the names `executable_run_process` and `executable_run_process_end`.
 4. It links `giulia` from `Main.c` and each other file but `ExecutableMain.c`, with `-rdynamic`, because the server calls functions of `giulia` by name.
 
@@ -82,6 +84,9 @@ the largest size that the system gives. The other half is for the stack, the C l
 | a missing C library, at the first call that needs it | 1, `count-words: libSDL2-2.0.so.0: cannot open shared object file: No such file or directory` |
 | a crash in a C library | the signal, such as `SIGSEGV`; the process has no control after it |
 | a fault of the run process itself, such as a file that it can not read | 100, with one line such as `cannot read the program of this executable` |
+
+With the variable `GIULIA_SEARCH_REPORT`, each end but a crash also adds a line about the searches for free memory to a file
+([memory.md](memory.md#the-report-about-the-searches)).
 
 Each end with the exit code 1 has a second line that names the program, such as `count-words: made from program 12 of main`. So the output that a person
 sends names the source. An agent can write a test that calls the start function with the same arguments, and then use `giulia explain`.

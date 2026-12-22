@@ -1,0 +1,47 @@
+# Floats in a loop, after `mandel` of the micro benchmarks of Julia. A round counts the steps of the iteration of 2,500 points of a grid of
+# 50 by 50 in the plane, with a struct of two floats as the complex number.
+
+struct ComplexNumber
+    real::Float64
+    imaginary::Float64
+end
+
+function add_complex(left::ComplexNumber, right::ComplexNumber)::ComplexNumber
+    return ComplexNumber(left.real + right.real, left.imaginary + right.imaginary)
+end
+
+function multiply_complex(left::ComplexNumber, right::ComplexNumber)::ComplexNumber
+    return ComplexNumber(left.real * right.real - left.imaginary * right.imaginary, left.real * right.imaginary + left.imaginary * right.real)
+end
+
+function compute_square_size(number::ComplexNumber)::Float64
+    return number.real * number.real + number.imaginary * number.imaginary
+end
+
+# The count of the steps until the point leaves the circle of radius 2, at most 80.
+function count_steps(point::ComplexNumber)::Int
+    current = ComplexNumber(0.0, 0.0)
+    for step in 1:80
+        current = add_complex(multiply_complex(current, current), point)
+        if compute_square_size(current) > 4.0
+            return step
+        end
+    end
+    return 80
+end
+
+function run_mandelbrot(arguments::Vector{String})::Int
+    rounds = read_round_count(arguments)
+    total = 0
+    for turn in 1:rounds
+        shift = Float64(rem(turn, 7)) * 0.001
+        for row in 1:50
+            for column in 1:50
+                point = ComplexNumber(-2.0 + Float64(column) * 0.05 + shift, -1.25 + Float64(row) * 0.05)
+                total = rem(total * 31 + count_steps(point), 1_000_000_007)
+            end
+        end
+    end
+    write_number(total)
+    return 0
+end

@@ -1,0 +1,51 @@
+# Texts, after `parseint` of the micro benchmarks of Julia and GCBenchmarks. A round writes 500 numbers as the digits of a text, reads each
+# text back as a number, and compares it with a second text.
+
+# Make a text from the digits of a number that is not negative.
+function make_digit_text(number::Int)::String
+    digits = UInt8[]
+    rest = number
+    while true
+        push!(digits, UInt8(48 + rem(rest, 10)))
+        rest = div(rest, 10)
+        if rest == 0
+            break
+        end
+    end
+    bytes = UInt8[]
+    for index in 1:length(digits)
+        push!(bytes, digits[length(digits) + 1 - index])
+    end
+    return String(copy(bytes))
+end
+
+# Read the number from the digits of a text.
+function read_digit_text(text::String)::Int
+    number = 0
+    for index in 1:ncodeunits(text)
+        number = number * 10 + Int(codeunit(text, index)) - 48
+    end
+    return number
+end
+
+function run_text_work(arguments::Vector{String})::Int
+    rounds = read_round_count(arguments)
+    total = 0
+    for turn in 1:rounds
+        for index in 1:500
+            number = index * 7919 + turn
+            text = make_digit_text(number)
+            other = make_digit_text(index * 7919 + 1)
+            found_number = read_digit_text(text)
+            if found_number != number
+                error("the number read is not the number written")
+            end
+            if text == other
+                total = total + 1
+            end
+            total = rem(total * 31 + found_number + ncodeunits(text), 1_000_000_007)
+        end
+    end
+    write_number(total)
+    return 0
+end

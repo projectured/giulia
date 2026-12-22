@@ -175,6 +175,7 @@ void run_executable(int argument_count, char **arguments) {
     read_names(&program, file);
     int64_t source_place = lseek(file, 0, SEEK_CUR);
     prepare_calls(find_region_size());
+    atexit(report_searches);
 
     const char *name = strrchr(arguments[0], '/') ? strrchr(arguments[0], '/') + 1 : arguments[0];
     Array *values = make_arguments(&header, argument_count - 1, arguments + 1);

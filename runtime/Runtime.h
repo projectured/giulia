@@ -243,6 +243,7 @@ void prepare_memory(size_t size, void (*leave)(void));
 void prepare_pages(size_t size, void (*leave)(void));
 void move_array(char **table, Array *array, int64_t size);
 void check_memory(char **table);
+void report_searches(void);
 _Noreturn void stop_unknown_function(char **table);
 void set_stack_limit(const char *page, const char *limit);
 bool is_full_stack_access(const char *instruction);

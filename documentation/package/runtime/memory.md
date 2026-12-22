@@ -97,6 +97,21 @@ The test of the checks and the random comparison `memory` set it to 1. The tests
 thousand checks, and it reads the whole stack, so with 100 a deep recursion reaches its time limit before its stack is full. The tests of a full
 stack set `GIULIA_SEARCH_EACH=1000000` for the same reason.
 
+## The report about the searches
+
+A search stops the program while it runs, and nothing outside of the process can see it. With `GIULIA_SEARCH_REPORT=<path>`, an executable adds one
+line to this file at its end:
+
+```
+searches 14 longest_ns 1873201
+```
+
+The line has the count of the searches of the process, and the time of the longest one. The time goes from the start of `search_memory` to its end. The
+output, the error output and the exit code stay as they are, and a run that breaks writes the line too. When the process can not write the file, it
+says so on the error output. A program that starts another executable gives it the variable, so the file then has a line for each of them. Without the
+variable, the process reads no clock and writes nothing. The group `programs` of [run-measures.jl](../../../test/run-measures.jl) reads the report for
+the rows "longest search for free memory".
+
 ## What a program sees of the memory
 
 | Function of the language | What it does |
