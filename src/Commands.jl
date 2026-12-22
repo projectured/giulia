@@ -68,6 +68,10 @@ const USAGE = """
                                                 bring the edits of one branch into another one; for a definition
                                                 that both changed, the input after `-` has the one that holds, and
                                                 a thing in the command is removed
+      giulia merge <from> <into> [<thing>...] --only <definition>... [-]
+                                                bring only the edits of these definitions; a function comes with its
+                                                methods, a struct with its fields and methods, and a group with all
+                                                that is in it; a later merge knows what came
       giulia save <branch> <folder>             write the program into a folder of a git repository: a file for each
                                                 group, and the files `numbers` and `hash`
       giulia load <folder> <branch> [<commit>]  let a branch have the program of a commit of git, which is HEAD when the
@@ -116,6 +120,8 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
         throw(RequestException("only the server in the language takes --safety"))
     command == "explain" && "--facts" in parameters &&
         throw(RequestException("only the server in the language takes --facts"))
+    command == "merge" && "--only" in parameters &&
+        throw(RequestException("only the server in the language takes --only"))
     if command == "branch" && length(parameters) == 2
         return answer_branch!(server, parameters...)
     elseif command == "delete-branch" && length(parameters) == 1

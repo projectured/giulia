@@ -24,6 +24,9 @@
 #   servers    300 commands: the server in the language gives the answers of the server in Julia
 #   store      300 commands as `servers`: the compiler makes no answer that its search finds in the store, and a new store gives each answer of the kept one
 #   instances  50 requests to an instance, with edits, crashes and kills: the variables and the branch are both from before or both from after the request, the values are those of the Julia REPL, and an edit by code is `set`
+#   small-merges 60 steps in the server in the language: edits, merges of single functions and full merges give what a plain model says, with a slow
+#              search for the start of each merge; small merges and then a full one give the program of one full merge; and a server that collects
+#              gives the same answers
 #   exchange   60 steps: two servers edit one program in two copies of a git repository, and have the same program after each exchange
 #   reports    5 faults in the compiler: the report names the changed function, or one that calls it
 #   executables 20 programs: the file that the server builds gives for each call the output and the end of the code of the tests
@@ -56,6 +59,7 @@ const COMPARISONS = Dict(
     "servers" => ("ServerComparison", random -> compare_servers(random, 300)),
     "instances" => ("InstanceComparison", random -> compare_instances(random, 50)),
     "store" => ("ServerComparison", random -> compare_servers(random, 300; check_store = true)),
+    "small-merges" => ("SmallMergeComparison", random -> compare_small_merges(random, 60)),
     "exchange" => ("ExchangeComparison", random -> compare_exchanges(random, 60)),
     "reports" => ("CompilerFaults", random -> check_random_reports(random, 5)),
     "executables" => ("ExecutableComparison", random -> compare_executables(random, 20)),

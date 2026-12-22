@@ -4,7 +4,7 @@
 # run. A new file takes the place of its time.
 const TEST_FILES = ["CloneTest", "LanguageTest", "ExplanationTest", "NewServerTest", "WorkersTest", "CloneErrorTest", "InstanceCommandTest", "BinderTest",
                     "SelfCompileTest", "InstanceTest", "QuestionTest", "ProofTest", "LanguageServerTest", "FaultsTest", "ProgramRunTest", "CodeTest",
-                    "MergeTest", "BuildTest", "ManyAgentsTest", "CollectTest",
+                    "MergeTest", "SmallMergeTest", "BuildTest", "ManyAgentsTest", "CollectTest",
                     "InstanceComparisonTest", "ReaderComparisonTest", "PrinterTest", "CheckedProgramTest", "LoadTest",
                     "HolderTest", "TestRunTest", "ServerTest", "WholeTextTest", "QueryTest", "StoreTest", "CheckerTest", "MutationTest", "SeedTest", "SaveTest",
                     "LibraryTest", "WindowTest", "RequestTest", "DocumentationTest", "ReaderTest", "NamesTest"]
