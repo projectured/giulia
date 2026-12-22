@@ -19,6 +19,9 @@
 #include <time.h>
 #include <unistd.h>
 
+// A function that runs seldom. It has small code, and its callers do not hold it.
+#define RARE __attribute__((noinline, cold))
+
 // After a run, the process keeps this much memory for the next one.
 static const size_t KEPT_SIZE = 16 << 20;
 
@@ -204,11 +207,18 @@ static void list_thrown_calls(const Handler *handler) {
     add_calls(&thrown_calls, *entry_stack - 1, true, entry_stack + 1, get_throw_end(handler));
 }
 
-// Ends the run with a fault, which keeps the numbers that its reason needs: none for `error`, whose text is the reason, and the slot of the method with the
+// The calls of a list that a `catch` or a `finally` kept, and then the calls that wait for its function. The kept list ends with the call in this function, so
+// the function itself is not in the list a second time.
+static RARE void continue_calls(WaitingCalls *list, const WaitingCalls *kept, const char *end) {
+    *list = *kept;
+    add_calls(list, *entry_stack - 1, false, entry_stack + 1, end);
+}
+
+// Writes the fault of a run, which keeps the numbers that its reason needs: none for `error`, whose text is the reason, and the slot of the method with the
 // place of the condition for a broken condition, whose text is the value of the method or "". A broken declaration keeps the slot of the method with
 // the number of the fact, and its text is the name of the function that the run called or of the type of the exception that left the method, or ""
 // when the run changed an argument.
-_Noreturn static void end_run(char **table, int64_t kind, int64_t first, int64_t second) {
+static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t second) {
     fault = (Fault){.kind = kind, .first = first, .second = second, .text = fault_text, .size = 0};
     if (is_exception(kind)) fault.calls = thrown_calls;
     switch ((enum FaultKind)kind) {
@@ -299,6 +309,11 @@ _Noreturn static void end_run(char **table, int64_t kind, int64_t first, int64_t
         break;
     }
     }
+}
+
+// Ends the run with a fault.
+_Noreturn static void end_run(char **table, int64_t kind, int64_t first, int64_t second) {
+    write_fault(table, kind, first, second);
     get_machine(table)->leave();
     fail("cannot leave a run");
 }
@@ -350,7 +365,7 @@ static bool is_full_stack_access(const char *instruction) { return instruction =
 // Throws the exception of a full stack at an instruction. `stack` is the stack pointer there. It gives the last handler and takes it from the list, and the
 // caller, which handles a signal, continues the run at the handler. It gives NULL when the run ends: without a `try` that waits, and in the middle of the
 // work of a C function, whose calls nobody knows.
-const Handler *throw_full_stack(const Program *program, const char *instruction, const char *const *stack) {
+RARE const Handler *throw_full_stack(const Program *program, const char *instruction, const char *const *stack) {
     bool is_code = is_program_code(program, instruction);
     const Handler *handler = is_code || is_full_stack_access(instruction) ? machine.handler : NULL;
     if (is_full_stack_access(instruction)) {
@@ -360,10 +375,7 @@ const Handler *throw_full_stack(const Program *program, const char *instruction,
         if (is_code) add_calls(&thrown_calls, instruction, false, stack, get_throw_end(handler));
     }
     if (!handler) {
-        clear_fault();
-        fault.kind = FAULT_STACK;
-        fault.calls = thrown_calls;
-        set_fault(sprintf(fault_text, "the stack is full"));
+        write_fault(program->table, FAULT_STACK, 0, 0);
         return NULL;
     }
     int64_t slot = program->slot_count;
@@ -490,11 +502,9 @@ _Noreturn static void throw_exception(char **table, char *exception) {
     continue_throw(table, exception);
 }
 
-// Throws an exception that a `catch` or a `finally` took. `calls` is the list that it kept, which ends with the call in its function. So the calls that wait
-// for this function follow, and the function itself is not in the list a second time.
+// Throws an exception that a `catch` or a `finally` took. `calls` is the list that it kept.
 _Noreturn static void rethrow(char **table, char *exception, const WaitingCalls *calls) {
-    thrown_calls = *calls;
-    add_calls(&thrown_calls, *entry_stack - 1, false, entry_stack + 1, get_throw_end(get_machine(table)->handler));
+    continue_calls(&thrown_calls, calls, get_throw_end(get_machine(table)->handler));
     continue_throw(table, exception);
 }
 
@@ -724,8 +734,6 @@ static char **find_next_pointer(char **table, TuplePart *part) {
 }
 
 // A search for free memory reads millions of values, and few are tuples. So its loops call the code for a tuple, and do not hold it.
-#define RARE __attribute__((noinline, cold))
-
 static RARE int64_t get_tuple_size(char **table, const char *tuple) {
     TuplePart part = {.tuple = (const Tuple *)tuple, .end = sizeof(Tuple)};
     while (find_next_part(table, &part)) {
@@ -878,8 +886,8 @@ static char *take_exception(char **table, const int64_t *types) {
 
 // Makes the value of `catch_backtrace()` from the list that its `catch` kept: a struct with an array of the numbers of `get_call_numbers`.
 static char *make_backtrace(char **table, const WaitingCalls *calls, int64_t type, int64_t array_type) {
-    WaitingCalls all = *calls;
-    add_calls(&all, *entry_stack - 1, false, entry_stack + 1, NULL);
+    WaitingCalls all;
+    continue_calls(&all, calls, NULL);
     int64_t numbers[WAITING_CALL_NUMBERS], count = get_call_numbers(&all, numbers);
     Array *array = (Array *)make_object(table, array_type, sizeof *array);
     *array = (Array){make_elements(table, array_type, count, sizeof *numbers), count, count};
