@@ -1,0 +1,51 @@
+# The probe of step 3 of the plan `the-tests-stay-short-and-github-does-the-heavy-work.md`: it runs all test files on a clean machine of
+# GitHub, with the official Julia and only what the README names.
+name: probe
+
+on:
+  push:
+    branches: [github-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  documents:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1.14.0-rc1'
+      - name: The check of the documents
+        run: julia test/DocumentationTest.jl
+
+  tests:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1.14.0-rc1'
+      - name: The libraries that the README names
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libsqlite3-0 libllvm22 bubblewrap
+      - name: The machine
+        run: |
+          nproc; free -m; lscpu | grep -E 'Model name|Flags' | cut -c1-600
+          cc --version | head -1; ldconfig -p | grep -E 'LLVM|sqlite3'
+          sysctl kernel.perf_event_paranoid kernel.apparmor_restrict_unprivileged_userns vm.overcommit_memory || true
+          bwrap --ro-bind / / true && echo 'bwrap makes a container' || true
+      - name: The build
+        run: time julia --project -e 'include("test/Workers.jl"); build_package()'
+      - name: All test files
+        run: |
+          set -o pipefail
+          time julia --project test/runtests.jl --limit 600 --memory 5000 2>&1 | tee tests.txt
+      - name: The summary
+        if: always()
+        run: |
+          { echo '```'; grep -E '^\w+Test +|files (passed|did not pass)|budget' tests.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
