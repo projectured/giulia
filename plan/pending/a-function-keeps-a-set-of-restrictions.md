@@ -246,9 +246,9 @@ that a test takes.
 | | Measure | Limit |
 |---|---|---|
 | 1 | the 50 methods of the probe: the words other than `ends` that are true for the method, and that the compiler does not show | at most one third. With more, the plan stops for the owner. |
-| 2 | the machine code of a program with sets, against the same program without them | equal |
+| 2 | the machine code of a program with sets, against the same program without them | equal. **Holds:** 4 random programs, where each method keeps each word that the compiler shows for it ("a method keeps each fact that the compiler shows, and its machine code stays the same" in QuestionTest). |
 | 3 | an edit of a program of 10,000 functions without a set, in instructions | no more than the step of [the guard](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) |
-| 4 | an edit of the body of a method that keeps a set: the callers whose rule runs again for a word of this set | 0 |
+| 4 | an edit of the body of a method that keeps a set: the callers whose rule runs again for a word of this set | 0. **Holds:** 0 callers for three edits, of which two break the set (QuestionTest). |
 
 Measure 1 counts `ends` apart, because its answer is partly known. Of the 1,212 methods of the compiler, 354 are known to end. A `while` is the last cause for
 515 of the others, a cycle of calls for 270, and a `for` over an array that its body can change for 73.
@@ -360,3 +360,12 @@ The rule is [decision 154](../../documentation/design/architecture-decisions.md#
 - **An error of a set hides no type.** The error stands one time, at the step, and a caller of the method has no error. The tests that reach the method do not run.
 - **An error names the way** from the step to the last cause: the first two methods, "which calls more methods down to", and the last one.
 - **A set has no question of its own.** The rule and the local facts read the trees of the sets, so an edit of a set reaches each method that names it.
+
+## 17. The proof, as built
+
+- **The comparison `questions`** gives the random functions sets and words, and edits the sets too. For each function it compares the rule with the facts, and the machine code with
+  the fact `exact_types`: 0 differences in the rounds before the land.
+- **The comparison `conditions`** gives methods and tests a `keeps` with words that `explain --facts` shows, and with random ones. After each edit, a second program has a `declares` for
+  each word of each `keeps`, which the run checks at level 2, and each test must have the same outcome. A test that keeps `ends` must end. In 4 rounds with 28 edits, 67 times a method
+  kept its set and 34 times a method broke it, with 0 differences.
+- **The two faults that the random programs found** are in section 16: the word `same_result` without its second fact, and the rule that read the whole summary.
