@@ -14,7 +14,7 @@ digraph plan_map_progress {
   J [label="Operations\n1 of 7 done", group=J];
   E [label="E · tasks and files\n1 of 7 done", group=E];
   W [label="Window, C libraries\n2 of 4 done", group=W];
-  PR [label="Print of plain values\n0 of 4 done", group=PR];
+  PR [label="Print of plain values\n1 of 4 done", group=PR];
   P [label="Port of the editor\n0 of 6 done", group=P];
   M [label="Macros\n1 of 6 done", group=M];
   X [label="Executables\n4 of 5 done", group=X];
@@ -39,6 +39,7 @@ digraph plan_map_progress {
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
   J1 [label="1 · probe", group=J];
+  PR1 [label="1 · output\nin a test", group=PR];
   B1 [label="1 · probe", group=B];
   C1 [label="1 · probe", group=C];
   C2 [label="2 · search for\nfree memory", group=C];
@@ -101,7 +102,6 @@ digraph plan_map_progress {
   Y6 [label="6 · night run\n(in work)", group=Y];
   H5 [label="5 · proof\n(in work)", group=H];
   W3 [label="3 · memory of C\n(in work)", group=W];
-  PR1 [label="1 · output\nin a test\n(in work)", group=PR];
   B2 [label="2 · abstract types\n5 of 6 parts done\n(in work)", group=B];
   B3 [label="3 · closures\n1 of 5 parts done\n(in work)", group=B];
   C3 [label="3 · exceptions\n3 of 6 parts done\n(part 4 is next)", group=C];

@@ -1,7 +1,7 @@
 # A program prints values and reads numbers
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P7. The owner added `tryparse` on the same day. Step 1 is done, on the branch
-> `output-of-a-test`. Steps 2 to 4 start when the branch `own-operations` is on `main`, because it changes the same files of the compiler.
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P7. The owner added `tryparse` on the same day. Step 1 is done.
+> Steps 2 to 4 start when the branch `own-operations` is on `main`, because it changes the same files of the compiler.
 
 ## 1. The goal
 

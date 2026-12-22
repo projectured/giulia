@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-22, 15:39. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-22, 16:05. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 26 open plans in [plan/pending/](../../plan/pending/) have 154 steps: 51 are done and on `main`, and 103 are open. The port of the editor is a
+The 26 open plans in [plan/pending/](../../plan/pending/) have 154 steps: 52 are done and on `main`, and 102 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -144,7 +144,6 @@ those of `main`.
 | `live-copy` | Live copy 3 | Built: an instance and its copy change places, with the command `exchange-instances`. The last tests wait for free processors. The proposals 22 to 25 and the land wait for the owner. |
 | `common-program` | Team 1 | Started: the probe of git after a crash, of tests with two outcomes, and of the time of a move. |
 | `c-memory` | Window 3 | In work: `unsafe_load`, `unsafe_store!` and `unsafe_string`, and the plain structs. The measures are open. |
-| `output-of-a-test` | Print 1 | Started: the answer of a test process leaves the standard output, so a test that writes there does not break the results of the other tests. |
 | `small-merge` | Small merge 2 | Built: `giulia merge alice main --only wrap`, with an origin for each definition. The merge with `main` is in work. |
 | `holder-proof` | Holder 5 | Started: the proof and the measures of the holder. |
 | `night-run` | Short tests 6 | Started: GitHub runs the random comparisons and the faults each night. Of step 2, only the runs on a quiet machine are open; they run in the night of 2026-12-22. |

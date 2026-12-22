@@ -13,11 +13,11 @@ digraph plan_map_language {
   D1 [label="D · fields by name\nstep 1", group=D];
   W1 [label="Window, C libraries\nsteps 1 and 2", group=W];
   J1 [label="Operations 1 · probe", group=J];
+  PR1 [label="Print 1 · output\nin a test", group=PR];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
   W3 [label="Window 3 · the\nmemory of C\n(in work)", group=W];
-  PR1 [label="Print 1 · output\nin a test\n(in work)", group=PR];
   B3 [label="B3 · closures\npart 1 of 5 is done\n(in work)", group=B];
   B2 [label="B2 · abstract types\npart 6 of 6, before\nits land\n(in work)", group=B];
   C3 [label="C3 · exceptions\nparts 1 to 3 of 6 are\ndone, part 4 is next", group=C];
