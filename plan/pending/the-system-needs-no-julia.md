@@ -1,8 +1,8 @@
 # The system needs no Julia
 
-> **Status (2026-12-17):** approved by the owner. Steps 1 and 2 are done ([section 9](#9-what-step-1-gave), [section 10](#10-what-step-2-gave)). Steps 3 to 6 come directly
-> after step 6 of
-> [the compiler that compiles itself](the-compiler-compiles-itself.md), and before its step 7.
+> **Status (2026-12-22):** approved by the owner. Steps 1 to 3 are done ([section 9](#9-what-step-1-gave), [section 10](#10-what-step-2-gave),
+> [section 12](#12-what-step-3-gave)). Steps 4 to 6 come directly after step 6 of [the compiler that compiles itself](the-compiler-compiles-itself.md),
+> and before its step 7. Step 6 of that plan is done, so step 4 started on 2026-12-22. [Section 13](#13-the-design-of-step-4) has its design.
 
 ## 1. The goal
 
@@ -404,3 +404,72 @@ start four clones. The comparisons `servers 10` and `store 10` give no differenc
 - **The line of an error in the source of a clone** is the line in the text of all 61 files together, such as `19854` above. `set_server_branch!` uses
   `answer_edit`, which ends the request with its answer. To name the file and its line, the function must do the steps of the edit itself.
 - **`server/groups` and `src/ServerBuild.jl`** both know the files of the server until step 5 removes the build in Julia. The build reads the list.
+
+## 13. The design of step 4
+
+Written on 2026-12-22, before the work. All choices are proposals of the assistant.
+
+**What changed since section 4.** The folder `test/` has 89 files with 23,004 lines. Section 4 counted 36 files with 6,554 lines. A count of each
+file by its kind:
+
+| Kind | Files | Lines | Step |
+|---|---|---|---|
+| the compiler | 13 | 5,431 | 4, except `LibraryTest.jl` |
+| the server | 22 | 8,188 | 5 |
+| a comparison with stock Julia | 9 | 2,239 | 4 for the reader, the language, the names and the compiler, and 5 for the others |
+| a helper that other files use | 31 | 4,338 | with the files that use it |
+| a tool: the runner, the measures, the faults, the documents | 14 | 2,808 | 5 |
+
+The 12 files of step 4 are `ReaderTest.jl` (409 lines), `PrinterTest.jl` (282), `NamesTest.jl` (36), `RequestTest.jl` (190), `SelfCompileTest.jl` (49),
+`MutationTest.jl` (31), `CheckerTest.jl` (837), `CheckedProgramTest.jl` (117), `QuestionTest.jl` (860), `BinderTest.jl` (690), `CodeTest.jl` (186) and
+`LanguageTest.jl` (1,688). `LibraryTest.jl` starts `giulia` as a process and changes the environment, so it goes with the tests of the server in step 5.
+
+**What the tests use and the language does not have:** dictionaries (104 places in `CheckerTest.jl`, 11 in `QuestionTest.jl`), closures (28 in
+`QuestionTest.jl`, 14 in `CheckerTest.jl`, 10 in `CodeTest.jl`), `@testset` and `@test`, tuples, and files and processes. The compiler is written without
+them, so a test of the compiler can be written without them too: a table becomes an array of a struct, and a closure becomes a function with a name.
+These tests do not wait for the plans that bring these parts.
+
+### Where a test lives
+
+The tests of today test the compiler in its form without a store: `compiler/*.gl` with `NoStore.gl` and `EmptyStore.gl`. The Julia files in `src/`
+give them `make_program(text)`, `check_program`, `make_checked_program` and `is_valid`. The server has the other form, with the store.
+
+- **The program of the tests** is the compiler without a store, the helpers in Giulia that take the place of these files of `src/`, and the tests. The
+  file `test/groups` names its files in their order. Each test is a file `test/<Name>.gl` beside the Julia file that it replaces.
+- **A test** is a function `test_…()` without arguments that gives a `Bool`, as each test of a program of Giulia. A check that differs gives `false`,
+  and `giulia explain` names the cause. One test has one subject, so that its name says what failed.
+- **The branch `tests`** of a store holds this program. It is not the branch `server`, for one reason: the file `source` of the seed has the hash of the
+  whole program of the branch `server`, so a test in this branch would need a new seed for each change of a test.
+- **A run:** until step 5, a Julia file of the suite starts a clone with an empty store, gives the branch `tests` the files of `test/groups` with the
+  commands of `giulia`, runs `giulia test tests`, and checks that each test passed. Step 5 removes this file, as the other files in Julia.
+- **The places that ask Julia** become a test with its expected result, and a line in `comparison/` that asks Julia again, as section 4 says.
+- **A part of a test file that starts a server** goes to step 5.
+
+### The parts
+
+The number of parts is fixed. Each part ends with its tests green, the documents up to date, and one commit.
+
+1. **The frame:** `test/groups`, the helpers in Giulia, the Julia file that runs the branch `tests`, and `ReaderTest.gl`. `ReaderTest.jl` asks Julia
+   nothing and needs only `Example.jl`.
+2. `PrinterTest`, `NamesTest`, `RequestTest`, `SelfCompileTest` and `MutationTest`.
+3. `CheckerTest` and `CheckedProgramTest`, with the tables of types as arrays.
+4. `QuestionTest`, `BinderTest` and `CodeTest`.
+5. `LanguageTest`, with the expected results of its 24 places that ask Julia.
+6. **`comparison/`** for the reader, the language, the names and the compiler: the places of parts 1 to 5 that asked Julia, and the comparisons of
+   these four, with only the commands of `giulia`. If a comparison needs a command that `giulia` does not have, the part stops for a decision of the owner.
+7. **Measure 4** for 1,000 random faults in the compiler, with the tests in Julia beside the tests in Giulia. If it holds, the 12 files in Julia go away,
+   with each helper that only they use. This large run is a job of the evening or of GitHub, as the order of the sessions says.
+
+### The other sessions
+
+The files in Giulia are new, and the files in Julia stay until part 7, so the parts 1 to 6 change no file that another branch changes, except
+`test/TestFiles.jl` for the new Julia file. When another branch changes a test in Julia after its part, the change also goes into the file in Giulia.
+The report of part 7 names each open branch that changes one of the 12 files.
+
+### Risks
+
+- **The tests see the compiler without a store.** A fault only in the form with the store shows only in the tests of the server of step 5.
+- **A test that fails says less than `@test a == b`,** which prints both values. `giulia explain` must give enough. If it does not, part 1 says what
+  it lacks.
+- **The helpers in Giulia can have the name of a function of the compiler.** The checker refuses the program, and the helper gets another name.
+- **The time of a run from an empty store** grows with each part. Part 1 measures it, and measure 3 of section 6 has its limit.
