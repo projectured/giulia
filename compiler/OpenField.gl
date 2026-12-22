@@ -188,6 +188,12 @@ function list_julia_fields(names::TextTable, type::Int)
     return String[]
 end
 
+# The name of now of the field of a slot `field X`.
+function find_slot_field_name(program::Program, slot::Int)
+    text = get_text(program.names, slot)
+    return ask_shown_name(program, get_number!(program.names, get_text_part(text, ncodeunits(FIELD_SLOT_START) + 1, ncodeunits(text))))
+end
+
 # Whether the code of some slots looks for a field by its name. Only then a run process gets the names of the fields.
 function has_field_slot(names::TextTable, slots::Vector{Int})
     for slot in slots

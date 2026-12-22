@@ -102,8 +102,7 @@ const FAULT_TEXT_BOUNDS = 21                 # an index outside of a text: the i
 const FAULT_METHOD = 22                      # a call that selects its method and finds none, or two without a winner
 const FAULT_STACK = 24                       # a full stack, which the run process finds
 const FAULT_FIELD = 25                       # a value whose type has no field with the name of a use: the number of the type, and the address of the symbol
-const FAULT_FIELD_LIMIT = 26                 # the use of a field that Julia allows and Giulia does not: the kind of the limit, and the address of the
-                                             # text that the message shows
+const FAULT_FIELD_LIMIT = 26                 # the use of a field that Julia allows and Giulia does not: 0 and 0, because the machine has the text
 const FAULT_KIND_COUNT = 26
 
 # The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first

@@ -180,6 +180,8 @@ to run Julia programs." The compatibility goes one way: "We don't want giulia pr
   ([decision 101](../design/architecture-decisions.md#101-a-call-with-exact-types-gets-its-method-from-the-compiler)). A call with a value of an open type
   selects its method when the program runs, and stops with a fault where Julia gives a `MethodError`
   ([decision 106](../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)).
+  The use of a field of such a value finds the field by its name when the program runs, and gives the `FieldError` of Julia for a value without it
+  ([decision 53](../design/architecture-decisions.md#53-an-open-use-of-a-field-keeps-its-name)).
   For example, a search does not move a value whose address C saw, because Julia never moves a value
   ([decision 96](../design/architecture-decisions.md#96-a-value-whose-address-c-saw-does-not-move)).
 

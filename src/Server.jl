@@ -140,7 +140,7 @@ function run_checked_tests(server::Server, checked::CheckedProgram, tests::Vecto
     (; store) = server
     code = use_code!(store, checked, find_reached_slots(checked.checks, tests), [TEST_SIGNATURE])
     try
-        return run_tests(server.runtime_path, store, code, tests; server.time_limit), code.compiled
+        return run_tests(server.runtime_path, store, checked, code, tests; server.time_limit), code.compiled
     finally
         release_code!(store, code)
     end

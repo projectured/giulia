@@ -98,6 +98,20 @@ the compiler names them for exact types. A run process that prints for the perso
 `hasmethod` with `typeof` of a value of an open type asks `has_method`, which reads the block `has f(T)` and the same table. When no method fits, it
 gives `false`, and the row gets the entry 0, so a call with these types stops as on a miss ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)).
 
+## The fields that a run finds
+
+The code of `item.size` for a value of an open type calls `find_field`, `read_field` or `write_field` in [Machine.c](../../../runtime/Machine.c). The process keeps two kinds of names
+beside its table: for the slot `field size` the name of the field, and for the slot of each type the names of the fields of this type, in the order of its description. A request
+gives the second kind with the negative number of the slot. Only a request whose code has a slot `field X` has these names. They are the names of now, so a new name of a field
+changes no code ([decision 53](../../design/architecture-decisions.md#53-an-open-use-of-a-field-keeps-its-name)).
+
+The first use of a name with a type compares the names, and puts the place and the type of the field into the table of selections. The key of this row is the address of the names of the
+fields of the type, the slot of the use, and the description of the type. New names empty the table.
+
+A type without the field gives a `FieldError`. A mark before a name says that only Julia has the field, such as `size` of an array: the run then stops, and no `catch` takes this end.
+The same is so for a write into a struct that can not change, and for a value that does not have the type of the field. The write reads the abstract types above the type of the new
+value from its description, so it marks the slot of this type for the record of a test.
+
 ## The table of symbols
 
 A symbol is the address of its record in the table of symbols of the process: `find_symbol` in [Machine.c](../../../runtime/Machine.c). The
@@ -199,7 +213,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [Runtime.h](../../../runtime/Runtime.h) | what the C files share: the program table, the layout of a value, the description of a type, the outcomes, and the functions of each file |
 | [Process.c](../../../runtime/Process.c) | the helpers of each run process: reads, writes, the memory of C, and `fail`, which prints a line and ends the process with the exit code 100 |
 | [Client.c](../../../runtime/Client.c) | sends a command and prints the answer |
-| [Program.c](../../../runtime/Program.c) | maps the code file, and holds the program table and the names of the types and of the blocks of methods beside it |
+| [Program.c](../../../runtime/Program.c) | maps the code file, and holds the program table and the names of the types, of the fields and of the blocks of methods beside it |
 | [Call.c](../../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit |
 | [Machine.c](../../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, the table of selections, `===` of two values of open types, and a way to end the run with a fault as data; the pages, the search for free memory, and the check of the memory |
 | [TestRun.c](../../../runtime/TestRun.c) | `giulia run-tests`: runs each test in a copy of the process, gives the fault of a stopped test as data: its kind, two numbers and a text, and the rows that each test added to the table of selections |

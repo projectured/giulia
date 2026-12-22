@@ -315,8 +315,14 @@ The owner agreed to the four decisions and to the smaller points on 2026-12-22. 
   - The answer for a struct also has the place of the field. When two fields of one type change their places, no code changes, and a use by a name reads another part of the
     value. So the place must be in the key of a kept result.
   - An edit looks only at the methods that it gives and at those whose answer changed (`list_changed_field_users`), and not at each open use of the program.
-- [ ] **Part 2: the run.** A slot `field size` names the use in the code. The run process looks for the name in the names of the struct, and keeps the place in its table of
-  selections. It gets the read, the write, the `FieldError` and the two ends without a `catch`.
+- [x] **Part 2: the run.** *(done 2026-12-22)* A slot `field size` names the use in the code. The run process looks for the name in the names of the struct, and keeps the place in its table of
+  selections. It gets the read, the write, the `FieldError` and the ends without a `catch`.
+  - The machine has three entries: `find_field` gives an address when all fields with the name have one exact type, `read_field` gives a value of an open type, and `write_field` compares
+    the type of the new value with the type of the field.
+  - A request gives the names of the fields of a type with the negative number of its slot. A mark before a name says that only Julia has the field.
+  - A new name empties the table of selections, because a row holds the place of a field for the old names.
+  - A write reads the abstract types above the type of the new value from its description. So it marks the slot of this type, and the key of a kept result has the description.
+  - Both servers send these names with a run of tests, `giulia run`, an executable and a seed, because one function makes the names for all of them. Part 4 tests the runs that take updates.
 - [ ] **Part 3: the record of a test.** A row holds the name and the struct. Its key is the answer of the question of part 1, with the number and the type of the field. Both servers keep and compare it.
 - [ ] **Part 4: each other run.** The names reach a traced run, `giulia run`, an instance with its updates, an executable and a seed. In a traced run, the old and the new program have names of their own.
 - [ ] **Part 5: the proof of the step.** The rows of section 9 without names as values come from the real server. Random edits compare the kept results with those of an empty store. The documents are up to date.

@@ -10,9 +10,9 @@ const EXCEPTION_FUNCTIONS = ["run_catch", "run_changed_in_try", "run_finally", "
 # The faults that `cause_fault` knows. The print of the exceptions of the second list differs from Julia, because a field of them is not in the
 # language yet.
 const FAULTS = ["text", "chär", "character", "divide", "rem", "smallest", "sqrt", "root", "power", "empty", "zero", "point", "bytes",
-                "missing", "library", "error", "none", "requires", "provides", "arguments", "name", "wheel", "bolt", "nothing", "small", "last"]
+                "field", "open field", "other field", "new field", "union field", "new union field", "missing", "library", "error", "none", "requires", "provides", "arguments", "name", "wheel", "bolt", "nothing", "small", "last"]
 const FAULTS_WITH_MISSING_FIELD = ["index", "write", "Int8", "UInt8", "UInt64", "UInt32", "Int32", "wide", "half", "single", "round", "minus", "method", "two"]
-const MADE_EXCEPTIONS = ["string index", "divide", "stack", "domain", "argument", "keyword", "error"]
+const MADE_EXCEPTIONS = ["string index", "divide", "stack", "domain", "argument", "keyword", "field", "error"]
 
 # The functions that get an argument, with the arguments. Each other one gets an empty text.
 const LANGUAGE_ARGUMENTS = Dict(
@@ -64,6 +64,109 @@ end
     @test get_ends(each_value) == get_ends(run_calls(program, calls))
 end
 
+# Julia does what these programs ask for, and the language does not have it. No `catch` takes such an end.
+const FIELD_LIMIT_PROGRAM = """
+    abstract type Paper end
+    struct Card <: Paper
+        size::Int
+        hash::Int
+        i::Int
+    end
+    mutable struct Sheet <: Paper
+        size::Int
+        card::Union{Nothing,Card}
+        shape::Paper
+        note
+    end
+    # The fields of this struct take each value, so the compiler accepts each write, and the run looks at the type of the field.
+    mutable struct Draft
+        size
+        card
+        shape
+    end
+    function catch_index(numbers::Vector{Int})
+        try
+            numbers[2] = 1
+        catch exception
+            return exception
+        end
+        return nothing
+    end
+    function read_size(value)
+        return value.size
+    end
+    function read_hash(value)
+        return value.hash
+    end
+    function read_index(value)
+        return value.i
+    end
+    function change_paper!(paper::Any, place::String, value)
+        if place == "size"
+            paper.size = value
+        elseif place == "card"
+            paper.card = value
+        elseif place == "shape"
+            paper.shape = value
+        elseif place == "note"
+            paper.note = value
+        end
+        return 0
+    end
+    function use_field(text::String)
+        card = Card(1, 2, 3)
+        sheet = Sheet(4, nothing, card, 5)
+        if text == "array"
+            read_size([1, 2])
+        elseif text == "type"
+            return read_hash(typeof(card))
+        elseif text == "exception"
+            return read_index(catch_index([1]))
+        elseif text == "exception with a size"
+            return read_index(DivideError())
+        elseif text == "card"
+            return change_paper!(card, "size", 3)
+        elseif text == "number"
+            return change_paper!(sheet, "size", Int32(3))
+        elseif text == "text"
+            return change_paper!(sheet, "size", "3")
+        elseif text == "union"
+            return change_paper!(sheet, "card", sheet)
+        elseif text == "abstract"
+            return change_paper!(sheet, "shape", 5)
+        end
+        change_paper!(sheet, "size", 6)
+        change_paper!(sheet, "card", card)
+        change_paper!(sheet, "card", nothing)
+        change_paper!(sheet, "shape", sheet)
+        change_paper!(sheet, "note", text)
+        return sheet.size + read_hash(card) + read_index(card)
+    end
+    function run_field(text::String)
+        try
+            return make_number_text(use_field(text))
+        catch exception
+            return "a catch"
+        end
+    end
+    """
+
+@testset "the use of a field that only Julia has, and a write that Julia converts" begin
+    ends = ["array" => "the language does not have the field size of Vector{Int64}", "type" => "the language does not have the field hash of DataType",
+            "card" => "Card is no `mutable struct`, so its field size can not change",
+            "number" => "the field size of Sheet is Int64, and the new value is Int32; the language does not convert it",
+            "text" => "the field size of Sheet is Int64, and the new value is String; the language does not convert it",
+            "union" => "the field card of Sheet is Union{Nothing, Card}, and the new value is Sheet; the language does not convert it",
+            "abstract" => "the field shape of Sheet is Paper, and the new value is Int64; the language does not convert it"]
+    program = compile_program(TEXT_FUNCTIONS * FIELD_LIMIT_PROGRAM)
+    results = run_calls(program, ["run_field" => first(pair) for pair in ends])
+    @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
+    # The `catch` of `run_field` took none of them.
+    @test all(result -> result.outcome == Giulia.stopped, results)
+    results = run_calls(program, ["run_field" => "exception", "run_field" => "exception with a size", "run_field" => "good"])
+    @test [result.text for result in results] == ["the language does not have the field i of BoundsError", "a catch", "11"]
+end
+
 # Stock Julia warns that a full stack can damage its own state, so these programs run only here. Each way calls another function of the run process
 # in each call, near the end of the stack too.
 const WAYS_TO_FULL_STACK = Dict(
@@ -74,6 +177,9 @@ const WAYS_TO_FULL_STACK = Dict(
     "power" => "way.count^rem(depth, 60)",
     "float" => "round(Int, way.size^rem(depth, 60))",
     "select" => "measure(way.value)",
+    "field" => "ncodeunits(way.value.text)",
+    "open_field" => "count_true(is_same(way.value.text, way.page.text))",
+    "new_field" => "write_page!(way.page, depth)",
     "question" => "count_true(can_measure(way.value))",
     "symbol" => "count_true(Symbol(way.name) === :name)",
     "number" => "count_true(objectid(way.numbers) != UInt64(0))",
@@ -90,6 +196,11 @@ const FULL_STACK_PROGRAM = """
     end
     struct Disk <: Shape
         name::String
+        text::String
+    end
+    mutable struct Page
+        depth::Int
+        text::String
     end
     struct Link
         value::Any
@@ -102,10 +213,16 @@ const FULL_STACK_PROGRAM = """
         name::String
         value::Any
         other::Any
+        page::Any
     end
 
     function make_way()
-        return Way([UInt8(65), UInt8(66)], Int[], 1, 1.0, "name", Disk("a disk"), Disk("a disk"))
+        return Way([UInt8(65), UInt8(66)], Int[], 1, 1.0, "name", Disk("a disk", "a text"), Disk("a disk", "a text"), Page(1, "a text"))
+    end
+
+    function write_page!(page::Any, depth::Int)
+        page.depth = depth
+        return 1
     end
 
     function measure(box::Box)

@@ -24,7 +24,9 @@ typedef struct {
     char *marks;                        // the first page of the marks
     size_t marks_size;
     struct Text **names;                // the names of some slots, which the server gives: the name that Julia prints of a type, and for a
-                                        // block `methods f(T)` the names of the call and of its methods, which a selection that stops writes
+                                        // block `methods f(T)` the names of the call and of its methods, which a selection that stops writes,
+                                        // and for a slot `field X` the name of the field
+    struct Text **field_names;          // for the slot of a type the names of its fields, or NULL for a program without a slot `field X`
 } Program;
 
 // A struct that can change, an array and a text is the address of its data. The 8 bytes before the data start with 4 bytes with the number of
@@ -35,9 +37,10 @@ enum { HEADER_SIZE = 8, ELEMENTS_START = 16 };
 
 // The entry of the slot of a type is its description. `compiler/Description.gl` writes it. The supertypes of the type follow the places: their
 // number and their type numbers. Then come how `===` compares two values, the number of the parts of a value that are no pointers, and the
-// place and the size of each part. Only `isa`, a call with values of open types and `===` read what follows the places. No value has the type
-// of a description of the kind `DESCRIPTION_ABSTRACT`.
-enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TEXT, DESCRIPTION_ABSTRACT };
+// place and the size of each part. Only `isa`, a call with values of open types, a write into a field that the run finds and `===` read what
+// follows the places. No value has the type of a description of the kind `DESCRIPTION_ABSTRACT` or `DESCRIPTION_UNION`. The second one is a union or
+// `Any`: it has the type numbers of its members in the place of the supertypes, and `Any` has a 0 there.
+enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TEXT, DESCRIPTION_ABSTRACT, DESCRIPTION_UNION };
 enum Identity { IDENTITY_ADDRESS, IDENTITY_CONTENTS };
 typedef struct {
     int64_t kind;
@@ -195,8 +198,16 @@ typedef struct {
     // the code of such a method writes the address of its record after the check of each `requires`, and writes the old value back at its end.
     // An exception that leaves the call takes the record away, and ends the run when the declaration does not name its type.
     const ThrowsRecord *active_throws;
+    // The use of a field whose struct the compiler does not know, such as `item.size`, uses these three. `slot` is the slot `field size` of the
+    // name, and `value` is a value of an open type. `find_field` gives the address of the field in the value, and `read_field` gives the value of
+    // the field as a value of an open type. `write_field` writes the value `new_value` of an open type. A value without the field throws a
+    // `FieldError`.
+    char *(*find_field)(char **table, int64_t slot, char *value);
+    char *(*read_field)(char **table, int64_t slot, char *value);
+    void (*write_field)(char **table, int64_t slot, char *value, char *new_value);
     // Only the process uses the rest.
     Text **names;                       // those of the program that runs, which the print reads
+    Text **field_names;
     char *region;
     void (*leave)(void);
     uint32_t object_count;              // the last number of `objectid` that the run gave, or 0
@@ -212,6 +223,8 @@ typedef struct {
 //   FAULT_EXPONENT, FAULT_FLOAT_EXPONENT               the exponent
 //   FAULT_CODE_POINT, FAULT_CHARACTER                  the code point, or the bits of the character
 //   FAULT_METHOD                                       the address of the text of the reason, or 0 when the machine has it
+//   FAULT_FIELD                                        the number of the type without the field, and the address of the symbol of the field
+//   FAULT_FIELD_LIMIT                                  nothing, because the machine has the text of the reason
 // The fault that a run gives has the number of the elements or of the bytes in place of an address.
 // `FAULT_DECLARES` is a run that broke the declaration of a method. Its first number is the word of the declaration in the machine. For a
 // method that changed an argument which it declares to keep, the place of this argument times `DECLARATION_ARGUMENT_UNIT` times
@@ -222,7 +235,7 @@ typedef struct {
 enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_REQUIRES, FAULT_PROVIDES, FAULT_MEMORY,
              FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT, FAULT_CODE_POINT, FAULT_CHARACTER,
              FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN, FAULT_TEXT_BOUNDS, FAULT_METHOD, FAULT_FLOAT_EXPONENT,
-             FAULT_STACK };
+             FAULT_STACK, FAULT_FIELD, FAULT_FIELD_LIMIT };
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 // number of a broken declaration is the slot of the method, and the place of the declaration times this number: the number of the fact, and
@@ -262,7 +275,8 @@ Program copy_program(const Program *program);
 void replace_code(Program *program, const char *code_path, int64_t slot_count);
 void grow_table(Program *program, int64_t slot_count);
 void read_entries(Program *program, int file, int64_t entry_count);
-void set_name(Program *program, int64_t slot, Text *name);
+bool has_name_place(int64_t place, int64_t slot_count);
+void set_name(Program *program, int64_t place, Text *name);
 void read_names(Program *program, int file);
 bool is_program_code(const Program *program, const char *address);
 bool has_code(Program *program, int64_t offset);

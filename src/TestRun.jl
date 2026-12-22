@@ -85,11 +85,11 @@ end
 const TEST_SIGNATURE = SignatureInput([], "Bool", [], [])
 
 """
-Run tests, and return a result for each test. `code` is the code of each function that the tests reach and of
+Run tests of a checked program, and return a result for each test. `code` is the code of each function that the tests reach and of
 `TEST_SIGNATURE`, as `use_code!` returns it. `time_limit` is in seconds of processor time, for each test.
 `copy_count` is the number of tests that run at the same time.
 """
-function run_tests(runtime_path::String, store::Store, code::CodeUse, tests::Vector{String};
+function run_tests(runtime_path::String, store::Store, checked::CheckedProgram, code::CodeUse, tests::Vector{String};
                    time_limit::Real = 1.0, copy_count::Int = Sys.CPU_THREADS)
     (; offsets) = code
     slot_numbers = @lock store.lock SlotNumbers(slot => get_slot_number!(store, slot) for slot in keys(offsets))
@@ -99,7 +99,7 @@ function run_tests(runtime_path::String, store::Store, code::CodeUse, tests::Vec
     entries = [number for (slot, offset) in offsets for number in (slot_numbers[slot], offset)]
     request = IOBuffer()
     write(request, header, entries)
-    write_slot_names(request, Pair{Int,String}[slot_numbers[slot] => name for (slot, name) in find_type_names(keys(offsets))])
+    write_slot_names(request, find_run_names(checked, slot_numbers))
     write(request, [slot_numbers[test] for test in tests])
     answer = run_process(`$runtime_path run-tests $(store.code_path)`, take!(request))
     numbers = collect(reinterpret(Int, answer))
@@ -116,6 +116,12 @@ function run_tests(runtime_path::String, store::Store, code::CodeUse, tests::Vec
         position += cld(size, 8)
     end
     return [results[test] for test in tests]
+end
+
+"The names of the types and of the fields for a run process that runs code of a checked program, each with its number in the request."
+function find_run_names(checked::CheckedProgram, slot_numbers::Dict{String,Int})
+    types = Pair{Int,String}[slot_numbers[slot] => name for (slot, name) in find_type_names(keys(slot_numbers))]
+    return @lock COMPILER_LOCK [types; find_field_names(use_questions!(checked).program, slot_numbers)]
 end
 
 "The names of the selections of a test, from the numbers of each row: the slot of `select`, the number of the types, and the types."

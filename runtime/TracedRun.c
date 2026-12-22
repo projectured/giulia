@@ -255,6 +255,7 @@ static void make_side_machine(SideMachine *side_machine, Side *side, Program *ta
     machine.end_call = end_call;
     machine.note_write = note;
     machine.names = table->names;
+    machine.field_names = table->field_names;
     *side_machine = (SideMachine){machine, side};
     table->table[0] = (char *)side_machine;
 }
