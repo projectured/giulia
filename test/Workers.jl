@@ -1,6 +1,8 @@
 # Runs jobs in many processes at the same time. Each job has its own limits, and a job that ends in a bad way does not stop the others.
 # The processes of the jobs also load this file.
 
+include("Depot.jl")
+
 const PROCESS_LIMIT = 8
 # A process needs about this much memory, so a machine with less free memory gets fewer processes.
 const MEMORY_OF_A_PROCESS = 2^30
@@ -261,21 +263,32 @@ function get_memory_of_groups()
     time() - MEMORY_OF_GROUPS[].time < 0.5 && return MEMORY_OF_GROUPS[].sizes
     sizes = Dict{Int,Int}()
     for name in filter(name -> all(isdigit, name), readdir("/proc"))
-        group = @something read_process_group(name) continue
-        group in GROUPS_OF_JOBS || continue
+        (; parent, group) = @something read_process_relations(name) continue
+        group in GROUPS_OF_JOBS && !is_same_memory(parent, parse(Int, name)) || continue
         sizes[group] = get(sizes, group, 0) + something(read_memory(name), 0)
     end
     MEMORY_OF_GROUPS[] = (; time = time(), sizes)
     return sizes
 end
 
-"The group of a process, or `nothing` when the process has ended."
-function read_process_group(process)
+# `kcmp` and `KCMP_VM` of Linux.
+const SYSCALL_COMPARE_PROCESSES, COMPARE_MEMORY = 312, 1
+
+"The parent and the group of a process, or `nothing` when the process has ended."
+function read_process_relations(process)
     status = read_process_file(process, "stat")
     isempty(status) && return nothing
     # The name of the program is in parentheses, and it can hold spaces.
-    return parse(Int, split(status[findlast(')', status)+1:end])[3])
+    _, parent, group = split(status[findlast(')', status)+1:end])
+    return (; parent = parse(Int, parent), group = parse(Int, group))
 end
+
+"""
+Whether two processes use one memory. Julia starts a program with `vfork`, so the new process uses the memory of its parent until it has its own program, and
+`/proc` shows the whole memory for both. The system call `kcmp` compares them. When the system can not compare, the answer is `false`.
+"""
+is_same_memory(process, other_process) =
+    @ccall(syscall(SYSCALL_COMPARE_PROCESSES::Clong; process::Cint, other_process::Cint, COMPARE_MEMORY::Cint, 0::Culong, 0::Culong)::Clong) == 0
 
 """
 The memory of a process that holds no file, in bytes, or `nothing` when the process has ended. A page that processes share, as a fork shares the pages

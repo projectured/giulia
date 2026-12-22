@@ -21,15 +21,16 @@ place or of conditions.
 function is_version(program, version, old)
     get_hash(version) == get_hash(old) && return true
     version isa Giulia.Content && old isa Giulia.Content || version isa String && old isa String || return false
-    names, old_names = find_content_names(version), find_content_names(old)
-    length(names) == length(old_names) && hide_names(version) == hide_names(old) || return false
+    text, old_text = (sort_union_members(program.names, value isa String ? value : value.text) for value in (version, old))
+    names, old_names = find_content_names(text), find_content_names(old_text)
+    length(names) == length(old_names) && hide_names(text) == hide_names(old_text) || return false
     return all(zip(names, old_names)) do (name, old_name)
         name == old_name || !contains(old_name, '~') && contains(name, '~') && get(program.names, match(r"~\w+", name).match, nothing) == lstrip(old_name, '.')
     end
 end
 
-"The types of the arguments of a method in a text. A struct and a constant have none."
-get_head(text) = (line = match(r"^function .*"m, text); line === nothing ? [] : [match[1] for match in eachmatch(r"::([^,)]*)", line.match)])
+"The types of the arguments of a method in a text, also a union with its members. A struct and a constant have none."
+get_head(text) = (line = match(r"^function .*"m, text); line === nothing ? [] : [match[1] for match in eachmatch(r"::((?:[^,(){}]|\{[^{}]*\})*)", line.match)])
 
 "Whether something in a program needs a function or a group."
 has_members(program, thing) = any(content -> is_method(content) && content.definition.name == thing, values(program.contents)) ||
@@ -44,7 +45,9 @@ end
 "Whether two contents say the same with names in the place of numbers. A text that an agent sends back says only the names."
 function has_same_names(program, content, old_program, old)
     get_name(program, name) = (number = match(r"~\w+", name); number === nothing ? lstrip(name, '.') : get(program.names, number.match, ""))
-    return hide_names(content) == hide_names(old) && all(zip(find_content_names(content), find_content_names(old))) do (name, old_name)
+    # Another name of a thing would give the members of a union another order, so both texts take the names of the first program.
+    text, old_text = sort_union_members(program.names, content.text), sort_union_members(merge(old_program.names, program.names), old.text)
+    return hide_names(text) == hide_names(old_text) && all(zip(find_content_names(text), find_content_names(old_text))) do (name, old_name)
         name == old_name || get_name(program, name) == get_name(old_program, old_name)
     end
 end
@@ -232,7 +235,8 @@ function compare_merges(random, step_count)
                     exception isa MergeException && error("the decision $(resolutions.removed)\n$(resolutions.text)\nleaves conflicts of $(conflicts):\n$(exception.conflicts)")
                     # One slot can have two conflicts, when the source has another method under the number of the one of the target.
                     has_two_texts = exception isa ReadException && contains(only(exception.errors).message, "two times")
-                    exception isa EditException && contains(exception.message, r"more than one thing|and the command removes it|has another method") ||
+                    # A name keeps its kind in an edit, so a decision puts no constant in the place of a struct.
+                    exception isa EditException && contains(exception.message, r"more than one thing|and the command removes it|has another method|, and the text has a") ||
                         is_name_unclear(exception, texts) || has_two_texts || rethrow()
                     counts[:unclear] += 1
                     continue

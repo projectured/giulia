@@ -11,15 +11,15 @@
 # The result type of a slot with keywords is the result type of the body, or the error of the call, or `NO_FUNCTION` when a value has another
 # type that fits. The caller then selects as for a call without keywords, and the selection gives the slot with the declared types.
 
-# Whether a slot has keywords. No type has a `;`.
+# Whether a slot has keywords. A type has a `;` only in braces.
 function has_keyword_part(names::TextTable, slot::Int)
-    return find_byte(get_text(names, slot), 59) != 0
+    return find_slot_byte(get_text(names, slot), 59) != 0
 end
 
 # The slot without its keywords: `draw(String)` for `draw(String; size::Int)`.
 function get_positional_slot(names::TextTable, slot::Int)
     text = get_text(names, slot)
-    place = find_byte(text, 59)
+    place = find_slot_byte(text, 59)
     if place == 0
         return slot
     end
@@ -30,7 +30,7 @@ end
 function list_keyword_names(names::TextTable, slot::Int)
     text = get_text(names, slot)
     keywords = Int[]
-    place = find_byte(text, 59)
+    place = find_slot_byte(text, 59)
     if place == 0
         return keywords
     end
@@ -133,15 +133,32 @@ function find_keyword_method(program::Program, slot::Int)
     return slot
 end
 
-# The definition whose text a slot with keywords or a method of default values is made from, or 0 for each other slot. The check of the
-# definition covers each default value and the body, so the definition is not valid when such a slot is not valid. An agent reads and edits
-# only the definition, so an obstacle and a walk to an error name it in place of the slot.
-function find_made_method(program::Program, slot::Int)
+# The definition whose text a slot with keywords, a method of default values or the code of a closure is made from, or 0 for each other slot. The check of the
+# definition covers each default value and the body, so the definition is not valid when such a slot is not valid.
+function find_made_method(program::Program, slot::Int)::Int
     names = program.names
-    if !has_keyword_part(names, slot) && !has_slot_start(names, slot, DEFAULT_SLOT_START)
+    if is_closure_slot(names, slot)
+        method = get_closure_method(names, find_function_name(program, slot))
+        made = find_made_method(program, method)
+        if made != 0
+            return made
+        end
+        return method
+    elseif !has_keyword_part(names, slot) && !has_slot_start(names, slot, DEFAULT_SLOT_START)
         return 0
     end
     return find_keyword_method(program, get_positional_slot(names, slot))
+end
+
+# The definition that an agent reads and edits in place of a slot that the compiler makes from it, or 0 for a slot with a definition of its own. For the
+# default constructor `new Row(Int)` it is the struct `Row`, which has each error of the types of its fields. For each other slot it is the method of
+# `find_made_method`. An obstacle and a walk to an error name this definition.
+function find_made_definition(program::Program, slot::Int)
+    names = program.names
+    if has_slot_start(names, slot, NEW_SLOT_START)
+        return find_function_name(program, get_inner_slot(names, slot))
+    end
+    return find_made_method(program, slot)
 end
 
 # --------------------------------------------------------------------------------------------------------------------------- the result type
@@ -291,18 +308,27 @@ function has_each_keyword(names::TextTable, slot::Int, keywords::Vector{Node})
 end
 
 # The definition whose text has each node of the code of a slot: the slot of a method without keywords, and for the slot that names each
-# keyword of a method, the definition of the method. It is 0 when the compiler makes the code, as for a small code.
-function find_code_definition(program::Program, slot::Int)
+# keyword of a method, the definition of the method. A closure is in the text of its method. It is 0 when the compiler makes the code, as for a small
+# code.
+function find_code_definition(program::Program, slot::Int)::Int
     names = program.names
+    if is_closure_slot(names, slot)
+        return find_code_definition(program, get_closure_method(names, find_function_name(program, slot)))
+    end
     call = get_positional_slot(names, slot)
     if ask(program, ASK_SOURCE, call) == ""
         return 0
     end
-    keywords = list_keywords(ask_tree(program, call))
-    if has_keyword_part(names, slot) == (length(keywords) > 0) && has_each_keyword(names, slot, keywords)
+    if has_body_code(names, slot, ask_tree(program, call))
         return call
     end
     return 0
+end
+
+# Whether the slot of a method, or one that names some of its keywords, has the code of the body of the method in `tree`.
+function has_body_code(names::TextTable, slot::Int, tree::Node)
+    keywords = list_keywords(tree)
+    return has_keyword_part(names, slot) == (length(keywords) > 0) && has_each_keyword(names, slot, keywords)
 end
 
 # The tree of a small code: the arguments before the `;` and the keywords that a call gives, an assignment of each other keyword with its default
@@ -346,11 +372,11 @@ function get_argument_name(names::TextTable, argument::Node, place::Int)
     return get_number!(names, combine_texts(["argument ", make_number_text(place)]))
 end
 
-# A made function with the arguments and statements of a made tree, which ends with a call of the method `tree`: `return` when the method gives
-# a value, and the call alone when it gives none.
+# A made function with the arguments and statements of a made tree, which ends with a call of the method `tree`: `return` when the text of the
+# method has a result, and the call alone when it has none. The name `nothing` of the `return` says that the call can give no value.
 function make_made_function(tree::Node, arguments::Vector{Node}, statements::Vector{Node}, call::Node)
     if tree.children[2].kind != NODE_NONE || has_result(tree.children[3])
-        push!(statements, make_node(NODE_RETURN, 0, [call]))
+        push!(statements, make_node(NODE_RETURN, NAME_NOTHING, [call]))
     else
         push!(statements, call)
     end
@@ -404,4 +430,17 @@ function get_code_tree(program::Program, slot::Int, tree::Node)
         return make_small_code_tree(program.names, tree, Int[])
     end
     return tree
+end
+
+# The arguments of the code of a function, as typed names. The code of the definition of a method with keywords is the small code for a call
+# without keywords, and the body takes the keywords after the other arguments.
+function list_code_arguments(program::Program, slot::Int)
+    arguments = Node[]
+    tree = get_code_tree(program, slot, ask_tree(program, slot))
+    if tree.kind == NODE_FUNCTION
+        for argument in tree.children[1].children
+            push!(arguments, get_argument(argument))
+        end
+    end
+    return arguments
 end

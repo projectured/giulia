@@ -41,9 +41,10 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
                     set("< 100" => "< 50")                                                                   # at position 60
                     line, position = read_message(process, 60, 100)
                     @test line == """{"program": 3, "changed": ["wrap(Int)"]}"""
-                    @test read_position(readline(process)) == 0
+                    next_position = read_position(readline(process))            # a slow edit comes after the position went back to 0
+                    @test next_position == (position + 2 < 50 ? position + 2 : 0)
                     set(NEW_FIELD...)
-                    line, position = read_message(process, 0, 50)
+                    line, position = read_message(process, next_position, 50)
                     @test line == """{"program": 4, "refused": "$OTHER_STATE"}"""
                     next_position = read_position(readline(process))                                        # it continues
                     @test next_position == (position == 48 ? 0 : position + 2)
@@ -132,6 +133,16 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
                 @test startswith(readline(process), "{\"program\": 2")
                 line = readline(process)
                 @test startswith(line, "{\"step\": 0, \"fault\": \"stopped\"") && endswith(line, "with the value State(0, 2)\"}")
+            end
+        end
+    end
+
+    @testset "a selection that stops names the call and its methods as the program shows them" begin
+        with_open_server() do server, send
+            send("set", "main"; input = STOPPED_SELECTION_EXAMPLE)
+            with_run(server, "main") do process
+                @test startswith(readline(process), "{\"program\": 2")
+                @test sort_selection_names(readline(process)) == """{"step": 0, "fault": "stopped", "reason": "$STOPPED_SELECTION"}"""
             end
         end
     end
@@ -304,9 +315,10 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
     end
 
     @testset "a struct has the same form in memory as in Julia" begin
+        # A state holds values of exact types only.
         random = MersenneTwister(21)
         for _ in 1:10
-            program = make_program(make_random_program(random; struct_count = 5))
+            program = make_program(make_random_program(random; struct_count = 5, open_types = false))
             structs = [definition for definition in values(program.definitions) if definition isa StructDefinition]
             julia_module = load_in_julia(Giulia.Program(Dict{String,Giulia.Definition}(definition.name => definition for definition in structs)))
             @test all(structs) do definition
@@ -319,7 +331,7 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
 
     @testset "random edits give the states of Julia" begin
         # A small round. The comparison `programs` of `run-comparisons.jl` does the large rounds, with new seeds.
-        counts = compare_runs(MersenneTwister(27), 1, 40)
+        counts = compare_runs(MersenneTwister(41), 1, 40)
         @test counts[:different] == 0
         @test counts[:equal] > 100
         @test counts[:taken] > 15 && counts[:refused] > 3

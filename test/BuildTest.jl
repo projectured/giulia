@@ -177,6 +177,44 @@ make_ends_program(library) = """
     function call_greeting()::Int
         return ccall((:give_seven, GREETING), Int, (Int,), 1)
     end
+
+    abstract type Shape end
+
+    struct Box <: Shape
+        size::Int
+    end
+
+    struct Ball <: Shape
+        size::Int
+    end
+
+    function combine(first::Box, second::Shape)::Int
+        return 0
+    end
+
+    function combine(first::Shape, second::Box)::Int
+        return 1
+    end
+
+    function measure(box::Box)::Int
+        return box.size
+    end
+
+    function make_shapes()
+        shapes = Shape[]
+        push!(shapes, Box(1))
+        push!(shapes, Ball(2))
+        return shapes
+    end
+
+    function combine_boxes()::Int
+        shapes = make_shapes()
+        return combine(shapes[1], shapes[1])
+    end
+
+    function measure_ball()::Int
+        return measure(make_shapes()[2])
+    end
     """
 
 "Run a command, and give its exit code, or the number of its signal as a negative number, with its output and its error output."
@@ -213,6 +251,88 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 process = run(pipeline(ignorestatus(`$path`); stdout = output))
                 @test (process.exitcode, String(take!(output))) == (2, "give one file\n")
                 @test success(`$(get_server_program()) runtime-version`)
+            end
+        end
+    end
+
+    @testset "the arguments of an executable know their types as values of an open type" begin
+        program = """
+            function get_kind(value::String)::Int
+                return 1
+            end
+            function get_kind(value::Vector{String})::Int
+                return 10
+            end
+            function get_kind(value)::Int
+                return 100
+            end
+            function count_kinds(arguments::Vector{String})::Int
+                values = Any[]
+                push!(values, arguments)
+                push!(values, arguments[1])
+                count = 0
+                for value in values
+                    count = count + get_kind(value)
+                end
+                return count
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                path = joinpath(folder, "count-kinds")
+                @test first(send("build", "main", "count_kinds(Vector{String})", path)) == 0
+                @test run(ignorestatus(`$path one`)).exitcode == 11
+            end
+        end
+    end
+
+    @testset "an executable calls closures and functions as values, and names them in the reason of its end" begin
+        program = """
+            struct Cell
+                name::String
+                compute::Function
+            end
+            function double(value::Int)
+                return 2 * value
+            end
+            function find_action(name::String, limit::Int)
+                if name == "add"
+                    return value -> value::Int + limit
+                elseif name == "double"
+                    return double
+                elseif name == "text"
+                    return value -> "a"
+                elseif name == "two"
+                    return (first, second) -> 1
+                end
+                return nothing
+            end
+            function call_all(arguments::Vector{String})::Int
+                cells = Cell[]
+                for name in arguments
+                    push!(cells, Cell(name, () -> find_action(name, length(cells))))
+                end
+                total = 1
+                for cell in cells
+                    total = total + cell.compute()(total)::Int
+                end
+                return total
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                path = joinpath(folder, "call-all")
+                @test first(send("build", "main", "call_all(Vector{String})", path)) == 0
+                # The total is 1, then 1 + (1 + 2), and then 4 + 2 * 4.
+                @test run_file(`$path add double`) == (12, "", "")
+                for (name, reason) in ("text" => "the value has the type String, and its place needs a value of the type Int64",
+                                       "two" => "no method fits the call of closure 3 of find_action(String, Int) with 1 value",
+                                       "none" => "no method fits the call of a value of the type Nothing, which is no function")
+                    code, output, errors = run_file(`$path $name`)
+                    @test (code, output) == (1, "") && startswith(errors, "call-all: $reason\n")
+                end
             end
         end
     end
@@ -316,6 +436,40 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 end
                 return sum
             end
+            mutable struct Counted <: Source
+                number::Int
+            end
+            function read_source(source::Counted)
+                return Int(objectid(source) & UInt64(0)) + source.number
+            end
+            function count_source(source::Source)
+                declares(same_result)
+                return read_source(source)
+            end
+            struct Refused <: Exception
+                count::Int
+            end
+            function refuse(count::Int)
+                declares(throws, DivideError)
+                if count == 2
+                    throw(Refused(count))
+                end
+                return div(6, count)
+            end
+            function show_division(arguments::Vector{String})::Int
+                try
+                    return refuse(length(arguments))
+                catch
+                    return 9
+                end
+            end
+            function show_count(arguments::Vector{String})::Int
+                sources = Source[]
+                push!(sources, Fixed(3))
+                push!(sources, Counted(4))
+                push!(sources, Parent(5))
+                return count_source(sources[length(arguments) + 1])
+            end
             function show_sum(arguments::Vector{String})::Int
                 sources = Source[]
                 push!(sources, Fixed(3))
@@ -336,6 +490,19 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                     # Only the level 2 has the check. The other levels run the C function.
                     @test run_file(`$path x`) == (level == "2" ? (1, "", "sum-2: $broken\nsum-2: made from program 2 of main\n") : (7, "", ""))
                 end
+                # `same_result` is broken by a C function and by the number of a value that can change.
+                path = joinpath(folder, "count-2")
+                @test first(send("build", "main", "show_count(Vector{String})", path)) == 0
+                @test run_file(`$path`) == (3, "", "")
+                for (arguments, name) in ((`x`, "objectid"), (`x x`, "getppid"))
+                    @test run_file(`$path $arguments`) ==
+                          (1, "", "count-2: `count_source(Source)` declares `same_result`, and its run called the function `$name`\ncount-2: made from program 2 of main\n")
+                end
+                # A `catch` takes the exception that the declaration names, and the other one ends the run.
+                path = joinpath(folder, "division-2")
+                @test first(send("build", "main", "show_division(Vector{String})", path)) == 0
+                @test (run_file(`$path`), run_file(`$path x`)) == ((9, "", ""), (6, "", ""))
+                @test run_file(`$path x x`) == (1, "", "division-2: `refuse(Int)` declares `throws, DivideError`, and its run threw `Refused`\ndivision-2: made from program 2 of main\n")
                 # The file has the names of the program of its build.
                 send("rename", "main", "--from", "2", "sum_sources", "add_sources")
                 @test run_file(`$(joinpath(folder, "sum-2")) x`)[3] == "sum-2: $broken\nsum-2: made from program 2 of main\n"
@@ -402,6 +569,79 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 # The file has the names of the program of its build.
                 send("rename", "main", "--from", "2", "sum_sources", "add_sources")
                 @test run_file(`$(joinpath(folder, "sum-2")) x`)[3] == "sum-2: $changed\nsum-2: made from program 2 of main\n"
+            end
+        end
+    end
+
+    @testset "an executable checks the measures of a method and of a loop at the safety level 2, with the names of its build" begin
+        # The number of the arguments of the command line selects the call. The measure of `count_down` gets smaller, stays the same, or is below 0. In
+        # `count_loops` the first loop has a right measure, and that of the second one stays the same or is below 0. Its code is in the slot of the body,
+        # because the method has a keyword. The loop of `count_inside` is in a closure, whose code has a slot of its own.
+        program = """
+            function count_down(number::Int, step::Int)::Int
+                declares(ends, measure = number * step)
+                if number == 0
+                    return 0
+                end
+                return 1 + count_down(number - 1, step)
+            end
+            function count_loops(first::Int, second::Int; step::Int = 1)
+                count = 0
+                while first > 0
+                    declares(ends, measure = first)
+                    first = first - 1
+                    count = count + 1
+                end
+                while count < 6
+                    declares(ends, measure = second * step)
+                    second = second - 1
+                    count = count + 1
+                end
+                return count
+            end
+            function count_inside(count::Int, step::Int)
+                passes = 0
+                down = (limit::Int) -> begin
+                    while passes < limit
+                        declares(ends, measure = count)
+                        count = count - step
+                        passes = passes + 1
+                    end
+                    return passes
+                end
+                return down(3)
+            end
+            function show_count(arguments::Vector{String})::Int
+                count = length(arguments)
+                if count < 3
+                    return count_down(3, 1 - count)
+                elseif count > 5
+                    return count_inside(3, 7 - count)
+                end
+                return count_loops(3, 2; step = 4 - count)
+            end
+            """
+        method = "`count_down(Int, Int)` declares `ends`, and its measure is "
+        not_smaller = method * "not smaller than the measure of the call of `count_down(Int, Int)` that it runs in"
+        loop = "`count_loops(Int, Int)` declares `ends` for a `while`, and its measure `second * step` is "
+        inside = "`count_inside(Int, Int)` declares `ends` for a `while`, and its measure `count` is "
+        reasons = ["", not_smaller, method * "less than 0", "", loop * "not smaller than at the pass before", loop * "less than 0",
+                   "", inside * "not smaller than at the pass before", inside * "not smaller than at the pass before"]
+        run_with(path, count) = run_file(`$path $(fill("x", count))`)
+        mktempdir() do folder
+            with_new_server(folder) do send
+                send("set", "main"; input = program)
+                for level in ("2", "1")
+                    path = joinpath(folder, "count-$level")
+                    @test first(send("build", "main", "show_count(Vector{String})", path, "--safety", level)) == 0
+                    # Only the level 2 has the check. At the other levels each run ends too.
+                    @test [run_with(path, count) for count in 0:8] ==
+                          [level == "2" && reason != "" ? (1, "", "count-2: $reason\ncount-2: made from program 2 of main\n") : (3 <= count <= 5 ? 6 : 3, "", "")
+                           for (count, reason) in zip(0:8, reasons)]
+                end
+                # The file has the names of the program of its build.
+                send("rename", "main", "--from", "2", "count_down", "count_to_zero")
+                @test run_with(joinpath(folder, "count-2"), 1)[3] == "count-2: $not_smaller\ncount-2: made from program 2 of main\n"
             end
         end
     end
@@ -534,6 +774,26 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test code == 1 && contains(answer, "count_letters(String) gives Int, but an executable starts with a function that takes Vector{String} or nothing")
                 code, answer = send("build", "main", "count_lines(Vector{String})", path)
                 @test code == 1 && contains(answer, "count_lines(Vector{String}) reaches errors") && contains(answer, "count_breaks")
+                # A call that selects its method when the program runs can reach a method with an error too.
+                @test first(send("set", "main"; input = """
+                    function find_size(value::Int)::Int
+                        return value + true
+                    end
+
+                    function find_size(value::String)::Int
+                        return ncodeunits(value)
+                    end
+
+                    function find_any_size(value)
+                        return find_size(value)
+                    end
+
+                    function show_size(arguments::Vector{String})::Int
+                        return find_any_size(arguments[1])
+                    end
+                    """)) == 0
+                code, answer = send("build", "main", "show_size(Vector{String})", path)
+                @test code == 1 && contains(answer, "show_size(Vector{String}) reaches errors") && contains(answer, "find_size(Int), line 2: `+` needs two numbers of one type")
                 @test !ispath(path)
             end
         end
@@ -597,6 +857,15 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 # The process has no control after a crash in C, so the system ends it with the signal.
                 path, _ = build("crash_in_c()")
                 @test run_file_with_limit(path, "unlimited") == (-11, "", "")
+                # The run process writes the text of a selection that stops, with the names that the program shows. The methods have the order of
+                # the long numbers of the things in their slots, which a new store draws by chance.
+                path, origin = build("combine_boxes()")
+                code, output, errors = run_file(`$path`)
+                @test (code, output, sort_selection_names(errors)) ==
+                      (1, "", "combine_boxes: the call combine(Shape, Shape) fits combine(Box, Shape) and combine(Shape, Box) " *
+                              "with the types of its values, and none of them accepts fewer types\n" * origin)
+                path, origin = build("measure_ball()")
+                @test run_file(`$path`) == (1, "", "measure_ball: no method fits the call measure(Shape) with the types of its values\n" * origin)
                 path, origin = build("call_greeting()")
                 @test run_file(`$path`) == (7, "", "")
                 rm(library)

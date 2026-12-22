@@ -35,7 +35,11 @@ const ASK_READS_ONLY = 28                    # the fact that the method in a slo
 const ASK_NO_OUTSIDE_EFFECT = 29             # the fact that the method in a slot has no effect outside of the program
 const ASK_GROUP_METHODS = 30                 # an input: the slots of the methods of a group, one in each line; its name is the number of the group
 const ASK_GROUP_CALLS = 31                   # the calls of each method of a group
-const KIND_COUNT = 31
+const ASK_ENDS = 32                          # the fact that each call of the method in a slot ends
+const ASK_SAME_RESULT = 33                   # the fact that the method in a slot gives the same result each time
+const ASK_THROWS_NOTHING = 34                # the fact that no exception leaves the method in a slot, and the types of those that can
+const ASK_CLOSURE = 35                       # the slot of the code of the closure with a type, and its layout, or "" for a closure in code that never runs
+const KIND_COUNT = 35
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
 const METHOD_GROUP_COUNT = 256               # a power of 2
@@ -119,7 +123,8 @@ end
 # A function can wait for the result type of another one through a long chain of calls. So these questions do not call each
 # other: the computation stops, and `find_answer!` continues with the question that it needs.
 function is_in_chain(kind::Int)
-    return kind >= ASK_RESULT_TYPE && kind <= ASK_CODE || kind >= ASK_LOCAL_FACTS && kind <= ASK_BODY || kind >= ASK_CALLS && kind <= ASK_NO_OUTSIDE_EFFECT || kind == ASK_GROUP_CALLS
+    return kind >= ASK_RESULT_TYPE && kind <= ASK_CODE || kind >= ASK_LOCAL_FACTS && kind <= ASK_BODY || kind >= ASK_CALLS && kind <= ASK_NO_OUTSIDE_EFFECT || kind == ASK_GROUP_CALLS ||
+           kind >= ASK_ENDS && kind <= ASK_CLOSURE
 end
 
 function is_input(kind::Int)
@@ -667,12 +672,11 @@ end
 # The name of the function in a slot such as `wrap(Int)`, or 0 for the slot of a struct or of a constant.
 function find_function_name(program::Program, slot::Int)
     text = get_text(program.names, slot)
-    for index in 1:ncodeunits(text)
-        if get_byte(text, index) == 40
-            return get_number!(program.names, get_text_part(text, 1, index - 1))
-        end
+    place = find_slot_byte(text, 40)
+    if place == 0
+        return 0
     end
-    return 0
+    return get_number!(program.names, get_text_part(text, 1, place - 1))
 end
 
 # The slots of the functions with a name. A question uses `ask_methods`.
@@ -779,7 +783,8 @@ function get_layer(kind::Int)
     provides(result -> result >= 1 && result <= LAYER_COUNT)
     if kind == ASK_CYCLES
         return 2
-    elseif kind >= ASK_FUNCTION && kind <= ASK_TRACED_CODE || kind == ASK_REQUEST || kind == ASK_SUMMARY || kind >= ASK_CYCLE && kind <= ASK_NO_OUTSIDE_EFFECT
+    elseif kind >= ASK_FUNCTION && kind <= ASK_TRACED_CODE || kind == ASK_REQUEST || kind == ASK_SUMMARY || kind >= ASK_CYCLE && kind <= ASK_NO_OUTSIDE_EFFECT ||
+           kind >= ASK_ENDS && kind <= ASK_THROWS_NOTHING
         return 3
     end
     return 1
@@ -905,13 +910,21 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_fact(program, FACT_READS_ONLY, name)
     elseif kind == ASK_NO_OUTSIDE_EFFECT
         return compute_fact(program, FACT_NO_OUTSIDE_EFFECT, name)
+    elseif kind == ASK_ENDS
+        return compute_fact(program, FACT_ENDS, name)
+    elseif kind == ASK_SAME_RESULT
+        return compute_fact(program, FACT_SAME_RESULT, name)
+    elseif kind == ASK_THROWS_NOTHING
+        return compute_fact(program, FACT_THROWS_NOTHING, name)
+    elseif kind == ASK_CLOSURE
+        return compute_closure(program, name)
     end
     error("there is no such question")
 end
 
 # The tree in a slot. The text of a program can be read, because the store takes no other text. The compiler makes the tree of a type that it
-# defines, the tree of a default constructor from the fields of its struct, and the tree of a method of default values and of a slot with keywords from the definition of
-# its method.
+# defines, the tree of a method of the language, the tree of a default constructor from the fields of its struct, and the tree of a method of default
+# values, of a slot with keywords and of the code of a closure from the definition of its method. The name of the method of a request holds its text.
 function compute_tree(program::Program, slot::Int)
     bytes = UInt8[]
     if has_keyword_part(program.names, slot)
@@ -921,7 +934,13 @@ function compute_tree(program::Program, slot::Int)
         end
         return make_text(bytes)
     elseif has_slot_start(program.names, slot, NEW_SLOT_START)
-        append_tree!(bytes, program.names, make_constructor_tree(program, slot))
+        tree = make_constructor_tree(program, slot)
+        if tree.kind == NODE_FUNCTION
+            append_tree!(bytes, program.names, tree)
+        end
+        return make_text(bytes)
+    elseif has_slot_start(program.names, slot, LANGUAGE_SLOT_START)
+        append_tree!(bytes, program.names, make_language_tree(program, slot))
         return make_text(bytes)
     elseif has_slot_start(program.names, slot, DEFAULT_SLOT_START)
         tree = make_default_tree(program, slot)
@@ -929,8 +948,23 @@ function compute_tree(program::Program, slot::Int)
             append_tree!(bytes, program.names, tree)
         end
         return make_text(bytes)
+    elseif is_closure_slot(program.names, slot)
+        tree = make_closure_tree(program, slot)
+        if tree.kind == NODE_FUNCTION
+            append_tree!(bytes, program.names, tree)
+        end
+        return make_text(bytes)
+    elseif is_request_method(program.names, slot)
+        tree = make_request_tree(program, slot)
+        if tree.kind == NODE_FUNCTION
+            append_tree!(bytes, program.names, tree)
+        end
+        return make_text(bytes)
     elseif slot >= FIRST_DEFINED_TYPE && slot <= LAST_DEFINED_TYPE
         append_tree!(bytes, program.names, make_defined_type_tree(program.names, slot))
+        return make_text(bytes)
+    elseif is_shared_type(program.names, slot)
+        append_tree!(bytes, program.names, make_shared_tree(program.names, slot))
         return make_text(bytes)
     end
     source = ask(program, ASK_SOURCE, slot)

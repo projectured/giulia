@@ -1,7 +1,8 @@
 # A part of a program runs without a search
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with the proposals P1 to P11. Step 1, the probe, is done, and
-> [section 9](#9-the-results-of-the-probe) has its numbers and a proposal, which waits for the word of the owner. The design is in
+> **Status (2026-12-23):** approved by the owner on 2026-12-22, with the proposals P1 to P11. Step 1, the probe, is done, and
+> [section 9](#9-the-results-of-the-probe) has its numbers and a proposal. The owner approved its first point, the correction of one method, on 2026-12-23. Step 2 waits for the
+> word of the owner. The design is in
 > [memory without a search](../../documentation/design/memory-without-a-search.md).
 
 ## 1. The goal
@@ -188,7 +189,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 ~~Start a search after 128 MB, and not after 256 MB.~~ This plan does not change the limit of a search. [The plan of the measures](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) does,
 because the owner asked there on 2026-12-22 for a limit that follows the memory in use ([9.3](#93-what-it-costs-and-what-a-lower-limit-gives-alone)).
 
-Each point needs the word of the owner. The steps in section 5 stay as they are until then.
+The owner approved point 1 on 2026-12-23 ("correct is_abstract_type"). [The plan of the calls](a-call-selects-its-method-when-the-program-runs.md) makes this correction in its part 6.4, for this method
+and for each other place that asks only for the kind of a tree. Point 2 needs the word of the owner. The steps in section 5 stay as they are until then.
 
 ### 9.1 What was measured
 
@@ -287,6 +289,7 @@ correction. An early release would hide such a method, and not repair it.
 ### 9.6 How to run it again
 
 The probe needs a checkout of its own with [early-release.patch](../../probe/early-release.patch), which gives the machine and the code of each function a hook at each start and each end.
+The patch fits the commit 4465401 of 2026-12-22. For a later commit, its hooks must first move to their new places.
 
 | File | What it does |
 |---|---|

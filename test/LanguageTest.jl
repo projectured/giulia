@@ -5,7 +5,7 @@ load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
 # The functions of the exceptions, which get each text that `throw_for_text` knows.
 const EXCEPTION_FUNCTIONS = ["run_catch", "run_changed_in_try", "run_finally", "run_finally_return", "run_finally_loop", "run_rethrow",
                              "run_throw_in_finally", "run_without_catch", "run_rethrow_after_throw", "run_throw_again", "run_made_error", "run_deep_catch",
-                             "run_catch_argument", "run_catch_scopes"]
+                             "run_catch_argument", "run_catch_scopes", "run_without_dead_code"]
 
 # The faults that `cause_fault` knows. The print of the exceptions of the second list differs from Julia, because a field of them is not in the
 # language yet.
@@ -26,6 +26,8 @@ const LANGUAGE_ARGUMENTS = Dict(
     "fail_type_method" => ["0", "1"],
     "fail_inner_method" => ["0", "1"],
     "fail_hasmethod" => ["0", "1"],
+    "fail_own_index" => ["1", "2", "3"],
+    "run_open_argument" => ["", "héllo"],
     (name => ["", "error", "custom", "number"] for name in EXCEPTION_FUNCTIONS)...,
     (name => [FAULTS; FAULTS_WITH_MISSING_FIELD] for name in ["run_fault", "fail_fault", "fail_fault_again"])...,
     "fail_caught" => FAULTS,
@@ -307,6 +309,45 @@ const FULL_STACK_PROGRAM = """
     end
 end
 
+# Each dig fills the stack with calls whose measures are smaller than the first one of the next dig. The word of a declaration also has its old value again.
+const MEASURES_IN_FULL_STACK = """
+    mutable struct Part
+        size::Int
+    end
+    function dig(limit::Int, depth::Int)::Int
+        declares(ends, measure = limit - depth)
+        return 1 - dig(limit, depth + 1)
+    end
+    function dig_same(depth::Int)::Int
+        declares(same_result)
+        return 1 - dig_same(depth + 1)
+    end
+    function run_digs(text::String)
+        count = 0
+        for index in 1:3
+            try
+                dig(index * 1000000000, 1)
+            catch exception
+                exception isa StackOverflowError && (count = count + 1)
+            end
+            try
+                dig_same(1)
+            catch exception
+                exception isa StackOverflowError && (count = count + 1)
+            end
+        end
+        if count == 6 && objectid(Part(1)) != UInt64(0)
+            return "good"
+        end
+        return "wrong"
+    end
+    """
+
+@testset "a full stack ends the calls that it leaves, also for the measures and the declarations of their methods" begin
+    result = only(run_calls(compile_program(MEASURES_IN_FULL_STACK; safety_level = 2), ["run_digs" => ""]))
+    @test (result.outcome, result.text) == (Giulia.passed, "good")
+end
+
 # The code after the `setjmp` of a `try` runs two times: before the body, and after a throw. LLVM must know this. Else the code for the body can use the place
 # of a value that the code after the throw reads, such as the array that the exception of `is_caught` gets.
 const VALUE_AFTER_THROWS = """
@@ -376,6 +417,43 @@ end
     result = only(run_calls(compile_program(program), ["run_question" => ""]))
     @test result.outcome == Giulia.stopped
     @test result.text == "the call combine(Shape, Shape) fits combine(Box, Shape) and combine(Shape, Box) with the types of its values, " *
+                         "and none of them accepts fewer types"
+end
+
+# A value of the type `Ball` fits all three methods. `measure(Any)` loses to both unions, and the two unions have no winner, so the text names them,
+# whatever the order of the methods in the block.
+@testset "a selection that stops names two methods without a winner, and no method that one of them beats" begin
+    program = """
+        struct Box
+            size::Int
+        end
+        struct Ball
+            size::Int
+        end
+        struct Cube
+            size::Int
+        end
+        function measure(shape)
+            return 0
+        end
+        function measure(shape::Union{Box, Ball})
+            return 1
+        end
+        function measure(shape::Union{Ball, Cube})
+            return 2
+        end
+        function run_measure(text::String)
+            shapes = Any[]
+            push!(shapes, Ball(1))
+            if measure(shapes[1]) == 1
+                return "one"
+            end
+            return "other"
+        end
+        """
+    result = only(run_calls(compile_program(program), ["run_measure" => ""]))
+    @test result.outcome == Giulia.stopped
+    @test result.text == "the call measure(Any) fits measure(Union{Ball,Box}) and measure(Union{Ball,Cube}) with the types of its values, " *
                          "and none of them accepts fewer types"
 end
 
@@ -686,6 +764,18 @@ end
         """)
     @test [(result.outcome, result.text) for result in run_calls(program, ["scale" => "\x03", "scale" => "\x04"])] ==
           [(Giulia.passed, "-8"), (Giulia.passed, "-16")]
+end
+
+@testset "a function that writes to the standard output" begin
+    program = compile_program("""
+        const LIBC = "libc.so.6"
+        function write_and_get(text::String)
+            ccall((:write, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(1), text, ncodeunits(text))
+            return text
+        end
+        """)
+    @test [(result.outcome, result.text) for result in run_calls(program, ["write_and_get" => "one\n", "write_and_get" => "two"])] ==
+          [(Giulia.passed, "one\n"), (Giulia.passed, "two")]
 end
 
 @testset "the messages of the faults of floats" begin
@@ -1101,10 +1191,45 @@ end
         @test count_checks(split_functions(code.text)["@f\$0"]) == checks
     end
     # A search at each check finds each value that lives, also in a loop without calls. The searches start only at the checks.
+    # `fail_deep_calls` fills the stack, and a search at each of its calls needs more than the time limit, so its result would not be compared.
+    calls = filter(call -> first(call) != "fail_deep_calls", make_language_calls())
     withenv("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => "1") do
         @test find_differences(text, ["count_in_loops" => ""]) == []
-        @test find_differences(LANGUAGE_PROGRAM, make_language_calls()) == []
+        @test find_differences(LANGUAGE_PROGRAM, calls) == []
     end
+end
+
+@testset "the code of a function says that C gets or gives a float" begin
+    text = """
+        const LIBC = "libc.so.6"
+        struct Point
+            x::Float64
+            y::Float64
+        end
+        struct Shape
+            number::Int
+            corner::Point
+        end
+        struct Row
+            number::Int
+            next::Ptr{Row}
+        end
+        function use_value(value::TYPE)
+            return ccall((:use, LIBC), RESULT, (TYPE,), value)
+        end
+        function use_later(value::TYPE)
+            return use_value(value)
+        end
+        """
+    function has_line(type; result = "Int", slot = "use_value", settings...)
+        program = ask_about(replace(text, "TYPE" => type, "RESULT" => result); settings...)
+        return contains(get_answer(program, Compiler.ASK_CODE, "$slot($type)"), "\n  $(Compiler.C_FLOAT_LINE)\n")
+    end
+    @test filter(has_line, ["Int", "UInt8", "Float32", "Float64", "Ptr{UInt8}", "Ptr{Nothing}", "Ptr{Float64}", "Ptr{Ptr{Float32}}", "Ptr{Point}", "Ptr{Shape}", "Ptr{Row}"]) ==
+          ["Float32", "Float64", "Ptr{Float64}", "Ptr{Ptr{Float32}}", "Ptr{Point}", "Ptr{Shape}"]
+    @test has_line("Int"; result = "Float64") && has_line("Int"; result = "Ptr{Shape}") && !has_line("Int"; result = "Ptr{Row}")
+    # A function with a copy of the small one has the line too. A function that only calls it has none.
+    @test has_line("Float64"; slot = "use_later") && !has_line("Float64"; slot = "use_later", copy_limit = 0)
 end
 
 @testset "a search on request" begin
@@ -1538,6 +1663,94 @@ end
     @test !any(contains("%declaration"), get_codes(text, 1))
 end
 
+@testset "a run at level 2 ends when a method that declares `same_result` reaches a C function or the number of a value that can change" begin
+    text = TEXT_FUNCTIONS * """
+        const LIBC = "libc.so.6"
+        abstract type Source end
+        struct Fixed <: Source
+            number::Int
+        end
+        struct Parent <: Source
+            number::Int
+        end
+        mutable struct Counted <: Source
+            number::Int
+        end
+        mutable struct Opened <: Source
+            number::Int
+        end
+        function read_source(source::Fixed)
+            return read_open(source) + source.number
+        end
+        function read_source(source::Parent)
+            return Int(ccall((:getppid, LIBC), Int32, ())) * 0 + source.number
+        end
+        function read_source(source::Counted)
+            return Int(objectid(source) & UInt64(0)) + source.number
+        end
+        function read_source(source::Opened)
+            return read_open(source) + source.number
+        end
+        # The number of a value of an open type comes from the run process.
+        function read_open(source::Source)
+            return Int(objectid(source) & UInt64(0))
+        end
+        function read_same(source::Source)
+            declares(same_result)
+            return read_source(source)
+        end
+        function read_inside(source::Source)
+            declares(no_outside_effect)
+            return read_source(source)
+        end
+        # The declaration of the caller is the stronger one, so it stays active in `read_inside`.
+        function read_nested(source::Source)
+            declares(same_result)
+            return read_inside(source)
+        end
+        function make_source(kind::String)::Source
+            if kind == "parent"
+                return Parent(2)
+            elseif kind == "counted"
+                return Counted(3)
+            elseif kind == "opened"
+                return Opened(4)
+            end
+            return Fixed(1)
+        end
+        function run_same(kind::String)
+            return make_number_text(read_same(make_source(kind)))
+        end
+        function run_inside(kind::String)
+            return make_number_text(read_inside(make_source(kind)))
+        end
+        function run_nested(kind::String)
+            return make_number_text(read_nested(make_source(kind)))
+        end
+        # The declaration is not active any more after its method ends.
+        function run_after(kind::String)
+            return make_number_text(read_same(Fixed(1)) + read_source(make_source(kind)))
+        end
+        """
+    kinds = ["fixed", "parent", "counted", "opened"]
+    calls = [name => kind for name in ("run_same", "run_inside", "run_nested", "run_after") for kind in kinds]
+    passed(numbers...) = [(Giulia.passed, string(number)) for number in numbers]
+    broken(method, functions...) = [(Giulia.stopped, "`$method(Source)` declares `same_result`, and its run called the function `$name`") for name in functions]
+    of_effect = (Giulia.stopped, "`read_inside(Source)` declares `no_outside_effect`, and its run called the C function `getppid`")
+    # A copy of a small function brings the code of its declaration. Stock Julia has the same check.
+    for copy_limit in (100, 0)
+        results = run_calls(compile_program(text; copy_limit), calls)
+        @test [(result.outcome, result.text) for result in results] ==
+              [passed(1); broken("read_same", "getppid", "objectid", "objectid"); passed(1); of_effect; passed(3, 4);
+               passed(1); broken("read_nested", "getppid", "objectid", "objectid"); passed(2, 3, 4, 5)]
+        @test find_differences(text, calls; copy_limit) == []
+    end
+    for safety_level in (1, 0)
+        results = run_calls(compile_program(text; safety_level), calls)
+        @test [(result.outcome, result.text) for result in results] == [passed(1, 2, 3, 4); passed(1, 2, 3, 4); passed(1, 2, 3, 4); passed(2, 3, 4, 5)]
+    end
+end
+
 @testset "a `catch` and a `finally` make the declarations active that were active at the start of their `try`" begin
     text = TEXT_FUNCTIONS * """
         const LIBC = "libc.so.6"
@@ -1641,6 +1854,396 @@ end
     # Only the code of the level 2 keeps the declarations of a `try`.
     get_code(safety_level) = get_answer(ask_about(text; safety_level), Compiler.ASK_CODE, "run_effect(String)")
     @test get_code(1) == get_code(0) != get_code(2)
+end
+
+@testset "a throw ends the calls that it leaves, also for the measures of their methods" begin
+    text = TEXT_FUNCTIONS * """
+        function count_down(number::Int, fails::Bool)::Int
+            declares(ends, measure = number)
+            if number > 0
+                return count_down(number - 1, fails)
+            end
+            if fails
+                error("zero")
+            end
+            return 5
+        end
+        # Each call starts with a larger measure than the last call of the pass before it, which a throw left.
+        function run_passes(text::String)
+            sum = 0
+            for number in 1:3
+                try
+                    sum = sum + count_down(3 * number, true)
+                catch
+                    sum = sum + number
+                end
+            end
+            return make_number_text(sum + count_down(20, false))
+        end
+        # The throw goes through a `finally`, which makes a call with a larger measure too.
+        function run_finally(text::String)
+            sum = 0
+            try
+                try
+                    sum = count_down(3, true)
+                finally
+                    sum = sum + count_down(9, false)
+                end
+            catch
+                sum = sum + count_down(12, false)
+            end
+            return make_number_text(sum)
+        end
+        # The measure of the method with the `try` stays: with the step 0, the call after the `catch` has the same measure again.
+        function repeat_down(number::Int, step::Int)::Int
+            declares(ends, measure = number)
+            if number <= 0
+                return 7
+            end
+            sum = 0
+            try
+                sum = count_down(number, true) + repeat_down(number - 1, step)
+            catch
+                sum = 1
+            end
+            return sum + repeat_down(number - step, step)
+        end
+        function run_repeat(text::String)
+            return make_number_text(repeat_down(3, 1 - ncodeunits(text)))
+        end
+        function divide_down(number::Int, divisor::Int)::Int
+            declares(ends, measure = number)
+            if number > 0
+                return divide_down(number - 1, divisor)
+            end
+            return div(12, divisor)
+        end
+        # A fault that a `catch` takes leaves the calls too: here a division by zero.
+        function run_fault(text::String)
+            sum = 0
+            for number in 1:3
+                try
+                    sum = sum + divide_down(3 * number, ncodeunits(text))
+                catch
+                    sum = sum + number
+                end
+            end
+            return make_number_text(sum + divide_down(20, 4))
+        end
+        # A small method, whose code a caller could hold: each call after a `catch` has the same measure again.
+        function divide_one(number::Int)
+            declares(ends, measure = number)
+            return div(1, number)
+        end
+        function run_small(text::String)
+            sum = 0
+            for number in 1:3
+                try
+                    sum = sum + divide_one(0)
+                catch
+                    sum = sum + number
+                end
+            end
+            return make_number_text(sum)
+        end
+        """
+    calls = [name => "" for name in ("run_passes", "run_finally", "run_repeat", "run_fault", "run_small")]
+    passed(text) = (Giulia.passed, text)
+    for safety_level in (2, 1, 0)
+        results = run_calls(compile_program(text; safety_level), calls)
+        @test [(result.outcome, result.text) for result in results] == [passed("11"), passed("10"), passed("10"), passed("9"), passed("6")]
+    end
+    broken = "`repeat_down(Int, Int)` declares `ends`, and its measure is not smaller than the measure of the call of `repeat_down(Int, Int)` that it runs in"
+    result = only(run_calls(compile_program(text; safety_level = 2), ["run_repeat" => "a"]))
+    @test (result.outcome, result.text) == (Giulia.stopped, broken)
+    @test find_differences(text, [calls; "run_repeat" => "a"]) == []
+end
+
+@testset "a run at level 2 ends when an exception leaves a method whose declaration does not name it" begin
+    text = TEXT_FUNCTIONS * """
+        abstract type Failure <: Exception end
+        struct NotFound <: Failure
+            place::Int
+        end
+        struct Refused <: Exception
+        end
+        # Each number gives another way out: a value, a fault of the language, and values of the types of the program.
+        function leave_by(way::Int)
+            values = [7]
+            if way == 1
+                return values[way + 1]
+            elseif way == 2
+                throw(NotFound(way))
+            elseif way == 3
+                throw(Refused())
+            elseif way == 4
+                return div(1, way - 4)
+            elseif way == 5
+                error("five")
+            end
+            return values[1]
+        end
+        function leave_never(way::Int)
+            declares(throws_nothing)
+            return leave_by(way)
+        end
+        function leave_known(way::Int)
+            declares(throws, Failure, BoundsError)
+            return leave_by(way)
+        end
+        function leave_each(way::Int)
+            declares(throws, Exception)
+            return leave_by(way)
+        end
+        # The declaration of the inner method names the exception, and that of the outer one does not.
+        function leave_nested(way::Int)
+            declares(throws, Refused)
+            return leave_known(way) + 1
+        end
+        function run_never(text::String)
+            return make_number_text(leave_never(ncodeunits(text)))
+        end
+        # A `catch` takes no broken declaration, and it takes each exception that the declaration names.
+        function run_known(text::String)
+            try
+                return make_number_text(leave_known(ncodeunits(text)))
+            catch
+                return "caught"
+            end
+        end
+        function run_each(text::String)
+            try
+                return make_number_text(leave_each(ncodeunits(text)))
+            catch
+                return "caught"
+            end
+        end
+        function run_nested(text::String)
+            try
+                return make_number_text(leave_nested(ncodeunits(text)))
+            catch
+                return "caught"
+            end
+        end
+        # A method that takes the exception itself keeps its declaration, also when it goes through a `finally` first.
+        function leave_caught(way::Int)
+            declares(throws_nothing)
+            try
+                return leave_by(way)
+            catch
+                return 20
+            end
+        end
+        function leave_finally(way::Int)
+            declares(throws_nothing)
+            try
+                try
+                    return leave_by(way) + 23
+                finally
+                    way = 30
+                end
+            catch
+                return way
+            end
+        end
+        function run_inside(text::String)
+            return make_number_text(leave_caught(ncodeunits(text)) + leave_finally(ncodeunits(text)))
+        end
+        # `rethrow()`, a `throw` of the value of a `catch`, and a `finally` throw the exception again in the method that declares.
+        function throw_again(way::Int)
+            declares(throws, NotFound, DivideError)
+            try
+                return leave_by(way)
+            catch exception
+                if way < 3
+                    rethrow()
+                end
+                throw(exception)
+            finally
+                way = 0
+            end
+        end
+        function run_again(text::String)
+            try
+                return make_number_text(throw_again(ncodeunits(text)))
+            catch
+                return "caught"
+            end
+        end
+        # An exception of a `requires` is a fault of the caller, and one of a `provides` is a fault of the method.
+        function get_checked(way::Int)
+            requires(way != 1)
+            requires(div(6, way - 3) != 0)
+            provides(result -> result != 2)
+            provides(result -> div(4, result - 4) != 0)
+            declares(throws_nothing)
+            return way
+        end
+        function run_checked(text::String)
+            try
+                return make_number_text(get_checked(ncodeunits(text)))
+            catch
+                return "caught"
+            end
+        end
+        # After a `catch`, the run has no record of the calls that the exception left, also of a small method. So the exceptions after it are no fault of them.
+        function get_place(values::Vector{Int}, index::Int)
+            declares(throws, BoundsError)
+            return values[index]
+        end
+        function run_after(text::String)
+            count = ncodeunits(text)
+            sum = 0
+            for pass in 1:3
+                try
+                    sum = sum + get_place([1], pass)
+                catch
+                    sum = sum + 10
+                end
+                try
+                    sum = sum + div(1, count)
+                catch
+                    sum = sum + 100
+                end
+            end
+            return make_number_text(sum)
+        end
+        # A plain value and a union of types.
+        function throw_number(way::Int)
+            declares(throws, Int, Union{DivideError,NotFound})
+            if way == 1
+                throw(5)
+            elseif way == 5
+                throw("five")
+            end
+            return leave_by(way)
+        end
+        function run_number(text::String)
+            try
+                return make_number_text(throw_number(ncodeunits(text)))
+            catch
+                return "caught"
+            end
+        end
+        """
+    names = ["never", "known", "each", "nested", "inside", "again", "checked", "after", "number"]
+    calls = ["run_$name" => "a"^count for name in names for count in 0:5]
+    passed(text) = (Giulia.passed, text)
+    breaks(method, words, exception) = (Giulia.stopped, "`$method(Int)` declares `$words`, and its run threw `$exception`")
+    kinds = ["", "BoundsError", "NotFound", "Refused", "DivideError", "ErrorException"]
+    # What a call gives for each way out: `value` without an exception, "caught" for an exception that the declaration names, and else the reason.
+    list_outcomes(method, words, named, value) = [passed(value); [name in named ? passed("caught") : breaks(method, words, name) for name in kinds[2:end]]]
+    expected = [list_outcomes("leave_never", "throws_nothing", (), "7"); list_outcomes("leave_known", "throws, Failure, BoundsError", ("BoundsError", "NotFound"), "7");
+                list_outcomes("leave_each", "throws, Exception", kinds, "7");
+                # The exceptions that `leave_known` lets out end the run at `leave_nested`.
+                [passed("8"); [breaks("leave_nested", "throws, Refused", name) for name in kinds[2:3]]; [breaks("leave_known", "throws, Failure, BoundsError", name) for name in kinds[4:end]]];
+                passed("37"); fill(passed("50"), 5); list_outcomes("throw_again", "throws, NotFound, DivideError", ("NotFound", "DivideError"), "7");
+                passed("0"); passed("caught"); breaks("get_checked", "throws_nothing", "ConditionError"); passed("caught"); breaks("get_checked", "throws_nothing", "DivideError"); passed("5");
+                passed("321"); passed("24"); fill(passed("21"), 4);
+                passed("7"); passed("caught"); passed("caught"); breaks("throw_number", "throws, Int, Union{DivideError,NotFound}", "Refused"); passed("caught");
+                breaks("throw_number", "throws, Int, Union{DivideError,NotFound}", "String")]
+    for copy_limit in (100, 0)
+        results = run_calls(compile_program(text; copy_limit, safety_level = 2), calls)
+        for (call, result, outcome) in zip(calls, results, expected)
+            @test (call, (result.outcome, result.text)) == (call, outcome)
+        end
+    end
+    @test find_differences(text, calls) == []
+    # The code at the levels 1 and 0 is that of the program without the declarations, so an exception leaves each method.
+    plain = replace(text, r"    declares\([^\n]*\)\n" => "")
+    # The code of a `try` has the number of its node, which each statement before it changes.
+    slots = filter(slot -> endswith(slot, ')') && !(first(split(slot, '(')) in ("leave_caught", "leave_finally", "throw_again")), get_slots(ask_about(text)))
+    get_codes(text, safety_level) = (questions = ask_about(text; safety_level); [get_answer(questions, Compiler.ASK_CODE, slot) for slot in slots])
+    for safety_level in (1, 0)
+        @test get_codes(text, safety_level) == get_codes(plain, safety_level)
+    end
+    results = run_calls(compile_program(text; safety_level = 1), ["run_nested" => "a", "run_never" => "aaaaa"])
+    @test [(result.outcome, result.text) for result in results] == [passed("caught"), (Giulia.stopped, "five")]
+end
+
+@testset "a full stack leaves each method, also one that declares that it throws nothing" begin
+    text = TEXT_FUNCTIONS * """
+        function dig(depth::Int)::Int
+            return dig(depth + 1) + div(dig(depth + 2), depth)
+        end
+        function dig_quietly(depth::Int)
+            declares(throws_nothing)
+            return dig(depth)
+        end
+        function run_caught(text::String)
+            sum = 0
+            for pass in 1:2
+                try
+                    sum = sum + dig_quietly(1)
+                catch
+                    sum = sum + 1
+                end
+                # The run has no record of the calls that the full stack left.
+                try
+                    sum = sum + div(1, ncodeunits(text))
+                catch
+                    sum = sum + 10
+                end
+            end
+            return make_number_text(sum)
+        end
+        # The `finally` throws the exception again.
+        function dig_finally(depth::Int)
+            declares(throws, BoundsError)
+            try
+                return dig(depth)
+            finally
+                depth = 0
+            end
+        end
+        function run_finally(text::String)
+            try
+                return make_number_text(dig_finally(1))
+            catch
+                return "caught"
+            end
+        end
+        function run_alone(text::String)
+            return make_number_text(dig_quietly(1))
+        end
+        """
+    results = run_calls(compile_program(text; safety_level = 2), ["run_caught" => "", "run_finally" => "", "run_alone" => ""])
+    @test [(result.outcome, result.text) for result in results] ==
+          [(Giulia.passed, "22"), (Giulia.passed, "caught"), (Giulia.stack_full, "the stack is full")]
+end
+
+@testset "the measures of more methods than the machine has groups stay apart" begin
+    # 70 methods in one cycle of calls, each with a measure. The machine has 64 words for the records of the measures, so some of the methods share a word,
+    # and the walk to the record of a method passes the records of the others.
+    make_method(index) = """
+        function m$index(number::Int, step::Int, factor::Int)::Int
+            declares(ends, measure = $(index == 35 ? "number * factor" : "number"))
+            if number <= 0
+                return 0
+            end
+            return 1 + m$(index + 1)(number, step, factor)
+        end
+        """
+    text = TEXT_FUNCTIONS * join(make_method.(1:69)) * """
+        function m70(number::Int, step::Int, factor::Int)::Int
+            declares(ends, measure = number)
+            return m1(number - step, step, factor)
+        end
+        function run_right(text::String)
+            return make_number_text(m1(3, 1, 1))
+        end
+        function run_same_number(text::String)
+            return make_number_text(m1(3, 0, 1))
+        end
+        function run_same_measure(text::String)
+            return make_number_text(m1(3, 1, 0))
+        end
+        """
+    describe(name) = "`$name(Int, Int, Int)` declares `ends`, and its measure is not smaller than the measure of the call of `$name(Int, Int, Int)` that it runs in"
+    results = run_calls(compile_program(text; safety_level = 2), [name => "" for name in ("run_right", "run_same_number", "run_same_measure")])
+    # The method in the middle of the cycle finds its record behind those of the 69 others.
+    @test [(result.outcome, result.text) for result in results] ==
+          [(Giulia.passed, "207"), (Giulia.stopped, describe("m1")), (Giulia.stopped, describe("m35"))]
 end
 
 @testset "a run at level 2 ends when a method that declares what it changes writes more" begin

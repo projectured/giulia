@@ -18,12 +18,16 @@ function find_written_uses(text)
     uses = Set{Tuple{String,Bool}}()
     add(name, is_field = false) = (push!(uses, (string(name), is_field)); nothing)
     add_type(type) = type isa Symbol ? add(type) : foreach(add_type, type.args[2:end])
+    # An argument of the type `Any` has no `::` in the text.
+    get_argument_name(argument) = argument isa Symbol ? argument : argument.args[1]
     definition = Meta.parse(text)
     if definition.head === :struct
+        # A struct names its supertype after `<:`.
+        Meta.isexpr(definition.args[2], :<:) && add_type(definition.args[2].args[2])
         foreach(field -> add_type(field.args[2]), filter(field -> field isa Expr, definition.args[3].args))
     elseif definition.head === :function && length(definition.args) == 2
         call, body = definition.args
-        variables = Set{Symbol}(argument.args[1] for argument in call.args[2:end])
+        variables = Set{Symbol}(get_argument_name(argument) for argument in call.args[2:end])
         find_variables(_) = nothing
         find_variables(code::Expr) = (code.head === :(=) && code.args[1] isa Symbol && push!(variables, code.args[1]); foreach(find_variables, code.args))
         find_variables(body)
@@ -51,7 +55,7 @@ function find_written_uses(text)
             end
         end
         find_code_uses(body)
-        foreach(argument -> add_type(argument.args[2]), call.args[2:end])
+        foreach(argument -> add_type(argument.args[2]), filter(argument -> argument isa Expr, call.args[2:end]))
     end
     return uses
 end
@@ -97,14 +101,21 @@ function compare_uses(checked)
         slot = get_thing_slot(program, method)
         # A type without a thing has no exact name, so the name of a method can mean more than one.
         found = Set(entry.slot for use in ask_query(find_uses, checked, [exact(method)]).uses if use.thing == shown(method) for entry in use.definitions)
-        calls(user) = checked.checks[get_thing_slot(program, user)] isa FunctionCheck && slot in checked.checks[get_thing_slot(program, user)].called_slots
+        reaches(user, part) = (check = checked.checks[get_thing_slot(program, user)]; check isa FunctionCheck && (part in check.called_slots || part in check.value_slots))
+        calls(user) = reaches(user, slot)
         callers = Set(shown(user) for user in definitions if calls(user))
         shown_callers = describe_thing(checked, method).callers
         Set(shown_callers) == callers && allunique(shown_callers) || error("$(exact(method)) has the callers $callers, and `show` gives $shown_callers")
         issubset(callers, found) || error("$(exact(method)) has the callers $callers, and the uses are $found")
-        # Without an error, the checker knows each method.
-        others = [user for user in definitions if shown(user) in found && !calls(user)]
-        all(user -> !is_valid(checked.checks[get_thing_slot(program, user)]), others) || error("$(exact(method)) has too many uses: $found")
+        # Without an error, the checker knows each method. A method can have the function as a value and not call it. A call in code that never runs
+        # calls none, and only a function with one method finds it.
+        value_slot = "type Typeof{$(program.contents[method].definition.name)}"
+        others = [user for user in definitions if shown(user) in found && !calls(user) && !reaches(user, value_slot)]
+        is_only_method = !any(other -> other != method && program.contents[other].definition.name == program.contents[method].definition.name &&
+                                       program.contents[other].definition isa FunctionDefinition, definitions)
+        can_have_dead_code(user) = contains(get_definition_text(program, user), r" isa |[!=]== nothing")
+        all(user -> !is_valid(checked.checks[get_thing_slot(program, user)]) || is_only_method && can_have_dead_code(user), others) ||
+            error("$(exact(method)) has too many uses: $found")
     end
     for (kind, names) in RANDOM_NAMES, name in names
         is_field = kind == "field"

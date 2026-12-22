@@ -33,13 +33,15 @@ write_groups(groups) = join(("# group $(group.name)\n$(group.comment)\n$(join(gr
 drop_numbers(text) = replace(text, r"[₀-₉]+" => "")
 
 const FUNCTION_LINE = r"\Afunction ([A-Za-z_][A-Za-z_0-9]*)([₀-₉]*) end\z"
-const DEFINED_NAME = r"^(?:mutable struct|struct|const|function) ([A-Za-z_][A-Za-z_0-9]*)([₀-₉]*)"m
+const DEFINED_NAME = r"^(?:mutable struct|struct|abstract type|const|function) ([A-Za-z_][A-Za-z_0-9]*)([₀-₉]*)"m
 
 "The name and the types of the arguments of a definition."
 function find_head(block)
     line = match(r"^(?!#).*"m, block).match
-    startswith(line, "function") || return String(split(line, ' ')[startswith(line, "mutable") ? 3 : 2])
+    startswith(line, "function") || return String(split(line, ' ')[startswith(line, "mutable") || startswith(line, "abstract") ? 3 : 2])
     endswith(line, " end") && !contains(line, '(') && return chopprefix(line, "function ")
+    # An argument without a type takes each value, and its name can be the name of a struct.
+    line = replace(line, r"(?<=[(, ])\w+(?=[,)])(?![^{]*})" => "Any")
     return String(replace(line, "function " => "", r"\w+::" => ""))
 end
 
@@ -83,7 +85,7 @@ function change_groups!(random, checked, groups)
         elseif choice == 7 && has_blocks()
             # Another name before the number of a definition, or a definition without its number.
             group, place = choose_block()
-            name = choose_name(random, rand(random, ["struct", "function", "constant"]))
+            name = choose_name(random, rand(random, ["struct", "abstract", "function", "constant"]))
             group.blocks[place] = replace(group.blocks[place], DEFINED_NAME => rand(random, Bool) ? (line -> drop_numbers(line)) :
                                           (line -> replace(line, r"[A-Za-z_]+(?=[₀-₉]+$)" => name)); count = 1)
         elseif choice == 8
@@ -98,8 +100,13 @@ function change_groups!(random, checked, groups)
     return shuffle(random, groups)
 end
 
-"The names in a text, each with its number or \"\". A line of a function without a comment does not count, because it stands there only for its place."
+"""
+The names in a text, each with its number or \"\". A line of a function without a comment does not count, because it stands there only for its place. The
+members of a union have the order of their names, because the printer orders them by their texts, and the text of a name that has its thing is a long number.
+"""
 function list_names(text)
+    get_name(member) = replace(member, r"[₀-₉]+" => "")
+    text = replace(text, r"Union\{([^{}]*)\}" => found -> "Union{$(join(sort(strip.(split(chop(found; head = 6, tail = 1), ',')); by = get_name), ','))}")
     blocks = filter(block -> !contains(strip(block), FUNCTION_LINE), split(text, "\n\n"))
     return [(match[1], match[2]) for block in blocks for match in eachmatch(r"([A-Za-z_][A-Za-z_0-9]*)([₀-₉]*)", block)]
 end
@@ -129,7 +136,7 @@ function check_numbers(before, after, text)
 end
 
 "Why a whole text can be refused: it defines something two times, or it has a name that does not say which thing it means."
-const REFUSALS = r"two times|the name \w+ too|is a variable here|the result needs a name that no argument and no variable has|before it has a value|more than one thing has the name|has more than one field|stands behind the name|there is no thing with the number|already|is no field|is a field|is a (struct|function|constant|method), and the text"
+const REFUSALS = r"two times|the name \w+ too|is a variable here|the result needs a name that no argument and no variable has|before it has a value|more than one thing has the name|has more than one field|stands behind the name|there is no thing with the number|already|is no field|is a field|is (a struct|a function|a constant|a method|an abstract type), and the text"
 
 "Do an edit. Return the checked program after it, or the reason why it is refused."
 function try_edit(edit, checked, seed)

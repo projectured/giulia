@@ -1,0 +1,374 @@
+# Functions that take a function, with the names and the results of Julia.
+
+# The default value of `init`, because each other value, also `nothing`, can be the one of a caller.
+struct NoStart
+end
+
+function identity(item::T) where {T}
+    return item
+end
+
+function any(items::I) where {I}
+    return any(identity, items)
+end
+
+function any(test::F, items::I) where {F,I}
+    for item in items
+        if test(item)
+            return true
+        end
+    end
+    return false
+end
+
+function all(items::I) where {I}
+    return all(identity, items)
+end
+
+function all(test::F, items::I) where {F,I}
+    for item in items
+        if test(item)
+            continue
+        end
+        return false
+    end
+    return true
+end
+
+function count(test::F, items::I) where {F,I}
+    count = 0
+    for item in items
+        if test(item)
+            count = count + 1
+        end
+    end
+    return count
+end
+
+function foreach(action::F, items::I) where {F,I}
+    for item in items
+        action(item)
+    end
+    return nothing
+end
+
+function filter(test::F, items::AbstractVector{T}) where {F,T}
+    result = T[]
+    for item in items
+        if test(item)
+            push!(result, item)
+        end
+    end
+    return result
+end
+
+function map(change::F, items::AbstractVector{T}) where {F,T}
+    return [change(item) for item in items]
+end
+
+function map(change::F, items::Base.Generator) where {F}
+    return [change(item) for item in items]
+end
+
+# Two lists together, up to the end of the shorter one.
+function map(change::F, a::AbstractVector{A}, b::AbstractVector{B}) where {F,A,B}
+    return [change(a[place], b[place]) for place in 1:min(length(a), length(b))]
+end
+
+# The place of the first item for which the test holds, or `nothing`.
+function findfirst(test::F, items::AbstractVector{T}) where {F<:Function,T}
+    for place in 1:length(items)
+        if test(items[place])
+            return place
+        end
+    end
+    return nothing
+end
+
+function findfirst(test::F, items::Tuple) where {F<:Function}
+    for place in 1:length(items)
+        if test(items[place])
+            return place
+        end
+    end
+    return nothing
+end
+
+function findfirst(test::F, text::String) where {F<:Function}
+    place = 1
+    while place <= ncodeunits(text)
+        if test(text[place])
+            return place
+        end
+        place = nextind(text, place)
+    end
+    return nothing
+end
+
+function findfirst(character::Char, text::String)
+    return findfirst(other -> other == character, text)
+end
+
+function findlast(test::F, items::AbstractVector{T}) where {F<:Function,T}
+    place = length(items)
+    while place >= 1
+        if test(items[place])
+            return place
+        end
+        place = place - 1
+    end
+    return nothing
+end
+
+function findlast(test::F, text::String) where {F<:Function}
+    place = thisind(text, ncodeunits(text))
+    while place >= 1
+        if test(text[place])
+            return place
+        end
+        place = prevind(text, place)
+    end
+    return nothing
+end
+
+function findlast(character::Char, text::String)
+    return findlast(other -> other == character, text)
+end
+
+# The largest of two values of a type that has an order. `NaN` and `-0.0` have methods in the group for numbers.
+function max(a::T, b::T) where {T}
+    if isless(b, a)
+        return a
+    end
+    return b
+end
+
+function min(a::T, b::T) where {T}
+    if isless(b, a)
+        return b
+    end
+    return a
+end
+
+function maximum(items::I; init = NoStart()) where {I}
+    return fold_from_left(max, identity, items, init)
+end
+
+function maximum(change::F, items::I; init = NoStart()) where {F,I}
+    return fold_from_left(max, change, items, init)
+end
+
+function minimum(items::I; init = NoStart()) where {I}
+    return fold_from_left(min, identity, items, init)
+end
+
+function minimum(change::F, items::I; init = NoStart()) where {F,I}
+    return fold_from_left(min, change, items, init)
+end
+
+# Join the changed items one after the other, from the first one to the last one.
+function fold_from_left(join::F, change::G, items::I, init::S) where {F,G,I,S}
+    is_first = init isa NoStart
+    result = init
+    for item in items
+        if is_first
+            result = change(item)
+            is_first = false
+        else
+            result = join(result, change(item))
+        end
+    end
+    if is_first
+        throw(ArgumentError("a collection without items has no result, so the call needs `init`"))
+    end
+    return result
+end
+
+function reduce(join::F, items::I; init = NoStart()) where {F,I}
+    return fold_from_left(join, identity, items, init)
+end
+
+function reduce(join::F, items::AbstractVector{T}; init = NoStart()) where {F,T}
+    if init isa NoStart && length(items) > 0
+        return fold_in_halves(join, identity, items, 1, length(items))
+    end
+    return fold_from_left(join, identity, items, init)
+end
+
+# Join the changed items of a part of a list. Without a start value, Julia joins a long list in halves, down to parts of at most 1,024 items.
+function fold_in_halves(join::F, change::G, items::AbstractVector{T}, from::Int, to::Int) where {F,G,T}
+    if to - from >= 1024
+        middle = from + div(to - from, 2)
+        left = fold_in_halves(join, change, items, from, middle)
+        return join(left, fold_in_halves(join, change, items, middle + 1, to))
+    end
+    result = change(items[from])
+    for place in from + 1:to
+        result = join(result, change(items[place]))
+    end
+    return result
+end
+
+# Join the items one after the other, from the last one to the first one.
+function foldr(join::F, items::I; init = NoStart()) where {F,I}
+    place = length(items)
+    result = init
+    if init isa NoStart
+        if place == 0
+            throw(ArgumentError("a collection without items has no result, so the call needs `init`"))
+        end
+        result = items[place]
+        place = place - 1
+    end
+    while place >= 1
+        result = join(items[place], result)
+        place = place - 1
+    end
+    return result
+end
+
+# A sum of small numbers is an `Int` or a `UInt`, as in Julia.
+function widen_number(number::T) where {T}
+    return number
+end
+
+function widen_number(number::Union{Bool,Int8,Int16,Int32})
+    return Int(number)
+end
+
+function widen_number(number::Union{UInt8,UInt16,UInt32})
+    return UInt(number)
+end
+
+function add_numbers(a::A, b::B) where {A,B}
+    return a + widen_number(b)
+end
+
+function sum(items::I; init = NoStart()) where {I}
+    return sum(identity, items; init = init)
+end
+
+function sum(change::F, items::I; init = NoStart()) where {F,I}
+    return fold_from_left(add_numbers, item -> widen_number(change(item)), items, init)
+end
+
+# In Julia, the order of the additions of 16 floats or more depends on the function, because LLVM can add in rows. The library adds one after the
+# other, as Julia does for each function that LLVM can not put into rows, such as one that reads a field of a mutable struct.
+function sum(change::F, items::AbstractVector{T}; init = NoStart()) where {F,T}
+    if init isa NoStart && length(items) > 0
+        return fold_in_halves(add_numbers, item -> widen_number(change(item)), items, 1, length(items))
+    end
+    return fold_from_left(add_numbers, item -> widen_number(change(item)), items, init)
+end
+
+function sum(items::AbstractVector{T}; init = NoStart()) where {T}
+    if init isa NoStart
+        return add_list(items)
+    end
+    return fold_from_left(add_numbers, widen_number, items, init)
+end
+
+function add_list(items::AbstractVector{T}) where {T}
+    if length(items) == 0
+        return widen_number(T(0))
+    end
+    return fold_in_halves(add_numbers, widen_number, items, 1, length(items))
+end
+
+# Julia adds a short list of floats in its order, and a long one in halves, down to parts of at most 1,024 floats.
+function add_list(items::Vector{Float64})
+    count = length(items)
+    if count == 0
+        return 0.0
+    elseif count >= 16
+        return add_floats_in_halves(items, 1, count)
+    end
+    total = items[1]
+    for place in 2:count
+        total = total + items[place]
+    end
+    return total
+end
+
+function add_floats_in_halves(items::Vector{Float64}, from::Int, to::Int)
+    if to - from < 1024
+        return add_floats_in_rows(items, from, to)
+    end
+    middle = from + div(to - from, 2)
+    return add_floats_in_halves(items, from, middle) + add_floats_in_halves(items, middle + 1, to)
+end
+
+# Add in the order of the loop with `@simd` that LLVM makes for Julia with AVX-512: four rows of 8 floats, then one row of 4 floats, then one
+# float after the other. A row ends as two halves that are added, until one float is left. Another order gives other bits.
+function add_floats_in_rows(items::Vector{Float64}, from::Int, to::Int)
+    total = items[from] + items[from + 1]
+    place = from + 2
+    count = to - place + 1
+    if count >= 32
+        rows = fill(-0.0, 32)
+        rows[1] = total
+        while place + 31 <= to
+            for lane in 1:32
+                rows[lane] = rows[lane] + items[place + lane - 1]
+            end
+            place = place + 32
+        end
+        for lane in 1:8
+            rows[lane] = rows[lane + 24] + (rows[lane + 16] + (rows[lane + 8] + rows[lane]))
+        end
+        total = ((rows[1] + rows[5]) + (rows[3] + rows[7])) + ((rows[2] + rows[6]) + (rows[4] + rows[8]))
+    end
+    if to - place + 1 >= 4
+        a = total
+        b = -0.0
+        c = -0.0
+        d = -0.0
+        while place + 3 <= to
+            a = a + items[place]
+            b = b + items[place + 1]
+            c = c + items[place + 2]
+            d = d + items[place + 3]
+            place = place + 4
+        end
+        total = (a + c) + (b + d)
+    end
+    while place <= to
+        total = total + items[place]
+        place = place + 1
+    end
+    return total
+end
+
+# The first value that is not `nothing`. A `Some` holds a value that can be `nothing`.
+function something(value::T) where {T}
+    return value
+end
+
+function something(::Nothing)
+    throw(ArgumentError("no value is there, each one is `nothing`"))
+end
+
+function something(value::Some{T}) where {T}
+    return value.value
+end
+
+function something(value::A, other::B) where {A,B}
+    if value === nothing
+        return something(other)
+    end
+    return something(value)
+end
+
+function something(value::A, b::B, c::C) where {A,B,C}
+    if value === nothing
+        return something(b, c)
+    end
+    return something(value)
+end
+
+function something(value::A, b::B, c::C, d::D) where {A,B,C,D}
+    if value === nothing
+        return something(b, c, d)
+    end
+    return something(value)
+end
