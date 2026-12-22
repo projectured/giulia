@@ -1113,6 +1113,96 @@ function run_c_calls_in_loops(text::String)
     return describe(sum)
 end
 
+# The addresses of C. A struct can hold the address of a value of its own type, and the names of C mean types of the language.
+struct Pixel
+    red::Cuchar
+    height::Cshort
+    count::Cint
+    next::Ptr{Pixel}
+    row::Ptr{Ptr{UInt32}}
+end
+
+# An address is a new one in each run, so the texts have only the distance between two of them, or the null address.
+function describe(address::Ptr{Cvoid})
+    if address == C_NULL
+        return "null"
+    end
+    return "an address"
+end
+
+function count_bytes(first::Ptr{UInt8}, last::Ptr{Cvoid})
+    return Int(last) - Int(first)
+end
+
+function find_letter(text::String, letter::Char)
+    return ccall((:strchr, LIBC), Ptr{Cvoid}, (Ptr{Cchar}, Cint), text, Cint(letter))
+end
+
+function run_addresses(text::String)
+    word = "a word of C"
+    start = Ptr{UInt8}(find_letter(word, 'a'))
+    place = find_letter(word, 'w')
+    nowhere = find_letter(word, 'x')
+    numbers = Ptr{Int32}(place)
+    parts = [describe(place), describe(nowhere), describe(count_bytes(start, place)), describe(count_bytes(start, Ptr{Cvoid}(numbers + 3))),
+             describe(count_bytes(start, place - UInt8(2))), describe(count_bytes(start, place + Int16(-1))), describe(numbers == place),
+             describe(numbers != place + 1), describe(nowhere == C_NULL), describe(C_NULL != start), describe(Ptr{UInt8}(place) === start + 5 - 3),
+             describe(nowhere === C_NULL), describe(Ptr{Ptr{UInt8}}(C_NULL) == C_NULL), describe(Int(C_NULL + 40)), describe(UInt64(C_NULL)),
+             describe(Int(C_NULL - 8 + 16)), describe(Int(C_NULL - 8)), describe(UInt64(C_NULL - 8))]
+    return join_texts(parts, ",")
+end
+
+function run_address_places(text::String)
+    word = "abc"
+    start = Ptr{UInt8}(find_letter(word, 'a'))
+    addresses = [start, start + 1, start + 2]
+    push!(addresses, Ptr{UInt8}(C_NULL))
+    pixel = Pixel(UInt8(1), Int16(-2), Int32(3), Ptr{Pixel}(C_NULL), Ptr{Ptr{UInt32}}(start))
+    other = Pixel(Cuchar(1), Cshort(-2), Cint(3), pixel.next, pixel.row)
+    found = nothing
+    values = Any[]
+    for address in addresses
+        push!(values, address)
+        if address == start + 2
+            found = address
+        end
+    end
+    push!(values, C_NULL)
+    count = 0
+    for value in values
+        if value isa Ptr{UInt8}
+            count = count + 1
+        elseif value isa Ptr{Cvoid} && value === C_NULL
+            count = count + 100
+        end
+    end
+    parts = [describe(length(addresses)), describe(addresses[3] == start + 2), describe(count), describe(pixel === other), describe(pixel.next == C_NULL),
+             describe(pixel.row == start), describe(found === start + 2), describe(values[1] === values[2]), describe(values[4] === values[5]),
+             describe(typeof(pixel.next) === Ptr{Pixel}), describe(typeof(C_NULL) === Ptr{Nothing}), describe(typeof(Cint(1)) === Int32),
+             describe(Cint === Int32), describe(objectid(pixel) == objectid(other)), describe(objectid(start) == objectid(start + 1))]
+    return join_texts(parts, ",")
+end
+
+# The names of the types of C, each with the type that it means.
+function run_c_types(text::String)
+    names = [typeof(Cint(1)) === Int32, typeof(Cuint(1)) === UInt32, typeof(Cshort(1)) === Int16, typeof(Cushort(1)) === UInt16, typeof(Clong(1)) === Int,
+             typeof(Culong(1)) === UInt64, typeof(Clonglong(1)) === Int, typeof(Culonglong(1)) === UInt64, typeof(Cchar(1)) === Int8, typeof(Cuchar(1)) === UInt8,
+             typeof(Csize_t(1)) === UInt64, typeof(Cssize_t(1)) === Int, typeof(Cfloat(1)) === Float32, typeof(Cdouble(1)) === Float64]
+    return describe_flags(names)
+end
+
+# C gets an array of addresses and an array of structs by the address of its first element, and changes them.
+function run_c_arrays(text::String)
+    start = Ptr{UInt8}(find_letter("abc", 'a'))
+    addresses = [start, start + 1]
+    ccall((:memset, LIBC), Ptr{Cvoid}, (Ptr{Ptr{UInt8}}, Cint, Csize_t), addresses, Cint(0), Csize_t(8))
+    pixels = [Pixel(UInt8(1), Int16(2), Int32(3), Ptr{Pixel}(C_NULL), Ptr{Ptr{UInt32}}(C_NULL)), Pixel(UInt8(4), Int16(5), Int32(6), Ptr{Pixel}(C_NULL), Ptr{Ptr{UInt32}}(C_NULL))]
+    ccall((:memset, LIBC), Ptr{Cvoid}, (Ptr{Pixel}, Cint, Csize_t), pixels, Cint(1), Csize_t(24))
+    parts = [describe(addresses[1] == C_NULL), describe(addresses[2] == start + 1), describe(pixels[1].height), describe(pixels[1].count), describe(Int(pixels[1].next)),
+             describe(pixels[1].row == C_NULL), describe(pixels[2].count)]
+    return join_texts(parts, ",")
+end
+
 # A method that makes the value with `new` stands inside its struct, and the struct has no default constructor then.
 struct Count
     value::Int

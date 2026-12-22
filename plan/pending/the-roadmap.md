@@ -484,8 +484,8 @@ The owner took stage 3, the plain parts of the run process as a program of Giuli
   a library goes from a program into the branch of the library without another thing, and the next merge of the library into this program has
   no conflict.
 - [ ] **Stage 10: the test results go with a version.** Section 5.10.
-  *Plans:* [the test results go with a version](the-test-results-go-with-a-version.md), approved by the owner on 2026-12-22. It starts with a probe of a second kind
-  of processor, of the size of the results, and of the tests that reach a C function.
+  *Plans:* [the test results go with a version](the-test-results-go-with-a-version.md), approved by the owner on 2026-12-22. Its probe is done: a result is
+  equal on four kinds of processors, and the plan has six corrections that wait for the owner.
   *Done when* a store answers `giulia test` for a copied version without a compile and without a run of a test, after a copy from a store that
   it names. A store that it does not name gives it no result, and no result goes over two stores.
 

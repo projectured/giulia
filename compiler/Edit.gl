@@ -150,6 +150,8 @@ function is_type_meant(bound::BoundProgram, type::String, reference::String)::Bo
         return true
     elseif starts_with(type, "Vector{") && starts_with(reference, "Vector{")
         return is_type_meant(bound, get_text_part(type, 8, ncodeunits(type) - 1), get_text_part(reference, 8, ncodeunits(reference) - 1))
+    elseif starts_with(type, "Ptr{") && starts_with(reference, "Ptr{")
+        return is_type_meant(bound, get_text_part(type, 5, ncodeunits(type) - 1), get_text_part(reference, 5, ncodeunits(reference) - 1))
     elseif starts_with(type, "Union{") && starts_with(reference, "Union{")
         return are_members_meant(bound, split_types(type, 7), split_types(reference, 7))
     elseif is_thing_number(type)

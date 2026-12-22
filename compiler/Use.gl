@@ -125,7 +125,7 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
         add_type_uses!(uses, names, node.children[1])
         return
     elseif node.kind == NODE_NAME
-        if is_vector_type(names, node.name) || is_union_type(names, node.name)
+        if is_vector_type(names, node.name) || is_union_type(names, node.name) || is_address_type(names, node.name)
             add_type_uses!(uses, names, node)
         elseif !has_number(variables, node.name) && !is_language_name(node.name)
             push!(uses, make_use(node, USE_NAME))
@@ -156,6 +156,18 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
             end
         end
         return
+    elseif node.kind == NODE_CALL && is_address_type(names, node.name)
+        add_type_uses!(uses, names, node)
+    elseif node.kind == NODE_C_CALL
+        collect_block_uses!(uses, names, node.children[1], variables)
+        add_c_type_use!(uses, names, node.children[2])
+        for type in node.children[3].children
+            add_c_type_use!(uses, names, type)
+        end
+        for index in 4:length(node.children)
+            collect_block_uses!(uses, names, node.children[index], variables)
+        end
+        return
     elseif node.kind == NODE_CALL && !is_language_name(node.name)
         push!(uses, make_use(node, USE_CALL))
     elseif node.kind == NODE_PROVIDES && node.name != 0
@@ -165,11 +177,15 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
         collect_block_uses!(uses, names, node.children[1], inner)
         return
     end
-    for index in 1:length(node.children)
-        # The types of a call of C are types of the language.
-        if node.kind != NODE_C_CALL || index != 2 && index != 3
-            collect_block_uses!(uses, names, node.children[index], variables)
-        end
+    for child in node.children
+        collect_block_uses!(uses, names, child, variables)
+    end
+end
+
+# A type in a call of C can name a struct only behind an address. `Cvoid` is the result of a C function that gives no value.
+function add_c_type_use!(uses::Vector{Use}, names::TextTable, node::Node)
+    if is_address_type(names, node.name)
+        add_type_uses!(uses, names, node)
     end
 end
 

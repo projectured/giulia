@@ -912,6 +912,19 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    @testset "an address of a struct that changed does not stop the update, and its print has the name that the struct has now" begin
+        with_instance_server(; program = PLACES_PROGRAM) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            @test ask_json(send, "evaluate", "a", "place = Ptr{Point}(C_NULL + 16)")["value"] == "Ptr{Point}(0x0000000000000010)"
+            newest = set_program!(send, replace(PLACES_PROGRAM, "    x::Int\n" => "    x::Int\n    y::Int\n", "Point(index)" => "Point(index, 0)"))
+            answer = ask_json(send, "update", "a")
+            @test (answer["code"], answer["program"]) == (0, newest)
+            @test ask_json(send, "rename", "main", "Point", "Dot")["code"] == 0
+            @test ask_json(send, "update", "a")["code"] == 0
+            @test ask_json(send, "evaluate", "a", "place + 1")["value"] == "Ptr{Dot}(0x0000000000000011)"
+        end
+    end
+
     @testset "after update a call with an open value takes the new method that wins, and update is refused for a struct below an open type" begin
         with_instance_server(; program = OPEN_PLACES_PROGRAM) do send, server, folder
             ask_json(send, "start", "main", "a")

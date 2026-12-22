@@ -33,6 +33,10 @@ const INSTANCE_PROGRAM = """
         flag::Bool
         name::String
     end
+    struct Link
+        next::Ptr{Link}
+        count::Cint
+    end
     mutable struct Table
         rows::Vector{Int}
         name::String
@@ -919,7 +923,10 @@ end
                  "Char(1114112)", "Char(2097151)", "['a', 'b']", "Char[]", "[['a'], Char[]]", "Lettered('x', 2)", "[Lettered('\\t', 9)]",
                  "make_characters(1114100, 1114200)", ":size", ":push!", ":nothing", "Symbol(\"a b\")", "Symbol(\"\")", "Symbol(\"+\")",
                  "Symbol(\"==\")", "Symbol(\"'\")", "Symbol(\"end\")", "Symbol(\"true\")", "Symbol(\"é\")", "[:a, :b]", "Symbol[]",
-                 "[[:a], Symbol[]]", "Named(:x, 2)", "[Named(Symbol(\"a b\"), 1)]"]
+                 "[[:a], Symbol[]]", "Named(:x, 2)", "[Named(Symbol(\"a b\"), 1)]",
+                 "C_NULL", "C_NULL + 255", "Ptr{Cint}(C_NULL)", "Ptr{Int}(C_NULL) - 1", "Ptr{Ptr{UInt8}}(C_NULL)", "Ptr{Link}(C_NULL)", "[C_NULL, C_NULL + 1]",
+                 "Ptr{Cdouble}[]", "typeof(C_NULL)", "Link(Ptr{Link}(C_NULL), Cint(1))", "[Link(Ptr{Link}(C_NULL + 16), Cint(1))]", "Int(C_NULL + 7)",
+                 "values = Any[]\npush!(values, C_NULL)\nvalues", "typeof(Link(Ptr{Link}(C_NULL), Cint(1)).next)"]
         for code in codes
             answer = evaluate!(instance, code)
             @test (code, answer isa InstanceAnswer ? answer.text : answer) == (code, repr_in_julia(program_module, code))

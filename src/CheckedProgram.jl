@@ -120,7 +120,7 @@ use_questions!(checked::CheckedProgram) = use_program!(checked.questions, checke
 
 "The text for LLVM of the code that calls a function of a signature from outside."
 get_llvm_text(signature::SignatureInput) = @lock COMPILER_LOCK begin
-    questions = use_program!(Questions(), make_program(Definition[signature.structs...]))
+    questions = use_program!(Questions(), make_program(Definition[signature.structs; signature.targets]))
     number = Compiler.get_number!(questions.program.names, join([signature.result_type; signature.argument_types], '\n'))
     Compiler.ask(questions.program, Compiler.ASK_CALLER, number)
 end
