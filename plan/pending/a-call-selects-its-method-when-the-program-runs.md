@@ -1829,8 +1829,9 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - [x] **Part 1: the text.** `{T}` behind the name of a struct and of an abstract type, `where`, `<:` in braces, `Type{T}`, `Val{:dark}`, `Box{Int}(3)`, `new{T}(…)`, and a name for a type. The parser, the reader, the printer, the
   uses, the merge, and the one slot for two texts. The checker refuses each new form with a message. *Done when* each form comes back from the printer with the same tree, and the
   comparison of the readers has them. *Needs* `open-types-proof` on `main`. **Done** on 2026-12-22, [below](#what-part-1-of-step-4-decided).
-- [ ] **Part 2: the exact types and the exact codes.** The rules of the subtypes, the layouts, the selection, the two checks, the warning, and the limit for a deep type. *Done when* each rule of
-  "The types" and "The exact codes" has a test that compares with stock Julia, and a warning compiles no caller. *Needs* part 2 of the closures on `main`, because both change the checker and the selection.
+- [ ] **Part 2: the exact types and the exact codes.** The rules of the subtypes, the layouts, the selection, the two checks, the warning, and the limit for a deep type. Also a method of a type in braces,
+  `function Box{T}(value) where {T}`, from its text to its code. *Done when* each rule of "The types" and "The exact codes" has a test that compares with stock Julia, a method of a type in braces has one too,
+  and a warning compiles no caller. *Needs* part 2 of the closures on `main`, because both change the checker and the selection.
 - [ ] **Part 3: the general code,** with the types that only the run makes. *Done when* each test of part 2 gives the same result with only general codes, or stops with the message of an operation that
   Giulia does not have yet, and the layouts of 10,000 random types are equal in the compiler and in the run process.
 - [ ] **Part 4: types and symbols that select a method.** *Done when* each rule of that section has a test that compares with stock Julia.
@@ -1897,8 +1898,8 @@ Twelve runs with 1,500 random signatures each gave no slot for two types of Juli
 
 **For the next parts**
 
-- **`function Box{T}(value) where {T}`,** a method of a type in braces, is not in this design. The editor has it in `CellVector`, `PlaceBlocks`, `ImmutableTable`, `ImmutableList`, `ImmutableSet` and `UntrackedCell`.
-  The reader refuses it with a message, and the owner decides whether a part of this step gets it.
+- **`function Box{T}(value) where {T}`,** a method of a type in braces, is not in part 1. The editor has it in `CellVector`, `PlaceBlocks`, `ImmutableTable`, `ImmutableList`, `ImmutableSet` and `UntrackedCell`.
+  The reader refuses it with a message. The owner decided on 2026-12-22 that part 2 gets it. Part 2 then also needs the text of this form: the parser, the reader, the printer, the uses, the merge and its slot.
 - **`K{Int}`, where `K` is a variable,** is a type in braces for the parser, so part 4 must tell a variable from a type there.
 - **The text of the editor again,** counted for `where` only: `{T}` 66 times, `{K}` 7, `{K,V}` 4 and `{n}` 3 times, and about 11 limits. About 20 constants are a name for a type.
 
