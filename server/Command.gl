@@ -5,6 +5,7 @@ const SAFETY_OPTION = "--safety"
 const ONLY_OPTION = "--only"                 # the names of the definitions of a small merge come after it
 const PROCESS_LEVEL = -1                     # a request without `--safety` runs at the safety level of its process
 const WRONG_LEVEL = -2
+const AGAIN_OPTION = "--again"               # `test` also runs the tests that have a kept result
 
 # Answer one request. A request that fails changes nothing.
 function answer_request(store::Store, holder::Holder, arguments::Vector{String}, input::String)::Answer
@@ -41,6 +42,8 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
         return answer_show(store, holder, parameters[1], remove_text(words, "--numbers"), has_text(words, "--numbers"))
     elseif command == "test" && count == 1
         return answer_tests(store, holder, parameters[1], level)
+    elseif command == "test" && has_text(parameters, AGAIN_OPTION) && parameters[1] != AGAIN_OPTION
+        return answer_tests_again(store, holder, parameters[1], remove_text(get_texts_behind(parameters, 1), AGAIN_OPTION), level)
     elseif (command == "uses" || command == "list" || command == "compare") && count >= 1
         query = read_query_parameters(get_texts_behind(parameters, 1))
         references = length(query.references)

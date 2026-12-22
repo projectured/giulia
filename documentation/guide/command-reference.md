@@ -24,6 +24,7 @@ of the edits by text. The server in Julia, which serves only the tests and the c
 | `giulia bind <branch> --from <program> <thing> <thing>` | lets each use of the first thing mean the second one |
 | `giulia delete-branch <branch>` | removes a branch, when no program runs with it and it is not the only branch, and stops its instances |
 | `giulia test <branch> [--safety <level>]` | gives the result of each test, and says what compiled and what ran |
+| `giulia test <branch> --again [<test>...] [--safety <level>]` | runs each test, or only the named ones, also when there is a kept result, and names each outcome that is not the kept one ([below](#a-test-runs-again)); only the server in the language |
 | `giulia explain <branch> <test> [--safety <level>]` | says why a test does not pass |
 | `giulia explain <branch> <method> --facts` | gives the facts of a method: whether it only reads, and whether it has no effect outside of the program, each with its cause |
 | `giulia run <branch> [<milliseconds>] [--safety <level>]` | runs the program until the command ends, and prints each state and each edit that it takes |
@@ -67,6 +68,22 @@ $ ./share x
 share: the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`
 share: made from program 2 of main
 ```
+
+## A test runs again
+
+`giulia test` runs only the tests without a kept result. An agent that does not believe a result asks for a new run:
+
+```
+$ giulia test main --again test_round_price
+{"passed": 0, "changed": [{"test": "test_round_price()", "before": "passed", "now": "failed"}], "problems": [...], "blocked": [], "compiled": [], "ran": ["test_round_price()"]}
+```
+
+- **`changed`** names each test whose new outcome is not the kept one. The code that ran is the same, so this is a fault: a C function has a wrong pure declaration,
+  the test gives two outcomes, or the store has a wrong row. The field is always there with `--again`, and it is empty in a good answer.
+- **The new result takes the place of the old one.** When the store does not keep the new outcome, such as `stopped`, the old result goes away too.
+- **The answer has only the tests that ran again:** all tests of the branch, or the named ones. A name is that of `giulia explain`.
+- **The exit code is 0** when each of these tests passed and `changed` is empty.
+- **It compiles only the code that is missing.**
 
 ## An edit names the program that it was made from
 

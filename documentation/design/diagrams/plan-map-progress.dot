@@ -28,7 +28,7 @@ digraph plan_map_progress {
   O [label="Copy between two stores\n1 of 6 done", group=O];
   Q [label="Small merge\n2 of 6 done", group=Q];
   U [label="Common program\nof a team\n0 of 6 done", group=U];
-  Z [label="Test results between\ntwo stores\n1 of 5 done", group=Z];
+  Z [label="Test results between\ntwo stores\n2 of 5 done", group=Z];
   F [label="Facts of a method\n3 of 12 done", group=F];
   FF [label="Facts of a method,\nsteps 9 to 12", group=FF];
   R [label="Restrictions\n0 of 4 done", group=R];
@@ -52,6 +52,7 @@ digraph plan_map_progress {
   Q1 [label="1 · probe", group=Q];
   Q2 [label="2 · origin of each\ndefinition", group=Q];
   Z1 [label="1 · probe", group=Z];
+  Z2 [label="2 · a test\nruns again", group=Z];
   V1 [label="1 · probe", group=V];
   V2 [label="2 · instance\nof an agent", group=V];
   X1 [label="1 · probe", group=X];
@@ -92,7 +93,6 @@ digraph plan_map_progress {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
-  Z2 [label="2 · a test\nruns again\n(done on a branch)", group=Z];
   V3 [label="3 · change\nof places\n(done on a branch)", group=V];
   F4 [label="4 · it ends\n(done on a branch)", group=F];
 
@@ -112,6 +112,7 @@ digraph plan_map_progress {
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   I1 [label="1 · two kinds\nof tables\n(can start now)", group=I];
+  Z3 [label="3 · key of\na result\n(can start now)", group=Z];
   S1 [label="1 · probe\n(can start now)", group=S];
   Q3 [label="3 · what is\nmissing, a library\n(can start now)", group=Q];
   P1 [label="1 · converter\n1 of 3 parts done\n(part 2 can start)", group=P];
@@ -194,7 +195,6 @@ digraph plan_map_progress {
   U4 [label="4 · shared\nbranches", group=U];
   U5 [label="5 · request\nfor a move", group=U];
   U6 [label="6 · proof", group=U];
-  Z3 [label="3 · key of\na result", group=Z];
   Z4 [label="4 · results\nin a copy", group=Z];
   Z5 [label="5 · proof", group=Z];
   F5 [label="5 · same result\neach time", group=F];
