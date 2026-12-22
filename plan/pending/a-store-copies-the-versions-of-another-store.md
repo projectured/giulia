@@ -1,8 +1,9 @@
 # A store copies the versions of another store
 
-> **Status (2026-12-20):** approved by the owner on 2026-12-20, with its proposals 1 to 15 (section 2). No step started. It is the plan of
-> stage 7 of [the roadmap](the-roadmap.md), which the owner approved on the same day as a roadmap of two stores. Step 1 is a probe and needs
-> no other plan. Steps 2 to 6 change the form of the store, so they start after step 6 of
+> **Status (2026-12-22):** approved by the owner on 2026-12-20, with its proposals 1 to 15 (section 2). It is the plan of stage 7 of
+> [the roadmap](the-roadmap.md), which the owner approved on the same day as a roadmap of two stores. The probe of step 1 ran on 2026-12-22, and it
+> found a fault of the design: a merge can start from a wrong version. So the plan stops, and the corrections of
+> [section 8.5](#85-the-corrections) wait for the owner. Steps 2 to 6 also change the form of the store, so they start after step 6 of
 > [the plan of the compiler](the-compiler-compiles-itself.md), as section 7 of the roadmap says.
 
 ## 1. The goal
@@ -217,6 +218,9 @@ design stops the plan and asks the owner.
   *Done when* the plan has the numbers, the function of the name is fixed with its form 1, and the owner saw what the probe found. The probe
   stops the plan when no form of the sum holds its limits, when a term needs a number of the store, when the model finds a wrong common
   version with proposal 12, or when part 3 finds a conflict that no person made for another reason than the small numbers.
+
+  *State on 2026-12-22:* the three parts ran ([section 8](#8-the-results-of-the-probe)). The plan has the numbers, and the function of the name is
+  written. The step is done when the owner decided the corrections, because two of the stop conditions hold.
 - [ ] **Step 2: the identifier of a store, and the store of a thing.** Section 3.3: the new form of the store, the identifier, the new part of
   a thing, the merge, the file `numbers`, and the text of proposal 8 with its reader.
   *Done when* the comparison `exchange` runs with two stores that have two identifiers, and no merge gives a thing a new small number. Both
@@ -292,3 +296,133 @@ functions where the row names none.
 - **Other plans change the same files.** The form of the store has one number, so each plan that changes it takes the next one.
   [The plan of the holder](a-holder-keeps-the-program-of-a-branch.md) gives each branch a process: step 4 must say what a record of another
   store gets.
+
+## 8. The results of the probe
+
+The three parts of step 1 ran on 2026-12-22. **The plan stops here by its own rule.** Two of the four stop conditions of step 1 hold:
+
+| Stop condition of step 1 | What the probe found |
+|---|---|
+| no form of the sum holds its limits | does not hold. The short sum holds each limit. LtHash holds the limit of the time, and not the 2,048 bytes for each line. |
+| a term needs a number of the store | does not hold |
+| the model finds a wrong common version with proposal 12 | **holds.** 7 of 100 merges start from a wrong version. |
+| a conflict that no person made, for another reason than the small numbers | **holds.** 1 of 839 rounds without a decision has one. |
+
+Four corrections of the design remove the first fault in the model, for two stores and for three. The second fault is in the merge of today, and
+not in the copy.
+
+A third result stops nothing: after a decision, two stores can keep two different programs, and no conflict says so (section 8.2).
+
+### 8.1 The versions from which a merge starts
+
+[probe/two-stores-model.jl](../../probe/two-stores-model.jl) ran 10,000 histories with 80 steps each. The table has the merges that started from
+another version than in a store that deletes nothing. Each row adds one correction to the row above it.
+
+| Design | two stores | three stores |
+|---|---|---|
+| without proposal 12 | 20,113 of 182,596 | 10,543 of 167,080 |
+| **the plan, with proposal 12** | **13,185 of 182,455** | **8,231 of 167,052** |
+| 1. a request also names the versions of `known` | 324 of 182,633 | 3,223 of 167,012 |
+| 2. the empty program is an older version of each other one | 173 of 182,627 | 3,068 of 167,006 |
+| 3. the answer has the origins of the versions that the request named | 0 of 182,635 | 2,723 of 166,988 |
+| 4. the request and the answer have the versions of `known` of each other store | 0 of 182,591 | 0 of 166,897 |
+
+**The main fault, as an example:**
+
+```
+bob     copies h1 of alice, and edits it: h1 → b
+alice   edits her branch: h1 → x
+alice   copies from bob. The plan names in the request only the versions of her branches and records: x
+        the store of bob does not know x, so it can not say that the ground of b is h1
+alice   gets b without the way to h1, and her merge starts from the empty program
+```
+
+A wrong start is worse than section 3.4 says. In 3,198 merges of the plan as it is written, the merge lost a change and said nothing. This happens
+when one side brought back an old value. So the sentence "never a wrong program" of section 3.4 is false.
+
+**The limit that stays.** Two stores can make the same version with no copy between them: two agents write the same edit of the same version.
+With all corrections, 21 of 182,543 merges then have a wrong start, 3 of them have one more conflict, and 1 loses a change. The model makes this
+case far more often than two agents do, because its program has 4 parts.
+
+**The cost.** A request names 6.6 versions in place of 2.6, and an answer has 1.3 versions, as before. A request that names only the newest
+versions of `known` is equally exact, but its answer has 4.7 versions.
+
+### 8.2 Merges of the same two versions in both directions
+
+[probe/merges-in-both-directions.jl](../../probe/merges-in-both-directions.jl) ran three ways in which two stores exchange:
+
+| | Pairs of merges without a decision | with the same result | conflicts that no person made |
+|---|---|---|---|
+| through git, with the two servers of today | 86 | 0 | 0 |
+| the programs go over as they are, with the small numbers of today | 420 | 394 | 1 |
+| the same, with numbers that never meet (proposals 6 and 7) | 419 | 410 | 0 |
+
+- **The identifier of a store does what the plan needs, but for a group that both sides made.** With the numbers of today, 80 things got a new
+  number, and 24 rounds still had two programs after 3 merges in each direction, because each side keeps its own number. With numbers that never
+  meet, only 6 groups have two numbers.
+- **Git loses the keys of the places,** so no pair is equal through git. This is the reason for proposal 5.
+- **The load of one commit in two stores** gives equal keys for each of 50 commits. The store that made the commit has other keys than a store that
+  loaded it, for each of the 50. So a program that goes through git and through a copy has two names. No rule of the plan breaks.
+- **The 9 pairs that differ** with numbers that never meet:
+  - 6 times, both sides made the same group, 5 times `main.gl`. Its long number comes from its name, so it is one thing with two small numbers.
+  - 1 time, both sides moved one thing to two places, and each one keeps its place.
+  - 2 times, a condition has a name that one direction binds and the other one leaves open. The second merge makes the two equal.
+- **After a decision of a person, two stores can keep two programs.** With numbers that never meet, 71 rounds needed a decision. 52 of them had one
+  program after 1 merge in each direction, and 7 after 2 merges. In 5 of the 7, the second merge asked again, because the merge shows the version of the
+  source without the conditions that only the target has. So one decision was two texts.
+- **12 of the 71 rounds still had two programs after 3 merges,** and no conflict said so. In each of the 12, both sides made a method with the same types.
+  After the decision, both programs have the method with one text, but each one has it in the thing that its own side made. Correction 9 is for this.
+- **2 more rounds of each kind stopped,** because the agent of the probe did not find its decision in the text.
+
+### 8.3 The name
+
+[probe/VersionName.gl](../../probe/VersionName.gl) has the function in the language of Giulia. [probe/version-names.jl](../../probe/version-names.jl)
+tests and measures it. The SHA-256 is equal to the package `SHA`, and the BLAKE2Xb is equal to the public test vectors that have whole blocks.
+
+- **Two stores have equal names.** Two servers got the same 150 random commands, with 4 seeds. The second one had other programs before them and
+  other settings of the compiler, so its numbers differ. All 270 programs, with 22 merges, have equal names.
+- **The sum that follows the edits is equal to the sum from nothing,** also after a `collect`, for each of the 13 programs that stayed.
+
+| | Limit | short sum | LtHash with BLAKE2Xb | LtHash with SHA-256 |
+|---|---|---|---|---|
+| one term of a part with 100 bytes | | 2 µs | 14 µs | 78 µs |
+| an edit of one function: two terms and the name | 2 ms | about 0.02 ms | about 0.1 ms | about 0.2 ms |
+| a program of 10,000 functions from nothing: 60,003 terms | | about 0.1 s | about 0.9 s | about 4 s |
+| the three hashes of a version, in the store | 128 bytes | 117 bytes | 117 bytes | 117 bytes |
+| the sum of a line, in the store | 2,048 bytes | 49 bytes | **4,112 bytes** | **4,112 bytes** |
+
+- The times are the median of 9 rounds on a machine with a load of about 26, and not below 2 as section 5 says. The load makes a time longer, and
+  the limit is still 20 times away. The times of an edit and of a program are computed from the terms.
+- 117 bytes need an index on the first 8 bytes of the name. An index on the whole name needs 142 bytes.
+- The sum of LtHash alone has 2,048 bytes, so no form of the row can hold the limit. One page of SQLite holds one such row.
+
+### 8.4 Two faults of the merge of today
+
+They are in `main` now, without a copy between stores. No correction of this plan removes them.
+
+1. **The empty program counts as a common version beside a better one.** A new store makes a branch before its first load. A later merge then has the
+   empty program as one more start, and it gives a conflict on a function that only one side changed. Both servers do this
+   (`find_merge_bases` of [MergeAnswer.gl](../../server/MergeAnswer.gl)). Correction 2 below is the same rule.
+2. **A merge binds an open name to a thing that the same merge deletes.** `merge_things!` of [Merge.gl](../../compiler/Merge.gl) binds the open names
+   before it removes the things that have no content. So one direction binds the name, the other one leaves it open, and the next merge has a
+   conflict that no person made. This is the 1 round of 839.
+
+### 8.5 The corrections
+
+These are proposals of the assistant. **They wait for the owner.** Section 3 does not have them yet.
+
+| | Correction | What it changes |
+|---|---|---|
+| 1 | **A request names the version of each branch and of each record, and each version of `known`.** | proposal 10, section 3.5 |
+| 2 | **The empty program is an older version of each other version.** It is a start of a merge only when there is no other one. | section 3.4, and the merge of today |
+| 3 | **The answer also has the origins of the versions that the request named.** The store that gets them adds the origins that it does not have, also to a version that it had. | section 3.5: a copy writes no row of `programs` and no change of a version that it had, but it can add a row of `origins` |
+| 4 | **The request and the answer have the versions of `known` of each other store.** Both stores record what one gave the other, and what both have. | proposal 12. It makes three stores exact, which stage 8 needs. |
+| 5 | **A merge whose origins are all in `known` counts as a version of `known`,** because the other store can make it too. | proposal 12. With it, 21 wrong starts stay, and without it 119. |
+| 6 | **The sentence "never a wrong program" goes away.** Measure 9 of section 5 counts the merges after two equal versions of two stores apart. | sections 3.4 and 5 |
+| 7 | **The name comes from the hash of the names of its origins,** and not from the names. The row keeps only this hash after a `collect`. An origin with a list of definitions is a line of the same text. | section 3.2 |
+| 8 | **Form 1 of the name is LtHash with BLAKE2Xb,** with an index on the first 8 bytes of the name. The limit for each line is 4,200 bytes in place of 2,048. | proposal 3, measure 2. A store with 100 lines has 0.4 MB for them. |
+| 9 | **When both sides made the same thing, a rule that is equal in both directions says which one holds.** For a group with one long number, it is the smaller pair of identifier and count. For two methods with the same types, it is the thing with the smaller long number. The probe did not run this rule. | section 3.3, and the merge. The thing of one store then gives way, so measure 8 counts these things apart. |
+
+- **Rejected for 8:** the short sum. It holds each limit, but a person can make two programs with one name with moderate work, and the function can not
+  change later.
+- **The function of form 1** is `compute_version_name` of the probe, with the lines `1`, the hash of the sum, and the hash of the origins.
