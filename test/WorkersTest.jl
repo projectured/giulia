@@ -189,7 +189,7 @@ read_group(path) = parse(Int, read(path * ".group", String))
         # A machine that can not count checks no limit of instructions.
         if small.instructions !== nothing
             @test 0 < small.instructions < 10^9
-            work = `$(make_julia_command()) -e "f() = (s = 0; for j in 1:10^9; s += j % 7; end; s); f()"`
+            work = `$(make_julia_command()) -e "f() = (s = 0; for j in 1:4 * 10^8; s += j % 7; end; s); f()"`
             @test run_job(Job("large", work); time_limit = 60, memory_limit = 2^31, instruction_limit = 10^9).fault == "over the limit of 1 G instructions"
         end
     end
