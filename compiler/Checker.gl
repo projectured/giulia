@@ -1464,17 +1464,14 @@ function find_method_type!(checker::FunctionChecker, node::Node, name::Int, type
     is_own = has_own_type(names, types)
     if has_number(types, 0) && is_own
         return 0
-    elseif has_number(types, 0) || !is_own && has_open_type(program, types)
+    elseif has_number(types, 0) || !is_own && (find_language_method(names, name, types) != LANGUAGE_TREE || has_open_type(program, types))
         return NO_METHOD
     end
     slot = get_slot!(names, name, types)
-    if is_own && has_open_type(program, types)
-        return find_open_method_type!(checker, node, slot, types)
-    elseif !is_own
-        if find_language_method(names, name, types) != LANGUAGE_TREE
-            return NO_METHOD
-        end
+    if !is_own
         return find_method_result_type!(checker, node, make_selection_slot(names, LANGUAGE_SLOT_START, slot))
+    elseif has_open_type(program, types)
+        return find_open_method_type!(checker, node, slot, types)
     end
     selected = ask(program, ASK_SELECTION, slot)
     if selected == ""

@@ -479,7 +479,9 @@ end
 
 # Whether each value of a type has a type that the program defines.
 function is_own_type(names::TextTable, type::Int)::Bool
-    if is_union_type(names, type)
+    if type >= FIRST_TYPE && type <= LAST_DEFINED_TYPE
+        return false
+    elseif is_union_type(names, type)
         for member in get_member_types(names, type)
             if !is_own_type(names, member)
                 return false
@@ -487,7 +489,7 @@ function is_own_type(names::TextTable, type::Int)::Bool
         end
         return true
     end
-    return (type < FIRST_TYPE || type > LAST_DEFINED_TYPE) && !is_address_type(names, type) && !is_vector_type(names, type)
+    return !is_address_type(names, type) && !is_vector_type(names, type)
 end
 
 # Whether an operator takes a number of values.
@@ -501,7 +503,9 @@ end
 # Whether a program can write methods of a function of the language: of an operator, of a type that changes a value into it, and of each function
 # that computes a value from its arguments.
 function takes_methods(name::Int)
-    if name >= FIRST_SIGN && name <= LAST_SIGN
+    if name > LAST_SIGN
+        return false
+    elseif name >= FIRST_SIGN
         return name == NAME_NOT || is_operator(name) && name != NAME_IDENTICAL && name != NAME_NOT_IDENTICAL && name != NAME_ISA && name != NAME_AND && name != NAME_OR
     end
     return is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_BOOL || name == NAME_STRING ||
@@ -948,7 +952,9 @@ end
 
 function check_assignment_paths!(reader::PathReader, node::Node, assigned::Vector{Bool})
     target = node.children[1]
-    read_index!(reader, target)
+    if target.kind == NODE_EMPTY_ARRAY
+        read_index!(reader, target)
+    end
     if target.kind == NODE_NAME
         check_expression!(reader, node.children[2], assigned)
         check_name!(reader.reading, target.name, target.line)
@@ -1114,13 +1120,15 @@ end
 
 # The parser reads `x[]` as an empty array with elements of the type `x`. For a variable `x`, it is an index without a part.
 function read_index!(reader::PathReader, node::Node)
-    if node.kind == NODE_EMPTY_ARRAY && node.children[1].kind == NODE_NAME && find_variable(reader, node.children[1].name) != 0
+    if node.children[1].kind == NODE_NAME && find_variable(reader, node.children[1].name) != 0
         node.kind = NODE_INDEX
     end
 end
 
 function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool})
-    read_index!(reader, node)
+    if node.kind == NODE_EMPTY_ARRAY
+        read_index!(reader, node)
+    end
     if node.kind == NODE_NAME
         check_name!(reader.reading, node.name, node.line)
         check_condition_name!(reader.reading, node.name, node.line)

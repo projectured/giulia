@@ -464,7 +464,19 @@ correction of a fault of `main`, below. Without the numbers, the code of these t
 
 Section 10 expected 1 function for the first edit. The server compiles a function only when a test needs it.
 
-**The proof against stock Julia.** The random programs have up to eight own operations each. In the last 46 rounds of `language`, all 5,520 calls gave the result of stock Julia. The other kinds of random comparisons have own
+**The cost for a program without such a method,** from `run-measures.jl exact` on 2026-12-22, against the records of `main` (4465401):
+
+| What | Instructions |
+|---|---|
+| an edit with its tests, 10,000 functions | the same, inside the step of the row |
+| the compiler compiles its source of 2bb1785, which has no new part | 0.46 % more; measure 6 allows 2 % |
+| `load` of 10,000 functions into an empty store, and `load` of one commit of ten | 0.72 % and 0.67 % more; the step of the rows is 0.5 % |
+| the first build of the compiler, which has 1,082 functions in place of 1,044 | 3.4 % more, and its file has 3.1 % more bytes |
+
+The first form cost 0.93 % in the second row. It made the text of the slot, such as `+(Int, Int)`, for each operation, also when no method of the program could take the values. After the third row was measured, three parts of a load
+became smaller: the question if a name is a function of the language, the look at each expression for `x[]`, and the walk over all things for the file `numbers`. The run before the land measures this row again.
+
+**The proof against stock Julia.** The random programs have up to eight own operations each. In the last 52 rounds of `language`, all 6,240 calls gave the result of stock Julia. The other kinds of random comparisons have own
 operations in their programs too, where the kind makes programs, and none of them found a difference at the end.
 
 **What the assistant decided in the work.** These are proposals, and the owner can change each one:
@@ -520,7 +532,7 @@ If a limit does not hold, the report names the cause. The owner then decides how
   [Selection.gl](../../compiler/Selection.gl). [Keyword.gl](../../compiler/Keyword.gl) gives the entries of a block, and [LlvmOperation.gl](../../compiler/LlvmOperation.gl) the methods of the language for open types.
 - **The run process:** the table of selections with the types in its rows, the operations of two numbers and of an array whose types only the run knows, the names of now, and the stop of P2.
 - **The record of a test:** the rows `name T` and the rows with a list.
-- **The store:** a method can belong to a function of the language. The seed is made again.
+- **The store:** a method can belong to a function of the language. The old seed starts a clone of step 2, so this step has no new seed.
 - **The documents:** [language.md](../../documentation/package/compiler/language.md) gets the forms, and three of its limits go away: a call with keywords, a function of the library that only takes a float, and a value of an open type for the default constructor. Decision 1 gets P2 as an exception: a program can stop where Julia goes on.
 - **Two other plans change with this one.** A row of the design of [plan A](the-language-gets-the-values-of-julia.md) says that `1.5 + 1` stays an error, and [the plan of the
   calls](a-call-selects-its-method-when-the-program-runs.md) refuses operations with open types and leaves `invoke` and `methods` out. Both say now that this plan changes it.

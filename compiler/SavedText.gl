@@ -268,8 +268,10 @@ end
 function print_numbers(bound::BoundProgram, groups::Vector{GroupFile})
     bytes = UInt8[]
     lines = String[]
-    for index in 1:load_things!(bound)
-        if is_language_thing(load_thing!(bound, index))
+    load_things!(bound)
+    for name in FIRST_TYPE:LAST_SIGN
+        index = get_entry(bound.thing_places, name)
+        if index != 0
             add_method_lines!(lines, bound, index)
         end
     end
