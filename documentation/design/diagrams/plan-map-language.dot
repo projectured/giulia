@@ -10,6 +10,7 @@ digraph plan_map_language {
   B1 [label="B · calls and closures\nstep 1, and parts 1 to 5\nof step 2", group=B];
   C2 [label="C · memory, exceptions\nsteps 1 and 2", group=C];
   A1 [label="A · values, library\nstep 1, parts 1 to 5 of step 2,\nparts 1 to 4 of step 3", group=A];
+  A5T [label="A5 · library: texts\nand numbers"];
   D1 [label="D · fields by name\nstep 1", group=D];
   W1 [label="Window, C libraries\nsteps 1 and 2", group=W];
   J1 [label="Operations 1 · probe", group=J];
@@ -18,7 +19,6 @@ digraph plan_map_language {
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
   W3 [label="Window 3 · the\nmemory of C\n(done on a branch)", group=W];
   PR1 [label="Print 1 · output\nin a test\n(done on a branch)", group=PR];
-  A5T [label="A5 · library: texts\nand numbers\n(done on a branch)"];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
