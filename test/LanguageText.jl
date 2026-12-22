@@ -18,6 +18,7 @@ const C_PROGRAM = """
         return get_absolute(Int32(0 - 5)) == Int32(5)
     end
     function test_parent()
+        declares(outside_effect)
         return get_parent() != Int32(0)
     end
     """

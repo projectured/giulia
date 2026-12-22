@@ -53,7 +53,7 @@ function split_definition(names::TextTable, tree::Node, notes::Vector{Note})
     arguments = Int[]
     marks = Int[]
     for argument in tree.children[1].children
-        push!(arguments, argument.name)
+        push!(arguments, get_argument(argument).name)
         push!(marks, get_number!(names, combine_texts(["#", make_number_text(length(marks) + 1)])))
     end
     parts.requires = print_side_part(names, requires_nodes, notes, arguments, marks)
@@ -102,7 +102,13 @@ function join_definition(names::TextTable, parts::DefinitionParts)
     tree = reading.definitions[1].tree
     arguments = String[]
     for argument in tree.children[1].children
-        push!(arguments, get_text(names, argument.name))
+        # A keyword has its name in its typed name, and an argument without a name has no mark in a side part.
+        name = get_argument(argument).name
+        if name == 0
+            push!(arguments, "")
+        else
+            push!(arguments, get_text(names, name))
+        end
     end
     last = tree.children[1].last
     if tree.children[2].kind != NODE_NONE && tree.children[2].last > last
@@ -184,6 +190,23 @@ end
 # `CONDITION_PLACE_UNIT`.
 function is_condition_fault(kind::Int)
     return kind == FAULT_REQUIRES || kind == FAULT_PROVIDES
+end
+
+# Whether the first number of a fault names a method: the slot of the method, and a place times `CONDITION_PLACE_UNIT`. The place of a broken
+# condition is that of the condition in its part. The place of a broken declaration is the number of the fact, and for a run that changed an
+# argument, `DECLARATION_ARGUMENT_UNIT` times the place of this argument.
+function has_fault_method(kind::Int)
+    return is_condition_fault(kind) || kind == FAULT_DECLARES
+end
+
+# The reason of a fault that names a method, from the data of the fault: the kind, the place, and the text. `definition` is the text of the
+# method, and `method` its name as the reason shows it.
+function describe_method_fault(program::Program, definition::String, method::String, kind::Int, place::Int, text::String)
+    requires(has_fault_method(kind))
+    if kind == FAULT_DECLARES
+        return describe_broken_declaration(program, definition, method, place, text)
+    end
+    return describe_broken_condition(program, definition, method, kind, place, text)
 end
 
 # The reason of a broken condition, from the data of its fault: the kind, the place of the condition in its part, and the text of the value of a

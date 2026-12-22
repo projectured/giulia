@@ -1,7 +1,7 @@
 # The system is as good as Julia, and a guard keeps each gain
 
 > **Status (2026-12-22):** written after a discussion with the owner, who made decisions 1 to 3 of section 2 on 2026-12-20. Approved by the
-> owner on 2026-12-20 ("yes, approved, commit it and start step 1"). Steps 1 to 3 are done (sections 15 to 17). Steps 4 and 5 are in work (sections 18 and 19). The decisions that section 2 marks as
+> owner on 2026-12-20 ("yes, approved, commit it and start step 1"). Steps 1 to 4 are done (sections 15 to 18). Step 5 is in work (section 19). The decisions that section 2 marks as
 > proposals are the assistant's, and the owner approved them with the plan.
 
 ## 1. The goal
@@ -212,7 +212,13 @@ A round removes one cost. It has the same parts each time:
 
 | Round | Measure | Before | After | Commit |
 |---|---|---|---|---|
-| | | | | |
+| 1, 2026-12-22 | the size of a file that only gives a number | 151,643 bytes | 114,779 bytes | the text of an operator stands in its entry of the table |
+
+**Round 1** came early, because the report of the searches (18.4) made each executable 8,536 bytes larger: two segments of the file were almost full,
+and each took one more page. The table `operators` had a pointer to the text of each of its 1,318 operators, and each pointer needs 24 bytes in
+`.rela.dyn` for its correction at the start. Now the text stands in the entry, which has 8 bytes. The small run process has 114,472 bytes with
+the report, against 150,720 without it. `giulia` has 294,312 bytes, against 371,688, and the start of the small file needs 7.9 % fewer instructions.
+The limit of 60,000 bytes does not hold yet.
 
 The first lines of the report are known today: the four rows of section 3 and the rows of section 15.6, after step 2 measures them again.
 
@@ -235,15 +241,14 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   stock Julia, and their rows.
   *Done when* this plan has the first table of Giulia against stock Julia, for the time and for the memory, from a quiet run.
   **Done 2026-12-21, section 17,** with the table of the quiet run in 17.4.
-- [ ] **Step 4: the other measures of section 5:** the compiler, the disk, the start, the pauses of the search, the server without a request,
+- [x] **Step 4: the other measures of section 5:** the compiler, the disk, the start, the pauses of the search, the server without a request,
   the use of the cores, and the work on Giulia itself.
   *Done when* each cell of the table in section 5 has its rows, and no document says "nobody measured" about one of them.
-  Each cell has its rows but the longest pause of a search, which needs a new report of the run process and waits for the word of the owner
-  (section 18).
+  **Done 2026-12-22, section 18.** The owner approved the report of the run process for the longest search on 2026-12-22.
 - [ ] **Step 5: the guard before each land.** The rule in `CLAUDE.md` and in the testing guide, and the proof of section 11.
   *Done when* measures 1 to 3 hold.
   In work (section 19): the counted server of an exact run has fixed addresses, and an exact run runs three groups at a time. The rule is in
-  `CLAUDE.md` and in the testing guide, with decisions 122 and 123 and the requirement `GR-KEPT-GAIN`. The proof of measures 2 and 3 is open.
+  `CLAUDE.md` and in the testing guide, with decisions 124 and 125 and the requirement `GR-KEPT-GAIN`. The proof of measures 2 and 3 is open.
 - [ ] **Step 6: the guard of each day.** The timer, the wait for a quiet machine, the finding and the report.
   *Done when* measures 4 to 6 hold, and the history has five quiet runs.
 - [ ] **Step 7: the rounds to the target.** Rounds by section 9, until each limit holds or has a reason with the word of the owner, and each
@@ -586,11 +591,11 @@ Giulia against stock Julia, and a memory below 1,024 kB counts as 1,024 kB in it
   without a search, and its cause is not known.
 - **The check of the rule failed once.** A round of `Shapes.gl` had 116,458 instructions from R to 2R and 118,265 from 2R to 4R, which is
   1.55 % more. A run of the times has random addresses, and 17.1 says what they do to `Shapes.gl`. So the run ended with exit code 1 without a
-  fault of the system. Step 6 needs the check of the rule with fixed addresses, or each quiet run can give a false finding.
+  fault of the system. The check now has three runs of its own with fixed addresses.
 
 ## 18. What step 4 gave
 
-The table has 205 rows. Each cell of section 5 has its rows, but for the longest pause of a search for free memory (18.4).
+The table has 216 rows, and each cell of section 5 has its rows.
 
 ### 18.1 Decisions of the implementation
 
@@ -659,11 +664,22 @@ at a load of 1 to 9, on 8 cores.
 - **A server without a request costs nothing:** 0.09 ms of processor time in 60 s.
 - **The first build of the compiler uses 2.7 of 6 cores.**
 
-### 18.4 Open: the longest pause of a search for free memory
+### 18.4 The longest search for free memory
 
-The run process tells nobody how long a search took, and no tool outside of it can see a search. A row needs a new report of the run process,
-such as a variable of the environment that makes it write the count of the searches and the longest one at its end. That is a new mechanism,
-so it waits for the word of the owner. The other rows of step 4 are done.
+The owner approved a new report of the run process on 2026-12-22. With `GIULIA_SEARCH_REPORT=<path>`, an executable adds a line with the count of its
+searches and the longest one to this file at its end
+([decision 126](../../documentation/design/architecture-decisions.md#126-an-executable-reports-its-searches-for-free-memory-when-a-variable-of-the-environment-names-a-file)).
+Each program has the row `<program>: longest search for free memory`, in ms, from the median of 3 runs with R rounds. The rows have no limit yet.
+One run of each program at a load of about 13, on 2026-12-22:
+
+| Program | Searches in R rounds | Longest search, ms |
+|---|---|---|
+| `BinaryTree.gl` | 6 | 5.6 |
+| `GrownArray.gl` | 31 | 6.6 |
+| `TextWork.gl` | 9 | 5.9 |
+| `Shapes.gl` | 9 | 5.5 |
+| `CompilerRounds.gl` | 15 | 44.5 |
+| each other program | 0 | 0 |
 
 ## 19. What step 5 gave
 
@@ -676,8 +692,8 @@ so it waits for the word of the owner. The other rows of step 4 are done.
 - **An exact run runs three groups at a time.** A whole exact run took 173 s on 8 cores at a load of 3 to 8 with one group at a time, and
   91 s at a load of 7 to 9 with three. A run of the times keeps one group at a time.
 - **The rule before a land** is in `CLAUDE.md` and in the section "Before a land" of the testing guide.
-- **The proposals of section 2 became two decisions:** 122 for the table, the kinds, the record, the history and the measures of each plan
-  (P2, P3, P4, P7, P11), and 123 for the programs and the cost of a round (P1, P5, P6). P12 is the requirement `GR-KEPT-GAIN`. P8 to P10 get
+- **The proposals of section 2 became two decisions:** 124 for the table, the kinds, the record, the history and the measures of each plan
+  (P2, P3, P4, P7, P11), and 125 for the programs and the cost of a round (P1, P5, P6). P12 is the requirement `GR-KEPT-GAIN`. P8 to P10 get
   their decision with steps 6 and 7, which build them.
 - **The guide of the measures** of section 12 comes with step 6, which adds the findings that it describes.
 
@@ -715,5 +731,24 @@ record by more than the step, and one that is better: `save` needs 9.7 % fewer i
 | the size of the compiler as a file, in bytes | 896,033 | 929,569 | +3.7 % |
 
 - **An edit of a program with 10,000 functions costs about 30 million instructions more,** nearly the same in each kind of edit, and the edit
-  of the small example did not move by more than its step. So this cost grows with the count of functions. Nobody made a profile of it yet.
-- **The new records wait for the word of the owner,** as decision 3 says. The land of the branch waits with them.
+  of the small example did not move by more than its step. So this cost grows with the count of functions. The session of the facts found the
+  commits: 25 million come with 67634b6, which brought the cycles of calls, and the cost of `list` and of `show` with bba42ee, the two layers.
+
+**The second merge,** with `main` at 87a3c8f, brought steps 2 and 3 of the facts, and one more exact run found much larger losses:
+
+| Measure, in instructions unless the row says another unit | Record | `main` at 87a3c8f | Times |
+|---|---|---|---|
+| an edit that no test reaches, 10,000 functions | 32.2 million | 1,666 million | 51.8 |
+| from the edit to its results, all others reach `wrap` | 89.4 million | 1,744 million | 19.5 |
+| from a failed test to its report, no other reaches `wrap` | 48.4 million | 635 million | 13.1 |
+| from a failed test to its report, all others reach `wrap` | 44.9 million | 226 million | 5.0 |
+| from an edit of an older program to its results, 1 edit by others | 761 million | 2,102 million | 2.8 |
+| `set --whole` after a change of one function | 1,439 million | 2,897 million | 2.0 |
+| `load` into an empty store | 28,102 million | 40,242 million | 1.4 |
+| the compiler as a file compiles its source | 5,221 million | 6,285 million | 1.2 |
+| a store after an edit of 10,000 functions and 20 edits, in bytes | 47,570,837 | 55,477,525 | 1.2 |
+
+- **The session of the facts measured the same** on its own (1,658 million for the first row), and corrects it on the branch `facts`.
+- **The records keep the numbers of the code before the facts,** so the exact run shows how much of the loss the correction takes away. The new
+  records of this merge are the 15 gains: the sizes of round 1, and `show` of the whole program, which needs 19 % fewer instructions.
+- **The land of the branch waits:** a worse number stops a land without the word of the owner (decision 3).

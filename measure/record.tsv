@@ -78,7 +78,7 @@ from an edit of an older program to its results, 20 edits by others, instruction
 `set --whole` after a change of one function, 10000 functions	ms	time	250	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
 `set --whole` after a change of one function, 10000 functions, instructions	instructions	exact		0.5 %	1_438_807_690	
 `show` of the whole program, 10000 functions	ms	time		10 %		
-`show` of the whole program, 10000 functions, instructions	instructions	exact		0.5 %	1_122_588_802	
+`show` of the whole program, 10000 functions, instructions	instructions	exact		0.5 %	907_598_070	
 an edit that no test reaches, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
 an edit that no test reaches, 10000 functions, instructions	instructions	exact		0.5 %	32_200_980	
 memory that the server, its keeper and its holder have alone between two requests, the example	kB	time	40_960	10 %		
@@ -87,9 +87,9 @@ memory that the server, its keeper and its holder have alone between two request
 clean pages of files that only these processes map, 10000 functions	kB	time		10 %		
 memory that one more compile process has alone at the first look	kB	time	512	10 %		
 memory that one more process of the tests has alone at the first look	kB	time	512	10 %		
-the size of a file that only gives a number	bytes	exact	60_000	1 %	151_643	open since 2026-12-20: it had 49,243 bytes on 2026-12-19; the small run process in it grew from 45,280 to 150,720 bytes with the print of floats and of symbols (merge 638df2b), and the tables of `show` of a `Symbol` take 37,440 bytes; a round of step 7 makes it smaller, or the owner gives a new limit
+the size of a file that only gives a number	bytes	exact	60_000	1 %	114_779	open since 2026-12-20: it had 49,243 bytes on 2026-12-19; the small run process in it grew from 45,280 to 150,720 bytes with the print of floats and of symbols (merge 638df2b); the table of operators without pointers took 36,520 bytes away on 2026-12-22; a round of step 7 makes it smaller, or the owner gives a new limit
 from the start to the end of this file	ms	time	1	10 %		
-from the start to the end of this file, instructions	instructions	exact		0.5 %	168_014	
+from the start to the end of this file, instructions	instructions	exact		0.5 %	154_695	
 the first build of the compiler, `set` and `build`	ms	time	2_000	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
 the first build of the compiler, `set` and `build`, instructions	instructions	exact		0.5 %	52_990_815_591	
 cores that the first build of the compiler leaves unused	cores	time		10 %		
@@ -108,7 +108,7 @@ the compiler as a file compiles its source, largest memory	kB	exact		2 % 512	303
 the compiler as a file compiles its source	ms	time		10 %		
 the compiler as a file, against the code of the tests	ratio	time	1.05	10 %		
 the highest minor version of the C library 2 that `giulia` needs	count	exact	35	0 %	34	
-Fibonacci: the size of its file	bytes	exact		1 %	153_825	
+Fibonacci: the size of its file	bytes	exact		1 %	121_121	
 Fibonacci: instructions of a round in Giulia	instructions	exact		0.5 %	501_497	
 Fibonacci: memory of the work in Giulia	kB	exact		2 % 2_048	0	
 Fibonacci: longest search for free memory	ms	time		10 %		
@@ -118,7 +118,7 @@ Fibonacci: processor time of a round in Julia	µs	time		10 %
 Fibonacci: memory of the work in Julia	kB	time		10 %		
 Fibonacci: processor time of a round, Giulia against Julia	ratio	time	1	10 %		
 Fibonacci: memory of the work, Giulia against Julia	ratio	time	1	10 %		
-BinaryTree: the size of its file	bytes	exact		1 %	154_721	
+BinaryTree: the size of its file	bytes	exact		1 %	122_017	
 BinaryTree: instructions of a round in Giulia	instructions	exact		0.5 %	8_066_283	
 BinaryTree: memory of the work in Giulia	kB	exact		2 % 2_048	268_400	
 BinaryTree: longest search for free memory	ms	time		10 %		
@@ -128,7 +128,7 @@ BinaryTree: processor time of a round in Julia	µs	time		10 %
 BinaryTree: memory of the work in Julia	kB	time		10 %		
 BinaryTree: processor time of a round, Giulia against Julia	ratio	time	1	10 %		
 BinaryTree: memory of the work, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the memory of Giulia is 35.88 times that of Julia in the quiet run of 2026-12-21; a round of step 7 finds the cause
-Quicksort: the size of its file	bytes	exact		1 %	156_705	
+Quicksort: the size of its file	bytes	exact		1 %	124_001	
 Quicksort: instructions of a round in Giulia	instructions	exact		0.5 %	1_584_317	
 Quicksort: memory of the work in Giulia	kB	exact		2 % 2_048	0	
 Quicksort: longest search for free memory	ms	time		10 %		
@@ -138,7 +138,7 @@ Quicksort: processor time of a round in Julia	µs	time		10 %
 Quicksort: memory of the work in Julia	kB	time		10 %		
 Quicksort: processor time of a round, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the processor time of Giulia is 1.159 times that of Julia in the quiet run of 2026-12-21; a round of step 7 finds the cause
 Quicksort: memory of the work, Giulia against Julia	ratio	time	1	10 %		
-Mandelbrot: the size of its file	bytes	exact		1 %	154_337	
+Mandelbrot: the size of its file	bytes	exact		1 %	121_633	
 Mandelbrot: instructions of a round in Giulia	instructions	exact		0.5 %	1_830_035	
 Mandelbrot: memory of the work in Giulia	kB	exact		2 % 2_048	0	
 Mandelbrot: longest search for free memory	ms	time		10 %		
@@ -148,7 +148,7 @@ Mandelbrot: processor time of a round in Julia	µs	time		10 %
 Mandelbrot: memory of the work in Julia	kB	time		10 %		
 Mandelbrot: processor time of a round, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the processor time of Giulia is 1.221 times that of Julia in the quiet run of 2026-12-21; a round of step 7 finds the cause
 Mandelbrot: memory of the work, Giulia against Julia	ratio	time	1	10 %		
-Bodies: the size of its file	bytes	exact		1 %	156_897	
+Bodies: the size of its file	bytes	exact		1 %	124_193	
 Bodies: instructions of a round in Giulia	instructions	exact		0.5 %	388_769	
 Bodies: memory of the work in Giulia	kB	exact		2 % 2_048	21_452	
 Bodies: longest search for free memory	ms	time		10 %		
@@ -158,7 +158,7 @@ Bodies: processor time of a round in Julia	µs	time		10 %
 Bodies: memory of the work in Julia	kB	time		10 %		
 Bodies: processor time of a round, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the processor time of Giulia is 1.007 times that of Julia in the quiet run of 2026-12-21; a round of step 7 finds the cause
 Bodies: memory of the work, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the memory of Giulia is 20.95 times that of Julia in the quiet run of 2026-12-21; a round of step 7 finds the cause
-Fannkuch: the size of its file	bytes	exact		1 %	156_321	
+Fannkuch: the size of its file	bytes	exact		1 %	123_617	
 Fannkuch: instructions of a round in Giulia	instructions	exact		0.5 %	2_190_683	
 Fannkuch: memory of the work in Giulia	kB	exact		2 % 2_048	3_072	
 Fannkuch: longest search for free memory	ms	time		10 %		
@@ -168,7 +168,7 @@ Fannkuch: processor time of a round in Julia	µs	time		10 %
 Fannkuch: memory of the work in Julia	kB	time		10 %		
 Fannkuch: processor time of a round, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the processor time of Giulia is 1.445 times that of Julia in the quiet run of 2026-12-21; a round of step 7 finds the cause
 Fannkuch: memory of the work, Giulia against Julia	ratio	time	1	10 %		
-MatrixProduct: the size of its file	bytes	exact		1 %	155_937	
+MatrixProduct: the size of its file	bytes	exact		1 %	123_233	
 MatrixProduct: instructions of a round in Giulia	instructions	exact		0.5 %	939_532	
 MatrixProduct: memory of the work in Giulia	kB	exact		2 % 2_048	0	
 MatrixProduct: longest search for free memory	ms	time		10 %		
@@ -178,7 +178,7 @@ MatrixProduct: processor time of a round in Julia	µs	time		10 %
 MatrixProduct: memory of the work in Julia	kB	time		10 %		
 MatrixProduct: processor time of a round, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the processor time of Giulia is 1.205 times that of Julia in the quiet run of 2026-12-21; a round of step 7 finds the cause
 MatrixProduct: memory of the work, Giulia against Julia	ratio	time	1	10 %		
-GrownArray: the size of its file	bytes	exact		1 %	156_385	
+GrownArray: the size of its file	bytes	exact		1 %	123_681	
 GrownArray: instructions of a round in Giulia	instructions	exact		0.5 %	1_488_274	
 GrownArray: memory of the work in Giulia	kB	exact		2 % 2_048	267_008	
 GrownArray: longest search for free memory	ms	time		10 %		
@@ -188,7 +188,7 @@ GrownArray: processor time of a round in Julia	µs	time		10 %
 GrownArray: memory of the work in Julia	kB	time		10 %		
 GrownArray: processor time of a round, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the processor time of Giulia is 2.789 times that of Julia in the quiet run of 2026-12-21; a round of step 7 finds the cause
 GrownArray: memory of the work, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the memory of Giulia is 13.21 times that of Julia in the quiet run of 2026-12-21; a round of step 7 finds the cause
-TextWork: the size of its file	bytes	exact		1 %	155_169	
+TextWork: the size of its file	bytes	exact		1 %	122_465	
 TextWork: instructions of a round in Giulia	instructions	exact		0.5 %	638_274	
 TextWork: memory of the work in Giulia	kB	exact		2 % 2_048	266_496	
 TextWork: longest search for free memory	ms	time		10 %		
@@ -198,7 +198,7 @@ TextWork: processor time of a round in Julia	µs	time		10 %
 TextWork: memory of the work in Julia	kB	time		10 %		
 TextWork: processor time of a round, Giulia against Julia	ratio	time	1	10 %		
 TextWork: memory of the work, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the memory of Giulia is 18.6 times that of Julia in the quiet run of 2026-12-21; a round of step 7 finds the cause
-Shapes: the size of its file	bytes	exact		1 %	161_313	
+Shapes: the size of its file	bytes	exact		1 %	124_513	
 Shapes: instructions of a round in Giulia	instructions	exact		0.5 %	116_458	
 Shapes: memory of the work in Giulia	kB	exact		2 % 2_048	266_496	
 Shapes: longest search for free memory	ms	time		10 %		
@@ -219,8 +219,8 @@ CompilerRounds: memory of the work in Julia	kB	time		10 %
 CompilerRounds: processor time of a round, Giulia against Julia	ratio	time	1	10 %		
 CompilerRounds: memory of the work, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the memory of Giulia is 8.304 times that of Julia in the quiet run of 2026-12-21; a round of step 7 finds the cause
 the seed in git	bytes	exact	1_048_576	1 %	1_745_467	open since 2026-12-20: the limit is from the plan of the system without Julia, when the seed had only the compiler; it has the whole server now; a round of step 7 finds the cause
-the size of `giulia`	bytes	exact		1 %	371_688	
-the small run process that `giulia` carries	bytes	exact		1 %	150_720	
+the size of `giulia`	bytes	exact		1 %	294_312	
+the small run process that `giulia` carries	bytes	exact		1 %	114_472	
 a store after an edit of 10000 functions and 20 edits of `wrap`	bytes	exact		1 %	47_570_837	
 processor time of a server without a request in 60 s, 10000 functions	ms	time		10 % 10		
 the first start of a clone from the seed	ms	time	20_000	10 %		

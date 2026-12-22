@@ -246,6 +246,120 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
+    @testset "an executable checks a declaration `no_outside_effect` at the safety level 2, with the names of its build" begin
+        program = """
+            const LIBC = "libc.so.6"
+            abstract type Source end
+            struct Fixed <: Source
+                number::Int
+            end
+            struct Parent <: Source
+                scale::Int
+            end
+            function read_source(source::Fixed)
+                return source.number
+            end
+            function read_source(source::Parent)
+                return Int(ccall((:getppid, LIBC), Int32, ())) * 0 + source.scale
+            end
+            function sum_sources(sources::Vector{Source})
+                declares(no_outside_effect)
+                sum = 0
+                for source in sources
+                    sum = sum + read_source(source)
+                end
+                return sum
+            end
+            function show_sum(arguments::Vector{String})::Int
+                sources = Source[]
+                push!(sources, Fixed(3))
+                if length(arguments) == 1
+                    push!(sources, Parent(4))
+                end
+                return sum_sources(sources)
+            end
+            """
+        broken = "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the C function `getppid`"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                send("set", "main"; input = program)
+                for level in ("2", "1")
+                    path = joinpath(folder, "sum-$level")
+                    @test first(send("build", "main", "show_sum(Vector{String})", path, "--safety", level)) == 0
+                    @test run_file(`$path`) == (3, "", "")
+                    # Only the level 2 has the check. The other levels run the C function.
+                    @test run_file(`$path x`) == (level == "2" ? (1, "", "sum-2: $broken\nsum-2: made from program 2 of main\n") : (7, "", ""))
+                end
+                # The file has the names of the program of its build.
+                send("rename", "main", "--from", "2", "sum_sources", "add_sources")
+                @test run_file(`$(joinpath(folder, "sum-2")) x`)[3] == "sum-2: $broken\nsum-2: made from program 2 of main\n"
+            end
+        end
+    end
+
+    @testset "an executable checks a declaration of what a method changes at the safety level 2, with the names of its build" begin
+        program = """
+            abstract type Source end
+            mutable struct Fixed <: Source
+                number::Int
+            end
+            mutable struct Used <: Source
+                number::Int
+                uses::Int
+            end
+            mutable struct Searched <: Source
+                number::Int
+            end
+            function read_source(source::Fixed)
+                return source.number
+            end
+            function read_source(source::Used)
+                source.uses = source.uses + 1
+                return source.number
+            end
+            function read_source(source::Searched)
+                GC.gc()
+                return source.number
+            end
+            function sum_sources(sources::Vector{Source})
+                declares(reads_only)
+                sum = 0
+                for source in sources
+                    sum = sum + read_source(source)
+                end
+                return sum
+            end
+            function show_sum(arguments::Vector{String})::Int
+                sources = Source[]
+                push!(sources, Fixed(3))
+                if length(arguments) == 1
+                    push!(sources, Used(4, 0))
+                elseif length(arguments) == 2
+                    push!(sources, Searched(5))
+                end
+                return sum_sources(sources)
+            end
+            """
+        changed = "`sum_sources(Vector{Source})` declares `reads_only`, and its run changed the argument `sources`"
+        searched = "`sum_sources(Vector{Source})` declares `reads_only`, and its run changed the memory of the run with `GC.gc`"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                send("set", "main"; input = program)
+                for level in ("2", "1")
+                    path = joinpath(folder, "sum-$level")
+                    @test first(send("build", "main", "show_sum(Vector{String})", path, "--safety", level)) == 0
+                    @test run_file(`$path`) == (3, "", "")
+                    # Only the level 2 has the check. The other levels let the method change its argument and the memory of the run.
+                    @test run_file(`$path x`) == (level == "2" ? (1, "", "sum-2: $changed\nsum-2: made from program 2 of main\n") : (7, "", ""))
+                    @test run_file(`$path x y`) == (level == "2" ? (1, "", "sum-2: $searched\nsum-2: made from program 2 of main\n") : (8, "", ""))
+                end
+                # The file has the names of the program of its build.
+                send("rename", "main", "--from", "2", "sum_sources", "add_sources")
+                @test run_file(`$(joinpath(folder, "sum-2")) x`)[3] == "sum-2: $changed\nsum-2: made from program 2 of main\n"
+            end
+        end
+    end
+
     @testset "an executable runs in a container that has only the C library" begin
         if !can_make_container()
             @test_skip "bwrap can not make a container here"

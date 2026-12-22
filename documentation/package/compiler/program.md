@@ -19,7 +19,7 @@ A program is a set of things. A **thing** is a struct, a field, a function, a me
 | number | a small one, such as 412, that an agent can write behind the name: `wrap₄₁₂`. A method has none, because its function or its struct has it. |
 | requires | the conditions that a method needs from its caller, as the first lines of its body. An argument has its place, as `var"#2"`, in the place of its name. A level that is not the default is a second argument, as in `requires(is_sorted(values), 2)`. Only a method has it. |
 | provides | the conditions that a method gives back, after the lines of `requires`, in the same form. Only a method has it. |
-| declares | the facts that a method declares, after the lines of `provides`, as in `declares(terminates, decreases = var"#2")`. Only a method has it. |
+| declares | the facts that a method declares, after the lines of `provides`, as in `declares(terminates, decreases = var"#2")`. A value without a name is a use as each other one: `declares(writes, var"#1", var"~h7c2p9x4ab".var"~t5w8n3k6ye")` names the first argument, and a field with its struct by their numbers. Only a method has it. |
 
 ```julia
 function var"~k3f9a2m7qd"(position::Int)            # the content of the method `wrap(Int)`
@@ -69,7 +69,7 @@ Each edit of a program is a function of the compiler, so both servers call the s
 | [Thing.gl](../../../compiler/Thing.gl) | holds the things with their parts, the things that use each thing, and what the last edit changed (`BoundProgram`) |
 | [Binder.gl](../../../compiler/Binder.gl) | puts a text into a program (`set`): it finds the thing of each name one time, and writes the contents with the long numbers |
 | [Use.gl](../../../compiler/Use.gl) | finds the names in a tree that can mean a thing |
-| [Condition.gl](../../../compiler/Condition.gl) | splits a definition into its content and its side parts, joins them again, and writes the reason of a broken condition |
+| [Condition.gl](../../../compiler/Condition.gl) | splits a definition into its content and its side parts, joins them again, and writes the reason of a fault that names a method: a broken condition, or a broken declaration |
 | [Edit.gl](../../../compiler/Edit.gl) | the edits without a text: `rename`, `move`, `delete` and `bind`, and the groups |
 | [Place.gl](../../../compiler/Place.gl) | makes the key of a place between two others |
 | [WholeText.gl](../../../compiler/WholeText.gl) | splits the text of a whole program into its groups, and makes the program equal to such a text (`set --whole`) |

@@ -645,7 +645,7 @@ function check_conditions!(reader::PathReader, block::Node, assigned::Vector{Boo
         statement = block.children[place]
         if statement.kind == NODE_DECLARES
             for value in statement.children
-                check_expression!(reader, value.children[1], assigned)
+                check_expression!(reader, get_argument(value), assigned)
             end
         else
             add_code_error!(reader.reading, statement, "each condition stands before each `declares`")

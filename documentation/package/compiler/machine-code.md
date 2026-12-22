@@ -80,7 +80,8 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 27 entries. The first two are the room, and the 25th is the number of the checks. The others are functions of
+The machine of a process holds 30 entries. The first two are the room, the 25th is the number of the checks, and the 28th and the 29th are the
+declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)). The others are functions of
 [Machine.c](../../../runtime/Machine.c) that the code calls through the machine:
 
 | Entry | What it does |
@@ -100,6 +101,7 @@ The machine of a process holds 27 entries. The first two are the room, and the 2
 | `find_symbol` | gives the symbol of a text: the address of its record in the table of symbols of the process ([Symbols](#symbols)) |
 | `arrive_at_check` | after a check that took the number of the checks below 0 |
 | `compute_open_object_id` | for `objectid` of a value of an open type |
+| `compute_content` | gives a number of the content of an argument, for a method that declares what it changes ([The content of an argument](#the-content-of-an-argument)) |
 
 The head of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) has the list with the arguments. The reasons of the end of a run have the same
 numbers in `LlvmHelper.gl` and in `Machine.c`.
@@ -148,6 +150,55 @@ an array or over numbers costs the same. Two loops cost more:
   LLVM reads the length of the array in each pass, and each pass also takes the least of the length and the end of its block.
 
 [The measures](../../../plan/pending/a-program-has-tasks-files-and-processes.md#19-the-checks-part-1-of-step-2) have the numbers.
+
+## The declaration that is active
+
+At the safety level 2, the run checks the declaration `no_outside_effect` of a method
+([decision 122](../../design/architecture-decisions.md#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)).
+The word `active_declaration` of the machine holds the slot of the method whose declaration is active, with the number of the fact times
+`CONDITION_PLACE_UNIT`, or 0.
+
+| Code | What it does with the word |
+| --- | --- |
+| a method that declares `no_outside_effect`, and a test that does not declare `outside_effect` | `write_declaration_start!` keeps the old value at the start and writes the slot of the method. `write_end!` writes the old value back at each end, after the checks of the `provides`. |
+| a C function without the pure declaration | `write_declaration_check` reads the word before the code asks for the address of the function. When the word is not 0, the run ends with the fault `FAULT_DECLARES`: the word, and the address of the name of the C function. |
+| each other code, and all code at the levels 1 and 0 | nothing |
+
+`has_active_declaration` decides from the text of the method and from the role of its name, so the code does not wait for the facts of the method.
+A copy of a small method brings this code, with the slot of the small method. `start_run` gives each run the word 0. A traced run has two machines
+for each side, so `start_call` of [TracedRun.c](../../../runtime/TracedRun.c) gives the inner machine the word of the outer one when a call goes
+to traced code.
+
+### The content of an argument
+
+At the safety level 2, the run also checks the declarations `reads_only` and `writes` of a method
+([decision 123](../../design/architecture-decisions.md#123-a-method-declares-what-it-changes-and-the-declaration-counts-where-the-compiler-can-not-say)).
+The word `active_writes_declaration` of the machine holds the slot of the method that declares, as `active_declaration` does for the other fact.
+So a method that declares the two facts has the two words.
+
+| Code | What it does |
+| --- | --- |
+| a method that declares `reads_only` or `writes` | `write_writes_start!` writes the word, and asks `compute_content` for a number of the content of each argument that the declaration keeps and that can hold a value which can change. `write_writes_end!` asks again at each end, after the checks of the `provides`. Two different numbers end the run with the fault `FAULT_DECLARES`: the word with the place of the argument, and 0. Then the word gets its old value. |
+| `GC.gc`, `fix_address!`, `free_address!`, and `objectid` of a value that can change | The function of the machine reads the word. When the word is not 0, the run ends with `FAULT_DECLARES`: the word, and the address of the name of the function. |
+| each other code, and all code at the levels 1 and 0 | nothing |
+
+`compute_content` of [Machine.c](../../../runtime/Machine.c) walks from the argument through each value that it reaches:
+
+| Value | What the number reads |
+| --- | --- |
+| an array, and a struct that can change | An object. It gives its place in the order in which the walk finds the objects, so the number depends on no address, and a cycle of objects ends. Its content comes when its turn comes: the count and the elements of an array, and the fields of a struct. |
+| a field that the declaration names | Nothing. The code gives the machine pairs of the type of a struct and the place of a field. |
+| a text, and a symbol | Its bytes. |
+| a struct that can not change | Its fields. In a place of an open type, the type of the value and then its fields, so the same content in a new box gives the same number. |
+| each other value | Its bits. |
+
+The bits of a number, of a character and of a pointer are their whole content. So the walk reads an array of such elements as one row of
+bytes, 8 bytes in each step, and a large array of numbers costs about 1 ns for each element.
+
+The declaration lets a method change each object that a declared argument reaches at the start of the call. So the code also gives the
+machine the declared arguments. A kept argument that reaches an object of a declared argument gets the number 0, and the code asks for no
+number of it at the end. The memory of a kept argument is on the stack, so a search of the memory does not move the object of the argument,
+and it can move each object behind it.
 
 ## Floats
 
@@ -203,6 +254,9 @@ compiler says how small: the default is 20 ([questions.md](questions.md#the-sett
 function, so the marks of a test name each function whose code ran, also as a copy. The text of the copy is a part of the text of the caller,
 so an edit of the small function gives the caller another key. A method of default values, such as `default f(Int)`, a slot with keywords and
 the definition of a method with keywords are never copied, so an edit of a default value or of a keyword gives no caller another key.
+
+The nodes of a side statement without code do not count for the limit: a condition whose check does not run at the safety level, and a
+`declares` that the run does not check. So such a statement does not change which callers hold a copy of the method.
 
 A test that needs the exact calls of a program sets the limit to 0. [testing-guide.md](../../guide/testing-guide.md) names these tests.
 

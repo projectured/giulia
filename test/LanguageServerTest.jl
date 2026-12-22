@@ -95,7 +95,8 @@ end
     @testset "a result stays only when each C function that ran is declared to depend on its arguments" begin
         with_server() do server
             ask(arguments...; input = "") = ask_server(server, arguments...; input).text
-            @test set_without_tests(server, "main", C_PROGRAM)
+            # Without the pure declaration, the C function of `test_absolute` is an effect outside of the program, so the test declares it.
+            @test set_without_tests(server, "main", replace(C_PROGRAM, "function test_absolute()\n" => "function test_absolute()\n    declares(outside_effect)\n"))
             answer = read_tests(ask("test", "main"))
             @test (answer.problems, answer.ran) == ("[]", Set(["test_absolute()", "test_parent()"]))
             answer = read_tests(ask("test", "main"))
@@ -159,6 +160,7 @@ end
                 end
                 const LIBC = "libc.so.6"
                 function test_library()
+                    declares(outside_effect)
                     return ccall((:no_such_function, LIBC), Int32, ()) == Int32(0)
                 end
                 """)

@@ -12,6 +12,16 @@ function find_check_errors(text)
     return errors
 end
 
+"The errors and the warnings of the method in a slot of a program, each with its line."
+function find_check_messages(text, slot)
+    check = check_program(make_program(text))[slot]
+    return (; errors = [(error.line, error.message) for error in check.errors], warnings = [(warning.line, warning.message) for warning in check.warnings])
+end
+
+const NO_MESSAGES = (; errors = [], warnings = [])
+const SHAPES = "abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\nstruct Circle <: Shape\n size::Int\nend\n" *
+               "function describe(shape::Box)\n return shape.size\nend\nfunction describe(shape::Circle)\n return 0\nend\n"
+
 const STATE = "struct State\n position::Int\n speed::Int\nend\n"
 
 @testset "checker" begin
@@ -107,6 +117,8 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
               Dict("g(Shape)" => [(2, "a call with keywords needs a value of an exact type, shape gives Shape; test it with `isa` first")])
         @test find_check_errors("function f(a::Int; b::Int = 1)\n requires(a > 0)\n return b\nend") ==
               Dict("f(Int)" => [(2, "a condition of a method with keywords is not in the language yet")])
+        @test find_check_errors("function f(a::Int; b::Int = 1)\n declares(no_outside_effect)\n return b\nend") ==
+              Dict("f(Int)" => [(2, "a `declares` of a method with keywords is not in the language yet")])
         @test find_check_errors("function test_size(; size::Int = 1)\n return size\nend") == Dict()
         # A method with keywords that calls itself needs a written result type, and the error names the definition.
         down = "function down(n::Int; total::Int = 0)\n if n == 0\n return total\n end\n return down(n - 1; total = total + n)\nend"
@@ -286,16 +298,157 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
               Dict("f(Int)" => [(2, "`requires` needs Bool, a gives Int")], "g()" => "f(Int)")
     end
 
-    @testset "no fact takes a declaration" begin
+    @testset "a method declares that it has no effect outside of the program, and a test declares it without a statement" begin
         @test find_check_errors("function f(a::Int)\n requires(a > 0)\n declares(terminates, decreases = a)\n return a\nend") ==
               Dict("f(Int)" => [(3, "`terminates` is no fact that a method can declare")])
         # An error of a declaration is an error of its method, and a caller is blocked. Each declaration has its error.
-        @test find_check_errors("function f(a::Int)\n declares(reads_only)\n declares(pure)\n return a\nend\nfunction g()\n return f(1)\nend") ==
-              Dict("f(Int)" => [(2, "`reads_only` is no fact that a method can declare"), (3, "`pure` is no fact that a method can declare")], "g()" => "f(Int)")
+        @test find_check_errors("function f(a::Int)\n declares(fast)\n declares(pure)\n return a\nend\nfunction g()\n return f(1)\nend") ==
+              Dict("f(Int)" => [(2, "`fast` is no fact that a method can declare"), (3, "`pure` is no fact that a method can declare")], "g()" => "f(Int)")
         # A value of a declaration is an expression with its own errors.
         @test find_check_errors("function f(a::Int)\n declares(terminates, decreases = a + true, bound = missing_name)\n return a\nend") ==
               Dict("f(Int)" => [(2, "`terminates` is no fact that a method can declare"), (2, "`+` needs two numbers of one type, it gets Int and Bool"),
                                 (2, "there is no variable or constant missing_name")])
+        # The two words of the fact take no value, and a method declares the fact one time.
+        @test find_check_errors("function f(a::Int)\n declares(no_outside_effect, limit = a)\n return a\nend") ==
+              Dict("f(Int)" => [(2, "`no_outside_effect` takes no value")])
+        @test find_check_errors("function f(a::Int)\n declares(no_outside_effect)\n declares(outside_effect)\n return a\nend") ==
+              Dict("f(Int)" => [(3, "the method declares the fact of `outside_effect` in a `declares` before this one")])
+        libc = "const LIBC = \"libc.so.6\"\n"
+        report = libc * "function report()\n return ccall((:getppid, LIBC), Int32, ())\nend\n"
+        find_messages, none, shapes = find_check_messages, NO_MESSAGES, SHAPES
+        # A declared yes against a computed no is an error at the step that is the cause: a C function, or a call of a method with an effect.
+        @test find_messages(libc * "function f()\n declares(no_outside_effect)\n x = 1\n return ccall((:getppid, LIBC), Int32, ()) + Int32(x)\nend", "f()") ==
+              (; errors = [(4, "`ccall((:getppid, LIBC))` has an effect outside of the program, and the method declares `no_outside_effect`")], warnings = [])
+        @test find_messages(report * "function f()\n declares(no_outside_effect)\n return report()\nend", "f()") ==
+              (; errors = [(3, "report() can have an effect outside of the program, and the method declares `no_outside_effect`")], warnings = [])
+        # A C function with the pure declaration is no effect, and `GC.gc` changes only the memory of the run.
+        @test find_messages(libc * "const LIBC_getppid_is_pure = true\nfunction f()\n declares(outside_effect)\n GC.gc()\n return ccall((:getppid, LIBC), Int32, ())\nend", "f()") ==
+              (; errors = [], warnings = [(2, "the method declares `outside_effect`, and the compiler finds that it has none")])
+        # A declaration that the compiler does not need gets a warning, which blocks nothing.
+        @test find_messages("function f(a::Int)\n declares(no_outside_effect)\n return a\nend", "f(Int)") ==
+              (; errors = [], warnings = [(2, "the compiler finds that the method has no effect outside of the program, so this `declares` is not needed")])
+        @test find_messages(report * "function f()\n declares(outside_effect)\n return report()\nend", "f()") ==
+              (; errors = [], warnings = [(2, "the compiler finds the effect outside of the program, so this `declares` is not needed")])
+        @test find_check_errors(report * "function f()\n declares(outside_effect)\n return report()\nend\nfunction g()\n return f()\nend") == Dict()
+        # A declaration counts where the compiler can not say: a call that selects its method when the program runs.
+        for word in ("no_outside_effect", "outside_effect")
+            @test find_messages(shapes * "function f(shape::Shape)\n declares($word)\n return describe(shape)\nend", "f(Shape)") == none
+        end
+        # A test declares `no_outside_effect` without a statement. So a test with an effect has an error, unless it declares `outside_effect`.
+        @test find_messages(report * "function test_report()\n return report() > Int32(0)\nend", "test_report()") ==
+              (; errors = [(2, "report() can have an effect outside of the program, and a test has none unless it declares `outside_effect`")], warnings = [])
+        @test find_messages(libc * "function test_report()\n return ccall((:getppid, LIBC), Int32, ()) > Int32(0)\nend", "test_report()") ==
+              (; errors = [(2, "`ccall((:getppid, LIBC))` has an effect outside of the program, and a test has none unless it declares `outside_effect`")], warnings = [])
+        @test find_messages(report * "function test_report()\n declares(outside_effect)\n return report() > Int32(0)\nend", "test_report()") == none
+        # A function with an argument and a function with another name are no tests.
+        @test find_check_errors(report * "function test_report(a::Int)\n return report() > Int32(a)\nend\nfunction check_report()\n return report() > Int32(0)\nend") == Dict()
+        # A test can change the memory of the run, and a test without an effect has no message.
+        @test find_messages("function test_clean()\n GC.gc()\n return objectid([1]) != UInt64(0)\nend", "test_clean()") == none
+        @test find_messages(shapes * "function test_shape()\n shapes = Shape[]\n push!(shapes, Box(1))\n return describe(shapes[1]) == 1\nend", "test_shape()") == none
+        # An error in the body comes alone: nothing is known about the method then.
+        @test find_messages(report * "function test_report()\n return report() > missing_name\nend", "test_report()") ==
+              (; errors = [(2, "there is no variable or constant missing_name")], warnings = [])
+    end
+
+    @testset "a method declares what it changes" begin
+        counter = "mutable struct Counter\n total::Int\n count::Int\nend\n"
+        # Two methods of which a call selects one when the program runs. So nothing is known about a method that calls them with a shape.
+        count_shape = "function count_shape!(shape::Box, counter::Counter)\n counter.total = counter.total + shape.size\n return counter.total\nend\n" *
+                      "function count_shape!(shape::Circle, counter::Counter)\n counter.count = counter.count + 1\n return counter.total\nend\n"
+        program = SHAPES * counter * count_shape
+        arguments = "shapes::Vector{Shape}, counter::Counter, values::Vector{Int}, limit::Int"
+        "The messages of `f`, which has some declarations and some lines after them."
+        find_messages(declarations, lines; methods = "") =
+            find_check_messages(program * methods * "function f($arguments)\n" * join((" declares($declaration)\n" for declaration in declarations)) *
+                                join((" $line\n" for line in lines)) * " return 1\nend", "f(Vector{Shape}, Counter, Vector{Int}, Int)")
+        errors(found...) = (; errors = collect(found), warnings = [])
+        unknown = "count_shape!(shapes[1], counter)"
+        # A declaration counts where the compiler can not say what a method changes.
+        @testset "declares($declaration)" for declaration in ("reads_only", "writes, counter", "writes, counter, shapes", "writes, Counter.total, Counter.count")
+            @test find_messages([declaration], [unknown]) == NO_MESSAGES
+        end
+        # The form of the two words.
+        form = "`writes` names an argument, or a field of a struct, as in `declares(writes, counter, Shape.size)`"
+        @testset "declares($declaration)" for (declaration, message) in [
+                ("writes", "`writes` names what the method can change, as in `declares(writes, counter)`"),
+                ("reads_only, counter", "`reads_only` takes no value"),
+                ("writes, place = counter", "a value of `writes` has no name"),
+                ("writes, limit", "the argument limit holds no value that can change"),
+                ("writes, missing_name", "there is no variable or constant missing_name"),
+                ("writes, counter.total", form),
+                ("writes, 1 + 2", form),
+                ("writes, Int.total", form),
+                ("writes, Box.size", "Box is no `mutable struct`, so its fields can not change"),
+                ("writes, Counter.missing_field", "Counter has no field missing_field")]
+            @test find_messages([declaration], [unknown]) == errors((2, message))
+        end
+        @test find_messages(["reads_only", "writes, counter"], [unknown]) == errors((3, "the method declares the fact of `writes` in a `declares` before this one"))
+        # A step that the compiler knows, and that changes what the declaration does not have, is an error at this step.
+        reads = ", and the method declares `reads_only`"
+        other = ", and the `writes` of the method does not have it"
+        methods = "function set_total!(counter::Counter)\n counter.total = 0\nend\nfunction set_count!(counter::Counter)\n counter.count = 0\nend\n" *
+                  "function add_zero!(values::Vector{Int})\n push!(values, 0)\nend\nfunction clean()\n GC.gc()\nend\n"
+        @testset "declares($declaration), $line" for (declaration, line, message) in [
+                ("reads_only", "counter.total = 1", "this assignment changes counter" * reads),
+                ("reads_only", "push!(values, 1)", "`push!` changes values" * reads),
+                ("reads_only", "add_zero!(values)", "add_zero!(Vector{Int}) can change values" * reads),
+                ("reads_only", "GC.gc()", "`GC.gc` changes the memory of the run" * reads),
+                ("reads_only", "clean()", "clean() can change the memory of the run" * reads),
+                ("writes, counter", "values[1] = 2", "this assignment changes values" * other),
+                ("writes, counter", "add_zero!(values)", "add_zero!(Vector{Int}) can change values" * other),
+                ("writes, counter", "objectid(values)", "`objectid` changes the memory of the run, and no `writes` can have it"),
+                ("writes, counter", "clean()", "clean() can change the memory of the run, and no `writes` can have it"),
+                ("writes, values", "counter.count = 1", "this assignment changes counter" * other),
+                ("writes, Counter.total", "counter.count = 1", "this assignment changes counter" * other),
+                ("writes, Counter.total", "set_count!(counter)", "set_count!(Counter) can change counter" * other),
+                ("writes, Counter.total", "push!(values, 1)", "`push!` changes values" * other)]
+            @test find_messages([declaration], [unknown, line]; methods) == errors((4, message))
+        end
+        # What the declaration has, and each value that the method made, can change.
+        @testset "declares($declaration), $line" for (declaration, line) in [
+                ("writes, counter", "counter.count = 1"), ("writes, counter", "set_total!(counter)"), ("writes, values", "push!(values, 1)"),
+                ("writes, values", "add_zero!(values)"), ("writes, Counter.total", "counter.total = 1"), ("writes, Counter.total", "set_total!(counter)"),
+                ("writes, Counter.total, values", "add_zero!(values)"), ("reads_only", "add_zero!(copy(values))"), ("reads_only", "set_total!(Counter(1, 2))")]
+            @test find_messages([declaration], [unknown, line]; methods) == NO_MESSAGES
+        end
+        # A method that declares is known to a caller that gives it values of exact types: the caller has its declared changes.
+        declared = "function count_all!(shapes::Vector{Shape}, counter::Counter, values::Vector{Int})\n declares(writes, Counter.total, values)\n" *
+                   " return count_shape!(shapes[1], counter)\nend\n"
+        count_all = "count_all!(shapes, counter, values)"
+        @test find_messages(["reads_only"], [unknown, count_all]; methods = declared) ==
+              errors((4, "count_all!(Vector{Shape}, Counter, Vector{Int}) can change shapes and counter and values" * reads))
+        @test find_messages(["writes, counter"], [unknown, count_all]; methods = declared) ==
+              errors((4, "count_all!(Vector{Shape}, Counter, Vector{Int}) can change shapes and values" * other))
+        @test find_messages(["writes, counter, values"], [unknown, count_all]; methods = declared) ==
+              errors((4, "count_all!(Vector{Shape}, Counter, Vector{Int}) can change shapes" * other))
+        @test find_messages(["writes, Counter.total, values"], [unknown, count_all]; methods = declared) == NO_MESSAGES
+        # The compiler does not know what the changed objects of a method that declares hold after the call. So the changes that it finds for
+        # the caller are more than those of the declaration of the caller, which counts, and the caller gets no warning.
+        @test find_messages(["writes, Counter.total, values"], [count_all]; methods = declared) == NO_MESSAGES
+        twice = "function count_twice!(shapes::Vector{Shape}, counter::Counter)\n declares(writes, counter)\n count_shape!(shapes[1], counter)\nend\n"
+        @test find_messages(["writes, counter"], ["count_twice!(shapes, counter)", "count_twice!(shapes, counter)", "counter.total = 2"]; methods = twice) == NO_MESSAGES
+        # A declaration that the compiler does not need gets a warning, which blocks nothing.
+        needed = "the compiler finds what the method changes, so this `declares` is not needed"
+        @test find_messages(["reads_only"], ["x = counter.total"]) == (; errors = [], warnings = [(2, needed)])
+        @test find_messages(["writes, counter"], ["counter.total = 1"]) == (; errors = [], warnings = [(2, needed)])
+        @test find_messages(["writes, Counter.total"], ["set_total!(counter)"]; methods) == (; errors = [], warnings = [(2, needed)])
+        # A condition only reads, so it calls no method about which the compiler can not say this.
+        get_total(declarations) = "function get_total(shapes::Vector{Shape}, counter::Counter)\n" * join((" declares($declaration)\n" for declaration in declarations)) *
+                                  " return count_shape!(shapes[1], counter)\nend\n"
+        condition = ["requires(get_total(shapes, counter) > 0)"]
+        only_reads = "a `requires` only reads, "
+        slot = "get_total(Vector{Shape}, Counter)"
+        can_not_say = only_reads * "and the compiler can not say what $slot changes; the method can declare `reads_only`"
+        @test find_messages(String[], condition; methods = get_total(["reads_only", "no_outside_effect"])) == NO_MESSAGES
+        @test find_messages(String[], condition; methods = get_total(String[])) == errors((2, can_not_say))
+        @test find_messages(String[], condition; methods = get_total(["no_outside_effect"])) == errors((2, can_not_say))
+        @test find_messages(String[], condition; methods = get_total(["reads_only"])) ==
+              errors((2, only_reads * "and the compiler can not say whether $slot has an effect outside of the program; the method can declare `no_outside_effect`"))
+        @test find_messages(String[], condition; methods = get_total(["writes, counter", "no_outside_effect"])) == errors((2, only_reads * "and $slot declares `writes`"))
+        # A call with a value of an open type selects its method when the program runs, so no declaration of a method says what the call changes.
+        @test find_messages(String[], ["requires(describe(shapes[1]) > 0)"]) ==
+              errors((2, only_reads * "and the call describe(Shape) selects its method when the program runs; test each value of an open type with `isa` first"))
+        @test find_check_messages(SHAPES * "function f(shape::Shape)\n requires(shape isa Box && describe(shape) > 0)\n return 1\nend", "f(Shape)") == NO_MESSAGES
     end
 
     @testset "a condition only reads" begin
@@ -321,24 +474,29 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @testset "$condition" for (methods, arguments, condition, messages) in [
                 ("", values, "requires(pop!(values) > 0)", [reads("`pop!` changes values")]),
                 (libc, values, "requires(ccall((:abs, LIBC), Int32, (Int32,), Int32(1)) > Int32(0))", [reads("`ccall` has an effect outside of the program")]),
-                ("", values, "requires(objectid(values) != UInt64(0))", [reads("`objectid` has an effect outside of the program")]),
+                ("", values, "requires(objectid(values) != UInt64(0))", [reads("`objectid` changes the memory of the run")]),
                 (add_zero, values, "requires(add_zero!(values))", [reads("add_zero!(Vector{Int}) can change values")]),
                 ("function set_first!(values::Vector{Int})\n values[1] = 0\n return true\nend\n", values, "requires(set_first!(values))",
                  [reads("set_first!(Vector{Int}) can change values")]),
                 ("mutable struct Counter\n count::Int\nend\nfunction touch!(counter::Counter)\n counter.count = 1\n return true\nend\n", "counter::Counter",
                  "requires(touch!(counter))", [reads("touch!(Counter) can change counter")]),
-                ("function clean()\n GC.gc()\n return true\nend\n", values, "requires(clean())", [reads("clean() can have an effect outside of the program")]),
+                ("function clean()\n GC.gc()\n return true\nend\n", values, "requires(clean())", [reads("clean() can change the memory of the run")]),
                 ("function pin(values::Vector{Int})\n fix_address!(values)\n return true\nend\n", values, "requires(pin(values))",
-                 [reads("pin(Vector{Int}) can have an effect outside of the program")]),
+                 [reads("pin(Vector{Int}) can change the memory of the run")]),
                 ("function unpin(values::Vector{Int})\n free_address!(values)\n return true\nend\n", values, "requires(unpin(values))",
-                 [reads("unpin(Vector{Int}) can have an effect outside of the program")]),
+                 [reads("unpin(Vector{Int}) can change the memory of the run")]),
                 (libc * "function has_text(text::String)\n return ccall((:strlen, LIBC), Int, (Ptr{UInt8},), text) > 0\nend\n", "text::String",
                  "requires(has_text(text))", [reads("has_text(String) can have an effect outside of the program")]),
                 # A C function that the program declares pure changes nothing.
                 (libc * "const LIBC_strlen_is_pure = true\nfunction has_text(text::String)\n return ccall((:strlen, LIBC), Int, (Ptr{UInt8},), text) > 0\nend\n",
                  "text::String", "requires(has_text(text))", []),
                 ("function stamp(values::Vector{Int})\n return objectid(values) != UInt64(0)\nend\n", values, "requires(stamp(values))",
-                 [reads("stamp(Vector{Int}) can have an effect outside of the program")]),
+                 [reads("stamp(Vector{Int}) can change the memory of the run")]),
+                # A method that changes an argument and the memory of the run, and one that also has an effect outside: the writes come first.
+                ("function pin_new!(values::Vector{Int})\n push!(values, 0)\n fix_address!(values)\n return true\nend\n", values, "requires(pin_new!(values))",
+                 [reads("pin_new!(Vector{Int}) can change values and the memory of the run")]),
+                (libc * "function clean_all()\n GC.gc()\n return ccall((:getppid, LIBC), Int32, ()) > Int32(0)\nend\n", values, "requires(clean_all())",
+                 [reads("clean_all() can change the memory of the run")]),
                 # A write of a part: the variable of a `for`, a part that a result gives, and a new array that holds an argument.
                 ("function zero_all!(lists::Vector{Vector{Int}})\n for list in lists\n  push!(list, 0)\n end\n return true\nend\n", lists,
                  "requires(zero_all!(lists))", [reads("zero_all!(Vector{Vector{Int}}) can change lists")]),

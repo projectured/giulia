@@ -210,6 +210,14 @@ function find_thing_answers!(bound::BoundProgram, index::Int)
     get_question!(program, ASK_NAME, thing.number)
     if thing.slot != 0
         get_question!(program, ASK_SOURCE, thing.slot)
+        if thing.kind == NODE_FUNCTION
+            # A method of a struct belongs to the thing of the struct, which is no function name. So each method brings the list of the methods
+            # of its name, which a call of the name reads.
+            name = find_function_name(program, thing.slot)
+            if name != 0
+                get_question!(program, ASK_METHODS, name)
+            end
+        end
     end
     if thing.kind == NODE_FUNCTION_NAME
         get_question!(program, ASK_METHODS, thing.number)
