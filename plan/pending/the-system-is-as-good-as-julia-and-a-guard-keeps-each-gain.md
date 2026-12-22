@@ -751,7 +751,7 @@ One run of each program at a load of about 13, on 2026-12-22:
 | 3 | the reader reads each text two times | `set --whole` +44 %, `load` of one more commit +23 %, the compiler rounds +15 %, and more rows |
 | 4 | the text for LLVM of each function is written two times | the compiler rounds +22 %, the compiler as a file +20 % |
 | 5 | a count of `texts` in each request | `show main wrap` +61 %, `uses main wrap` +25 %, and 8 more rows |
-| 6 | a count of `records` in each edit | the rename +30 %, an edit that no test reaches +2.8 % |
+| 6 | a count of `records` in each edit | the rename +35 %, an edit that no test reaches +2.0 % |
 | 7 | a table of 4,096 bytes in the small run process | the size of each of the ten small executables +3 % |
 | 8 | the code of an executable starts one page later | the size of each of the ten small executables +3 % |
 | 9 | the first search for free memory after 320 MB | the memory of the work of four programs +25 %, the compiler rounds +19 % |
@@ -761,7 +761,8 @@ One run of each program at a load of about 13, on 2026-12-22:
 
 - **The rows of the small requests are not stable enough yet.** The code without a change held each rule at 15:18, and broke four of them at 15:42, at a
   load of 20: the rename by −7.0 %, the smallest executable by 1.16 %, the first read after an edit of another branch by −1.1 %, and `show` of the whole
-  program by 0.61 %. The small requests are measured in another way since then. A step from a few runs of one day is a guess, so measure 2 gets
+  program by 0.61 %. The small requests are measured in another way since then, and the code without a change held each rule at 15:56, at a load of 15. A step
+  from a few runs of one day is a guess, so measure 2 gets
   two sets of 20 exact runs: the first one gives each row its step, and the second one is the proof.
 - **Two changes were weak at first.** Change 2 had 40 more steps for each new page, not for each value, so it cost 0.05 to 0.14 %, and only a row
   that became better stopped it. It has 1,000 steps now. Change 6 was stopped in the edits of a large program by 0.76 % only, so it runs on the small edits.
