@@ -1093,14 +1093,14 @@ same, so the cost of an edit decides,** and the description wins: a new closure 
 | Form | In the tree |
 |---|---|
 | `x -> value`, `(x, y::Int) -> value`, `() -> value` | a new kind of node, a *closure*: its arguments, its written result type, its block |
-| `function (x) ... end`, `x -> begin ... end` | the same. The printer writes a block with more than one statement as `function (x) ... end`. |
-| `map(items) do item ... end` | the call with the closure as its first argument. The printer writes `do` when the block of this closure has more than one statement. |
+| `function (x) ... end`, `x -> begin ... end` | the same. The printer writes a block that is not one short statement as `function (x) ... end`. |
+| `map(items) do item ... end` | the call with the closure as its first argument. The printer writes `do` for such a longer block, when the closure has no written result type. |
 | `function name(x) ... end` and `name(x) = value` inside a function | a *local function*: a closure with a name |
 | `f(x)` where `f` is a variable, `cell.compute(x)`, `make(1)(2)` | a new kind of node, the *call of a value*: the value, and its arguments |
 | `value::Type` | a new kind of node: the value, and the type |
 | `width` in the place of a value, where no variable has this name | the name, as today. It is a use of the function, so a rename and `uses` find it. |
 
-- **The numbers of the new kinds of nodes** start at 41, because two other branches take 39 and 40.
+- **The numbers of the new kinds of nodes** are 41 for a closure, 42 for the call of a value and 43 for the type of a value.
 - **The variables of a closure** follow Julia: a name that the function around it assigns or has as an argument is that variable. Each other name that the closure assigns is its own.
 - **A block needs a `return` to give a value,** as a method does. The value after `->` needs none. When a call of a value uses the result of a function without one, the run stops with a
   message that says so. In Julia, this result is the value of the last statement, so a silent `nothing` would be a wrong result.
@@ -1170,7 +1170,7 @@ its own, which asks for the types of the variables. The method asks for the resu
 
 The number of the parts is fixed. Each one ends with its tests green, the documents up to date, and one commit or more.
 
-- [ ] **Part 1: the text.** The parser, the reader with the variables of a closure, the printer, the uses, the merge, and the messages. *Done when* each form of the table above comes back from the
+- [x] **Part 1: the text.** Done on 2026-12-22, see [what part 1 decided](#what-part-1-decided). The parser, the reader with the variables of a closure, the printer, the uses, the merge, and the messages. *Done when* each form of the table above comes back from the
   printer with the same tree, and the comparison of the readers has closures.
 - [ ] **Part 2: closures and functions as values.** `Function`, the check in place, `ASK_CLOSURES`, the slots, the descriptions, a direct call, a call of a value of an open type, and
   `value::Type`. *Done when* each rule above without shared variables has a test that compares with stock Julia, also for the faults.
@@ -1179,9 +1179,43 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   update with a moved closure is refused.
 - [ ] **Part 5: the proof and the measures.** Closures in the random programs, the two rows of section 10 with closures from the real server, the cost of a call against the table above, and a new seed.
 
-**The order with the other branches.** Part 1 starts when `exceptions` is on `main`, because both change the parser, the reader and the printer. Part 2 starts when `open-types-proof` is on
+**The order with the other branches.** Part 2 starts when `open-types-proof` is on
 `main`, because both change the same places of `Checker.gl`, `Selection.gl` and `SelectionCode.gl`. The session that works on `open-types-proof` asked for this on 2026-12-22. In part 1,
 the checker only refuses each new kind of node with a message.
+
+### What part 1 decided
+
+The owner said on 2026-12-22 to start part 1. The branch took `exceptions` in before it was on `main`. These points are decisions of the assistant.
+
+**The tree**
+
+- **A closure has the children of a function:** the list of its arguments, its result type and its block. A closure with a name is a local function, and it is a statement.
+- **The parser does not know the variables.** It makes `f(x)` a call, and the reader turns it into a call of a value when `f` is a variable there. In the same way, the reader turns the
+  `name::Type` of the parser into the type of a value where a value stands.
+- **`x -> value` is a block with `return value`.** So `function (x) return x end` prints as `x -> x`. Julia has one tree for `x -> f(x)` and `x -> begin f(x) end`, and the language has
+  two, because the second one gives no value. The comparison of the readers takes the two as equal.
+- **Statements behind `->`:** an assignment, `if`, `for`, `while`, `try`, a function of the language without a value, such as `push!` and `throw`, and a guard that ends in one of them.
+- **For part 2:** a closure `x -> show!(x)` returns a call of a method that gives no value. The checker must take it as a closure without a value.
+
+**The print**
+
+- **A short block** is one short statement without a comment. An assignment there stands in parentheses: `() -> (a = 1)`. A block whose one statement is another call is a long one,
+  because `x -> f(x)` gives the value of the call.
+- **A comment** in the block of a closure stays there. The comment behind its head belongs to the closure, and the comment behind its `end` belongs to the statement around it.
+
+**What the reader refuses, beyond the list above**
+
+- **A closure in a `requires`, a `provides` or a `declares`.** A merge gives new names to the arguments there, and the names in a closure could then mean other variables.
+- **A local function with the name of a variable that has a value**, also in two loops of one function that do not touch each other.
+- **`rethrow()` in a closure** inside a `catch`, because the closure can run after the `catch`.
+- **Keywords in a call of a value,** a named function in the place of a value, and a use of a variable that has no value at the place of the closure.
+
+**The names that an agent sees.** A thing gets its number in a text when one closure of the method has a variable with its name, also at a use outside of this closure. The rule is simple, and
+the text always leads back to the same things.
+
+**The checks.** Each form of the table comes back from the printer with the same tree. The comparison of our reader with that of Julia has closures in its random texts, and four seeds
+of 15,000 texts gave no difference. The tests of the binder and the merge rename a function that a closure calls. The reader of the tests also takes a method inside a struct now. Before, it
+gave no answer about the program of the language, so the comparison of the printer said nothing about it.
 
 ### The type of a value
 
