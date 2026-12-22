@@ -3,13 +3,13 @@
 # in the names of these selections. The store keeps the names of both with each run.
 
 # Only the code decides whether a test passes or fails. The other outcomes can come from the
-# machine. A test with a full stack also depends on a function that could not start, and no mark
-# tells which one it is.
+# machine. A test whose stack was full, also when a `catch` took the exception, depends on the size of
+# the frames in its code, and on a function that could not start. No mark tells which one it is.
 const KEPT_OUTCOMES = (passed, failed)
 
 "Whether the result of a test holds again. A C function can read what the store does not see, such as a file or a clock."
 is_kept(checked::CheckedProgram, result::TestResult) =
-    result.outcome in KEPT_OUTCOMES && all(slot -> depends_only_on_arguments(checked, slot), result.used_slots)
+    result.outcome in KEPT_OUTCOMES && !result.was_stack_full && all(slot -> depends_only_on_arguments(checked, slot), result.used_slots)
 
 function compute_result_key(runtime_version::String, keys::Vector{String})
     text = IOBuffer()
@@ -50,7 +50,7 @@ function find_result(store::Store, checked::CheckedProgram, runtime_version::Str
         keys = find_used_keys(checked, names)
         keys === nothing && continue
         rows = run_query!(store.database, "SELECT outcome FROM results WHERE run = ? AND keys = ?", run, compute_result_key(runtime_version, keys))
-        isempty(rows) || return TestResult(test, TestOutcome(only(only(rows))), 0, Set{String}(filter(!is_selected_name, names)),
+        isempty(rows) || return TestResult(test, TestOutcome(only(only(rows))), 0, false, Set{String}(filter(!is_selected_name, names)),
                                            Set{String}(filter(is_selected_name, names)), NO_FAULT)
     end
     return nothing

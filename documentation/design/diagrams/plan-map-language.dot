@@ -20,7 +20,7 @@ digraph plan_map_language {
   PR1 [label="Print 1 · output\nin a test\n(in work)", group=PR];
   B3 [label="B3 · closures\npart 1 of 5 is done\n(in work)", group=B];
   B2 [label="B2 · abstract types\npart 6 of 6, before\nits land\n(in work)", group=B];
-  C3 [label="C3 · exceptions\nparts 1 and 2 of 6 are\ndone, part 3 is built\n(in work)", group=C];
+  C3 [label="C3 · exceptions\nparts 1 to 3 of 6 are\ndone, part 4 is next", group=C];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
@@ -37,7 +37,8 @@ digraph plan_map_language {
   B4 [label="B4 · type parameters", group=B];
   C4 [label="C4 · scoped values,\ndictionaries", group=C];
   C5 [label="C5 · check before\nan update", group=C];
-  A2 [label="A2 · tuples", group=A];
+  A2 [label="A2 · plain tuples", group=A];
+  A2N [label="A2 · tuples of each\nlength, named tuples", group=A];
   A3 [label="A3 · arguments\nwith tuples", group=A];
   A4 [label="A4 · texts, print", group=A];
   A5 [label="A5 · library", group=A];
@@ -57,12 +58,14 @@ digraph plan_map_language {
   // a step -> a step that needs it
   B1 -> B2 -> B3 -> B4;
   C2 -> C3 -> C4 -> C5;
-  A1 -> A2 -> A3 -> A4 -> A5;
+  A1 -> A2 -> A2N -> A3 -> A4 -> A5;
   D1 -> D2 -> D3 -> D4 -> D5;
   B2 -> C3;
   B3 -> C4;
   B4 -> C4;
-  B4 -> A2;
+  B2 -> A2;
+  B4 -> A2N;
+  J3 -> A3;
   B3 -> A4;
   C3 -> A5;
   C4 -> A5;
@@ -81,7 +84,7 @@ digraph plan_map_language {
   P1 -> P3 -> P4;
   B4 -> P3;
   C4 -> P3;
-  A3 -> P3;
+  A2 -> P3;
   D4 -> P4;
   A5 -> P4;
   W1 -> W3 -> W4;
