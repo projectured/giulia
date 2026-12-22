@@ -151,13 +151,17 @@ on its arguments. Only then is the result of a test that calls it kept.
 **In part**, in [the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md). **The owner.** The
 compiler is in the language that it compiles, so stock Julia can run it. Julia does this one time, when it builds the
 package. This run compiles the compiler, and all other work uses the machine code that it gave. This code
-compiles the same source to the same bytes. A second server is a program of the language, and a clone starts it from a seed without Julia
-([decision 81](#81-a-seed-is-the-code-of-a-server-with-the-slots-of-the-store-that-wrote-it)). The server that agents use is still the one in Julia.
+compiles the same source to the same bytes. The server that agents use is a program of the language too, and a clone starts it from a seed without Julia
+([decision 81](#81-a-seed-is-the-code-of-a-server-with-the-slots-of-the-store-that-wrote-it)). The server in Julia serves only the tests and the comparisons.
 
 - **Why:** the system gets its own cycle, and the way through Julia stays as a check.
 - **The server in Julia calls the machine code in its own process** (a proposal). So each test of the compiler and of the server
   is a test of this code, and a test can read the records of the compiler.
 - **Shown by:** [SelfCompileTest.jl](../../test/SelfCompileTest.jl).
+- **Agents use the server in the language although it does not hold each limit of the measures.** The owner, 2026-12-22. In the first comparison with agents,
+  in a small program, 95 % of the time was the model.
+- **Rejected:** agents use the server in Julia until the other one holds each limit. A person then needs Julia for this time, and the work with the
+  server in the language, which finds its faults, starts later.
 - **Rejected:** a second compiler in Julia beside it (a proposal). Each feature of the language then needs two
   implementations, and the store of the bound database needs the reader and the printer of this one.
 - **Rejected:** Rust or C++. Then no edit of the compiler has the cycle of Giulia. Also a process of its own for the compiler
@@ -544,7 +548,7 @@ changed function. The process then compares the result of the call and the place
 - **Limit:** when a changed function gives something else and an unchanged function uses it, the report names this call, also when the
   difference does not matter for the test.
 - **Shown by:** [compare-runs.jl](../../probe/compare-runs.jl) for the cost, and
-  [ExplanationTest.jl](../../test/ExplanationTest.jl) with random faults in the compiler.
+  the random comparison `reports` of [run-comparisons.jl](../../test/run-comparisons.jl) with random faults in the compiler.
 
 ## 39. A comment stands beside the tree
 
@@ -2677,6 +2681,23 @@ file at its end ([memory.md](../package/runtime/memory.md#the-report-about-the-s
 - **Cost:** without the variable, one comparison for each search. The code and its four C functions need about 1,100 bytes in each executable.
 - **Shown by:** "each end of a run has its exit code and its lines" in [BuildTest.jl](../../test/BuildTest.jl), with a run that ends well, a run that
   breaks, and a file that the process can not write.
+
+## 136. An agent can run a test again although a result is there
+
+**Built** in step 2 of [the plan of the test results](../../plan/pending/the-test-results-go-with-a-version.md) ([TestRun.gl](../../server/TestRun.gl),
+[command-reference.md](../guide/command-reference.md#a-test-runs-again)). **The owner**, on 2026-12-22: "Shouldn't we allow forcing a test if the agent decides?" The form is a
+proposal of the assistant: `giulia test <branch> --again [<test>...]`.
+
+- **How:** the request reads the kept outcome of each test, runs all of them, and compares. The new result takes the place of each old one that holds in the program, in one
+  transaction. A test that gives two outcomes can run other functions each time, so it can have more than one old result.
+- **Why `changed` is a fault:** the same code gave two outcomes, and [decision 14](#14-a-test-result-depends-only-on-the-code) says that this can not be. The answer is then
+  not good, also when each test passes now. An agent that looks only at the exit code sees it too.
+- **Why the old result goes away without a new one:** a test that stops now has no kept outcome. If the old `passed` stayed, the next `giulia test` would give it again.
+- **Rejected:** an option that deletes the results first. The answer could then not compare. Also rejected: `giulia test <branch> <test>` without `--again`. An agent asks for
+  one test because it wants a run, and a kept result would answer it.
+- **Cost:** the server in Julia does not have it, because it goes away.
+- **Shown by:** the test "a test runs again with --again, and the answer names each kept outcome that is not the new one" of
+  [NewServerTest.jl](../../test/NewServerTest.jl), and the random comparison `again` of [AgainComparison.jl](../../test/AgainComparison.jl).
 
 ## Open decisions
 

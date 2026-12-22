@@ -323,6 +323,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   Parts 1 to 4 are done on 2026-12-20. The two rows that need tuples, `f(items...)` and `draw(text; options...)`, wait for part 6 of step 2.
   *Done when* each row of the table of section 6 comes from the real server, and each rule has a test that compares with stock Julia.
 - [ ] **Step 4: texts, lists from a rule, and print.** The other rows of section 4, with regular expressions.
+  [Another plan](a-program-prints-values-and-reads-numbers.md) brings a part of these rows earlier: `"$name"`, `string`, `print` and `println` for plain values, and `parse`.
   *Done when* each row has a test that compares with stock Julia. *Needs* the closures and the type parameters of plan B.
 - [ ] **Step 5: the library.** The branch `library` with each function that the thin chain of the port needs, so the 157 names that it uses.
   *Done when* the converter finds no missing function in the methods of the thin chain, and each function has its test. *Needs* the exceptions and the dictionaries of plan C.
