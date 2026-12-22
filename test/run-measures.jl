@@ -48,7 +48,7 @@ const CHECK_FAILURES = String[]
 
 # A server under the counter of instructions.
 
-build_counter() = run(`cc -O2 -Wall -Wextra -o $COUNTER_PATH $(joinpath(PROJECT, "measure", "ProcessCounts.c"))`)
+build_counter() = run(`cc -O2 -Wall -Wextra -o $(joinpath(mkpath(dirname(COUNTER_PATH)), basename(COUNTER_PATH))) $(joinpath(PROJECT, "measure", "ProcessCounts.c"))`)
 
 "A server in the language in a folder of its own, under the counter, and the count of the lines that the counter wrote."
 mutable struct CountedServer
@@ -86,9 +86,10 @@ function read_counts!(server::CountedServer)
     server.line_count += 1
     ccall(:kill, Cint, (Cint, Cint), getpid(server.counter), SIGNAL_USER)
     for _ in 1:10_000
-        lines = isfile(server.counts_path) ? readlines(server.counts_path) : String[]
-        if length(lines) >= server.line_count
-            words = split(lines[server.line_count])
+        text = isfile(server.counts_path) ? read(server.counts_path, String) : ""
+        # A line that crosses a page of the file arrives in two parts, so only a line with its end counts.
+        if count('\n', text) >= server.line_count
+            words = split(split(text, '\n')[server.line_count])
             return Dict(words[index] => parse(Int, words[index+1]) for index in 1:2:length(words))
         end
         sleep(0.001)
@@ -119,9 +120,22 @@ end
 "Run a request. After the runs before the measure, add its time and its instructions to the samples."
 measure_run!(action, samples, server, index, warm_count) = index > warm_count ? measure_request!(action, samples, server) : action()
 
-"The median of the times of a request, and the median of its instructions."
+"""
+The median of the times of a request, and the least of its instructions. A request runs in a copy of the holder of the branch, and the copy pays for a
+search for free memory when the holder took nearly 256 MB since its last search. With 10,000 functions, a search costs 100 to 450 million
+instructions, and 20 edits bring the holder back to the same state. So the least is the cost of the request without a search.
+"""
 make_request_results(name, samples::RequestSamples) =
-    [make_median_result(name, samples.times), make_median_result("$name, instructions", samples.instructions)]
+    [make_median_result(name, samples.times), make_least_result("$name, instructions", samples.instructions)]
+
+"""
+Bring the holder of `main` into another state before the counted run with a number, with 1, 2, 4, 8 and 16 edits of `wrap`. Without it, all runs of
+an exact run can have the state in which each copy pays for a search. A run of the times has more runs, and its instructions stop no land.
+"""
+function move_holder(server::CountedServer, number)
+    IS_EXACT && number > 0 || return
+    foreach(edit -> send_edit(server.folder, "set"; input = make_edit(2000 + 100number + edit)), 1:2^(number - 1))
+end
 
 # The commands of an agent.
 
@@ -260,6 +274,7 @@ function measure_reports(label, program)
             occursin("\"first_difference\": {\"call\": \"wrap(", answer) || push!(CHECK_FAILURES, "a report names another call: $(first(answer, 500))")
         end
         for index in 1:warm_count+counted_count
+            move_holder(server, index - warm_count)
             send_edit(server.folder, "set"; input = make_edit(1000 + index))
             send_edit(server.folder, "set"; input = make_edit(-index))
             if index == 1
@@ -305,6 +320,7 @@ function measure_late_edits(edit_count)
         samples = RequestSamples()
         warm_count, counted_count = OTHER_RUNS
         for index in 1:warm_count+counted_count
+            move_holder(server, index - warm_count)
             from = PROGRAM_NUMBERS[server.folder]
             foreach(number -> send_edit(server.folder, "set"; input = "function work_2(x::Int)\n    return x + $(100index + number)\nend"), 1:edit_count)
             measure_run!(() -> send_edit(server.folder, "set"; input = make_edit(1000 + index), from), samples, server, index, warm_count)
@@ -370,17 +386,22 @@ function measure_queries()
         occursin("\"program\": ", answer) || push!(CHECK_FAILURES, "the other branch has no changes")
         queries = [("show", "main", "wrap"), ("show", "main", "wrap", "State", "work_1"), ("uses", "main", "wrap"), ("list", "main"),
                    ("list", "main", "--in", "main.gl"), ("list", "main", "position"), ("compare", "main", "other")]
-        results = MeasureResult[]
+        samples = [RequestSamples() for _ in queries]
         warm_count, counted_count = OTHER_RUNS
-        for query in queries
-            samples = RequestSamples()
-            for index in 1:warm_count+counted_count
-                answer = measure_run!(() -> run_command(server.folder, query...), samples, server, index, warm_count)
+        # Each request on `main` pays for a large edit of another branch until the next edit of `main`.
+        late_samples = RequestSamples()
+        foreach(index -> measure_run!(() -> run_command(server.folder, "show", "main", "wrap"), late_samples, server, index, warm_count), 1:warm_count+counted_count)
+        send_edit(server.folder, "set"; input = make_edit(1000))
+        for index in 1:warm_count+counted_count
+            move_holder(server, index - warm_count)
+            for (query, query_samples) in zip(queries, samples)
+                answer = measure_run!(() -> run_command(server.folder, query...), query_samples, server, index, warm_count)
                 occursin("\"error\"", answer) && push!(CHECK_FAILURES, "a query has an error: $(first(answer, 500))")
             end
-            append!(results, make_request_results("`$(join(query, ' '))`, $FUNCTION_COUNT functions", samples))
         end
-        return results
+        return [make_request_results("`show main wrap` after an edit of 100 functions of another branch, $FUNCTION_COUNT functions", late_samples);
+                [result for (query, query_samples) in zip(queries, samples)
+                        for result in make_request_results("`$(join(query, ' '))`, $FUNCTION_COUNT functions", query_samples)]]
     end
 end
 
@@ -391,6 +412,7 @@ function measure_whole_texts()
         shows, sets = RequestSamples(), RequestSamples()
         warm_count, counted_count = OTHER_RUNS
         for index in 1:warm_count+counted_count
+            move_holder(server, index - warm_count)
             text = measure_run!(() -> run_command(server.folder, "show", "main"), shows, server, index, warm_count)
             changed = replace(text, r"if position < \d+" => "if position < $(1000 + index)"; count = 1)
             answer = measure_run!(() -> send_edit(server.folder, "set", "--whole"; input = changed), sets, server, index, warm_count)

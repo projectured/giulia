@@ -699,6 +699,14 @@ One run of each program at a load of about 13, on 2026-12-22:
   processors, `set` with 100 texts counted 950.6, 967.5 and 984.2 million instructions, the same in two runs each: 8.3 million for each more compile
   process. A row with a step of 0.5 % then stops a land for a reason that is no change of the code. The counter has the option `--processors`, and
   an exact run in a job with fewer than 8 processors stops with an error.
+- **The instructions of a request are the least of its runs, in different states of the holder.** A request runs in a copy of the holder of the
+  branch. When the holder took nearly 256 MB since its last search for free memory, each copy pays for a search of its own. With 10,000
+  functions this is 100 to 450 million instructions: `list main position` needs 1,937 million without a search, and 2,185 to 2,345 million with
+  one. The state comes back after about 20 edits. The median of 3 or 5 runs in one state found or missed the search by chance.
+  Now an exact run makes 1, 2, 4, 8 and 16 edits between the runs. Two runs of one commit then differ by less than 0.1 % in most rows. The two
+  rows of an edit of an older program and the three smallest queries differ by up to 0.84 %, so their step is 1 %.
+- **A line of the counts counts only with its end.** Linux writes a line that crosses a page of the file in two parts, so a server with more than
+  about 60 counts could give `instructions 4` as a count, and the next difference was then the total since its start.
 - **The guide of the measures** of section 12 comes with step 6, which adds the findings that it describes.
 
 ### 19.2 The proof, open
@@ -734,9 +742,11 @@ record by more than the step, and one that is better: `save` needs 9.7 % fewer i
 | the compiler compiles its source, largest memory in kB | 303,584 | 325,824 | +7.3 % |
 | the size of the compiler as a file, in bytes | 896,033 | 929,569 | +3.7 % |
 
+- **The moves of `list main position` and of `show` in this table are no losses.** Both values contain a search by chance (19.1). With the
+  least of runs, `list` and `show` have the same count before and after the facts.
 - **An edit of a program with 10,000 functions costs about 30 million instructions more,** nearly the same in each kind of edit, and the edit
   of the small example did not move by more than its step. So this cost grows with the count of functions. The session of the facts found the
-  commits: 25 million come with 67634b6, which brought the cycles of calls, and the cost of `list` and of `show` with bba42ee, the two layers.
+  commits: 25 million come with 67634b6, which brought the cycles of calls.
 
 **The second merge,** with `main` at 87a3c8f, brought steps 2 and 3 of the facts, and one more exact run found much larger losses:
 
@@ -744,23 +754,27 @@ record by more than the step, and one that is better: `save` needs 9.7 % fewer i
 |---|---|---|---|
 | an edit that no test reaches, 10,000 functions | 32.2 million | 1,666 million | 51.8 |
 | from the edit to its results, all others reach `wrap` | 89.4 million | 1,744 million | 19.5 |
-| from a failed test to its report, no other reaches `wrap` | 48.4 million | 635 million | 13.1 |
+| from a failed test to its report, no other reaches `wrap` | 48.2 million | 226 million | 4.7 |
 | from a failed test to its report, all others reach `wrap` | 44.9 million | 226 million | 5.0 |
 | from an edit of an older program to its results, 1 edit by others | 761 million | 2,102 million | 2.8 |
-| `set --whole` after a change of one function | 1,439 million | 2,897 million | 2.0 |
+| `set --whole` after a change of one function | 1,214 million | 2,897 million | 2.4 |
 | `load` into an empty store | 28,102 million | 40,242 million | 1.4 |
 | the compiler as a file compiles its source | 5,221 million | 6,285 million | 1.2 |
 | a store after an edit of 10,000 functions and 20 edits, in bytes | 47,570,837 | 55,477,525 | 1.2 |
 
 - **The session of the facts measured the same** on its own (1,658 million for the first row), and corrects it on the branch `facts`.
 - **The records keep the numbers of the code before the facts,** so the exact run shows how much of the loss the correction takes away. Only `save`
-  has the better number of the first merge. The new
-  records of this merge are the 15 gains: the sizes of round 1, and `show` of the whole program, which needs 19 % fewer instructions.
+  has the better number of the first merge. The new records of this merge are the gains of round 1. The records of the requests come from a new
+  run of the code before the facts (2bb1785) with the least of runs, so a row compares two numbers of one measure.
 - **The land of the branch waits:** a worse number stops a land without the word of the owner (decision 3).
 
 **The third merge,** with `main` at 114ce67, brought the proof of [the tools of an agent](the-tools-of-an-agent-are-functions.md), with measures of
 its own under the option `--tools` of `run-measures.jl`. They are now the group `instances`, with 10 rows, and the queries are in the group `queries`.
 An exact run of the group takes 6 s. Its five exact rows get their first records after the correction of the facts, because their values contain
 the same losses.
+
+**A finding for a round:** after an edit of 100 functions of another branch, each request on `main` needs 26.5 million instructions more, until the
+next edit of `main`: `show main wrap` needs 29.0 million in place of 2.5. A request most likely reads the new rows of the store again each time,
+because only an edit moves the holder. The row "`show main wrap` after an edit of 100 functions of another branch" keeps this number.
 
 **The owner decided on 2026-12-22:** "wait for the correction, then measure again and land".

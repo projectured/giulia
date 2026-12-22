@@ -217,6 +217,10 @@ its kind, its limit, its step and its record.
 | `... record <measure>... --reason <text>` | the same for a worse value, or the reason of a row of a time; a worse record needs the word of the owner |
 | `julia --project test/run-measures.jl record --new` | the record of each exact row that has none, such as a new row |
 
+The instructions of a request are the least of its runs, and a time is the median. A request runs in a copy of the holder of the branch, and the
+copy pays for a search for free memory when the holder took nearly 256 MB since its last search. So an exact run makes 1 to 16 edits between two
+runs of a request, and the least is its cost without a search.
+
 `--only <group>` runs one group, such as `cycles`, `git` or `executables`; the help of the command names each group. The group `programs`
 builds each program of [measure/](../../measure/) and gives the cost of a round: that of a run with 2R rounds, less that of a run with R rounds,
 divided by R. A run of the times also runs each program in stock Julia, and compares the processor time and the memory of the two systems.

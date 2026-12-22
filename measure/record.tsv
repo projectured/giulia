@@ -11,22 +11,22 @@
 # configuration	processor znver5; LLVM 23.0.0; C compiler 15.2.0; C library 2.43; Julia 1.14.0-beta2.37
 measure	unit	kind	limit	step	record	reason
 from the edit to its results, the example	ms	time	50	10 %		
-from the edit to its results, the example, instructions	instructions	exact		0.5 %	53_528_341	
+from the edit to its results, the example, instructions	instructions	exact		0.5 %	53_438_480	
 the first edit with its tests, the example	ms	time		10 %		
 functions that the edit compiles, the example	count	exact		0 %	3	
 tests that the edit runs, the example	count	exact		0 %	3	
 from the edit to its results, 10000 functions, `advance` reaches all	ms	time	100	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-from the edit to its results, 10000 functions, `advance` reaches all, instructions	instructions	exact		0.5 %	491_341_431	
+from the edit to its results, 10000 functions, `advance` reaches all, instructions	instructions	exact		0.5 %	491_252_052	
 the first edit with its tests, 10000 functions, `advance` reaches all	ms	time		10 %		
 functions that the edit compiles, 10000 functions, `advance` reaches all	count	exact		0 %	3	
 tests that the edit runs, 10000 functions, `advance` reaches all	count	exact		0 %	3	
 from the edit to its results, 10000 functions, all others reach `wrap`	ms	time	100	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-from the edit to its results, 10000 functions, all others reach `wrap`, instructions	instructions	exact		0.5 %	89_424_638	
+from the edit to its results, 10000 functions, all others reach `wrap`, instructions	instructions	exact		0.5 %	89_307_942	
 the first edit with its tests, 10000 functions, all others reach `wrap`	ms	time		10 %		
 functions that the edit compiles, 10000 functions, all others reach `wrap`	count	exact		0 %	3	
 tests that the edit runs, 10000 functions, all others reach `wrap`	count	exact		0 %	3	
 from the edit to its results, 10000 functions, no other reaches `wrap`	ms	time	100	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-from the edit to its results, 10000 functions, no other reaches `wrap`, instructions	instructions	exact		0.5 %	98_478_971	
+from the edit to its results, 10000 functions, no other reaches `wrap`, instructions	instructions	exact		0.5 %	98_318_979	
 the first edit with its tests, 10000 functions, no other reaches `wrap`	ms	time		10 %		
 functions that the edit compiles, 10000 functions, no other reaches `wrap`	count	exact		0 %	3	
 tests that the edit runs, 10000 functions, no other reaches `wrap`	count	exact		0 %	3	
@@ -36,23 +36,23 @@ copies of the machine code in the memory of the programs, 10000 functions	ratio	
 the code file of the store, 10000 functions	bytes	exact		1 %	1_279_759	
 the memory of the code file that one program touches, 10000 functions	kB	exact		2 % 512	804	
 from a failed test to its report, the example	ms	time	100	10 %		
-from a failed test to its report, the example, instructions	instructions	exact		0.5 %	44_077_984	
+from a failed test to its report, the example, instructions	instructions	exact		0.5 %	43_890_131	
 the first report, the example	ms	time		10 %		
 from a failed test to its report, 10000 functions, `advance` reaches all	ms	time	100	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-from a failed test to its report, 10000 functions, `advance` reaches all, instructions	instructions	exact		0.5 %	2_664_530_777	
+from a failed test to its report, 10000 functions, `advance` reaches all, instructions	instructions	exact		0.5 %	2_659_987_733	
 the first report, 10000 functions, `advance` reaches all	ms	time		10 %		
 from a failed test to its report, 10000 functions, all others reach `wrap`	ms	time	100	10 %		
-from a failed test to its report, 10000 functions, all others reach `wrap`, instructions	instructions	exact		0.5 %	44_935_458	
+from a failed test to its report, 10000 functions, all others reach `wrap`, instructions	instructions	exact		0.5 %	44_904_082	
 the first report, 10000 functions, all others reach `wrap`	ms	time		10 %		
 from a failed test to its report, 10000 functions, no other reaches `wrap`	ms	time	100	10 %		
-from a failed test to its report, 10000 functions, no other reaches `wrap`, instructions	instructions	exact		0.5 %	48_438_203	
+from a failed test to its report, 10000 functions, no other reaches `wrap`, instructions	instructions	exact		0.5 %	48_217_121	
 the first report, 10000 functions, no other reaches `wrap`	ms	time		10 %		
 a rename of a function with 1000 callers, 10000 functions	ms	time	10	10 %		
 a rename of a function with 1000 callers, 10000 functions, instructions	instructions	exact		0.5 %	2_465_634	
 from an edit of an older program to its results, 1 edits by others	ms	time	100	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-from an edit of an older program to its results, 1 edits by others, instructions	instructions	exact		0.5 %	761_164_625	
+from an edit of an older program to its results, 1 edits by others, instructions	instructions	exact		1 %	760_766_558	
 from an edit of an older program to its results, 20 edits by others	ms	time	100	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-from an edit of an older program to its results, 20 edits by others, instructions	instructions	exact		0.5 %	803_323_964	
+from an edit of an older program to its results, 20 edits by others, instructions	instructions	exact		1 %	761_102_152	
 `save` after an edit, 10000 functions in one file	ms	time	50	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
 `save` after an edit, 10000 functions in one file, instructions	instructions	exact		0.5 %	3_515_934_902	
 `load` into an empty store, 10000 functions in one file	ms	time	5_000	10 %		
@@ -61,26 +61,28 @@ from an edit of an older program to its results, 20 edits by others, instruction
 `load` of one more commit, 10000 functions, instructions	instructions	exact		0.5 %	8_214_615_517	
 `load` of 10 commits in one command, for each commit	ms	time		10 %		
 `load` of 10 commits in one command, for each commit, instructions	instructions	exact		0.5 %	4_759_379_694	
+`show main wrap` after an edit of 100 functions of another branch, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
+`show main wrap` after an edit of 100 functions of another branch, 10000 functions, instructions	instructions	exact		0.5 %	28_974_112	
 `show main wrap`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`show main wrap`, 10000 functions, instructions	instructions	exact		0.5 %	28_974_626	
+`show main wrap`, 10000 functions, instructions	instructions	exact		1 %	2_462_879	
 `show main wrap State work_1`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`show main wrap State work_1`, 10000 functions, instructions	instructions	exact		0.5 %	29_883_587	
+`show main wrap State work_1`, 10000 functions, instructions	instructions	exact		1 %	3_231_409	
 `uses main wrap`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`uses main wrap`, 10000 functions, instructions	instructions	exact		0.5 %	30_659_798	
+`uses main wrap`, 10000 functions, instructions	instructions	exact		1 %	4_004_844	
 `list main`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`list main`, 10000 functions, instructions	instructions	exact		0.5 %	1_109_322_189	
+`list main`, 10000 functions, instructions	instructions	exact		0.5 %	1_082_671_282	
 `list main --in main.gl`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`list main --in main.gl`, 10000 functions, instructions	instructions	exact		0.5 %	1_114_491_701	
+`list main --in main.gl`, 10000 functions, instructions	instructions	exact		0.5 %	1_087_817_638	
 `list main position`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`list main position`, 10000 functions, instructions	instructions	exact		0.5 %	1_963_390_581	
+`list main position`, 10000 functions, instructions	instructions	exact		0.5 %	1_936_716_600	
 `compare main other`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`compare main other`, 10000 functions, instructions	instructions	exact		0.5 %	55_479_600	
+`compare main other`, 10000 functions, instructions	instructions	exact		0.5 %	29_072_250	
 `set --whole` after a change of one function, 10000 functions	ms	time	250	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`set --whole` after a change of one function, 10000 functions, instructions	instructions	exact		0.5 %	1_438_807_690	
+`set --whole` after a change of one function, 10000 functions, instructions	instructions	exact		0.5 %	1_213_570_214	
 `show` of the whole program, 10000 functions	ms	time		10 %		
-`show` of the whole program, 10000 functions, instructions	instructions	exact		0.5 %	907_598_070	
+`show` of the whole program, 10000 functions, instructions	instructions	exact		0.5 %	906_274_920	
 an edit that no test reaches, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-an edit that no test reaches, 10000 functions, instructions	instructions	exact		0.5 %	32_200_980	
+an edit that no test reaches, 10000 functions, instructions	instructions	exact		0.5 %	32_174_657	
 memory that the server, its keeper and its holder have alone between two requests, the example	kB	time	40_960	10 %		
 clean pages of files that only these processes map, the example	kB	time		10 %		
 memory that the server, its keeper and its holder have alone between two requests, 10000 functions	kB	time		10 %		

@@ -2491,7 +2491,8 @@ the history: proposals P2, P3, P4, P7 and P11 of the plan, which the owner appro
 - **The table:** [record.tsv](../../measure/record.tsv) has a row for each number: its name, unit, kind, limit, step, record and reason. A
   smaller value is better in each row.
 - **The kinds:** an `exact` row has a count of instructions in user mode, a size in bytes or in kB, or a count. Each other row is a `time`. An
-  exact run gives the counted server and each executable fixed addresses, and runs three groups at a time.
+  exact run gives the counted server and each executable fixed addresses, gives each server 8 processors, and runs three groups at a time. The
+  instructions of a request are the least of its runs, in different states of the holder, so that they contain no search for free memory.
 - **The record** moves in one direction without a word: a value better than the record by more than the step must become the new record, and
   a worse one needs the word of the owner and a reason.
 - **The history** of each result is outside of git, in `~/.local/state/giulia-measures/`.
