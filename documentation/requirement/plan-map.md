@@ -3,7 +3,7 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-22, 13:19. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-22, 13:55. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
 The 22 open plans in [plan/pending/](../../plan/pending/) have 137 steps: 41 are done and on `main`, and 96 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
@@ -133,7 +133,7 @@ those of `main`.
 | `full-stack` | C3 | Parts 1 and 2 are on `main`: `try`, `catch`, `finally` and `throw`, and an exception for each fault of Julia and for a broken condition. Part 3, in which a full stack throws a `StackOverflowError`, started. |
 | `facts` | Facts 4 | All 4 parts are built: a condition calls only methods that end, and a method in a cycle of calls declares a measure. The last checks before the land run. |
 | `measures` | Measures 5 | Steps 1 to 4 are done. The guard of step 5 works, and its proof is open. The two corrections that the land waited for are on `main`, and the last tests before the land run. |
-| `short-comparisons` | Short tests 6 | Started: the run of each random comparison and of the faults on GitHub each night, with an issue for each difference. Steps 3 to 5 are on `main`. Of step 2, only the runs on a quiet machine are open; they run in the night of 2026-12-22. |
+| `night-run` | Short tests 6 | Started: the run of each random comparison and of the faults on GitHub each night, with an issue for each difference. Steps 3 to 5 are on `main`. Of step 2, only the runs on a quiet machine are open; they run in the night of 2026-12-22. |
 | `agent-tasks` | Tools 7, part 4 | The ten tasks with their checks and 60 runs of agents are done. All runs solved their task, and in this small program the tools cost a little more than text files. The comparison in a program of about 50 times the size is in work: the limit of the answers and the generator of the program are done. |
 | `addresses` | Window 2 | Built: the types of the addresses of C, `C_NULL`, and the names of the types of C such as `Cint`. The last tests before the land are open. |
 | `live-copy` | Live copy 2 | On `main`: the commands `copy-instance` and `update --branch`, and the refusal of a copy when the memory is full. Step 3, the change of places, is next. |
