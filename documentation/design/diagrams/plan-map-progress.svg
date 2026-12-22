@@ -619,10 +619,10 @@
 <!-- K6 -->
 <g id="node82" class="node">
 <title>K6</title>
-<path fill="#f7d3e3" stroke="#a83f6f" stroke-width="1.6" d="M837.6,-771.2C837.6,-771.2 757.2,-771.2 757.2,-771.2 751.2,-771.2 745.2,-765.2 745.2,-759.2 745.2,-759.2 745.2,-740 745.2,-740 745.2,-734 751.2,-728 757.2,-728 757.2,-728 837.6,-728 837.6,-728 843.6,-728 849.6,-734 849.6,-740 849.6,-740 849.6,-759.2 849.6,-759.2 849.6,-765.2 843.6,-771.2 837.6,-771.2"/>
+<path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M837.6,-771.2C837.6,-771.2 757.2,-771.2 757.2,-771.2 751.2,-771.2 745.2,-765.2 745.2,-759.2 745.2,-759.2 745.2,-740 745.2,-740 745.2,-734 751.2,-728 757.2,-728 757.2,-728 837.6,-728 837.6,-728 843.6,-728 849.6,-734 849.6,-740 849.6,-740 849.6,-759.2 849.6,-759.2 849.6,-765.2 843.6,-771.2 837.6,-771.2"/>
 <text xml:space="preserve" text-anchor="middle" x="797.4" y="-759.23" font-family="Helvetica,sans-Serif" font-size="10.00">6 · server</text>
 <text xml:space="preserve" text-anchor="middle" x="797.4" y="-746.48" font-family="Helvetica,sans-Serif" font-size="10.00">of the agents</text>
-<text xml:space="preserve" text-anchor="middle" x="797.4" y="-733.73" font-family="Helvetica,sans-Serif" font-size="10.00">(waits for the owner)</text>
+<text xml:space="preserve" text-anchor="middle" x="797.4" y="-733.73" font-family="Helvetica,sans-Serif" font-size="10.00">(can start now)</text>
 </g>
 <!-- K5&#45;&gt;K6 -->
 <g id="edge81" class="edge">

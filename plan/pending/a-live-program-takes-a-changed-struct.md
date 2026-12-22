@@ -63,6 +63,7 @@ struct, and the system copies by itself.
 All other choices are proposals of the assistant. The owner approved the proposals 1 to 14 with the plan on 2026-12-22. The proposals 16 to 21 come from
 the probe ([section 9](#proposals-for-the-owner)). The owner agreed with them on the same day: "I agree with most of the proposals", and named only 15,
 which decision F replaces. The proposals 22 and 23 follow from decision F, and the owner approved both: "yes, I agree with both".
+Later on the same day, the owner agreed to a smaller proposal 22: only an update that finds old values closes the window.
 
 | | Proposal | Rejected |
 |---|---|---|
@@ -102,7 +103,7 @@ The store gets no new part. The things of this plan live in the process of the i
      4. each old value gets its new value                │   the system copies, and the expressions run
      5. each reference leads to the new value            │   the old pages become free
      6. dictionaries are put in order                    │
-     7. --open and --then run, and the tasks start       │   the new program
+     7. --then and --open run, and the tasks start       │   the new program
      the backup ends ────────────────────────────────────┘
 ```
 
@@ -133,7 +134,8 @@ end                                     end
 - a struct whose fields changed, their types, their order, or its word `mutable`;
 - a struct that is gone;
 - a type that holds such a struct in its own memory, such as a `Vector` of a struct that can not change;
-- a closure that uses other variables, that has another number in its function now, or that is gone;
+- a closure that uses other variables, that has another number in its function now, that is gone, or whose text is gone while its function has another number of closures now
+  ([the rule of plan B](a-call-selects-its-method-when-the-program-runs.md#an-instance));
 - a value in a place that does not accept it any more, because its struct has another supertype now. Here the holder is old.
 
 A value of all other types stays where it is. Only its references change.
@@ -266,7 +268,9 @@ giulia run main editor 'start_editor()' --close 'close_window!(editor)' --open '
 - **Ctrl-C** goes from the parent to the first task as an `InterruptException`. A closed terminal acts as Ctrl-C, and the exit code is 129. With `nohup`,
   the program runs on (proposal 21).
 - **A copy needs a closed window** (decision F). When the agent asks for a copy, the system runs `--close`, makes the copy, and runs `--open` in the
-  process that continues. The window goes away for a moment, also when the request is good. Each update makes a copy (proposal 22).
+  process that continues. The window goes away for a moment, also when the request is good.
+- **An update keeps the window open** when no live value is old and the request has no code and no `--restart` (proposal 22). Else it makes a copy, so the
+  window goes away for a moment. The copy that makes the list only reads values and ends, and it calls no library, so the window stays open for it too. Step 3 tests this.
 - **The system checks the close.** When a thread stays that is not its own, it makes no copy. It runs `--open`, and the answer has the names of the threads
   (proposal 23).
 - **A request without `--copy`** has no copy when the instance has a code for `--close`, and the window stays. When the request fails, its changes stay
@@ -283,7 +287,7 @@ events reads its data from a variable at each pass, and keeps no old value on it
 
 | Command | What it does |
 |---|---|
-| `giulia update <name>` | applies the newest program when no live value is old and no task or C blocks it; else it gives the list and changes nothing |
+| `giulia update <name>` | applies the newest program when no live value is old and no task or C blocks it, without a copy and with the window open; else it gives the list and changes nothing |
 | `giulia update <name> --convert <program> [<expressions>]` | applies the program of the list, with one expression in each line, or `-` for the input |
 | … `--restart <task> [<call>]` | ends this task and starts it again |
 | … `--before <code>`, `--then <code>` | ordinary code with the old program and with the new one |
@@ -362,7 +366,7 @@ design stops the plan and asks the owner.
   *Needs* steps 2, 4 and 6 of [plan E](a-program-has-tasks-files-and-processes.md), and the server in the language as the server of the agents.
 - [ ] **Step 3: the list.** Sections 3.2 and 3.8: a copy of the process makes it, and `--convert` compares the program.
   *Done when* each old value of the tests of plan C is in the list with the right count, field and place, also a value whose struct has another
-  supertype, a task that holds an old value only on its stack, and a value that C keeps. The program runs on while the copy looks.
+  supertype, a task that holds an old value only on its stack, and a value that C keeps. The program runs on while the copy looks, and its window stays open.
   *Needs* step 5 of [plan C](the-program-gets-its-memory-back.md), and the closures of step 3 of
   [plan B](a-call-selects-its-method-when-the-program-runs.md).
 - [ ] **Step 4: the pass without expressions.** Section 3.5 but for part 3 of the pass, and the rules 2 to 4 of section 3.3.
@@ -400,7 +404,7 @@ means the live values of the editor with 150 MB, as in plan E.
 | 3 | the memory that the process and its backup add during measure 1 | the live data one more time, 150 MB | 35 MB |
 | 4 | the 50 changes of step 1 that need no ordinary code and no second update | 40 | 46 |
 | 5 | the program stands still for a list, with the editor | 20 ms | 13 ms for the copy |
-| 6 | the program stands still for an update without old values, with the editor | 50 ms when no struct changed, else 100 ms (proposal 16) | 13 ms for the copy; 79 ms with the mark, which a changed struct needs |
+| 6 | the program stands still for an update without old values, with the editor | 50 ms when no struct changed, else 100 ms (proposal 16) | 79 ms with the mark, which a changed struct needs. The copy of 13 ms goes away with proposal 22. |
 | 7 | the memory after an update and the next search, against a new instance with the same data | 1.1 times | |
 | 8 | references to an old value after an update, in 10,000 random updates | 0 | |
 | 9 | updates that took effect in part | 0 | |
@@ -410,8 +414,8 @@ If a limit does not hold, the report names the cause. The owner then decides how
 ## 6. What changes in other plans and documents
 
 - **[The roadmap](the-roadmap.md):** decision 3 and section 5.1 have decisions A to E of this plan since 2026-12-22, and stage 4 names this plan.
-- **[Plan C](the-program-gets-its-memory-back.md):** section 10 and step 5 stay: they find the old values and refuse the update. Steps 3 and 4 of
-  this plan put the list and the pass in the place of the refusal.
+- **[Plan C](the-program-gets-its-memory-back.md):** section 10 and step 5 stay: they find the old values and refuse the update, with an answer that
+  steps 3 and 4 of this plan extend to the list and the pass. The section says so since 2026-12-22.
 - **[Plan E](a-program-has-tasks-files-and-processes.md):** section 11 stays, and step 6 of this plan does the stop and the start of a task inside
   the update. The rejected way, a task that continues in the old function, stays rejected.
 - **[Decision 51](../../documentation/design/architecture-decisions.md#51-an-update-looks-at-the-real-values):** the rejected way "a conversion by
@@ -419,6 +423,8 @@ If a limit does not hold, the report names the cause. The owner then decides how
   the agent writes the rest. The decision names this plan since 2026-12-22.
 - **[The plan of the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md):** section 6, where
   the agent saves the data in a generic form by hand, gets this plan in its place.
+
+- **[GR-LIVE-UPDATE](../../documentation/requirement/accepted-requirements.md#gr-live-update)** has the rule of this plan since 2026-12-22.
 
 ## 7. Not in this plan
 
@@ -549,5 +555,5 @@ The owner approved the proposals 16 to 23 on 2026-12-22, and the sections 2 to 5
 | 19 | **A struct without fields that gets a field, or becomes mutable:** each place that holds one gets a new value of its own. | One shared value. Nobody can say that two places held the same one. |
 | 20 | **A value of `DataType` that an expression reads** is already the new description. When its struct is gone, the update is refused, and the list names the place. | The old description. A function of the new program can not read it. |
 | 21 | **A closed terminal acts as Ctrl-C:** each `finally` runs, and the exit code is 129. With `nohup`, the program runs on. | The program runs on without its terminal, and nobody sees it. |
-| 22 | **An update always makes a copy,** so it closes the window for a moment. With the command `giulia update`, the agent asks for it. | An update without a copy. One that fails then leaves a program with old and new values. |
+| 22 | **An update makes a copy, and closes the window for a moment, only when a live value is old** (the owner, 2026-12-22). An update that only brings functions takes effect at once, as today, and the window stays. The assistant adds: an update with `--before`, `--then` or `--restart` makes a copy too, because a failure after them could not be undone. | A copy for each update, the first form of this proposal. An agent that changes one function 20 times then closes the window 20 times, and nothing in such an update can fail in the middle. Also rejected: no copy at all. An update that fails then leaves a program with old and new values. |
 | 23 | **The system counts the threads after `--close`.** When a thread stays that is not its own, it makes no copy. It runs `--open`, and the answer has the names of the threads. | A copy that waits without end at its first use of the library, and says no reason. |
