@@ -49,10 +49,12 @@ read_state(run_git) = (; files = split(run_git("ls-tree", "--name-only", "origin
 
 @testset "the queue of the lands" begin
     @testset "a green branch lands as the tested commit, and the checkout of main follows" begin
-        with_queue("facts") do (; run_git, land)
+        with_queue("facts", "other") do (; run_git, land)
+            # The message names the last commit of the branch that is no merge.
+            foreach(arguments -> run_git(arguments...), [("push", "-q", "origin", "other:main"), ("checkout", "-q", "facts"), ("merge", "-q", "--no-edit", "other"), ("checkout", "-q", "main")])
             (; code, text) = land("facts", "--compare", "proof,merges")
-            @test code == 0 && contains(text, r"^landed queue/3-facts$"m)
-            @test read_state(run_git) == (; files = ["facts", "start"], entries = [])
+            @test code == 0 && contains(text, r"^landed queue/5-facts$"m)
+            @test read_state(run_git) == (; files = ["facts", "other", "start"], entries = [])
             @test run_git("log", "-1", "--format=%B", "origin/main") == "Merge facts: add facts\n\nComparisons: proof merges\n"
             @test run_git("rev-parse", "main") == run_git("rev-parse", "origin/main")
             @test land("facts") == (; code = 2, text = "facts is already in main\n")

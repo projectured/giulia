@@ -69,6 +69,29 @@ const FULL_STACK_TESTS = """
     end
     """
 
+# Two tests with a weak reference. A search makes the reference of the first test empty. In the second test, an array holds its value.
+const WEAK_REFERENCE_TESTS = """
+    mutable struct Knot
+        number::Int
+    end
+    @noinline function make_reference(kept::Vector{Knot}, is_kept::Bool)
+        knot = Knot(7)
+        is_kept && push!(kept, knot)
+        return WeakRef(knot)
+    end
+    function test_empty()
+        reference = make_reference(Knot[], false)
+        GC.gc()
+        return reference.value === nothing
+    end
+    function test_held()
+        kept = Knot[]
+        reference = make_reference(kept, true)
+        GC.gc()
+        return reference.value === kept[1]
+    end
+    """
+
 # The example with a `make_state` that calls a function with values of an open type, which two methods fit, and none of them accepts fewer types.
 const STOPPED_SELECTION_EXAMPLE = replace(EXAMPLE, "    return State(0, 2)\n" =>
                                           "    shapes = Shape[]\n    push!(shapes, Box(1))\n    return State(combine(shapes[1], shapes[1]), 2)\n") * """

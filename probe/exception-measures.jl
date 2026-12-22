@@ -29,7 +29,8 @@ const PROBE_PROGRAM = """
             end
             return 1
         end
-        return call_deep(depth - 1, exception) + 1
+        # LLVM makes a loop from a function that adds to its own result, and then no call waits.
+        return 0 - call_deep(depth - 1, exception)
     end
 
     function call_in_try(depth::Int, exception::ProbeException)::Int
