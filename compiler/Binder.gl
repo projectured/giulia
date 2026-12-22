@@ -68,9 +68,8 @@ function find_defined_things!(edits::Vector{TextEdit}, covered::Vector{Int})
     end
     written_names = Int[]
     last_number = edits[1].bound.last_short_number
-    struct_names = find_struct_names(edits)
-    find_named_definitions!(edits, true, written_names, struct_names, covered)
-    find_named_definitions!(edits, false, written_names, struct_names, covered)
+    find_named_definitions!(edits, true, written_names, covered)
+    find_named_definitions!(edits, false, written_names, covered)
     for edit in edits
         for index in 1:length(edit.reading.definitions)
             # A new function stands where the text has its line, and otherwise before its first method.
@@ -94,8 +93,9 @@ function get_new_group!(edit::TextEdit)
 end
 
 # A method stands behind its function, so each definition has two places. `written_names` has the name of each thing that the text defines.
-# A method of a struct that the text defines comes after the types, so that it finds the struct. `struct_names` are the names of these structs.
-function find_named_definitions!(edits::Vector{TextEdit}, has_number::Bool, written_names::Vector{Int}, struct_names::Vector{Int}, covered::Vector{Int})
+# A method of a struct that the text defines comes after the types, so that it finds the struct.
+function find_named_definitions!(edits::Vector{TextEdit}, has_number::Bool, written_names::Vector{Int}, covered::Vector{Int})
+    struct_names = find_struct_names(edits, has_number)
     for is_late in [false, true]
         for edit in edits
             struct_methods = find_struct_methods(edit.reading, struct_names)
@@ -114,13 +114,18 @@ function find_named_definitions!(edits::Vector{TextEdit}, has_number::Bool, writ
     end
 end
 
-# The names of the structs that a text defines, without their numbers.
-function find_struct_names(edits::Vector{TextEdit})
+# The names of the structs that a text defines, for the methods with a number or for those without one. Two structs can have one name. So a method with a
+# number needs the name as the text has it, and a method without a number the name without its number.
+function find_struct_names(edits::Vector{TextEdit}, has_number::Bool)
     struct_names = Int[]
     for edit in edits
         for definition in edit.reading.definitions
             if is_struct(definition.tree)
-                push!(struct_names, remove_short_number!(edit.bound.program.names, definition.tree.name))
+                name = definition.tree.name
+                if !has_number
+                    name = remove_short_number!(edit.bound.program.names, name)
+                end
+                push!(struct_names, name)
             end
         end
     end
@@ -137,11 +142,13 @@ function remove_short_number!(names::TextTable, name::Int)
     return get_number!(names, get_text_part(text, 1, place - 1))
 end
 
-# Whether each definition of a part of a text is a method of a struct that the text defines.
+# Whether each definition of a part of a text is a method of a struct that the text defines. The text can have the struct without its number.
 function find_struct_methods(reading::Reading, struct_names::Vector{Int})
     flags = Bool[]
     for definition in reading.definitions
-        push!(flags, definition.tree.kind == NODE_FUNCTION && has_number(struct_names, remove_short_number!(reading.names, definition.tree.name)))
+        name = definition.tree.name
+        push!(flags, definition.tree.kind == NODE_FUNCTION &&
+                     (has_number(struct_names, name) || has_number(struct_names, remove_short_number!(reading.names, name))))
     end
     return flags
 end

@@ -50,7 +50,8 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
   new method goes to its function.
 - **A method of a type,** such as `function Row(item::Label)`, belongs to the thing of the struct `Row`. The struct has its fields and its methods
   as members, and its content names only the fields. `delete` and `move` of a struct take its methods with it. In a whole text, such a method
-  belongs to the struct when the text defines it, or when the text does not cover the group of the struct. When a whole text or a load drops the
+  belongs to the struct when the text defines it, or when the text does not cover the group of the struct. Two structs can have one name, so a method
+  with a number belongs only to the struct with this number, or to one that the text writes without a number. When a whole text or a load drops the
   struct, its thing is a function now, with its name, its number and the methods
   ([decision 109](../../design/architecture-decisions.md#109-a-method-of-a-type-is-a-method-of-its-struct-and-the-default-constructor-is-one-of-them)).
 - **The text of a struct** holds its inner methods of the same group, after the fields, and the text of the group does not write them again

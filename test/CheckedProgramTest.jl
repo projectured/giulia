@@ -119,6 +119,19 @@ end
         end
     end
 
+    @testset "a call whose keyword has an error tells it after the error of an argument is gone" begin
+        definitions = "struct B <: Missing\nend\nstruct A\nend\nfunction A(x::Int; k::Int = 1)\n return 1\nend\nfunction f(x::Int; k::Int = 1)\n return 1\nend\n"
+        # The function asks for no result type after its first obstacle, so it names a slot with keywords that no method has.
+        for (call, message) in ["A(; k = 2)" => "A() has no keyword k", "A(1; q = 2)" => "A(Int) has no keyword q", "f(1; q = 2)" => "f(Int) has no keyword q",
+                                "f(1; k = \"a\")" => "the keyword k of f(Int) needs Int, the call gives String"]
+            text = definitions * "function g(a::B)\n $call\n return 1\nend\n"
+            checks = check_program(make_program(text))
+            @test isempty(checks["g(B)"].errors) && Giulia.find_obstacles(checks) == Dict("g(B)" => "B")
+            checks = check_program(make_program(replace(text, " <: Missing" => "")))
+            @test only(checks["g(B)"].errors).message == message
+        end
+    end
+
     @testset "a call that can select the default constructor of a struct with an error is blocked by the struct" begin
         beside = "function Row()\n return\nend\nfunction use(value)\n return Row(value)\nend\n"
         for row in ("struct Row\n size::Missing\nend\n", "struct Row <: Missing\n size::Int\nend\n",

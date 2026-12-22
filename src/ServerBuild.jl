@@ -99,8 +99,9 @@ function write_server(folder::String)
     return joinpath(folder, "giulia")
 end
 
-# A server that runs keeps the old file.
+# A server that runs keeps the old file. A file with the same bytes stays, so that the server still has the file at the path open.
 function write_file!(path::String, bytes)
+    isfile(path) && read(path) == bytes && return
     write("$path.new", bytes)
     mv("$path.new", path; force = true)
 end
