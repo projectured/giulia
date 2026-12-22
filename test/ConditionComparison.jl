@@ -98,7 +98,7 @@ const TALLY_DECLARATIONS = ("", "    declares(reads_only)\n", "    declares(read
                             "    declares(writes, Tally.total)\n", "    declares(writes, Tally.calls)\n")
 # What `read_first` can declare about its effect and its result. The compiler can not say which method it calls, so each declaration counts.
 const READ_DECLARATIONS = ("", "    declares(no_outside_effect)\n", "    declares(no_outside_effect)\n", "    declares(same_result)\n",
-                           "    declares(outside_effect)\n")
+                           "    declares(same_result)\n", "    declares(outside_effect)\n")
 # What `step_down` can declare about its end. Without a measure, the compiler can not say that the method ends, so a condition can not call it.
 # The measure `number` gets smaller when the step is above 0, and it is below 0 when the step goes over the 0. The measure `number * step` is
 # the same for each call when the step is 0. The measure `100 - number` gets larger when the step is above 0.
@@ -162,9 +162,10 @@ function compare_conditions(random, edit_count)
     end
     try
         first(send("set", "main"; input = make_tested_program(random; condition_chance = 0.5) * "\n" * OUTSIDE_PROGRAM * make_outside_tests(random))) == 0 || error("the first program was refused")
-        # The first program has no declaration and reaches no C function, so some edits of the declarations come first.
-        for _ in 1:12
-            input, arguments = make_declaration_edit(random, "main", read_shown_program(last(send("show", "main"))))
+        # The random part of the first program has no declaration and reaches no C function, so some edits of the declarations come first: one of each
+        # method of the other part that an edit changes, and then random ones.
+        for choice in [0.1; 0.2; 0.3; 0.4; rand(random, 8)]
+            input, arguments = make_declaration_edit(random, "main", read_shown_program(last(send("show", "main"))), choice)
             arguments === nothing || send(arguments...; input)
         end
         send("branch", "other", "main")
@@ -409,10 +410,9 @@ end
 The input and the arguments of a random edit of a declaration in a branch, or `nothing` for the arguments. One edit in six gives `use_tally`
 another declaration of what it changes, one in ten gives `read_first` another one of its effect, and two in ten give `step_down` or the loop of
 `step_loop` another measure. Of the others, two in three
-are of a method.
+are of a method. `choice` is the random number from 0 to 1 that selects the kind of the edit.
 """
-function make_declaration_edit(random, branch, program)
-    choice = rand(random)
+function make_declaration_edit(random, branch, program, choice = rand(random))
     if choice < 0.17
         return "function use_tally(kind::Int, tally::Tally)\n$(rand(random, TALLY_DECLARATIONS))    return change_first(kind, tally)\nend", ["set", branch]
     elseif choice < 0.27

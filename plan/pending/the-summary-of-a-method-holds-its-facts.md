@@ -1489,8 +1489,10 @@ one decision; and a test that the rule for a kept result did not change.
 - **The comparisons:** `questions` shows no difference in 4 rounds with 3,532,710 answers: 4,510 summaries have another result, 41 have the yes from `same_result`,
   and the order of the two facts holds for each function. `conditions` shows no difference in 8 rounds with 14,663 outcomes, in Giulia at three levels and in
   stock Julia: 203 runs ended at a `same_result`.
-- **A limit of these rounds:** no run ended at the `no_outside_effect` of a method, because the random edits now give this word less often. The test in
-  `LanguageTest` has this case beside a `same_result`, with fixed programs. More rounds come after the merge with `main`.
+- **A gap that is closed:** in the first 8 rounds of `conditions`, no run ended at the `no_outside_effect` of a method. This needed two random edits of one method,
+  and a round has only 7 edits now. So each round starts with a declaration and a test of each method that an edit gives another declaration. In 12 rounds, 89
+  runs ended at `no_outside_effect`, 35 at `same_result`, 177 at the writes, 39 at the measure of a method and 35 at that of a loop, with no difference in
+  3,646 outcomes.
 - **Measure 1 holds:** the check of each definition of the compiler takes 0.644 s, the local facts 0.171 s and the summaries 0.173 s, which is 0.53 times, and the
   memory is 0.31 times. `answers_differ 0` in three orders.
 - **Measure 3 holds:**
