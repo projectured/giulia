@@ -12,8 +12,8 @@
 #
 # `exact` and `times` add each result to the history, compare it with its row, and end with the exit code 1 when a rule of section 7 of the plan
 # stops a land. The groups are `cycles`, `memory`, `reports`, `renames`, `late-edits`, `git`, `queries`, `whole-texts`, `quiet-edits`,
-# `server-memory`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `idle-server`, `clone` and `work`.
-# Run it in a job with 8 cores, because the server compiles with each processor that its process can use. The group `work` runs all test files,
+# `server-memory`, `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `idle-server`, `clone` and `work`.
+# Run it in a job with 8 cores: `exact` gives each server 8 processors, and stops when the job has fewer. The group `work` runs all test files,
 # so its job needs 24 GB. Other work on the machine makes a time longer, so each result keeps the load of the machine.
 
 include("Setup.jl")
@@ -37,6 +37,9 @@ const SIGNAL_USER, SIGNAL_KILL, SIGNAL_STOP, SIGNAL_CONTINUE = 10, 9, 19, 18
 const CYCLE_RUNS = IS_EXACT ? (3, 5) : (20, 100)
 const OTHER_RUNS = IS_EXACT ? (2, 5) : (5, 20)
 const PROCESS_RUNS = IS_EXACT ? 100 : 1000
+# The server splits a compile among the processors that it can use, and each more compile process counts more instructions: 8.3 million for an edit
+# of 100 functions. So an exact run gives each server the same count.
+const PROCESSOR_COUNT = IS_EXACT ? 8 : Sys.EFFECTIVE_CPU_THREADS
 # The name of a measure is the same in each mode, so the count of the commits that one `load` reads is too.
 const COMMIT_COUNT = 10
 
@@ -61,12 +64,12 @@ get_server_process(server::CountedServer) = only(process.id for process in list_
 """
 Start a server in a new folder under the counter, call the function with it, and stop the server and each process under it. Each server gets the
 same seed, so each run of an edit gives the same numbers to its new things. An exact run gives the server and each process under it fixed
-addresses: with random addresses, the instructions of the edit of the example differ by up to 0.5 % from run to run.
+addresses, because with random ones the instructions of the edit of the example differ by up to 0.5 % from run to run, and `PROCESSOR_COUNT` processors.
 """
 function with_counted_server(action)
     folder = mktempdir()
     path = joinpath(folder, "counts")
-    options = IS_EXACT ? ["--fixed-addresses"] : String[]
+    options = IS_EXACT ? ["--fixed-addresses", "--processors", string(PROCESSOR_COUNT)] : String[]
     counter = open(pipeline(addenv(`$COUNTER_PATH $options $path $(get_server_program()) start $folder`, "GIULIA_SEED" => "1"); stderr))
     try
         startswith(readline(counter), "The server is ready.") || error("the server did not start")
@@ -567,6 +570,97 @@ read_branch_program(folder, branch) = something(match(r"^# program (\d+)", last(
 read_program(answer) = parse(Int, match(r"\"program\": (\d+)", answer)[1])
 read_compiled(answer) = parse(Int, match(r"\"compiled\": (\d+)", answer)[1])
 
+# The instances: the limits of `plan/pending/the-tools-of-an-agent-are-functions.md`.
+
+"Send code to an instance, and return the answer. A request that does not pass does not measure what it must."
+function evaluate_code(folder, instance, code)
+    answer = run_command(folder, "evaluate", instance, "-", "--time", "600"; input = code)
+    occursin("\"outcome\": \"passed\"", answer) || push!(CHECK_FAILURES, "a request does not pass: $(first(answer, 500))")
+    return answer
+end
+
+const ROWS_PROGRAM = """
+    function make_rows(count::Int)
+        rows = Vector{Int}[]
+        for index in 1:count
+            row = Int[]
+            for place in 1:131072
+                push!(row, place)
+            end
+            push!(rows, row)
+        end
+        return rows
+    end
+    """
+
+"Ask an instance whose variable `rows` holds `megabytes` MB many times for a new expression, which compiles."
+function measure_instance_requests(megabytes)
+    with_counted_server() do server
+        send_edit(server.folder, "set"; input = ROWS_PROGRAM)
+        run_command(server.folder, "start", "main", "work")
+        evaluate_code(server.folder, "work", "rows = make_rows($megabytes)")
+        samples = RequestSamples()
+        warm_count, counted_count = OTHER_RUNS
+        for index in 1:warm_count+counted_count
+            measure_run!(() -> evaluate_code(server.folder, "work", "length(rows) + $index"), samples, server, index, warm_count)
+        end
+        return make_request_results("`evaluate` of a new expression in an instance with $megabytes MB", samples)
+    end
+end
+
+"Start many instances, one after the other. The result: the memory in kB that each one has alone after its start."
+function measure_instance_memory()
+    with_counted_server() do server
+        send_edit(server.folder, "set"; input = EXAMPLE)
+        sizes = map(1:sum(OTHER_RUNS)) do index
+            answer = run_command(server.folder, "start", "main", "i$index")
+            size = sum(read_private_sizes(parse(Int, match(r"\"process\": (\d+)", answer)[1])))
+            run_command(server.folder, "stop", "i$index")
+            return size
+        end
+        return make_median_result("memory that a new instance has alone", sizes)
+    end
+end
+
+const WORK_COUNT = 100
+make_work_text(index, limit) = "function work_$index(x::Int)\n    return x + $(index + limit)\nend\n"
+
+# `WORK_COUNT` functions, a test that calls each one, and the function that gives the text of one of them with a limit, as `make_work_text` does.
+const WORK_PROGRAM = EXAMPLE * join(make_work_text(index, 0) for index in 1:WORK_COUNT) *
+                     "function test_works()\n    return $(join(("work_$index(0)" for index in 1:WORK_COUNT), " + ")) > 0\nend\n" *
+                     read(joinpath(PROJECT, "compiler", "Text.gl"), String) * """
+                     function make_work_text(index::Int, limit::Int)
+                         return combine_texts(["function work_", make_number_text(index), "(x::Int)\\n    return x + ", make_number_text(index + limit), "\\nend\\n"])
+                     end
+                     """
+
+"""
+Edit `WORK_COUNT` functions many times: by code in an instance, and by `set` with the same texts. Each edit gives each function a new limit, so each one
+compiles and runs the test. The results: both edits, and how much longer the edit by code takes.
+"""
+function measure_code_edits()
+    with_counted_server() do server
+        send_edit(server.folder, "set"; input = WORK_PROGRAM)
+        run_command(server.folder, "start", "main", "work")
+        by_code, by_set = RequestSamples(), RequestSamples()
+        warm_count, counted_count = OTHER_RUNS
+        for index in 1:warm_count+counted_count
+            code = "for index in 1:$WORK_COUNT\n    set_text!(program, make_work_text(index, $(2index)))\nend\n"
+            answer = measure_run!(() -> run_command(server.folder, "evaluate", "work", "-"; input = code), by_code, server, index, warm_count)
+            found = match(r"\"edit\": \{\"program\": (\d+)", answer)
+            found === nothing && error("an edit by code did not take effect: $(first(answer, 500))")
+            texts = join(make_work_text(work, 2index + 1) for work in 1:WORK_COUNT)
+            measure_run!(() -> send_edit(server.folder, "set"; input = texts, from = found[1]), by_set, server, index, warm_count)
+            run_command(server.folder, "update", "work")
+        end
+        name = "an edit of $WORK_COUNT definitions by code"
+        return [make_request_results(name, by_code); make_request_results("`set` with the same $WORK_COUNT texts", by_set);
+                MeasureResult("$name, more than `set` with the same texts", round(median(by_code.times) - median(by_set.times); digits = 1))]
+    end
+end
+
+measure_instances() = [measure_instance_requests(100); measure_instance_requests(1000); measure_instance_memory(); measure_code_edits()]
+
 """
 The measures of the executables: the size and the start of a file that only gives a number, the first build of the compiler, a build after an edit,
 the compiler as a file, and the highest version of the C library.
@@ -595,7 +689,7 @@ function measure_executables()
         both = RequestSamples(first_set.times .+ first_build.times, first_set.instructions .+ first_build.instructions)
         append!(results, make_request_results("the first build of the compiler, `set` and `build`", both))
         cores = (after["processor_ns"] - before["processor_ns"]) / (after["time_ns"] - before["time_ns"])
-        push!(results, MeasureResult("cores that the first build of the compiler leaves unused", round(Sys.EFFECTIVE_CPU_THREADS - cores; digits = 2)))
+        push!(results, MeasureResult("cores that the first build of the compiler leaves unused", round(PROCESSOR_COUNT - cores; digits = 2)))
         push!(results, MeasureResult("functions that the first build of the compiler compiles", read_compiled(answer)))
         push!(results, MeasureResult("the size of the compiler as a file", filesize(compiler)))
         push!(results, MeasureResult("the machine code of the compiler as a file", read_code_size(compiler)))
@@ -823,7 +917,8 @@ end
 
 const GROUPS = ["cycles" => measure_all_cycles, "memory" => measure_all_memory, "reports" => measure_all_reports, "renames" => measure_renames,
                 "late-edits" => measure_all_late_edits, "git" => measure_git, "queries" => measure_queries, "whole-texts" => measure_whole_texts,
-                "quiet-edits" => measure_quiet_edits, "server-memory" => measure_server_memory, "executables" => measure_executables,
+                "quiet-edits" => measure_quiet_edits, "server-memory" => measure_server_memory, "instances" => measure_instances,
+                "executables" => measure_executables,
                 "programs" => measure_programs, "disk" => measure_disk, "idle-server" => measure_idle_server, "clone" => measure_clone_starts,
                 "work" => measure_work]
 
@@ -866,6 +961,7 @@ function run_measures(mode, groups)
     is_same_configuration = configuration == table.configuration
     is_same_configuration || println("the configuration of this machine is not that of the records, so no exact value is compared:\n  here:    ",
                                      configuration, "\n  records: ", table.configuration)
+    Sys.EFFECTIVE_CPU_THREADS >= PROCESSOR_COUNT || error("an exact run needs $PROCESSOR_COUNT processors, and this job has $(Sys.EFFECTIVE_CPU_THREADS)")
     build_counter()
     get_server_program()
     commit, branch = get_commit(), read_git("rev-parse", "--abbrev-ref", "HEAD")

@@ -3,19 +3,21 @@
 // `test/run-measures.jl` and the probe `measure-spread.jl` build it and use it.
 //
 //   cc -O2 -o build/process-counts measure/ProcessCounts.c
-//   process-counts [--fixed-addresses] <file of the counts> <command> [<argument>...]
+//   process-counts [--fixed-addresses] [--processors <count>] <file of the counts> <command> [<argument>...]
 //
 // The file gets one line at each SIGUSR1, and one line when the command ends:
 //
 //   instructions 4000131650 processor_ns 174250000 time_ns 175770921
 //   instructions 4000131650 processor_ns 174250000 time_ns 175770921 largest_kB 1536 status 0
 //
-// SIGTERM ends the command with SIGKILL. `--fixed-addresses` starts the command without the random addresses of Linux, as `setarch -R` does. The
+// SIGTERM ends the command with SIGKILL. `--processors` lets the command use only the first <count> of the processors of this process, because a
+// server that compiles with more processes counts more instructions. `--fixed-addresses` starts the command without the random addresses of Linux, as `setarch -R` does. The
 // largest memory is that of the process of the command and of each process that it waited for.
 
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <sched.h>
 #include <linux/perf_event.h>
 #include <signal.h>
 #include <stdio.h>
@@ -66,6 +68,20 @@ static void write_counts(FILE *output, int instructions, int processor, long lon
     fprintf(output, "instructions %llu processor_ns %llu time_ns %lld", read_counter(instructions), read_counter(processor), get_time_ns() - start);
 }
 
+// Lets this process, and each process that it starts from now on, use only the first `count` of its processors.
+static void keep_processors(int count) {
+    cpu_set_t allowed, kept;
+    if (sched_getaffinity(0, sizeof allowed, &allowed) != 0) stop_with_error("sched_getaffinity");
+    CPU_ZERO(&kept);
+    for (int processor = 0; processor < CPU_SETSIZE && CPU_COUNT(&kept) < count; processor++)
+        if (CPU_ISSET(processor, &allowed)) CPU_SET(processor, &kept);
+    if (count < 1 || CPU_COUNT(&kept) < count) {
+        fprintf(stderr, "process-counts: this process can use %d processors, and the command needs %d\n", CPU_COUNT(&allowed), count);
+        exit(2);
+    }
+    if (sched_setaffinity(0, sizeof kept, &kept) != 0) stop_with_error("sched_setaffinity");
+}
+
 int main(int argument_count, char **arguments) {
     int first = 1;
     int is_fixed = 0;
@@ -73,8 +89,12 @@ int main(int argument_count, char **arguments) {
         is_fixed = 1;
         first = 2;
     }
+    if (argument_count > first + 1 && strcmp(arguments[first], "--processors") == 0) {
+        keep_processors(atoi(arguments[first + 1]));
+        first += 2;
+    }
     if (argument_count < first + 2) {
-        fprintf(stderr, "usage: process-counts [--fixed-addresses] <file of the counts> <command> [<argument>...]\n");
+        fprintf(stderr, "usage: process-counts [--fixed-addresses] [--processors <count>] <file of the counts> <command> [<argument>...]\n");
         return 2;
     }
     FILE *output = fopen(arguments[first], "w");

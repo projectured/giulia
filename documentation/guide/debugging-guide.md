@@ -38,12 +38,13 @@ checks its program again.
 1. Run the file alone: `julia --project test/runtests.jl <Name>Test`.
 2. Read the lines below the name of the file. They have the test, the expression and the values. For a file over its limit, they have the test
    that ran and its lines.
-3. If the file passes alone and fails in a full run, look at the load of the machine. The limits are 60 s and 3,000 MB for each file.
+3. If the file passes alone and fails in a full run, look at the load of the machine. The limits are 60 s and 3,500 MB for each file.
 
 ## A random comparison finds a difference
 
 1. Run the round alone, with its seed: `julia --project test/run-comparisons.jl <kind> 1 --seed <seed>`.
-2. Read what the round printed. Only the first round with a difference shows it.
+2. Read what the round printed. The first round with a difference shows it, and each other one names the file that holds it. A
+   round with kills or times can give its difference only in the run with many processes, so read this file.
 3. Make the round smaller in a file of your own, and run this file with all helpers: `julia --project test/runtests.jl /tmp/try.jl`.
 
 When a kept answer differs from a new one, look at the record of the answer first: an answer must read each input through a question, so that

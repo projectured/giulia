@@ -325,6 +325,11 @@ agreed that the table leaves this plan, because it needs functions as values (10
   branch never lose an edit.
   *Done 2026-12-19* on the branch `program-by-code`, see 10.6. The three conditions hold, and each read gives in code what its command gives.
 - [ ] **Step 7: the proof, the measures and the comparison.** Section 11, with a report in this plan.
+  *Parts 1 to 3 done 2026-12-19* on the branch `proof-of-the-tools`, see 10.8. The proof found a fault of the rule of a variable of a loop. The
+  owner chose the rule of Julia, and the fix is done, see 10.9. The answer of `evaluate` shows at most 10,000 bytes of a value, as the owner
+  agreed, and the proof of 200 rounds then has no difference, see 10.10. Three decisions of the owner are open: the limit of memory of
+  ExplanationTest, which the fix passes (10.9); the limits of `list` in measure 1 and of measure 5, which do not hold; and the word for part 4,
+  the comparison with agents.
 
 ### 10.1 What step 1 gave
 
@@ -890,6 +895,456 @@ is a message from the copy to the server, which keeps the copy alive until it se
 5. ~~The documents: [the tools of an agent](../../documentation/design/agent-tools.md), [the anatomy](../../documentation/design/system-anatomy.md),
    decisions 87 and 88, and section 5 of this plan.~~ **Done:** decision 87 has the merge into the program of an instance and the rejected module
    system, and decision 88 has the merge as `set` does it as its cost. The random comparison `servers` gives no difference in 24 rounds.
+
+### 10.7 The design of step 7
+
+Step 7 adds no mechanism to the system. It adds a random comparison, a script of measures, and a report. Each choice below is a proposal of the
+assistant.
+
+**The proof is the random comparison `instances`** of `run-comparisons.jl`, in the new helper file `InstanceComparison.jl`. One round has 50 requests,
+so `run-comparisons.jl instances 200` sends the 10,000 requests of section 11. A round:
+
+1. makes a random program with the generator of the comparison `language`, with the text functions, a function `crash()` that raises `SIGABRT`, and a
+   function `spin(n)` that computes for a time;
+2. starts the server in the language in a new folder, puts the program into `main`, and starts the instance `work`;
+3. loads the same program into a module of stock Julia, which runs each request as the REPL does (`REPL.softscope`). In this module, `crash()` throws;
+4. sends 50 random requests, and checks each one.
+
+| Kind of request | What it is |
+| --- | --- |
+| statements | statements of the generator over the variables of the instance: new variables, changes in place, calls, a value at the end. Some end with an error of the generator, such as an index out of the array or `error(...)`. |
+| crash | statements, and then `crash()` |
+| edit by code | `set_text!` of one to three functions with a new body from the generator, then statements. Some statements fail, so nothing takes effect. |
+| edit by the agent | `set` of new bodies, and then `update` |
+| kill | statements, `spin` and more statements. At a random time in the request, `SIGKILL` goes to the instance, to its backup, or to the copy of the holder that answers. |
+
+An edit changes only the bodies of functions, with the same arguments and result type, so the module of Julia takes it as a new method.
+
+**The three checks after each request**, as section 11 names them:
+
+1. *Before or after.* The comparison reads each variable of the instance with `evaluate`, and the program of `main` with `show`. Both are those from
+   before the request, or both are those from after it. The module of Julia has both states: a deep copy of its variables before the request, and the
+   variables after it. An instance is gone only after a kill, and then `main` is whole. The round then starts a new instance, and the module forgets its
+   variables.
+2. *The values of Julia.* The outcome and the value of the request are those of the module: `passed` with the same text as
+   `repr(value; context = :limit => true)`, or `failed` or `crashed` when Julia throws.
+3. *An edit by code is `set`.* Before a request with an edit, the comparison points the branch `twin` at the program of `main`. When the edit took
+   effect, it sends the same texts with `set twin`. `show main` and `show twin` give the same text, and the field `edit` of the answer has the test results
+   of the answer of `set`.
+
+**The measures are the part `--tools` of `test/run-measures.jl`**, with the server in the language. Since 2026-12-22 they are the groups `queries` and `instances` of
+[the table of the measures](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md). *Changed during the work:* the design had a new
+script, but `run-measures.jl` has the helpers, and its measure 10 is measure 1 here. Each one is the median of 100, after 5 that are not counted. A
+time is the wall time of the command `giulia`, from its start to its end, as an agent waits for it.
+
+| | Measure | How |
+| --- | --- | --- |
+| 1 | a query in a program with 10,000 functions | `uses`, `list`, `show` and `compare`, each in the program of `run-measures.jl` |
+| 2 | `evaluate` of a new expression in an instance with 100 MB | a variable holds an array of 100 MB. Each request has a new text, so it compiles. |
+| 3 | the same with 1,000 MB | |
+| 4 | memory that a new instance has alone | `Private_Dirty` and `Private_Clean` of `smaps_rollup` after `start` |
+| 5 | an edit of 100 definitions by code, against `set` with the same texts | one request with 100 `set_text!` calls, against one `set` with the same 100 definitions; each one changes a new limit, so each compiles |
+
+**Measure 6 is a report** in this plan, as in step 1: the size of the answers against what agents read. The records of the sessions that built Giulia
+have steps in which an agent read a file of `compiler/` or `server/`. For each one, the script asks the same question of a store with the branch
+`server`: a read of lines becomes `show` of the definitions in these lines, and a search for a name becomes `uses` or `list`. The script is not in the
+repository, because the records hold private text.
+
+**The comparison with agents** uses a model, so it starts only on the word of the owner, after the other parts.
+
+**The parts.** Each one ends with its tests green, the documents up to date, and one commit.
+
+1. The comparison `instances`, and 10,000 requests without a difference. A difference stops the plan until its cause is known.
+2. The script of measures 1 to 5, and their numbers in this plan.
+3. The report of measure 6.
+4. The comparison with agents, on the word of the owner.
+
+### 10.8 What step 7 gave
+
+**Part 1: the proof.** `run-comparisons.jl instances 200` ran in 6 processes, in 1,628 s. 199 of the 200 rounds have no difference. One round has a
+difference, and its cause is known: a fault of the rule of a variable of a loop, below. The owner decides the fix.
+
+| | Count |
+|---|---|
+| requests | 9,962: the round with the difference stops at its request 12 |
+| outcome `passed`, `stopped`, `crashed` | 5,126, 2,311 and 962 |
+| edits by code that took effect, each compared with `set` of the same texts in a twin branch | 1,157 |
+| edits by the agent with `set`, then `update` | 1,196 |
+| kills with `SIGKILL` | 1,969: 866 of the instance, 174 of its backup, 929 of another process of the request |
+| instances that were gone after a kill, with `main` whole | 745 |
+| variables that `forget` removed, so that an instance keeps at most 10 | 2,451 |
+
+- **The comparison can fail.** With instances that `start --no-backup` made, 2 of 2 rounds found "the variables and the program are neither those
+  from before nor those from after the request".
+- **A fault of the comparison.** A backup that takes the place of the instance has a parent outside the server, because its parent ended. The first
+  run looked for the instance in the tree of processes of the server. So it killed the instance in only 69 of 2,006 kills, and its backup never.
+  The comparison now finds both from the process of the instance. That first run had no difference in 10,000 requests. A probe showed that such an
+  instance ends with the server, also after a `kill -9` of the server.
+- **Three differences with the REPL come from the rules of the language**, and the comparison counts them.
+  [instance.md](../../documentation/package/runtime/instance.md) names them:
+  - the last statement is a call that gives no value: 281 requests;
+  - a branch that did not run sets a variable, and then a loop sets it: 5 requests. The REPL drops the variable, but a function of Julia keeps it,
+    and so does the instance, because a request is a function (decision 86);
+  - an error text with bytes that start no UTF-8 character gives U+FFFD in the answer.
+- **A kill of the copy of the holder after its word `KEEP`** takes the answer away, but the edit took effect. The agent gets a fault of the server, and
+  `show` tells whether the edit took effect. instance.md names it as a limit of today.
+- **The fault: a variable that a loop sets first in the text is a variable of this loop** ([Checker.gl:363](../../compiler/Checker.gl)). In Julia, an
+  assignment outside the loop makes the variable belong to the function, wherever it is in the text:
+
+  ```julia
+  if ncodeunits("ab") > 1
+      for i in 1:1
+          y = 5
+      end
+  else
+      y = 7
+  end
+  ```
+
+  | | The REPL of Julia | A function of Julia | A function of Giulia, with `return y` | An instance |
+  |---|---|---|---|---|
+  | `y` | 5 | 5 | refused: "a path reads y before it has a value" | no `y` |
+
+  In a program, the checker refuses such code, so no value is wrong. A request reads no `y` and gives back each variable with a flag, so it passes,
+  and the value of the loop is lost with no error.
+
+**Part 2: the measures 1 to 5.** `run-measures.jl --tools` ran three times. The jobs of other sessions gave the machine a load of 7.3, 9.5 and 5.1 of
+32 hardware threads. Each number is the median of 100. The limits of `list` in measure 1 and of measure 5 do not hold in any run, and the owner decides.
+
+| | Measure | Run 1 | Run 2 | Run 3 | Limit |
+|---|---|---|---|---|---|
+| 1 | `show main wrap`, 10,000 functions | 5.6 ms | 12.6 ms | 6.3 ms | 10 ms, holds in runs 1 and 3 |
+| 1 | `show main wrap State work_1` | 5.2 ms | 12.7 ms | 6.3 ms | the same |
+| 1 | `uses main wrap` | 12.8 ms | 12.8 ms | 6.3 ms | 10 ms, holds in run 3 |
+| 1 | `compare main other` | 12.7 ms | 10.7 ms | 9.0 ms | 10 ms, holds in run 3 |
+| 1 | `list main`, and `list main --in main.gl` | 21.4 and 21.8 ms | 20.4 and 21.0 ms | 17.8 and 19.0 ms | 10 ms, does not hold |
+| 1 | `list main position` | 108.7 ms | 107.4 ms | 105.6 ms | 10 ms, does not hold |
+| 2 | `evaluate` of a new expression in an instance with 100 MB, with its compile | not valid | 8.5 ms | 6.6 ms | 20 ms, holds |
+| 3 | the same with 1,000 MB | not valid | 65.4 ms | 60.6 ms | 100 ms, holds |
+| 4 | memory that a new instance has alone | 112 kB | 112 kB | 112 kB | 512 kB, holds |
+| 5 | an edit of 100 definitions by code, more than `set` with the same texts | 118.9 ms | 121.8 ms | 122.4 ms | 20 ms, does not hold |
+
+In measures 2 and 3, the field `memory` of `instances` gives 233 MB and 1,110 MB, because `push!` leaves the smaller arrays behind while a row grows.
+
+- **A fault of the client, which the first run found.** `giulia evaluate <name> - --time <seconds>` sent no code, because the client read its input only
+  when the last word is `-`. The server and the command reference take this form. So each request of measures 2 and 3 was refused with "the request
+  holds no code". The client now also reads its input when the code of `evaluate` is `-` ([Client.c](../../runtime/Client.c)), and
+  InstanceCommandTest checks this form.
+- **Measure 1: each read runs in a copy of the holder of the branch.** The holder of 10,000 functions has 356 MB, and a copy of it costs 5 to 13 ms for
+  each read. The cost changes with the load of the machine. Without holders (`GIULIA_HOLDERS=0`), the server reads the definitions from the store:
+
+  | Query | Without holders | With holders |
+  |---|---|---|
+  | `show main wrap` | 1.2 ms | 6.1 to 13.4 ms |
+  | `uses main wrap` | 1.4 ms | 5.9 to 13.3 ms |
+  | `compare main other` | 3.9 ms | 8.0 to 15.0 ms |
+  | `list main` | 90.2 ms | 18.6 to 21.5 ms |
+  | `list main position` | 194.3 ms | 105.0 to 114.0 ms |
+
+  A command that does no work (`instances` without an instance) takes 0.8 ms. `list` reads each of the 10,000 definitions, and `list <text>` also prints
+  each one to search its text, because the store keeps no text. Step 4 of the plan of the holder, "the reads in the holder itself", removes the copy of
+  each read.
+- **The holder grows with each edit.** After each edit of 100 definitions with `update`, a read and a request take more time, and a new instance does
+  not help:
+
+  | Edits of 100 definitions | The holder | A request without an edit | `show main wrap` |
+  |---|---|---|---|
+  | 6 | 344 MB | 9.6 ms | 4.0 ms |
+  | 18 | 580 MB | 20.7 ms | 7.0 ms |
+  | 36 | 892 MB | 52.1 ms | 16.4 ms |
+  | 60 | | 94.6 ms | 30.4 ms |
+
+  The instance stays at 2 MB. The holder that makes an edit gives its place to its copy, and no search for free memory runs in the holder: step 4 of the
+  plan of the holder adds it, after steps 2 and 3 of plan C. Measure 5 makes 210 edits of 100 definitions, so it measures this growth too.
+- **Measure 5 with a new holder** and a load of about 1.2: an edit by code takes 155 to 208 ms, `set` 107 to 146 ms, so 37 to 68 ms more. A request that
+  only computes the 100 texts takes about 24 ms. One call with all 100 definitions costs as much as 100 calls, so the count of the questions costs
+  little. The rest is in the end of a request with an edit. The measures do not show the function, because `perf` can not name the functions of the
+  server, which run from blocks that the runtime loads.
+- **A read from code costs a copy.** Each read question makes a copy of the copy of the holder ([Tools.gl](../../server/Tools.gl)). In the program of
+  measure 5, 100 calls of `get_text` take about 1,040 ms, so about 10 ms for each read.
+
+**Part 3: the size of the answers against what agents read (measure 6).** A script outside the repository read 791 records of sessions, from
+2026-09-24 to 2026-12-19. They have 202 reads of a file of Giulia and 135 searches. The script asked the same question of a store whose branch
+`server` holds the 71 files of `server/groups`, with 1,038,336 characters. `set server --from 1 --whole` took them without a change.
+
+- A read of a whole file becomes `show server <file>`.
+- A read of lines becomes `show` of each definition that the lines touch, so the answer has each of these definitions whole.
+- A search for a name becomes `uses` or `list`. The 110 searches with a regular expression have no query, and the table does not count them.
+- A read counts its text as the agent got it, with the line numbers when the tool of the agent gave them.
+
+12 questions failed, because the program of today has no definition with the name. The table does not count them. The numbers are characters.
+
+| Question | Steps | What the agents read: median, 90 % | What the query gives: median, 90 % | Steps with a larger answer |
+|---|---|---|---|---|
+| a whole file, `show` | 32 | 12,456 and 27,885 | 11,600 and 29,145 | 12 |
+| lines, `show` of their definitions | 156 | 3,956 and 10,146 | 5,888 and 14,969 | 150 |
+| a search, `list` | 23 | 1,375 and 3,010 | 205 and 3,162 | 7 |
+| a search, `uses` | 1 | 365 | 417 | 1 |
+| **all 212 steps** | | **1,271,365 in total** | **1,659,999 in total, 31 % more** | |
+
+- **For the same questions, the answers are not smaller.** In 150 of 156 reads of lines, the lines are a part of the definitions that they touch,
+  and `show` gives these definitions whole. This agrees with the count of step 1 (10.1), which had 1,525 against 2,809 characters for `show`.
+- **`list` gives less than a search** in 16 of 23 steps, because it gives the names of the definitions with the lines that have the text, and not
+  each line of each file.
+- **The size of one answer does not show the gain of the tools.** The count of the steps of an agent and its characters for a whole task come from the
+  comparison with agents (part 4).
+
+The scripts and the rows of this report are not in the repository, because the records hold private text.
+
+### 10.9 The fix of the rule of a variable of a loop
+
+**The decision.** The owner chose on 2026-12-19 that the checker follows the rule of Julia ("agreed", to the proposal against a refusal of such code
+in a request). A variable that a scope assigns outside its loops belongs to this scope, wherever the loop is in the text. The scopes are the
+function and each loop.
+
+**What changes, with the code of 10.8:**
+
+| | Before | After |
+|---|---|---|
+| a request | passes, and the instance has no `y` | passes, and the instance has `y = 5`, as the REPL |
+| a function with `return y` | refused: "a path reads y before it has a value" | refused in the same way, because the loop can end before its first pass |
+
+The reader keeps its rule: a read needs a value on each path, and the values of a loop do not count after it. Julia finds such a read only when the
+program runs, so the language stays stricter there.
+
+**The design.** Only [Checker.gl](../../compiler/Checker.gl) changes. The code generator gives each variable of the checker its own place, and a request
+gives back each variable that the checker does not hide, so both follow.
+
+1. For each open scope, the checker keeps the names that the scope assigns outside its loops. An `if` is no scope, so its branches count.
+2. An assignment uses the visible variable of its name, as before. When none is visible, the new variable belongs to the outermost open scope that
+   assigns the name outside its loops, or else to the innermost loop.
+3. At the end of a loop, the checker hides only the variables that belong to this loop.
+4. The variable of a `for` stays a new variable of its loop in each pass, as in Julia.
+
+A name that holds values of two types, one in a loop and one outside it, is one variable now, so it can get the error of two types. The random programs
+of the comparisons give each name one type.
+
+**The tests.** A case in CheckerTest and in RequestTest, the comparisons `language` and `instances`, and the 38 test files.
+
+**Done 2026-12-19, with two facts that changed the design:**
+
+- The first form walked the names of each loop in each pass of the check. The form that stays builds the table of the names of the scopes only at
+  the first new variable in a loop, with one walk of the function. A function without such a variable pays nothing.
+- The table knows a loop by the number of its node. The seed makes the server of a clone, and its language has no `===`: SeedTest found this.
+
+| Test | Result |
+|---|---|
+| CheckerTest, RequestTest, ReaderTest | 3 cases in CheckerTest in place of 1, and 1 more in RequestTest; the three files pass, 48,390 checks |
+| comparison `language`, 20 rounds | no difference, 2,400 calls |
+| comparison `instances`, seed 1025 | no difference |
+| comparison `instances`, 200 rounds | 1 round with a difference, seed 1108; 9,950 requests, 1,530.3 s. The cause is older than the fix, below |
+| the 38 files | 37 pass, 69,586 checks; ExplanationTest is over its limit of 3,000 MB, below |
+
+**ExplanationTest and its limit of memory.** The owner decides.
+
+- The test needs 2,943 to 2,971 MB without the change, in 6 runs, and 3,050 to 3,082 MB with it, in 8 runs. Its time does not change: 12 to 14 s.
+- The memory is in the Julia process of the test, which runs the server with the whole compiler as a program. The live data of Julia in it is only
+  22 to 58 MB, and `--heap-size-hint` in the processes of the tests changes nothing. So the peak is not garbage of Julia, and its cause is open.
+- About 30 MB of the difference come from the larger compiler: 2,657 MB against 2,628 MB after the tests of main. The rest comes from other faults:
+  the seed of the test takes the functions with a fault from the list of the functions that the tests use, and this list has three functions more. So
+  the test now changes `is_sign` and not `is_signed`, for example.
+- So the test had only about 50 MB of room before the change.
+
+**What holds the memory,** measured on 2026-12-20 on the word of the owner ("yes, measure what holds the memory first"):
+
+- At the peak, the process of the test has 3,097 MB of anonymous memory. Julia's live data is 38 MB, its compiled code 3 MB, and `malloc` has
+  120 MB. Two mappings have 2,740 MB: the regions of [CompilerMemory.jl](../../src/CompilerMemory.jl), 16 GB each, which hold the values of the
+  compiler when its machine code runs in this process. ExplanationTest uses the server in Julia, so this code runs in the process of the test.
+- The steps, each measured after two collections of Julia:
+
+  | Step | Memory of the process |
+  | --- | --- |
+  | start | 207 MB |
+  | `main` has the compiler and its tests, and they pass | 1,310 MB |
+  | 6 edits of one function, each with the tests and the text from before | 1,323 MB |
+  | the branch `harmless`: 72 functions change | 2,484 MB |
+  | `explain` on `harmless` | 2,707 MB |
+  | `delete-branch harmless` and `delete-branch fault` | 2,707 MB |
+  | the end of the server | 277 MB |
+
+- The cause: `get_branch_state!` checks the program of a branch from the state of a known branch, and a call of the compiler puts all that it makes
+  into the region of its arguments. So the values of each branch go into the region of the first program. A region becomes free only as a whole,
+  so the delete of a branch frees nothing, and only the end of the server frees the memory. `runtests.jl` has one limit for all files.
+- The decision of the owner on 2026-12-20 ("yes, raise the limit to 3,500 MB"): the limit of each test file is 3,500 MB. The test stays as it is.
+  The server in Julia goes away when Giulia moves away from Julia, and the server in the language has its own collector.
+
+SeedTest is near its limit of 60 s in both versions: 52.5 to 63.4 s without the change, and 56.4 to 59.6 s with
+the form that stays, as the load changes.
+
+**The count `scope_differences` is 10, against 5 before the fix.** This is the rule that the owner chose. The REPL makes the variable of a loop
+local to the loop when no global of the name exists when the loop starts. An instance keeps the variable when the request also assigns it at its
+top level, in a branch that did not run. Before the fix this held only when the `if` came first, and now it holds in both orders.
+[instance.md](../../documentation/package/runtime/instance.md) says so.
+
+**The difference at seed 1108.** The command `evaluate work3 v2_S01` of the comparison gets no answer in 30 s. The owner decides the fix.
+
+- The fix of the rule of a loop does not cause it. Seed 1108 fails in 2 of 8 runs with the fix, and in 5 of 8 runs without it. The kills come at
+  other times in each run, so the requests take other paths. The proof before the fix passed this seed by chance.
+- The value of `v2_S01` holds the same values many times, and a cycle. The instance prints it as 207,793,397 bytes with 5,845,850 thing numbers,
+  and the answer has 155,180,920 bytes after the names. Julia gives the same text: with a limit of 600 s for a command, the comparison finds no
+  difference.
+- The server needs about 130 s for this answer. The comparison runs it with the settings of the tests from `Setup.jl`: a search for free memory
+  after each 100 values, a check after each call, and moves of all pages. Without them, an answer of 155 MB took 5 s.
+- `perf` shows 73 % of the time of the copy of the holder in `search_pages`, from `allocate_in_pages`. The copy has about 500 MB.
+  `write_stored_names` handles each thing number of the text alone: a new text, `get_number!`, `find_known_thing!` and `load_thing!`.
+
+**Another fact.** `find_request_arguments` counts the name of a `for` as a use. So `for total in 1:2` gets the variable `total` of the instance as an
+argument that the code does not read. The variable of the loop hides it, so no value changes.
+
+### 10.10 The answer of `evaluate` shows at most 10,000 bytes of a value
+
+**The decision.** The owner agreed on 2026-12-20 ("yes, I agree") that the print of a value stays exactly as in Julia, and that the answer of
+`evaluate` shows at most 10,000 bytes of it, in the form `start ⋯ n bytes ⋯ end`. The proposal also had the time limit of the request cover the
+print, and a lookup of each name once.
+
+**What Julia does,** in Julia 1.14:
+
+| Case | Julia's result |
+|---|---|
+| `repr(x; context = :limit => true)` of a text of 10,000 bytes | all 10,002 bytes |
+| the REPL shows the same text | `"aaa…" ⋯ 9461 bytes ⋯ "…aaa"`: the start and the end |
+| the REPL shows a struct that holds the same values in 3^12 places | all 11,160,265 bytes |
+
+So `repr` has no limit, and the REPL limits only a long text on the screen. The answer is the screen of the agent, so the limit goes there, for
+each value. Code keeps Julia's result.
+
+**The design:**
+
+- [x] 1. The print in [Print.c](../../runtime/Print.c) keeps the first 10,000 bytes and the last 4,950 bytes, and counts the bytes. A print of more
+  than 10,000 bytes gives its first 5,000 bytes, ` ⋯ n bytes ⋯ ` and its last 4,950 bytes. The start ends before a byte that continues a
+  character, and the end starts at the first byte of a character, so the text stays UTF-8. `n` counts the bytes between. The instance needs no
+  memory for the bytes between.
+- [x] 2. The print counts in the time limit of the request: it reads the processor time of the process after each 4,096 values, and stops when
+  the request used its time. The request then has the outcome `time_over` and takes no effect, as a run over its time. A value whose print never
+  ends stops so, as Ctrl-C stops the print in the REPL.
+- [x] 3. The server puts the shown names into the description of the types, before it sends the description to the instance. The instance then
+  prints the shown names, and the server does not change the printed text. This is the lookup of each name once, and the server can no longer
+  change a text of the program that only looks like a thing number. **Changed at the merge with `main`, below: option D.**
+- [x] 4. The comparison `instances` cuts Julia's text by the same rule. Decision 114 and
+  [instance.md](../../documentation/package/runtime/instance.md) describe the limit. Decision 114 has its number because other branches have the
+  decisions up to 113. **At the merges with `main` it became decision 116, then 117, and then 124.**
+
+**The tests.** InstanceCommandTest: a text of 10,000 bytes stays whole; one of 10,001 bytes gets the cut, with 51 bytes between; a text of `é`
+gets its cut at the start of a character; a value with 2^60 parts stops at `--time 1` with `time_over`, and the instance keeps its variables. Then
+seed 1108 eight times, the proof of 200 rounds, and the 38 files.
+
+**Done 2026-12-20: the facts of the build.**
+
+- The time of the print: `run_evaluation` takes the processor time at the start of the call, and the print stops when this time plus the limit
+  passed. A print that stops gives `time_over`, with the empty fault that a call over its time gives, and the backup takes the place of the instance.
+- InstanceTest compared the print of each code point in 17 texts of 65,536 code points. The answer now shows only 10,000 bytes of such a text, so
+  the test sends 1,341 texts of 832 code points: a code point has at most 12 bytes in the print (`\xed\xa0\x80`), so each answer is whole. The
+  test takes 17.3 s, against 14.8 s.
+- The speed of the print, for a value with shared parts (`make_shared_node`, 2^16 to 2^23 nodes): the instance prints 230 to 284 MB in a second,
+  Julia 8.6 to 10.4 MB. Both give the same number of bytes. So in 10 s the instance prints about 2.4 GB, and Julia needs about 240 s and more than
+  2.4 GB of memory for it.
+- Seed 1108 with the limit: the answers are correct, but the comparison is slow. Of 7 runs, 3 end with no difference (21.9 s, 35.8 s, 309.2 s,
+  757.6 s for a fourth), and 3 reach the bound of 15 minutes or the memory of 3 GB. The kills come at other times in each run, so some runs make
+  a value whose print has more than 2.4 GB. Its read with `evaluate` ends with `time_over`, and `read_instance_variables` took this for a busy
+  instance and asked again, up to 200 times. The model printed the same value in Julia for each variable, before and after each request.
+- The comparison changes, a proposal of the assistant. The owner agreed on 2026-12-20 ("yes, I agree") that the comparison checks a print of more
+  than 20 MB only by its start, and accepts `time_over` for it:
+  - The model keeps the text of each value by a key of its print: the identity of the type of each part, the bytes of each number and text, and
+    the place of each part that can change where the walk first saw it. The key of a value with 2^60 places in the print has 2,606 bytes. The
+    model forgets the texts when it applies new texts of `main`, because a new struct changes how Julia names an older one.
+  - The model prints at most 20 MB (`PRINT_BOUND`), in about 2 s. Up to this bound, the instance must give the exact cut text: it prints 20 MB in
+    less than 0.1 s. Above it, the model keeps the start that the answer shows, and the instance must give `time_over` with the variables from
+    before the request, or a text with the same start. The comparison counts these requests as `long_prints`.
+  - A read of a variable has `--time 1`, and a read that ends with `time_over` gives the text `:time_over`, which only a `LongPrint` accepts.
+
+**The results, 2026-12-20** (commit 052c8e5):
+
+| Test | Result |
+| --- | --- |
+| InstanceCommandTest, InstanceTest, InstanceComparisonTest, RequestTest, DocumentationTest, BuildTest | pass, 2,419 checks |
+| seed 1108 of the comparison `instances`, after the bound of the model | 4 of 4 runs with no difference, 43.2 to 95.2 s |
+| comparison `instances`, 200 rounds, 4 processes | no difference; 10,000 requests, 2,185.9 s; `long_prints` 0, `scope_differences` 9, `unchecked_values` 4 |
+| the 38 files, 6 processes | 36 pass, 70,934 checks. ExplanationTest goes over its 3,000 MB, as in 10.9. SeedTest needs 60.4 s, over its limit of 60 s |
+| SeedTest alone, two times | 58.3 s and 56.9 s. Before the change it needed 52.5 to 59.5 s, so it was close to its limit already |
+
+`long_prints` counts only the value of a request, and no request of the proof ends with a value whose print has more than 20 MB. In seed 1108,
+a variable holds the long value: a run before a fix of the type of the kept texts stopped at the `LongPrint` of a variable.
+
+**The merge with `main`, 2026-12-20.** SeedTest went over its limit of 60 s on the branch, and `main` has the split of the clone tests in three
+files (d8cb361). The merge of `origin/main` at 95e583e had conflicts in 10 files:
+
+- `main` changed the print: a type is the number of its slot, whose description lies in the table, and the names of the types lie beside the
+  table, with the long numbers of things (decision 114 of `main`). The bound of the answer went into this print as `print_answer_value`, beside
+  `print_value` of `main`, which prints the value of a broken `provides` whole for the fault.
+- Under the loop rule of 10.9, `check_function_once` of `main` used `type` for an `Int` in a loop and for a `String` after it. As in Julia, this
+  is one variable, so the compiler rejected its own function. The second one is now `result_name`.
+- `check_result_conditions!` of `main` gives the checker a short list of variables for a `provides`. It now gives `variable_depths` the same
+  length.
+- The decision of this plan has the number 116, because `main` has the decisions up to 115.
+- **The names.** Decision 114 of `main` gives the instance the names with the long numbers, and the server shows them in the names of now, so a
+  rename needs no names in `update`. Item 3 above broke the test "the print of an instance names each type as the program names it now": after a
+  rename and `update`, the request `shape` reaches only the slot of `Shape`, and the slot of `Round` kept the name of an earlier request. The
+  assistant proposed options A to C, and then D on the question of the owner which one is the more correct and future proof one. The owner
+  agreed on 2026-12-20 ("yes") to option D:
+  - The instance keeps the long numbers. It keeps the first and the last 55,022 bytes of the print: a long number has 11 bytes and a name at
+    least 1 byte, so these parts hold 5,001 and 4,950 bytes with names. It sends them with the bytes of the whole print, and with each name of a
+    type that the print wrote and how often it wrote it. The server shows the names in the two parts, finds the size of the whole print with names
+    from the counts, and cuts. Each name is looked up once.
+  - Rejected: A, the names that the agent sees in the instance, which `update` sends again for each type of its walk; B, the same names for each
+    type that the variables can hold, with each request; C, the whole print to the server. With A and B, a kept result keeps the names of its run,
+    and each new kind of value that prints a name needs its own way into the instance.
+  - Against item 3, the server again shows the names in a printed text, as for each run process of `main`. So a text of the program that looks
+    like the long number of a thing changes in the start and the end of a print.
+- The tests: "a long print shows the names that the program has now" renames the struct of a print of 2^8 to 2^13 nodes to `N` and to
+  `NodeWithALongName`, shorter and longer than a long number. Texts of 80,000 and 200,000 bytes reach the server whole, and as their start and
+  end. InstanceCommandTest and InstanceTest pass with 2,666 checks.
+
+- [x] The merge of `origin/main` at 95e583e.
+- [x] The merge of `origin/main` at 20596cc, which came during the first merge. Its decision 115 comes before 116.
+- [x] The merge of `origin/main` at 2b3d62c, with step 6 of the conditions. Its decision 116 comes first, so the decision of this plan is 117.
+- [x] The merge of `origin/main` at 41347e7, with the fix of the made slot by the session of the library plan.
+- [x] The 40 files, with the memory limit of 3,500 MB. The run of 2026-12-20 with 6 processes: 39 pass with 71,968 checks. ExplanationTest
+  stays below 3,500 MB, and SeedTest and the clone tests pass. The run after the merge of 41347e7 (01442e3): 39 pass with 72,006 checks,
+  and InstanceComparisonTest has the difference of the third item below. After its fix, InstanceComparisonTest passes, and the 5 files that use
+  the random generator of the language pass with 201 checks. Two faults of `main` and one fault of this branch came up:
+  - The runner crashed with `EPIPE` in a run with 2 processes on 2 cores: after a file went over its time, [Workers.jl](../../test/Workers.jl)
+    wrote its question for the tasks that wait to a job that had ended. The runner now takes a closed input as an answer
+    (`ask_for_waiting_tasks`).
+  - InstanceComparisonTest: the edit of the agent got "a fault in the server: the index 0 is outside, the number of elements is 97". The same
+    two texts give the fault on `origin/main` 20596cc, in the server in Julia as `TypeError` in `find_error_slot`. The cause: `run_2` calls
+    `f1(b1, b2; k3)`, and the compiler makes the slot `f1(UInt8, Symbol; k3::UInt32)` for the default values. After the edit, the default value
+    `k2 = f5(...)` has an error, so the compiler names this made slot as the obstacle of `run_2`. Both servers give a made slot a check without
+    errors and without an obstacle (`make_made_check` in `src/Questions.jl`), so the walk from `run_2` to the error finds none. The keywords
+    are part 3 of step 3 of the plan of the library (94b1e66). The random programs meet it on this branch because its requests differ.
+  - After the merge of 41347e7, InstanceComparisonTest found a difference: "the outcome is none, and Julia gives passed" after request 6, or
+    "Julia gives stopped" after request 12. The times of the round decide which request shows it. The cause is on this branch:
+    `make_new_text` in [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl) wrote a new text with only the plain arguments. The
+    random functions of `main` have default values and keywords, so an edit removed the methods `f5(Vector{UInt8})` and
+    `f5(Vector{UInt8}, Bool)`, which other functions and the request call. Stock Julia keeps the old methods of default values after a new
+    definition, so the call runs there. The edit that showed the fault of the made slot above was such an edit. `make_new_text` now writes
+    the arguments, the default values and the keywords with `make_arguments_text`, the same function as `make_function` (0726100), so the new
+    text has the same methods. The difference stays for an edit that removes a method: Julia keeps the method, and the language removes it,
+    because the program is its text. The comparison makes no such edit.
+  - A first run of 20 rounds after this fix: 19 pass, and the round of seed 1002 stops in the model with `DomainError` of `sqrt`. The random
+    programs of `main` call `sqrt`, and the model of an instance took only 5 kinds of exceptions as a stop. It now also takes `DomainError`,
+    `StringIndexError`, `CodePointError` and `InvalidCharError`, as `LanguageRun.jl` does (5ed59c5). The comparison `language` checks the
+    reasons of these stops. The round of seed 1002 then passes.
+- [x] The proof of 200 rounds of the comparison `instances`, because the print of the instance changed.
+  - The first run, 2026-12-20 with 4 processes: 6 of 200 rounds with a difference, 9,790 requests, 2,384.2 s. Seed 1080: "the value is
+    nothing, and Julia gives "-0.0f0"". The request ends with `f5(false, [...])`, and `f5` has 3 arguments, the last 2 with a default value.
+    A branch of `f5` has a `return` with no value, so the language gives no value, and Julia gives the value of the last statement. The
+    comparison counts this case as `nothing_values`, but its table of value kinds had only the full count of arguments, `(f5, 3)`. So it
+    checked the value of the call with 2 arguments. Alone on the commit before the fix, seeds 1106, 1120 and 1161 give the same kind of
+    difference. Seed 1194 gives it in 1 of 3 runs: its request `f3(Char[], copy(v2_VectorS13), f3(); k1 = [S2()])` has 3 positional
+    arguments, and the old count took the keywords as a fourth. Seed 1167 gives no difference in 9 runs on the commit before the fix. Its
+    requests also depend on the answers after kills, so its round in the proof is not the round of a run alone. The runner showed the output
+    only of the first round with a difference, so its cause is not known.
+  - The fix (5fc3f05): the table of value kinds has each count of arguments that a call can give (`list_method_types`), and a call counts
+    only its positional arguments. All 6 seeds then pass alone. The runner now writes the output of each other round with a difference
+    into a file and names it (97ef3cf), so a difference that depends on the times of a round keeps its report.
+  - The second run, 2026-12-20 with 4 processes: 200 rounds, no difference, 10,000 requests, 2,407.4 s. The counts: passed 5,200,
+    stopped 2,180, crashed 941, kills 2,103 (instances 960, backups 198, others 945), gone 830, edits by code 1,218, edits of the agent
+    1,170, updates 1,323, forgotten 2,643, nothing_values 341, unchecked_values 12, scope_differences 3, long_prints 0.
+- [x] The merge of `origin/main` at 87a3c8f (4441514), with steps 1 to 3 of the plan of the facts. Its decisions 117 to 123 come first, so the
+  decision of this plan is 124. Only two documents had a conflict.
+- [x] The 40 files on the merge, 2026-12-22 with 4 processes: all pass, 72,366 checks, 154.4 s. Also 6 rounds of the comparison `instances` with
+  the seeds 2000 to 2005: no difference, 300 requests.
+- [x] The land of parts 1 to 3 on `main` and the push. The owner said yes on 2026-12-22. The limits of the measures 1 and 5 and part 4 stay open.
 
 ## 11. The proof and the measures
 

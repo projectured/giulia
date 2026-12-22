@@ -41,7 +41,8 @@
 // An answer is the number of its bytes and then the bytes:
 //   evaluate:  the outcome, or -1 when the request does not fit the instance; the process; the microseconds of the code; the count of the
 //              changed variables and their names; the kind of the fault and its two numbers, which are 0 when the run did not stop; a text:
-//              the value, the text of the fault, or why the request does not fit
+//              the start of the print of the value, the text of the fault, or why the request does not fit. After a run that ended: the bytes
+//              of the whole print, its end, the count of the names of types that the print wrote, and each name with how often it wrote it
 //   forget:    the process, the count of the variables that it forgot, and their names
 //   state:     the process; the bytes of the region that the instance uses; the number of the program and of its code file; the seconds
 //              since the start; 1 when the instance makes a copy; the safety level; the name and the branch; the count of the variables, and the
@@ -574,6 +575,21 @@ static void end_edited_request(int connection, int done, int64_t microseconds) {
     send_answer(connection, &answer, 0);
 }
 
+// The parts of the print of a value after its start: the bytes of the whole print, its end, and the count of the names of types that it wrote,
+// with each name and how often the print wrote it.
+static void add_print_parts(Writer *answer, const AnswerPrint *print) {
+    add_number(answer, (int64_t)print->size);
+    add_text(answer, print->end ? print->end : "", print->end_size);
+    int64_t count = 0;
+    for (int64_t slot = 1; print->name_counts && slot <= program.slot_count; slot++) count += print->name_counts[slot] > 0;
+    add_number(answer, count);
+    for (int64_t slot = 1; print->name_counts && slot <= program.slot_count; slot++) {
+        if (print->name_counts[slot] == 0) continue;
+        add_text(answer, program.names[slot]->bytes, program.names[slot]->count);
+        add_number(answer, print->name_counts[slot]);
+    }
+}
+
 // Run the code of a request with its own copy of the arguments. Return false when the connection closed.
 static bool run_evaluation(int connection, Evaluation *evaluation) {
     char *arguments = aligned_alloc(16, (evaluation->argument_size + 15) / 16 * 16 + 16);
@@ -610,8 +626,19 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
     clock_gettime(CLOCK_MONOTONIC, &start);
     question_connection = connection;
     has_edit = false;
+    int64_t time_end = read_processor_time() + evaluation->time_limit;
     enum Outcome outcome = call_function(&program, evaluation->code_offset, 0, result, arguments, evaluation->time_limit);
     question_connection = -1;
+    // The print reads what the code made, so it comes before the first byte of the answer. It counts in the time of the request, so a value whose
+    // print does not end in time stops the request as a run that does not.
+    AnswerPrint print = {0};
+    if (outcome == COMPLETE) {
+        stop_at_test_point(3);
+        if (evaluation->value_type > 0 &&
+            !print_answer_value(program.table, program.slot_count, evaluation->value_type, result, time_end, &print))
+            outcome = TIME_OVER;
+        stop_at_test_point(4);
+    }
     int64_t microseconds = measure_microseconds(&start);
     if (outcome != COMPLETE) {
         const Fault *fault = get_fault();
@@ -619,12 +646,6 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
         int64_t numbers[3] = {fault->kind, fault->first, fault->second};
         send_failure(connection, outcome, microseconds, numbers, fault->text, fault->size);
     } else {
-        stop_at_test_point(3);
-        // The print reads what the code made, so it comes before the first byte of the answer.
-        char *text = NULL;
-        size_t size = 0;
-        if (evaluation->value_type > 0) print_value(program.table, evaluation->value_type, result, &text, &size);
-        stop_at_test_point(4);
         // The copy ends before the first byte of the answer: after it, a death of the instance loses the instance, and no answer says that
         // the request took effect when it did not. With an edit, the copy waits for the word of the copy of the holder.
         bool is_edited = has_edit;
@@ -654,8 +675,9 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
             }
         }
         for (int index = 0; index < 3; index++) add_number(&answer, 0);
-        add_text(&answer, text ? text : "", size);
-        free(text);
+        add_text(&answer, print.start ? print.start : "", print.start_size);
+        add_print_parts(&answer, &print);
+        free_answer_print(&print);
         send_answer(connection, &answer, 7);
         stop_at_test_point(8);
         if (is_edited) end_edited_request(connection, done[1], microseconds);

@@ -5,7 +5,7 @@ const TEST_FILES = ["CloneTest", "SeedTest", "ExplanationTest", "QuestionTest", 
                     "CollectTest", "LanguageServerTest", "CodeTest", "LanguageTest", "CheckerTest", "QueryTest", "WholeTextTest", "ServerTest", "MergeTest", "BinderTest",
                     "SaveTest", "LoadTest", "TestRunTest", "PrinterTest", "ReaderComparisonTest", "LibraryTest", "StoreTest", "CheckedProgramTest", "MutationTest",
                     "NamesTest", "DocumentationTest", "ReaderTest", "NewServerTest", "HolderTest", "BuildTest", "RequestTest", "InstanceTest",
-                    "InstanceCommandTest", "MeasureProgramTest", "MeasureTableTest"]
+                    "InstanceCommandTest", "InstanceComparisonTest", "MeasureProgramTest", "MeasureTableTest"]
 
 # These tests say which functions an edit compiles. They hold when no function is copied into another.
 const FILES_WITHOUT_COPIES = ["BinderTest", "CheckedProgramTest", "CheckerTest", "CodeTest", "CollectTest", "ManyAgentsTest", "MergeTest", "MutationTest",

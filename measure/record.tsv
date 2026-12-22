@@ -87,6 +87,16 @@ memory that the server, its keeper and its holder have alone between two request
 clean pages of files that only these processes map, 10000 functions	kB	time		10 %		
 memory that one more compile process has alone at the first look	kB	time	512	10 %		
 memory that one more process of the tests has alone at the first look	kB	time	512	10 %		
+`evaluate` of a new expression in an instance with 100 MB	ms	time	20	10 %		
+`evaluate` of a new expression in an instance with 100 MB, instructions	instructions	exact		0.5 %		
+`evaluate` of a new expression in an instance with 1000 MB	ms	time	100	10 %		
+`evaluate` of a new expression in an instance with 1000 MB, instructions	instructions	exact		0.5 %		
+memory that a new instance has alone	kB	exact	512	2 % 512		
+an edit of 100 definitions by code	ms	time		10 %		
+an edit of 100 definitions by code, instructions	instructions	exact		0.5 %		
+`set` with the same 100 texts	ms	time		10 %		
+`set` with the same 100 texts, instructions	instructions	exact		0.5 %		
+an edit of 100 definitions by code, more than `set` with the same texts	ms	time	20	10 %		open since 2026-12-19: 118.9 to 122.4 ms in three runs of the plan of the tools, at a load of 5 to 10; the holder grows with each edit, and the search for free memory in it is step 4 of the plan of the holder
 the size of a file that only gives a number	bytes	exact	60_000	1 %	114_779	open since 2026-12-20: it had 49,243 bytes on 2026-12-19; the small run process in it grew from 45,280 to 150,720 bytes with the print of floats and of symbols (merge 638df2b); the table of operators without pointers took 36,520 bytes away on 2026-12-22; a round of step 7 makes it smaller, or the owner gives a new limit
 from the start to the end of this file	ms	time	1	10 %		
 from the start to the end of this file, instructions	instructions	exact		0.5 %	154_695	

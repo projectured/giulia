@@ -1,4 +1,4 @@
-# The roadmap
+# The state of the plans
 
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [accepted-requirements.md](accepted-requirements.md)
 
@@ -69,7 +69,7 @@ Each line names the plan that carries it, and how far the plan is.
 | What | Plan | How far |
 | --- | --- | --- |
 | The server in the language becomes the one that agents use | [the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md) | step 6: parts 1 to 6 are done, and items 1 to 3 of part 7. Item 4 of part 7 is open: the documents make this server the one that agents use. Steps 7 and 8 are open: an agent changes the compiler with `giulia set`, and the proof. |
-| The proof, the measures and the comparison of the tools of an agent | [the-tools-of-an-agent-are-functions.md](../../plan/pending/the-tools-of-an-agent-are-functions.md) | 6 steps of 7. Step 7 is in work on a branch. |
+| The proof, the measures and the comparison of the tools of an agent | [the-tools-of-an-agent-are-functions.md](../../plan/pending/the-tools-of-an-agent-are-functions.md) | 6 steps of 7. The proof and the measures of step 7 are done. The comparison with agents and the limits of two measures are open. |
 | The reads in the holder itself | [a-holder-keeps-the-program-of-a-branch.md](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md) | 3 steps of 5 |
 | The tests and the server without Julia | [the-system-needs-no-julia.md](../../plan/pending/the-system-needs-no-julia.md) | 3 steps of 6 |
 | Exceptions, scoped values, dictionaries, the check before an update | [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md) | 2 steps of 6 |
@@ -96,16 +96,16 @@ These plans have the approval of the owner, and only their probe or no step is d
 The five plans of the language serve one goal: the port of the projectured editor to Giulia. Each plan names the steps of the other plans that
 its steps need. The plan of the compiler and the plan of the system without Julia serve the second goal: the system is developed in itself.
 
-[The roadmap of the system that is developed from within](../../plan/pending/the-system-and-its-programs-are-developed-from-within.md), which
-the owner approved on 2026-12-19, puts these plans into six stages. At its end, agents develop the compiler, the server and a live program
-through the server, and the live program keeps its state. It names three plans that are not written yet: the plain parts of the run process as
-a program of Giulia, the conversion of the values of an old struct in an update, and the copy of a live program as a tool of an agent.
+[The roadmap](../../plan/pending/the-roadmap.md) puts the work into ten stages, which stand in three lines. The owner approved them on 2026-12-19
+and 2026-12-20.
 
-[The roadmap of two stores that share their programs](../../plan/pending/two-stores-share-their-programs.md), which the owner approved on
-2026-12-20, has four stages for two persons with a store each. Two stores copy the versions of a program directly, a team has a common program,
-an agent takes a part of another program, and the results of tests go with a version. No copy changes what it copies. The plan of stage 1 is
-approved, and the table above has it. The other stages are plans that are not written yet. Git stays the text form of a program, and a second
-way between two stores.
+| Stages | At their end | Plans that are not written yet |
+| --- | --- | --- |
+| 1 to 3 | Agents develop the compiler, the server and the plain parts of the run process through the server. | the plain parts of the run process as a program of Giulia |
+| 4 to 6 | A live program takes an update and keeps its state, and the editor is developed from within. | the conversion of the values of an old struct in an update; the copy of a live program as a tool of an agent |
+| 7 to 10 | Two stores share their programs, and no copy changes what it copies. | the common program of a team; a part of a program; the results that go with a version |
+
+Git stays the text form of a program, and a second way between two stores.
 
 ## What no plan covers yet
 

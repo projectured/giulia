@@ -248,7 +248,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - [ ] **Step 5: the guard before each land.** The rule in `CLAUDE.md` and in the testing guide, and the proof of section 11.
   *Done when* measures 1 to 3 hold.
   In work (section 19): the counted server of an exact run has fixed addresses, and an exact run runs three groups at a time. The rule is in
-  `CLAUDE.md` and in the testing guide, with decisions 124 and 125 and the requirement `GR-KEPT-GAIN`. The proof of measures 2 and 3 is open.
+  `CLAUDE.md` and in the testing guide, with decisions 125 and 126 and the requirement `GR-KEPT-GAIN`. The proof of measures 2 and 3 is open.
 - [ ] **Step 6: the guard of each day.** The timer, the wait for a quiet machine, the finding and the report.
   *Done when* measures 4 to 6 hold, and the history has five quiet runs.
 - [ ] **Step 7: the rounds to the target.** Rounds by section 9, until each limit holds or has a reason with the word of the owner, and each
@@ -595,7 +595,7 @@ Giulia against stock Julia, and a memory below 1,024 kB counts as 1,024 kB in it
 
 ## 18. What step 4 gave
 
-The table has 216 rows, and each cell of section 5 has its rows.
+The table has 226 rows, and each cell of section 5 has its rows.
 
 ### 18.1 Decisions of the implementation
 
@@ -668,7 +668,7 @@ at a load of 1 to 9, on 8 cores.
 
 The owner approved a new report of the run process on 2026-12-22. With `GIULIA_SEARCH_REPORT=<path>`, an executable adds a line with the count of its
 searches and the longest one to this file at its end
-([decision 126](../../documentation/design/architecture-decisions.md#126-an-executable-reports-its-searches-for-free-memory-when-a-variable-of-the-environment-names-a-file)).
+([decision 127](../../documentation/design/architecture-decisions.md#127-an-executable-reports-its-searches-for-free-memory-when-a-variable-of-the-environment-names-a-file)).
 Each program has the row `<program>: longest search for free memory`, in ms, from the median of 3 runs with R rounds. The rows have no limit yet.
 One run of each program at a load of about 13, on 2026-12-22:
 
@@ -692,9 +692,13 @@ One run of each program at a load of about 13, on 2026-12-22:
 - **An exact run runs three groups at a time.** A whole exact run took 173 s on 8 cores at a load of 3 to 8 with one group at a time, and
   91 s at a load of 7 to 9 with three. A run of the times keeps one group at a time.
 - **The rule before a land** is in `CLAUDE.md` and in the section "Before a land" of the testing guide.
-- **The proposals of section 2 became two decisions:** 124 for the table, the kinds, the record, the history and the measures of each plan
-  (P2, P3, P4, P7, P11), and 125 for the programs and the cost of a round (P1, P5, P6). P12 is the requirement `GR-KEPT-GAIN`. P8 to P10 get
+- **The proposals of section 2 became two decisions:** 125 for the table, the kinds, the record, the history and the measures of each plan
+  (P2, P3, P4, P7, P11), and 126 for the programs and the cost of a round (P1, P5, P6). P12 is the requirement `GR-KEPT-GAIN`. P8 to P10 get
   their decision with steps 6 and 7, which build them.
+- **An exact run gives each server 8 processors.** The server splits a compile among the processors that it can use. In a job with 4, 6 and 8
+  processors, `set` with 100 texts counted 950.6, 967.5 and 984.2 million instructions, the same in two runs each: 8.3 million for each more compile
+  process. A row with a step of 0.5 % then stops a land for a reason that is no change of the code. The counter has the option `--processors`, and
+  an exact run in a job with fewer than 8 processors stops with an error.
 - **The guide of the measures** of section 12 comes with step 6, which adds the findings that it describes.
 
 ### 19.2 The proof, open
@@ -753,3 +757,10 @@ record by more than the step, and one that is better: `save` needs 9.7 % fewer i
   has the better number of the first merge. The new
   records of this merge are the 15 gains: the sizes of round 1, and `show` of the whole program, which needs 19 % fewer instructions.
 - **The land of the branch waits:** a worse number stops a land without the word of the owner (decision 3).
+
+**The third merge,** with `main` at 114ce67, brought the proof of [the tools of an agent](the-tools-of-an-agent-are-functions.md), with measures of
+its own under the option `--tools` of `run-measures.jl`. They are now the group `instances`, with 10 rows, and the queries are in the group `queries`.
+An exact run of the group takes 6 s. Its five exact rows get their first records after the correction of the facts, because their values contain
+the same losses.
+
+**The owner decided on 2026-12-22:** "wait for the correction, then measure again and land".

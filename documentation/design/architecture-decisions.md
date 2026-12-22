@@ -2456,7 +2456,33 @@ end
   `questions` compares the fields of each summary and the fact of methods that declare the two words: 8 rounds give no difference in 5,409,253
   answers. The costs are from [declaration-costs.jl](../../probe/declaration-costs.jl).
 
-## 124. A measure is a row of one table in git, and an exact row keeps its record
+## 124. The answer of a request shows at most 10,000 bytes of the print of its value
+
+**Built** in step 7 of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md) ([Print.c](../../runtime/Print.c),
+[instance.md](../package/runtime/instance.md)). **The owner, on proposals of the assistant**, on 2026-12-20: the bound, and then the cut in the
+server, so that the names of decision 114 stay as they are. The print of a value stays the print of `repr` in Julia. The answer of `evaluate` shows the whole print when it has at most 10,000 bytes. A longer print shows its first 5,000 bytes, ` ⋯ n bytes ⋯ `
+and its last 4,950 bytes, with whole UTF-8 characters.
+
+- **The time:** the print counts in the processor time of the request. A print that does not end in time stops the request with `time_over`, and
+  the request takes no effect.
+- **The names:** the instance prints the names with the long numbers of things, as
+  [decision 114](#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table) says, and the server cuts the print after it
+  shows the names of now. A long number has 11 bytes and a name at least 1 byte, so the instance keeps the first and the last 55,022 bytes of
+  the print. It sends them with the bytes of the whole print, and with each name of a type that the print wrote and how often it wrote it. The
+  server finds the size of the whole print with names from these counts, so it looks up each name once.
+- **Why:** the answer is the screen of the agent. The REPL of Julia shows the start and the end of a long text on its screen, in the same form.
+  Code that reads a value gets the whole value, as in Julia. A value whose print never ends, such as a value that holds one part in 2^60 places,
+  stops as Ctrl-C stops the print in the REPL.
+- **Rejected:** a limit in the print itself, as `:limit` of Julia does for an array. The print would then differ from the print of `repr`. Also
+  rejected: no limit. An answer of 155 MB then takes minutes, and an agent can not read it. Also rejected: the names that the agent sees in the
+  instance, with each request, and with `update` or each request for the types below an open type. A kept result would then keep the names of
+  its run, and each new kind of value that prints a name would need its own way into the instance.
+- **Cost:** the instance reads the clock after each 4,096 values that it prints, keeps up to 110,044 bytes of a print and a count for each slot,
+  and sends them to the server. The middle of a long print is not in the answer, and an agent reads it with code.
+- **Shown by:** the tests "the answer shows at most 10,000 bytes of a print, and the print counts in the time of the request" and "a long print
+  shows the names that the program has now" of [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl).
+
+## 125. A measure is a row of one table in git, and an exact row keeps its record
 
 **Built** by steps 2 to 5 of [the system is as good as Julia](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md).
 **That an exact run guards each land and a run of the times each day: the owner (decision 3 of the plan). The table, the kinds, the record and
@@ -2479,7 +2505,7 @@ the history: proposals P2, P3, P4, P7 and P11 of the plan, which the owner appro
 - **Shown by:** [MeasureTableTest.jl](../../test/MeasureTableTest.jl), which checks each rule with made rows, and the proof of step 5 of the
   plan: 20 exact runs of one commit, and ten changes with a known cost.
 
-## 125. The programs of the measure run in Giulia and in stock Julia, and a round costs the difference of two runs
+## 126. The programs of the measure run in Giulia and in stock Julia, and a round costs the difference of two runs
 
 **Built** by step 3 of [the system is as good as Julia](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md).
 **That the programs are the compiler of Giulia and about ten small ones, and that stock Julia gives the numbers: the owner (decision 2 of the
@@ -2502,7 +2528,7 @@ approved with the plan.**
 - **Shown by:** [MeasureProgramTest.jl](../../test/MeasureProgramTest.jl), which checks that each program writes the same number in both
   systems, and the check of each run of the times that a round from 2R to 4R costs what a round from R to 2R costs.
 
-## 126. An executable reports its searches for free memory when a variable of the environment names a file
+## 127. An executable reports its searches for free memory when a variable of the environment names a file
 
 **Built in [Machine.c](../../runtime/Machine.c) and [Executable.c](../../runtime/Executable.c)** by step 4 of
 [the system is as good as Julia](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md). **That the run process writes
