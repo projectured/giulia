@@ -1,6 +1,7 @@
 # The test results go with a version
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 11 (section 2). No step started. It is the plan of stage 10 of [the roadmap](the-roadmap.md). Steps 1 to 3 need no other plan, and they help one store alone. Step 4 waits for
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 11 (section 2). Step 1 is in work: its three parts ran on one computer, and the run on a second
+> processor is open. Section 9 has the results, with six corrections that wait for the owner. It is the plan of stage 10 of [the roadmap](the-roadmap.md). Steps 1 to 3 need no other plan, and they help one store alone. Step 4 waits for
 > step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md), and step 5 for its step 5.
 
 ## 1. The goal
@@ -183,7 +184,7 @@ $ giulia test main --again 'test_round_price()'
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit. A step that finds a fault of the design stops the plan
 and asks the owner.
 
-- [ ] **Step 1: the probe.** It changes no server. It has three parts, in the folder `probe/`.
+- [ ] **Step 1: the probe.** It changes no server. It has three parts, in the folder `probe/`. Parts 2 and 3 are done, and part 1 waits for its run on GitHub ([section 9](#9-the-results-of-the-probe)).
   1. *Another processor.* 1,000 random programs with 6,000 calls run on this computer and on a runner of GitHub, which has a processor of Intel. Each call
      writes its outcome and the bits of its result, and the two lists are compared.
   2. *The size and the time.* Two stores with a program of 10,000 functions and 2,000 tests, where some tests reach 1,000 functions. Measure the bytes of the results in
@@ -269,3 +270,106 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **Results over more than one step** (decision B). The store of each result is a field, so a later plan can add them without a change of old rows.
 - **A random check of results that came.** `differ` finds a difference where both stores ran a test. An agent uses `--again` for the others.
 - **The public** (decision 17 of the roadmap).
+
+## 9. The results of the probe
+
+Step 1 ran on 2026-12-22, on a machine with an AMD Ryzen AI MAX+ 395 (`znver5`), Ubuntu 26.04, glibc 2.43 and LLVM 22.1.2. All times are from a machine with a load of about 20, and not below
+2 as section 5 says. The load makes a time longer.
+
+| | Measure | Limit | Result |
+|---|---|---|---|
+| 1 | calls that give another result on the second processor | 0 | 0 of 5,994 for the code of four other processors. **Open:** the run on a second processor. |
+| 2 | the bytes of the results of one test in a stream, median | 200 | **51, and 171 with a share of the table of names.** With the names as text in each result, it is 205. |
+| 3 | the time that the results add to a copy after one edit | 10 ms | **97 ms with SHA-256, 30 ms with BLAKE2b,** when the copy makes the hash of each code text. About 1 ms when the store keeps these hashes, computed from the times of section 9.2. |
+| 4 | the time that the results add to the first `giulia test` | 1 s | **1.1 s with SHA-256,** 0.33 s with BLAKE2b |
+| 5 | the tests of the compiler and of the server that reach a C function | no limit | 0 of the 3 tests in the language |
+
+### 9.1 Another processor
+
+[probe/calls-on-two-processors.jl](../../probe/calls-on-two-processors.jl) has two kinds of programs: 1,000 random programs with 6 calls each, and 52 programs that do one operation with floats
+on 1,000,000 values in each of 2 calls. LLVM made the code for five processors, and all code ran on the processor of this machine. The table compares each one with the code for `znver5`:
+
+| Code for | Random programs with other machine code | Calls with another result | Operations with another result | Operations with other bits only in a `NaN` |
+|---|---|---|---|---|
+| `haswell`, Intel with AVX2 | 999 of 1,000 | 0 of 5,994 | 0 of 52 | 0 |
+| `icelake-server`, Intel with AVX-512 | 999 | 0 | 0 | 0 |
+| `znver3`, AMD with AVX2 | 999 | 0 | 0 | 0 |
+| `x86-64`, a processor without AVX | 999 | 0 | 0 | **2 of 52** |
+
+- **The bits of a `NaN` can differ on a processor without AVX.** The two operations are `a * b - c * a` and `sqrt(a * a + b * b)` with `Float32`. Code without AVX writes the product over one operand, so LLVM
+  swaps `a` and `b` to save a move. When both are a `NaN`, the processor takes the bits of the first operand. Decision 58 allows other bits in a `NaN`, and it names this swap.
+- **A test sees this only when it looks at the bits,** for example with `reinterpret(UInt32, x)`. Its result then can differ between two processors, although the program has no C function.
+- **LLVM refuses the text of one of the 1,000 programs** (seed 1251), for each processor. The text of a function calls `combine_texts(Vector{String})` and does not declare it. This is a fault of the compiler
+  on `main`, and not of this plan.
+- **Two computers often have two versions of LLVM.** Giulia takes LLVM 23.0.0 on this machine, and 22.1.2 on an Ubuntu 26.04 with the package `libllvm22` that the README names. The key has the version, so these two would
+  share no result. The probe names one version for both.
+
+### 9.2 The size and the time
+
+[probe/results-of-another-store.jl](../../probe/results-of-another-store.jl) makes a program with 10,000 functions and 2,000 tests in one store, brings it to a second one, and writes the rows of the results there.
+
+| What the new store has | The first `giulia test` | Processor time | Functions compiled | Tests that ran |
+|---|---|---|---|---|
+| the program | 70 s with 2 cores | 125 s | 11,973 | 2,000 |
+| the program and the results | 0.78 s | 0.08 s | 0 | 0 |
+
+The first row is one run, and the second one is the median of 3 runs. They do not have the time of the hash, which has a table of its own below.
+
+**The size.** A test ran 8 slots in the median, and at most 1,001.
+
+| The names of the slots | One result, median | One result, largest | All 2,000 results |
+|---|---|---|---|
+| as places in one table of names | 51 bytes | 1,043 bytes | 342 kB, and 198 kB of them are the table |
+| as text in each result | 205 bytes | 17,086 bytes | 1,150 kB |
+
+**The hash,** with functions in the language. SHA-256 is that of the server. BLAKE2b is that of [probe/VersionName.gl](../../probe/VersionName.gl), and step 3 of the plan of stage 7 brings it into the server.
+
+| What gets a hash | Bytes | SHA-256 | BLAKE2b |
+|---|---|---|---|
+| the code texts of all results: 11,971 texts | 65.7 MB | 1,025 ms | 312 ms |
+| the code texts of the test with 1,001 functions | 6.3 MB | 97 ms | 30 ms |
+| the names of all 2,000 results | 4.9 MB | 83 ms | 22 ms |
+| the name of the test with 1,001 functions | 82 kB | 1.6 ms | 0.4 ms |
+
+**After one edit of a function,** the median of 20 edits is 5 new results with 19 kB in the stream. Their names need the hashes of 1,005 code texts with 6.3 MB, but the edit changed only one function.
+
+**Not measured:** the search for the results that a copy must bring, and the stream itself. They need the server of step 4.
+
+### 9.3 The C functions
+
+[probe/count-c-functions.jl](../../probe/count-c-functions.jl) counts what the code of each function can reach:
+
+| Program | Its functions | They reach a C function | C functions | with a float | with the pure declaration |
+|---|---|---|---|---|---|
+| the compiler alone | 1,316 | 0 | 0 | 0 | 0 |
+| the server, `compiler/` | 1,288 | 466, through the store | 119 in both | 0 | 0 |
+| the server, `server/` | 733 | 519 | | 0 | 0 |
+| the tools of an agent | 36 | 17 | 2 | 0 | 0 |
+| the program with a window, with SDL2 | 22 | 16 | 22 | 0 | 0 |
+| the language program of the tests, with the library | 186 | 11 | 12 | 0 | 0 |
+
+- **The exception for a C function with a float changes no result today.** A test that ran a C function without the pure declaration has no kept result, and no program has such a declaration.
+- **The key of a C library also changes no result today,** for the same reason. The risk "two versions of the C library" of section 7 is smaller than it says: these tests have no result that a copy could bring.
+- **The tests of the server will have few kept results.** They are in Julia today. When they are in the language, each test that opens a store runs again each time, in each store. The tests of the compiler
+  reach no C function, so all of them keep their results.
+- **The editor** has no converted part yet. Its sources in Julia name 100 functions of SDL and its two libraries. 92 of them have a signature in the package, and 6 of these have a float. In 3 of the 6, the float is in a struct: the signature
+  has only the address of a rectangle or of a vertex, so the rule of section 3.2 does not find it. The adapter for the layout of graphs calls 5 functions of a library of its own, and 3 of them have a float. 19 of the 934 files call `sin`, `exp` or a function of this kind, and in Giulia these are functions of the
+  language and not of C.
+
+### 9.4 What the results mean for the next steps
+
+The corrections are proposals of the assistant, and the owner did not decide them yet.
+
+| | Correction | Step | Reason |
+|---|---|---|---|
+| 1 | **The bits of a `NaN` are not a part of the promise.** Section 3.2 says that a result holds on each processor, except for a test that looks at the bits of a `NaN` and a processor without AVX. The plan adds no mechanism for it. | 3 | 9.1. Rejected: the class "with AVX" in the key. It costs a field for a case that no known test has. Also rejected: `reinterpret` gives one value for each `NaN`. It changes the language, and a program could no longer read the bits that it got. |
+| 2 | **The rule for a float also finds the address of a struct that has a float.** | 3 | 9.3. It is the same check on the fields of the struct. |
+| 3 | **The hash of a result is BLAKE2b,** and not SHA-256. | 4 | 9.2, measure 4. The server gets the function with stage 7. |
+| 4 | **The store keeps the hash of a code text.** It makes the hash when a copy or a brought result needs it for the first time. An edit makes no hash, so measure 6 does not change. | 4 | 9.2, measure 3. This is a new field of a text of code, in a table of its own. |
+| 5 | **The part of the stream with the results has one table of names,** and a result has places in it. | 4 | 9.2, measure 2 |
+| 6 | **The setup guide says that two computers need the same version of LLVM** to share results, and `giulia copy` says when the versions differ. | 4 | 9.1. Without a word, a person sees only that all tests run again. |
+
+- **Step 2** does not change. It needs nothing from the probe.
+- **Step 3** keeps its size. Its exception for floats has no test in a real program, so its "Done when" needs a program that declares a C function with a float as pure.
+- **Step 4** gets corrections 3 to 6.
+- **Step 5** measures 3 and 4 again on the real server, with a load below 2.
