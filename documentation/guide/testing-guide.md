@@ -36,7 +36,7 @@ BinderTest           over the limit of 180 s  181.1 s    9.6 %
 
 ## How the test command works
 
-[TestFiles.jl](../../test/TestFiles.jl) has the list of the 39 files, and says which 13 need the setting `copy limit=0`. These tests say which
+[TestFiles.jl](../../test/TestFiles.jl) has the list of the 40 files, and says which 13 need the setting `copy limit=0`. These tests say which
 functions an edit compiles, so they hold only when no function is copied into another. The command gives them the setting in the variable
 `GIULIA_SETTINGS`. [runtests.jl](../../test/runtests.jl) gives each file a
 process of its own. At most 8 run at the same time, and fewer on a machine with fewer free cores or less free memory. A file has limits: 13 % of
@@ -91,12 +91,13 @@ A test file starts with the names of the helper files that it uses, for example
 | `StoreUse.jl` | a store for a test, the run process, and the check of the code file |
 | `ServerUse.jl` | a server for a test, its commands, and a program that runs |
 | `NewServerUse.jl` | the server in the language for a test: its build, and its start with a seed and with settings of the compiler |
+| `InstanceUse.jl` | the answers of the server in the language as values of JSON |
 | `CloneUse.jl` | a clone of this commit as a person makes it, with a seed, and the start of its server in rounds |
 | `JuliaComparison.jl`, `JuliaReader.jl`, `StockJulia.jl` | the same program in stock Julia; the same text with the parser of Julia; the functions of the language that stock Julia does not have |
 | `GitUse.jl` | a git repository for a test, and the stores that share their programs through it |
 | `LanguageRun.jl`, `MachineCode.jl` | the calls of compiled functions, in the run process and in the test process |
 | `RandomProgram.jl`, `RandomLanguageProgram.jl`, `RandomEdit.jl` | random programs, and random changes of a text and of a definition |
-| `LanguageComparison.jl`, `QuestionComparison.jl`, `BinderComparison.jl`, `MergeComparison.jl`, `LoadComparison.jl`, `QueryComparison.jl`, `WholeTextComparison.jl`, `SystemComparison.jl`, `ServerComparison.jl`, `ExchangeComparison.jl`, `ExecutableComparison.jl`, `ConditionComparison.jl` | the random comparisons: of the language, of the kept answers of the compiler, of the names of things, of the merge, of the files in git, of the queries, of the edits with a whole text, of the whole system, of the two servers, of two servers that share a program through git, of the executables, and of the conditions and the declarations at the safety levels |
+| `LanguageComparison.jl`, `QuestionComparison.jl`, `BinderComparison.jl`, `MergeComparison.jl`, `LoadComparison.jl`, `QueryComparison.jl`, `WholeTextComparison.jl`, `SystemComparison.jl`, `ServerComparison.jl`, `ExchangeComparison.jl`, `ExecutableComparison.jl`, `ConditionComparison.jl`, `InstanceComparison.jl` | the random comparisons: of the language, of the kept answers of the compiler, of the names of things, of the merge, of the files in git, of the queries, of the edits with a whole text, of the whole system, of the two servers, of two servers that share a program through git, of the executables, of the conditions and the declarations at the safety levels, and of the instances with the REPL of Julia |
 | `CompilerFaults.jl` | random faults in the compiler, and the report of each one |
 | `Workers.jl`, `TestFiles.jl`, `run-test-file.jl` | not a helper of a test: the processes of the three commands, the list of the test files, and the run of one test file in a process |
 | `make-printable.jl` | writes `runtime/Printable.h` with the version of Julia that the tests compare with |
@@ -162,8 +163,8 @@ proof: 100 rounds, 2 with a difference, 124.8 s
   blocked 84200, changed 5610, compiled 19410, different 1, edits 9900, …
 ```
 
-A round has a seed of its own. `proof 1 --seed 1007` runs one round again alone. Only the first round with a difference shows
-what it printed. The second line has the sum of what the rounds counted, so it also shows what the random work reached.
+A round has a seed of its own. `proof 1 --seed 1007` runs one round again alone. The first round with a difference shows
+what it printed, and each other one names the file with what it printed. The second line has the sum of what the rounds counted, so it also shows what the random work reached.
 
 | Kind | One round | Run it after a change of |
 |---|---|---|
@@ -174,6 +175,7 @@ what it printed. The second line has the sum of what the rounds counted, so it a
 | `servers` | 300 commands: the server in the language gives the answers and the programs of the server in Julia | the server in the language, the interface of the store in the compiler |
 | `store` | 300 commands as `servers`: the compiler makes no answer that its search finds in the store, and a new store gives each answer of the kept one | the store of the server in the language, the records |
 | `exchange` | 60 steps: two servers edit one program in two copies of a git repository, and have the same program after each exchange | `save`, `load`, the merge |
+| `instances` | 50 requests to an instance, with edits by code, edits by the agent with `update`, crashes and kills: the variables and the branch are both from before or both from after each request, the outcome and the value are those of the REPL of Julia, and an edit by code gives the program and the test results of `set` | the instances, the tools of an agent, the request of the compiler |
 | `reader` | 11,000 texts: the reader agrees with the parser of Julia | the reader |
 | `printer` | 60 programs and 1,260 other layouts: the printed text gives the same tree again | the printer |
 | `language` | 20 programs give the results of stock Julia | the checker, the machine code |
@@ -227,6 +229,10 @@ see, such as `> 0` in place of `!= 0` for a count. A missed fault is a question 
 `julia --project test/run-measures.jl [<functions>] [--server julia|language]` measures the limits of the first plan with a real server and the
 real commands. The default is 10,000 functions and the server in Julia. The exit code is 1 when a limit does not hold. Other work on the machine
 makes the times longer, so a number of this command needs the load of the machine beside it.
+
+`julia --project test/run-measures.jl --tools` measures the limits of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md#11-the-proof-and-the-measures)
+in the server in the language: the queries, a request in an instance with 100 MB and with 1,000 MB, the memory of a new instance, and an edit of 100
+definitions by code against `set`.
 
 ## The variables of the tests
 

@@ -23,6 +23,7 @@
 #   texts      60 edits: the whole text of a program changes nothing, and a changed text gives the program of this text
 #   servers    300 commands: the server in the language gives the answers of the server in Julia
 #   store      300 commands as `servers`: the compiler makes no answer that its search finds in the store, and a new store gives each answer of the kept one
+#   instances  50 requests to an instance, with edits, crashes and kills: the variables and the branch are both from before or both from after the request, the values are those of the Julia REPL, and an edit by code is `set`
 #   exchange   60 steps: two servers edit one program in two copies of a git repository, and have the same program after each exchange
 #   reports    5 faults in the compiler: the report names the changed function, or one that calls it
 #   executables 20 programs: the file that the server builds gives for each call the output and the end of the code of the tests
@@ -53,6 +54,7 @@ const COMPARISONS = Dict(
     "queries" => ("QueryComparison", random -> compare_queries(random, 100)),
     "texts" => ("WholeTextComparison", random -> compare_whole_texts(random, 60)),
     "servers" => ("ServerComparison", random -> compare_servers(random, 300)),
+    "instances" => ("InstanceComparison", random -> compare_instances(random, 50)),
     "store" => ("ServerComparison", random -> compare_servers(random, 300; check_store = true)),
     "exchange" => ("ExchangeComparison", random -> compare_exchanges(random, 60)),
     "reports" => ("CompilerFaults", random -> check_random_reports(random, 5)),
@@ -80,8 +82,8 @@ function run_round(compare, seed)
 end
 
 """
-Run the rounds with some seeds in many processes. Print the seed of each round with a difference, and for the first one also what it
-printed. Return whether there is none.
+Run the rounds with some seeds in many processes. Print the seed of each round with a difference, for the first one also what it printed,
+and for each other one the file with what it printed. Return whether there is none.
 """
 function run_comparison(kind, seeds; process_count, limits...)
     counts, different_seeds = Dict{String,Int}(), String[]
@@ -92,7 +94,13 @@ function run_comparison(kind, seeds; process_count, limits...)
         mergewith!(+, counts, round_counts)
         isempty(fault) && all(name -> get(round_counts, name, 0) == 0, ("different", "faults")) && return
         println("seed $name: ", isempty(fault) ? "a difference" : fault, isempty(places) ? "" : ", at: " * join(places, ", "))
-        isempty(different_seeds) && show_output(output)
+        if isempty(different_seeds)
+            show_output(output)
+        elseif !isempty(output)
+            path = tempname(; cleanup = false)
+            write(path, output)
+            println("  what it printed is in $path")
+        end
         push!(different_seeds, name)
     end
     println(kind, ": ", length(seeds), " rounds, ", isempty(different_seeds) ? "no difference" : "$(length(different_seeds)) with a difference", ", ",

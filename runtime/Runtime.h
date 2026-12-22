@@ -208,6 +208,7 @@ const char *get_code(Program *program, int64_t offset);
 
 void prepare_calls(size_t memory_size);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
+int64_t read_processor_time(void);
 
 Machine make_machine(size_t size, void (*leave)(void));
 void set_c_address_bit(char *value);
@@ -230,6 +231,15 @@ void run_tests(const char *code_path);
 void run_functions(const char *code_path);
 void run_instance(const char *code_path);
 void print_value(char **table, int64_t type, const char *value, char **text, size_t *size);
+// The print of the value of a request, which the server cuts after it shows the names that the agent sees: the first and the last bytes of the
+// print, the bytes of the whole print, and for each slot how often the print wrote the name of its type.
+typedef struct {
+    char *start, *end;
+    size_t start_size, end_size, size;
+    int64_t *name_counts;
+} AnswerPrint;
+bool print_answer_value(char **table, int64_t slot_count, int64_t type, const char *value, int64_t time_end, AnswerPrint *print);
+void free_answer_print(AnswerPrint *print);
 // The shortest text of a float that reads back as the float, as `show` of Julia writes it with `is_typed`, and as `string` without it. A
 // `Float32` has the value of `value`, and its exponent comes after `exponent_mark`. The text has at most 32 bytes.
 size_t write_float_text(char *bytes, double value, bool is_single, bool is_typed, char exponent_mark);

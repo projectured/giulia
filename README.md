@@ -78,7 +78,7 @@ Each row says what a user of Giulia gets, and its state on 2026-12-20. The plans
 | ✅ | The queries `show`, `uses`, `list` and `compare`, and edits by text with the results of the tests in the answer | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), steps 2 and 3 |
 | ✅ | `giulia run` and instances: a program stays open, an agent evaluates code in it, and it takes the edits of its branch. A changed struct with old values in memory still needs a new start | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), steps 4 and 5 |
 | ✅ | Code of an agent reads and changes the program, with the same functions as the commands | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), step 6 |
-| 🔶 | The proof and the measures of the tools | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), step 7, on a branch |
+| 🔶 | The proof and the measures of the tools. The comparison with agents, and the limits of two measures, are open | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), step 7 |
 | ✅ | `giulia explain` names the first call that gives another result than in the last program where the test passed | [the compiler](plan/pending/the-compiler-compiles-itself.md), step 5 |
 | ✅ | The store keeps the version of each C library that a program uses | [the libraries](plan/done/the-store-keeps-the-version-of-each-library.md) |
 

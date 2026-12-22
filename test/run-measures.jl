@@ -5,9 +5,13 @@
 # when a limit does not hold. Other work on the machine makes the times longer.
 #
 #   julia --project test/run-measures.jl [<functions>] [--server julia|language]
+#   julia --project test/run-measures.jl [<functions>] --tools
 #
 # The server in Julia is the default. The server in the language must be built first, with `julia --project server/build.jl`. For it, the script
 # also measures the memory of the server alone, and of one more process of the tests and of the compiler.
+#
+# `--tools` measures the limits of the plan of the tools in the server in the language: the queries, a request in an instance with much memory, the
+# memory of a new instance, and an edit by code against `set`. Each number is the median of 100.
 
 import Giulia
 
@@ -15,8 +19,10 @@ const PROJECT = dirname(Base.active_project())
 
 include("Example.jl")
 
-const SERVER = "--server" in ARGS ? ARGS[findfirst(==("--server"), ARGS) + 1] : "julia"
+const IS_TOOLS = "--tools" in ARGS
+const SERVER = "--server" in ARGS ? ARGS[findfirst(==("--server"), ARGS) + 1] : IS_TOOLS ? "language" : "julia"
 SERVER in ("julia", "language") || error("the server is `julia` or `language`")
+IS_TOOLS && SERVER != "language" && error("only the server in the language has instances")
 const COUNT_ARGUMENT = findfirst(argument -> all(isdigit, argument), ARGS)
 const FUNCTION_COUNT = COUNT_ARGUMENT === nothing ? 10000 : parse(Int, ARGS[COUNT_ARGUMENT])
 const CYCLE_COUNT, REPORT_COUNT, PROGRAM_COUNT, PAGE_SIZE = 100, 20, 16, 4096
@@ -203,10 +209,10 @@ function measure_git(program)
 end
 
 """
-Ask each query many times, about a program with another branch that has 100 other definitions. Return the median times. `list` with a text reads the text of
-each definition.
+Ask each query `count` times and 5 more, about a program with another branch that has 100 other definitions. Return the median times. `list` with a text
+reads the text of each definition.
 """
-function measure_queries(program)
+function measure_queries(program; count = REPORT_COUNT)
     with_server_process() do folder, _
         edit_program(folder, "set"; input = program)
         run_command(folder, "branch", "other", "main")
@@ -215,7 +221,7 @@ function measure_queries(program)
         queries = [("show", "main", "wrap"), ("show", "main", "wrap", "State", "work_1"), ("uses", "main", "wrap"), ("list", "main"), ("list", "main", "--in", "main.gl"),
                    ("list", "main", "position"), ("compare", "main", "other")]
         return map(queries) do query
-            answers = [@timed(run_command(folder, query...)) for _ in 1:5+REPORT_COUNT]
+            answers = [@timed(run_command(folder, query...)) for _ in 1:5+count]
             occursin("\"error\"", last(answers).value) && push!(FAILURES, "a query has an error: $(last(answers).value)")
             return join(query, ' ') => 1000get_median([answer.time for answer in answers[6:end]])
         end
@@ -358,9 +364,114 @@ end
 
 const FAILURES = String[]
 
+# The measures of the plan of the tools.
+
+const TOOL_COUNT, WORK_COUNT = 100, 100
+
+"Send code to an instance, and return the answer. A request that does not pass does not measure what it must."
+function evaluate_code(folder, instance, code)
+    answer = run_command(folder, "evaluate", instance, "-", "--time", "600"; input = code)
+    occursin("\"outcome\": \"passed\"", answer) || push!(FAILURES, "a request does not pass: $(first(answer, 500))")
+    return answer
+end
+
+const ROWS_PROGRAM = """
+    function make_rows(count::Int)
+        rows = Vector{Int}[]
+        for index in 1:count
+            row = Int[]
+            for place in 1:131072
+                push!(row, place)
+            end
+            push!(rows, row)
+        end
+        return rows
+    end
+    """
+
+"""
+Make an instance whose variable `rows` holds `megabytes` MB, and ask it many times for a new expression, which compiles. Return the median time of
+`evaluate`, and the memory of the instance as `instances` gives it.
+"""
+function measure_instance_requests(megabytes)
+    with_server_process() do folder, _
+        edit_program(folder, "set"; input = ROWS_PROGRAM)
+        run_command(folder, "start", "main", "work")
+        evaluate_code(folder, "work", "rows = make_rows($megabytes)")
+        times = [@elapsed(evaluate_code(folder, "work", "length(rows) + $index")) for index in 1:5+TOOL_COUNT]
+        memory = parse(Int, match(r"\"memory\": (\d+)", run_command(folder, "instances"))[1])
+        return 1000get_median(times[6:end]), memory
+    end
+end
+
+"Start many instances, one after the other. Return the median of the memory in kB that each one has alone after its start."
+function measure_instance_memory()
+    with_server_process() do folder, _
+        edit_program(folder, "set"; input = EXAMPLE)
+        sizes = map(1:5+TOOL_COUNT) do index
+            answer = run_command(folder, "start", "main", "i$index")
+            size = sum(read_private_sizes(parse(Int, match(r"\"process\": (\d+)", answer)[1])))
+            run_command(folder, "stop", "i$index")
+            return size
+        end
+        return get_median(sizes[6:end])
+    end
+end
+
+make_work_text(index, limit) = "function work_$index(x::Int)\n    return x + $(index + limit)\nend\n"
+
+# `WORK_COUNT` functions, a test that calls each one, and the function that gives the text of one of them with a limit, as `make_work_text` does.
+const WORK_PROGRAM = EXAMPLE * join(make_work_text(index, 0) for index in 1:WORK_COUNT) *
+                     "function test_works()\n    return $(join(("work_$index(0)" for index in 1:WORK_COUNT), " + ")) > 0\nend\n" *
+                     read(joinpath(PROJECT, "compiler", "Text.gl"), String) * """
+                     function make_work_text(index::Int, limit::Int)
+                         return combine_texts(["function work_", make_number_text(index), "(x::Int)\\n    return x + ", make_number_text(index + limit), "\\nend\\n"])
+                     end
+                     """
+
+"""
+Edit `WORK_COUNT` functions many times: by code in an instance, and by `set` with the same texts. Each edit gives each function a new limit, so each one
+compiles and runs the test. Return the median times of both.
+"""
+function measure_code_edits()
+    with_server_process() do folder, _
+        edit_program(folder, "set"; input = WORK_PROGRAM)
+        run_command(folder, "start", "main", "work")
+        times = map(1:5+TOOL_COUNT) do index
+            code = "for index in 1:$WORK_COUNT\n    set_text!(program, make_work_text(index, $(2index)))\nend\n"
+            code_time = @elapsed answer = run_command(folder, "evaluate", "work", "-"; input = code)
+            found = match(r"\"edit\": \{\"program\": (\d+)", answer)
+            found === nothing && (push!(FAILURES, "an edit by code did not take effect: $(first(answer, 500))"); return code_time, 0.0)
+            set_time = @elapsed edit_program(folder, "set"; input = join(make_work_text(work, 2index + 1) for work in 1:WORK_COUNT), from = found[1])
+            run_command(folder, "update", "work")
+            return code_time, set_time
+        end
+        return 1000get_median(first.(times[6:end])), 1000get_median(last.(times[6:end]))
+    end
+end
+
 function report(name, value, limit, unit)
     value <= limit || push!(FAILURES, name)
     println(rpad(name, 78), lpad(value, 8), " ", rpad(unit, 7), "limit ", limit, value <= limit ? "" : ", which does not hold")
+end
+
+if IS_TOOLS
+    println("the plan of the tools, in the server in the language; load of the machine: ", round(Sys.loadavg()[1]; digits = 1), " of ", Sys.CPU_THREADS,
+            " hardware threads")
+    for (query, time) in measure_queries(last(make_large_programs()[2]); count = TOOL_COUNT)
+        report("1. `$query`, $FUNCTION_COUNT functions", round(time; digits = 1), 10, "ms")
+    end
+    for (number, megabytes, limit) in ((2, 100, 20), (3, 1000, 100))
+        local time, memory = measure_instance_requests(megabytes)
+        report("$number. `evaluate` of a new expression in an instance with $megabytes MB, with its compile", round(time; digits = 1), limit, "ms")
+        println("   the instance has $memory in the field `memory` of `instances`")
+    end
+    report("4. memory that a new instance has alone", measure_instance_memory(), 512, "kB")
+    code_time, set_time = measure_code_edits()
+    report("5. an edit of $WORK_COUNT definitions by code, more than `set` with the same texts", round(code_time - set_time; digits = 1), 20, "ms")
+    println("   by code ", round(code_time; digits = 1), " ms, by `set` ", round(set_time; digits = 1), " ms")
+    isempty(FAILURES) || (println("does not hold: ", join(FAILURES, "; ")); exit(1))
+    exit(0)
 end
 
 println("the server in ", SERVER == "julia" ? "Julia" : "the language", "; load of the machine: ", round(Sys.loadavg()[1]; digits = 1), " of ",

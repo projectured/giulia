@@ -1,6 +1,6 @@
 # The commands of the instances in the server in the language: `start`, `evaluate`, `forget`, `stop` and `instances`.
 
-load_helpers("NewServerUse")
+load_helpers("InstanceUse", "NewServerUse")
 
 const INSTANCE_COMMAND_PROGRAM = """
     mutable struct Table
@@ -171,6 +171,36 @@ const PLACES_PROGRAM = """
     end
     """
 
+"A program whose values have long prints."
+const LONG_PRINT_PROGRAM = """
+    mutable struct Node
+        next::Vector{Node}
+    end
+
+    # A text of `count` copies of `part`.
+    function repeat_text(part::String, count::Int)
+        bytes = UInt8[]
+        for copy_number in 1:count
+            for index in 1:ncodeunits(part)
+                push!(bytes, codeunit(part, index))
+            end
+        end
+        return String(copy(bytes))
+    end
+
+    # A node with `levels` levels of nodes under it. The two next nodes of a node are one node, so the print has 2^levels nodes.
+    function make_shared_node(levels::Int)
+        node = Node(Node[])
+        for level in 1:levels
+            next = Node[]
+            push!(next, node)
+            push!(next, node)
+            node = Node(next)
+        end
+        return node
+    end
+    """
+
 "A program whose variables can hold values of open types: a variable or a field of an open type can hold each struct below its type."
 const OPEN_PLACES_PROGRAM = """
     abstract type Shape end
@@ -302,66 +332,6 @@ function with_instance_server(action; program = INSTANCE_COMMAND_PROGRAM, settin
         end
     end
 end
-
-"""
-Read a value of JSON from a text, from the place `place` on: an object, a list, a text, a whole number, `true`, `false` or `null`. Return the value and the
-place after it.
-"""
-function read_json_value(text, place = 1)
-    place = something(findnext(!isspace, text, place), place)
-    character = text[place]
-    if character == '{' || character == '['
-        is_object = character == '{'
-        values = is_object ? Dict{String,Any}() : Any[]
-        place = something(findnext(!isspace, text, place + 1), place + 1)
-        while text[place] != (is_object ? '}' : ']')
-            if is_object
-                key, place = read_json_value(text, place)
-                place = findnext(==(':'), text, place) + 1
-                values[key], place = read_json_value(text, place)
-            else
-                value, place = read_json_value(text, place)
-                push!(values, value)
-            end
-            place = something(findnext(!isspace, text, place), place)
-            text[place] == ',' && (place = something(findnext(!isspace, text, place + 1), place + 1))
-        end
-        return values, place + 1
-    elseif character == '"'
-        bytes = IOBuffer()
-        place += 1
-        while text[place] != '"'
-            if text[place] == '\\'
-                escape = text[place + 1]
-                if escape == 'u'
-                    print(bytes, Char(parse(Int, text[place+2:place+5]; base = 16)))
-                    place += 6
-                else
-                    print(bytes, get(Dict('n' => '\n', 't' => '\t'), escape, escape))
-                    place += 2
-                end
-            else
-                print(bytes, text[place])
-                place = nextind(text, place)
-            end
-        end
-        return String(take!(bytes)), place + 1
-    end
-    last = something(findnext(in(",]} \n"), text, place), ncodeunits(text) + 1)
-    word = text[place:prevind(text, last)]
-    return (word == "true" ? true : word == "false" ? false : word == "null" ? nothing : parse(Int, word)), last
-end
-
-"The answer of a command as JSON, with its exit code as `code`."
-function read_json_answer((code, text))
-    answer = first(read_json_value(text))
-    answer isa AbstractDict || error("the answer is no object: $text")
-    answer["code"] = code
-    return answer
-end
-
-"Send a command and read its answer as JSON."
-ask_json(send, arguments...; input = "") = read_json_answer(send(arguments...; input))
 
 "Give `main` a new program, and return its number."
 function set_program!(send, text)
@@ -594,8 +564,56 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             @test (answer["code"], answer["outcome"]) == (1, "time_over")
             @test 900 <= answer["milliseconds"] < 5000
             @test first(send("evaluate", "a", "1", "--time", "0")) != 0
+            @test ask_json(send, "evaluate", "a", "-", "--time", "5"; input = "take_step(6)")["value"] == "1"
             answer = ask_json(send, "update", "nobody")
             @test (answer["code"], answer["error"]) == (1, "there is no instance nobody")
+        end
+    end
+
+    @testset "the answer shows at most 10,000 bytes of a print, and the print counts in the time of the request" begin
+        with_instance_server(; program = LONG_PRINT_PROGRAM) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            value(code) = ask_json(send, "evaluate", "a", code)["value"]
+            @test value("make_shared_node(1)") == "Node(Node[Node(Node[]), Node(Node[])])"
+            @test value("repeat_text(\"a\", 9998)") == "\"" * "a"^9998 * "\""
+            @test value("repeat_text(\"a\", 9999)") == "\"" * "a"^4999 * " ⋯ 51 bytes ⋯ " * "a"^4949 * "\""
+            # The start and the end hold only whole characters.
+            @test value("repeat_text(\"é\", 6000)") == "\"" * "é"^2499 * " ⋯ 2054 bytes ⋯ " * "é"^2474 * "\""
+            # The instance sends a print of at most 110,044 bytes whole, and a longer one as its start and its end.
+            for count in (40000, 100000)
+                @test value("repeat_text(\"ab\", $count)") == cut_answer_text(repr("ab"^count))
+            end
+            variables() = sort([variable["name"] for variable in only(ask_json(send, "instances")["instances"])["variables"]])
+            answer = ask_json(send, "evaluate", "a", "node = make_shared_node(60)\nnode", "--time", "1")
+            @test (answer["code"], answer["outcome"], haskey(answer, "value")) == (1, "time_over", false)
+            @test variables() == ["program"]
+            @test ask_json(send, "evaluate", "a", "kept = make_shared_node(60)\n1")["value"] == "1"
+            answer = ask_json(send, "evaluate", "a", "kept", "--time", "1")
+            @test (answer["code"], answer["outcome"]) == (1, "time_over")
+            @test 900 <= answer["milliseconds"] < 5000
+            @test variables() == ["kept", "program"]
+            @test value("length(kept.next)") == "2"
+        end
+    end
+
+    @testset "a long print shows the names that the program has now" begin
+        with_instance_server(; program = LONG_PRINT_PROGRAM) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            value(code) = ask_json(send, "evaluate", "a", code)["value"]
+            # The print of `make_shared_node(levels)` in Julia, with `name` as the name of the struct.
+            show_node(name, levels) = levels == 0 ? "$name($name[])" : (inner = show_node(name, levels - 1); "$name($name[$inner, $inner])")
+            @test value("kept = make_shared_node(13)\nkept") == cut_answer_text(show_node("Node", 13))
+            old_name = "Node"
+            # The print of the instance has a long number of 11 bytes for each name, so the first name is shorter than it, and the second one longer.
+            for name in ("N", "NodeWithALongName")
+                @test ask_json(send, "rename", "main", old_name, name)["code"] == 0
+                @test ask_json(send, "update", "a")["code"] == 0
+                old_name = name
+                for levels in (8, 10, 11, 13)
+                    @test value("make_shared_node($levels)") == cut_answer_text(show_node(name, levels))
+                end
+                @test value("kept") == cut_answer_text(show_node(name, 13))
+            end
         end
     end
 

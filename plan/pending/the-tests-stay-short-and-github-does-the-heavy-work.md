@@ -263,7 +263,7 @@ of the owner.
     difference is the shell before Julia, and it is the same in each round.
   - `Endless.jl` of `WorkersTest` waits in C in its loop, so its count no longer depends on the speed of the machine. The first form of this
     change showed a second fault of the runner: when a job ended just at its time limit, the question to its input stopped the whole runner with
-    `EPIPE`. `ask_for_tasks` now accepts a job without input. `WorkersTest` passed 3 times of 3.
+    `EPIPE`. `ask_for_waiting_tasks` accepts a job without input; the plan of the tools found the same fault and has the same function. `WorkersTest` passed 3 times of 3.
   *Part 3, the budget in the test command (done 2026-12-21):*
   - `TestFiles.jl` has `BUDGET` (3,300 G), `FILE_SHARE` (10 %, and 13 % since decision 4), `FULL_SHARE` (90 %) and `describe_budget`, beside the list of the files
     (P3). The runner has `instruction_limit`, a limit of a job beside the time and the memory, and `runtests.jl` gives it this share of
@@ -302,6 +302,14 @@ of the owner.
   - `ProgramRunTest` makes one random program in place of two, because the comparison `programs` does the large rounds: 2.8 % in place of
     3.3 %. The round of `BuildTest` stays, because a smaller one saves nearly nothing and never reaches a refused build.
   - All files need 91.4 %, and `TEST_FILES` has the order of the new times.
+  - 10 runs of all files beside other work, with 3.8 to 9.6 cores of it: each one passed, in 49.0 to 56.1 s.
+  *Part 7, the merge of `main` with the proof of the tools (07ae1a5, 2026-12-22):*
+  - The 40th file, `InstanceComparisonTest`, and the new checks of the instances need about 4 % of the budget.
+  - **Open:** `CloneTest` needs 14.2 % now, over the limit of 13 %, and all files need 99.9 %. The seed in git is older than the compiler of
+    this commit, so the clone needs 3 rounds in place of 2. That is the normal state after a change of the compiler, because a new seed is
+    needed only when the server uses a new part of the language. The 11.8 % of decision 4 came from a commit with a new seed.
+    A form with one clone needs 8.2 % in this state. It compares the code of the store with what `write-seed` writes, and starts the same store
+    a second time. It does not start a clone from the written seed. Decision 3 keeps the second clone, so the owner decides.
   *Done when* measures 1 to 3 hold, and `CLAUDE.md` and the testing guide have the rule of the budget.
 - [ ] **Step 3: the probe on GitHub.** A workflow with a start by hand, on a branch that the owner lets me push. It installs what the README
   names and runs all test files.

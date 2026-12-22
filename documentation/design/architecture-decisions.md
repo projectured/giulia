@@ -2454,6 +2454,32 @@ end
   `questions` compares the fields of each summary and the fact of methods that declare the two words: 8 rounds give no difference in 5,409,253
   answers. The costs are from [declaration-costs.jl](../../probe/declaration-costs.jl).
 
+## 124. The answer of a request shows at most 10,000 bytes of the print of its value
+
+**Built** in step 7 of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md) ([Print.c](../../runtime/Print.c),
+[instance.md](../package/runtime/instance.md)). **The owner, on proposals of the assistant**, on 2026-12-20: the bound, and then the cut in the
+server, so that the names of decision 114 stay as they are. The print of a value stays the print of `repr` in Julia. The answer of `evaluate` shows the whole print when it has at most 10,000 bytes. A longer print shows its first 5,000 bytes, ` ⋯ n bytes ⋯ `
+and its last 4,950 bytes, with whole UTF-8 characters.
+
+- **The time:** the print counts in the processor time of the request. A print that does not end in time stops the request with `time_over`, and
+  the request takes no effect.
+- **The names:** the instance prints the names with the long numbers of things, as
+  [decision 114](#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table) says, and the server cuts the print after it
+  shows the names of now. A long number has 11 bytes and a name at least 1 byte, so the instance keeps the first and the last 55,022 bytes of
+  the print. It sends them with the bytes of the whole print, and with each name of a type that the print wrote and how often it wrote it. The
+  server finds the size of the whole print with names from these counts, so it looks up each name once.
+- **Why:** the answer is the screen of the agent. The REPL of Julia shows the start and the end of a long text on its screen, in the same form.
+  Code that reads a value gets the whole value, as in Julia. A value whose print never ends, such as a value that holds one part in 2^60 places,
+  stops as Ctrl-C stops the print in the REPL.
+- **Rejected:** a limit in the print itself, as `:limit` of Julia does for an array. The print would then differ from the print of `repr`. Also
+  rejected: no limit. An answer of 155 MB then takes minutes, and an agent can not read it. Also rejected: the names that the agent sees in the
+  instance, with each request, and with `update` or each request for the types below an open type. A kept result would then keep the names of
+  its run, and each new kind of value that prints a name would need its own way into the instance.
+- **Cost:** the instance reads the clock after each 4,096 values that it prints, keeps up to 110,044 bytes of a print and a count for each slot,
+  and sends them to the server. The middle of a long print is not in the answer, and an agent reads it with code.
+- **Shown by:** the tests "the answer shows at most 10,000 bytes of a print, and the print counts in the time of the request" and "a long print
+  shows the names that the program has now" of [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl).
+
 ## Open decisions
 
 | Question | Used now |
