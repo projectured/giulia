@@ -19,11 +19,13 @@ end
 
 """
 Call a function with a function that sends a command to a new server, the process of the server and the folder of its store. `holders` and `pause` are
-the settings `GIULIA_HOLDERS` and `GIULIA_HOLDER_PAUSE` of the server, and `nothing` leaves a setting out.
+the settings `GIULIA_HOLDERS` and `GIULIA_HOLDER_PAUSE` of the server, and `nothing` leaves a setting out. With `searches_seldom`, the server searches for
+free memory as the one of an agent, and not after each 100 values.
 """
-function with_holders(action; holders = nothing, pause = nothing, seed = 0)
+function with_holders(action; holders = nothing, pause = nothing, seed = 0, searches_seldom = false)
+    memory_settings = searches_seldom ? [name => nothing for name in ("GIULIA_SEARCH_EACH", "GIULIA_MOVE_ALL", "GIULIA_CHECK_MEMORY")] : []
     mktempdir() do folder
-        server = withenv(() -> start_new_server(folder; seed), "GIULIA_HOLDERS" => holders, "GIULIA_HOLDER_PAUSE" => pause)
+        server = withenv(() -> start_new_server(folder; seed), "GIULIA_HOLDERS" => holders, "GIULIA_HOLDER_PAUSE" => pause, memory_settings...)
         try
             action((arguments...; input = "") -> send_command(folder, arguments...; input), server, folder)
         finally
@@ -32,6 +34,20 @@ function with_holders(action; holders = nothing, pause = nothing, seed = 0)
         end
     end
 end
+
+"Send a request to a server and return its connection. The agent of the command always waits for its answer, and a test here must not."
+function start_request(folder, arguments...)
+    text = join(argument * '\0' for argument in arguments)
+    connection = Sockets.connect(joinpath(folder, "socket"))
+    write(connection, sizeof(text), length(arguments), text)
+    return connection
+end
+
+"The files that a process has open."
+list_open_files(process) = [something(tryreadlink("/proc/$process/fd/$file"), "") for file in readdir("/proc/$process/fd")]
+
+"The memory in MB that a process has and that no file has."
+read_own_memory(process) = parse(Int, match(r"RssAnon:\s+(\d+)", read("/proc/$process/status", String))[1]) ÷ 1024
 
 "The program of a branch in the answer of `show`."
 read_program(send, branch) = parse(Int, match(r"^# program (\d+)", last(send("show", branch)))[1])
@@ -94,22 +110,105 @@ end
 
     @testset "a holder keeps no connection to the store, and its files stay as many after many edits" begin
         with_holders() do send, server, folder
-            list_files(holder) = [something(tryreadlink("/proc/$holder/fd/$file"), "") for file in readdir("/proc/$holder/fd")]
             set_limit(limit) = @test first(send("set", "main"; input = replace(EXAMPLE, "< 100" => "< $limit"))) == 0
             send("set", "main"; input = EXAMPLE), set_limit(50)
             @test wait_until(() -> has_one_holder(server))
-            files = list_files(only(list_holders(server)))
+            files = list_open_files(only(list_holders(server)))
             foreach(set_limit, 51:60)
             @test wait_until(() -> has_one_holder(server))
-            @test length(list_files(only(list_holders(server)))) == length(files)
+            @test length(list_open_files(only(list_holders(server)))) == length(files)
             @test !any(file -> contains(file, "store.sqlite"), files)
+        end
+    end
+
+    @testset "a holder answers a read after a refused read and after a fault in a read" begin
+        # The server has one holder, so a request to the other branch would end the holder of main.
+        with_holders(; holders = "1") do send, server, folder
+            send("set", "main"; input = EXAMPLE), send("branch", "agent-a", "main"), send("set", "agent-a"; input = "const A = 1")
+            shown = send("show", "main")
+            @test wait_until(() -> has_one_holder(server))
+            holder = only(list_holders(server))
+            @test startswith(last(shown), "# program 2")
+            files = sort!(list_open_files(holder))
+            @test send("show", "main", "nothing_here") == (1, "{\"error\": \"the program has no nothing_here\"}\n")
+            mktempdir() do other
+                write(joinpath(other, "main.gl"), "const OTHER = 1\n")
+                @test contains(last(send("save", "main", other)), "no `giulia save` wrote the files")
+            end
+            @test send("show", "main") == shown && list_holders(server) == [holder]
+            # A program without a check is a fault of the store. The holder of main reads it for the comparison.
+            database = Giulia.open_database(joinpath(folder, "store.sqlite"))
+            number = only(only(run_query!(database, "SELECT program FROM branches WHERE name = 'agent-a'")))
+            run_query!(database, "DELETE FROM checks WHERE program = $number")
+            Giulia.close_database!(database)
+            code, answer = send("compare", "main", "agent-a")
+            @test code == 1 && contains(answer, "a fault in the server: ") && contains(answer, "the store has no check of the program $number")
+            @test send("show", "main") == shown && first(send("list", "main")) == 0 && list_holders(server) == [holder]
+            @test wait_until(() -> sort!(list_open_files(holder)) == files)
+            @test first(send("set", "main"; input = "const AFTER = 1")) == 0
+        end
+    end
+
+    @testset "an agent that does not read its answer, or that leaves, stops no other request" begin
+        with_holders() do send, server, folder
+            # The answer is longer than what a connection holds.
+            long = "const LONG = \"$("long "^200_000)\"\n"
+            send("set", "main"; input = EXAMPLE), send("set", "main"; input = long)
+            shown = last(send("show", "main"))
+            @test wait_until(() -> has_one_holder(server))
+            holder = only(list_holders(server))
+            count_files() = length(list_open_files(getpid(server)))
+            before = count_files()
+            slow = start_request(folder, "show", "main")
+            @test contains(last(send("show", "main", "wrap")), "function wrap") && list_holders(server) == [holder]
+            @test String(read(slow)) == "0" * shown
+            for request in (("show", "main"), ("list", "main"), ("show", "main", "wrap"))
+                close(start_request(folder, request...))
+                @test last(send("show", "main")) == shown
+            end
+            # An agent that leaves in its read ends the holder, and the next request makes a new one.
+            @test wait_until(() -> first(send("show", "main", "wrap")) == 0 && has_one_holder(server) && count_files() == before)
+        end
+    end
+
+    @testset "a holder does not grow with each edit" begin
+        with_holders() do send, server, folder
+            # Each edit gives the store 100 new texts, and the server compiles only one new function.
+            make_functions(limit) = join("function work_$index(x::Int)\n    return x + $(index + limit)\nend\n" for index in 1:100)
+            foreach(limit -> send("set", "main"; input = make_functions(limit)), 1:15)
+            @test wait_until(() -> has_one_holder(server) && read_own_memory(only(list_holders(server))) < 50)
+        end
+        # The server checks the program after each edit of a request by code, so each request leaves 100 texts of the code of the test.
+        with_holders() do send, server, folder
+            make_function(index, limit) = "function work_$index(x::Int)\n    return x + $(index + limit)\nend\n"
+            send("set", "main"; input = join(make_function(index, 0) for index in 1:200) *
+                                        "function test_works()\n    return $(join(("work_$index(0)" for index in 1:200), " + ")) > 0\nend\n")
+            send("start", "main", "work")
+            for limit in 1:5
+                answer = last(send("evaluate", "work", "-"; input = join("set_text!(program, $(repr(make_function(index, limit))))\n" for index in 1:100)))
+                @test contains(answer, "\"edit\": {\"program\": ")
+            end
+            @test wait_until(() -> has_one_holder(server) && read_own_memory(only(list_holders(server))) < 50)
+        end
+    end
+
+    @testset "1,000 reads take no more memory of a holder than its next search" begin
+        with_holders(; searches_seldom = true) do send, server, folder
+            # The reads take about 290 MB. After 256 MB the machine searches by itself, and it keeps the free pages for the run. The holder must give them back.
+            send("set", "main"; input = EXAMPLE * join("function work_$index(x::Int)\n    return x + $index\nend\n" for index in 1:1300)), send("show", "main")
+            @test wait_until(() -> has_one_holder(server))
+            holder = only(list_holders(server))
+            answers = Set{String}()
+            foreach(_ -> push!(answers, String(read(start_request(folder, "list", "main", "position")))), 1:1000)
+            @test length(answers) == 1 && list_holders(server) == [holder]
+            @test wait_until(() -> read_own_memory(holder) < 120)
         end
     end
 
     @testset "the server closes a connection that ends before its request" begin
         with_holders() do send, server, folder
             send("show", "main")
-            count_files() = length(readdir("/proc/$(getpid(server))/fd"))
+            count_files() = length(list_open_files(getpid(server)))
             @test wait_until(() -> !any(process -> process.name == "request", list_process_tree(getpid(server))))
             before = count_files()
             # Three bytes, and a header whose arguments do not come.
@@ -150,13 +249,17 @@ end
                     @test wait_until(() -> has_one_holder(server))
                     old = only(list_holders(server))
                     send_other("set", "main"; input = replace(EXAMPLE, "< 100" => "< 50")), send_other("save", "main", files), commit_folder(files)
-                    # A copy of the server answers `load`, and the holder of main has the old program.
+                    # A copy of the server answers `load`, and the holder of main has the old program until its next read.
                     @test contains(last(send("load", files, "main")), "\"commits\": 1")
                     @test contains(last(send("show", "main", "wrap")), "< 50")
-                    @test wait_until(() -> !(old in list_holders(server)))
+                    @test list_holders(server) == [old]
+                    # An edit finds the old program too, and a new holder comes after it.
+                    send_other("set", "main"; input = "const THIRD = 3"), send_other("save", "main", files), commit_folder(files)
+                    send("load", files, "main")
                     @test first(send("set", "main"; input = "function new_one()\n    return 1\nend\n")) == 0
                     text = last(send("show", "main"))
-                    @test contains(text, "< 50") && contains(text, "new_one()")
+                    @test contains(text, "< 50") && contains(text, "new_one()") && contains(text, "THIRD")
+                    @test wait_until(() -> !(old in list_holders(server)))
                 end
                 # Another branch at the place of a deleted one.
                 send("branch", "agent-a", "main")

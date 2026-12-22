@@ -156,7 +156,8 @@ question for a callee. Only a method asks for the set of its function.
 - **Stock Julia** runs a program without its sets. The three forms are correct Julia, and
   [ConditionChecks.jl](../../src/ConditionChecks.jl) takes them away, as it does with `declares`.
 - **The words `keeps` and `restrictions`** can then be the name of no variable and no function, as `declares`.
-- **The store** gets the part `keeps` and a new form, and the seed is made again.
+- **The store** gets the part `keeps` and another computed table `contents`, and the seed is made again. The part has a number below 100, so an older server gives an
+  error at the use of a method with a set ([the four rules](a-store-takes-a-new-version-of-giulia.md#2-what-is-decided)).
 - **Limits:** a method with keywords has no `keeps` of its own, as it has no `declares`, but the set of its function covers it. A struct has no set for its
   methods, and each of these methods can have one.
 
@@ -219,7 +220,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   1. *The probe,* before any other code. **Done on 2026-12-22, [section 14](#14-the-results-of-the-probe).** The assistant writes a set for 50 methods of the compiler, at random with a fixed seed, from their names, arguments and
      comments, without their bodies. The probe then compares each set with the facts, for each word: right, broken by the method, or true but not shown by the
      compiler. This measures the assumption that an agent knows which set is enough.
-  2. *The text and the store:* the three forms, the part `keeps`, its merge, and the new form of the store.
+  2. *The text and the store:* the three forms, the part `keeps`, its merge, and the computed table `contents`.
   3. *The rule:* the mark of a promise in the summary, the fact `exact_types`, the rule with its errors, and `explain --facts`.
   4. *The proof,* the measures and the seed.
 

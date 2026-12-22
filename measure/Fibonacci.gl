@@ -1,0 +1,19 @@
+# Calls of a small function, after `fib` of the micro benchmarks of Julia. A round computes the Fibonacci number of 20 or 21 with two calls
+# for each step, about 29,000 calls.
+
+function compute_fibonacci(n::Int)::Int
+    if n < 2
+        return n
+    end
+    return compute_fibonacci(n - 1) + compute_fibonacci(n - 2)
+end
+
+function run_fibonacci(arguments::Vector{String})::Int
+    rounds = read_round_count(arguments)
+    total = 0
+    for round in 1:rounds
+        total = total + compute_fibonacci(20 + rem(round, 2))
+    end
+    write_number(total)
+    return 0
+end

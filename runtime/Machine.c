@@ -16,6 +16,7 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
+#include <time.h>
 #include <unistd.h>
 
 // After a run, the process keeps this much memory for the next one.
@@ -1212,6 +1213,9 @@ typedef struct {
     char *moved_next, *moved_end;       // the free part of the page that gets the moved values
     int64_t moved_page;
     const char *stack_end;              // the highest address of the stack of the run
+    const char *report_path;            // the setting `GIULIA_SEARCH_REPORT`: the file of the report about the searches, or NULL
+    int64_t search_count;               // with a report: the searches since the start of the process
+    int64_t longest_search;             // and the time of the longest one in ns
     const char *const *held_words;      // words outside of the stack that count as those of the stack: the variables of an instance
     int64_t held_word_count;
 } Memory;
@@ -1634,11 +1638,37 @@ static __attribute__((noinline)) void clear_stack(void) {
     explicit_bzero(area, sizeof area);
 }
 
+// The time of a clock that only goes forward, in ns.
+static int64_t read_clock(void) {
+    struct timespec time;
+    clock_gettime(CLOCK_MONOTONIC, &time);
+    return (int64_t)time.tv_sec * 1000000000 + time.tv_nsec;
+}
+
 // The frames of the search lie where a function that returned had its frames. The stack below is clear first, so that an old address there does not
 // keep a dead value alive.
 static __attribute__((noinline)) void search_memory(char **table) {
+    int64_t start = memory.report_path ? read_clock() : 0;
     clear_stack();
     search_pages(table);
+    if (memory.report_path) {
+        int64_t time = read_clock() - start;
+        memory.search_count++;
+        if (time > memory.longest_search) memory.longest_search = time;
+    }
+}
+
+// With the setting `GIULIA_SEARCH_REPORT`, adds a line about the searches of this process to the file that the setting names:
+//
+//   searches 14 longest_ns 1873201
+//
+// It is a function for `atexit`, so it changes no exit code. A program that starts another executable gives it the setting, and each one adds its
+// own line.
+void report_searches(void) {
+    if (!memory.report_path) return;
+    FILE *file = fopen(memory.report_path, "a");
+    if (file) fprintf(file, "searches %" PRId64 " longest_ns %" PRId64 "\n", memory.search_count, memory.longest_search);
+    if (!file || fclose(file) != 0) fprintf(stderr, "cannot write the report about the searches to %s\n", memory.report_path);
 }
 
 // A `ccall` gives C the address of a text or of the elements of an array. The bit goes only into the memory of the run: a constant text lies in
@@ -1812,6 +1842,7 @@ void prepare_pages(size_t size, void (*leave)(void)) {
     memory = (Memory){.is_used = true, .is_checked = checked != NULL, .values_between_searches = read_count(each),
                       .checks_between_searches = read_count(getenv("GIULIA_SEARCH_EACH_CHECKS")),
                       .move_below = getenv("GIULIA_MOVE_ALL") ? PAGE_SIZE + 1 : PAGE_SIZE / 2, .region = machine.region,
+                      .report_path = getenv("GIULIA_SEARCH_REPORT"),
                               .size = size, .page_room = size / PAGE_SIZE};
     memory.pages = map_memory(memory.page_room * sizeof *memory.pages + 1, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     memory.marks = map_memory(size / 64 + 8, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
@@ -1861,6 +1892,18 @@ void start_run(Program *program, const char *stack_end) {
     fixed_count = 0;
 }
 
+// Search for free memory between two runs of an instance, and give the system each free page, also those that the next run would take. No run has a value on
+// a stack then, so the words of `hold_words` and the values whose address C keeps say what lives. A process that was just copied does this: it shares each
+// page with the other process, and a page that it keeps costs memory when the other one writes into it. The work of the search is done after it, and its list
+// can have 8 bytes for each value, so its pages go back too.
+void search_kept_region(Program *program) {
+    if (!memory.is_used || !has_kept_run) return;
+    memory.stack_end = NULL;
+    search_memory(program->table);
+    give_back_pages(0);
+    madvise(memory.work, memory.size / 2, MADV_DONTNEED);
+}
+
 // The count of the values whose address C keeps.
 int64_t get_fixed_count(void) { return fixed_count; }
 
@@ -1879,6 +1922,18 @@ size_t get_used_memory(void) {
     for (int64_t page = 0; page < memory.page_count; page++) size += memory.pages[page].state != PAGE_UNUSED ? PAGE_SIZE : 0;
     return size;
 }
+
+// The bytes of the pages that the run wrote and that the system did not get back, also those that hold no value now.
+size_t get_written_memory(void) {
+    if (!memory.is_used) return machine.next - machine.region;
+    size_t size = 0;
+    for (int64_t page = 0; page < memory.dirty_count; page++) size += memory.pages[page].is_dirty ? PAGE_SIZE : 0;
+    return size;
+}
+
+// Gives the system back each free page that the run wrote, also those that `give_back_pages` keeps for the run. A process calls it after a search and before
+// it waits.
+void give_back_free_memory(void) { give_back_pages(0); }
 
 const Fault *get_fault(void) { return &fault; }
 

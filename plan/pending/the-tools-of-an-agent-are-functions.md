@@ -329,7 +329,7 @@ agreed that the table leaves this plan, because it needs functions as values (10
   owner chose the rule of Julia, and the fix is done, see 10.9. The answer of `evaluate` shows at most 10,000 bytes of a value, as the owner
   agreed, and the proof of 200 rounds then has no difference, see 10.10. Parts 1 to 3 landed on 2026-12-22. The limits of
   `list` in measure 1 and of measure 5 do not hold. The owner kept both on 2026-12-22, and step 4 of
-  [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#4-the-steps) measures them again. Part 4, the comparison with agents, waits for
+  [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#10-what-step-4-gave) measured them again. Part 4, the comparison with agents, waits for
   the word of the owner.
 
 ### 10.1 What step 1 gave
@@ -933,7 +933,8 @@ An edit changes only the bodies of functions, with the same arguments and result
    effect, it sends the same texts with `set twin`. `show main` and `show twin` give the same text, and the field `edit` of the answer has the test results
    of the answer of `set`.
 
-**The measures are the part `--tools` of `test/run-measures.jl`**, with the server in the language. *Changed during the work:* the design had a new
+**The measures are the part `--tools` of `test/run-measures.jl`**, with the server in the language. Since 2026-12-22 they are the groups `queries` and `instances` of
+[the table of the measures](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md). *Changed during the work:* the design had a new
 script, but `run-measures.jl` has the helpers, and its measure 10 is measure 1 here. Each one is the median of 100, after 5 that are not counted. A
 time is the wall time of the command `giulia`, from its start to its end, as an agent waits for it.
 
@@ -1010,7 +1011,8 @@ difference, and its cause is known: a fault of the rule of a variable of a loop,
 
 **Part 2: the measures 1 to 5.** `run-measures.jl --tools` ran three times. The jobs of other sessions gave the machine a load of 7.3, 9.5 and 5.1 of
 32 hardware threads. Each number is the median of 100. The limits of `list` in measure 1 and of measure 5 do not hold in any run.
-The owner kept both limits on 2026-12-22, and step 4 of [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#4-the-steps) measures them again.
+The owner kept both limits on 2026-12-22. Step 4 of [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#10-what-step-4-gave) measured
+them again, with each read in the holder itself and with a search for free memory in the holder. The table has the numbers before it.
 
 | | Measure | Run 1 | Run 2 | Run 3 | Limit |
 |---|---|---|---|---|---|

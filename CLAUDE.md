@@ -52,8 +52,12 @@ A test file holds only tests and the functions that it alone uses. What two file
 file names its helpers.
 Before a land, a change also needs the short random comparison of its part, which takes at most 30 s: for example
 `julia --project test/run-comparisons.jl proof` for what the server keeps. The [testing guide](documentation/guide/testing-guide.md#the-random-comparisons)
-has the kinds. GitHub runs each kind with many rounds each night, so do no heavy run on this machine unless your plan asks for it. A change of the cycle needs
-`julia --project test/run-measures.jl`.
+has the kinds. GitHub runs each kind with many rounds each night, so do no heavy run on this machine unless your plan asks for it.
+
+Before a land, run `julia --project test/run-measures.jl exact` as you run the tests, in a job with 8 cores. It takes about 90 s, and its exit
+code must be 0. A gain beyond the step of a record needs `run-measures.jl record <measure>`. A loss needs the word of the owner, and then
+`record <measure> --reason <text>`. Name each record that moved in the report of the land. After a merge of `main` into a branch, run it again. A
+conflict in `measure/record.tsv` says that two branches moved one number, so measure the merged code again.
 After you write tests for a part of the compiler, look which faults they miss: `julia --project test/run-faults.jl random 20 --in Binder -- BinderTest`.
 The report of the next night has more faults of each part.
 `julia test/DocumentationTest.jl` runs the check of the documents alone, and needs no package.

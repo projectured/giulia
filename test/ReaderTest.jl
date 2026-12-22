@@ -90,6 +90,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected("struct A\n x::Dict{Int}\nend", 2, "a type is")
         @test is_rejected("struct A\n x::Int\n x::Bool\nend", 3, "two fields")
         @test is_rejected("struct Int\nend", 1, "is a type of the language")
+        @test is_rejected("struct A <: Cint\nend", 1, "no abstract type")
     end
 
     @testset "a method inside its struct is a definition of its own" begin
@@ -126,18 +127,27 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected("function f", 1, "an `end` is missing")
         @test only(read_definitions("function f\nend")) isa Giulia.FunctionName                 # a function without a method
         @test is_rejected("function f(x::Int, x::Bool)\n return 1\nend", 1, "two arguments")
-        @test is_rejected("function f()::Ptr{Int}\n return 1\nend", 1, "a type is")
+        for target in ("String", "Bool", "Any", "Vector{Int}", "Union{Nothing,Int}")
+            @test is_rejected("function f(x::Ptr{$target})\n return 1\nend", 1, "`Ptr{T}` is the address of a value of C")
+        end
+        @test is_rejected("function f()::Ptr\n return 1\nend", 1, "a type is")
+        @test is_rejected("function f(C_NULL::Int)\n return 1\nend", 1, "`C_NULL` is a value of the language")
         @test is_rejected("function f(State::State)::State\n return State\nend", 1, "is a variable here")
     end
 
     @testset "a name means the same as in Julia" begin
-        for name in ("+", "eval", "include", "Int", "Vector", "Int32")
+        for name in ("+", "eval", "include", "Int", "Vector", "Int32", "Cint")
             @test any(error -> error.line == 1, find_read_errors("function $name(x::Int)\n return 1\nend"))
         end
         for name in ("_", "__", "ccall", "cglobal", "var\"a b\"")
             @test !isempty(find_read_errors("function $name(x::Int)\n return 1\nend"))
             @test !isempty(find_read_errors("function f($name::Int)\n return 1\nend"))
             @test !isempty(find_read_errors(in_function("$name = 1\nreturn 1")))
+        end
+        for name in ("Cint", "Cdouble")
+            @test is_rejected("struct $name\nend", 1, "$name is a type of the language") && is_rejected("const $name = 1", 1, "$name is a type of the language")
+            @test is_rejected("function f($name::Int)\n return 1\nend", 1, "`$name` is a type of the language, so it can not be a variable")
+            @test is_rejected(in_function("$name = 1\nreturn 1"), 2, "`$name` is a type of the language, so it can not be a variable")
         end
         for name in ("push!", "length", "error", "div", "codeunit")
             @test is_rejected("function $name(x::Int)\n return 1\nend", 1, "$name is a function of the language")
@@ -178,6 +188,10 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                 "f{Int}(a)" => "", "true(1)" => "write `*`", "(5)(a)" => "write `*`", "[a b]" => "", "[x for x in a]" => "", "a[1, 2]" => "", "a[1:2]" => "", "a[]" => "",
                 "\"\$a\"" => "", "String(a)" => "empties the array", "1:3" => "", "div(a)" => "`div` needs 2 values", "length()" => "`length` needs 1 value",
                 "ccall(:strlen, Int, (Ptr{UInt8},), a)" => "", "ccall((:f, LIBC), Int, (Int,), a, a)" => "number of values",
+                "ccall((:f, LIBC), Row, ())" => "a struct only by its address", "ccall((:f, LIBC), Int, (Row,), a)" => "a struct only by its address",
+                "ccall((:f, LIBC), Int, (String,), a)" => "only numbers, `Bool` and addresses", "Ptr{UInt8}()" => "`Ptr{UInt8}` needs 1 value",
+                "Ptr{UInt8}(a, a)" => "`Ptr{UInt8}` needs 1 value", "Ptr{UInt8}(a; b = 1)" => "`Ptr{UInt8}` takes no keyword", "Vector{Int}(a)" => "",
+                "Cint(a, a)" => "`Int32` needs 1 value", "Cvoid" => "a type is",
                 "9223372036854775808" => "64 bits", "-9223372036854775809" => "64 bits", "fix_address!(a)" => "this call gives no value",
                 "GC.gc()" => "this call gives no value",
                 "objectid()" => "`objectid` needs 1 value", "objectid(a, b)" => "`objectid` needs 1 value",

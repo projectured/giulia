@@ -239,25 +239,37 @@ end
 """
 What the code of a signature is made from. This code calls a function of the signature: `function(table, address, result, arguments)`. It
 reads the arguments from memory, where they lie as the fields of a struct, and it writes the result into memory. A process that is not
-written in the language calls each function in this way. `structs` holds each struct that a type of the signature reaches.
+written in the language calls each function in this way. `structs` holds each struct that lies in a value of the signature. `targets` holds the
+other structs that a type of the signature names behind an address of C. The values do not hold them, but the check of a field needs them.
 """
 struct SignatureInput
     argument_types::Vector{String}
     result_type::String
     structs::Vector{StructDefinition}
+    targets::Vector{StructDefinition}
 end
 
 function make_signature_input(program::Program, argument_types::Vector{String}, result_type::String)
-    structs = Dict{String,StructDefinition}()
-    foreach(type -> collect_structs!(structs, program, type), [argument_types; result_type])
-    return SignatureInput(argument_types, result_type, sort!(collect(values(structs)); by = definition -> definition.name))
+    types = [argument_types; result_type]
+    structs, reached = collect_structs(program, types, identity), collect_structs(program, types, get_address_target)
+    return SignatureInput(argument_types, result_type, structs, filter(definition -> !any(other -> other.name == definition.name, structs), reached))
 end
 
-function collect_structs!(structs::Dict{String,StructDefinition}, program::Program, type::String)
-    definition = get(program.definitions, type, nothing)
-    definition isa StructDefinition && !haskey(structs, type) || return
-    structs[type] = definition
-    foreach(field -> collect_structs!(structs, program, field.type), definition.fields)
+"The type of the value at an address of C, also behind more than one address. Each other type gives itself."
+get_address_target(type::String) = startswith(type, "Ptr{") ? get_address_target(type[5:end-1]) : type
+
+"The structs that some types reach through the fields of structs, in the order of their names. `find_name` gives the name of the struct that a type means."
+function collect_structs(program::Program, types::Vector{String}, find_name::Function)
+    structs = Dict{String,StructDefinition}()
+    function add_struct!(type)
+        name = find_name(type)
+        definition = get(program.definitions, name, nothing)
+        definition isa StructDefinition && !haskey(structs, name) || return
+        structs[name] = definition
+        foreach(field -> add_struct!(field.type), definition.fields)
+    end
+    foreach(add_struct!, types)
+    return sort!(collect(values(structs)); by = definition -> definition.name)
 end
 
 find_struct(structs::Vector{StructDefinition}, name::String) = structs[findfirst(definition -> definition.name == name, structs)]

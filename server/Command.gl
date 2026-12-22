@@ -6,7 +6,19 @@ const PROCESS_LEVEL = -1                     # a request without `--safety` runs
 const WRONG_LEVEL = -2
 
 # Answer one request. A request that fails changes nothing.
-function answer_request(store::Store, holder::Holder, arguments::Vector{String}, input::String)
+function answer_request(store::Store, holder::Holder, arguments::Vector{String}, input::String)::Answer
+    try
+        return answer_command(store, holder, arguments, input)
+    catch exception
+        if exception isa RequestRefusal
+            return exception.answer
+        end
+        rethrow()
+    end
+end
+
+# Answer a request, or throw a `RequestRefusal`.
+function answer_command(store::Store, holder::Holder, arguments::Vector{String}, input::String)::Answer
     command = get_parameter(arguments, 1, "")
     parameters = get_texts_behind(arguments, 1)
     level = PROCESS_LEVEL
@@ -55,8 +67,12 @@ function answer_request(store::Store, holder::Holder, arguments::Vector{String},
             time_limit = read_time_limit(parameters[4])
         end
         return answer_evaluate(store, holder, parameters[1], code, time_limit)
+    elseif command == "copy-instance" && count == 2
+        return answer_copy(store, holder, parameters[1], parameters[2])
     elseif command == "update" && count == 1
-        return answer_update(store, holder, parameters[1])
+        return answer_update(store, holder, parameters[1], "")
+    elseif command == "update" && count == 3 && parameters[2] == "--branch"
+        return answer_update(store, holder, parameters[1], parameters[3])
     elseif command == "forget" && count >= 2
         return answer_forget(store, parameters[1], get_texts_behind(parameters, 1))
     elseif command == "stop" && count == 1

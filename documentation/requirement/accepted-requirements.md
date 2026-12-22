@@ -38,6 +38,7 @@ projectured editor and a simulation IDE that is built on it.
 | [GR-JULIA-PROGRAMS](#gr-julia-programs) | A Julia program runs in Giulia, and a program of Giulia can have more | in part |
 | [GR-CONDITIONS](#gr-conditions) | A method can say what it needs and what it gives | in part |
 | [GR-FAST-CODE](#gr-fast-code) | Machine code from LLVM, as fast as Julia | in part |
+| [GR-KEPT-GAIN](#gr-kept-gain) | A measured number does not get worse without a decision | in part |
 | [GR-C-LIBRARIES](#gr-c-libraries) | A program uses C and C++ libraries | in part |
 | [GR-EXECUTABLE](#gr-executable) | A program runs without Giulia | in part |
 
@@ -213,12 +214,25 @@ LLVM makes the machine code, and a program is as fast as the same program in Jul
 2026-12-16 as a condition for the compiler in Giulia. The compiler is such a program. When it compiles its own source,
 its code needs 0.6 to 0.7 times the time of Julia; see
 [architecture-decisions.md](../design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers).
+The programs of the measure ([decision 127](../design/architecture-decisions.md#127-the-programs-of-the-measure-run-in-giulia-and-in-stock-julia-and-a-round-costs-the-difference-of-two-runs))
+compare Giulia with stock Julia for eleven kinds of work, and the run of the times of
+[the plan of the measures](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) gives each ratio.
+In the quiet run of 2026-12-21, the compiler needs 0.57 times the processor time of Julia, four of the ten other programs
+need at most 1.01 times, and the slowest one, `Shapes.gl`, needs 3.1 times.
+
+### GR-KEPT-GAIN
+
+A measured number does not get worse without a decision. The owner approved this requirement with the plan of the measures on 2026-12-20. A
+number that a change makes worse needs the word of the owner and a reason in its row of the table
+([decision 126](../design/architecture-decisions.md#126-a-measure-is-a-row-of-one-table-in-git-and-an-exact-row-keeps-its-record)).
+The exact run before each land keeps the exact numbers. The run of the times of each day, which keeps the times, is open.
 
 ### GR-C-LIBRARIES
 
 A program can call external C and C++ libraries, as Julia can. The owner named this as important on
-2026-12-16. A program can call C functions with numbers, pointers, arrays and texts. C code that calls a function of
-Giulia, and structs that C takes by value, are open.
+2026-12-16. A program can call C functions with numbers, addresses, arrays and texts, and with the types `Ptr{T}` and the names of the types of C, such as
+`Cint`. A read and a write of the memory of C are open, by steps 3 and 4 of [a program opens a window](../../plan/pending/a-program-opens-a-window.md). C code
+that calls a function of Giulia, and structs that C takes by value, are open too.
 
 ### GR-EXECUTABLE
 

@@ -16,7 +16,7 @@ An agent repeats a few steps. Each step is one command, and no step needs a file
 | 2 | change the code | `set`, `set --whole`, `rename`, `move`, `delete`, `bind` | built |
 | 3 | know whether the change is good | the answer of the edit, which has the results of the tests | built |
 | 4 | find why a test fails | `explain` | built |
-| 5 | try code on values that took long to make | `start`, `evaluate`, `update`, `forget`, `stop`, `instances` | built in the server in the language |
+| 5 | try code on values that took long to make | `start`, `evaluate`, `copy-instance`, `update`, `forget`, `stop`, `instances` | built in the server in the language |
 | 6 | change many definitions with code | the functions of the tools, called from code in an instance | built in the server in the language |
 
 `merge` brings the work of a branch into another one, and `compare` shows what changed. `save` writes the program into git, and `load` reads it back.
@@ -121,11 +121,14 @@ giulia stop work
 - **A request holds no definition.** A new function or struct goes into the branch with `set`.
 - **A copy of the instance is the backup** ([decision 37](architecture-decisions.md#37-the-code-of-a-request-runs-in-the-instance-and-a-copy-is-the-backup)).
   The code runs in the instance. When it fails, the instance ends, and the copy takes its place and answers. A probe killed each process at each point
-  of a request: 66,591 kills in 65,334 requests left no half-done state. The test of the run process, `giulia run-instance`, stops it at each of its 18
+  of a request: 66,591 kills in 65,334 requests left no half-done state. The test of the run process, `giulia run-instance`, stops it at each of its
   points. The backup also watches the connection of the request: when the agent leaves during the code, the backup ends the instance and takes its place.
   `giulia start --no-backup` makes an instance without the copy, for many short
   requests in a large instance, or for a C library with threads of its own. Its variables can then be changed in part after a failure, and the
   answer says so in the field `note`. A crash ends such an instance with all its variables.
+- **A copy of an instance tries an edit on the values of now.** `copy-instance work try` makes an instance `try` with all variables of `work`, in
+  milliseconds. `update try --branch <branch>` gives it the program of another branch. So five versions of a function run on one table that took 3 s to
+  make, and `work` does not change ([instance.md](../package/runtime/instance.md#a-copy)). A copy lives until `giulia stop`.
 - **An update changes no value.** `update` gives the instance the newest program of its branch. It is refused when a variable is or holds a struct that
   changed, and the answer names the variable and the way to the struct, such as `table.rows[...]`. The agent then moves the data to the new struct with
   requests of its own. After a `set`, each answer of `evaluate` has the field `newer`, with the newest program of the branch and the functions that it
@@ -143,7 +146,7 @@ giulia stop work
 | Process | What it keeps | What a request does | State |
 | --- | --- | --- | --- |
 | a program that runs, `giulia run` | the state of a program, which its own steps change | no request goes to it. It takes each new program of its branch between two steps ([decision 23](architecture-decisions.md#23-the-command-giulia-run-is-the-process-that-runs-the-program)). | built |
-| a holder | the things of the newest program of a branch | each request of the branch is a copy of the holder. The request that writes a new program becomes the holder ([server.md](../package/server/server.md#a-holder)). | built in the server in the language; the reads in the holder itself are step 4 of [the plan of the holder](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md) |
+| a holder | the things of the newest program of a branch | the holder answers a read itself, and each edit is a copy of the holder. The request that writes a new program becomes the holder ([server.md](../package/server/server.md#a-holder)). | built in the server in the language |
 | an instance | the variables of an agent | the code runs in the instance, and a copy of it waits as the backup | built in the server in the language |
 
 ## Code that changes the program

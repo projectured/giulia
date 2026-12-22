@@ -1,7 +1,7 @@
 # The tests stay short, and GitHub does the heavy work
 
 > **Status (2026-12-20):** written after a discussion with the owner, who made decisions 1 and 2 of section 2 on 2026-12-20. Approved by the
-> owner on 2026-12-20 ("yes, approved, commit it and start step 1"). Step 1 started. The decisions that section 2 marks as proposals are the
+> owner on 2026-12-20 ("yes, approved, commit it and start step 1"). Steps 1 to 5 are on `main`. The runs of step 2 on a quiet machine and step 6 are open. The decisions that section 2 marks as proposals are the
 > assistant's, and the owner approved them with the plan.
 
 ## 1. The goal
@@ -348,7 +348,7 @@ of the owner.
   - **Measure 4 holds.** The first five pushes to `main` in a row are green: a9a978d after 6 min 20 s, 310e73a after 6 min 24 s, 3e320a8 after 5 min
     45 s, 1275f02 after 7 min 40 s, and 1f17ad9, which changed only documents, after 18 s.
   *Done when* measures 4 and 5 hold.
-- [ ] **Step 5: the two counts of each comparison.** The table of the kinds gets the count of the short comparison and the count of a night.
+- [x] **Step 5: the two counts of each comparison** (done 2026-12-22). The table of the kinds gets the count of the short comparison and the count of a night.
   `run-comparisons.jl` gets the run without a count and `--night`, and `run-faults.jl` gets the form of a report.
   *What changed (2026-12-22):*
   - `COMPARISONS` has the two counts beside the round of each kind. `--night` is the first option without a value, so `read_options` has this form.
@@ -371,9 +371,21 @@ of the owner.
   - **Room in the budget.** After the merge with the exceptions, all files needed 94.3 %, and 100.4 % in a run that builds the server again, so such a run did not
     pass. In `ExplanationTest`, one test started a server with the whole compiler, for 5.4 % of the budget: a change without an effect in many functions
     of the compiler is in no report. It is a random comparison of its own now, `harmless`, and each round changes other functions.
-    `ExplanationTest` needs 2.2 % in place of 7.6 %, and all files need 88.9 %.
+    `ExplanationTest` needs 2.2 % in place of 7.6 %, and all files needed 87.8 %. With the tests of the copy of an instance, they need 91.7 % in a run that
+    builds the server again.
   - **`texts`** found 2 differences in 200 rounds, with the seeds 1045 and 1103. A program has two structs or functions of one name, and the text of
-    one group removes one of them. The result is another one than with the whole text. This fault needs a task of its own.
+    one group removes one of them. The result is another one than with the whole text. This fault needs a task of its own, and the owner approved the
+    land with it open ("yes, land and push step 5 with the texts fault open").
+  - **Measure 6 holds** for the 23 kinds. 22 of them find no difference, and `texts` finds the 2 of above. 8 free cores did not come for more than an hour, because
+    other sessions used 11 to 19 cores. So the times come from smaller runs with the same work for each core:
+
+    | How | The kinds, with their times in s |
+    |---|---|
+    | all rounds on 4 cores | `instances` 23, `memory` 26, `printer` 26, `language` 27, `binder` 28, `loads` 30 |
+    | half of the rounds on 4 cores | `programs` 16, `queries` 18, `reader` 22, `agents` 23, `collect` 24, `conditions` 24, `executables` 24, `servers` 25, `texts` 25, `proof` 25, `exchange` 27, `questions` 27, `builds` 27, `store` 28, `merges` 29 |
+    | each of the 4 rounds alone on 2 cores, the longest one | `harmless` 24, `reports` 25 |
+
+    A round of `reports` needs up to 6 GB. With 3.9 GB, the system ended its process, and the round then looks like a difference.
   *Done when* measure 6 holds for each kind.
 - [ ] **Step 6: the night run.** `night.yml` with a job for each kind, the seed of the night, the issue, and the report of the faults. The
   rules of section 8 go into `CLAUDE.md` and into the testing guide.
