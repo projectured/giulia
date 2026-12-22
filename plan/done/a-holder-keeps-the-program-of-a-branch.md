@@ -548,7 +548,7 @@ the mark before the copy the case `copy` fails.
 
 - **`list main position` holds only on a machine with little other work.** It took 13.1 to 19.0 ms with a load of 70 to 138 (section 10).
 - **`save`** has the causes that section 10 names.
-- **The report** took 175 ms on 2026-12-18. On 2026-12-22 it takes 482 to 764 ms on six other branches too, so its new time does not come from this step. Nobody looked for the cause.
+- **The report** took 175 ms on 2026-12-18. On 2026-12-22 it takes 482 to 764 ms on five other branches too, so its new time does not come from this step. Nobody looked for the cause.
 - **Measure 3** comes from [holder-costs.jl](../../probe/holder-costs.jl). A server with holders and one without get the same small requests one after the other. The request in a copy is a
   `delete` that the server refuses at once. Its extra time is the copy of the table of the pages: `clone3` took 2.1 ms of it for 160 MB. A holder that read its program from the store has 57 MB. A holder has 158 MB only after one
   edit that wrote all 10,000 functions, because each part of them is still in use.
