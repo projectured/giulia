@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-22, 14:30. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-22, 14:45. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 24 open plans in [plan/pending/](../../plan/pending/) have 147 steps: 43 are done and on `main`, and 104 are open. The port of the editor is a
+The 24 open plans in [plan/pending/](../../plan/pending/) have 147 steps: 44 are done and on `main`, and 103 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -28,7 +28,7 @@ Nobody works on these steps, and they wait for no other step:
 | the small merge: `giulia merge alice main --only wrap`, with an origin for each definition | [a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md), step 2 |
 | a test runs again although it has a kept result, with `giulia test main --again` | [the test results go with a version](../../plan/pending/the-test-results-go-with-a-version.md), step 2 |
 | the memory of C: `unsafe_load`, `unsafe_store!` and `unsafe_string` | [a program opens a window](../../plan/pending/a-program-opens-a-window.md), step 3 |
-| the probe of the operations: which operations stock Julia has for each pair of types, and what an operation with open types costs | [an operation is a call of a function](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 1 |
+| calls with keywords that select their method when the program runs, and `invoke` | [an operation is a call of a function](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 3 |
 
 Each other step is in work, or it waits for another step or for a decision of the owner.
 

@@ -11,7 +11,7 @@ digraph plan_map_progress {
   C [label="C · memory, exceptions\n2 of 6 done", group=C];
   A [label="A · values, library\n1 of 6 done", group=A];
   D [label="D · fields by name\n1 of 6 done", group=D];
-  J [label="Operations\n0 of 7 done", group=J];
+  J [label="Operations\n1 of 7 done", group=J];
   E [label="E · tasks and files\n1 of 7 done", group=E];
   W [label="Window, C libraries\n2 of 4 done", group=W];
   P [label="Port of the editor\n0 of 6 done", group=P];
@@ -36,6 +36,7 @@ digraph plan_map_progress {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  J1 [label="1 · probe", group=J];
   B1 [label="1 · probe", group=B];
   C1 [label="1 · probe", group=C];
   C2 [label="2 · search for\nfree memory", group=C];
@@ -109,10 +110,12 @@ digraph plan_map_progress {
   H5 [label="5 · proof\n(can start now)", group=H];
   V3 [label="3 · change\nof places\n(can start now)", group=V];
   W3 [label="3 · memory of C\n(can start now)", group=W];
-  J1 [label="1 · probe\n(can start now)", group=J];
+  J3 [label="3 · keywords,\ninvoke\n(can start now)", group=J];
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
+  J2 [label="2 · brackets and\noperations\n(waits for the owner)", group=J];
+  J4 [label="4 · two kinds\nof numbers\n(waits for the owner)", group=J];
 
   // waits for a step before it, or for another plan
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
@@ -132,9 +135,6 @@ digraph plan_map_progress {
   D4 [label="4 · own\ngetproperty", group=D];
   D5 [label="5 · lists for\nrename and merge", group=D];
   D6 [label="6 · proof", group=D];
-  J2 [label="2 · brackets and\noperations of a\nstruct", group=J];
-  J3 [label="3 · keywords,\ninvoke", group=J];
-  J4 [label="4 · two kinds\nof numbers", group=J];
   J5 [label="5 · operations with\nopen types", group=J];
   J6 [label="6 · questions\nabout types", group=J];
   J7 [label="7 · proof", group=J];

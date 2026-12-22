@@ -1,7 +1,7 @@
 # An operation is a call of a function
 
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P8. The owner decided its main points on the same day, one after the other
-> (section 2). No step started. Step 1, the probe, waits for nothing. This is one more language plan for the port of the projectured editor, beside the five plans A to E.
+> (section 2). Step 1, the probe, is done (2026-12-22): [what it showed](#what-the-probe-of-step-1-showed). Its seven corrections C1 to C7 wait for the owner. This is one more language plan for the port of the projectured editor, beside the five plans A to E.
 
 ## 1. The goal
 
@@ -107,6 +107,85 @@ others have up to 193. In 57 of these 95 pairs, the methods do not all have the 
 [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md), the tests of the cells. Section 16 of
 [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans) has the order of the other steps.
 
+### What the probe of step 1 showed
+
+**The rule P1 holds for the whole editor, and Giulia selects the methods of Julia.** [operation-methods.jl](../../probe/operation-methods.jl) read the loaded editor without its adapters (projectured-julia 51c97d7f6).
+It has 269 methods for the functions of section 4: 65 of `getindex`, 53 of `setindex!`, 46 of `length`, 34 of `push!`, 32 of `pop!`, 29 of `==`, 7 of `+`, `-` and `*`, 2 of `isless` and 1 of `copy`.
+
+- **P1:** each one has a type of the editor at one place or more.
+- **The selection:** the probe made 21,899 lists of types with a type of the editor. For 15,053 of them a method of the editor wins, and it is always the same one as in Julia. No list stays without a
+  winner. The 26 pairs without a winner that the plan of the calls names are pairs of two methods of Julia, for its own types.
+- **154 of the 269 methods take any number of arguments.** The macro `@forward_protocol` writes them. They need step 3 of [plan A](the-language-gets-the-values-of-julia.md) too.
+- **Seven types of the editor lie below a collection of Julia,** such as `ImmutableList <: AbstractVector`, `ImmutableTable <: AbstractDict` and `ImmutableSet <: AbstractSet`. The library of Julia gives them `==`, `copy`,
+  `length`, `isless` and an index with a range. Giulia has no such type above them, so [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md) must write these methods.
+  The same holds for `isless` of the 3 enums.
+
+**What Julia does with the values of the language.** [operations-of-julia.jl](../../probe/operations-of-julia.jl) ran 42 forms, such as `a + b` and `a[b]`, with 25 types: 45,450 lists of types, with up to five values for each
+type. It also asked the compiler of Giulia what it accepts today. Each of the 373 lists that Giulia accepts gives the type of Julia. The lists that only Julia accepts:
+
+| Lists | What they are | Where they come |
+|---|---|---|
+| 2,182 | an operation of two numbers (1,593) or of one (40), a number for an array of another type (402), and an index of another type of whole numbers, such as `items[Int8(1)]` (147) | step 4 |
+| 1,214 | `==` and `!=` of two numbers (264), of two arrays (50), and of two other values, where `===` decides, such as `:a == 1` (900) | steps 2 and 4 |
+| 2,238 | the list of P2, below | the run stops |
+
+The list of P2 has eleven rules, so a table of kinds is enough for its messages:
+
+| Rule | Example |
+|---|---|
+| an index with two parts, or with none, on an array | `items[1, 1]`, `items[]` |
+| an array as an index | `items[[1, 2]]` |
+| a `Bool` as the index of a text | `"ab"[true]` |
+| an index of a type, which makes an array | `T[1, 2]` with `T::Any` |
+| a number as a collection | `5[1]`, `length(5)`, `copy(5)` |
+| arithmetic of arrays | `2 * [1, 2]`, `[1] + [2]`, `-[1]` |
+| the order of two arrays, texts, symbols or addresses | `"a" < "b"` |
+| a text from an operation, and the length of a text | `"a" * "b"`, `'a' * 'b'`, `"ab"^3`, `length("ab")` |
+| the difference of two addresses, an address after a number, and an address with a `Bool` | `p - q`, `4 + p` |
+| a power with a float as the exponent | `2.0^0.5` |
+| a change of a type that only Julia has | `Symbol(1)`, `reinterpret(Int, items)`, an address in a `Vector{Int}` |
+
+Step 4 of plan A brings the operations of texts, and each part of its library makes the list shorter.
+
+**The speed.** [operation-costs.c](../../probe/operation-costs.c) has the boxes, the arrays, the descriptions and the table of selections of the run process, and
+[operation-costs.jl](../../probe/operation-costs.jl) does the same work in Julia with the same values. Each result is that of Julia. The numbers are ns for one operation: the least of three runs with 300 rounds of 10,000
+operations each, on a computer that other work used too.
+
+| | The table of today | Types in the row | Test in the slot | Test in the caller | Julia 1.14 |
+|---|---|---|---|---|---|
+| `a + b`, two `Int` | 8.7 | 6.9 | 2.1 | 1.1 | 9.7 |
+| `a < b`, two `Int` | 8.3 | 6.0 | 1.2 | 0.5 | 5.9 |
+| `a + b`, `Int` or `Float64`, by chance | 14.6 | 12.4 | 4.6 | 4.2 | 14.0 |
+| `a + b`, ten types of numbers, by chance | 21.9 | 17.3 | 15.1 | 15.4 | 67.8 |
+| `a + b`, a struct of the program | 7.3 | 4.5 | 5.2 | 5.2 | 7.7 |
+| `a < b`, a struct of the program | 7.3 | 4.1 | 5.0 | 5.0 | 5.4 |
+| `length(x)`, an array | 6.8 | 3.5 | 1.3 | | 5.8 |
+| `length(x)`, a struct of the program | 6.9 | 3.6 | 3.7 | | 6.4 |
+| `items[i]`, a `Vector{Int}` | 8.1 | 5.3 | 3.2 | | 9.8 |
+| `items[i]`, a `Vector{Any}` | 7.5 | 4.7 | 2.2 | | 7.3 |
+| `row(x)`, with values of 1 / 2 / 16 types | 6.8 / 11.1 / 15.1 | 3.5 / 10.4 / 15.1 | | | 6.2 / 11.7 / 49.4 |
+| `row(x; indent = i)`, the same | 7.3 / 11.6 / 15.5 | 4.2 / 10.5 / 16.4 | | | 11.5 / 17.5 / 53.3 |
+| `invoke` with written types / a call with exact types | 1.2 / 1.3 | | | | 1.2 / 1.4 |
+
+*Today:* the code of the slot asks the table of selections for each call. *Types in the row:* a row of this table holds the types itself. *Test in the slot:* the code of the slot first tests for values of the language, and only
+a value of the program goes to the table with the types in the row. *Test in the caller:* the caller also tests for two `Int`.
+
+- **Measure 2** does not hold with the table of today: `a < b` needs 7.3 to 8.3 ns, and Julia 5.4 to 5.9. It holds for each row with the corrections C1 and C2.
+- **Measure 3 holds:** a keyword costs 0.1 to 1.3 ns more. The limit is 2 ns.
+- **Measure 4 holds:** both calls are the same direct call.
+
+**Seven corrections, proposals of the assistant. The owner did not decide them yet:**
+
+| | Correction | Why |
+|---|---|---|
+| C1 | **The code of the slot tests for values of the language, before it asks the table.** The caller tests nothing. | P1 makes it right: no method of a program takes only types of the language. `a + b` of two `Int` needs 2.1 ns in place of 8.7. A test in the caller saves 1 ns more, but only for two `Int`, and it adds 33 to 64 bytes to each operation. |
+| C2 | **A row of the table of selections holds up to four types itself.** A call with more types uses the table of today. | Today the types lie in a second array, and `memcmp` compares them. With values of one type, each call with open types then needs about half the time, and not only an operation. With 16 types by chance, it gains nothing. |
+| C3 | **`==` of two arrays compares their elements with `==`,** as in Julia. | The fallback `===` of P3 is wrong for them: `[1] == [1]` would be `false`. The editor compares arrays in the own `==` of its structs. |
+| C4 | **`isless` is one of the functions with methods, and two more fallbacks are those of Julia:** `a <= b` is `(a < b) \| (a == b)`, and `a >= b` is `b <= a`. | The editor orders its structs with 2 methods of `isless`, and has no method of `<`. P3 names only `<` and `>`. |
+| C5 | **At a place with a type, a `Bool` and a `Char` convert too, and an index can have each type of whole numbers.** Where Julia converts another value, such as a `Vector{Int}` for a field `Vector{Any}`, the run stops with the message of P2. | Section 5 says that each value that is no number throws a `MethodError`. But Julia makes a new `Vector{Any}` there, and a `catch` would then go on in another way than in Julia. |
+| C6 | **An index that is no whole number throws the `ArgumentError` of Julia.** | Section 6 has no rule for `items[key]` with a text in `key::Any`. |
+| C7 | **A change of a type, such as `Int(x)` with `x::Any`, is an operation as the others.** An own method of an operator has one or two arguments, as the operator. | Section 4 does not name the first one. For the second one, `a + b + c` is one call with three arguments in Julia. No method of the editor has three. |
+
 ## 4. The rule
 
 **A form of the language is a call of a function:**
@@ -134,8 +213,8 @@ end
 - **The name has `Base.` in the text,** as in Julia. In the store, the method belongs to the function of the language, as a method of the program belongs to its
   function. So `show`, `uses`, a merge and the answer to an edit need nothing new for it.
 - **A method needs a type of the program (P1).** At one place or more, each type that it accepts is a struct or an abstract type of the program. `Base.length(x::CellTable)` is right.
-  `Base.length(x::Any)`, `Base.length(x::Vector{Color})` and `Base.length(x::Union{Nothing,CellTable})` are refused, with a message that says why. In the text of
-  the sources, each such method of the editor has a type of the editor at one place, but for three that a macro makes. Step 1 checks the rule with the loaded editor.
+  `Base.length(x::Any)`, `Base.length(x::Vector{Color})` and `Base.length(x::Union{Nothing,CellTable})` are refused, with a message that says why. In the
+  loaded editor, each of the 269 methods of these functions has such a place.
 - **So a call with only types of the language never changes.** No edit can give `1 + 2` or `values[1]` another method. The compiler asks no question for such a call, the
   record of a test gets no row for it, and its machine code stays as it is today.
 
@@ -163,12 +242,15 @@ The result of `+`, `-`, `*`, `&`, `|` and `xor` has the type that Julia gives it
 | `Float32` and `Float64` | `Float64` | |
 | `Bool` and a number | the type of the number | `true + 1` is `2` |
 | two `Bool` | `Int` for `+` and `-`, and `Bool` for the others | `true + true` is `2` |
-| `Char` and a whole number | `Char` | `'a' + 1` is `'b'` |
+| `Char` and a whole number or a `Bool` | `Char`, for `+` in both orders and for `-` with the `Char` first | `'a' + 1` is `'b'` |
+| two `Char` | `Int`, for `-` only | `'b' - 'a'` is `1` |
 
 - **`/`** of two whole numbers gives a `Float64`, as today.
-- **`^`, `<<` and `>>>`** of two whole numbers give the type of the first one: `Int32(2)^3` is an `Int32`.
-- **`div` and `rem`** have more rules, when one type has a sign and the other one has none: `div(UInt8(7), 2)` is a `UInt64`. The list of step 1 has the type for each pair and each operation.
-- **A comparison converts nothing.** It compares the exact values: `2^53 + 1 == 2.0^53` is `false`, `-1 < UInt64(1)` is `true`, and `1 == 1.0` is `true`.
+- **`^`, `<<` and `>>>`** of two whole numbers give the type of the first one: `Int32(2)^3` is an `Int32`. A shift of a `Bool` gives an `Int`.
+- **`div` and `rem`** have more rules, when one type has a sign and the other one has none: `div(UInt8(7), 2)` is a `UInt64`. The size is that of the larger
+  type, and the sign is that of the first one. [operations-of-julia.jl](../../probe/operations-of-julia.jl) prints the type for each pair and each operation.
+- **A comparison converts nothing.** It compares the exact values: `2^53 + 1 == 2.0^53` is `false`, `-1 < UInt64(1)` is `true`, and `1 == 1.0` is `true`. A `Char` is
+  never `==` to a number, and `'a' < 97` has no method.
 - **`===`** of two types stays `false`.
 - **With exact types,** the compiler knows both types and writes the conversion into the code. It needs no call.
 
@@ -213,7 +295,7 @@ can fit also has the methods of the language:
 - **A function of the language as a value,** as in `map(length, items)`, is then a function as each other. Step 3 of
   [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md) refuses it today.
 
-**The speed.** An addition with open types needs a test of two types, and a box for its result. Step 1 measures whether the caller must test for two `Int` itself before it calls the run process.
+**The speed.** An addition with open types needs a test of two types, and a box for its result. Step 1 measured where this test must stand: in the code of the slot, and not in the caller (correction C1).
 
 **The strict rule stays available.** A reader does not see that `a + b` is slow. A method that keeps the restriction `exact_types` of
 [the plan of the restrictions](a-function-keeps-a-set-of-restrictions.md) gets an error at each such operation, because it is a call that selects its method when the program runs.
@@ -318,7 +400,7 @@ This table says what must occur. Step 7 compares it with the real server. 100 fu
 
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and its commits.
 
-- [ ] **Step 1: the probe.** No compiler. Three parts:
+- [x] **Step 1: the probe** (2026-12-22). No compiler. Three parts:
   1. *The list of Julia:* for each function of section 4 and each list of types of the language, whether stock Julia has a method, and the type of the result.
   2. *The speed:* a small C program beside the same program in Julia, for measures 2 to 4 of section 12.
   3. *The rule:* the selection rule of the plan of the calls and the rule P1, for each method of an operation in the loaded editor. The probe of that plan found 67 pairs of methods for which only Julia finds a winner. 26 of
@@ -353,7 +435,7 @@ the backends of an editor in the methods of a function.
 
 One difference stops the plan until its cause is known.
 
-**The measures.** The limits are proposals of the assistant. Nobody measured them.
+**The measures.** The limits are proposals of the assistant. Step 1 measured 2 to 4 with a C program in the form of the plan, and they hold with the corrections C1 and C2.
 
 | | Measure | Limit |
 |---|---|---|

@@ -12,6 +12,7 @@ digraph plan_map_language {
   A1 [label="A · values, library\nstep 1, parts 1 to 5 of step 2,\nparts 1 to 4 of step 3", group=A];
   D1 [label="D · fields by name\nstep 1", group=D];
   W1 [label="Window, C libraries\nsteps 1 and 2", group=W];
+  J1 [label="Operations 1 · probe", group=J];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
@@ -23,10 +24,15 @@ digraph plan_map_language {
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   P1 [label="Port 1 · the converter\npart 1 of 3 is done\n(part 2 can start now)", group=P];
   W3 [label="Window 3 · the\nmemory of C\n(can start now)", group=W];
-  J1 [label="Operations 1 · probe\n(can start now)", group=J];
+  J3 [label="Operations 3 ·\nkeywords, invoke\n(can start now)"];
+
+  // waits for a decision of the owner
+  node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
+  J2 [label="Operations 2 · brackets and\noperations of a struct\n(waits for the owner)", group=J];
+  J4 [label="Operations 4 · two\nkinds of numbers\n(waits for the owner)"];
 
   // waits for the steps that its arrows come from
-  node [style="rounded,filled", fillcolor="#eeeeee", color="#777777"];
+  node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
   B4 [label="B4 · type parameters", group=B];
   B5 [label="B5 · exact codes", group=B];
   C4 [label="C4 · scoped values,\ndictionaries", group=C];
@@ -40,9 +46,6 @@ digraph plan_map_language {
   D4 [label="D4 · own getproperty", group=D];
   D5 [label="D5 · lists for rename\nand merge", group=D];
   W4 [label="Window 4 · Ref", group=W];
-  J2 [label="Operations 2 · brackets and\noperations of a struct", group=J];
-  J3 [label="Operations 3 ·\nkeywords, invoke"];
-  J4 [label="Operations 4 · two\nkinds of numbers"];
   J5 [label="Operations 5 · open types", group=J];
   J6 [label="Operations 6 · questions\nabout types"];
   P3 [label="Port 3 · the cells", group=P];
