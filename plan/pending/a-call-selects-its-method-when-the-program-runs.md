@@ -428,7 +428,9 @@ If a limit does not hold, the report names the cause. The owner then decides how
   arguments.
 - **A type parameter that is no type,** such as the names of a `NamedTuple`. It comes with plan A.
 - **A struct that is called as a function.** 12 methods of the editor do this, and their source can get another form.
-- **`which`, `methods` and `invoke`.** They read the program or leave the rule of section 6. The port gives these places another form.
+- **`which` and `methods`.** They read the program. The port gives the places with `which` another form. In place of `methods`,
+  [an operation is a call of a function](an-operation-is-a-call-of-a-function.md#9-questions-about-types) has a function that gives the types for which a function has a method.
+- **`invoke`.** The owner decided on 2026-12-22 that Giulia gets it. [The same plan](an-operation-is-a-call-of-a-function.md#8-invoke) has it.
 - **Two threads that use one table of selections.** [Plan E](a-program-has-tasks-files-and-processes.md).
 
 ## 15. Risks
@@ -472,6 +474,9 @@ The tests of the cells have 459 checks:
 | 5 | symbols, tuples and keyword arguments of [plan A](the-language-gets-the-values-of-julia.md) | the small values that the cells use |
 | 6 | scoped values and sets of step 4 of plan C. A `WeakRef` keeps its value until the search exists. | the scope of a fault, and the list of the readers |
 | 7 | a small converter in the repository of projectured | the cells and their tests as a Giulia program |
+
+The report of the converter found on 2026-12-22 that this table misses two parts: the brackets of a cell, `c[]`, and a method with a default value for a keyword and an argument of an
+open type. They are steps 2 and 3 of [an operation is a call of a function](an-operation-is-a-call-of-a-function.md#11-the-steps).
 
 After that, the JSON editor needs steps 2 to 4 of [plan D](a-field-is-found-by-its-name.md), more of the library, the print, the search for free memory, and a window through C libraries.
 
@@ -524,7 +529,8 @@ Step 2 gives the same to five other things. So the record of a test, the code fi
 
 **What the checker refuses,** with a message that says what to write in its place:
 
-- an operation on a value of an open type. `isa` gives the type.
+- an operation on a value of an open type. `isa` gives the type. The owner decided on 2026-12-22 that such an operation selects its method when the program runs.
+  [An operation is a call of a function](an-operation-is-a-call-of-a-function.md) has the design.
 - `[x]` with such a value, because Julia takes the type of the array from the value. `Item[]` and `push!` do the same.
 - `new` outside of a struct, and a method with the types of the default constructor outside of its struct.
 - an argument of a default constructor that Julia would convert.
@@ -1361,6 +1367,17 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
     `MethodError` with the names of the methods that the process keeps (decision 130). Both branches had corrected the types of the arguments of an
     executable, and the form of `main` stays: the build writes the numbers of the two types into the file. The seed is new, with 2,295 functions. All 41
     test files pass with 28,784 checks, and all 22 comparisons give no difference.
+  - **The merge of `main` c790301** (2026-12-22), with the copy of an instance and the addresses of C. The random programs have values of open types and addresses
+    now, also an address in an `Any`. The merge joined two rules for `===`:
+    1. *Two addresses of two types,* such as `address === C_NULL`, are an error of the checker, which is the rule of `main`.
+    2. *Two values of other different exact types* are never the same, so no code compares them, which is the rule of this branch.
+
+    `can_have_values` and `is_wrong_type` of this branch know the address types too.
+  - **The check of this merge.** All 41 test files pass, and all 22 comparisons give no difference, `reader` with 20 rounds and `instances` with 8. The seed is new, with
+    2,324 functions, and `QuestionTest.jl` has the seed 64. Five places of the comparisons did not know a new part of the language, and they know it now:
+    1. *`reader`:* `C_NULL` as the name of a function, a keyword as a type after a new line, and a text after a condition in its line. The language refuses each one.
+    2. *`instances`:* a program that throws a value that is no exception, and a last value `nothing` of an open type, which the answer shows
+       ([instance.md](../../documentation/package/runtime/instance.md) has this difference from the REPL of Julia).
 
 - [ ] **6.3: the rows of section 10 from the real server.** A test of `NewServerTest.jl` makes the seven rows without closures in the
   server in the language, with 3 callers of each thing, and compares the names that each edit compiles and runs with the names that the rows

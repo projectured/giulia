@@ -246,6 +246,9 @@ end
           "function f(a::Int)\n    if a == 1                                # one\n    else\n        return 2                             # two\n        # three\n    end\n    return 0\nend\n"
     @test print_text("# only\nconst A = 1\n# two\nconst B = 2") == "# only\nconst A = 1\n\n# two\nconst B = 2\n"
     @test print_text("function g(a::Int, b = 2;c::Int=3, d)\n return a\nend") == "function g(a::Int, b = 2; c::Int = 3, d)\n    return a\nend\n"
+    # The names of C mean the types of the language, and `Cvoid` behind an address is `Nothing`, so the printed text has these types.
+    @test print_text("function f(x::Cint, y::Ptr{Cvoid})\n return Cdouble(x) + g(Ptr{Csize_t}(y), Clong[], typeof(x) === Cint)\nend") ==
+          "function f(x::Int32, y::Ptr{Nothing})\n    return Float64(x) + g(Ptr{UInt64}(y), Int[], typeof(x) === Int32)\nend\n"
     # A condition is a statement at the start of the body, with its comments.
     conditions = "function f(a::Int)::Int\n    # what the caller gives\n    requires(a > 0)\n    provides(r -> r > a)\n    return a + 1\nend\n"
     @test print_text(conditions) == conditions

@@ -1,4 +1,4 @@
-# A program that draws into a window of SDL2. An address of C is an `Int` here, and a struct of C is an array of its numbers.
+# A program that draws into a window of SDL2. A struct goes to C as the only element of an array.
 #
 # `show_window` opens the window on the screen. The other start functions use the driver `dummy` of SDL, which needs no screen, and the
 # renderer that draws into memory, so each run gives the same pixels. WindowTest.jl runs them.
@@ -19,8 +19,37 @@ const WINDOW_WIDTH = 320
 const WINDOW_HEIGHT = 240
 
 struct Window
-    window::Int
-    renderer::Int
+    window::Ptr{Cvoid}
+    renderer::Ptr{Cvoid}
+end
+
+# SDL_Rect
+struct Rectangle
+    x::Cint
+    y::Cint
+    width::Cint
+    height::Cint
+end
+
+# SDL_FPoint
+struct Place
+    x::Cfloat
+    y::Cfloat
+end
+
+# SDL_Color
+struct Color
+    red::UInt8
+    green::UInt8
+    blue::UInt8
+    alpha::UInt8
+end
+
+# SDL_Vertex: a corner of a triangle, with its place in a texture.
+struct Corner
+    place::Place
+    color::Color
+    texture_place::Place
 end
 
 # ------------------------------------------------------------------------------------------------------------------------ bytes
@@ -34,9 +63,9 @@ function make_bytes(count::Int)
 end
 
 # The text that starts at an address of C, up to its byte 0.
-function copy_c_text(address::Int)
-    bytes = make_bytes(ccall((:strlen, LIBC), Int, (Int,), address))
-    ccall((:memcpy, LIBC), Int, (Ptr{UInt8}, Int, Int), bytes, address, length(bytes))
+function copy_c_text(address::Ptr{UInt8})
+    bytes = make_bytes(Int(ccall((:strlen, LIBC), Csize_t, (Ptr{UInt8},), address)))
+    ccall((:memcpy, LIBC), Ptr{Cvoid}, (Ptr{UInt8}, Ptr{UInt8}, Csize_t), bytes, address, Csize_t(length(bytes)))
     return String(copy(bytes))
 end
 
@@ -58,11 +87,11 @@ end
 # ------------------------------------------------------------------------------------------------------------------------ the window
 
 function stop_with_sdl_error()
-    error(copy_c_text(ccall((:SDL_GetError, SDL), Int, ())))
+    error(copy_c_text(ccall((:SDL_GetError, SDL), Ptr{UInt8}, ())))
 end
 
-function check_code(code::Int32)
-    if code < Int32(0)
+function check_code(code::Cint)
+    if code < Cint(0)
         stop_with_sdl_error()
     end
 end
@@ -70,64 +99,56 @@ end
 # Open a window with a driver of SDL, or with the driver that SDL chooses when the name is empty. SDL leaves the signals to the program,
 # so a signal ends it.
 function open_window(driver::String)
-    ccall((:SDL_SetHint, SDL), Int32, (Ptr{UInt8}, Ptr{UInt8}), "SDL_NO_SIGNAL_HANDLERS", "1")
+    ccall((:SDL_SetHint, SDL), Cint, (Ptr{UInt8}, Ptr{UInt8}), "SDL_NO_SIGNAL_HANDLERS", "1")
     if ncodeunits(driver) > 0
-        ccall((:SDL_SetHint, SDL), Int32, (Ptr{UInt8}, Ptr{UInt8}), "SDL_VIDEODRIVER", driver)
+        ccall((:SDL_SetHint, SDL), Cint, (Ptr{UInt8}, Ptr{UInt8}), "SDL_VIDEODRIVER", driver)
     end
-    check_code(ccall((:SDL_Init, SDL), Int32, (UInt32,), UInt32(START_VIDEO)))
-    window = ccall((:SDL_CreateWindow, SDL), Int, (Ptr{UInt8}, Int32, Int32, Int32, Int32, UInt32),
-        "Giulia", Int32(ANY_PLACE), Int32(ANY_PLACE), Int32(WINDOW_WIDTH), Int32(WINDOW_HEIGHT), UInt32(0))
-    if window == 0
+    check_code(ccall((:SDL_Init, SDL), Cint, (UInt32,), UInt32(START_VIDEO)))
+    window = ccall((:SDL_CreateWindow, SDL), Ptr{Cvoid}, (Ptr{UInt8}, Cint, Cint, Cint, Cint, UInt32),
+        "Giulia", Cint(ANY_PLACE), Cint(ANY_PLACE), Cint(WINDOW_WIDTH), Cint(WINDOW_HEIGHT), UInt32(0))
+    if window == C_NULL
         stop_with_sdl_error()
     end
-    renderer = ccall((:SDL_CreateRenderer, SDL), Int, (Int, Int32, UInt32), window, Int32(-1), UInt32(DRAW_IN_MEMORY))
-    if renderer == 0
+    renderer = ccall((:SDL_CreateRenderer, SDL), Ptr{Cvoid}, (Ptr{Cvoid}, Cint, UInt32), window, Cint(-1), UInt32(DRAW_IN_MEMORY))
+    if renderer == C_NULL
         stop_with_sdl_error()
     end
     return Window(window, renderer)
 end
 
 function close_window(window::Window)
-    ccall((:SDL_DestroyRenderer, SDL), Cvoid, (Int,), window.renderer)
-    ccall((:SDL_DestroyWindow, SDL), Cvoid, (Int,), window.window)
+    ccall((:SDL_DestroyRenderer, SDL), Cvoid, (Ptr{Cvoid},), window.renderer)
+    ccall((:SDL_DestroyWindow, SDL), Cvoid, (Ptr{Cvoid},), window.window)
     ccall((:SDL_Quit, SDL), Cvoid, ())
 end
 
 # ------------------------------------------------------------------------------------------------------------------------ the picture
 
 function set_color(window::Window, red::Int, green::Int, blue::Int)
-    check_code(ccall((:SDL_SetRenderDrawColor, SDL), Int32, (Int, UInt8, UInt8, UInt8, UInt8),
+    check_code(ccall((:SDL_SetRenderDrawColor, SDL), Cint, (Ptr{Cvoid}, UInt8, UInt8, UInt8, UInt8),
         window.renderer, UInt8(red), UInt8(green), UInt8(blue), UInt8(255)))
 end
 
-# An SDL_Rect has four numbers: x, y, the width and the height.
 function fill_rectangle(window::Window, x::Int, y::Int, width::Int, height::Int)
-    rectangle = [Int32(x), Int32(y), Int32(width), Int32(height)]
-    check_code(ccall((:SDL_RenderFillRect, SDL), Int32, (Int, Ptr{UInt8}), window.renderer, rectangle))
+    rectangle = Rectangle(Cint(x), Cint(y), Cint(width), Cint(height))
+    check_code(ccall((:SDL_RenderFillRect, SDL), Cint, (Ptr{Cvoid}, Ptr{Rectangle}), window.renderer, [rectangle]))
 end
 
-# An SDL_Vertex has two floats for its place, four bytes for its color, and two floats for the place in a texture.
-function add_corner!(corners::Vector{Float32}, x::Float32, y::Float32)
-    push!(corners, x)
-    push!(corners, y)
-    push!(corners, reinterpret(Float32, UInt32(4278255360)))      # green, with the alpha 255 in the highest byte
-    push!(corners, 0.0f0)
-    push!(corners, 0.0f0)
+function make_corner(x::Cfloat, y::Cfloat)
+    green = Color(UInt8(0), UInt8(255), UInt8(0), UInt8(255))
+    return Corner(Place(x, y), green, Place(0.0f0, 0.0f0))
 end
 
 function fill_triangle(window::Window)
-    corners = Float32[]
-    add_corner!(corners, 200.0f0, 150.0f0)
-    add_corner!(corners, 300.0f0, 150.0f0)
-    add_corner!(corners, 250.0f0, 230.0f0)
-    check_code(ccall((:SDL_RenderGeometry, SDL), Int32, (Int, Int, Ptr{UInt8}, Int32, Int, Int32),
-        window.renderer, 0, corners, Int32(3), 0, Int32(0)))
+    corners = [make_corner(200.0f0, 150.0f0), make_corner(300.0f0, 150.0f0), make_corner(250.0f0, 230.0f0)]
+    check_code(ccall((:SDL_RenderGeometry, SDL), Cint, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Corner}, Cint, Ptr{Cint}, Cint),
+        window.renderer, C_NULL, corners, Cint(length(corners)), C_NULL, Cint(0)))
 end
 
 # A dark background, 200 small rectangles in the upper half, an orange rectangle and a green triangle.
 function draw_picture(window::Window)
     set_color(window, 20, 30, 40)
-    check_code(ccall((:SDL_RenderClear, SDL), Int32, (Int,), window.renderer))
+    check_code(ccall((:SDL_RenderClear, SDL), Cint, (Ptr{Cvoid},), window.renderer))
     for index in 1:200
         set_color(window, 255 - index, 60, index)
         fill_rectangle(window, 10 + rem(index * 37, 280), 10 + rem(index * 53, 100), 12, 8)
@@ -140,8 +161,8 @@ end
 # The four bytes of each pixel, line by line from the top.
 function read_picture(window::Window)
     pixels = make_bytes(4 * WINDOW_WIDTH * WINDOW_HEIGHT)
-    check_code(ccall((:SDL_RenderReadPixels, SDL), Int32, (Int, Int, UInt32, Ptr{UInt8}, Int32),
-        window.renderer, 0, UInt32(FOUR_BYTES), pixels, Int32(4 * WINDOW_WIDTH)))
+    check_code(ccall((:SDL_RenderReadPixels, SDL), Cint, (Ptr{Cvoid}, Ptr{Rectangle}, UInt32, Ptr{Cvoid}, Cint),
+        window.renderer, C_NULL, UInt32(FOUR_BYTES), pixels, Cint(4 * WINDOW_WIDTH)))
     return pixels
 end
 
@@ -152,7 +173,7 @@ function push_event(kind::Int, key::Int)
     event = make_bytes(EVENT_SIZE)
     write_number!(event, 0, kind)
     write_number!(event, 20, key)
-    check_code(ccall((:SDL_PushEvent, SDL), Int32, (Ptr{UInt8},), event))
+    check_code(ccall((:SDL_PushEvent, SDL), Cint, (Ptr{Cvoid},), event))
 end
 
 # The button that closes the window, or the key Escape.
@@ -168,14 +189,14 @@ function run_window(window::Window)
     is_open = true
     while is_open
         draw_picture(window)
-        ccall((:SDL_RenderPresent, SDL), Cvoid, (Int,), window.renderer)
+        ccall((:SDL_RenderPresent, SDL), Cvoid, (Ptr{Cvoid},), window.renderer)
         frame_count = frame_count + 1
-        has_event = ccall((:SDL_WaitEventTimeout, SDL), Int32, (Ptr{UInt8}, Int32), event, Int32(1000))
-        while has_event == Int32(1)
+        has_event = ccall((:SDL_WaitEventTimeout, SDL), Cint, (Ptr{Cvoid}, Cint), event, Cint(1000))
+        while has_event == Cint(1)
             if is_end_event(event)
                 is_open = false
             end
-            has_event = ccall((:SDL_PollEvent, SDL), Int32, (Ptr{UInt8},), event)
+            has_event = ccall((:SDL_PollEvent, SDL), Cint, (Ptr{Cvoid},), event)
         end
     end
     return frame_count
@@ -201,9 +222,9 @@ end
 # Write the pixels to the standard output.
 function write_picture()::Int
     pixels = make_picture()
-    file = ccall((:fdopen, LIBC), Int, (Int32, Ptr{UInt8}), Int32(1), "w")
-    count = ccall((:fwrite, LIBC), Int, (Ptr{UInt8}, Int, Int, Int), pixels, 1, length(pixels), file)
-    if count != length(pixels) || ccall((:fclose, LIBC), Int32, (Int,), file) != Int32(0)
+    file = ccall((:fdopen, LIBC), Ptr{Cvoid}, (Cint, Ptr{UInt8}), Cint(1), "w")
+    count = ccall((:fwrite, LIBC), Csize_t, (Ptr{UInt8}, Csize_t, Csize_t, Ptr{Cvoid}), pixels, Csize_t(1), Csize_t(length(pixels)), file)
+    if Int(count) != length(pixels) || ccall((:fclose, LIBC), Cint, (Ptr{Cvoid},), file) != Cint(0)
         return 1
     end
     return 0

@@ -124,6 +124,9 @@ struct LongPrint
     start::String
 end
 
+"The value `nothing` of a request. The answer shows it when its type is open, such as `Union{Nothing,S1}`, and gives no value when its type is `Nothing`."
+struct OpenNothing end
+
 "The print of the model, which stops after `PRINT_BOUND` bytes."
 struct BoundedIO <: IO
     buffer::IOBuffer
@@ -162,7 +165,15 @@ Whether a text of the instance is the text of the model. For a `LongPrint`, the 
 print did not end in the time of the request.
 """
 is_shown_value(given, expected) = given == expected
+is_shown_value(given, expected::OpenNothing) = given in (nothing, "nothing")
 is_shown_value(given, expected::LongPrint) = given === :time_over || given isa String && startswith(given, expected.start * " ⋯ ")
+
+"""
+Whether the name of the type of an exception is the one of the model. A program can throw a value that is no exception, and the name of its type
+is the one of the program, such as `Int` and `Union{Nothing,S1}`. So the model has the type itself.
+"""
+is_same_exception(model, given, expected) = given == expected
+is_same_exception(model, given, expected::Type) = Base.invokelatest(Core.eval, model.program, Meta.parse(given)) === expected
 
 "Whether the variables of the instance, each with its text, are those of the model."
 is_same_state(given, expected) = keys(given) == keys(expected) && all(name -> is_shown_value(given[name], expected[name]), keys(expected))
@@ -244,7 +255,9 @@ function run_in_model(model, text, edit_answer)
         # The comparison `language` checks the reasons of these stops.
         exception isa Union{BoundsError,StringIndexError,Base.CodePointError,Base.InvalidCharError,DivideError,InexactError,DomainError,ArgumentError,
                             OverflowError,MethodError} && return (outcome = "stopped", text = "", exception = type, state = before, edits = String[], is_no_value = false)
-        rethrow()
+        # Another exception is a fault of the model. A value that is no exception is one that the program throws.
+        exception isa Exception && rethrow()
+        return (outcome = "stopped", text = "", exception = typeof(exception), state = before, edits = String[], is_no_value = false)
     end
     after = Dict{Symbol,Any}(name => Base.invokelatest(getglobal, request, name) for name in Base.invokelatest(list_global_names, request, model.names))
     # A loop and an `if` give the request no value in the language. `push!` and a function without `return` give none either, and in Julia they give the
@@ -255,8 +268,9 @@ function run_in_model(model, text, edit_answer)
     positional_count = is_call ? count(argument -> !(argument isa Expr && argument.head in (:parameters, :kw)), last_statement.args[2:end]) : 0
     kinds = is_call ? get(model.value_kinds, (last_statement.args[1], positional_count), Set([true])) : Set([true])
     is_no_value = kinds == Set([false])
-    has_value = value !== nothing && !is_no_value && !(last_statement isa Expr && last_statement.head in (:if, :for, :while))
-    return (outcome = "passed", text = length(kinds) == 2 ? :unchecked : has_value ? show_value(model, value) : nothing, exception = "", state = after,
+    has_value = !is_no_value && !(last_statement isa Expr && last_statement.head in (:if, :for, :while))
+    text = length(kinds) == 2 ? :unchecked : !has_value ? nothing : value === nothing ? OpenNothing() : show_value(model, value)
+    return (outcome = "passed", text, exception = "", state = after,
             edits = copy(texts), is_no_value = is_no_value && value !== nothing)
 end
 
@@ -508,7 +522,7 @@ function compare_instances(random, count)
                         push!(problems, "the value is $(repr(get(answer, "value", nothing))), and Julia gives $(repr(expected.text))")
                     elseif outcome == "stopped" && expected.text != "" && get(answer, "reason", "") != expected.text
                         push!(problems, "the reason is $(repr(get(answer, "reason", ""))), and Julia gives $(repr(expected.text))")
-                    elseif outcome == "stopped" && get(answer, "exception", "") != expected.exception
+                    elseif outcome == "stopped" && !is_same_exception(model, get(answer, "exception", ""), expected.exception)
                         push!(problems, "the exception is $(repr(get(answer, "exception", ""))), and Julia gives $(expected.exception)")
                     end
                 end

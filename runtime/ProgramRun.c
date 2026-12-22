@@ -67,7 +67,7 @@ static void end_line(void) {
 
 // The bytes are those of `STATE_TYPES` in `src/ProgramRun.jl`.
 enum StateType { TYPE_INT = 1, TYPE_BOOL, TYPE_UINT8, TYPE_INT32, TYPE_UINT32, TYPE_UINT64, TYPE_INT8, TYPE_INT16, TYPE_UINT16, TYPE_FLOAT64,
-                 TYPE_FLOAT32, TYPE_CHAR, TYPE_SYMBOL };
+                 TYPE_FLOAT32, TYPE_CHAR, TYPE_SYMBOL, TYPE_ADDRESS };
 
 // A float in the form of `string` of Julia, which is a number of JSON. JSON has no number for `NaN`, `Inf` and `-Inf`, so they are texts.
 static void print_float(double value, bool is_single) {
@@ -108,7 +108,7 @@ static void print_state(int64_t step, const char *state) {
     const int64_t *place = places;
     for (int64_t index = 0; index < header.text_size; index++) {
         char character = state_text[index];
-        const char *value = character < TYPE_INT || character > TYPE_SYMBOL ? NULL : state + *place++;
+        const char *value = character < TYPE_INT || character > TYPE_ADDRESS ? NULL : state + *place++;
         switch (character) {
         case TYPE_INT: printf("%" PRId64, *(const int64_t *)value); break;
         case TYPE_BOOL: fputs(*value ? "true" : "false", stdout); break;
@@ -123,6 +123,7 @@ static void print_state(int64_t step, const char *state) {
         case TYPE_FLOAT32: print_float(*(const float *)value, true); break;
         case TYPE_CHAR: print_character(*(const uint32_t *)value); break;
         case TYPE_SYMBOL: print_symbol(*(const Text *const *)value); break;
+        case TYPE_ADDRESS: printf("0x%016" PRIx64, *(const uint64_t *)value); break;
         default: putchar(character);
         }
     }

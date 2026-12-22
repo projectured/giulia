@@ -70,7 +70,7 @@ end
 # a field that is an address needs only the names of its types.
 function is_wrong_type(program::Program, type::Int)
     names = program.names
-    if is_plain_type(type) || is_vector_type(names, type) || is_union_type(names, type)
+    if is_plain_or_address(names, type) || is_vector_type(names, type) || is_union_type(names, type)
         return false
     end
     return !is_layout_valid(ask_layout(program, type))
@@ -109,7 +109,7 @@ function compute_description(program::Program, slot::Int)
     elseif type == NAME_ANY || is_union_type(names, type) || is_abstract_type(program, type) || is_wrong_type(program, type)
         kind = DESCRIPTION_ABSTRACT
         llvm_type = "{}"
-    elseif is_plain_type(type)
+    elseif is_plain_or_address(names, type)
         identity = IDENTITY_CONTENTS
         llvm_type = get_plain_llvm_type(type)
         if llvm_type != "{}"
@@ -185,11 +185,13 @@ function add_type_slot!(names::TextTable, slots::Vector{Int}, type::Int)
 end
 
 # The number with which `objectid` of a value of a type starts, as a constant of LLVM in the description of the type: the number of the name of
-# a plain type, the type number of a struct that can not change, or 0 for a value whose `objectid` is the number of its address or the hash of
+# a plain type, the type number of another address or of a struct that can not change, or 0 for a value whose `objectid` is the number of its address or the hash of
 # its text. `write_object_id!` starts from the same numbers.
 function compute_object_seed(program::Program, type::Int)
     if is_plain_type(type)
         return make_number_text(type)
+    elseif is_address_type(program.names, type)
+        return "\$0"
     elseif is_vector_type(program.names, type) || is_union_type(program.names, type) || is_abstract_type(program, type) ||
            ask_layout(program, type).is_mutable
         return "0"
@@ -207,6 +209,8 @@ function get_value_kind(program::Program, type::Int)
         return VALUE_NOTHING
     elseif type == NAME_DATA_TYPE
         return VALUE_DATA_TYPE
+    elseif is_address_type(program.names, type)
+        return VALUE_POINTER
     elseif is_vector_type(program.names, type)
         return VALUE_ARRAY
     elseif is_open_type(program, type) || is_wrong_type(program, type)
@@ -224,6 +228,8 @@ function get_julia_type_name(program::Program, type::Int)::String
         return "Int64"
     elseif is_vector_type(names, type)
         return combine_texts(["Vector{", get_julia_type_name(program, get_element_type(names, type)), "}"])
+    elseif is_address_type(names, type)
+        return combine_texts(["Ptr{", get_julia_type_name(program, get_address_target(names, type)), "}"])
     elseif is_union_type(names, type)
         texts = String[]
         for member in get_member_types(names, type)
@@ -256,7 +262,7 @@ function is_pointer_type(program::Program, type::Int)
     requires(type >= 1 && type <= length(program.names.texts))
     if type == NAME_STRING || is_vector_type(program.names, type) || is_open_type(program, type)
         return true
-    elseif is_plain_type(type)
+    elseif is_plain_or_address(program.names, type)
         return false
     end
     layout = ask_layout(program, type)
@@ -272,7 +278,7 @@ function add_parts!(program::Program, parts::Vector{String}, type::Int, llvm_typ
         field_path = combine_texts([path, ", i32 ", make_number_text(index - 1)])
         if is_pointer_type(program, field_type)
             continue
-        elseif is_plain_type(field_type)
+        elseif is_plain_or_address(program.names, field_type)
             field_llvm_type = get_plain_llvm_type(field_type)
             if field_llvm_type != "{}"
                 push!(parts, combine_texts(["i64 ptrtoint (ptr getelementptr (", llvm_type, ", ptr null, ", field_path, ") to i64)"]))
@@ -287,7 +293,7 @@ end
 # Add the place of each pointer in the fields of a struct. `llvm_type` is the type of the value whose places these are, and `path` leads to the
 # fields of the struct in it.
 function add_places!(program::Program, places::Vector{String}, type::Int, llvm_type::String, path::String)
-    if is_plain_type(type) || type == NAME_STRING || is_vector_type(program.names, type)
+    if is_plain_or_address(program.names, type) || is_vector_type(program.names, type)
         return
     end
     layout = ask_layout(program, type)
