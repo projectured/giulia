@@ -302,6 +302,32 @@ end
           [(no, 0, true, yes), (no, 0, true, no), (no, 0, true, yes)]
 end
 
+# A read of the memory of C changes nothing. A write changes it, and C can have the address of a value of the program there.
+@testset "the facts of a method that uses the memory of C" begin
+    program = ask_about("""
+        function read_number(place::Ptr{Int})
+            return unsafe_load(place, 2)
+        end
+        function read_text(place::Ptr{UInt8})
+            return unsafe_string(place)
+        end
+        function write_number(place::Ptr{Int})
+            unsafe_store!(place, 1)
+            return 1
+        end
+        function uses_write(place::Ptr{Int})
+            return write_number(place) + read_number(place)
+        end
+        """)
+    yes, no = Compiler.FACT_YES, Compiler.FACT_NO
+    function read_facts(slot)
+        reads_only, no_outside_effect = get_answer(program, Compiler.ASK_READS_ONLY, slot), get_answer(program, Compiler.ASK_NO_OUTSIDE_EFFECT, slot)
+        return (Compiler.read_fact_value(reads_only), Compiler.read_fact_run_change(reads_only), Compiler.read_fact_value(no_outside_effect))
+    end
+    slots = ["read_number(Ptr{Int})", "read_text(Ptr{UInt8})", "write_number(Ptr{Int})", "uses_write(Ptr{Int})"]
+    @test read_facts.(slots) == [(yes, false, yes), (yes, false, yes), (no, true, no), (no, true, no)]
+end
+
 @testset "each form of a write gives its argument or its field" begin
     source = """
         const LIBC = "libc.so.6"

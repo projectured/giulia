@@ -104,6 +104,7 @@ function write_function_code(checker::FunctionChecker, is_traced::Bool)
         push!(types, get_llvm_type!(checker, checker.argument_types[index]))
         write_store_argument!(writer, index, combine_texts(["%a", make_number_text(index)]))
     end
+    write_memory_marks!(writer)
     write_start_check!(writer, checker.tree.children[3])
     write_declaration_start!(writer)
     write_writes_start!(writer)
@@ -155,6 +156,7 @@ function write_request_code(checker::FunctionChecker, layout::RequestLayout)
         end
         write_store_argument!(writer, index, value)
     end
+    write_memory_marks!(writer)
     write_start_check!(writer, checker.tree.children[3])
     if write_statements!(writer, checker.tree.children[3])
         if checker.value_variable == 0
@@ -1562,6 +1564,9 @@ end
 # The code that calls the function in the slot `index` of `called_slots` through the program table, or "" when the slot is that of a type. The
 # compiler can put the function itself into its place. `body` holds a call of it.
 function write_caller(checker::FunctionChecker, body::Node, index::Int)
+    if is_memory_slot(checker.called_slots[index])
+        return write_memory_marker(index)
+    end
     node = find_call(body, index)
     if node.kind == NODE_NONE
         return ""

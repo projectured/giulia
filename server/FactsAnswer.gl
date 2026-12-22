@@ -197,6 +197,8 @@ function describe_cause_step(program::Program, cause::CauseStep)
     names = program.names
     if cause.kind == STEP_CALL
         return combine_texts(["calls ", get_text(names, cause.name)])
+    elseif cause.kind == STEP_EFFECT && cause.name == NAME_UNSAFE_STORE
+        return "`unsafe_store!` changes the memory of C"
     elseif cause.kind == STEP_EFFECT && (cause.name == NAME_CCALL || is_c_slot(names, cause.name))
         return combine_texts(["`", get_text(names, cause.name), "` has an effect outside of the program"])
     elseif cause.kind == STEP_EFFECT

@@ -1,6 +1,6 @@
 using Giulia: open_server, write_json
 
-load_helpers("Example", "JuliaComparison", "NamedProgram", "RandomProgram", "ServerUse")
+load_helpers("AddressState", "Example", "JuliaComparison", "NamedProgram", "RandomProgram", "ServerUse")
 
 @testset "server" begin
     @testset "the commands give the table of the plan" begin
@@ -276,6 +276,14 @@ load_helpers("Example", "JuliaComparison", "NamedProgram", "RandomProgram", "Ser
             @test test(text).text == expected * """"compiled": [], "ran": ["test_stack()"]}\n"""
             failing = "function test_stack()\n return false\nend"
             @test occursin("\"ran\": [\"test_stack()\"]", test(failing).text) && occursin("\"ran\": []", test(failing).text)
+        end
+    end
+
+    @testset "a test that uses the memory of C runs each time" begin
+        with_server() do server
+            set_without_tests(server, "main", C_MEMORY_PROGRAM)
+            @test startswith(ask_server(server, "test", "main").text, "{\"passed\": 5, \"problems\": [], ")
+            @test ask_server(server, "test", "main").text == C_MEMORY_ANSWER
         end
     end
 

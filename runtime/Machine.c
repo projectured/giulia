@@ -154,6 +154,7 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
         break;
     case FAULT_SYMBOL: set_fault(sprintf(fault_text, "the text of a symbol has a byte 0")); break;
     case FAULT_EMPTY_ARRAY: set_fault(sprintf(fault_text, "`pop!` of an array without elements")); break;
+    case FAULT_NULL_ADDRESS: set_fault(sprintf(fault_text, "`unsafe_string` of the null address")); break;
     case FAULT_REQUIRES: break;
     case FAULT_PROVIDES:
         print_result(table, second);
@@ -201,6 +202,7 @@ static const char SQRT_MESSAGE[] = "sqrt was called with a negative real argumen
                                    "argument. Try sqrt(Complex(x)).";
 static const char EMPTY_ARRAY_MESSAGE[] = "array must be non-empty";
 static const char SYMBOL_MESSAGE[] = "Symbol name may not contain \\0";
+static const char NULL_MESSAGE[] = "cannot convert NULL to string";
 enum { EXPONENT_MESSAGE_ROOM = 500 };
 
 static void write_exponent_message(char *message, int64_t n) {
@@ -241,6 +243,7 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
     } else if (has_type_name(table, exception, "ArgumentError")) {
         if (has_text((const Text *)fields[0], EMPTY_ARRAY_MESSAGE)) stop(table, FAULT_EMPTY_ARRAY, 0, 0);
         if (has_text((const Text *)fields[0], SYMBOL_MESSAGE)) stop(table, FAULT_SYMBOL, 0, 0);
+        if (has_text((const Text *)fields[0], NULL_MESSAGE)) stop(table, FAULT_NULL_ADDRESS, 0, 0);
     } else if (has_type_name(table, exception, "MethodError")) {
         stop(table, FAULT_METHOD, fields[0], 0);
     } else if (has_type_name(table, exception, "ConditionError")) {
@@ -362,6 +365,14 @@ static Text *make_text(char **table, const Array *bytes, int64_t type) {
     if (bytes->count > 0) memcpy(text->bytes, bytes->elements, bytes->count);
     text->bytes[text->count] = 0;
     return text;
+}
+
+// A text with bytes of the memory of C. A count that no run has room for, also a negative one, ends the run as a full memory does.
+static Text *copy_c_text(char **table, const char *address, bool has_count, int64_t count, int64_t type) {
+    if (!address) stop(table, FAULT_NULL_ADDRESS, 0, 0);
+    if (has_count && (count < 0 || (size_t)count > MEMORY_LIMIT)) stop(table, FAULT_MEMORY, 0, 0);
+    const Array bytes = {.elements = (char *)address, .count = has_count ? count : (int64_t)strlen(address)};
+    return make_text(table, &bytes, type);
 }
 
 // The address of the C function of a slot, when it is known. `library` is the text with the name of the library in the code of the
@@ -524,6 +535,7 @@ static char *make_exception(char **table, const int64_t *types) {
     }
     case FAULT_EMPTY_ARRAY: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, EMPTY_ARRAY_MESSAGE));
     case FAULT_SYMBOL: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, SYMBOL_MESSAGE));
+    case FAULT_NULL_ADDRESS: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, NULL_MESSAGE));
     case FAULT_CODE_POINT: return make_half_word(table, types[CODE_POINT_ERROR], (uint32_t)first);
     case FAULT_CHARACTER: return make_half_word(table, types[INVALID_CHAR_ERROR], (uint32_t)first);
     case FAULT_METHOD: return make_word(table, types[METHOD_ERROR], copy_message(table, types, fault_text));
@@ -1153,6 +1165,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .compute_float_power = raise_float, .compute_single_power = raise_single, .compute_whole_power = raise_whole, .find_symbol = find_symbol,
                      .checks_left = CHECKS_WITHOUT_STOP, .arrive_at_check = arrive_at_check, .compute_open_object_id = compute_open_object_id,
                      .compute_content = compute_content, .throw_exception = throw_exception, .take_exception = take_exception,
+                     .copy_c_text = copy_c_text,
                      .region = region, .leave = leave};
 }
 

@@ -560,7 +560,7 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
     for child in node.children
         add_value_steps!(facts, checker, child)
     end
-    is_effect = name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_GC || name == NAME_CCALL
+    is_effect = name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_GC || name == NAME_CCALL || name == NAME_UNSAFE_STORE
     # The number of an object that can change comes from the run at the first ask, so the ask changes the memory of the run.
     if name == NAME_OBJECTID && can_hold_object(program, node.children[1].type)
         is_effect = true
@@ -985,13 +985,17 @@ end
 
 # A function of the language with an effect. A C function without the pure declaration is an effect outside of the program. `GC.gc`,
 # `fix_address!`, `free_address!` and `objectid` of a value that can change are writes of the memory of the run, and no effect outside.
+# `unsafe_store!` is both: it writes the memory of C, and C can have the address of a value of the program.
 function apply_effect!(solution::FactSolution, step::Int, name::Int)::Bool
-    if name == NAME_CCALL
+    is_changed = false
+    if name == NAME_CCALL || name == NAME_UNSAFE_STORE
         is_changed = !solution.has_effect
         keep_effect_cause!(solution, step)
+    end
+    if name == NAME_CCALL
         return is_changed
     end
-    is_changed = !solution.changes_run
+    is_changed = is_changed || !solution.changes_run
     solution.changes_run = true
     keep_change_cause!(solution, step)
     return is_changed
@@ -1237,8 +1241,9 @@ function check_condition_reads!(checker::FunctionChecker, statement::Node)
             insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, ", describe_write(checker, node), " changes ", names]))
         elseif kind == STEP_CALL
             check_called_summary!(checker, statement, user, facts, step, solution, found[facts.places[step]])
-        elseif kind == STEP_EFFECT && facts.sources[step] == NAME_CCALL
-            insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, `ccall` has an effect outside of the program"]))
+        elseif kind == STEP_EFFECT && (facts.sources[step] == NAME_CCALL || facts.sources[step] == NAME_UNSAFE_STORE)
+            insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, `", get_text(program.names, facts.sources[step]),
+                "` has an effect outside of the program"]))
         elseif kind == STEP_EFFECT
             insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, `", get_text(program.names, facts.sources[step]),
                 "` changes the memory of the run"]))
@@ -1433,6 +1438,8 @@ function check_declared_step!(checker::FunctionChecker, facts::LocalFacts, solut
         elseif summary.changes_run
             insert_check_error!(checker, find_node(tree, facts.nodes[step]), combine_texts([method, " can change the memory of the run", run_ending]))
         end
+    elseif kind == STEP_EFFECT && facts.sources[step] == NAME_UNSAFE_STORE
+        insert_check_error!(checker, find_node(tree, facts.nodes[step]), combine_texts(["`unsafe_store!` changes the memory of C", run_ending]))
     elseif kind == STEP_EFFECT && facts.sources[step] != NAME_CCALL
         insert_check_error!(checker, find_node(tree, facts.nodes[step]),
                             combine_texts(["`", get_text(names, facts.sources[step]), "` changes the memory of the run", run_ending]))
@@ -1454,7 +1461,7 @@ function add_effect_error!(checker::FunctionChecker, step::Int, is_test::Bool)
         elseif facts.slots[step] != 0
             cause = combine_texts(["`", get_text(names, facts.slots[step]), "` has an effect outside of the program"])
         else
-            cause = "`ccall` has an effect outside of the program"
+            cause = combine_texts(["`", get_text(names, facts.sources[step]), "` has an effect outside of the program"])
         end
     end
     if is_test

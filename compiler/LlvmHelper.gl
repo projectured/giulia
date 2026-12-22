@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 33 entries:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 35 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -52,6 +52,9 @@
 #   33     exception                                     the exception of the last throw, or null after a fault
 #   34     take_exception(table, types)                  gives the exception of the last throw, and makes it after a fault, from the numbers of
 #                                                        the types at `types`
+# `unsafe_string` uses the next one:
+#   35     copy_c_text(table, address, has_count, count, type)   gives a text with `count` bytes at an address of C, or with those before the first
+#                                                        byte 0, or ends the run for the null address
 # `runtime/Machine.c` has these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -85,6 +88,7 @@ const FAULT_DECLARES = 19                    # a broken declaration: the word of
 const FAULT_THROWN = 20                      # an exception that no `catch` took and that no other kind describes: the number of its type
 const FAULT_TEXT_BOUNDS = 21                 # an index outside of a text: the index, and the address of the text
 const FAULT_METHOD = 22                      # a call that selects its method and finds none, or two without a winner
+const FAULT_NULL_ADDRESS = 24                # `unsafe_string` of the null address
 
 # The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 # number of a broken declaration, which is the word of the machine, is the slot of the method, and the number of the fact times this number.
@@ -145,7 +149,9 @@ const HELPER_THROW = 45
 const HELPER_FRAME_ADDRESS = 46               # the frame pointer, the stack pointer and the start of a handler, which LLVM declares
 const HELPER_STACK_SAVE = 47
 const HELPER_SET_JUMP = 48
-const HELPER_COUNT = 48
+const HELPER_CHECK_EFFECT = 49
+const HELPER_COPY_C_TEXT = 50
+const HELPER_COUNT = 50
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@remove_element", "@copy_array", "@make_text",
@@ -154,7 +160,8 @@ function get_helper_name(helper::Int)
              "@is_same_value", "@has_method", "@compute_float_power", "@compute_single_power", "@compute_whole_power", "@llvm.sqrt.f64", "@llvm.sqrt.f32",
              "@make_character", "@read_code_point", "@read_character", "@next_character", "@read_continued", "@is_character_start", "@llvm.ctlz.i32",
              "@llvm.cttz.i32", "@make_symbol", "@count_down",
-             "@compute_open_object_id", "@compute_content", "@throw", "@llvm.frameaddress.p0", "@llvm.stacksave.p0", "@llvm.eh.sjlj.setjmp"]
+             "@compute_open_object_id", "@compute_content", "@throw", "@llvm.frameaddress.p0", "@llvm.stacksave.p0", "@llvm.eh.sjlj.setjmp",
+             "@check_effect", "@copy_c_text"]
     return names[helper]
 end
 
@@ -286,6 +293,11 @@ function write_helper(helper::Int)::String
         return "declare ptr @llvm.stacksave.p0()\n"
     elseif helper == HELPER_SET_JUMP
         return "declare i32 @llvm.eh.sjlj.setjmp(ptr)\n"
+    elseif helper == HELPER_CHECK_EFFECT
+        return write_effect_helper()
+    elseif helper == HELPER_COPY_C_TEXT
+        return combine_texts(["define internal ptr @copy_c_text(ptr %table, ptr %address, i1 %has_count, i64 %count, i64 %type) alwaysinline #0 {\n", read_machine(35),
+            "  %text = call ptr %f(ptr %table, ptr %address, i1 zeroext %has_count, i64 %count, i64 %type)\n  ret ptr %text\n}\n"])
     end
     return write_trace_helper(helper)
 end

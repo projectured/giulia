@@ -456,6 +456,8 @@ end
 function write_language_call!(writer::LlvmWriter, node::Node)
     if node.name == NAME_XOR
         return write_operation!(writer, node, "xor ")
+    elseif is_memory_slot(node.name)
+        return write_memory_call!(writer, node)
     elseif node.name == NAME_DIV || node.name == NAME_REM
         return write_division!(writer, node)
     elseif node.name == NAME_LENGTH

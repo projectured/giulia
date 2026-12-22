@@ -422,6 +422,16 @@ end
         end
     end
 
+    @testset "a test that uses the memory of C runs each time" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = C_MEMORY_PROGRAM)
+                @test code == 0 && contains(answer, "\"tests\": {\"passed\": 5, ")
+                @test send("test", "main") == (0, C_MEMORY_ANSWER)
+            end
+        end
+    end
+
     # The function is not pure, so no check stores the question about its library. Only the code of its C function asks for the version.
     @testset "the store keeps the version of a library until the size or the time of its file changes" begin
         mktempdir() do folder
@@ -607,6 +617,13 @@ end
                 ccall((:getppid, LIBC), Int32, ())
                 return total
             end
+            function read_memory(place::Ptr{Int})
+                return unsafe_load(place) + ncodeunits(unsafe_string(Ptr{UInt8}(place)))
+            end
+            function write_memory(place::Ptr{Int})
+                unsafe_store!(place, read_memory(place))
+                return 1
+            end
             function set_first(values::Vector{Int})
                 values[1] = 0
                 return clean(values) + report(values)
@@ -736,6 +753,10 @@ end
                 @test explain("clean") == write_answer(write_facts("clean(Vector{Int})", changes("the memory of the run", gc_step), yes))
                 c_step = ("report(Vector{Int})", 3, "`ccall((:getppid, LIBC))` has an effect outside of the program")
                 @test explain("report") == write_answer(write_facts("report(Vector{Int})", yes, has_effect(c_step)))
+                # A read of the memory of C changes nothing, and a write is an effect outside of the program too.
+                store_step = ("write_memory(Ptr{Int})", 2, "`unsafe_store!` changes the memory of C")
+                @test explain("read_memory") == write_answer(write_facts("read_memory(Ptr{Int})", yes, yes))
+                @test explain("write_memory") == write_answer(write_facts("write_memory(Ptr{Int})", changes("the memory of the run", store_step), has_effect(store_step)))
                 # Each fact has its own cause.
                 @test explain("set_first") ==
                       write_answer(write_facts("set_first(Vector{Int})", changes(("values", "the memory of the run"), ("set_first(Vector{Int})", 2, "an assignment changes a value")),

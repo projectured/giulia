@@ -10,7 +10,7 @@ const EXCEPTION_FUNCTIONS = ["run_catch", "run_changed_in_try", "run_finally", "
 # The faults that `cause_fault` knows. The print of the exceptions of the second list differs from Julia, because a field of them is not in the
 # language yet.
 const FAULTS = ["text", "chär", "character", "divide", "rem", "smallest", "sqrt", "root", "power", "empty", "zero", "point", "bytes",
-                "missing", "library", "error", "none", "requires", "provides", "arguments", "name", "wheel", "bolt", "nothing", "small", "last"]
+                "missing", "library", "null", "count", "error", "none", "requires", "provides", "arguments", "name", "wheel", "bolt", "nothing", "small", "last"]
 const FAULTS_WITH_MISSING_FIELD = ["index", "write", "Int8", "UInt8", "UInt64", "UInt32", "Int32", "wide", "half", "single", "round", "minus", "method", "two"]
 const MADE_EXCEPTIONS = ["string index", "divide", "domain", "argument", "keyword", "error"]
 
@@ -1160,6 +1160,181 @@ const C_SOURCE = """
     Compiler.set_input!(questions, Compiler.ASK_LIBRARY, Compiler.get_number!(questions.names, library), "another version")
     Compiler.update_program!(questions)
     @test (get_codes() .== codes) == [false, true, true]
+end
+
+"""
+Random structs of C with the text of their C functions and of the functions of the language. For each one, C writes `count` values, C and the
+program compute the same number of all fields, and the program writes the values in the other order to another place, where C compares them.
+"""
+function write_random_structs(random, struct_count, count)
+    numbers = ["Int8" => "int8_t", "Int16" => "int16_t", "Int32" => "int32_t", "Int" => "int64_t", "UInt8" => "uint8_t", "UInt16" => "uint16_t",
+               "UInt32" => "uint32_t", "UInt64" => "uint64_t", "Float32" => "float", "Float64" => "double", "Ptr{Cvoid}" => "void *"]
+    c_text, text = IOBuffer(), IOBuffer()
+    print(c_text, "#include <stdint.h>\n#include <stdlib.h>\nstatic uint64_t next(uint64_t *state) { *state = *state * 6364136223846793005u + 1442695040888963407u; return *state >> 7; }\n")
+    for (type, c_type) in numbers
+        name = replace(c_type, " *" => "_address")
+        value = startswith(type, "Float") ? "(int16_t)next(state) / 4.0" : "next(state)"
+        bits = startswith(type, "Float") ? "(int64_t)(value * 4)" : "(int64_t)value"
+        print(c_text, "static void fill_$name($c_type *place, uint64_t *state) { *place = ($c_type)($value); }\n",
+              "static uint64_t mix_$name(uint64_t sum, $c_type value) { return sum * 31 + (uint64_t)$bits; }\n")
+        julia_bits = startswith(type, "Float") ? "Int(value * $type(4))" : type == "UInt64" ? "reinterpret(Int, value)" : type == "Ptr{Cvoid}" ? "Int(value)" : "Int(value)"
+        print(text, "function mix(sum::Int, value::$type)\n    return sum * 31 + $julia_bits\nend\n")
+    end
+    for index in 1:struct_count
+        fields = map(1:rand(random, 1:7)) do _
+            index > 1 && rand(random) < 0.2 && return (other = rand(random, 1:(index - 1)); "S$other" => "S$other")
+            return rand(random, numbers)
+        end
+        c_name(c_type) = replace(c_type, " *" => "_address")
+        print(c_text, "typedef struct { ", join("$c_type f$place; " for (place, (_, c_type)) in enumerate(fields)), "} S$index;\n",
+              "static void fill_S$index(S$index *place, uint64_t *state) { ", join("fill_$(c_name(c_type))(&place->f$place, state); " for (place, (_, c_type)) in enumerate(fields)), "}\n",
+              "static uint64_t mix_S$index(uint64_t sum, S$index value) { ", join("sum = mix_$(c_name(c_type))(sum, value.f$place); " for (place, (_, c_type)) in enumerate(fields)), "return sum; }\n",
+              "S$index *make_$index(int64_t count) { S$index *values = calloc(2 * count, sizeof(S$index)); uint64_t state = $index; ",
+              "for (int64_t i = 0; i < count; i++) fill_S$index(values + i, &state); return values; }\n",
+              "uint64_t sum_$index(const S$index *values, int64_t count) { uint64_t sum = 0; for (int64_t i = 0; i < count; i++) sum = mix_S$index(sum, values[i]); return sum; }\n",
+              "int64_t compare_$index(const S$index *values, int64_t count) { int64_t same = 0; for (int64_t i = 0; i < count; i++) ",
+              "same += mix_S$index(0, values[i]) == mix_S$index(0, values[2 * count - 1 - i]); return same; }\n",
+              "int64_t size_$index(void) { return sizeof(S$index); }\n")
+        print(text, "struct S$index\n", join("    f$place::$type\n" for (place, (type, _)) in enumerate(fields)), "end\n",
+              "function mix(sum::Int, value::S$index)\n", join("    sum = mix(sum, value.f$place)\n" for place in eachindex(fields)), "    return sum\nend\n", """
+              function run_struct_$index(text::String)
+                  values = ccall((:make_$index, STRUCTS), Ptr{S$index}, (Int,), $count)
+                  sum = 0
+                  for index in 1:$count
+                      value = unsafe_load(values, index)
+                      sum = mix(sum, value)
+                      unsafe_store!(values, value, 2 * $count + 1 - index)
+                  end
+                  size = ccall((:size_$index, STRUCTS), Int, ())
+                  last = Ptr{S$index}(Ptr{Cvoid}(values) + size * ($count - 1))
+                  numbers = [sum, reinterpret(Int, ccall((:sum_$index, STRUCTS), UInt64, (Ptr{S$index}, Int), values, $count)),
+                             ccall((:compare_$index, STRUCTS), Int, (Ptr{S$index}, Int), values, $count), size, mix(0, unsafe_load(last)) - mix(0, unsafe_load(values, $count))]
+                  ccall((:free, LIBC), Cvoid, (Ptr{Cvoid},), values)
+                  parts = String[]
+                  for number in numbers
+                      push!(parts, make_number_text(number))
+                  end
+                  return join_texts(parts, ",")
+              end
+              """)
+    end
+    return String(take!(c_text)), String(take!(text))
+end
+
+# 25 types with 40 values each: C, the language and stock Julia have the same layout and the same values of 1,000 structs.
+@testset "a program and C exchange random plain structs" begin
+    folder = mktempdir()
+    c_text, text = write_random_structs(MersenneTwister(1), 25, 40)
+    write(joinpath(folder, "structs.c"), c_text)
+    library = joinpath(folder, "structs.so")
+    run(`cc -shared -fPIC -o $library $(joinpath(folder, "structs.c"))`)
+    program = TEXT_FUNCTIONS * "const LIBC = \"libc.so.6\"\nconst STRUCTS = \"$library\"\n" * text
+    calls = ["run_struct_$index" => "" for index in 1:25]
+    @test find_differences(program, calls; is_interpreted = true) == []
+    results = run_calls(compile_program(program), calls)
+    parts = [parse.(Int, split(result.text, ',')) for result in results]
+    @test all(((sum, sum_of_c, same, size, difference),) -> sum == sum_of_c && same == 40 && difference == 0, parts)
+    @test length(unique(size for (_, _, _, size, _) in parts)) > 8
+end
+
+@testset "a run that reads or writes the memory of C marks it, and a wrong address ends it" begin
+    text = TEXT_FUNCTIONS * """
+        const LIBC = "libc.so.6"
+        struct Mark
+        end
+        function run_wrong_read(text::String)
+            return make_number_text(unsafe_load(Ptr{Int}(C_NULL + 8)))
+        end
+        function run_wrong_write(text::String)
+            unsafe_store!(Ptr{Int}(C_NULL), 1)
+            return text
+        end
+        function run_wrong_text(text::String)
+            return unsafe_string(Ptr{UInt8}(C_NULL + 1))
+        end
+        # A value without data needs no memory. The run reaches the read and the write, so it marks them.
+        function run_empty(text::String)
+            unsafe_store!(Ptr{Mark}(C_NULL + 8), Mark(), 2)
+            if unsafe_load(Ptr{Mark}(C_NULL + 8)) === Mark()
+                return "same"
+            end
+            return "other"
+        end
+        function run_long_text(text::String)
+            count = 0 - 1
+            if text == "long"
+                count = 9223372036854775807
+            end
+            return unsafe_string(Ptr{UInt8}(ccall((:calloc, LIBC), Ptr{Cvoid}, (Csize_t, Csize_t), Csize_t(1), Csize_t(8))), count)
+        end
+        function run_none(text::String)
+            return text
+        end
+        """
+    calls = ["run_wrong_read" => "", "run_wrong_write" => "", "run_wrong_text" => "", "run_empty" => "", "run_long_text" => "", "run_long_text" => "long", "run_none" => ""]
+    for copy_limit in (Compiler.COPY_LIMIT, 0)
+        results = run_calls(compile_program(text; copy_limit), calls)
+        @test [(result.outcome, result.text) for result in results] ==
+              [fill((Giulia.crashed, "signal 11"), 3); (Giulia.passed, "same"); fill((Giulia.stopped, "the run used 1073741824 bytes of memory"), 2); (Giulia.passed, "")]
+        @test [sort!(filter(startswith("unsafe_"), collect(result.used_slots))) for result in results[4:7]] ==
+              [["unsafe_load", "unsafe_store!"], ["unsafe_string"], ["unsafe_string"], String[]]
+    end
+    questions = ask_about(text)
+    @test ["unsafe_load", "unsafe_store!", "unsafe_string"] == Giulia.MEMORY_SLOTS
+    @test !any(slot -> Compiler.is_c_function_pure(questions, Compiler.get_number!(questions.names, slot)), Giulia.MEMORY_SLOTS)
+end
+
+@testset "a run at level 2 ends when a method that declares reaches a write of the memory of C" begin
+    text = TEXT_FUNCTIONS * """
+        const LIBC = "libc.so.6"
+        abstract type Place end
+        struct Full <: Place
+            address::Ptr{Int}
+        end
+        struct Empty <: Place
+        end
+        function clear(place::Full)
+            unsafe_store!(place.address, 0)
+            return unsafe_load(place.address)
+        end
+        function clear(place::Empty)
+            return 7
+        end
+        # Each call selects its method when the program runs, so the compiler can not say, and the declaration counts.
+        function clear_purely(place::Place)
+            declares(no_outside_effect)
+            return clear(place)
+        end
+        function clear_quietly(place::Place)
+            declares(reads_only)
+            return clear(place)
+        end
+        function make_place(text::String)::Place
+            if text == ""
+                return Empty()
+            end
+            return Full(ccall((:calloc, LIBC), Ptr{Int}, (Csize_t, Csize_t), Csize_t(1), Csize_t(8)))
+        end
+        function run_purely(text::String)
+            return make_number_text(clear_purely(make_place(text)))
+        end
+        function run_quietly(text::String)
+            return make_number_text(clear_quietly(make_place(text)))
+        end
+        function run_freely(text::String)
+            return make_number_text(clear_purely(Empty()) + clear(make_place(text)))
+        end
+        """
+    calls = [name => argument for name in ("run_purely", "run_quietly", "run_freely") for argument in ("", "full")]
+    ends = [(Giulia.passed, "7"), (Giulia.stopped, "`clear_purely(Place)` declares `no_outside_effect`, and its run called the C function `unsafe_store!`"),
+            (Giulia.passed, "7"), (Giulia.stopped, "`clear_quietly(Place)` declares `reads_only`, and its run changed the memory of the run with `unsafe_store!`"),
+            (Giulia.passed, "14"), (Giulia.passed, "7")]
+    for copy_limit in (100, 0)
+        @test [(result.outcome, result.text) for result in run_calls(compile_program(text; copy_limit), calls)] == ends
+        @test find_differences(text, calls; copy_limit) == []
+    end
+    # The levels 1 and 0 have no check.
+    @test [result.text for result in run_calls(compile_program(text; safety_level = 1), calls)] == ["7", "0", "7", "0", "14", "7"]
 end
 
 @testset "a run at level 2 ends when a method that declares `no_outside_effect` reaches a C function" begin

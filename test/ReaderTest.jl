@@ -178,6 +178,9 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                 "1e309" => "does not fit into a `Float64`", "-1e309" => "does not fit into a `Float64`", "1f39" => "does not fit into a `Float32`",
                 "1e1_0" => "write `*`", "1.5e" => "write `*`", "1.5F0" => "write `*`", "2.0a" => "write `*`", "1.+a" => "a digit after the point", "1.5.a" => "no point right after",
                 "1e5.a" => "no point right after", "-1.5f0.a" => "no point right after", "1.5." => "no point right after", "round()" => "`round` needs 1 or 2 values",
+                "unsafe_load()" => "`unsafe_load` needs 1 or 2 values", "unsafe_load(a, 1, 2)" => "`unsafe_load` needs 1 or 2 values",
+                "unsafe_string(a, 1, 2)" => "`unsafe_string` needs 1 or 2 values", "unsafe_store!(a, 1)" => "this call gives no value",
+                "unsafe_load(a; place = 1)" => "`unsafe_load` takes no keyword",
                 "round(Int, a, a)" => "`round` needs 1 or 2 values", "sqrt(a, a)" => "`sqrt` needs 1 value", "reinterpret(a)" => "`reinterpret` needs 2 values",
                 "''" => "a character has the form", "'ab'" => "a character has the form", "'\\x41'" => "a character has the form",
                 "'\\0'" => "a character has the form", "'\\u41'" => "a character has the form", "'\x01'" => "a character has the form",
@@ -201,6 +204,8 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
             @test is_rejected(in_function("return $expression"), 2, message)
         end
         @test is_rejected(in_function("GC.gc(true, true)\nreturn 1"), 2, "`GC.gc` needs 0 or 1 values")
+        @test is_rejected(in_function("unsafe_store!(a)\nreturn 1"), 2, "`unsafe_store!` needs 2 or 3 values")
+        @test is_rejected(in_function("unsafe_store!(a, 1, 1, 1)\nreturn 1"), 2, "`unsafe_store!` needs 2 or 3 values")
         @test isempty(find_read_errors(in_function("return -a")))
         @test isempty(find_read_errors(in_function("return 1.5 + .5 + 1. + 1e3 + 1_000.5 + -2.5e-3 + 1.5f0 / Inf - NaN32 + a ^ 2")))
         @test isempty(find_read_errors(in_function("return round(Int, sqrt(1e-400)) + reinterpret(Int, 1.0)")))

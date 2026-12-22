@@ -41,12 +41,12 @@ level, the second argument, as the language does at level 2.
 
 The declaration `no_outside_effect` has the check of level 2 too: it is active while a method that declares it runs, and while a test runs that
 does not declare `outside_effect`. A `ccall` of a function without the pure declaration is then an `ErrorException` with the reason of the
-language.
+language, and so is `unsafe_store!`.
 
 The declarations `reads_only` and `writes` have the check of level 2 too. The content of each argument that the declaration keeps gets a number
 before the first `requires` and after the last `provides`, and two different numbers are an `ErrorException` with the reason of the language.
-While the method runs, a call of `GC.gc`, of `fix_address!`, of `free_address!`, and of `objectid` with a value that can change is such an
-exception too. Each other `declares` has no check, so it goes away. Stock Julia runs a program of the language with these checks, and
+While the method runs, a call of `GC.gc`, of `fix_address!`, of `free_address!`, of `unsafe_store!`, and of `objectid` with a value that can
+change is such an exception too. Each other `declares` has no check, so it goes away. Stock Julia runs a program of the language with these checks, and
 `CompilerInJulia` runs the source of the compiler with them.
 """
 function add_condition_checks(expression)
@@ -309,7 +309,7 @@ end
 
 "The name of a function of the language that changes the memory of the run, as a reason shows it, or `nothing`."
 function find_memory_function(name)
-    name in (:fix_address!, :free_address!, :objectid) && return string(name)
+    name in (:fix_address!, :free_address!, :objectid, :unsafe_store!) && return string(name)
     name == :(GC.gc) && return "GC.gc"
     return nothing
 end
@@ -322,7 +322,8 @@ end
 
 """
 A call of a function that changes the memory of the run behind its check: the call breaks the declaration `reads_only` or `writes` that is
-active. `objectid` changes this memory only for a value that can change.
+active. `objectid` changes this memory only for a value that can change. `unsafe_store!` changes the memory of C, so it breaks the declaration
+`no_outside_effect` too.
 """
 function add_memory_check(call::Expr)
     name = find_memory_function(call.args[1])
@@ -330,6 +331,8 @@ function add_memory_check(call::Expr)
     check = :($(GlobalRef(@__MODULE__, :check_memory_change))($name))
     if name == "objectid" && length(values) == 1
         check = :($(GlobalRef(@__MODULE__, :has_content_object))($(only(values))) && $check)
+    elseif name == "unsafe_store!"
+        check = Expr(:block, :($(GlobalRef(@__MODULE__, :check_active_declaration))($name)), check)
     end
     assignments = [:($value = $argument) for (value, argument) in zip(values, call.args[2:end])]
     return Expr(:let, Expr(:block, assignments...), Expr(:block, check, Expr(:call, call.args[1], values...)))
